@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [3.1.1](https://github.com/solisoft/solidb/compare/v3.1.0...v3.1.1) (2026-11-28)
+
+### Security
+
+- **Dependencies with RustSec advisories are bumped.** `quick-xml` 0.38 → 0.41 under `phonenumber` (RUSTSEC-2026-0194 / -0195: a quadratic duplicate-attribute scan and an unbounded namespace allocation), and, in the fuzz, faults and benchmark lockfiles, `url`, `rustls`, `rustls-webpki`, `quinn-proto`, `zstd` and others. Semver-compatible `cargo update -p`, no code change. A daily GitHub Action (`.github/workflows/audit.yml`) now runs `cargo audit --deny warnings` on every lockfile and opens an issue when one fails.
+
 ## [3.1.0](https://github.com/solisoft/solidb/compare/v3.0.0...v3.1.0) (2026-11-25)
 
 ### Added

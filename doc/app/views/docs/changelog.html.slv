@@ -9,6 +9,19 @@
     </p>
   </div>
 
+  <!-- 3.1.1 -->
+  <section id="v3-1-1" class="mb-16 scroll-mt-24">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
+      <h2 class="text-3xl font-bold text-white">v3.1.1</h2>
+      <span class="text-sm font-medium text-gray-400">November 28, 2026</span>
+    </div>
+    <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
+      <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
+        <li><strong class="text-white">Dependencies with security advisories are updated</strong> &mdash; the XML reader under phone-number validation moves to <code>quick-xml</code> 0.41, which fixes a quadratic attribute scan and an unbounded namespace allocation on crafted input (RUSTSEC-2026-0194 / -0195). No behaviour change. Every lockfile in the repository is now audited daily against the RustSec database.</li>
+      </ul>
+    </div>
+  </section>
+
   <!-- 3.1.0 -->
   <section id="v3-1-0" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
