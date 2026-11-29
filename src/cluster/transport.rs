@@ -203,8 +203,7 @@ pub fn open_cluster_message(data: &[u8], secret: Option<&str>) -> Result<Cluster
                 anyhow::bail!("cluster message timestamp outside replay window");
             }
             let expected = hmac_hex(secret, envelope.ts, &envelope.nonce, &envelope.payload);
-            if !crate::server::auth::constant_time_eq(expected.as_bytes(), envelope.sig.as_bytes())
-            {
+            if !solidb_types::constant_time_eq(expected.as_bytes(), envelope.sig.as_bytes()) {
                 anyhow::bail!("cluster message signature mismatch");
             }
             if envelope.nonce.is_empty() || envelope.nonce.len() > 128 {

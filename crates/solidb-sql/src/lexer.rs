@@ -1,4 +1,4 @@
-use crate::error::{DbError, DbResult};
+use solidb_types::error::{DbError, DbResult};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token {

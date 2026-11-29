@@ -383,9 +383,9 @@ mod tests {
             let kv = open(dir.path(), &["x"]).unwrap();
             assert_eq!(kv.engine_kind(), EngineKind::Solistore);
             let cf = kv.cf_handle("x").unwrap();
-            let mut batch = crate::storage::kv::KvBatch::default();
+            let mut batch = crate::KvBatch::default();
             batch.put_cf(&cf, b"k", b"v");
-            kv.write_opt(batch, &crate::storage::kv::KvWriteOptions::synced())
+            kv.write_opt(batch, &crate::KvWriteOptions::synced())
                 .unwrap();
             kv.put(b"meta", b"1").unwrap();
         }

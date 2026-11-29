@@ -6,7 +6,7 @@ use std::time::Duration;
 use ::solistore::{Db, Durability, Options};
 
 use super::{Kv, KvCf, KvError, KvMemory};
-use crate::storage::engine::profile;
+use crate::profile::profile;
 
 /// Durability of ordinary writes. `SOLIDB_DURABILITY=full` fsyncs every
 /// commit (concurrent commits share the fsync); the default, eventual,
@@ -36,7 +36,7 @@ pub(super) fn syncs_every_write() -> bool {
     matches!(durability(), Durability::Full)
 }
 
-/// The process-wide [`crate::storage::engine::EngineProfile`] mapped onto
+/// The process-wide [`crate::profile::EngineProfile`] mapped onto
 /// solistore's options. Everything shares one LSM, so the per-column-family
 /// RocksDB knobs (arena block, global write-buffer budget) have no
 /// counterpart.
@@ -70,7 +70,7 @@ fn recycled_wals(write_buffer_size: usize) -> usize {
 
 /// Open (or create) the main database at `path`, creating the column
 /// families in `required` that are missing.
-pub(crate) fn open(path: &Path, required: &[&str]) -> Result<Kv, KvError> {
+pub fn open(path: &Path, required: &[&str]) -> Result<Kv, KvError> {
     let db = Db::open(path, options())?;
     for name in required {
         if db.cf_handle(name).is_none() {
@@ -82,7 +82,7 @@ pub(crate) fn open(path: &Path, required: &[&str]) -> Result<Kv, KvError> {
 
 /// Open (or create) the replication log's database: default column family
 /// only.
-pub(crate) fn open_sync_log(path: &Path) -> Result<Kv, KvError> {
+pub fn open_sync_log(path: &Path) -> Result<Kv, KvError> {
     let opts = Options {
         write_buffer_size: 64 << 20,
         ..options()

@@ -3,6 +3,7 @@ pub mod executor;
 pub mod lexer;
 pub mod parser;
 pub mod prepared;
+pub mod query_cache;
 
 pub use ast::*;
 pub use executor::{

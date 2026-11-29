@@ -716,7 +716,7 @@ impl Collection {
     /// the document already carries one in the target field. When an index declares
     /// an `embedding_source` and the document has source text but no vector, it
     /// records a cheap "pending embed" marker for the async embedding worker
-    /// (`crate::queue`) to fill in later — never blocking the write on the network.
+    /// (the queue worker) to fill in later — never blocking the write on the network.
     /// Auto-embedding may also be done up front in the async API layer
     /// (`inject_auto_embeddings_if_needed`).
     pub(crate) fn update_vector_indexes_on_upsert(&self, doc_key: &str, doc_value: &Value) {
@@ -960,7 +960,7 @@ impl Collection {
     //
     // When an auto-embed document lands without a vector, the write path records a
     // cheap marker key in the collection's own column family (same idiom as TTL /
-    // vector-metadata entries). The async embedding worker (`crate::queue`) drains
+    // vector-metadata entries). The async embedding worker (the queue worker) drains
     // these, generates embeddings off the write path, and writes them back.
 
     fn embed_pending_key(index: &str, doc_key: &str) -> String {

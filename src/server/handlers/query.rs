@@ -2,12 +2,13 @@ use super::documents::get_transaction_id;
 use super::system::AppState;
 use crate::{
     error::DbError,
+    sdbql::query_cache,
     sdbql::{ast::Expression, BodyClause, Query, QueryExecutor},
     server::{
         query_metrics::{Observation, QueryKind},
         response::ApiResponse,
     },
-    storage::{query_cache, StorageEngine},
+    storage::StorageEngine,
 };
 use axum::{
     extract::{Path, State},

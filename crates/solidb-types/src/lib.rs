@@ -5,7 +5,9 @@
 //! optional `http` feature providing `axum::response::IntoResponse` for
 //! [`DbError`]).
 
+pub mod blob;
 pub mod cluster;
+pub mod crypto;
 pub mod datetime;
 pub mod delta;
 pub mod error;
@@ -14,7 +16,9 @@ pub mod shard;
 pub mod ssrf;
 pub mod text;
 
+pub use blob::{record_chunk_layout, CHUNK_SIZES_FIELD, CHUNK_SIZE_FIELD};
 pub use cluster::ClusterConfig;
+pub use crypto::constant_time_eq;
 pub use datetime::{number_to_epoch_ms, parse_date_str, ParsedDate, SECONDS_EPOCH_THRESHOLD};
 pub use delta::{apply_patch, JsonPatch, PatchError, PatchOperation};
 pub use error::{DbError, DbResult};

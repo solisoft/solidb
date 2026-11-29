@@ -131,6 +131,10 @@ pub fn create_router(
     blob_rebalance_worker: Option<Arc<crate::sharding::BlobRebalanceWorker>>,
     _api_port: u16,
 ) -> Router {
+    crate::sync::worker::register_api_key_hooks(
+        super::auth::note_replicated_api_key_upsert,
+        super::auth::note_replicated_api_key_delete,
+    );
     // What a delete cascades into through a foreign key is written by
     // storage, below the handlers that feed the replication log: have it
     // logged as the writes it is, after the delete that caused it.
@@ -980,18 +984,18 @@ pub fn create_router(
         // Internal Blob Replication endpoint
         .route(
             "/_internal/blob/replicate/{db}/{collection}/{key}",
-            post(crate::sync::blob_replication::receive_blob_replication)
+            post(super::handlers::blob_replication::receive_blob_replication)
                 .layer(DefaultBodyLimit::max(500 * 1024 * 1024)),
         )
         // Internal Blob Chunk fetch endpoint
         .route(
             "/_internal/blob/replicate/{db}/{collection}/{key}/chunk/{chunk_idx}",
-            get(crate::sync::blob_replication::get_blob_chunk),
+            get(super::handlers::blob_replication::get_blob_chunk),
         )
         // Internal Blob Upload endpoint (for shard coordinator forwarding)
         .route(
             "/_internal/blob/upload/{db}/{collection}",
-            post(crate::sync::blob_replication::receive_blob_upload)
+            post(super::handlers::blob_replication::receive_blob_upload)
                 .layer(DefaultBodyLimit::max(500 * 1024 * 1024)),
         )
         // WebSocket route (outside auth middleware - uses token in query param)

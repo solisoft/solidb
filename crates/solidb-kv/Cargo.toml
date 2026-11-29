@@ -1,0 +1,23 @@
+[package]
+name = "solidb-kv"
+version = "3.1.2"
+edition = "2021"
+description = "KV storage engine abstraction (solistore and optional RocksDB) for SoliDB"
+license-file = "../../LICENCE.md"
+repository = "https://github.com/solisoft/solidb"
+
+[features]
+default = ["engine-solistore"]
+engine-solistore = ["dep:solistore"]
+engine-rocksdb = ["dep:rust-rocksdb"]
+
+[dependencies]
+bytes = "1"
+rust-rocksdb = { version = "0.53", optional = true }
+solidb-types = { path = "../solidb-types" }
+solistore = { version = "0.4.2", optional = true }
+sysinfo = "0.38"
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3.10"

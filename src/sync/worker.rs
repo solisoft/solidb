@@ -832,7 +832,7 @@ impl SyncWorker {
                                 );
                             } else {
                                 for doc in &api_key_docs {
-                                    crate::server::auth::note_replicated_api_key_upsert(doc);
+                                    notify_api_key_upsert(doc);
                                 }
                             }
                         }
@@ -868,7 +868,7 @@ impl SyncWorker {
                             // auth cache so revoked keys stop authenticating here.
                             if database == "_system" && collection == "_api_keys" {
                                 for key in &keys_to_delete {
-                                    crate::server::auth::note_replicated_api_key_delete(key);
+                                    notify_api_key_delete(key);
                                 }
                             }
                             let _ =
@@ -999,7 +999,7 @@ impl SyncWorker {
                                     entry.document_key, e
                                 );
                             } else if let Some(ref doc) = api_key_doc {
-                                crate::server::auth::note_replicated_api_key_upsert(doc);
+                                notify_api_key_upsert(doc);
                             }
                         }
                     }
@@ -1021,7 +1021,7 @@ impl SyncWorker {
                 // Evict replicated _api_keys deletes from the in-memory auth
                 // cache so revoked keys stop authenticating here.
                 if entry.database == "_system" && entry.collection == "_api_keys" {
-                    crate::server::auth::note_replicated_api_key_delete(&entry.document_key);
+                    notify_api_key_delete(&entry.document_key);
                 }
             }
             Operation::CreateDatabase => {
@@ -2482,6 +2482,30 @@ fn columnar_in_full_sync(operation: Operation) -> bool {
 /// Create a command channel for the sync worker
 pub fn create_command_channel() -> (mpsc::Sender<SyncCommand>, mpsc::Receiver<SyncCommand>) {
     mpsc::channel(100)
+}
+
+static API_KEY_UPSERT_HOOK: std::sync::OnceLock<fn(&serde_json::Value)> =
+    std::sync::OnceLock::new();
+static API_KEY_DELETE_HOOK: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+
+/// Register callbacks invoked when replicated `_system._api_keys` mutations are
+/// applied so the server's in-memory API key cache stays in sync without `sync`
+/// depending on `server`.
+pub fn register_api_key_hooks(on_upsert: fn(&serde_json::Value), on_delete: fn(&str)) {
+    let _ = API_KEY_UPSERT_HOOK.set(on_upsert);
+    let _ = API_KEY_DELETE_HOOK.set(on_delete);
+}
+
+fn notify_api_key_upsert(doc: &serde_json::Value) {
+    if let Some(f) = API_KEY_UPSERT_HOOK.get() {
+        f(doc);
+    }
+}
+
+fn notify_api_key_delete(id: &str) {
+    if let Some(f) = API_KEY_DELETE_HOOK.get() {
+        f(id);
+    }
 }
 
 #[cfg(test)]

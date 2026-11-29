@@ -245,7 +245,7 @@ impl ClusterManager {
 
                     gate.retain(&live);
 
-                    let sysinfo = crate::server::handlers::cluster::collect_sysinfo(&mut sys);
+                    let sysinfo = crate::cluster::stats::collect_sysinfo(&mut sys);
 
                     Some(NodeBasicStats {
                         total_chunk_count,

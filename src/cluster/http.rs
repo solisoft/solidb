@@ -188,7 +188,7 @@ pub fn verify_signed_request(
         return false;
     }
     let expected = request_mac(secret, ts, nonce, method, path_and_query);
-    if !crate::server::auth::constant_time_eq(expected.as_bytes(), sig.as_bytes()) {
+    if !solidb_types::constant_time_eq(expected.as_bytes(), sig.as_bytes()) {
         return false;
     }
     // Only a correctly signed nonce reaches the cache, so strangers cannot

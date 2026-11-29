@@ -12,7 +12,7 @@ pub mod scripting;
 pub mod sdbql;
 pub mod server;
 pub mod sharding;
-pub mod sql;
+pub use solidb_sql as sql;
 pub mod storage;
 pub mod transaction;
 pub mod triggers;

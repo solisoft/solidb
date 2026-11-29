@@ -10,16 +10,19 @@
 use std::fmt;
 use std::ops::Deref;
 
-use crate::error::DbError;
+use solidb_types::DbError;
+
+pub mod memory_limit;
+pub mod profile;
 
 #[cfg(feature = "engine-solistore")]
 #[cfg(all(feature = "engine-rocksdb", feature = "engine-solistore"))]
 pub mod migrate;
 #[cfg(feature = "engine-rocksdb")]
-pub(crate) mod rocks;
+pub mod rocks;
 mod select;
 #[cfg(feature = "engine-solistore")]
-pub(crate) mod solistore;
+pub mod solistore;
 
 pub use select::{open, open_sync_log, EngineKind};
 
@@ -50,7 +53,7 @@ pub enum IterMode<'a> {
 
 impl<'a> IterMode<'a> {
     #[cfg(feature = "engine-rocksdb")]
-    pub(crate) fn to_rocks(self) -> rust_rocksdb::IteratorMode<'a> {
+    pub fn to_rocks(self) -> rust_rocksdb::IteratorMode<'a> {
         match self {
             IterMode::Start => rust_rocksdb::IteratorMode::Start,
             IterMode::End => rust_rocksdb::IteratorMode::End,
@@ -64,7 +67,7 @@ impl<'a> IterMode<'a> {
     }
 
     #[cfg(feature = "engine-solistore")]
-    pub(crate) fn to_solistore(self) -> ::solistore::IteratorMode<'a> {
+    pub fn to_solistore(self) -> ::solistore::IteratorMode<'a> {
         use ::solistore::{Direction as D, IteratorMode as M};
         match self {
             IterMode::Start => M::Start,
@@ -102,7 +105,7 @@ impl KvReadOptions {
     }
 
     #[cfg(feature = "engine-rocksdb")]
-    pub(crate) fn to_rocks(&self) -> rust_rocksdb::ReadOptions {
+    pub fn to_rocks(&self) -> rust_rocksdb::ReadOptions {
         let mut opts = rust_rocksdb::ReadOptions::default();
         if self.readahead > 0 {
             opts.set_readahead_size(self.readahead);
@@ -117,7 +120,7 @@ impl KvReadOptions {
     }
 
     #[cfg(feature = "engine-solistore")]
-    pub(crate) fn to_solistore(&self) -> ::solistore::ReadOptions {
+    pub fn to_solistore(&self) -> ::solistore::ReadOptions {
         // Readahead does not apply: solistore reads with pread and lets the
         // OS read ahead.
         ::solistore::ReadOptions {
@@ -155,7 +158,7 @@ impl From<::solistore::Error> for KvError {
 }
 
 impl KvError {
-    pub(crate) fn new(message: impl Into<String>) -> Self {
+    pub fn new(message: impl Into<String>) -> Self {
         KvError(message.into())
     }
 }
@@ -299,7 +302,7 @@ impl Kv {
     /// The solistore database under this one, for what only it can do
     /// (`Db::ingest`, used by the migration tool).
     #[cfg(all(feature = "engine-solistore", feature = "engine-rocksdb"))]
-    pub(crate) fn as_solistore(&self) -> Option<&::solistore::Db> {
+    pub fn as_solistore(&self) -> Option<&::solistore::Db> {
         match &self.engine {
             Engine::Solistore(db) => Some(db),
             #[cfg(feature = "engine-rocksdb")]

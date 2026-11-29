@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use super::select::{record, EngineKind};
 use super::{Direction, IterMode, Kv, KvBatch, KvCf, KvError};
-use crate::storage::pending_drops::MARKER_PREFIX;
+use crate::profile::PENDING_DROP_MARKER_PREFIX as MARKER_PREFIX;
 
 /// Column families a 2.x data directory holds. Anything else is a 1.x
 /// per-collection family that the server's own migration has not moved

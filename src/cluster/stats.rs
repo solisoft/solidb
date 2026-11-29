@@ -12,6 +12,37 @@ use tokio::time::{interval, Duration};
 use tracing::error;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SysInfo {
+    pub memory_used_bytes: u64,
+    pub memory_total_mb: u64,
+    pub cpu_usage_percent: f32,
+}
+
+/// Extract sysinfo data under a short lock.
+pub fn collect_sysinfo(sys: &mut sysinfo::System) -> SysInfo {
+    sys.refresh_memory();
+    let pid = sysinfo::get_current_pid().ok();
+
+    let (memory_used_bytes, cpu_usage_percent) = if let Some(p) = pid {
+        use sysinfo::ProcessesToUpdate;
+        sys.refresh_processes(ProcessesToUpdate::Some(&[p]), false);
+        sys.process(p)
+            .map(|proc| (proc.memory(), proc.cpu_usage()))
+            .unwrap_or((0, 0.0))
+    } else {
+        (0, 0.0)
+    };
+
+    let memory_total_mb = sys.total_memory() / (1024 * 1024);
+
+    SysInfo {
+        memory_used_bytes,
+        memory_total_mb,
+        cpu_usage_percent,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NodeBasicStats {
     pub total_chunk_count: u64,
     pub total_file_count: u64,

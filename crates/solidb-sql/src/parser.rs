@@ -1,5 +1,5 @@
 use super::lexer::{SqlLexer, Token};
-use crate::error::{DbError, DbResult};
+use solidb_types::error::{DbError, DbResult};
 
 /// SQL Abstract Syntax Tree types
 

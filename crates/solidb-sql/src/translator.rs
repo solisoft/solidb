@@ -2,7 +2,7 @@ use super::parser::{
     BinaryOp, DeleteStatement, InsertStatement, JoinClause, OrderByItem, SelectColumn,
     SelectStatement, SqlExpr, SqlParser, SqlStatement, UpdateStatement,
 };
-use crate::error::DbResult;
+use solidb_types::error::DbResult;
 
 /// Translates SQL to SDBQL
 pub fn translate_sql_to_sdbql(sql: &str) -> DbResult<String> {

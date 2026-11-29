@@ -508,7 +508,7 @@ impl<'a> QueryExecutor<'a> {
     /// Note the tags `query` reads its columnar collections at (card #981):
     /// one per collection, and only on a columnar collection.
     pub(crate) fn note_columnar_tags(&self, query: &crate::sdbql::Query) -> DbResult<()> {
-        let tags = crate::storage::query_cache::columnar_tags(query)?;
+        let tags = crate::sdbql::query_cache::columnar_tags(query)?;
         if tags.is_empty() {
             return Ok(());
         }

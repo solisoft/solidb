@@ -252,7 +252,7 @@ pub fn create_upload_function(
             JsonValue::String(mime_type.to_string()),
         );
         metadata.insert("chunks".to_string(), JsonValue::Number(chunk_index.into()));
-        crate::server::handlers::blob_range::record_chunk_layout(&mut metadata, &chunk_sizes);
+        solidb_types::record_chunk_layout(&mut metadata, &chunk_sizes);
         metadata.insert(
             "created_at".to_string(),
             JsonValue::String(chrono::Utc::now().to_rfc3339()),

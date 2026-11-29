@@ -21,9 +21,10 @@ use axum::{
 };
 use serde_json::{json, Value};
 use solidb::scripting::ScriptStats;
+use solidb::sdbql::query_cache;
 use solidb::sdbql::QueryPrincipal;
 use solidb::server::routes::create_router;
-use solidb::storage::{query_cache, StorageEngine};
+use solidb::storage::StorageEngine;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tempfile::TempDir;

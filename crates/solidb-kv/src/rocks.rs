@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use rust_rocksdb::{BlockBasedOptions, Cache, ColumnFamilyDescriptor, DBCompressionType, Options};
 
 use super::{Kv, KvError, KvMemory, RawRocks};
-use crate::storage::engine::profile;
+use crate::profile::profile;
 
 /// Shared block cache used by all column families (and all DB instances).
 /// Without an explicit table factory, each CF gets its own private default
@@ -61,8 +61,8 @@ pub(super) fn tuned_cf_options() -> Options {
 
 /// Open (or create) the main database at `path` with every existing column
 /// family, creating those in `required` that are missing. Tuned by the
-/// process-wide [`crate::storage::engine::EngineProfile`].
-pub(crate) fn open(path: &Path, required: &[&str]) -> Result<Kv, KvError> {
+/// process-wide [`crate::profile::EngineProfile`].
+pub fn open(path: &Path, required: &[&str]) -> Result<Kv, KvError> {
     // Configure RocksDB options with performance optimizations
     let mut opts = Options::default();
     opts.create_if_missing(true);
@@ -157,7 +157,7 @@ pub(crate) fn open(path: &Path, required: &[&str]) -> Result<Kv, KvError> {
 
 /// Open (or create) the replication log's database: default column family
 /// only, sized for an append-mostly log.
-pub(crate) fn open_sync_log(path: &Path) -> Result<Kv, KvError> {
+pub fn open_sync_log(path: &Path) -> Result<Kv, KvError> {
     let mut opts = Options::default();
     opts.create_if_missing(true);
     opts.set_max_write_buffer_number(4);

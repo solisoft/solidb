@@ -5,12 +5,12 @@ use crate::sdbql::executor::SmallRaw;
 use crate::sdbql::{Fact, Query, QueryExecutor};
 // Shared with the HTTP /cursor handler so both protocols cache, invalidate,
 // and decide what needs the blocking pool on exactly the same terms.
+use crate::sdbql::query_cache;
 use crate::server::handlers::query::{
     expression_is_heavy, invalidate_collections, is_long_running_query, is_small_local_scan,
     mutated_collections,
 };
 use crate::server::query_metrics::{Observation, QueryKind};
-use crate::storage::query_cache;
 use std::collections::HashMap;
 
 /// Query execution timeout over the binary protocol, matching the HTTP

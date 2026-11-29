@@ -766,7 +766,7 @@ impl SyncServer {
         let expected_hmac =
             Self::compute_hmac_with_timestamp(&challenge, timestamp, &nonce, keyfile_path)?;
 
-        if crate::server::auth::constant_time_eq(&client_hmac, &expected_hmac) {
+        if solidb_types::constant_time_eq(&client_hmac, &expected_hmac) {
             let _ = ConnectionPool::write_message(
                 &mut stream,
                 &SyncMessage::AuthResult {

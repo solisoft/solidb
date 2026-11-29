@@ -4688,8 +4688,9 @@ dependencies = [
  "slug",
  "solidb-cli",
  "solidb-client",
+ "solidb-kv",
+ "solidb-sql",
  "solidb-types",
- "solistore",
  "subtle",
  "sysinfo",
  "tempfile",
@@ -4775,6 +4776,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "solidb-kv"
+version = "3.1.2"
+dependencies = [
+ "bytes",
+ "rust-rocksdb",
+ "solidb-types",
+ "solistore",
+ "sysinfo",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "solidb-sql"
+version = "3.1.2"
+dependencies = [
+ "solidb-types",
+]
+
+[[package]]
 name = "solidb-types"
 version = "3.1.2"
 dependencies = [
@@ -4783,6 +4804,7 @@ dependencies = [
  "hostname",
  "serde",
  "serde_json",
+ "subtle",
  "thiserror 2.0.18",
  "tokio",
  "tracing",

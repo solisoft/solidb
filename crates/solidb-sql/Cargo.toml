@@ -1,0 +1,10 @@
+[package]
+name = "solidb-sql"
+version = "3.1.2"
+edition = "2021"
+description = "SQL-to-SDBQL lexer, parser, and translator for SoliDB"
+license-file = "../../LICENCE.md"
+repository = "https://github.com/solisoft/solidb"
+
+[dependencies]
+solidb-types = { path = "../solidb-types" }
