@@ -104,7 +104,7 @@ pub struct ColumnarShards {
     pub num_shards: u16,
     pub shard_key: String,
     pub replication_factor: u16,
-    pub assignments: HashMap<u16, crate::sharding::coordinator::ShardAssignment>,
+    pub assignments: HashMap<u16, solidb_types::ShardAssignment>,
 }
 
 /// Column definition for columnar collections
@@ -3919,7 +3919,7 @@ fn time_bucket(value: &Value, interval: &str) -> String {
 /// alone, any fraction of a second, an offset or none (then UTC); a number
 /// is milliseconds, or seconds below `SECONDS_EPOCH_THRESHOLD`.
 fn instant(value: &Value) -> Option<i64> {
-    use crate::sdbql::executor::utils::{number_to_epoch_ms, parse_date_str};
+    use solidb_types::{number_to_epoch_ms, parse_date_str};
     match value {
         Value::Number(number) => number_to_epoch_ms(number).ok()?.checked_mul(1000),
         Value::String(text) => Some(parse_date_str(text)?.to_utc().timestamp_micros()),
@@ -4008,7 +4008,7 @@ fn instant_ends(bounds: Bounds, filter: &ColumnFilter) -> Option<(bool, bool)> {
     let Bounds::Int(low, high) = bounds else {
         return None;
     };
-    let threshold = crate::sdbql::executor::utils::SECONDS_EPOCH_THRESHOLD as i64;
+    let threshold = solidb_types::SECONDS_EPOCH_THRESHOLD as i64;
     let unit = |value: i64| (value <= -threshold) as i8 - (value >= threshold) as i8;
     if unit(low) != unit(high) {
         return None;

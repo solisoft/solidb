@@ -1,8 +1,8 @@
 //! Help overlay view
 
 use super::View;
-use crate::cli::tui::app::AppContext;
-use crate::cli::tui::ui::widgets;
+use crate::tui::app::AppContext;
+use crate::tui::ui::widgets;
 use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::{
     prelude::*,

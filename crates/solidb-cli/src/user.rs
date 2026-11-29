@@ -19,8 +19,7 @@ use reqwest::{Method, Url};
 use serde::Deserialize;
 use std::io::{BufRead, IsTerminal};
 
-#[path = "../bin/shared/password.rs"]
-mod password;
+use crate::password;
 
 /// Environment variable naming the server, read when `--server` is absent.
 pub const SERVER_ENV: &str = "SOLIDB_URL";

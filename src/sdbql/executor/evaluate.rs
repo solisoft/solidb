@@ -1679,7 +1679,7 @@ impl<'a> QueryExecutor<'a> {
             .map(|s| s.to_string());
         let db = self.database.as_deref().unwrap_or("_system");
         let client =
-            crate::server::llm_client::LLMClient::from_storage(self.storage, db, provider, model)?;
+            crate::storage::llm_client::LLMClient::from_storage(self.storage, db, provider, model)?;
         if let Some(arr) = text_or_arr.as_array() {
             let texts: Vec<&str> = arr.iter().filter_map(Value::as_str).collect();
             let vecs = client.embed_batch_blocking(&texts)?;
@@ -1706,16 +1706,16 @@ impl<'a> QueryExecutor<'a> {
         let schema = &args[1];
         let db = self.database.as_deref().unwrap_or("_system");
         if let Ok(client) =
-            crate::server::llm_client::LLMClient::from_storage(self.storage, db, None, None)
+            crate::storage::llm_client::LLMClient::from_storage(self.storage, db, None, None)
         {
             let prompt = format!(
                 "Extract a JSON object matching this schema from the text. Return JSON only.\nSchema: {}\nText: {}",
                 schema, text
             );
-            let sys = crate::server::llm_client::Message::system(
+            let sys = crate::storage::llm_client::Message::system(
                 "You extract structured JSON. No markdown.",
             );
-            let user = crate::server::llm_client::Message::user(&prompt);
+            let user = crate::storage::llm_client::Message::user(&prompt);
             if let Ok(resp) = client.chat_blocking(vec![sys, user]) {
                 let trimmed = resp
                     .trim()

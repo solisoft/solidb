@@ -6,7 +6,7 @@
 
 use super::community::Community;
 use crate::error::DbResult;
-use crate::server::llm_client::{LLMClient, Message};
+use crate::storage::llm_client::{LLMClient, Message};
 use serde_json::Value;
 use std::collections::HashMap;
 

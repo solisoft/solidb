@@ -69,10 +69,7 @@ struct DirtyVecEntry {
 /// tools) used to read each other's configs. An entry is served only while its
 /// database is the same live instance, since a freed address can be reused.
 /// Legacy (per-CF) collections are not cached: their id is a reusable name.
-type ShardConfigEntry = (
-    Weak<DB>,
-    Option<crate::sharding::coordinator::CollectionShardConfig>,
-);
+type ShardConfigEntry = (Weak<DB>, Option<solidb_types::CollectionShardConfig>);
 static SHARD_CONFIGS: Lazy<DashMap<(usize, KsId), ShardConfigEntry>> = Lazy::new(DashMap::new);
 
 static DIRTY_VECTOR_INDEXES: Lazy<DashMap<(usize, crate::storage::keyspace::KsId), DirtyVecEntry>> =
@@ -454,10 +451,7 @@ impl Collection {
     // ==================== Sharding Configuration ====================
 
     /// Set sharding configuration for this collection
-    pub fn set_shard_config(
-        &self,
-        config: &crate::sharding::coordinator::CollectionShardConfig,
-    ) -> DbResult<()> {
+    pub fn set_shard_config(&self, config: &solidb_types::CollectionShardConfig) -> DbResult<()> {
         // A foreign key is checked against this node's documents only.
         if config.num_shards > 0 && self.fk().is_some() {
             return Err(DbError::OperationNotSupported(format!(
@@ -498,7 +492,7 @@ impl Collection {
     }
 
     /// Get sharding configuration for this collection (None if not sharded)
-    pub fn get_shard_config(&self) -> Option<crate::sharding::coordinator::CollectionShardConfig> {
+    pub fn get_shard_config(&self) -> Option<solidb_types::CollectionShardConfig> {
         let cached = matches!(self.ks.id(), KsId::Shared(_));
         if cached {
             if let Some(entry) = SHARD_CONFIGS.get(&self.shard_config_key()) {
@@ -509,7 +503,7 @@ impl Collection {
             }
         }
         let cf = self.ks.handle(&self.db)?;
-        let config: Option<crate::sharding::coordinator::CollectionShardConfig> = self
+        let config: Option<solidb_types::CollectionShardConfig> = self
             .db
             .get_ks(&cf, SHARD_CONFIG_KEY.as_bytes())
             .ok()
@@ -529,10 +523,7 @@ impl Collection {
     }
 
     /// Save shard table to storage (persisting assignments)
-    pub fn set_shard_table(
-        &self,
-        table: &crate::sharding::coordinator::ShardTable,
-    ) -> DbResult<()> {
+    pub fn set_shard_table(&self, table: &solidb_types::ShardTable) -> DbResult<()> {
         let cf = self
             .ks
             .handle(&self.db)
@@ -547,7 +538,7 @@ impl Collection {
     }
 
     /// Load shard table from storage
-    pub fn get_stored_shard_table(&self) -> Option<crate::sharding::coordinator::ShardTable> {
+    pub fn get_stored_shard_table(&self) -> Option<solidb_types::ShardTable> {
         let cf = self.ks.handle(&self.db)?;
 
         self.db

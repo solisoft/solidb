@@ -1,6 +1,6 @@
 //! Main layout components for TUI
 
-use crate::cli::tui::app::{AppContext, CurrentView};
+use crate::tui::app::{AppContext, CurrentView};
 use ratatui::{
     prelude::*,
     widgets::{Block, Borders, List, ListItem, Paragraph},

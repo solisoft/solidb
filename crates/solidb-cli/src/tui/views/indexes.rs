@@ -1,8 +1,8 @@
 //! Indexes view - manage collection indexes
 
 use super::View;
-use crate::cli::tui::app::AppContext;
-use crate::cli::tui::client::{IndexInfo, TuiClient};
+use crate::tui::app::AppContext;
+use crate::tui::client::{IndexInfo, TuiClient};
 use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::{
     prelude::*,

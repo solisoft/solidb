@@ -1,9 +1,9 @@
 use super::*;
 use crate::error::{DbError, DbResult};
-use crate::server::llm_client::LLMClient;
 use crate::storage::index::{
     extract_field_value, VectorIndexConfig, VectorIndexStats, VectorQuantization,
 };
+use crate::storage::llm_client::LLMClient;
 use crate::storage::vector::{VectorIndex, VectorSearchResult};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

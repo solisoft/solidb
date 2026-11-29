@@ -765,11 +765,7 @@ impl Collection {
     /// cannot lose one another's changes. The patch sees the document as a
     /// client does (system fields included); the write keeps `_created_at` and
     /// renews `_rev` and `_updated_at`. `DocumentNotFound` if there is no base.
-    pub fn patch_document(
-        &self,
-        key: &str,
-        patch: &crate::sync::delta::JsonPatch,
-    ) -> DbResult<Document> {
+    pub fn patch_document(&self, key: &str, patch: &solidb_types::JsonPatch) -> DbResult<Document> {
         if self.collection_type.read().as_str() == "timeseries" {
             return Err(DbError::OperationNotSupported(
                 "Update operations are not allowed on timeseries collections".to_string(),
@@ -780,7 +776,7 @@ impl Collection {
             let old_value = old_doc.to_value();
 
             let mut patched = old_value.clone();
-            crate::sync::delta::apply_patch(&mut patched, patch)
+            solidb_types::apply_patch(&mut patched, patch)
                 .map_err(|e| DbError::BadRequest(format!("patch does not apply: {:?}", e)))?;
 
             let mut doc = Document::with_key(&self.name, key.to_string(), patched);

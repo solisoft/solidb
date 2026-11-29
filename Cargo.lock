@@ -4641,14 +4641,12 @@ dependencies = [
  "clap",
  "colored",
  "cookie",
- "crossterm 0.29.0",
  "csv",
  "cuckoofilter",
  "dashmap",
  "deunicode",
  "dotenvy",
  "fastbloom",
- "flate2",
  "foldhash 0.2.0",
  "fuser",
  "futures",
@@ -4666,7 +4664,6 @@ dependencies = [
  "md5",
  "mlua",
  "nanoid",
- "notify",
  "once_cell",
  "opentelemetry",
  "parking_lot",
@@ -4674,7 +4671,6 @@ dependencies = [
  "prometheus",
  "rand 0.8.7",
  "rand_core 0.6.4",
- "ratatui",
  "rayon",
  "regex",
  "reqwest 0.13.2",
@@ -4689,13 +4685,13 @@ dependencies = [
  "serde_json",
  "serde_urlencoded",
  "sha2",
- "similar",
  "slug",
+ "solidb-cli",
  "solidb-client",
+ "solidb-types",
  "solistore",
  "subtle",
  "sysinfo",
- "tar",
  "tempfile",
  "thiserror 2.0.18",
  "tikv-jemalloc-ctl",
@@ -4705,18 +4701,15 @@ dependencies = [
  "tokio-rustls",
  "tokio-test",
  "tokio-tungstenite",
- "toml 1.1.2+spec-1.1.0",
  "tower",
  "tower-http",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
- "tui-textarea",
  "ulid",
  "url",
  "uuid",
  "uuid7",
- "walkdir",
  "x25519-dalek",
 ]
 
@@ -4732,6 +4725,32 @@ dependencies = [
  "serde_json",
  "solidb-client",
  "tokio",
+]
+
+[[package]]
+name = "solidb-cli"
+version = "3.1.2"
+dependencies = [
+ "anyhow",
+ "clap",
+ "colored",
+ "crossterm 0.29.0",
+ "dotenvy",
+ "flate2",
+ "mlua",
+ "notify",
+ "ratatui",
+ "regex",
+ "reqwest 0.13.2",
+ "rpassword",
+ "serde",
+ "serde_json",
+ "similar",
+ "tar",
+ "tempfile",
+ "toml 1.1.2+spec-1.1.0",
+ "tui-textarea",
+ "walkdir",
 ]
 
 [[package]]
@@ -4752,6 +4771,22 @@ dependencies = [
  "tokio-test",
  "tracing",
  "uniffi",
+ "uuid",
+]
+
+[[package]]
+name = "solidb-types"
+version = "3.1.2"
+dependencies = [
+ "axum",
+ "chrono",
+ "hostname",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "url",
  "uuid",
 ]
 

@@ -11,9 +11,9 @@
 
 use super::QueueWorker;
 use crate::error::DbError;
-use crate::server::llm_client::LLMClient;
 use crate::storage::collection::vector::{pending_embed_count, release_pending_embed};
 use crate::storage::index::{extract_field_value, VectorIndexConfig};
+use crate::storage::llm_client::LLMClient;
 use crate::storage::Collection;
 
 /// Max documents embedded per (collection, index) per sweep — bounds a single

@@ -14,7 +14,7 @@ pub use help::HelpView;
 pub use indexes::IndexesView;
 pub use query::QueryView;
 
-use crate::cli::tui::app::AppContext;
+use crate::tui::app::AppContext;
 use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::prelude::*;
 

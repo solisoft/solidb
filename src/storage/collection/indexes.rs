@@ -947,7 +947,7 @@ impl Collection {
         let Some(value) = values.first().filter(|v| !v.is_null()) else {
             return Vec::new();
         };
-        let text = crate::sdbql::executor::builtins::string::text_of(value);
+        let text = solidb_types::text_of(value);
         crate::storage::index::text_trigrams(&text)
             .into_iter()
             .map(|gram| {

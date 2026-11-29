@@ -1,5 +1,11 @@
 [workspace]
-members = ["clients/rust-client", "sdbql-core", "benchmarks"]
+members = [
+    "crates/solidb-types",
+    "crates/solidb-cli",
+    "clients/rust-client",
+    "sdbql-core",
+    "benchmarks",
+]
 exclude = ["fuzz", "benchmarks/compare", "faults", "tray"]
 
 [package]
@@ -18,6 +24,10 @@ categories = ["database", "web-programming::http-server"]
 include = ["src/**/*", "README.md", "LICENCE.md", "Cargo.toml", "docs/**/*"]
 
 [dependencies]
+# Internal workspace crates
+solidb-types = { path = "crates/solidb-types", features = ["http"] }
+solidb-cli = { path = "crates/solidb-cli" }
+
 # Async runtime
 tokio = { version = "1.35", features = ["full"] }
 
@@ -183,21 +193,7 @@ cuckoofilter = { version = "0.5", features = ["serde_support"] }
 parking_lot = { version = "0.12", features = ["send_guard"] }
 dashmap = "6"
 
-# Self-update
-flate2 = "1"           # Gzip decompression
-tar = "0.4"            # Tar archive extraction
-
-# CLI Script Development
-notify = "8"           # File system watcher
-toml = "1.0"           # Config file parsing
-walkdir = "2"          # Directory traversal
-similar = "2"          # Diff generation
-rpassword = "7"        # Secure password input
-
-# TUI
-ratatui = "0.29"       # TUI framework
-crossterm = "0.29"     # Cross-platform terminal backend
-tui-textarea = { version = "0.7", features = ["search"] }   # Multi-line text editor widget
+rpassword = "7"        # Secure password input (used by solidb-dump/restore)
 
 # Default binary
 [[bin]]
@@ -281,6 +277,12 @@ opt-level = 3
 [profile.ci.package.solidb]
 opt-level = 1
 
+[profile.ci.package.solidb-types]
+opt-level = 1
+
+[profile.ci.package.solidb-cli]
+opt-level = 1
+
 [profile.ci.package.sdbql-core]
 opt-level = 1
 
@@ -361,7 +363,7 @@ bench-tests = []
 # Lua REPL, trigger and job scripts, `solidb scripts test`. Off by default:
 # without it scripts are still stored, listed and synced, and running one is
 # refused as `--no-lua` refuses it. Builds Lua 5.4 from source (`vendored`).
-lua = ["dep:mlua", "dep:image", "dep:cookie", "dep:time"]
+lua = ["dep:mlua", "dep:image", "dep:cookie", "dep:time", "solidb-cli/lua"]
 
 # Benchmarks living in tests/. Every test in these six files is
 # `#[test] #[ignore]`, so they were paying a full release link each and never

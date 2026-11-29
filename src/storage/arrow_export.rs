@@ -213,7 +213,7 @@ fn failed(e: impl std::fmt::Display) -> DbError {
 /// The milliseconds a timestamp value names, as the SDBQL date functions
 /// read it.
 fn instant(value: &Value) -> Option<i64> {
-    use crate::sdbql::executor::utils::{number_to_epoch_ms, parse_date_str};
+    use solidb_types::{number_to_epoch_ms, parse_date_str};
     match value {
         Value::Number(n) => number_to_epoch_ms(n).ok(),
         Value::String(s) => parse_date_str(s).map(|d| d.to_utc().timestamp_millis()),

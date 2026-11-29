@@ -27,14 +27,14 @@ fn fetch_max_bytes() -> usize {
 /// resolves DNS synchronously, so it runs on the blocking pool.
 async fn validate_fetch_target(
     url: &str,
-) -> Result<(url::Url, crate::server::ssrf::ValidatedTarget), String> {
+) -> Result<(url::Url, solidb_types::ssrf::ValidatedTarget), String> {
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return Err("only http and https schemes are allowed".into());
     }
     let parsed = url::Url::parse(url).map_err(|e| format!("invalid URL: {}", e))?;
     let for_check = parsed.clone();
     let target = tokio::task::spawn_blocking(move || {
-        crate::server::ssrf::validate_public_url_target(&for_check)
+        solidb_types::ssrf::validate_public_url_target(&for_check)
     })
     .await
     .map_err(|e| format!("validation task failed: {}", e))??;

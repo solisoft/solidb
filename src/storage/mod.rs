@@ -30,6 +30,7 @@ pub mod keyspace;
 pub mod keyspace_gc;
 pub mod keyspace_migration;
 pub mod kv;
+pub mod llm_client;
 pub mod memory_limit;
 pub mod pending_drops;
 pub mod protected;

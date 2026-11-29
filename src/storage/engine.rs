@@ -8,9 +8,9 @@ use std::sync::{Arc, OnceLock, RwLock};
 use super::collection::Collection;
 use super::database::Database;
 use super::pending_drops::{Claim, PendingCfDrops};
-use crate::cluster::ClusterConfig;
 use crate::error::{DbError, DbResult};
 use crate::transaction::manager::TransactionManager;
+use solidb_types::ClusterConfig;
 
 /// Metadata column family name
 pub(crate) const META_CF: &str = "_meta";

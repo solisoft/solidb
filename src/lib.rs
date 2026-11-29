@@ -1,4 +1,4 @@
-pub mod cli;
+pub use solidb_cli as cli;
 pub mod cluster;
 #[cfg(unix)]
 pub mod daemon;

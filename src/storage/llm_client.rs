@@ -43,7 +43,7 @@ async fn upstream_error(provider: &str, response: reqwest::Response) -> DbError 
 /// server issue requests from its own network position.
 ///
 /// Reuses the guard the webhook path already uses
-/// ([`crate::server::ssrf::validate_public_url_target`]), which resolves DNS
+/// ([`solidb_types::ssrf::validate_public_url_target`]), which resolves DNS
 /// and refuses if *any* returned address is non-public — so a rebind that
 /// mixes safe and unsafe answers is refused too.
 ///
@@ -90,7 +90,7 @@ fn check_tenant_llm_url(base_url: &str, allow_private: bool) -> Result<(), DbErr
     // The URL changes far less often than it is used, so the verdict is kept
     // briefly and the common path does no DNS at all.
     let verdict = cached_verdict(base_url).unwrap_or_else(|| {
-        let v = crate::server::ssrf::validate_public_url_target(&parsed).map(|_| ());
+        let v = solidb_types::ssrf::validate_public_url_target(&parsed).map(|_| ());
         store_verdict(base_url, v.clone());
         v
     });

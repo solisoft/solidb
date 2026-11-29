@@ -5,7 +5,7 @@ pub mod columnar_handlers;
 pub mod cursor_store;
 pub mod env_handlers;
 pub mod handlers;
-pub mod llm_client;
+pub use crate::storage::llm_client;
 pub mod metrics;
 pub mod nl_handlers;
 pub mod permission_cache;

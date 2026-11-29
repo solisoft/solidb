@@ -85,7 +85,7 @@ pub fn validate_webhook_url(url: &str) -> Result<(), crate::error::DbError> {
 /// so it runs on the blocking pool rather than a runtime worker.
 async fn validate_webhook_target_async(
     parsed: &reqwest::Url,
-) -> Result<Option<crate::server::ssrf::ValidatedTarget>, crate::error::DbError> {
+) -> Result<Option<solidb_types::ssrf::ValidatedTarget>, crate::error::DbError> {
     let parsed = parsed.clone();
     tokio::task::spawn_blocking(move || validate_webhook_target(&parsed))
         .await
@@ -102,7 +102,7 @@ async fn validate_webhook_target_async(
 /// there, and the address is whatever the operator asked for.
 pub fn validate_webhook_target(
     parsed: &reqwest::Url,
-) -> Result<Option<crate::server::ssrf::ValidatedTarget>, crate::error::DbError> {
+) -> Result<Option<solidb_types::ssrf::ValidatedTarget>, crate::error::DbError> {
     let allow_loopback = std::env::var("SOLIDB_ALLOW_WEBHOOK_LOOPBACK")
         .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
         .unwrap_or(false);
@@ -120,7 +120,7 @@ pub fn validate_webhook_target(
             return Ok(None);
         }
     }
-    let target = crate::server::ssrf::validate_public_url_target(parsed).map_err(|e| {
+    let target = solidb_types::ssrf::validate_public_url_target(parsed).map_err(|e| {
         crate::error::DbError::BadRequest(format!("Webhook URL rejected (SSRF): {}", e))
     })?;
     Ok(Some(target))

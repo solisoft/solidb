@@ -1,8 +1,8 @@
 //! Databases view - browse databases and collections
 
 use super::View;
-use crate::cli::tui::app::{AppContext, CurrentView};
-use crate::cli::tui::client::{CollectionInfo, DatabaseInfo, TuiClient};
+use crate::tui::app::{AppContext, CurrentView};
+use crate::tui::client::{CollectionInfo, DatabaseInfo, TuiClient};
 use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::{
     prelude::*,

@@ -1,8 +1,8 @@
 //! Cluster view - monitor cluster status and nodes
 
 use super::View;
-use crate::cli::tui::app::AppContext;
-use crate::cli::tui::client::{ClusterStatus, TuiClient};
+use crate::tui::app::AppContext;
+use crate::tui::client::{ClusterStatus, TuiClient};
 use crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::{
     prelude::*,

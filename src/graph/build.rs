@@ -14,7 +14,7 @@ use super::community::{detect_communities, Community};
 use super::model::GraphBuilder;
 use super::summarize::{keyword_summary, llm_summary};
 use crate::error::{DbError, DbResult};
-use crate::server::llm_client::LLMClient;
+use crate::storage::llm_client::LLMClient;
 use crate::storage::{Database, StorageEngine};
 use serde_json::{json, Value};
 use std::sync::Arc;

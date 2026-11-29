@@ -5,7 +5,7 @@
 //! - [`louvain`] is a pure, seeded community-detection implementation.
 //! - [`community`] assembles labelled communities from the Louvain output.
 //! - [`summarize`] turns a community into a title/summary/keywords, via a
-//!   deterministic keyword fallback or an injected [`crate::server::llm_client::LLMClient`].
+//!   deterministic keyword fallback or an injected [`crate::storage::llm_client::LLMClient`].
 //! - [`build`] orchestrates a full run and persists it to `_`-prefixed
 //!   collections (`_graph_communities`, `_community_summaries`, `_graph_runs`).
 
