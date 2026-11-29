@@ -1,0 +1,203 @@
+<article class="post">
+<header class="post-header wrap-narrow">
+  <span class="eyebrow">Multi-model · Benchmarks</span>
+  <h1><%= post["title"] %></h1>
+  <p class="post-meta"><time datetime="<%= post["date"] %>"><%= post["display_date"] %></time> · <%= post["read_minutes"] %> min read</p>
+  <p class="post-lede">ArcadeDB is the database that looks most like SoliDB: one server that holds documents, a graph, time series and vectors. Our earlier comparisons each took a specialist of one model; this one takes the generalist, in the five harnesses at once. Before any of its figures could be published, five first passes had to be set aside, each wrong in a way that was ours. This is what they were, what the two databases measure once they are corrected, and where ArcadeDB is ahead.</p>
+  <p class="post-note">Every figure on this page was measured in the night of November 24 to 25, 2026 on one machine, one database at a time, in a container with 4 cores (8 threads) and 16 GB, the harness on other cores. SoliDB is the published 2.16.0 image; ArcadeDB is 26.11.1, from its published image. For the vector search SoliDB runs outside a container under the same limits, as in <a href="/blog/solidb-against-pgvector-lancedb-on-vector-search">the vector post</a>.</p>
+</header>
+<div class="wrap-narrow"><%- partial("blog/cover", {"post": post, "css_class": "post-cover", "loading": "eager"}) %></div>
+
+<div class="post-body wrap-narrow">
+<nav class="post-toc" aria-label="In this post">
+  <p class="post-toc-title">In this post</p>
+  <ol>
+    <li><a href="#why">Why ArcadeDB, and how it was run</a></li>
+    <li><a href="#first">Five first passes we set aside</a></li>
+    <li><a href="#documents">Documents</a></li>
+    <li><a href="#bank">Transactions</a></li>
+    <li><a href="#graph">The graph</a></li>
+    <li><a href="#ts">Time series</a></li>
+    <li><a href="#vectors">Vectors</a></li>
+    <li><a href="#limits">Where ArcadeDB is ahead, and what this does not show</a></li>
+    <li><a href="#run">Running it</a></li>
+  </ol>
+</nav>
+
+<section id="why"><h2>Why ArcadeDB, and how it was run</h2>
+<p>The comparisons published here so far set SoliDB against databases built for one thing: <a href="/blog/solidb-against-postgresql-mongodb-arangodb-surrealdb">PostgreSQL and MongoDB</a> for documents, <a href="/blog/solidb-against-neo4j-memgraph-arangodb-on-a-graph">Neo4j and Memgraph</a> for a graph, <a href="/blog/solidb-against-questdb-timescaledb-on-time-series">QuestDB and TimescaleDB</a> for time series, <a href="/blog/solidb-against-pgvector-lancedb-on-vector-search">pgvector and LanceDB</a> for vectors. ArcadeDB makes the same bet as SoliDB: all of these in one server, with transactions. It is the comparison that says the most about that bet, so it now has a configuration in each of the five harnesses.</p>
+<p>It is driven as its documentation presents it first: over its HTTP API, in its SQL, in openCypher where its Cypher is the faster of the two, and over the InfluxDB line protocol for time series points. It runs in production mode with 8 GB of page cache; its image gives the JVM three quarters of the container. Wherever the other databases run without an fsync at commit it does too (<code>txWalFlush=0</code>), and it fsyncs every commit (<code>txWalFlush=2</code>) in the durable document run and in the bank. SoliDB is driven through its native driver, as in every earlier post.</p>
+<p>One row per harness, at one client, ArcadeDB's rate as a share of SoliDB's:</p>
+<figure class="post-figure"><svg viewBox="0 0 680 304" role="img" aria-labelledby="arc-share-t">
+<title id="arc-share-t">ArcadeDB's rate as a share of SoliDB's at one client: a document read by key 39%, a durable transfer in one request 30%, a two-hop traversal 30%, an hour of one time series 2%, the bulk load of time series points 131%, a vector search at ef 100 60%.</title>
+<text x="20" y="30" font-family="Inter, sans-serif" font-size="13" fill="#9ba39c">ArcadeDB's rate as a share of SoliDB's, one client</text>
+<line x1="240" y1="46" x2="240" y2="258" stroke="#29322f"/>
+<line x1="490" y1="46" x2="490" y2="258" stroke="#f5a623" stroke-dasharray="4 4"/>
+<text x="490" y="274" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="12" fill="#f5a623">SoliDB = 100%</text>
+<text x="20" y="72" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">Document read by key</text>
+<rect x="240" y="56" width="98" height="22" rx="3" fill="#6b746c"/>
+<text x="348" y="72" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">39%</text>
+<text x="20" y="106" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">Durable transfer</text>
+<rect x="240" y="90" width="75" height="22" rx="3" fill="#6b746c"/>
+<text x="325" y="106" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">30%</text>
+<text x="20" y="140" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">Graph, two hops</text>
+<rect x="240" y="124" width="75" height="22" rx="3" fill="#6b746c"/>
+<text x="325" y="140" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">30%</text>
+<text x="20" y="174" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">Time series, 1 h of a series</text>
+<rect x="240" y="158" width="5" height="22" rx="2" fill="#6b746c"/>
+<text x="255" y="174" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">2%</text>
+<text x="20" y="208" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">Time series, bulk load</text>
+<rect x="240" y="192" width="327" height="22" rx="3" fill="#6b746c"/>
+<text x="577" y="208" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">131%</text>
+<text x="20" y="242" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">Vector search, ef 100</text>
+<rect x="240" y="226" width="150" height="22" rx="3" fill="#6b746c"/>
+<text x="400" y="242" font-family="JetBrains Mono, monospace" font-size="12" fill="#ece6d6">60%</text>
+<text x="20" y="294" font-family="Inter, sans-serif" font-size="12" fill="#6b746c">Bars share one scale starting at 0. The dashed line is SoliDB's rate on the same row. 4 cores each.</text>
+</svg><figcaption>ArcadeDB loads time series points faster than SoliDB. On the five other rows it answers between a fiftieth and three fifths of what SoliDB does.</figcaption></figure>
+<table>
+  <thead><tr><th>One client, per second</th><th>SoliDB 2.16.0</th><th>ArcadeDB 26.11.1</th></tr></thead>
+  <tbody>
+    <tr><td>Documents: one order by key</td><td>64,751</td><td>25,306</td></tr>
+    <tr><td>Bank: a transfer in one request, fsynced</td><td>16,637</td><td>4,996</td></tr>
+    <tr><td>Graph: the people within two hops</td><td>26,784</td><td>8,062</td></tr>
+    <tr><td>Time series: count and sum of an hour of one series</td><td>42,840</td><td>785</td></tr>
+    <tr><td>Time series: points loaded in bulk</td><td>1,882,352</td><td>2,464,069</td></tr>
+    <tr><td>Vectors: the ten nearest at <code>ef</code> 100 (recall@10)</td><td>2,713 (0.889)</td><td>1,626 (0.904)</td></tr>
+  </tbody>
+</table>
+</section>
+
+<section id="first"><h2>Five first passes we set aside</h2>
+<p>On November 24 a reader's comment on the graph post led us to read Memgraph's query plans, and to find that two of the queries we had written for it cost it 40 and 24,000 times what another text costs. <a href="/blog/solidb-against-neo4j-memgraph-arangodb-on-a-graph#correction">That post was corrected.</a> ArcadeDB was added the same day with that lesson fresh: read its plans, read what its documentation says to do after a load, and run the checks at full size before believing a figure. Each of the five harnesses but one had something to correct.</p>
+<ul>
+<li><strong>The graph did not finish loading.</strong> Eight loaders send batches of 2,000 edges. ArcadeDB's concurrency control is optimistic: two transactions that write the same page do not wait for each other, and the second to commit is refused. A batch of purchases writes the edge lists of most of the 10,000 products, so two such batches always collide. On 20,000 people the retries got through; on a million, one batch was given up after 20 attempts. The load stopped there, and the short passes that still ran on that graph gave 16 wrong answers to the one question that reads the purchases. Purchases now go one batch at a time, and a pass does not run on a load that failed.</li>
+<li><strong>The query we first wrote for one graph scenario was not its best.</strong> Seven texts of <code>fof_bought</code> were timed, all with the same answers. Matching the person and the product first, then asking for the purchase as a pattern on the product already held, is 14% to 22% faster at full size than our first SQL. Its profile also showed why two and three hops are better asked in its SQL than in its Cypher, which expands every path before keeping the distinct people.</li>
+<li><strong>The auditor read a total that never existed.</strong> The bank harness sums every balance while transfers run; the sum must always be the money loaded. On ArcadeDB a plain <code>SELECT sum(balance) FROM accounts</code> reads each page as it stands when the scan reaches it, so it can count a debit and miss its credit. With 10,000 accounts, 89% to 99% of the audits saw a wrong total. With 10 accounts, on one page, none did, and none on a trial with 1,000: a small pass could not see it. A transaction begun at <code>REPEATABLE_READ</code> gave the same wrong totals on a trial. The read that is right locks the type for its transaction (<code>LOCK TYPE accounts</code>), and transfers wait for it. That is the read the figures below use; no money was ever lost by a transfer, with either read.</li>
+<li><strong>The time series were read before they were laid out.</strong> ArcadeDB writes points to a mutable part that it seals into blocks once a minute, and its documentation says to compact after a bulk load and to cut the blocks at the width of the buckets most asked for. SoliDB's adapter seals SoliDB's blocks after the load; ArcadeDB's did nothing of the kind. With the compaction and five-minute blocks, ten minutes of every series went from 868 to 2,731 a second.</li>
+<li><strong>The vector index was the small one.</strong> Its default index is a single layer, which its documentation recommends under 100,000 vectors. On a million it found 47% of the true neighbours at <code>ef</code> 40. With <code>addHierarchy: true</code>, which the same page recommends above that size, 72%, and faster.</li>
+</ul>
+<p>Each of these passes is kept in the repository under the name of what was wrong with it. None of them was a defect of ArcadeDB: they were our reading of it. The audit is the exception worth knowing whatever the benchmark: on this version a sum over a table that is being written is not a snapshot unless the type is locked.</p>
+</section>
+
+<section id="documents"><h2>Documents</h2>
+<p>A million orders of about 500 bytes and 100,000 customers, indexes on the customer, the date and the status, the scenarios of <a href="/blog/solidb-against-postgresql-mongodb-arangodb-surrealdb">the first post</a>. Requests per second, the median of three runs of 20 seconds:</p>
+<table>
+  <thead><tr><th></th><th>SoliDB, 1 client</th><th>ArcadeDB, 1 client</th><th>SoliDB, 32 clients</th><th>ArcadeDB, 32 clients</th></tr></thead>
+  <tbody>
+    <tr><td>One order by key</td><td>64,751</td><td>25,306</td><td>811,340</td><td>77,602</td></tr>
+    <tr><td>A customer's orders</td><td>24,602</td><td>8,967</td><td>222,469</td><td>34,992</td></tr>
+    <tr><td>The 20 latest of a day</td><td>14,517</td><td>5,337</td><td>125,002</td><td>22,351</td></tr>
+    <tr><td>The same, with the customer's name</td><td>13,368</td><td>2,974</td><td>75,867</td><td>10,531</td></tr>
+    <tr><td>Insert an order</td><td>40,923</td><td>5,883</td><td>146,239</td><td>6,569</td></tr>
+    <tr><td>Update a status</td><td>41,938</td><td>7,878</td><td>209,424</td><td>9,067</td></tr>
+    <tr><td>Insert, fsynced</td><td>23,431</td><td>4,232</td><td>81,184</td><td>7,023</td></tr>
+    <tr><td>Update, fsynced</td><td>23,701</td><td>5,191</td><td>96,906</td><td>10,315</td></tr>
+  </tbody>
+</table>
+<p>Loading the orders from eight connections: 489,239 documents a second for SoliDB, 148,029 for ArcadeDB. Counting and summing the million orders by status: 40.4 ms against 49.2 ms, the closest row of the table. On disk after the load, 411 MB and 739 MB.</p>
+<p>SoliDB is ahead on every row, by 2.6 to 4.5 times on the reads at one client and 5.6 to 10.5 times at 32. The writes are where the two differ most: ArcadeDB inserts 5,883 orders a second from one client and 6,569 from 32. More clients do not give it more writes, with or without an fsync. ArcadeDB's SQL has no JOIN; the fourth row is sent to it as a script of three statements that reads the orders, then their customers through the index, which on a trial took 0.6 ms where one statement with a subquery per order took 14.8.</p>
+</section>
+
+<section id="bank"><h2>Transactions</h2>
+<p>The bank of <a href="/blog/solidb-against-postgresql-mongodb-arangodb-surrealdb">the first post</a>: a transfer takes money from an account if it holds enough, gives it to another and writes a ledger row, in one transaction whose commit is fsynced. Both databases are killed with <code>SIGKILL</code> twenty times while 32 clients transfer. Transfers per second, the median of three runs:</p>
+<table>
+  <thead><tr><th></th><th>10,000 accounts, 1 client</th><th>10,000 accounts, 32 clients</th><th>10 accounts, 32 clients</th></tr></thead>
+  <tbody>
+    <tr><td>SoliDB, one request (driver)</td><td>16,637</td><td>99,148</td><td>31,660</td></tr>
+    <tr><td>ArcadeDB, one request (a script over HTTP)</td><td>4,996</td><td>10,242</td><td>8,724</td></tr>
+    <tr><td>SoliDB, five requests (driver)</td><td>8,742</td><td>64,186</td><td>18,466</td></tr>
+    <tr><td>SoliDB, five requests (HTTP)</td><td>4,108</td><td>20,898</td><td>8,610</td></tr>
+    <tr><td>ArcadeDB, five requests (HTTP)</td><td>3,648</td><td>9,270</td><td>3,410</td></tr>
+  </tbody>
+</table>
+<p>Both keep the money: every check holds on both in every run, and neither lost an acknowledged transfer in its twenty kills (860,522 acknowledged for SoliDB, 111,260 for ArcadeDB). After a kill SoliDB answers again in 0.2 seconds and ArcadeDB in 1.4, medians of the twenty.</p>
+<p>The fairest pair is the two that use the same transport: five HTTP requests each, 13% apart at one client and a little over twice at 32. In one request per transfer SoliDB is 3.3 to 9.7 times ahead. The two also treat a conflict differently. ArcadeDB lets both transfers run and refuses the second at its commit, which the harness then retries: among ten accounts a transfer in five requests is refused three times for each time it commits. SoliDB makes the second wait for the first one's lock.</p>
+</section>
+
+<section id="graph"><h2>The graph</h2>
+<p>A million people, ten million <code>knows</code> edges, a million and a half purchases, the six questions of <a href="/blog/solidb-against-neo4j-memgraph-arangodb-on-a-graph">the graph post</a>. Requests per second, the median of three runs of 20 seconds, with the median latency:</p>
+<table>
+  <thead><tr><th></th><th>SoliDB, 1 client</th><th>ArcadeDB, 1 client</th><th>SoliDB, 8 clients</th><th>ArcadeDB, 8 clients</th></tr></thead>
+  <tbody>
+    <tr><td>One hop</td><td>60,364 (16 µs)</td><td>22,546 (44 µs)</td><td>334,824</td><td>77,291</td></tr>
+    <tr><td>Two hops</td><td>26,784 (37 µs)</td><td>8,062 (123 µs)</td><td>143,510</td><td>33,137</td></tr>
+    <tr><td>Three hops</td><td>2,840 (348 µs)</td><td>1,338 (741 µs)</td><td>15,842</td><td>5,609</td></tr>
+    <tr><td>Two hops, filtered on the edge</td><td>14,290 (68 µs)</td><td>7,600 (128 µs)</td><td>73,836</td><td>29,099</td></tr>
+    <tr><td>Friends of friends who bought a product</td><td>6,770 (147 µs)</td><td>4,099 (244 µs)</td><td>34,620</td><td>17,295</td></tr>
+    <tr><td>Shortest path</td><td>20,623 (39 µs)</td><td>12,602 (64 µs)</td><td>110,522</td><td>51,334</td></tr>
+  </tbody>
+</table>
+<p>SoliDB is ahead on the twelve series, by 1.6 to 4.3 times. Beside the three graph databases of the earlier post, <a href="/blog/solidb-against-neo4j-memgraph-arangodb-on-a-graph#arcadedb">whose tables now have its column</a>, ArcadeDB is third on most rows: ahead of Neo4j on ten series of twelve and of Memgraph on one. SoliDB loads the graph in 15 seconds; ArcadeDB took 246, which is not its best, since the purchases go through one writer and its own importer was not tried. ArcadeDB's graph takes 1.85 GB on disk and SoliDB's 4.67 GB.</p>
+</section>
+
+<section id="ts"><h2>Time series</h2>
+<p>1,000 series, a point every ten seconds for a day: 8,640,000 points, and the five questions of <a href="/blog/solidb-against-questdb-timescaledb-on-time-series">the time series post</a>. ArcadeDB has a time series type of its own, with the series as a tag, and its plans push the three aggregates down to its storage. Requests per second, the median of three runs:</p>
+<table>
+  <thead><tr><th></th><th>SoliDB, 1 client</th><th>ArcadeDB, 1 client</th><th>SoliDB, 8 clients</th><th>ArcadeDB, 8 clients</th></tr></thead>
+  <tbody>
+    <tr><td>Count and sum of an hour of one series</td><td>42,840</td><td>785</td><td>199,048</td><td>1,163</td></tr>
+    <tr><td>Five-minute averages of six hours of one series</td><td>9,323</td><td>182</td><td>51,822</td><td>262</td></tr>
+    <tr><td>Count and sum of ten minutes of every series</td><td>36,783</td><td>2,731</td><td>161,606</td><td>3,042</td></tr>
+    <tr><td>The latest point of a series</td><td>68,271</td><td>5,402</td><td>379,478</td><td>20,243</td></tr>
+    <tr><td>Insert one point</td><td>66,015</td><td>26,838</td><td>283,469</td><td>84,265</td></tr>
+  </tbody>
+</table>
+<p>The load is ArcadeDB's row: 2.46 million points a second against 1.88, each with its step after the load included, ArcadeDB's compaction and SoliDB's sealing. SoliDB was already behind QuestDB there.</p>
+<p>The questions are SoliDB's, by 13 to 198 times on the three aggregates. Both databases keep sealed blocks with statistics; what they put in a block differs. SoliDB's blocks keep each series as a run of rows with subtotals, so an hour of one series is found by bisection and summed from a few subtotals. An ArcadeDB block holds the points of every series of its shard, and on our trials no layout did much for a question about one series. The layout its documentation asks for also cost it one row: before the compaction it read the latest point of a series 17,011 times a second, and 5,402 after, one request in ten then taking half a millisecond. We did not look for the cause; against its earlier figure SoliDB is 4 times ahead on that row instead of 12.6.</p>
+</section>
+
+<section id="vectors"><h2>Vectors</h2>
+<p>A million vectors of 128 dimensions, clustered and normalised, and the two scenarios of <a href="/blog/solidb-against-pgvector-lancedb-on-vector-search">the vector post</a>: the ten nearest of a query, and the ten nearest within one category of ten. Both databases build a graph with 16 links a node and are searched at three widths, <code>ef</code> 40, 100 and 200. Requests per second, with recall@10, the share of the true ten nearest that the answer contains, in parentheses:</p>
+<table>
+  <thead><tr><th>Plain search</th><th>SoliDB, 1 client</th><th>ArcadeDB, 1 client</th><th>SoliDB, 8 clients</th><th>ArcadeDB, 8 clients</th></tr></thead>
+  <tbody>
+    <tr><td><code>ef</code> 40</td><td>4,653 (0.706)</td><td>2,831 (0.719)</td><td>24,092</td><td>15,581</td></tr>
+    <tr><td><code>ef</code> 100</td><td>2,713 (0.889)</td><td>1,626 (0.904)</td><td>14,084</td><td>9,235</td></tr>
+    <tr><td><code>ef</code> 200</td><td>1,746 (0.959)</td><td>1,060 (0.969)</td><td>8,053</td><td>6,038</td></tr>
+  </tbody>
+</table>
+<p>SoliDB answers 1.6 to 1.7 times as many searches at one client and 1.3 to 1.5 times at eight; ArcadeDB finds a point more of the true neighbours at each width. Read by recall rather than by row: SoliDB at <code>ef</code> 200 finds 95.9% and answers 1,746 searches a second, more than ArcadeDB at <code>ef</code> 100, which finds 90.4%. SoliDB builds the index in 122 seconds, ArcadeDB in 182.</p>
+<p>The filtered search is where one figure would mislead, so here are ArcadeDB's three. Its documented form hands the search the records it may return. We also measured the plain search asked for more neighbours than wanted, of which the first ten of the category are kept: ten times more, then thirty times more.</p>
+<table>
+  <thead><tr><th>Filtered, one client</th><th>SoliDB</th><th>ArcadeDB, documented filter</th><th>ArcadeDB, 10 × then the category</th><th>ArcadeDB, 30 × then the category</th></tr></thead>
+  <tbody>
+    <tr><td><code>ef</code> 40</td><td>744 (0.972)</td><td>6 (1.000)</td><td>1,429 (0.777)</td><td>705 (0.962)</td></tr>
+    <tr><td><code>ef</code> 100</td><td>401 (0.996)</td><td>6 (1.000)</td><td>1,431 (0.777)</td><td>695 (0.962)</td></tr>
+    <tr><td><code>ef</code> 200</td><td>262 (0.998)</td><td>6 (1.000)</td><td>960 (0.847)</td><td>632 (0.962)</td></tr>
+    <tr><td><code>ef</code> 40, 8 clients</td><td>3,443</td><td>19</td><td>8,219</td><td>3,727</td></tr>
+  </tbody>
+</table>
+<p>The documented form is exact and takes 160 ms a search: a filter that keeps less than a fifth of the vectors is scored record by record, without the graph. Asking for ten times the neighbours is fast and comes back short half of the time, since a tenth of a hundred candidates is ten on average. Asking for thirty times is level with SoliDB: 705 searches a second at a recall of 0.962, against 744 at 0.972, and 3,727 against 3,443 at eight clients. That multiple has to be chosen for the filter; a category of a hundredth would need ten times more again. SoliDB's search follows the filter while it walks the graph, whatever the filter keeps, and goes on to 99.8% at 262 searches a second. In that form ArcadeDB's search is as wide as what it asks for, which is why its last column hardly changes with <code>ef</code>.</p>
+</section>
+
+<section id="limits"><h2>Where ArcadeDB is ahead, and what this does not show</h2>
+<ul>
+<li><strong>The bulk load of time series points</strong>: 2.46 million a second against 1.88 million, and 3.68 million when it does not compact.</li>
+<li><strong>Disk, on two of the four models.</strong> Its graph takes 1.85 GB where SoliDB's takes 4.67 GB. Its time series take about 32 bytes a point where SoliDB, which keeps each point as a document with two indexes and the blocks beside it, takes about 200. The documents go the other way: 411 MB for SoliDB, 739 MB for ArcadeDB.</li>
+<li><strong>An exact filtered vector search.</strong> ArcadeDB's documented filter returns every true neighbour, at 6 searches a second. SoliDB's stops at 99.8%, at 262.</li>
+<li><strong>Recall at a given width, and the tuned filtered search at eight clients.</strong> On the plain search ArcadeDB finds a point more than SoliDB at each <code>ef</code>, at three fifths of the speed. Asked for thirty times the neighbours, its filtered search answers 3,727 a second at eight clients where SoliDB answers 3,443, a point of recall apart.</li>
+<li><strong>HTTP and JSON against a native driver.</strong> ArcadeDB was driven through the API its documentation presents first. It also speaks the PostgreSQL wire protocol, Bolt and gRPC, and has a Java API that runs in the application's process. None of them was measured. Where SoliDB was also driven over HTTP, in the bank, the two are 13% apart at one client.</li>
+<li><strong>What it does that SoliDB does not.</strong> ArcadeDB answers Cypher and Gremlin beside its SQL, and is under the Apache 2.0 licence. Nothing here measures a query language, and a benchmark says nothing of a licence.</li>
+<li><strong>Its graph load is not its best</strong>: one writer for the purchases, edges created through Cypher, and its importer was not tried.</li>
+<li><strong>One layout per model.</strong> For time series, five-minute blocks and the default number of shards, chosen on a trial of eight layouts at a quarter of the size; for vectors, the hierarchical index with no quantization, and no index per category.</li>
+<li><strong>Memory was not compared.</strong> ArcadeDB's JVM takes three quarters of the container whatever it holds, so its 13 to 15 GB say what the image reserves, not what the data needs.</li>
+<li><strong>What every post here leaves out</strong>: generated data, parameters that repeat, one machine, one node, data that fits in memory, and reads that mostly follow a load with nothing written beside them.</li>
+<li><strong>SoliDB 2.16.0, not 3.0.</strong> It is the latest published image. ArcadeDB's figures are those of 26.11.1 as we configured it; if a setting or a query here is not the one you would have chosen, the statements are in the result files and we would rather be told.</li>
+</ul>
+</section>
+
+<section id="run"><h2>Running it</h2>
+<div class="code-card post-code"><div class="cc-bar"><span class="dotk"></span> terminal</div><pre>cd benchmarks/compare
+cargo build --release
+./run.sh arcadedb arcadedb-durable      <span class="tok-com"># documents</span>
+./bank.sh arcadedb crash-arcadedb       <span class="tok-com"># transfers, then kill -9</span>
+./graph.sh arcadedb
+./ts.sh arcadedb
+./vec.sh arcadedb
+ARCADE_FILTER=post ARCADE_OVERFETCH=30 ./vec.sh arcadedb   <span class="tok-com"># the other filtered form</span>
+ARCADE_AUDIT=plain ./bank.sh arcadedb   <span class="tok-com"># the audit without the lock</span></pre></div>
+<p>ArcadeDB is in no <code>all</code>: each configuration is run by name. The harness, every setting, the passes set aside and the raw results are in <a href="https://github.com/solisoft/solidb/tree/main/benchmarks/compare">benchmarks/compare</a>, under <code>results/2026-11-24-arcadedb</code> and <code>results/2026-11-24-graph/arcadedb</code>. The statements sent to each database are in the result files.</p>
+</section>
+</div>
+<footer class="post-footer wrap-narrow"><a href="/blog">← All posts</a></footer>
+</article>

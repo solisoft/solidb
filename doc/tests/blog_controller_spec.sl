@@ -18,6 +18,7 @@ describe("BlogController", fn() {
 
   test("every listed post renders with its title", fn() {
     posts = {
+      "solidb-against-arcadedb": "Five first passes we set aside",
       "foreign-keys-in-a-document-database": "Why the application cannot do it",
       "durability-and-transactions": "The bug the bank found",
       "solidb-against-postgresql-mongodb-arangodb-surrealdb": "We tuned SoliDB against this benchmark",
@@ -45,8 +46,8 @@ describe("BlogController", fn() {
 
   test("the index links every post, newest first", fn() {
     body = res_body(get("/blog"))
-    expect(body.split("class=\"post-card\"").length()).to_equal(24)
-    newest = body.index_of("/blog/solidb-against-pgvector-lancedb-on-vector-search")
+    expect(body.split("class=\"post-card\"").length()).to_equal(25)
+    newest = body.index_of("/blog/solidb-against-arcadedb")
     oldest = body.index_of("/blog/backups-checkpoints-vs-dumps")
     expect(newest > 0 && newest < oldest).to_equal(true)
   })

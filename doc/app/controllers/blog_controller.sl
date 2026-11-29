@@ -72,6 +72,18 @@ class BlogController < Controller
   def posts
     return [
       {
+        "slug": "solidb-against-arcadedb",
+        "title": "SoliDB against ArcadeDB, across five benchmarks",
+        "date": "2026-11-25",
+        "display_date": "November 25, 2026",
+        "summary": "ArcadeDB makes the same bet as SoliDB: documents, a graph, time series and vectors in "
+        + "one server. Both ran the five harnesses on 4 cores each. Five first passes of ArcadeDB were "
+        + "wrong in ways that were ours and were set aside. Corrected, SoliDB answers faster on nearly "
+        + "every row, and ArcadeDB loads time series faster and takes less disk for two models of four.",
+        "tags": ["Multi-model", "Performance", "Benchmarks"],
+        "read_minutes": 13
+      },
+      {
         "slug": "solidb-against-pgvector-lancedb-on-vector-search",
         "title": "SoliDB against pgvector and LanceDB on vector search",
         "date": "2026-11-18",
@@ -114,10 +126,11 @@ class BlogController < Controller
         "display_date": "November 14, 2026",
         "summary": "A million people, ten million edges, six questions, four databases on 4 cores each. "
         + "SoliDB 2.10.3 lost most of them and could not finish a shortest path. The build that came "
-        + "out of it leads the twelve series, by 9% to several times, and the load: what changed, and why a "
-        + "read-only benchmark is its best case.",
+        + "out of it leads ten series of twelve: what changed, why a read-only benchmark is its best case, "
+        + "and, since November 24, the two queries we had written badly for Memgraph, the same "
+        + "questions on a graph five times larger, and a fifth column for ArcadeDB.",
         "tags": ["Graph", "Performance", "Benchmarks"],
-        "read_minutes": 9
+        "read_minutes": 15
       },
       {
         "slug": "foreign-keys-in-a-document-database",
