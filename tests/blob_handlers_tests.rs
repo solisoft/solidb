@@ -976,3 +976,66 @@ async fn head_reports_size_type_and_ranges_without_body() {
         assert!(body_bytes(resp).await.is_empty());
     }
 }
+
+/// `DELETE …/document/{coll}/{key}` on a blob collection takes the blob's
+/// chunks with it and leaves the other blobs whole. It used to compact the
+/// collection before answering, which flushed the memtable every collection
+/// shares inside the request (~800 ms per deleted file in an app); the
+/// chunks were already gone by then, which is what this checks.
+#[tokio::test]
+async fn delete_of_a_blob_document_removes_its_chunks_only() {
+    let (_tmp, app, token, engine) = create_app_with_engine();
+    let gone = patterned(300_000);
+    let kept = patterned(5_000);
+    let gone_key = upload_multipart(&app, &token, "gone.bin", &gone).await["_key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let resp = app
+        .clone()
+        .oneshot(upload_request(
+            &token,
+            DB,
+            COLL,
+            multipart_file_body("kept.bin", "audio/mpeg", &kept),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let kept_key = body_json(resp).await["_key"].as_str().unwrap().to_string();
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("DELETE")
+                .uri(format!("/_api/database/{DB}/document/{COLL}/{gone_key}"))
+                .header(header::AUTHORIZATION, bearer(&token))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(resp.status().is_success(), "status {}", resp.status());
+
+    let coll = engine
+        .get_database(DB)
+        .unwrap()
+        .get_collection(COLL)
+        .unwrap();
+    assert_eq!(coll.get_blob_chunk(&gone_key, 0).unwrap(), None);
+    let resp = app
+        .clone()
+        .oneshot(download_request(&token, DB, COLL, &gone_key))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+    let resp = app
+        .clone()
+        .oneshot(download_request(&token, DB, COLL, &kept_key))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(body_bytes(resp).await, kept);
+}

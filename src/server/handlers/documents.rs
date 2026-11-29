@@ -1004,16 +1004,11 @@ pub async fn delete_document(
     // Invalidate query cache for this collection
     query_cache::get_query_cache().invalidate_collection(&coll_name);
 
-    // If this is a blob collection, trigger compaction to reclaim space from deleted chunks immediately
-    if collection.get_type() == "blob" {
-        tracing::info!(
-            "Compacting blob collection {}/{} after deletion of {}",
-            db_name,
-            coll_name,
-            key
-        );
-        collection.compact();
-    }
+    // No compaction here: `delete` has already removed the blob's chunks, and
+    // compacting flushed the memtable every collection shares, inside the
+    // request (70 ms after any write on tmpfs, ~800 ms seen in an app). The
+    // space comes back with background compaction, or at once with
+    // `PUT …/collection/{name}/compact`.
 
     // Record to replication log ONLY for non-sharded collections
     // Physical shard collections are partitioned across the cluster - do NOT replicate them
