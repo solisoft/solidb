@@ -742,7 +742,7 @@ pub fn apply_drop_index(db: &Database, name: &str, column: &str) -> DbResult<()>
 
 /// The first part: the columns, none marked as indexed (the indexes come
 /// after the rows), and the compression.
-pub(crate) fn full_sync_definition(col: &ColumnarCollection) -> DbResult<Vec<u8>> {
+pub fn full_sync_definition(col: &ColumnarCollection) -> DbResult<Vec<u8>> {
     let meta = col.metadata()?;
     let columns = meta
         .columns
@@ -762,7 +762,7 @@ pub(crate) fn full_sync_definition(col: &ColumnarCollection) -> DbResult<Vec<u8>
 }
 
 /// The last part: the indexed columns and the type of each index.
-pub(crate) fn full_sync_indexes(col: &ColumnarCollection) -> DbResult<Vec<(String, Vec<u8>)>> {
+pub fn full_sync_indexes(col: &ColumnarCollection) -> DbResult<Vec<(String, Vec<u8>)>> {
     let mut indexes = Vec::new();
     for index in col.list_indexes()? {
         indexes.push((index.column, serde_json::to_vec(&index.index_type)?));
@@ -774,7 +774,7 @@ pub(crate) fn full_sync_indexes(col: &ColumnarCollection) -> DbResult<Vec<(Strin
 /// `budget` encoded bytes: `(data, rows)` for a `ColumnarPart::Rows`, not
 /// compressed. A batch is rows one after another, each the MessagePack of
 /// `(id, row)`: what the tail stores, which gives a float back as it was.
-pub(crate) struct RowBatches {
+pub struct RowBatches {
     rows: crate::storage::columnar_blocks::RowSet,
     names: Vec<String>,
     /// Rows already handed out.
@@ -782,7 +782,7 @@ pub(crate) struct RowBatches {
 }
 
 impl RowBatches {
-    pub(crate) fn of(col: &ColumnarCollection) -> DbResult<Self> {
+    pub fn of(col: &ColumnarCollection) -> DbResult<Self> {
         let names = col
             .metadata()?
             .columns
@@ -796,7 +796,7 @@ impl RowBatches {
         })
     }
 
-    pub(crate) fn next_batch(&mut self, budget: usize) -> DbResult<Option<(Vec<u8>, u32)>> {
+    pub fn next_batch(&mut self, budget: usize) -> DbResult<Option<(Vec<u8>, u32)>> {
         let mut data = Vec::new();
         let mut count = 0u32;
         for at in self.rows.positions().skip(self.done) {

@@ -63,7 +63,7 @@ pub struct ShardCoordinator {
 /// holding the older value, which count-based healing never notices. What
 /// made a stalled replica stall the primary (audit A10) was the missing
 /// request timeout; the shared inter-node client now has one.
-pub(crate) async fn spawn_replica_forward<F>(fut: F)
+pub async fn spawn_replica_forward<F>(fut: F)
 where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
@@ -280,7 +280,7 @@ impl ShardCoordinator {
 
     /// Compute shard table assignments based on current cluster state
     /// Only uses HEALTHY nodes to ensure data availability
-    pub(crate) fn compute_shard_table(
+    pub fn compute_shard_table(
         &self,
         database: &str,
         collection: &str,

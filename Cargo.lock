@@ -4688,6 +4688,7 @@ dependencies = [
  "slug",
  "solidb-cli",
  "solidb-client",
+ "solidb-cluster",
  "solidb-kv",
  "solidb-sql",
  "solidb-storage",
@@ -4773,6 +4774,43 @@ dependencies = [
  "tokio-test",
  "tracing",
  "uniffi",
+ "uuid",
+]
+
+[[package]]
+name = "solidb-cluster"
+version = "3.1.2"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "bincode",
+ "chrono",
+ "dashmap",
+ "futures",
+ "hex",
+ "hmac",
+ "lz4_flex 0.12.1",
+ "parking_lot",
+ "rand 0.8.7",
+ "reqwest 0.13.2",
+ "rmp-serde",
+ "seahash",
+ "serde",
+ "serde_bytes",
+ "serde_json",
+ "sha2",
+ "solidb-kv",
+ "solidb-storage",
+ "solidb-types",
+ "sysinfo",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "url",
  "uuid",
 ]
 

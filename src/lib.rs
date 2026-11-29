@@ -1,5 +1,5 @@
 pub use solidb_cli as cli;
-pub mod cluster;
+pub use solidb_cluster::cluster;
 #[cfg(unix)]
 pub mod daemon;
 pub mod driver;
@@ -11,7 +11,7 @@ pub mod queue;
 pub mod scripting;
 pub mod sdbql;
 pub mod server;
-pub mod sharding;
+pub use solidb_cluster::sharding;
 pub use solidb_sql as sql;
 pub use solidb_storage::storage;
 pub use solidb_storage::transaction;
@@ -19,7 +19,7 @@ pub mod triggers;
 pub mod ttl;
 
 // Synchronization module (new architecture)
-pub mod sync;
+pub use solidb_cluster::sync;
 
 // Stream Processing module
 pub mod stream;

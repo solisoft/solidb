@@ -3,6 +3,7 @@ members = [
     "crates/solidb-types",
     "crates/solidb-kv",
     "crates/solidb-storage",
+    "crates/solidb-cluster",
     "crates/solidb-sql",
     "crates/solidb-cli",
     "clients/rust-client",
@@ -31,6 +32,7 @@ include = ["src/**/*", "README.md", "LICENCE.md", "Cargo.toml", "docs/**/*"]
 solidb-types = { path = "crates/solidb-types", features = ["http"] }
 solidb-kv = { path = "crates/solidb-kv", default-features = false }
 solidb-storage = { path = "crates/solidb-storage", default-features = false }
+solidb-cluster = { path = "crates/solidb-cluster" }
 solidb-sql = { path = "crates/solidb-sql" }
 solidb-cli = { path = "crates/solidb-cli" }
 
@@ -287,6 +289,9 @@ opt-level = 1
 opt-level = 1
 
 [profile.ci.package.solidb-storage]
+opt-level = 1
+
+[profile.ci.package.solidb-cluster]
 opt-level = 1
 
 [profile.ci.package.solidb-sql]
