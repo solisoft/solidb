@@ -501,10 +501,14 @@ impl QueryExecutor<'_> {
                 Some(expr) => Some(Self::block_source(expr, var, set)?),
             });
             // An unknown aggregate is the ordinary path's to report.
-            plan.kinds.push(AggKind::resolve(
-                &aggregate.function,
-                aggregate.argument.is_some(),
-            )?);
+            let kind = AggKind::resolve(&aggregate.function, aggregate.argument.is_some())?;
+            // Rows come out of the blocks by series then time, not in the
+            // scan's order: what depends on that order is the ordinary
+            // path's (FIRST, LAST, STRING_AGG, ties of ARG_MIN / ARG_MAX).
+            if kind.follows_row_order() {
+                return None;
+            }
+            plan.kinds.push(kind);
         }
         plan.slices = plan
             .kinds

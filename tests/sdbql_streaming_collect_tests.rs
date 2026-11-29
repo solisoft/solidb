@@ -1476,3 +1476,268 @@ fn a_compound_index_read_is_folded_into_its_collect() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// ARG_MIN / ARG_MAX, conditional aggregates, FIRST / LAST / ANY_VALUE,
+// BOOL_AND / BOOL_OR and STRING_AGG
+// ---------------------------------------------------------------------------
+
+/// Orders in key order: a tie of `at` in `b`, a null `by`, null and empty
+/// tags, null booleans, a group (`c`) where every conditional sees nothing.
+fn order_docs() -> Vec<Value> {
+    vec![
+        json!({"_key": "o1", "cust": "a", "status": "paid", "total": 10, "at": 3, "tag": "x", "ok": true}),
+        json!({"_key": "o2", "cust": "a", "status": "cancelled", "total": 5, "at": 1, "tag": "y", "ok": true}),
+        json!({"_key": "o3", "cust": "a", "status": "paid", "total": 7, "at": 2, "tag": "x", "ok": false}),
+        json!({"_key": "o4", "cust": "b", "status": "paid", "total": 20, "at": 5, "tag": null, "ok": true}),
+        json!({"_key": "o5", "cust": "b", "status": "new", "total": null, "at": 4, "tag": "z", "ok": null}),
+        json!({"_key": "o6", "cust": "b", "status": "shipped", "total": 20, "at": 5, "tag": "z", "ok": true}),
+        json!({"_key": "o7", "cust": "c", "status": "new", "total": 1, "at": null, "tag": "", "ok": null}),
+    ]
+}
+
+const NEW_AGGREGATES: &str = "last = ARG_MAX(o.status, o.at), earliest = ARG_MIN(o.status, o.at), \
+     paid = COUNT_IF(o.status == 'paid'), paid_total = SUM_IF(o.total, o.status == 'paid'), \
+     paid_avg = AVG_IF(o.total, o.status == 'paid'), paid_min = MIN_IF(o.total, o.status == 'paid'), \
+     paid_max = MAX_IF(o.total, o.status == 'paid'), \
+     paid_tags = COUNT_DISTINCT_IF(o.tag, o.status == 'paid'), \
+     any_tag = ANY_VALUE(o.tag), first_tag = FIRST(o.tag), last_tag = LAST(o.tag), \
+     all_ok = BOOL_AND(o.ok), some_ok = BOOL_OR(o.ok), \
+     tags = STRING_AGG(o.tag, ', '), dtags = STRING_AGG(o.tag, '|', true), \
+     totals = STRING_AGG(o.total)";
+
+const NEW_FIELDS: &str = "last, earliest, paid, paid_total, paid_avg, paid_min, paid_max, \
+     paid_tags, any_tag, first_tag, last_tag, all_ok, some_ok, tags, dtags, totals";
+
+#[test]
+fn new_aggregates_answer_what_the_rows_say() {
+    let (engine, _tmp) = engine_with(
+        order_docs()
+            .into_iter()
+            .map(|mut d| {
+                d["padding"] = json!("p".repeat(40));
+                d
+            })
+            .collect(),
+    );
+    let binds = BindVars::new();
+    let q = format!(
+        "FOR o IN c COLLECT cust = o.cust AGGREGATE {NEW_AGGREGATES} RETURN {{cust, {NEW_FIELDS}}}"
+    );
+    let groups = same_everywhere(&engine, &q, &binds).unwrap_or_else(|e| panic!("{q}: {e}"));
+    assert_eq!(
+        groups,
+        vec![
+            json!({"cust": "a", "last": "paid", "earliest": "cancelled", "paid": 2,
+                   "paid_total": 17, "paid_avg": 8.5, "paid_min": 7, "paid_max": 10,
+                   "paid_tags": 1, "any_tag": "x", "first_tag": "x", "last_tag": "x",
+                   "all_ok": false, "some_ok": true, "tags": "x, y, x", "dtags": "x|y",
+                   "totals": "10,5,7"}),
+            // `at` 5 twice: the earlier row's status. A null tag is skipped
+            // by ANY_VALUE and STRING_AGG, kept by FIRST, and counted as a
+            // value by COUNT_DISTINCT_IF, as COUNT_DISTINCT counts it.
+            json!({"cust": "b", "last": "paid", "earliest": "new", "paid": 1,
+                   "paid_total": 20, "paid_avg": 20.0, "paid_min": 20, "paid_max": 20,
+                   "paid_tags": 1, "any_tag": "z", "first_tag": null, "last_tag": "z",
+                   "all_ok": true, "some_ok": true, "tags": "z, z", "dtags": "z",
+                   "totals": "20,20"}),
+            // Nothing passes the conditions: SUM of no row is 0, the others
+            // null or 0. An empty string is a value.
+            json!({"cust": "c", "last": null, "earliest": null, "paid": 0,
+                   "paid_total": 0, "paid_avg": null, "paid_min": null, "paid_max": null,
+                   "paid_tags": 0, "any_tag": "", "first_tag": "", "last_tag": "",
+                   "all_ok": null, "some_ok": null, "tags": "", "dtags": "",
+                   "totals": "1"}),
+        ]
+    );
+
+    // A conditional aggregate is the aggregate of the rows that pass, which
+    // a ternary to null gives for those that skip null; COUNT_DISTINCT
+    // counts null, so its ternary does not.
+    let pairs = [
+        ("SUM_IF(o.total, o.ok)", "SUM(o.ok ? o.total : null)"),
+        ("AVG_IF(o.total, o.ok)", "AVG(o.ok ? o.total : null)"),
+        ("MIN_IF(o.at, o.ok)", "MIN(o.ok ? o.at : null)"),
+        ("MAX_IF(o.at, o.ok)", "MAX(o.ok ? o.at : null)"),
+        ("COUNT_IF(o.ok)", "SUM(o.ok ? 1 : 0)"),
+    ];
+    for (conditional, ternary) in pairs {
+        let a = same_everywhere(
+            &engine,
+            &format!(
+                "FOR o IN c COLLECT cust = o.cust AGGREGATE x = {conditional} RETURN [cust, x]"
+            ),
+            &binds,
+        )
+        .unwrap();
+        let b = same_everywhere(
+            &engine,
+            &format!("FOR o IN c COLLECT cust = o.cust AGGREGATE x = {ternary} RETURN [cust, x]"),
+            &binds,
+        )
+        .unwrap();
+        assert_eq!(a, b, "{conditional} against {ternary}");
+    }
+
+    // MIN_BY / MAX_BY name the same aggregates; with no group variable, one
+    // row over every order.
+    let all = same_everywhere(
+        &engine,
+        "FOR o IN c COLLECT AGGREGATE hi = MAX_BY(o._key, o.total), lo = MIN_BY(o._key, o.total), \
+         f = FIRST(o._key), l = LAST(o._key), s = GROUP_CONCAT(o.status, '/', true), \
+         e = EVERY(o.status != 'refunded') RETURN {hi, lo, f, l, s, e}",
+        &binds,
+    )
+    .unwrap();
+    assert_eq!(
+        all,
+        vec![json!({"hi": "o4", "lo": "o7", "f": "o1", "l": "o7",
+                    "s": "paid/cancelled/new/shipped", "e": true})]
+    );
+
+    // Over no row: one row, each aggregate's empty value.
+    let none = same_everywhere(
+        &engine,
+        "FOR o IN c FILTER false COLLECT AGGREGATE a = ARG_MAX(o.status, o.at), n = COUNT_IF(o.ok), \
+         s = SUM_IF(o.total, o.ok), f = FIRST(o.tag), b = BOOL_OR(o.ok), t = STRING_AGG(o.tag) \
+         RETURN {a, n, s, f, b, t}",
+        &binds,
+    )
+    .unwrap();
+    assert_eq!(
+        none,
+        vec![json!({"a": null, "n": 0, "s": 0, "f": null, "b": null, "t": null})]
+    );
+}
+
+#[test]
+fn new_aggregates_under_rollup_and_into() {
+    let (engine, _tmp) = engine_with(order_docs());
+    let binds = BindVars::new();
+    let rows = same_everywhere(
+        &engine,
+        "FOR o IN c COLLECT cust = o.cust ROLLUP AGGREGATE f = FIRST(o.tag), l = LAST(o.tag), \
+         s = STRING_AGG(o.tag), am = ARG_MAX(o.status, o.at), n = COUNT_IF(o.ok), \
+         t = SUM_IF(o.total, o.status == 'paid'), b = BOOL_AND(o.ok) \
+         RETURN {cust, f, l, s, am, n, t, b}",
+        &binds,
+    )
+    .unwrap();
+    // The grand total is what the same aggregates give over every row: a
+    // subtotal keeps the rows' order, not its groups'.
+    let whole = same_everywhere(
+        &engine,
+        "FOR o IN c COLLECT AGGREGATE f = FIRST(o.tag), l = LAST(o.tag), s = STRING_AGG(o.tag), \
+         am = ARG_MAX(o.status, o.at), n = COUNT_IF(o.ok), \
+         t = SUM_IF(o.total, o.status == 'paid'), b = BOOL_AND(o.ok) \
+         RETURN {cust: null, f, l, s, am, n, t, b}",
+        &binds,
+    )
+    .unwrap();
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert_eq!(rows[3], whole[0]);
+    assert_eq!(
+        whole[0],
+        json!({"cust": null, "f": "x", "l": "", "s": "x,y,x,z,z,", "am": "paid", "n": 4,
+               "t": 37, "b": false})
+    );
+
+    // Beside INTO, which keeps the rows.
+    same_everywhere(
+        &engine,
+        "FOR o IN c COLLECT cust = o.cust INTO g AGGREGATE f = FIRST(o._key) \
+         RETURN {cust, f, n: LENGTH(g)}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+}
+
+#[test]
+fn new_aggregates_give_the_sequential_answer_in_parallel() {
+    let (engine, _tmp) = engine_with(tricky_docs(3_000));
+    let binds = BindVars::new();
+    // `x` repeats, so ARG_MIN and ARG_MAX meet ties in every key range: the
+    // earliest row's key must come out, as on one thread.
+    let q = "FOR d IN c COLLECT g = d.g AGGREGATE am = ARG_MAX(d._key, d.x), \
+         an = ARG_MIN(d._key, d.x), f = FIRST(d._key), l = LAST(d._key), \
+         av = ANY_VALUE(d.status), ci = COUNT_IF(d.status == 'paid'), \
+         si = SUM_IF(d.amount, d.status == 'paid'), mi = MIN_IF(d.x, d.status == 'late'), \
+         cd = COUNT_DISTINCT_IF(d.status, d.x > 40), ba = BOOL_AND(d.flags), \
+         bo = BOOL_OR(d.flags > 250), s = STRING_AGG(d.status, '', true) \
+         RETURN {g, am, an, f, l, av, ci, si, mi, cd, ba, bo, s}";
+    let groups = same_everywhere(&engine, q, &binds).unwrap_or_else(|e| panic!("{q}: {e}"));
+    assert_eq!(groups.len(), 7, "{groups:?}");
+
+    let coll = engine
+        .get_database(DB)
+        .unwrap()
+        .get_collection("c")
+        .unwrap();
+    if coll.supports_parallel_scan() {
+        // They merge exactly, so they are read on several threads when the
+        // typed reader reads their arguments: a field each. A pair
+        // (`ARG_MAX(v, by)`, `SUM_IF(x, c)`) is evaluated on the decoded
+        // document, on one thread, with the same answer (above).
+        let q = "FOR d IN c COLLECT g = d.g AGGREGATE f = FIRST(d.amount), l = LAST(d.x), \
+             av = ANY_VALUE(d.status), ba = BOOL_AND(d.flags), bo = BOOL_OR(d.x), \
+             s = STRING_AGG(d.status, '', true) RETURN {g, f, l, av, ba, bo, s}";
+        same_everywhere(&engine, q, &binds).unwrap_or_else(|e| panic!("{q}: {e}"));
+        let parallel = |note: &str| note.contains("key ranges read in parallel");
+        let (mut note, _) = notes(&engine, q, PARALLEL, &binds);
+        for _ in 0..20 {
+            if parallel(&note) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            note = notes(&engine, q, PARALLEL, &binds).0;
+        }
+        assert!(parallel(&note), "{note}");
+    }
+}
+
+#[test]
+fn new_aggregates_refuse_a_wrong_number_of_arguments() {
+    for (q, message) in [
+        (
+            "FOR o IN c COLLECT AGGREGATE a = ARG_MAX(o.v) RETURN a",
+            "takes two arguments",
+        ),
+        (
+            "FOR o IN c COLLECT AGGREGATE a = SUM_IF(o.v) RETURN a",
+            "takes two arguments",
+        ),
+        (
+            "FOR o IN c COLLECT AGGREGATE a = ARG_MIN() RETURN a",
+            "takes two arguments",
+        ),
+        (
+            "FOR o IN c COLLECT AGGREGATE a = MAX_IF(o.v, o.ok, 1) RETURN a",
+            "takes two arguments",
+        ),
+        (
+            "FOR o IN c COLLECT AGGREGATE a = FIRST(o.v, 1) RETURN a",
+            "takes one argument",
+        ),
+        (
+            "FOR o IN c COLLECT AGGREGATE a = STRING_AGG(o.v, ',', true, 1) RETURN a",
+            "optionally a separator",
+        ),
+        (
+            "FOR o IN c COLLECT AGGREGATE a = STRING_AGG(o.v, o.sep) RETURN a",
+            "a constant or a bind variable",
+        ),
+    ] {
+        let err = parse(q).expect_err(q).to_string();
+        assert!(err.contains(message), "{q}: {err}");
+    }
+    // Without an argument they are unknown, as SUM() is.
+    let (engine, _tmp) = engine_with(order_docs());
+    let err = run(
+        &engine,
+        "FOR o IN c COLLECT AGGREGATE a = BOOL_AND() RETURN a",
+        false,
+        &BindVars::new(),
+    )
+    .unwrap_err();
+    assert!(err.contains("BOOL_AND"), "{err}");
+}

@@ -896,17 +896,49 @@ impl Parser {
                     Some(self.with_in_allowed(|p| p.parse_expression())?)
                 };
 
+                // Two arguments read on every row (`ARG_MAX(v, by)`,
+                // `SUM_IF(x, cond)`): folded as the array of the two, which
+                // every path evaluates as any other argument.
+                let arg = if AggregateExpr::takes_a_pair(&func) {
+                    let Some(first) = arg else {
+                        return Err(DbError::ParseError(format!(
+                            "The aggregate {} takes two arguments",
+                            func
+                        )));
+                    };
+                    if !matches!(self.current_token(), Token::Comma) {
+                        return Err(DbError::ParseError(format!(
+                            "The aggregate {} takes two arguments",
+                            func
+                        )));
+                    }
+                    self.advance();
+                    let second = self.with_in_allowed(|p| p.parse_expression())?;
+                    Some(Expression::Array(vec![first, second]))
+                } else {
+                    arg
+                };
+
                 // What some functions take after their argument: a number,
                 // a string or a bind variable, the same for every row.
                 let mut options = Vec::new();
                 while arg.is_some() && matches!(self.current_token(), Token::Comma) {
                     let most = match func.as_str() {
                         "PERCENTILE" | "QUANTILE" => 2,
+                        "STRING_AGG" | "GROUP_CONCAT" => 2,
                         _ => 0,
                     };
                     if options.len() == most {
                         return Err(DbError::ParseError(match most {
+                            0 if AggregateExpr::takes_a_pair(&func) => {
+                                format!("The aggregate {} takes two arguments", func)
+                            }
                             0 => format!("The aggregate {} takes one argument", func),
+                            _ if func == "STRING_AGG" || func == "GROUP_CONCAT" => format!(
+                                "The aggregate {} takes an expression, optionally a \
+                                 separator and whether to keep distinct values only",
+                                func
+                            ),
                             _ => format!(
                                 "The aggregate {} takes an expression, a rank from 0 to 100 \
                                  and optionally a method",

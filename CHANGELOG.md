@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Aggregates for what `INTO g` was needed for.** `COLLECT … AGGREGATE` takes `ARG_MAX(value, by)` / `MAX_BY` and `ARG_MIN(value, by)` / `MIN_BY` (the value of the row with the extreme `by`; a null `by` skipped, of equal `by` the earliest row), the conditional `COUNT_IF(cond)`, `SUM_IF`, `AVG_IF`, `MIN_IF`, `MAX_IF` and `COUNT_DISTINCT_IF(expr, cond)` (the aggregate of the rows whose `cond` is truthy; `COUNT_DISTINCT_IF` does not count the others as a null value, as `COUNT_DISTINCT(cond ? x : null)` does), `ANY_VALUE(expr)` (the first value that is not null), `FIRST(expr)` / `LAST(expr)` (the group's first / last row, null included), `BOOL_AND(expr)` / `EVERY` and `BOOL_OR(expr)` (truthiness of the values that are not null; null for none) and `STRING_AGG(expr[, separator[, distinct]])` / `GROUP_CONCAT` (text of the values that are not null in row order, `","` by default; null for none). Each keeps one value per group (`STRING_AGG` its texts), merges exactly, so a scan read on several threads, a `ROLLUP` / `CUBE` subtotal and a shard's partial result give the one-pass answer (a subtotal of `FIRST`, `LAST` or `STRING_AGG` follows the rows' order, not its groups'), and all but `COUNT_DISTINCT_IF` and `STRING_AGG` are sent by shards. The functions of two arguments are parsed as the array of both (`[value, by]`), read on every row: they decode the fields they read instead of taking the typed read of the stored bytes, so they run on one thread. The column blocks of a time series fold rows by series then time, so `FIRST`, `LAST`, `ANY_VALUE`, `STRING_AGG`, `ARG_MIN` and `ARG_MAX` are read from the documents there; the columnar fold leaves all of them to the rows. A wrong number of arguments is a parse error (`The aggregate ARG_MAX takes two arguments`).
+
 ## [3.1.2](https://github.com/solisoft/solidb/compare/v3.1.1...v3.1.2) (2026-11-29)
 
 ### Performance

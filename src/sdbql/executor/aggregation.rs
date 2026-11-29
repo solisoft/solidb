@@ -219,6 +219,33 @@ pub(super) enum AggKind {
     BitAnd,
     BitOr,
     BitXor,
+    /// `ARG_MIN(value, by)` / `MIN_BY`: `value` of the row with the
+    /// smallest `by` (null `by` skipped, the earliest row of a tie).
+    ArgMin,
+    /// `ARG_MAX(value, by)` / `MAX_BY`: as [`Self::ArgMin`], the largest.
+    ArgMax,
+    /// `COUNT_IF(cond)`: rows whose `cond` is truthy.
+    CountIf,
+    /// `SUM_IF(expr, cond)` and its kin: the aggregate over the rows whose
+    /// `cond` is truthy, the others not seen at all.
+    SumIf,
+    AvgIf,
+    MinIf,
+    MaxIf,
+    CountDistinctIf,
+    /// `ANY_VALUE(expr)`: the first value that is not null.
+    AnyValue,
+    /// `FIRST(expr)` / `LAST(expr)`: the value of the group's first or last
+    /// row, null included.
+    First,
+    Last,
+    /// `BOOL_AND(expr)` / `BOOL_OR(expr)`: truthiness of the values that
+    /// are not null; null for a group without one.
+    BoolAnd,
+    BoolOr,
+    /// `STRING_AGG(expr[, separator[, distinct]])`: the values that are not
+    /// null, as text, in the order of the rows.
+    StringAgg,
 }
 
 impl AggKind {
@@ -246,8 +273,64 @@ impl AggKind {
             "BIT_AND" => Self::BitAnd,
             "BIT_OR" => Self::BitOr,
             "BIT_XOR" => Self::BitXor,
+            // The functions below need an argument; without one they are
+            // unknown, which the parser reports first.
+            _ if !has_argument => return None,
+            "ARG_MIN" | "MIN_BY" => Self::ArgMin,
+            "ARG_MAX" | "MAX_BY" => Self::ArgMax,
+            "COUNT_IF" => Self::CountIf,
+            "SUM_IF" => Self::SumIf,
+            "AVG_IF" | "AVERAGE_IF" => Self::AvgIf,
+            "MIN_IF" => Self::MinIf,
+            "MAX_IF" => Self::MaxIf,
+            "COUNT_DISTINCT_IF" => Self::CountDistinctIf,
+            "ANY_VALUE" => Self::AnyValue,
+            "FIRST" => Self::First,
+            "LAST" => Self::Last,
+            "BOOL_AND" | "EVERY" => Self::BoolAnd,
+            "BOOL_OR" => Self::BoolOr,
+            "STRING_AGG" | "GROUP_CONCAT" => Self::StringAgg,
             _ => return None,
         })
+    }
+
+    /// Whether the result depends on which row came first, beyond the
+    /// choice between equal extremes that MIN and MAX make: a path that
+    /// folds rows in another order than the scan's (the column blocks,
+    /// by series then time) must leave these to the ordinary one.
+    pub(crate) fn follows_row_order(self) -> bool {
+        matches!(
+            self,
+            Self::ArgMin
+                | Self::ArgMax
+                | Self::AnyValue
+                | Self::First
+                | Self::Last
+                | Self::StringAgg
+        )
+    }
+}
+
+/// Which row [`AggregateAccumulator::Pick`] keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum Pick {
+    /// The earliest row's value, null included.
+    First,
+    /// The latest row's value, null included.
+    Last,
+    /// The earliest value that is not null.
+    Any,
+}
+
+/// The two values of a pair argument (see [`AggKind::takes_a_pair`]).
+fn pair_of(value: Datum<'_>) -> Option<(Value, Value)> {
+    match value.into_value() {
+        Value::Array(mut items) if items.len() == 2 => {
+            let second = items.pop()?;
+            let first = items.pop()?;
+            Some((first, second))
+        }
+        _ => None,
     }
 }
 
@@ -391,6 +474,32 @@ pub(super) enum AggregateAccumulator {
         acc: Option<i64>,
         invalid: bool,
     },
+    /// `ARG_MIN` / `ARG_MAX`: the extreme `by` so far, the value of its row
+    /// and the row's ordinal (of equal `by`, the earliest row's).
+    ArgBest {
+        best: Option<(Value, Value, u64)>,
+        max: bool,
+    },
+    /// A conditional aggregate: `inner` folds the rows whose condition is
+    /// truthy. `COUNT_IF(cond)` (`count_only`) takes the condition as its
+    /// argument; the others a pair, the value and the condition.
+    If {
+        inner: Box<AggregateAccumulator>,
+        count_only: bool,
+    },
+    /// `FIRST`, `LAST`, `ANY_VALUE`: a value and its row's ordinal.
+    Pick {
+        kept: Option<(Value, u64)>,
+        pick: Pick,
+    },
+    /// `BOOL_AND` (`all`) / `BOOL_OR`.
+    Bool {
+        acc: Option<bool>,
+        all: bool,
+    },
+    /// `STRING_AGG`: each value as text with its row's ordinal, put in row
+    /// order when the aggregate finishes (so partial results merge).
+    Strings(Vec<(u64, String)>),
 }
 
 /// What a shard sends of an accumulator whose state merges exactly
@@ -400,9 +509,29 @@ pub(crate) enum AccState {
     CountRows(i64),
     CountNonNull(i64),
     Sum(ExactSum),
-    Avg { sum: ExactSum, count: i64 },
+    Avg {
+        sum: ExactSum,
+        count: i64,
+    },
     Min(Option<(Value, u64)>),
     Max(Option<(Value, u64)>),
+    // Appended: bincode and serde tell variants by position.
+    ArgBest {
+        best: Option<(Value, Value, u64)>,
+        max: bool,
+    },
+    If {
+        inner: Box<AccState>,
+        count_only: bool,
+    },
+    Pick {
+        kept: Option<(Value, u64)>,
+        pick: Pick,
+    },
+    Bool {
+        acc: Option<bool>,
+        all: bool,
+    },
 }
 
 impl AggregateAccumulator {
@@ -417,6 +546,18 @@ impl AggregateAccumulator {
                 | AggKind::Avg
                 | AggKind::Min
                 | AggKind::Max
+                | AggKind::ArgMin
+                | AggKind::ArgMax
+                | AggKind::CountIf
+                | AggKind::SumIf
+                | AggKind::AvgIf
+                | AggKind::MinIf
+                | AggKind::MaxIf
+                | AggKind::AnyValue
+                | AggKind::First
+                | AggKind::Last
+                | AggKind::BoolAnd
+                | AggKind::BoolOr
         )
     }
 
@@ -432,6 +573,22 @@ impl AggregateAccumulator {
             },
             Self::Min(best) => AccState::Min(best.clone()),
             Self::Max(best) => AccState::Max(best.clone()),
+            Self::ArgBest { best, max } => AccState::ArgBest {
+                best: best.clone(),
+                max: *max,
+            },
+            Self::If { inner, count_only } => AccState::If {
+                inner: Box::new(inner.to_state()?),
+                count_only: *count_only,
+            },
+            Self::Pick { kept, pick } => AccState::Pick {
+                kept: kept.clone(),
+                pick: *pick,
+            },
+            Self::Bool { acc, all } => AccState::Bool {
+                acc: *acc,
+                all: *all,
+            },
             _ => return None,
         })
     }
@@ -445,6 +602,13 @@ impl AggregateAccumulator {
             AccState::Avg { sum, count } => Self::Avg { sum, count },
             AccState::Min(best) => Self::Min(best),
             AccState::Max(best) => Self::Max(best),
+            AccState::ArgBest { best, max } => Self::ArgBest { best, max },
+            AccState::If { inner, count_only } => Self::If {
+                inner: Box::new(Self::from_state(*inner)),
+                count_only,
+            },
+            AccState::Pick { kept, pick } => Self::Pick { kept, pick },
+            AccState::Bool { acc, all } => Self::Bool { acc, all },
         }
     }
 
@@ -494,6 +658,48 @@ impl AggregateAccumulator {
                 acc: None,
                 invalid: false,
             },
+            AggKind::ArgMin => Self::ArgBest {
+                best: None,
+                max: false,
+            },
+            AggKind::ArgMax => Self::ArgBest {
+                best: None,
+                max: true,
+            },
+            AggKind::CountIf => Self::conditional(AggKind::CountRows, true),
+            AggKind::SumIf => Self::conditional(AggKind::Sum, false),
+            AggKind::AvgIf => Self::conditional(AggKind::Avg, false),
+            AggKind::MinIf => Self::conditional(AggKind::Min, false),
+            AggKind::MaxIf => Self::conditional(AggKind::Max, false),
+            AggKind::CountDistinctIf => Self::conditional(AggKind::CountDistinct, false),
+            AggKind::AnyValue => Self::Pick {
+                kept: None,
+                pick: Pick::Any,
+            },
+            AggKind::First => Self::Pick {
+                kept: None,
+                pick: Pick::First,
+            },
+            AggKind::Last => Self::Pick {
+                kept: None,
+                pick: Pick::Last,
+            },
+            AggKind::BoolAnd => Self::Bool {
+                acc: None,
+                all: true,
+            },
+            AggKind::BoolOr => Self::Bool {
+                acc: None,
+                all: false,
+            },
+            AggKind::StringAgg => Self::Strings(Vec::new()),
+        }
+    }
+
+    fn conditional(inner: AggKind, count_only: bool) -> Self {
+        Self::If {
+            inner: Box::new(Self::of_kind(inner)),
+            count_only,
         }
     }
 
@@ -601,6 +807,72 @@ impl AggregateAccumulator {
                 }
                 false
             }
+            Self::ArgBest { best, max } => {
+                let Some((value, by)) = value.and_then(pair_of) else {
+                    return false;
+                };
+                if by.is_null() {
+                    return false;
+                }
+                let wanted = if *max {
+                    std::cmp::Ordering::Greater
+                } else {
+                    std::cmp::Ordering::Less
+                };
+                if best
+                    .as_ref()
+                    .is_none_or(|(b, _, _)| compare_values(&by, b) == wanted)
+                {
+                    *best = Some((by, value, ordinal));
+                }
+                false
+            }
+            Self::If { inner, count_only } => {
+                if *count_only {
+                    if value.as_ref().is_some_and(Datum::truthy) {
+                        return inner.push(None, ordinal);
+                    }
+                    return false;
+                }
+                match value.and_then(pair_of) {
+                    Some((value, cond)) if super::to_bool(&cond) => {
+                        inner.push(Some(Datum::of(Cow::Owned(value))), ordinal)
+                    }
+                    _ => false,
+                }
+            }
+            Self::Pick { kept, pick } => {
+                let Some(value) = value else {
+                    return false;
+                };
+                let take = match pick {
+                    Pick::Any if value.is_null() => false,
+                    Pick::First | Pick::Any => kept.as_ref().is_none_or(|(_, at)| ordinal < *at),
+                    Pick::Last => kept.as_ref().is_none_or(|(_, at)| ordinal > *at),
+                };
+                if take {
+                    *kept = Some((value.into_value(), ordinal));
+                }
+                false
+            }
+            Self::Bool { acc, all } => {
+                if let Some(value) = value.filter(|v| !v.is_null()) {
+                    let t = value.truthy();
+                    *acc = Some(match *acc {
+                        None => t,
+                        Some(a) if *all => a && t,
+                        Some(a) => a || t,
+                    });
+                }
+                false
+            }
+            Self::Strings(items) => match value.filter(|v| !v.is_null()) {
+                Some(v) => {
+                    items.push((ordinal, super::builtins::string::stringify(&v.into_cow())));
+                    true
+                }
+                None => false,
+            },
         }
     }
 
@@ -897,6 +1169,23 @@ impl AggregateAccumulator {
                 acc: *acc,
                 invalid: *invalid,
             },
+            Self::ArgBest { best, max } => Self::ArgBest {
+                best: best.clone(),
+                max: *max,
+            },
+            Self::If { inner, count_only } => Self::If {
+                inner: Box::new(inner.duplicate()),
+                count_only: *count_only,
+            },
+            Self::Pick { kept, pick } => Self::Pick {
+                kept: kept.clone(),
+                pick: *pick,
+            },
+            Self::Bool { acc, all } => Self::Bool {
+                acc: *acc,
+                all: *all,
+            },
+            Self::Strings(items) => Self::Strings(items.clone()),
         }
     }
 
@@ -928,6 +1217,20 @@ impl AggregateAccumulator {
                 | AggKind::BitAnd
                 | AggKind::BitOr
                 | AggKind::BitXor
+                | AggKind::ArgMin
+                | AggKind::ArgMax
+                | AggKind::CountIf
+                | AggKind::SumIf
+                | AggKind::AvgIf
+                | AggKind::MinIf
+                | AggKind::MaxIf
+                | AggKind::CountDistinctIf
+                | AggKind::AnyValue
+                | AggKind::First
+                | AggKind::Last
+                | AggKind::BoolAnd
+                | AggKind::BoolOr
+                | AggKind::StringAgg
         )
     }
 
@@ -1030,6 +1333,47 @@ impl AggregateAccumulator {
                     .count();
                 held - kept
             }
+            (Self::ArgBest { best, max }, Self::ArgBest { best: Some(b), .. }) => {
+                let wanted = if *max { Greater } else { Less };
+                let take = match best {
+                    None => true,
+                    Some((by, _, at)) => match compare_values(&b.0, by) {
+                        Equal => b.2 < *at,
+                        o => o == wanted,
+                    },
+                };
+                if take {
+                    *best = Some(b);
+                }
+                0
+            }
+            (Self::ArgBest { .. }, Self::ArgBest { best: None, .. }) => 0,
+            (Self::If { inner, .. }, Self::If { inner: other, .. }) => inner.merge(*other),
+            (Self::Pick { kept, pick }, Self::Pick { kept: Some(b), .. }) => {
+                let take = match (kept.as_ref(), pick) {
+                    (None, _) => true,
+                    (Some((_, at)), Pick::Last) => b.1 > *at,
+                    (Some((_, at)), _) => b.1 < *at,
+                };
+                if take {
+                    *kept = Some(b);
+                }
+                0
+            }
+            (Self::Pick { .. }, Self::Pick { kept: None, .. }) => 0,
+            (Self::Bool { acc, all }, Self::Bool { acc: Some(b), .. }) => {
+                *acc = Some(match *acc {
+                    None => b,
+                    Some(a) if *all => a && b,
+                    Some(a) => a || b,
+                });
+                0
+            }
+            (Self::Bool { .. }, Self::Bool { acc: None, .. }) => 0,
+            (Self::Strings(a), Self::Strings(b)) => {
+                a.extend(b);
+                0
+            }
             _ => unreachable!("only mergeable accumulators of one kind are merged"),
         }
     }
@@ -1065,6 +1409,38 @@ impl AggregateAccumulator {
                 (Some(n), false) => Value::Number(n.into()),
                 _ => Value::Null,
             },
+            Self::ArgBest { best, .. } => best.map_or(Value::Null, |(_, v, _)| v),
+            Self::If { inner, .. } => inner.finish(options),
+            Self::Pick { kept, .. } => kept.map_or(Value::Null, |(v, _)| v),
+            Self::Bool { acc, .. } => acc.map_or(Value::Null, Value::Bool),
+            Self::Strings(mut items) => {
+                if items.is_empty() {
+                    return Value::Null;
+                }
+                // Row order: partial results and subtotals are merged in
+                // any order, and each value kept its row's ordinal.
+                items.sort_by_key(|(at, _)| *at);
+                let separator = match options.first() {
+                    Some(Value::String(s)) => s.clone(),
+                    Some(Value::Null) | None => ",".to_string(),
+                    Some(other) => super::builtins::string::stringify(other),
+                };
+                let distinct = options.get(1).is_some_and(super::to_bool);
+                let mut seen = std::collections::HashSet::new();
+                let mut out = String::new();
+                let mut first = true;
+                for (_, text) in items {
+                    if distinct && !seen.insert(text.clone()) {
+                        continue;
+                    }
+                    if !first {
+                        out.push_str(&separator);
+                    }
+                    first = false;
+                    out.push_str(&text);
+                }
+                Value::String(out)
+            }
         }
     }
 }

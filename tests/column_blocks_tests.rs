@@ -686,3 +686,40 @@ fn a_row_query_reads_only_the_blocks_that_may_hold_its_rows() {
     let engine = open(&_tmp);
     same_rows(&engine, "after a restart");
 }
+
+/// Rows come out of the blocks by series then time, not in the scan's
+/// order: the aggregates whose answer depends on that order are left to
+/// the documents; the others are folded from the blocks. Either way, the
+/// answer is the documents'.
+#[test]
+fn aggregates_that_follow_the_row_order_are_read_from_the_documents() {
+    let (engine, _tmp) = engine_with(2 * BLOCK_ROWS as i64);
+    points_of(&engine).seal_column_blocks().unwrap();
+    for (q, from_blocks) in [
+        (
+            "FOR p IN points COLLECT h = p.host AGGREGATE f = FIRST(p.v), l = LAST(p.v) \
+             RETURN [h, f, l]",
+            false,
+        ),
+        (
+            "FOR p IN points FILTER p.series == 's005' COLLECT AGGREGATE \
+             s = STRING_AGG(p.n, ',') RETURN s",
+            false,
+        ),
+        (
+            "FOR p IN points COLLECT h = p.host AGGREGATE a = ANY_VALUE(p.series), \
+             top = ARG_MAX(p.series, p.n) RETURN [h, a, top]",
+            false,
+        ),
+        (
+            "FOR p IN points COLLECT h = p.host AGGREGATE all = BOOL_AND(p.n), \
+             some = BOOL_OR(p.n) RETURN [h, all, some]",
+            true,
+        ),
+    ] {
+        let with = run(&engine, q, true);
+        assert!(with.is_ok(), "{q}: {with:?}");
+        assert_eq!(with, run(&engine, q, false), "{q}");
+        assert_eq!(folded(&engine, q), from_blocks, "{q}");
+    }
+}

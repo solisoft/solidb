@@ -1025,6 +1025,29 @@ pub struct AggregateExpr {
     pub options: Vec<Expression>,
 }
 
+impl AggregateExpr {
+    /// The functions whose `argument`, as the parser builds it, is the array
+    /// `[expr, second]` of their two arguments, both read on every row:
+    /// `ARG_MAX(v, by)` is folded from `[v, by]`, `SUM_IF(x, c)` from
+    /// `[x, c]`. Any path that evaluates the argument as an expression is
+    /// right for them; one that only reads a field steps aside.
+    pub fn takes_a_pair(function: &str) -> bool {
+        matches!(
+            function.to_ascii_uppercase().as_str(),
+            "ARG_MIN"
+                | "MIN_BY"
+                | "ARG_MAX"
+                | "MAX_BY"
+                | "SUM_IF"
+                | "AVG_IF"
+                | "AVERAGE_IF"
+                | "MIN_IF"
+                | "MAX_IF"
+                | "COUNT_DISTINCT_IF"
+        )
+    }
+}
+
 /// SORT expression [ASC|DESC]
 /// Supports both field-based sorting (SORT doc.age) and function-based sorting (SORT BM25(doc.content, "query"))
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
