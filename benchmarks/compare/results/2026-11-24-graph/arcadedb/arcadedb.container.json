@@ -1,0 +1,383 @@
+[
+     {
+          "Id": "f4aeed4e7199d0a17e4a76439dfcd9cf015c12a45d2338e6044c3944b12c1160",
+          "Created": "2026-11-24T22:38:47.241334395Z",
+          "Path": "/__cacert_entrypoint.sh",
+          "Args": [
+               "./bin/server.sh"
+          ],
+          "State": {
+               "OciVersion": "1.2.1",
+               "Status": "running",
+               "Running": true,
+               "Paused": false,
+               "Restarting": false,
+               "OOMKilled": false,
+               "Dead": false,
+               "Pid": 3766191,
+               "ConmonPid": 3766189,
+               "ExitCode": 0,
+               "Error": "",
+               "StartedAt": "2026-11-24T22:38:47.283769258Z",
+               "FinishedAt": "0001-01-01T00:00:00Z",
+               "CgroupPath": "/machine.slice/libpod-f4aeed4e7199d0a17e4a76439dfcd9cf015c12a45d2338e6044c3944b12c1160.scope",
+               "CheckpointedAt": "0001-01-01T00:00:00Z",
+               "RestoredAt": "0001-01-01T00:00:00Z"
+          },
+          "Image": "caecaac86f45415f9cd9d075cd26bf472a374b5d3df45e348bf6bcb83d249470",
+          "ImageDigest": "sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035",
+          "ImageName": "docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035",
+          "Rootfs": "",
+          "Pod": "",
+          "ResolvConfPath": "/run/containers/storage/overlay-containers/f4aeed4e7199d0a17e4a76439dfcd9cf015c12a45d2338e6044c3944b12c1160/userdata/resolv.conf",
+          "HostnamePath": "/run/containers/storage/overlay-containers/f4aeed4e7199d0a17e4a76439dfcd9cf015c12a45d2338e6044c3944b12c1160/userdata/hostname",
+          "HostsPath": "/run/containers/storage/overlay-containers/f4aeed4e7199d0a17e4a76439dfcd9cf015c12a45d2338e6044c3944b12c1160/userdata/hosts",
+          "StaticDir": "/var/lib/containers/storage/overlay-containers/f4aeed4e7199d0a17e4a76439dfcd9cf015c12a45d2338e6044c3944b12c1160/userdata",
+          "OCIConfigPath": "/var/lib/containers/storage/overlay-containers/f4aeed4e7199d0a17e4a76439dfcd9cf015c12a45d2338e6044c3944b12c1160/userdata/config.json",
+          "OCIRuntime": "crun",
+          "ConmonPidFile": "/run/containers/storage/overlay-containers/f4aeed4e7199d0a17e4a76439dfcd9cf015c12a45d2338e6044c3944b12c1160/userdata/conmon.pid",
+          "PidFile": "/run/containers/storage/overlay-containers/f4aeed4e7199d0a17e4a76439dfcd9cf015c12a45d2338e6044c3944b12c1160/userdata/pidfile",
+          "Name": "bench-db",
+          "RestartCount": 0,
+          "Driver": "overlay",
+          "MountLabel": "",
+          "ProcessLabel": "",
+          "AppArmorProfile": "",
+          "EffectiveCaps": null,
+          "BoundingCaps": [
+               "CAP_CHOWN",
+               "CAP_DAC_OVERRIDE",
+               "CAP_FOWNER",
+               "CAP_FSETID",
+               "CAP_KILL",
+               "CAP_NET_BIND_SERVICE",
+               "CAP_SETFCAP",
+               "CAP_SETGID",
+               "CAP_SETPCAP",
+               "CAP_SETUID",
+               "CAP_SYS_CHROOT"
+          ],
+          "ExecIDs": [],
+          "GraphDriver": {
+               "Name": "overlay",
+               "Data": {
+                    "LowerDir": "/var/lib/containers/storage/overlay/df7fed5e5fff84fe7ebcf27219f352547da014f936c43bce0cd8df6ad1ef116f/diff:/var/lib/containers/storage/overlay/5ee174ec21b78fb6cd71e72d64df21a04db32cc5152092bc95bf0039e5f1be42/diff:/var/lib/containers/storage/overlay/11b89284d20a87054fd531609662685cbd2299bcfa311fcb63b7abdbfb005cf2/diff:/var/lib/containers/storage/overlay/1c1a65a4638cc5a3f17d3f6ab3be45d9c576fda44d219bda29d4b41009b8269f/diff:/var/lib/containers/storage/overlay/88265e7b4ff92eaccfd108c79811130239e4ee7f5e7b04fe81d042a0f050bccf/diff:/var/lib/containers/storage/overlay/3f0910fa965c41fafef6fc229377beddd354013d96a710114980574bf6df55bb/diff:/var/lib/containers/storage/overlay/17db1e4133edfa42845d3a560e1822dfc40e8d905a0dbd9753cea43bdcfd071c/diff:/var/lib/containers/storage/overlay/5e9ffce41f002eecfc27eb1a25f4471932c917031155d6f5463a0dfeba639dce/diff:/var/lib/containers/storage/overlay/190128d0ec19ec3387b58f02fbbeee01269678f14e0048f386107ed8346063a9/diff:/var/lib/containers/storage/overlay/74d97c428c51a828f9051a7a40a53ff1fc99e54fc30323ce36760701b0b7f711/diff",
+                    "MergedDir": "/var/lib/containers/storage/overlay/577c711b1d41e391350995f8e00fea38fa7d89fbb5612933b59aa60a99c06bdc/merged",
+                    "UpperDir": "/var/lib/containers/storage/overlay/577c711b1d41e391350995f8e00fea38fa7d89fbb5612933b59aa60a99c06bdc/diff",
+                    "WorkDir": "/var/lib/containers/storage/overlay/577c711b1d41e391350995f8e00fea38fa7d89fbb5612933b59aa60a99c06bdc/work"
+               }
+          },
+          "Mounts": [
+               {
+                    "Type": "volume",
+                    "Name": "febe1eaf4d17d4cd195bf0dcad94b3ede211b355108386a6f1faf91bbe6ca9a1",
+                    "Source": "/var/lib/containers/storage/volumes/febe1eaf4d17d4cd195bf0dcad94b3ede211b355108386a6f1faf91bbe6ca9a1/_data",
+                    "Destination": "/home/arcadedb/replication",
+                    "Driver": "local",
+                    "Mode": "",
+                    "Options": [
+                         "nodev",
+                         "exec",
+                         "nosuid",
+                         "rbind"
+                    ],
+                    "RW": true,
+                    "Propagation": "rprivate"
+               },
+               {
+                    "Type": "volume",
+                    "Name": "5574018d0cd1f95e660da259776d221512fe3c6b828e549fca4226594d87ea6f",
+                    "Source": "/var/lib/containers/storage/volumes/5574018d0cd1f95e660da259776d221512fe3c6b828e549fca4226594d87ea6f/_data",
+                    "Destination": "/home/arcadedb/backups",
+                    "Driver": "local",
+                    "Mode": "",
+                    "Options": [
+                         "nodev",
+                         "exec",
+                         "nosuid",
+                         "rbind"
+                    ],
+                    "RW": true,
+                    "Propagation": "rprivate"
+               },
+               {
+                    "Type": "volume",
+                    "Name": "2e838c5e62797947ae7834edee0c610f139f19a6ef2577ba44f6ea2eb6593ba5",
+                    "Source": "/var/lib/containers/storage/volumes/2e838c5e62797947ae7834edee0c610f139f19a6ef2577ba44f6ea2eb6593ba5/_data",
+                    "Destination": "/home/arcadedb/config",
+                    "Driver": "local",
+                    "Mode": "",
+                    "Options": [
+                         "nodev",
+                         "exec",
+                         "nosuid",
+                         "rbind"
+                    ],
+                    "RW": true,
+                    "Propagation": "rprivate"
+               },
+               {
+                    "Type": "volume",
+                    "Name": "71db0db1dd3dfa5f57cd4209fd80bcca5947fae133b5268a6a47ccba508e542e",
+                    "Source": "/var/lib/containers/storage/volumes/71db0db1dd3dfa5f57cd4209fd80bcca5947fae133b5268a6a47ccba508e542e/_data",
+                    "Destination": "/home/arcadedb/log",
+                    "Driver": "local",
+                    "Mode": "",
+                    "Options": [
+                         "nodev",
+                         "exec",
+                         "nosuid",
+                         "rbind"
+                    ],
+                    "RW": true,
+                    "Propagation": "rprivate"
+               },
+               {
+                    "Type": "bind",
+                    "Source": "/home/rocky/bench/data/graph-arcadedb",
+                    "Destination": "/home/arcadedb/databases",
+                    "Driver": "",
+                    "Mode": "",
+                    "Options": [
+                         "rbind"
+                    ],
+                    "RW": true,
+                    "Propagation": "rprivate"
+               }
+          ],
+          "Dependencies": [],
+          "NetworkSettings": {
+               "EndpointID": "",
+               "Gateway": "",
+               "IPAddress": "",
+               "IPPrefixLen": 0,
+               "IPv6Gateway": "",
+               "GlobalIPv6Address": "",
+               "GlobalIPv6PrefixLen": 0,
+               "MacAddress": "",
+               "Bridge": "",
+               "SandboxID": "",
+               "HairpinMode": false,
+               "LinkLocalIPv6Address": "",
+               "LinkLocalIPv6PrefixLen": 0,
+               "Ports": {},
+               "SandboxKey": "",
+               "Networks": {
+                    "host": {
+                         "EndpointID": "",
+                         "Gateway": "",
+                         "IPAddress": "",
+                         "IPPrefixLen": 0,
+                         "IPv6Gateway": "",
+                         "GlobalIPv6Address": "",
+                         "GlobalIPv6PrefixLen": 0,
+                         "MacAddress": "",
+                         "NetworkID": "host",
+                         "DriverOpts": null,
+                         "IPAMConfig": null,
+                         "Links": null
+                    }
+               }
+          },
+          "Namespace": "",
+          "IsInfra": false,
+          "IsService": false,
+          "KubeExitCodePropagation": "invalid",
+          "lockNumber": 0,
+          "Config": {
+               "Hostname": "ns3445088.ip-213-32-26.eu",
+               "Domainname": "",
+               "User": "arcadedb",
+               "AttachStdin": false,
+               "AttachStdout": false,
+               "AttachStderr": false,
+               "Tty": false,
+               "OpenStdin": false,
+               "StdinOnce": false,
+               "Env": [
+                    "container=podman",
+                    "LC_ALL=en_US.UTF-8",
+                    "JAVA_VERSION=jdk-25.0.4.1+1",
+                    "LANGUAGE=en_US:en",
+                    "JAVA_HOME=/opt/java/openjdk",
+                    "ARCADEDB_JMX=-Dcom.sun.management.jmxremote=true     -Dcom.sun.management.jmxremote.local.only=false     -Dcom.sun.management.jmxremote.authenticate=false     -Dcom.sun.management.jmxremote.ssl=false     -Dcom.sun.management.jmxremote.port=9999     -Dcom.sun.management.jmxremote.rmi.port=9998",
+                    "LANG=en_US.UTF-8",
+                    "ARCADEDB_OPTS_GC=-XX:+UseZGC",
+                    "ARCADEDB_OPTS_MEMORY=-XX:MaxRAMPercentage=75",
+                    "ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=0 -Darcadedb.maxPageRAM=8192 -Darcadedb.server.plugins=Bolt:com.arcadedb.bolt.BoltProtocolPlugin",
+                    "PATH=/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                    "HOME=/home/arcadedb",
+                    "HOSTNAME=ns3445088.ip-213-32-26.eu"
+               ],
+               "Cmd": [
+                    "./bin/server.sh"
+               ],
+               "Image": "docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035",
+               "Volumes": null,
+               "WorkingDir": "/home/arcadedb",
+               "Entrypoint": [
+                    "/__cacert_entrypoint.sh"
+               ],
+               "OnBuild": null,
+               "Labels": {
+                    "io.modelcontextprotocol.server.name": "com.arcadedb/mcp-server",
+                    "maintainer": "Arcade Data LTD (info@arcadedb.com)"
+               },
+               "Annotations": {
+                    "io.container.manager": "libpod",
+                    "io.podman.annotations.cpuset": "0-3,16-19",
+                    "org.opencontainers.image.stopSignal": "15",
+                    "org.systemd.property.KillSignal": "15",
+                    "org.systemd.property.TimeoutStopUSec": "uint64 10000000"
+               },
+               "StopSignal": "SIGTERM",
+               "HealthcheckOnFailureAction": "none",
+               "HealthLogDestination": "local",
+               "HealthcheckMaxLogCount": 5,
+               "HealthcheckMaxLogSize": 500,
+               "CreateCommand": [
+                    "podman",
+                    "run",
+                    "-d",
+                    "--name",
+                    "bench-db",
+                    "--network",
+                    "host",
+                    "--cpuset-cpus",
+                    "0-3,16-19",
+                    "--memory",
+                    "16g",
+                    "--memory-swap",
+                    "16g",
+                    "-e",
+                    "ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=0 -Darcadedb.maxPageRAM=8192 -Darcadedb.server.plugins=Bolt:com.arcadedb.bolt.BoltProtocolPlugin",
+                    "-v",
+                    "/home/rocky/bench/data/graph-arcadedb:/home/arcadedb/databases:Z,U",
+                    "docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035"
+               ],
+               "Umask": "0022",
+               "Timeout": 0,
+               "StopTimeout": 10,
+               "Passwd": true,
+               "sdNotifyMode": "container",
+               "ExposedPorts": {
+                    "2434/tcp": {},
+                    "2480/tcp": {},
+                    "27017/tcp": {},
+                    "50051/tcp": {},
+                    "5432/tcp": {},
+                    "6379/tcp": {},
+                    "8182/tcp": {},
+                    "9998/tcp": {},
+                    "9999/tcp": {}
+               }
+          },
+          "HostConfig": {
+               "Binds": [
+                    "febe1eaf4d17d4cd195bf0dcad94b3ede211b355108386a6f1faf91bbe6ca9a1:/home/arcadedb/replication:rprivate,rw,nodev,exec,nosuid,rbind",
+                    "5574018d0cd1f95e660da259776d221512fe3c6b828e549fca4226594d87ea6f:/home/arcadedb/backups:rprivate,rw,nodev,exec,nosuid,rbind",
+                    "2e838c5e62797947ae7834edee0c610f139f19a6ef2577ba44f6ea2eb6593ba5:/home/arcadedb/config:rprivate,rw,nodev,exec,nosuid,rbind",
+                    "71db0db1dd3dfa5f57cd4209fd80bcca5947fae133b5268a6a47ccba508e542e:/home/arcadedb/log:rprivate,rw,nodev,exec,nosuid,rbind",
+                    "/home/rocky/bench/data/graph-arcadedb:/home/arcadedb/databases:rprivate,rbind"
+               ],
+               "CgroupManager": "systemd",
+               "CgroupMode": "private",
+               "ContainerIDFile": "",
+               "LogConfig": {
+                    "Type": "journald",
+                    "Config": null,
+                    "Path": "",
+                    "Tag": "",
+                    "Size": "-1B"
+               },
+               "NetworkMode": "host",
+               "PortBindings": {},
+               "RestartPolicy": {
+                    "Name": "no",
+                    "MaximumRetryCount": 0
+               },
+               "AutoRemove": false,
+               "AutoRemoveImage": false,
+               "Annotations": {
+                    "io.container.manager": "libpod",
+                    "io.podman.annotations.cpuset": "0-3,16-19",
+                    "org.opencontainers.image.stopSignal": "15",
+                    "org.systemd.property.KillSignal": "15",
+                    "org.systemd.property.TimeoutStopUSec": "uint64 10000000"
+               },
+               "VolumeDriver": "",
+               "VolumesFrom": null,
+               "CapAdd": [],
+               "CapDrop": [],
+               "Dns": [],
+               "DnsOptions": [],
+               "DnsSearch": [],
+               "ExtraHosts": [],
+               "HostsFile": "",
+               "GroupAdd": [],
+               "IpcMode": "shareable",
+               "Cgroup": "",
+               "Cgroups": "default",
+               "Links": null,
+               "OomScoreAdj": 0,
+               "PidMode": "private",
+               "Privileged": false,
+               "PublishAllPorts": false,
+               "ReadonlyRootfs": false,
+               "SecurityOpt": [],
+               "Tmpfs": {},
+               "UTSMode": "private",
+               "UsernsMode": "",
+               "ShmSize": 65536000,
+               "Runtime": "oci",
+               "ConsoleSize": [
+                    0,
+                    0
+               ],
+               "Isolation": "",
+               "CpuShares": 0,
+               "Memory": 17179869184,
+               "NanoCpus": 0,
+               "CgroupParent": "",
+               "BlkioWeight": 0,
+               "BlkioWeightDevice": null,
+               "BlkioDeviceReadBps": null,
+               "BlkioDeviceWriteBps": null,
+               "BlkioDeviceReadIOps": null,
+               "BlkioDeviceWriteIOps": null,
+               "CpuPeriod": 0,
+               "CpuQuota": 0,
+               "CpuRealtimePeriod": 0,
+               "CpuRealtimeRuntime": 0,
+               "CpusetCpus": "0-3,16-19",
+               "CpusetMems": "",
+               "Devices": [],
+               "DiskQuota": 0,
+               "KernelMemory": 0,
+               "MemoryReservation": 0,
+               "MemorySwap": 17179869184,
+               "MemorySwappiness": -1,
+               "OomKillDisable": false,
+               "PidsLimit": 2048,
+               "Ulimits": [
+                    {
+                         "Name": "RLIMIT_NOFILE",
+                         "Soft": 1048576,
+                         "Hard": 1048576
+                    },
+                    {
+                         "Name": "RLIMIT_NPROC",
+                         "Soft": 1048576,
+                         "Hard": 1048576
+                    }
+               ],
+               "CpuCount": 0,
+               "CpuPercent": 0,
+               "IOMaximumIOps": 0,
+               "IOMaximumBandwidth": 0,
+               "CgroupConf": null
+          },
+          "UseImageHosts": false,
+          "UseImageHostname": false
+     }
+]

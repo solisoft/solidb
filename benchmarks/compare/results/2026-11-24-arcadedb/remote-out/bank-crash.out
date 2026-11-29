@@ -1,0 +1,22 @@
+== crash-arcadedb: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=2 -Darcadedb.maxPageRAM=8192 -v /home/rocky/bench/data/crash-arcadedb:/home/arcadedb/databases:Z,U docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
+crash-arcadedb cycle 0: ran 2720 ms, 8072 acknowledged, 13 in flight (4 landed), ready again in 2114 ms; checks ok
+crash-arcadedb cycle 1: ran 3541 ms, 11027 acknowledged, 14 in flight (1 landed), ready again in 1607 ms; checks ok
+crash-arcadedb cycle 2: ran 1361 ms, 2735 acknowledged, 12 in flight (4 landed), ready again in 1285 ms; checks ok
+crash-arcadedb cycle 3: ran 1244 ms, 2169 acknowledged, 14 in flight (5 landed), ready again in 1079 ms; checks ok
+crash-arcadedb cycle 4: ran 2562 ms, 6881 acknowledged, 12 in flight (4 landed), ready again in 1089 ms; checks ok
+crash-arcadedb cycle 5: ran 2043 ms, 5223 acknowledged, 10 in flight (3 landed), ready again in 1624 ms; checks ok
+crash-arcadedb cycle 6: ran 1292 ms, 2684 acknowledged, 11 in flight (1 landed), ready again in 1273 ms; checks ok
+crash-arcadedb cycle 7: ran 2799 ms, 7945 acknowledged, 13 in flight (3 landed), ready again in 1537 ms; checks ok
+crash-arcadedb cycle 8: ran 1183 ms, 2174 acknowledged, 7 in flight (4 landed), ready again in 1090 ms; checks ok
+crash-arcadedb cycle 9: ran 3498 ms, 11443 acknowledged, 20 in flight (1 landed), ready again in 1707 ms; checks ok
+crash-arcadedb cycle 10: ran 1776 ms, 4300 acknowledged, 15 in flight (5 landed), ready again in 1567 ms; checks ok
+crash-arcadedb cycle 11: ran 2508 ms, 7057 acknowledged, 14 in flight (4 landed), ready again in 1595 ms; checks ok
+crash-arcadedb cycle 12: ran 2365 ms, 6192 acknowledged, 12 in flight (7 landed), ready again in 1711 ms; checks ok
+crash-arcadedb cycle 13: ran 1566 ms, 3503 acknowledged, 15 in flight (4 landed), ready again in 1472 ms; checks ok
+crash-arcadedb cycle 14: ran 1311 ms, 2338 acknowledged, 17 in flight (2 landed), ready again in 1095 ms; checks ok
+crash-arcadedb cycle 15: ran 2547 ms, 6998 acknowledged, 5 in flight (0 landed), ready again in 1086 ms; checks ok
+crash-arcadedb cycle 16: ran 1104 ms, 1757 acknowledged, 11 in flight (2 landed), ready again in 1157 ms; checks ok
+crash-arcadedb cycle 17: ran 1592 ms, 3072 acknowledged, 12 in flight (4 landed), ready again in 1374 ms; checks ok
+crash-arcadedb cycle 18: ran 3734 ms, 12363 acknowledged, 15 in flight (1 landed), ready again in 1642 ms; checks ok
+crash-arcadedb cycle 19: ran 1429 ms, 2789 acknowledged, 15 in flight (3 landed), ready again in 779 ms; checks ok
+results in /home/rocky/bench/results/arcadedb-2026-11-24/bank

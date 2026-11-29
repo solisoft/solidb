@@ -1,0 +1,49 @@
+== solidb-solistore: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e SOLIDB_ADMIN_PASSWORD=bench -e SOLIDB_PORT=6800 -v /home/rocky/bench/data/solidb-solistore:/data:Z,U -e SOLIDB_ENGINE=solistore ghcr.io/solisoft/solidb:v2.16.0
+[solidb-solistore] building the reference for 1000000 orders
+[solidb-solistore] loading 100000 customers
+[solidb-solistore] loading orders 0..100000 from 1 connection
+[solidb-solistore]   {"docs":100000,"loaders":1,"secs":0.515900053,"docs_per_sec":193836.0}
+[solidb-solistore] loading orders 100000..1000000 from 8 connections
+[solidb-solistore]   {"docs":900000,"loaders":8,"secs":1.8395909559999999,"docs_per_sec":489239.0}
+[solidb-solistore] checking every read against the reference
+[solidb-solistore] get c=1 run 1: 64751.0 ops/s p50 15us p99 18us errors 0 wrong 0
+[solidb-solistore] get c=1 run 2: 65294.0 ops/s p50 15us p99 18us errors 0 wrong 0
+[solidb-solistore] get c=1 run 3: 64319.0 ops/s p50 15us p99 18us errors 0 wrong 0
+[solidb-solistore] get c=32 run 1: 821313.0 ops/s p50 37us p99 73us errors 0 wrong 0
+[solidb-solistore] get c=32 run 2: 809205.0 ops/s p50 37us p99 83us errors 0 wrong 0
+[solidb-solistore] get c=32 run 3: 811340.0 ops/s p50 37us p99 79us errors 0 wrong 0
+[solidb-solistore] by_customer c=1 run 1: 24435.0 ops/s p50 40us p99 60us errors 0 wrong 0
+[solidb-solistore] by_customer c=1 run 2: 24602.0 ops/s p50 40us p99 60us errors 0 wrong 0
+[solidb-solistore] by_customer c=1 run 3: 24814.0 ops/s p50 40us p99 58us errors 0 wrong 0
+[solidb-solistore] by_customer c=32 run 1: 222469.0 ops/s p50 135us p99 351us errors 0 wrong 0
+[solidb-solistore] by_customer c=32 run 2: 222639.0 ops/s p50 136us p99 343us errors 0 wrong 0
+[solidb-solistore] by_customer c=32 run 3: 222223.0 ops/s p50 136us p99 345us errors 0 wrong 0
+[solidb-solistore] aggregate c=1 run 1: 25.0 ops/s p50 40490us p99 41575us errors 0 wrong 0
+[solidb-solistore] aggregate c=1 run 2: 25.0 ops/s p50 40355us p99 50863us errors 0 wrong 0
+[solidb-solistore] aggregate c=1 run 3: 25.0 ops/s p50 40344us p99 41558us errors 0 wrong 0
+[solidb-solistore] recent c=1 run 1: 14333.0 ops/s p50 67us p99 85us errors 0 wrong 0
+[solidb-solistore] recent c=1 run 2: 14561.0 ops/s p50 66us p99 85us errors 0 wrong 0
+[solidb-solistore] recent c=1 run 3: 14517.0 ops/s p50 67us p99 85us errors 0 wrong 0
+[solidb-solistore] recent c=32 run 1: 125307.0 ops/s p50 251us p99 551us errors 0 wrong 0
+[solidb-solistore] recent c=32 run 2: 125002.0 ops/s p50 251us p99 553us errors 0 wrong 0
+[solidb-solistore] recent c=32 run 3: 124714.0 ops/s p50 252us p99 553us errors 0 wrong 0
+[solidb-solistore] join c=1 run 1: 13333.0 ops/s p50 74us p99 81us errors 0 wrong 0
+[solidb-solistore] join c=1 run 2: 13394.0 ops/s p50 74us p99 80us errors 0 wrong 0
+[solidb-solistore] join c=1 run 3: 13368.0 ops/s p50 74us p99 80us errors 0 wrong 0
+[solidb-solistore] join c=32 run 1: 76182.0 ops/s p50 413us p99 1042us errors 0 wrong 0
+[solidb-solistore] join c=32 run 2: 75844.0 ops/s p50 415us p99 1045us errors 0 wrong 0
+[solidb-solistore] join c=32 run 3: 75867.0 ops/s p50 414us p99 1049us errors 0 wrong 0
+[solidb-solistore] insert c=1 run 1: 41168.0 ops/s p50 23us p99 33us errors 0 wrong 0
+[solidb-solistore] insert c=1 run 2: 40923.0 ops/s p50 23us p99 33us errors 0 wrong 0
+[solidb-solistore] insert c=1 run 3: 40722.0 ops/s p50 23us p99 34us errors 0 wrong 0
+[solidb-solistore] insert c=32 run 1: 173598.0 ops/s p50 128us p99 947us errors 0 wrong 0
+[solidb-solistore] insert c=32 run 2: 138909.0 ops/s p50 152us p99 1106us errors 0 wrong 0
+[solidb-solistore] insert c=32 run 3: 146239.0 ops/s p50 147us p99 1075us errors 0 wrong 0
+[solidb-solistore] update c=1 run 1: 42141.0 ops/s p50 22us p99 36us errors 0 wrong 0
+[solidb-solistore] update c=1 run 2: 41283.0 ops/s p50 23us p99 36us errors 0 wrong 0
+[solidb-solistore] update c=1 run 3: 41938.0 ops/s p50 23us p99 36us errors 0 wrong 0
+[solidb-solistore] update c=32 run 1: 211395.0 ops/s p50 120us p99 594us errors 0 wrong 0
+[solidb-solistore] update c=32 run 2: 209424.0 ops/s p50 120us p99 605us errors 0 wrong 0
+[solidb-solistore] update c=32 run 3: 204188.0 ops/s p50 125us p99 592us errors 0 wrong 0
+[solidb-solistore] done: /home/rocky/bench/results/solidb-2.16.0-2026-11-24/docs/solidb-solistore.json
+results in /home/rocky/bench/results/solidb-2.16.0-2026-11-24/docs

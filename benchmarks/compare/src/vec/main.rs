@@ -433,6 +433,7 @@ async fn main() -> Res<()> {
         "dump" => dump(&a),
         "solidb" => run::<engines::soli::Soli>(a).await,
         "pgvector" => run::<engines::pgvector::PgVector>(a).await,
+        "arcade" => run::<engines::arcade::Arcade>(a).await,
         other => Err(format!("unknown engine {other}").into()),
     }
 }

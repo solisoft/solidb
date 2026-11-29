@@ -41,6 +41,7 @@ DB_MEM=${DB_MEM:-16g}
 PASSWORD=bench
 # Pinned by digest; the tag is for the reader.
 PGVECTOR_IMAGE=${PGVECTOR_IMAGE:-docker.io/pgvector/pgvector@sha256:0a547a6067fdea4eec4cfb0887c4ddae2e91b1932cecc071541c14ee318312ce} # pg17, 2026-11-18
+ARCADE_IMAGE=${ARCADE_IMAGE:-docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035}     # 26.11.1
 ARGS=(--n "${N:-1000000}" --dim "${DIM:-128}" --queries "${QUERIES:-500}" --k 10
   --ef "${EF:-40,100,200}" --concurrency "${CONCURRENCY:-1,8}"
   --warm "${WARM:-3}" --secs "${SECS:-10}" --runs "${RUNS:-3}")
@@ -97,6 +98,22 @@ run_one() {
         "${ARGS[@]}" --out "$OUT/pgvector.json" 2>&1 | tee "$OUT/pgvector.log" || status=$?
       $DOCKER stats --no-stream --format '{{.MemUsage}}' $NAME >"$OUT/pgvector.memory" 2>/dev/null || true
       $DOCKER logs $NAME >"$OUT/pgvector.server.log" 2>&1 || true
+      $DOCKER rm -f $NAME >/dev/null
+      ;;
+    arcadedb)
+      # By name only, not in `all`. Its root password wants eight characters;
+      # the JVM takes 75% of the container's memory as heap, and the page
+      # cache is inside it (8 GB here). ARCADE_FILTER=post: see the adapter.
+      $DOCKER rm -f $NAME >/dev/null 2>&1 || true
+      $DOCKER run -d --name $NAME --network host --cpuset-cpus "$DB_CPUS" --memory "$DB_MEM" \
+        --memory-swap "$DB_MEM" \
+        -e "ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=0 -Darcadedb.maxPageRAM=8192" \
+        -v "$data:/home/arcadedb/databases:Z,U" "$ARCADE_IMAGE" >/dev/null
+      wait_port 2480 10
+      taskset -c "$CLIENT_CPUS" "$BIN" --engine arcade --addr 127.0.0.1:2480 --password benchbench1 \
+        "${ARGS[@]}" --out "$OUT/arcadedb.json" 2>&1 | tee "$OUT/arcadedb.log" || status=$?
+      $DOCKER stats --no-stream --format '{{.MemUsage}}' $NAME >"$OUT/arcadedb.memory" 2>/dev/null || true
+      $DOCKER logs $NAME >"$OUT/arcadedb.server.log" 2>&1 || true
       $DOCKER rm -f $NAME >/dev/null
       ;;
     lancedb)

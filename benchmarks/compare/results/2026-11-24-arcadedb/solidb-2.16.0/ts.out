@@ -1,0 +1,35 @@
+== solidb: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e SOLIDB_ADMIN_PASSWORD=bench -e SOLIDB_PORT=6800 -e SOLIDB_ENGINE=solistore -e SOLIDB_WRITE_BUFFER_SIZE=2GB -v /home/rocky/bench/data/ts-solidb:/data:Z,U ghcr.io/solisoft/solidb:v2.16.0
+1000 series x 8640 steps = 8640000 points
+column blocks: {"sealed":1,"time":"ts","fields":["series","v"],"blocks":135,"opaque_blocks":0,"sealed_documents":8640000,"documents":8640000} (what was left sealed in 0.0 s)
+loaded in 4.6 s (1882352 points/s)
+range c=1 run 0: 41413.0/s p50 23 µs p99 35 µs, 0 wrong, 0 errors
+range c=1 run 1: 42952.2/s p50 23 µs p99 26 µs, 0 wrong, 0 errors
+range c=1 run 2: 42840.2/s p50 23 µs p99 26 µs, 0 wrong, 0 errors
+range c=8 run 0: 199159.7/s p50 37 µs p99 94 µs, 0 wrong, 0 errors
+range c=8 run 1: 199048.0/s p50 37 µs p99 94 µs, 0 wrong, 0 errors
+range c=8 run 2: 198934.1/s p50 37 µs p99 94 µs, 0 wrong, 0 errors
+bucket c=1 run 0: 9283.1/s p50 107 µs p99 126 µs, 0 wrong, 0 errors
+bucket c=1 run 1: 9322.5/s p50 107 µs p99 127 µs, 0 wrong, 0 errors
+bucket c=1 run 2: 9361.2/s p50 106 µs p99 126 µs, 0 wrong, 0 errors
+bucket c=8 run 0: 51741.7/s p50 149 µs p99 282 µs, 0 wrong, 0 errors
+bucket c=8 run 1: 51822.2/s p50 148 µs p99 281 µs, 0 wrong, 0 errors
+bucket c=8 run 2: 51870.9/s p50 148 µs p99 281 µs, 0 wrong, 0 errors
+last c=1 run 0: 68725.7/s p50 14 µs p99 18 µs, 0 wrong, 0 errors
+last c=1 run 1: 68271.2/s p50 14 µs p99 18 µs, 0 wrong, 0 errors
+last c=1 run 2: 68202.4/s p50 14 µs p99 18 µs, 0 wrong, 0 errors
+last c=8 run 0: 382065.7/s p50 20 µs p99 30 µs, 0 wrong, 0 errors
+last c=8 run 1: 379477.9/s p50 20 µs p99 31 µs, 0 wrong, 0 errors
+last c=8 run 2: 378371.7/s p50 20 µs p99 34 µs, 0 wrong, 0 errors
+window_all c=1 run 0: 36710.2/s p50 27 µs p99 31 µs, 0 wrong, 0 errors
+window_all c=1 run 1: 36783.2/s p50 27 µs p99 31 µs, 0 wrong, 0 errors
+window_all c=1 run 2: 36830.4/s p50 26 µs p99 31 µs, 0 wrong, 0 errors
+window_all c=8 run 0: 162027.9/s p50 44 µs p99 111 µs, 0 wrong, 0 errors
+window_all c=8 run 1: 161606.3/s p50 44 µs p99 111 µs, 0 wrong, 0 errors
+window_all c=8 run 2: 161440.6/s p50 44 µs p99 111 µs, 0 wrong, 0 errors
+insert c=1 run 0: 66015.5/s p50 14 µs p99 20 µs, 0 wrong, 0 errors
+insert c=1 run 1: 66166.8/s p50 14 µs p99 20 µs, 0 wrong, 0 errors
+insert c=1 run 2: 65209.5/s p50 14 µs p99 20 µs, 0 wrong, 0 errors
+insert c=8 run 0: 290480.4/s p50 22 µs p99 110 µs, 0 wrong, 0 errors
+insert c=8 run 1: 283469.0/s p50 22 µs p99 124 µs, 0 wrong, 0 errors
+insert c=8 run 2: 281781.1/s p50 22 µs p99 122 µs, 0 wrong, 0 errors
+results in /home/rocky/bench/results/solidb-2.16.0-2026-11-24/ts

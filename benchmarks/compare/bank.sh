@@ -21,6 +21,9 @@
 #                   driver, which runs writing queries in transactions since 2.9.2)
 #   solidb-2.9.3    2.9.3; modes query, driver, run (run_transaction, since 2.9.3)
 #   solidb-2.9.4    2.9.4, the same modes: locks that wait, commits in groups
+#   arcadedb        ArcadeDB 26.11.1, txWalFlush=2; modes session (an HTTP
+#                   transaction, five requests) and script (one sqlscript
+#                   command); by name only, as crash-arcadedb
 #   arango          ArangoDB 3.12.4, both collections waitForSync; modes stream
 #                   (a stream transaction, five requests) and js (a JavaScript
 #                   transaction, one request)
@@ -59,6 +62,7 @@ CYCLES=${CYCLES:-20}
 
 POSTGRES_IMAGE=docker.io/library/postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42 # 18.6
 ARANGO_IMAGE=docker.io/arangodb/arangodb@sha256:258323b83ed5cd5bacc6e2d7574777db5a8a61ec75f663e4d690824c3301c7c2    # 3.12.4-3
+ARCADE_IMAGE=docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035   # 26.11.1
 SOLIDB_290=${SOLIDB_290:-ghcr.io/solisoft/solidb@sha256:05a5da7d3961d2358db55453723c18ead98ab809fec4bd4df9d109e07c4f69e5} # v2.9.0
 SOLIDB_291=${SOLIDB_291:-ghcr.io/solisoft/solidb@sha256:29f31b15a448fd7c680fb52c4a9e29dd16ea3c3de2eaf9181a17f1df63d94214} # v2.9.1
 SOLIDB_292=${SOLIDB_292:-ghcr.io/solisoft/solidb@sha256:2bc1036dd698ffb1232d235a50ef875417fb98e9dec1f06c4cadacc9f95c6b12} # v2.9.2
@@ -155,6 +159,18 @@ configure() {
         -e ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES=8 -v "$data:/var/lib/arangodb3:Z" "$IMAGE")
       MODES=(stream js)
       [[ $cfg == crash-* ]] && MODES=(stream)
+      ;;
+    arcadedb | crash-arcadedb)
+      # By name only, not in `all`. txWalFlush=2 is an fsync at every commit,
+      # what every configuration here runs under. The JVM takes 75% of the
+      # container's memory as heap, the page cache is inside it (8 GB here),
+      # and its root password wants eight characters.
+      ENGINE=arcade PORT=2480 IMAGE=$ARCADE_IMAGE
+      RUN=("${base[@]}" -e "ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=2 -Darcadedb.maxPageRAM=8192"
+        -v "$data:/home/arcadedb/databases:Z,U" "$IMAGE")
+      HARNESS=(--password benchbench1)
+      MODES=(session script)
+      [[ $cfg == crash-* ]] && MODES=(session)
       ;;
     *)
       echo "unknown configuration $cfg" >&2

@@ -6,12 +6,14 @@
 #   ./graph.sh all                 every configuration, one after another
 #   ./graph.sh solidb neo4j        only those
 #   PEOPLE=20000 PRODUCTS=500 WARM=1 SECS=3 RUNS=1 ./graph.sh all    smoke pass
+#   PEOPLE=5000000 PRODUCTS=50000 POOL=10000 ./graph.sh all          five times the graph
 #
 # Configurations:
 #   solidb      SoliDB (solistore engine), SDBQL traversals and SHORTEST_PATH
 #   neo4j       Neo4j Community, Cypher over Bolt
 #   memgraph    Memgraph Community, Cypher over Bolt (in memory, snapshots off)
 #   arango      ArangoDB, AQL traversals
+#   arcadedb    ArcadeDB, openCypher and SQL over HTTP (by name only, not in `all`)
 #   postgres    PostgreSQL, joins and a recursive CTE (by name only, not in `all`)
 #
 # Every answer is checked against the generator's own copy of the graph
@@ -33,6 +35,10 @@ NEO4J_PASSWORD=benchbench1 # Neo4j refuses a password under eight characters.
 ARGS=(--people "${PEOPLE:-1000000}" --products "${PRODUCTS:-10000}" --concurrency "${CONCURRENCY:-1,8}"
   --warm "${WARM:-5}" --secs "${SECS:-20}" --runs "${RUNS:-3}")
 [[ -n ${ONLY:-} ]] && ARGS+=(--only "$ONLY")
+# POOL=n: the parameter sets each scenario cycles through (2,000 unless
+# given). They are what a database gets to keep in memory between requests,
+# whatever the size of the graph: a larger graph wants as many more.
+[[ -n ${POOL:-} ]] && ARGS+=(--pool "$POOL")
 # WRITES=n: one more connection updates the weight of n edges a second while
 # each series is timed. The answers do not change; what the databases keep
 # in memory of the graph does.
@@ -44,6 +50,7 @@ NEO4J_IMAGE=docker.io/library/neo4j@sha256:4a2fd4f41ce384aa7d6a74b399f22c202e154
 MEMGRAPH_IMAGE=docker.io/memgraph/memgraph@sha256:a732421217951066e42f5749111bc3d0c7b51b12c756be04850d4dafa84cc05e # latest, 2026-11-14
 ARANGO_IMAGE=docker.io/arangodb/arangodb@sha256:258323b83ed5cd5bacc6e2d7574777db5a8a61ec75f663e4d690824c3301c7c2 # 3.12.4-3
 POSTGRES_IMAGE=docker.io/library/postgres@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42  # 18.6
+ARCADE_IMAGE=docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035 # 26.11.1
 
 # PostgreSQL is not a graph database and is left out of `all` (decided
 # 2026-11-14); its configuration stays available by name.
@@ -118,6 +125,19 @@ run_one() {
       run=("${base[@]}" -e ARANGO_ROOT_PASSWORD=$PASSWORD -e ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY=16G
         -e ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES=8 -v "$data:/var/lib/arangodb3:Z" "$image")
       ;;
+    arcadedb)
+      engine=arcade port=2480 image=$ARCADE_IMAGE settle=10
+      # http: each scenario in the faster of its two languages. cypher, sql:
+      # all in one. bolt: the Cypher scenarios through Bolt (see the adapter).
+      extra=(--password "$NEO4J_PASSWORD" --flavor "${ARCADE_FLAVOR:-http}")
+      # The image gives the JVM 75% of the container's memory as heap, 12 GB
+      # here, and the page cache is inside the heap: 8 GB of it, as Neo4j's
+      # (a quarter of the heap unless set). Production mode would flush the
+      # log at every commit; txWalFlush=0 is the setting outside it, and
+      # what the other databases load under. Bolt only listens when asked.
+      run=("${base[@]}" -e "ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=$NEO4J_PASSWORD -Darcadedb.server.mode=production -Darcadedb.txWalFlush=0 -Darcadedb.maxPageRAM=8192 -Darcadedb.server.plugins=Bolt:com.arcadedb.bolt.BoltProtocolPlugin"
+        -v "$data:/home/arcadedb/databases:Z,U" "$image")
+      ;;
     postgres)
       engine=postgres port=5432 image=$POSTGRES_IMAGE
       run=("${base[@]}" --shm-size 1g -e POSTGRES_PASSWORD=$PASSWORD -v "$data:/var/lib/postgresql:Z"
@@ -144,7 +164,29 @@ run_one() {
   taskset -c "$CLIENT_CPUS" "$BIN" --engine "$engine" --addr "127.0.0.1:$port" --password "$PASSWORD" \
     "${extra[@]}" "${ARGS[@]}" ${cgroup:+--cgroup "$cgroup"} --out "$OUT/$cfg.json" \
     2>&1 | tee "$OUT/$cfg.log" || status=$?
+  # ALSO_FLAVORS="cypher sql": the same scenarios again on the graph just
+  # loaded, each named flavor in a short pass of its own, to time one form
+  # of a query against another at full size before choosing. Not after a
+  # pass that failed: its graph may be short of what the load did not send.
+  local flavor
+  [ "${status:-0}" = 0 ] || echo "$cfg failed: no pass for ${ALSO_FLAVORS:-any other flavor}" >&2
+  for flavor in $([ "${status:-0}" = 0 ] && echo "${ALSO_FLAVORS:-}"); do
+    taskset -c "$CLIENT_CPUS" "$BIN" --engine "$engine" --addr "127.0.0.1:$port" --password "$PASSWORD" \
+      "${extra[@]}" "${ARGS[@]}" --flavor "$flavor" --no-load --warm 3 --secs 10 --runs 1 \
+      --out "$OUT/$cfg.$flavor.json" 2>&1 | tee "$OUT/$cfg.$flavor.log" || true
+  done
   $SUDO du -sb "$data" 2>/dev/null | cut -f1 >"$OUT/$cfg.disk_bytes" || true
+  # What the container held when the run ended: its processes' own memory
+  # (anon), the file cache charged to it (file), the part of that which is
+  # shared memory and not a file's (shmem: where some JVM collectors map
+  # their heap), and the most it ever held of all of it together (peak,
+  # where the kernel keeps one).
+  if [ -n "$cgroup" ]; then
+    {
+      grep -E '^(anon|file|shmem) ' "$cgroup/memory.stat"
+      [ -f "$cgroup/memory.peak" ] && echo "peak $(cat "$cgroup/memory.peak")"
+    } >"$OUT/$cfg.memory" 2>/dev/null || true
+  fi
   $DOCKER logs "$NAME" >"$OUT/$cfg.server.log" 2>&1 || true
   $DOCKER rm -f "$NAME" >/dev/null
   $SUDO rm -rf "$data"

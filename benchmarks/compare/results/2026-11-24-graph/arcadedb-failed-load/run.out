@@ -1,0 +1,48 @@
+== arcadedb: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=0 -Darcadedb.maxPageRAM=8192 -Darcadedb.server.plugins=Bolt:com.arcadedb.bolt.BoltProtocolPlugin -v /home/rocky/bench/data/graph-arcadedb:/home/arcadedb/databases:Z,U docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
+Trying to pull docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035...
+Getting image source signatures
+Copying blob sha256:99c748ef71501bccec31ec3bca4eb4ac9a46e1c993acd88230f18156518ba643
+Copying blob sha256:b91322bf4f7afbc446726716157780764d83279b1b50db9f85cc58157d412dba
+Copying blob sha256:c4848277582c7b3d33f75d66d0daf214dc6889903cc233eaa3c689df68400546
+Copying blob sha256:3244f132ea3cbdc6593691fd2e8799961da02395862c68851ea03111d2b8846d
+Copying blob sha256:5d1f71485fa1e29f1906aa84b96c38d32cd49ec6ecd0eb3126a48cc4906d3f3b
+Copying blob sha256:e2de96513ba9eb53b431787ec8a65cdde380ac4772a3e4c4b714dcfde2a102b5
+Copying blob sha256:849dc3bf8f88caecea851fe1d3284f08600afca61b80edff69d68ffb320fe0b5
+Copying blob sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1
+Copying blob sha256:fc8377e6070aa5c5a84402f42f378b1140148875a00094c824c1a8b831c42555
+Copying blob sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1
+Copying config sha256:caecaac86f45415f9cd9d075cd26bf472a374b5d3df45e348bf6bcb83d249470
+Writing manifest to image destination
+generating 1000000 people…
+9985098 edges, 1499179 purchases
+failed: 503 Service Unavailable: {"error":"Cannot execute command","requestId":"e61b0cd373da00f0-35be","exception":"com.arcadedb.exception.ConcurrentModificationException"}
+generating 1000000 people…
+9985098 edges, 1499179 purchases
+hop1 c=1 run 0: 22852.9/s p50 43 µs p99 54 µs, 0 wrong, 0 errors
+hop1 c=8 run 0: 79859.9/s p50 95 µs p99 190 µs, 0 wrong, 0 errors
+hop2 c=1 run 0: 5567.9/s p50 180 µs p99 306 µs, 0 wrong, 0 errors
+hop2 c=8 run 0: 23235.4/s p50 326 µs p99 843 µs, 0 wrong, 0 errors
+hop3 c=1 run 0: 815.8/s p50 1207 µs p99 2444 µs, 0 wrong, 0 errors
+hop3 c=8 run 0: 3067.1/s p50 2549 µs p99 6130 µs, 0 wrong, 0 errors
+filtered c=1 run 0: 7339.0/s p50 133 µs p99 232 µs, 0 wrong, 0 errors
+filtered c=8 run 0: 28862.6/s p50 259 µs p99 677 µs, 0 wrong, 0 errors
+fof_bought c=1 run 0: 3290.3/s p50 302 µs p99 566 µs, 16 wrong, 0 errors
+fof_bought c=8 run 0: 12172.4/s p50 637 µs p99 1546 µs, 58 wrong, 0 errors
+shortest c=1 run 0: 13201.8/s p50 61 µs p99 258 µs, 0 wrong, 0 errors
+shortest c=8 run 0: 49599.7/s p50 133 µs p99 565 µs, 0 wrong, 0 errors
+generating 1000000 people…
+9985098 edges, 1499179 purchases
+hop1 c=1 run 0: 19634.8/s p50 50 µs p99 60 µs, 0 wrong, 0 errors
+hop1 c=8 run 0: 63832.2/s p50 117 µs p99 246 µs, 0 wrong, 0 errors
+hop2 c=1 run 0: 7903.8/s p50 126 µs p99 199 µs, 0 wrong, 0 errors
+hop2 c=8 run 0: 31600.6/s p50 237 µs p99 581 µs, 0 wrong, 0 errors
+hop3 c=1 run 0: 1293.6/s p50 768 µs p99 1483 µs, 0 wrong, 0 errors
+hop3 c=8 run 0: 5474.9/s p50 1421 µs p99 3309 µs, 0 wrong, 0 errors
+filtered c=1 run 0: 5499.7/s p50 176 µs p99 320 µs, 0 wrong, 0 errors
+filtered c=8 run 0: 20187.6/s p50 365 µs p99 957 µs, 0 wrong, 0 errors
+fof_bought c=1 run 0: 3492.4/s p50 285 µs p99 514 µs, 34 wrong, 0 errors
+fof_bought c=8 run 0: 14563.0/s p50 524 µs p99 1291 µs, 143 wrong, 0 errors
+shortest c=1 run 0: 12795.1/s p50 63 µs p99 261 µs, 0 wrong, 0 errors
+shortest c=8 run 0: 47214.0/s p50 142 µs p99 573 µs, 0 wrong, 0 errors
+results in /home/rocky/bench/results/graph-2026-11-24-arcadedb
+failed: arcadedb

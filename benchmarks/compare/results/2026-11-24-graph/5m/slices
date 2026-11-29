@@ -1,0 +1,10 @@
+memgraph waits 19:29:12
+memgraph exit 0 19:51:00
+solidb waits 19:51:00
+solidb exit 0 20:06:52
+neo4j waits 20:06:52
+neo4j exit 0 20:25:23
+arango waits 20:25:23
+arango exit 0 20:41:58
+memgraph-writes waits 20:41:58
+memgraph-writes exit 0 20:57:33

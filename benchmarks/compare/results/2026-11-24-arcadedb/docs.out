@@ -1,0 +1,49 @@
+== arcadedb: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=0 -Darcadedb.maxPageRAM=8192 -v /home/rocky/bench/data/arcadedb:/home/arcadedb/databases:Z,U docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
+[arcadedb] building the reference for 1000000 orders
+[arcadedb] loading 100000 customers
+[arcadedb] loading orders 0..100000 from 1 connection
+[arcadedb]   {"docs":100000,"loaders":1,"secs":1.962388791,"docs_per_sec":50958.0}
+[arcadedb] loading orders 100000..1000000 from 8 connections
+[arcadedb]   {"docs":900000,"loaders":8,"secs":6.079884793,"docs_per_sec":148029.0}
+[arcadedb] checking every read against the reference
+[arcadedb] get c=1 run 1: 25186.0 ops/s p50 38us p99 48us errors 0 wrong 0
+[arcadedb] get c=1 run 2: 25917.0 ops/s p50 38us p99 46us errors 0 wrong 0
+[arcadedb] get c=1 run 3: 25306.0 ops/s p50 38us p99 47us errors 0 wrong 0
+[arcadedb] get c=32 run 1: 78590.0 ops/s p50 402us p99 556us errors 0 wrong 0
+[arcadedb] get c=32 run 2: 77602.0 ops/s p50 407us p99 548us errors 0 wrong 0
+[arcadedb] get c=32 run 3: 77432.0 ops/s p50 407us p99 546us errors 0 wrong 0
+[arcadedb] by_customer c=1 run 1: 9060.0 ops/s p50 109us p99 163us errors 0 wrong 0
+[arcadedb] by_customer c=1 run 2: 8967.0 ops/s p50 110us p99 164us errors 0 wrong 0
+[arcadedb] by_customer c=1 run 3: 8904.0 ops/s p50 111us p99 164us errors 0 wrong 0
+[arcadedb] by_customer c=32 run 1: 34992.0 ops/s p50 903us p99 1263us errors 0 wrong 0
+[arcadedb] by_customer c=32 run 2: 34985.0 ops/s p50 903us p99 1264us errors 0 wrong 0
+[arcadedb] by_customer c=32 run 3: 35122.0 ops/s p50 899us p99 1276us errors 0 wrong 0
+[arcadedb] aggregate c=1 run 1: 20.0 ops/s p50 49196us p99 59243us errors 0 wrong 0
+[arcadedb] aggregate c=1 run 2: 20.0 ops/s p50 49174us p99 59693us errors 0 wrong 0
+[arcadedb] aggregate c=1 run 3: 20.0 ops/s p50 49349us p99 55853us errors 0 wrong 0
+[arcadedb] recent c=1 run 1: 5305.0 ops/s p50 187us p99 215us errors 0 wrong 0
+[arcadedb] recent c=1 run 2: 5342.0 ops/s p50 186us p99 201us errors 0 wrong 0
+[arcadedb] recent c=1 run 3: 5337.0 ops/s p50 186us p99 201us errors 0 wrong 0
+[arcadedb] recent c=32 run 1: 22428.0 ops/s p50 1410us p99 2000us errors 0 wrong 0
+[arcadedb] recent c=32 run 2: 22343.0 ops/s p50 1416us p99 2014us errors 0 wrong 0
+[arcadedb] recent c=32 run 3: 22351.0 ops/s p50 1415us p99 2002us errors 0 wrong 0
+[arcadedb] join c=1 run 1: 2974.0 ops/s p50 331us p99 373us errors 0 wrong 0
+[arcadedb] join c=1 run 2: 2946.0 ops/s p50 334us p99 374us errors 0 wrong 0
+[arcadedb] join c=1 run 3: 2992.0 ops/s p50 329us p99 366us errors 0 wrong 0
+[arcadedb] join c=32 run 1: 10538.0 ops/s p50 3005us p99 4204us errors 0 wrong 0
+[arcadedb] join c=32 run 2: 10531.0 ops/s p50 3008us p99 4191us errors 0 wrong 0
+[arcadedb] join c=32 run 3: 10528.0 ops/s p50 3010us p99 4192us errors 0 wrong 0
+[arcadedb] insert c=1 run 1: 5927.0 ops/s p50 161us p99 240us errors 0 wrong 0
+[arcadedb] insert c=1 run 2: 5777.0 ops/s p50 162us p99 235us errors 0 wrong 0
+[arcadedb] insert c=1 run 3: 5883.0 ops/s p50 161us p99 235us errors 0 wrong 0
+[arcadedb] insert c=32 run 1: 6569.0 ops/s p50 4821us p99 6422us errors 0 wrong 0
+[arcadedb] insert c=32 run 2: 6633.0 ops/s p50 4738us p99 6553us errors 0 wrong 0
+[arcadedb] insert c=32 run 3: 6536.0 ops/s p50 4804us p99 6413us errors 0 wrong 0
+[arcadedb] update c=1 run 1: 7657.0 ops/s p50 131us p99 237us errors 0 wrong 0
+[arcadedb] update c=1 run 2: 7878.0 ops/s p50 128us p99 228us errors 0 wrong 0
+[arcadedb] update c=1 run 3: 7907.0 ops/s p50 127us p99 223us errors 0 wrong 0
+[arcadedb] update c=32 run 1: 9067.0 ops/s p50 2822us p99 7051us errors 0 wrong 0
+[arcadedb] update c=32 run 2: 9135.0 ops/s p50 2858us p99 13901us errors 0 wrong 0
+[arcadedb] update c=32 run 3: 7752.0 ops/s p50 2728us p99 5896us errors 0 wrong 0
+[arcadedb] done: /home/rocky/bench/results/arcadedb-2026-11-24/docs/arcadedb.json
+results in /home/rocky/bench/results/arcadedb-2026-11-24/docs

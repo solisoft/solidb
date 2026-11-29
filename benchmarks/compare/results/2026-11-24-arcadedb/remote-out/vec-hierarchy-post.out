@@ -1,0 +1,46 @@
+[vec] arcade 26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)
+[vec] 1000000 vectors of 128 dims, 500 queries, exact answers in 7.3 s
+[vec] loaded in 10.7 s, index ready 194.9 s later
+[vec] search ef=40: recall@10 0.7338
+[vec] search ef=40 c=1 run 0: 2800/s p50 352 µs p99 454 µs
+[vec] search ef=40 c=1 run 1: 2891/s p50 344 µs p99 398 µs
+[vec] search ef=40 c=1 run 2: 2878/s p50 345 µs p99 401 µs
+[vec] search ef=40 c=8 run 0: 15796/s p50 501 µs p99 898 µs
+[vec] search ef=40 c=8 run 1: 15769/s p50 502 µs p99 904 µs
+[vec] search ef=40 c=8 run 2: 15799/s p50 501 µs p99 890 µs
+[vec] search ef=100: recall@10 0.9098
+[vec] search ef=100 c=1 run 0: 1642/s p50 612 µs p99 654 µs
+[vec] search ef=100 c=1 run 1: 1642/s p50 612 µs p99 653 µs
+[vec] search ef=100 c=1 run 2: 1634/s p50 614 µs p99 681 µs
+[vec] search ef=100 c=8 run 0: 9669/s p50 811 µs p99 1508 µs
+[vec] search ef=100 c=8 run 1: 9565/s p50 823 µs p99 1489 µs
+[vec] search ef=100 c=8 run 2: 9475/s p50 832 µs p99 1538 µs
+[vec] search ef=200: recall@10 0.9730
+[vec] search ef=200 c=1 run 0: 1053/s p50 958 µs p99 999 µs
+[vec] search ef=200 c=1 run 1: 1056/s p50 954 µs p99 1019 µs
+[vec] search ef=200 c=1 run 2: 1057/s p50 953 µs p99 1041 µs
+[vec] search ef=200 c=8 run 0: 6116/s p50 1309 µs p99 2274 µs
+[vec] search ef=200 c=8 run 1: 5708/s p50 1325 µs p99 2887 µs
+[vec] search ef=200 c=8 run 2: 5655/s p50 1329 µs p99 2897 µs
+[vec] filtered ef=40: recall@10 0.7772
+[vec] filtered ef=40 c=1 run 0: 1429/s p50 703 µs p99 748 µs
+[vec] filtered ef=40 c=1 run 1: 1429/s p50 703 µs p99 748 µs
+[vec] filtered ef=40 c=1 run 2: 1436/s p50 699 µs p99 744 µs
+[vec] filtered ef=40 c=8 run 0: 8230/s p50 963 µs p99 1719 µs
+[vec] filtered ef=40 c=8 run 1: 8159/s p50 967 µs p99 1803 µs
+[vec] filtered ef=40 c=8 run 2: 8219/s p50 960 µs p99 1777 µs
+[vec] filtered ef=100: recall@10 0.7772
+[vec] filtered ef=100 c=1 run 0: 1436/s p50 699 µs p99 743 µs
+[vec] filtered ef=100 c=1 run 1: 1431/s p50 703 µs p99 746 µs
+[vec] filtered ef=100 c=1 run 2: 1431/s p50 700 µs p99 776 µs
+[vec] filtered ef=100 c=8 run 0: 8181/s p50 969 µs p99 1723 µs
+[vec] filtered ef=100 c=8 run 1: 8204/s p50 958 µs p99 1794 µs
+[vec] filtered ef=100 c=8 run 2: 8053/s p50 988 µs p99 1754 µs
+[vec] filtered ef=200: recall@10 0.8466
+[vec] filtered ef=200 c=1 run 0: 959/s p50 1050 µs p99 1094 µs
+[vec] filtered ef=200 c=1 run 1: 960/s p50 1049 µs p99 1094 µs
+[vec] filtered ef=200 c=1 run 2: 960/s p50 1049 µs p99 1100 µs
+[vec] filtered ef=200 c=8 run 0: 5445/s p50 1454 µs p99 2716 µs
+[vec] filtered ef=200 c=8 run 1: 5586/s p50 1423 µs p99 2544 µs
+[vec] filtered ef=200 c=8 run 2: 5479/s p50 1439 µs p99 2695 µs
+results in /home/rocky/bench/results/arcadedb-2026-11-24/vec-hierarchy-post

@@ -14,6 +14,7 @@
 #   mongo                     MongoDB 9.0.4
 #   arango                    ArangoDB 3.12.4
 #   surreal                   SurrealDB 4.0.0
+#   arcadedb                  ArcadeDB 26.11.1, SQL over HTTP (by name only, not in `all`)
 # Durable writes (load, insert and update only; each engine fsyncs a commit
 # before it acknowledges it):
 #   solidb-solistore-durable  SOLIDB_DURABILITY=full
@@ -21,6 +22,7 @@
 #   mongo-durable             write concern {w: 1, j: true}
 #   arango-durable            waitForSync on both collections
 #   surreal-durable           sync=every (SurrealDB's default)
+#   arcadedb-durable          txWalFlush=2 (by name only)
 #
 # Written for Linux with Docker (DOCKER=docker, the default) or rootful
 # podman (DOCKER="sudo podman"). The data directories belong to the
@@ -50,6 +52,7 @@ POSTGRES_IMAGE=docker.io/library/postgres@sha256:e3d24f6906d0760bf4da0dae8724153
 MONGO_IMAGE=docker.io/library/mongo@sha256:452bdaf2127b8ff851e31410a267809b9829eded219979f2210e7c7efb85a058     # 9.0.4
 ARANGO_IMAGE=docker.io/arangodb/arangodb@sha256:258323b83ed5cd5bacc6e2d7574777db5a8a61ec75f663e4d690824c3301c7c2 # 3.12.4-3
 SURREAL_IMAGE=docker.io/surrealdb/surrealdb@sha256:c35893410644e65fa90aa1bef446ac9cb0a0c2733b9d405ce3eb56754b85c330 # v4.0.0
+ARCADE_IMAGE=docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035   # 26.11.1
 
 # SoliDB is compared on its solistore engine only (decided 2026-11-08); the
 # RocksDB configuration `solidb` stays available by name.
@@ -130,6 +133,19 @@ run_one() {
       [[ $cfg == *-durable ]] && path="surrealkv:///data/db"
       run=("${base[@]}" -v "$data:/data:Z,U" "$image" start --user root --pass $PASSWORD
         --bind 0.0.0.0:$port "$path")
+      ;;
+    arcadedb | arcadedb-durable)
+      engine=arcade port=2480 image=$ARCADE_IMAGE
+      # Its root password wants eight characters. The image gives the JVM
+      # 75% of the container's memory as heap, 12 GB here, and the page
+      # cache is inside the heap: 8 GB of it (a quarter of the heap unless
+      # set). Production mode alone would flush the log at every commit
+      # (txWalFlush=1); 0 is the setting outside it, 2 an fsync.
+      local flush=0
+      [[ $cfg == *-durable ]] && flush=2
+      extra+=(--password benchbench1)
+      run=("${base[@]}" -e "ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=$flush -Darcadedb.maxPageRAM=8192"
+        -v "$data:/home/arcadedb/databases:Z,U" "$image")
       ;;
     *)
       echo "unknown configuration $cfg" >&2

@@ -4,7 +4,9 @@ The harness behind the blog post [SoliDB against PostgreSQL, MongoDB, ArangoDB a
 
 A second harness, the bank (`bank.sh`, [below](#transactions-the-bank-banksh)), measures transactions against PostgreSQL: durable transfers, lost money, and `kill -9`.
 
-A third harness, the graph (`graph.sh`, [below](#the-graph-graphsh)), asks traversal and shortest-path questions of SoliDB, Neo4j, Memgraph and ArangoDB. Its first full-scale results, of 2026-11-14, are [below](#results-2026-11-14).
+A third harness, the graph (`graph.sh`, [below](#the-graph-graphsh)), asks traversal and shortest-path questions of SoliDB, Neo4j, Memgraph and ArangoDB. Its first full-scale results, of 2026-11-14, are [below](#results-2026-11-14); Memgraph's were measured again on 2026-11-24 with [queries of its own](#results-2026-11-24-memgraph-with-queries-of-its-own), which changed two of its rows by orders of magnitude and put it ahead on one scenario. The same day the four were run on [a graph five times larger](#results-2026-11-24-a-graph-five-times-larger).
+
+ArcadeDB, one server for documents, a graph, time series and vectors as SoliDB is, has a configuration in each script and [a section of its own](#arcadedb-arcadedb-in-every-script), with SoliDB 2.16.0 measured beside it the same night.
 
 ## What runs
 
@@ -399,6 +401,7 @@ A third harness asks graph questions: who is within one, two or three hops of a 
 | `memgraph` | `memgraph/memgraph`, Community, `latest` on 2026-11-14 | `neo4rs` 0.8, Bolt | Cypher |
 | `arango` | `arangodb/arangodb` 3.12.4-3 | HTTP API through `reqwest`, `/_api/cursor` | AQL traversals |
 | `postgres` (by name only, not in `all`) | `postgres` 18.6 | `tokio-postgres`, prepared statements | SQL: joins, and a recursive CTE for the shortest path |
+| `arcadedb` (by name only, not in `all`) | `arcadedata/arcadedb` 26.11.1 | HTTP API through `reqwest`, `/api/v1/query` | openCypher and its SQL, whichever answers a scenario fastest: see [its results](#results-2026-11-24-arcadedb) |
 
 **PostgreSQL is not in `./graph.sh all`.** It has an adapter (`src/graph/engines/postgres.rs`), but it is not a graph database, and it was left out of the comparison on 2026-11-14. `./graph.sh postgres` still runs it.
 
@@ -406,7 +409,8 @@ A third harness asks graph questions: who is within one, two or three hops of a 
 - the same machine, rocky-build2, with one database running at a time;
 - each database in a container limited to `--cpuset-cpus 0-3,16-19` and `--memory 16g` (`--memory-swap` the same, so no swap), the harness on `8-15,24-31` through `taskset`;
 - each database through its own protocol and client, as in the table;
-- the container's `inspect` output kept beside the result. The `docker run` command is printed to the terminal; unlike `run.sh`, `graph.sh` does not write it to a file.
+- the container's `inspect` output kept beside the result. The `docker run` command is printed to the terminal; unlike `run.sh`, `graph.sh` does not write it to a file;
+- **nothing compiling on the machine while a database is measured.** rocky-build2 also compiles (`rbuild`), and a build that starts during a measurement falsifies it, even at `nice 19`. The two share a lock: a run is `flock -o ~/.bench.lock ./graph.sh <configuration>`, one configuration per lock so that the builds waiting get in between, and `rbuild` takes the same lock before it compiles. On 2026-11-24 a run of the larger graph was started without it, builds ran through it, and it was thrown away whole.
 
 **Pinning.** The Neo4j, Memgraph, ArangoDB and PostgreSQL images are pinned by digest in `graph.sh`; the versions in the table are the comments beside those digests. The SoliDB image is named by tag (`v2.10.3`), not by digest, unlike in `run.sh`. The Neo4j version behind its digest is not written in `graph.sh`; the result's `server_version` holds it. `Cargo.lock` as committed has no entry for `neo4rs`: the manifest asks for `0.8`, and the exact version is the one the first build resolves.
 
@@ -455,8 +459,12 @@ Every scenario but `shortest` returns one row, `(count, sum of n)`, over a set o
 | Engine | Query |
 |---|---|
 | SoliDB | `FOR v IN 1..{d} OUTBOUND @start knows COLLECT AGGREGATE c = COUNT(), s = SUM(v.n) RETURN [c, s]` |
-| Neo4j, Memgraph | `MATCH (a:Person {n: $n})-[:KNOWS*1..{d}]->(b) WHERE b <> a WITH DISTINCT b RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s` |
+| Neo4j | `MATCH (a:Person {n: $n})-[:KNOWS*1..{d}]->(b) WHERE b <> a WITH DISTINCT b RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s` |
+| Memgraph, `hop1` | `MATCH (a:Person {n: $n})-[:KNOWS]->(b) RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s` |
+| Memgraph, `hop2`, `hop3` | `MATCH (a:Person {n: $n})-[:KNOWS *BFS ..{d}]->(b) RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s` |
 | ArangoDB | `FOR v IN 1..{d} OUTBOUND @start knows OPTIONS { uniqueVertices: "global", order: "bfs" } COLLECT AGGREGATE c = COUNT(1), s = SUM(v.n) RETURN [c, s]` |
+| ArcadeDB, `hop1` | `MATCH (a:Person {n: $n})-[:KNOWS]->(b) RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s` (openCypher) |
+| ArcadeDB, `hop2`, `hop3` | `SELECT count(*) AS c, ifnull(sum(n), 0) AS s FROM (TRAVERSE out('KNOWS') FROM (SELECT FROM Person WHERE n = :n) MAXDEPTH {d} STRATEGY BREADTH_FIRST) WHERE n <> :n` (its SQL) |
 | PostgreSQL, `hop1` | `SELECT count(*), coalesce(sum(dst), 0)::bigint FROM knows WHERE src = $1` |
 | PostgreSQL, `hop2` | `WITH h1 AS (SELECT dst FROM knows WHERE src = $1), h2 AS (SELECT k.dst FROM knows k JOIN h1 ON k.src = h1.dst) SELECT count(*), coalesce(sum(n), 0)::bigint FROM (SELECT dst AS n FROM h1 UNION SELECT dst FROM h2) u WHERE n <> $1` |
 | PostgreSQL, `hop3` | `WITH h1 AS (SELECT dst FROM knows WHERE src = $1), h2 AS (SELECT DISTINCT k.dst FROM knows k JOIN h1 ON k.src = h1.dst), h3 AS (SELECT k.dst FROM knows k JOIN h2 ON k.src = h2.dst) SELECT count(*), coalesce(sum(n), 0)::bigint FROM (SELECT dst AS n FROM h1 UNION SELECT dst FROM h2 UNION SELECT dst FROM h3) u WHERE n <> $1` |
@@ -466,7 +474,7 @@ Every scenario but `shortest` returns one row, `(count, sum of n)`, over a set o
 | Engine | Query |
 |---|---|
 | SoliDB | `LET ns = (FOR v, e IN 2..2 OUTBOUND @start knows OPTIONS { uniqueVertices: "path" } FILTER e.since >= @year AND v.country == @country RETURN DISTINCT v.n) RETURN [LENGTH(ns), SUM(ns)]` |
-| Neo4j, Memgraph | `MATCH (a:Person {n: $n})-[:KNOWS]->(m)-[e:KNOWS]->(b) WHERE e.since >= $year AND b.country = $country AND b <> a WITH DISTINCT b RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s` |
+| Neo4j, Memgraph, ArcadeDB | `MATCH (a:Person {n: $n})-[:KNOWS]->(m)-[e:KNOWS]->(b) WHERE e.since >= $year AND b.country = $country AND b <> a WITH DISTINCT b RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s` |
 | ArangoDB | the same text as SoliDB |
 | PostgreSQL | `SELECT count(*), coalesce(sum(n), 0)::bigint FROM ( SELECT DISTINCT p.n FROM knows a JOIN knows b ON b.src = a.dst JOIN people p ON p.n = b.dst WHERE a.src = $1 AND b.since >= $2 AND p.country = $3 AND b.dst <> $1) u` |
 
@@ -475,8 +483,10 @@ Every scenario but `shortest` returns one row, `(count, sum of n)`, over a set o
 | Engine | Query |
 |---|---|
 | SoliDB | `LET buyers = (FOR b IN INBOUND @product bought RETURN b.n) LET ns = (FOR v IN 1..2 OUTBOUND @start knows FILTER v.n IN buyers RETURN v.n) RETURN [LENGTH(ns), SUM(ns)]` |
-| Neo4j, Memgraph | `MATCH (a:Person {n: $n})-[:KNOWS*1..2]->(b)-[:BOUGHT]->(:Product {n: $product}) WHERE b <> a WITH DISTINCT b RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s` |
+| Neo4j | `MATCH (a:Person {n: $n})-[:KNOWS*1..2]->(b)-[:BOUGHT]->(:Product {n: $product}) WHERE b <> a WITH DISTINCT b RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s` |
+| Memgraph | `MATCH (a:Person {n: $n}), (p:Product {n: $product}) WITH a, p MATCH (a)-[:KNOWS *BFS ..2]->(b)-[:BOUGHT]->(p) RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s` |
 | ArangoDB | `LET buyers = (FOR b IN 1..1 INBOUND @product bought RETURN b.n) LET ns = (FOR v IN 1..2 OUTBOUND @start knows OPTIONS { uniqueVertices: "global", order: "bfs" } FILTER v.n IN buyers RETURN v.n) RETURN [LENGTH(ns), SUM(ns)]` |
+| ArcadeDB | `MATCH (a:Person {n: $n}), (p:Product {n: $product}) MATCH (a)-[:KNOWS*1..2]->(b) WHERE b <> a AND (b)-[:BOUGHT]->(p) WITH DISTINCT b RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s` |
 | PostgreSQL | `WITH h1 AS (SELECT dst FROM knows WHERE src = $1), h2 AS (SELECT k.dst FROM knows k JOIN h1 ON k.src = h1.dst) SELECT count(*), coalesce(sum(u.n), 0)::bigint FROM (SELECT dst AS n FROM h1 UNION SELECT dst FROM h2) u JOIN bought b ON b.person = u.n AND b.product = $2 WHERE u.n <> $1` |
 
 `shortest`:
@@ -484,10 +494,12 @@ Every scenario but `shortest` returns one row, `(count, sum of n)`, over a set o
 | Engine | Query |
 |---|---|
 | SoliDB | `FOR v, e, p IN SHORTEST_PATH @from TO @to OUTBOUND knows RETURN LENGTH(p.edges)` |
-| Neo4j | `MATCH (a:Person {n: $from}), (b:Person {n: $to}) MATCH p = shortestPath((a)-[:KNOWS*..15]->(b)) RETURN length(p) AS l` |
-| Memgraph | `MATCH p = (a:Person {n: $from})-[:KNOWS *BFS ..15]->(b:Person {n: $to}) RETURN size(relationships(p)) AS l` |
+| Neo4j, ArcadeDB | `MATCH (a:Person {n: $from}), (b:Person {n: $to}) MATCH p = shortestPath((a)-[:KNOWS*..15]->(b)) RETURN length(p) AS l` |
+| Memgraph | `MATCH (a:Person {n: $from}), (b:Person {n: $to}) WITH a, b MATCH (a)-[r:KNOWS *BFS ..15]->(b) RETURN size(r) AS l` |
 | ArangoDB | `LET p = (FOR v IN OUTBOUND SHORTEST_PATH @from TO @to knows RETURN 1) RETURN LENGTH(p) - 1` |
 | PostgreSQL | `WITH RECURSIVE r(id, d) AS ( SELECT $1::int, 0 UNION SELECT k.dst, r.d + 1 FROM r JOIN knows k ON k.src = r.id WHERE r.d < 6) SELECT min(d)::bigint FROM r WHERE id = $2` |
+
+**Memgraph's texts are its own since 2026-11-24.** Until then it received Neo4j's for the hops and for `fof_bought`, and for the shortest path `MATCH p = (a:Person {n: $from})-[:KNOWS *BFS ..15]->(b:Person {n: $to}) RETURN size(relationships(p)) AS l`. Its plans said what those cost it, and [the results of that day](#results-2026-11-24-memgraph-with-queries-of-its-own) give the plans and the figures. Neo4j's texts were not reviewed the same way.
 
 SoliDB's `hop` and `fof_bought` queries pass no `OPTIONS`: an SDBQL traversal is breadth-first with global vertex uniqueness by default (`TraversalOptions` in `src/sdbql/ast.rs`), which ArangoDB is asked for explicitly.
 
@@ -511,6 +523,7 @@ What `graph.sh` passes beyond the limits above:
 | `memgraph` | `--memory-limit=14000`, `--storage-snapshot-interval-sec=0`, `--storage-wal-enabled=false`, `--log-level=WARNING`; no volume |
 | `arango` | `ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY=16G`, `ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES=8` (the eight CPUs of the set). Without them it sizes itself from the host. |
 | `postgres` | `shared_buffers=4GB`, `effective_cache_size=12GB`, `max_connections=200`, `synchronous_commit=off`, `--shm-size 1g`; `ANALYZE` after the load |
+| `arcadedb` | `arcadedb.server.mode=production`, `arcadedb.txWalFlush=0` (no flush at commit; production mode would set 1), `arcadedb.maxPageRAM=8192` (its page cache, inside the JVM heap, which the image sizes at 75% of the container: 12 GB), the Bolt plugin loaded |
 
 How each engine finds a start vertex and its edges:
 
@@ -521,6 +534,7 @@ How each engine finds a start vertex and its edges:
 | Memgraph | `CREATE INDEX ON :Person(n)`, `CREATE INDEX ON :Product(n)` | the adapter creates no index on relationships |
 | ArangoDB | the document key | the edge index an edge collection (`type: 3`) carries from its creation |
 | PostgreSQL | `people (n)` primary key | `knows`: primary key `(src, dst)` and an index on `(dst)`; `bought`: primary key `(person, product)` and an index on `(product)` |
+| ArcadeDB | `CREATE INDEX ON Person (n) UNIQUE` and the same on `Product`, after `CREATE PROPERTY Person.n LONG`: an index on an undeclared property has string keys | none: a vertex record holds its edge lists |
 
 **SoliDB's edge indexes.** `Database::create_edge_indexes` (`src/storage/database.rs`), called when an edge collection is created, gives it four persistent indexes: `_edge_from_idx` on `_from`, `_edge_to_idx` on `_to`, `_edge_out_idx` on `[_from, _to]` and `_edge_in_idx` on `[_to, _from]`. The entries of the two-field indexes say where an edge leads, so a traversal can read a vertex's neighbours from them without the edge documents. Three things to know:
 
@@ -546,12 +560,16 @@ ONLY=hop3,shortest ./graph.sh solidb                # some scenarios only
 | `PEOPLE`, `PRODUCTS` | 1000000, 10000 | size of the graph |
 | `CONCURRENCY` | `1,8` | connections per series |
 | `WARM`, `SECS`, `RUNS` | 5, 20, 3 | warm-up, length of a measured run, number of runs |
+| `POOL` | 2000 | parameter sets per scenario, which every worker cycles through |
 | `ONLY` | all six | scenarios, comma-separated |
+| `WRITES` | unset | edge updates a second from one more connection, while the series are timed |
+| `ARCADE_FLAVOR` | `http` | which text ArcadeDB gets for each scenario: `http` (the fastest of its two languages for each), `cypher`, `sql`, or `bolt` (as `http`, its Cypher through Bolt) |
+| `ALSO_FLAVORS` | unset | flavors to time again on the graph just loaded, each in one short pass (3 s of warm-up, one run of 10 s), written to `<config>.<flavor>.json`; skipped when the main pass failed |
 | `SOLIDB_IMAGE` | `ghcr.io/solisoft/solidb:v2.10.3` | the SoliDB image |
 | `DB_CPUS`, `CLIENT_CPUS`, `DB_MEM` | `0-3,16-19`, `8-15,24-31`, `16g` | the container's limits and the harness's CPUs |
 | `OUT` | `~/bench/results/graph-<date>` | where the results go (`BENCH_ROOT` moves `~/bench`) |
 
-How long `./graph.sh all` takes at the default size is not established: it has not been run.
+One database takes 13 to 15 minutes at the default size (13 of them are the series, the rest its load) and 16 to 22 at five million people (`PEOPLE=5000000 PRODUCTS=50000 POOL=10000`), load included.
 
 **What is written**, per configuration, in `OUT`:
 
@@ -562,6 +580,7 @@ How long `./graph.sh all` takes at the default size is not established: it has n
 | `<config>.container.json` | `docker inspect` of the container, taken before the load |
 | `<config>.server.log` | the database's log |
 | `<config>.disk_bytes` | size of the data directory after the run. Memgraph has no volume, so its figure is that of an empty directory. |
+| `<config>.memory` | what the container's cgroup held when the run ended, in bytes: `anon` (the processes' own memory), `file` (the file cache charged to the container), `shmem` (the part of `file` that is shared memory and no file's) and `peak` (the most it held of all of it together, at any time since it started). Written since 2026-11-24. |
 
 The data directory is deleted after each configuration. A configuration that fails is named at the end and makes `graph.sh` exit non-zero; the others still run.
 
@@ -569,7 +588,7 @@ The data directory is deleted after each configuration. A configuration that fai
 - `engine`, `flavor`, `server_version`;
 - `people`, `products`, `edges`, `purchases`;
 - `load`: `secs`, `vertices_secs`, `edges_per_sec` (edges and purchases over the time after the vertices);
-- `warm_secs`, `measure_secs`, `runs`;
+- `warm_secs`, `measure_secs`, `runs`, `pool`;
 - `queries`: the text of each scenario's query, as sent;
 - `series`: one entry per scenario, concurrency and run, with `ops`, `secs`, `ops_per_sec`, `p50_us`, `p90_us`, `p99_us`, `max_us`, `errors`, `wrong`, `first_problem` and `db_cpu_cores` (CPU the container's cgroup used, per second of the run); or the `skipped` entry of a scenario that failed its check.
 
@@ -604,7 +623,7 @@ Load, eight connections, indexes included: SoliDB 23.5 s, ArangoDB 26.9 s, Neo4j
 How to read them:
 - **SoliDB leads the twelve series and the load.** The narrowest leads are `hop3` at one client, 9% over Memgraph, and `filtered` at one client, 12%. The load leads only with the larger write buffer: at the default, ArangoDB loads in 27 s where SoliDB takes 46. Three earlier passes of that series on earlier commits of the branch had SoliDB 3 to 5% behind.
 - **SoliDB answers from memory here.** After the warm-up, most of what a query needs was read by an earlier one and kept (see "Known limits"): the benchmark only reads, over 2,000 sets of parameters per scenario. With nothing kept (smoke passes on 20,000 people, before the kept maps existed), the same branch took 130 µs for `hop2` and 1.1 ms for `hop3` at one client. With writes arriving while it reads, see the mixed run below.
-- **Memgraph's `shortest` and `fof_bought`** are the queries of `engines/bolt.rs`, which may not be the ones a Memgraph user would write: `*BFS` from one end for the first, a variable-length pattern followed by a purchase for the second.
+- **Memgraph's `shortest` and `fof_bought`** are the queries of `engines/bolt.rs`, which may not be the ones a Memgraph user would write: `*BFS` from one end for the first, a variable-length pattern followed by a purchase for the second. **They were not**: see [2026-11-24](#results-2026-11-24-memgraph-with-queries-of-its-own), where the same two rows read 14,271 and 10,280 a second at one client, and "SoliDB leads the twelve series" above no longer holds.
 - **Where the released version stood.** On smoke passes of 2.10.3 (20,000 people): `hop2` 560 µs, `hop3` 7.3 ms, `shortest` 10.8 ms at one client. On 2.10.2 a shortest path on 100,000 edges ran into the query time limit. Not measured at full scale.
 
 ### Results, 2026-11-14: with 1,000 edge updates a second
@@ -629,7 +648,141 @@ How to read them:
 | `fof_bought` | 33,754 (226 µs) | 1,260 (5.8 ms) | 13,376 (579 µs) | 1,927 (4.1 ms) |
 | `shortest` | 82,860 (73 µs) | 2.3 (3.3 s) | 30,507 (243 µs) | 24,428 (288 µs) |
 
-SoliDB still leads the twelve series, with narrower margins where they were narrow: `hop3` at one client by 4%, `filtered` at one client by 7%. Against its own read-only figures it loses 3 to 10% on most series, 18% on `hop1` at eight clients and 24 to 26% on `shortest`. What this run does not cover: more than 1,000 writes a second (on 20,000 people, 5,000 a second cost SoliDB 15 to 40%), inserts and deletes of edges rather than updates, writes in batches (a batch still empties the collection's kept maps), and writes to the vertices.
+SoliDB still leads the twelve series, with narrower margins where they were narrow: `hop3` at one client by 4%, `filtered` at one client by 7%. (Memgraph's column is of the texts it had then. With [its own](#results-2026-11-24-memgraph-with-1000-edge-updates-a-second), SoliDB leads ten of the twelve.) Against its own read-only figures it loses 3 to 10% on most series, 18% on `hop1` at eight clients and 24 to 26% on `shortest`. What this run does not cover: more than 1,000 writes a second (on 20,000 people, 5,000 a second cost SoliDB 15 to 40%), inserts and deletes of edges rather than updates, writes in batches (a batch still empties the collection's kept maps), and writes to the vertices.
+
+### Results, 2026-11-24: Memgraph with queries of its own
+
+`results/2026-11-24-graph/memgraph-queries/`: Memgraph alone, the same image, settings, size and protocol as on 2026-11-14, with the texts `engines/bolt.rs` has given it since that day (in [the tables above](#the-six-scenarios)). A reader of the post had answered that a shortest path at 0.6 a second could only be a mistake of ours. It was.
+
+**What Memgraph's plans said** (`EXPLAIN` and `PROFILE` through `mgconsole`, on the loaded graph):
+
+- **`shortest`.** As published, the plan is `ScanAllByLabelProperties (a)`, `BFSExpand`, `Filter (b)`, and the profile names the expansion `SingleSourceShortestPath` with 999,887 hits: a search from the start that reaches every person, 1.65 s, and a filter that keeps one. Naming both ends in a first `MATCH` gives the same plan. With `WITH a, b` between that `MATCH` and the expansion, the operator is `STShortestPath`, a search from both ends, which Memgraph uses only when the target is bound before the expansion (`ExpandVariable::MakeCursor` in its `src/query/plan/operator.cpp`): 1.4 ms for the same two people, seven hops apart.
+- **`fof_bought`.** As published, the plan starts from the product, expands to its buyers (152 for the product profiled), walks back one to two `KNOWS` from each of them (`ExpandVariable (b)<-[:KNOWS]-(a)`, 17,130 hits) and filters on the start: 6.6 ms. With the person and the product found first and carried through a `WITH`, the walk leaves from the person (106 people within two hops) and the purchase is an `Expand` to a node already known: 0.15 ms.
+- **The hops.** Memgraph already planned `[:KNOWS*1..d]` followed by `WITH DISTINCT b` as one walk that reaches each person once (`PruningBFSExpand`, 1,032 hits for 1,031 people at three hops), not as an enumeration of paths. Its `*BFS` expansion does the same without the `Filter` and the `Distinct` above it, and one hop is a plain pattern.
+
+Each candidate was timed on one connection through `mgconsole`, 4,000 random starts, best of three passes, per request: `hop1` 46.8 µs as published, 45.5 with `*BFS`, 43.2 as a plain pattern; `hop2` 80.2 and 74.5; `hop3` 364 and 353; `fof_bought` 4,127 as published, 111 with `exists(...)` on the purchase, 108 as two `MATCH` clauses with `WITH DISTINCT b` between them, 90 with the text kept. Every form returned the rows of the one it replaces, over those starts and over 303 starts taken among the hubs, 20 of which are on a cycle of at most three edges: the `*BFS` expansion never returns its start, which is why the new texts carry no `b <> a`.
+
+Requests per second, median of the three runs (p50 in parentheses). Memgraph's column is of 2026-11-24, the three others are those of [2026-11-14](#results-2026-11-14), unchanged. Its `filtered` row, whose text did not change, is the check that the two days compare: 12,754 against 12,686 at one client, 55,114 against 55,131 at eight. No request returned a wrong answer (23,247,939 checked).
+
+| One client | SoliDB | Memgraph | Neo4j | ArangoDB |
+|---|---:|---:|---:|---:|
+| `hop1` | 61,500 (16 µs) | 20,248 (49 µs) | 11,289 (83 µs) | 10,477 (95 µs) |
+| `hop2` | 28,341 (35 µs) | 12,613 (79 µs) | 6,837 (144 µs) | 2,527 (396 µs) |
+| `hop3` | 2,917 (339 µs) | 2,747 (359 µs) | 1,621 (621 µs) | 313 (3.2 ms) |
+| `filtered` | 14,174 (69 µs) | 12,754 (77 µs) | 6,940 (141 µs) | 1,656 (594 µs) |
+| `fof_bought` | 6,854 (146 µs) | **10,280** (97 µs) | 2,844 (349 µs) | 428 (2.3 ms) |
+| `shortest` | 22,324 (36 µs) | 14,271 (60 µs) | 8,309 (104 µs) | 7,578 (112 µs) |
+
+| Eight clients | SoliDB | Memgraph | Neo4j | ArangoDB |
+|---|---:|---:|---:|---:|
+| `hop1` | 323,272 (23 µs) | 84,847 (90 µs) | 37,438 (207 µs) | 30,295 (249 µs) |
+| `hop2` | 150,343 (50 µs) | 54,422 (140 µs) | 28,481 (272 µs) | 9,648 (809 µs) |
+| `hop3` | 16,213 (485 µs) | 13,013 (608 µs) | 8,164 (966 µs) | 1,324 (6.0 ms) |
+| `filtered` | 74,274 (103 µs) | 55,114 (140 µs) | 29,014 (267 µs) | 6,721 (1.2 ms) |
+| `fof_bought` | 35,730 (215 µs) | **46,534** (166 µs) | 14,469 (534 µs) | 2,102 (3.8 ms) |
+| `shortest` | 112,449 (56 µs) | 60,651 (115 µs) | 31,701 (234 µs) | 25,957 (273 µs) |
+
+How to read them:
+- **SoliDB leads ten series, Memgraph two.** Memgraph answers `fof_bought` 50% faster at one client and 30% at eight. Against what was published for it, that row is 42 and 33 times higher, and `shortest` about 24,000 times.
+- **SoliDB's narrowest leads** are `hop3` at one client, 6% (it was 9%), and `filtered` at one client, 11%. On `shortest` it is 56% ahead at one client and 85% at eight.
+- **The hops moved little**: 6% and 11% on `hop1`, 5% and 4% on `hop2`, 3% and −1% on `hop3`, at one and eight clients. Memgraph had not been enumerating paths.
+- **Memory.** `memgraph.memory`: the container held 2.04 GB when the run ended, and 4.70 GB at most.
+- **This re-run was started without the lock** of "The rules" (18:34 to 18:49 UTC). It was checked afterwards: no compilation ran on the machine in that window, the three runs of every series are within 2.2% of each other, and `filtered` is where it was ten days earlier. Everything below was run under the lock.
+
+### Results, 2026-11-24: Memgraph with 1,000 edge updates a second
+
+`results/2026-11-24-graph/memgraph-writes/`: Memgraph alone with `WRITES=1000`, its new texts, the image, settings and size of [the mixed run of 2026-11-14](#results-2026-11-14-with-1000-edge-updates-a-second), whose three other columns are repeated here unchanged. Every one of the 36 runs applied its 20,000 updates; 22,002,727 answers were checked and none was wrong.
+
+| One client | SoliDB | Memgraph | Neo4j | ArangoDB |
+|---|---:|---:|---:|---:|
+| `hop1` | 59,642 (16 µs) | 19,874 (49 µs) | 11,054 (86 µs) | 8,659 (112 µs) |
+| `hop2` | 26,397 (37 µs) | 11,786 (84 µs) | 6,506 (153 µs) | 2,103 (476 µs) |
+| `hop3` | 2,648 (373 µs) | 2,596 (381 µs) | 1,482 (677 µs) | 280 (3.6 ms) |
+| `filtered` | 13,240 (74 µs) | 12,077 (82 µs) | 6,592 (150 µs) | 1,291 (761 µs) |
+| `fof_bought` | 6,400 (155 µs) | **10,019** (99 µs) | 2,459 (403 µs) | 396 (2.5 ms) |
+| `shortest` | 16,890 (48 µs) | 13,443 (64 µs) | 7,524 (117 µs) | 6,238 (140 µs) |
+
+| Eight clients | SoliDB | Memgraph | Neo4j | ArangoDB |
+|---|---:|---:|---:|---:|
+| `hop1` | 265,213 (24 µs) | 79,960 (95 µs) | 38,668 (200 µs) | 28,509 (261 µs) |
+| `hop2` | 128,942 (54 µs) | 50,864 (150 µs) | 28,382 (272 µs) | 8,682 (902 µs) |
+| `hop3` | 14,861 (523 µs) | 12,119 (627 µs) | 7,735 (1.0 ms) | 1,171 (6.7 ms) |
+| `filtered` | 70,840 (108 µs) | 52,696 (146 µs) | 27,704 (279 µs) | 5,611 (1.4 ms) |
+| `fof_bought` | 33,754 (226 µs) | **45,140** (170 µs) | 13,376 (579 µs) | 1,927 (4.1 ms) |
+| `shortest` | 82,860 (73 µs) | 57,109 (121 µs) | 30,507 (243 µs) | 24,428 (288 µs) |
+
+With writes too, SoliDB leads ten series and Memgraph two: `fof_bought` by 57% at one client and 34% at eight. `hop3` at one client is a lead of 2% (2,648 against 2,596) and `filtered` at one client of 10%. The writer costs Memgraph 2 to 7% of its read-only figures (`shortest` 6%), where it costs SoliDB 3 to 10% on most series and a quarter on `shortest`. Memory: 2.05 GB at the end, 4.76 GB at most.
+
+### Results, 2026-11-24: a graph five times larger
+
+`results/2026-11-24-graph/5m/`: `PEOPLE=5000000 PRODUCTS=50000 POOL=10000`, which generates 5,000,000 people, 49,913,241 edges and 7,498,811 purchases among 50,000 products. Nothing else changes: the four images and their settings are those of 2026-11-14 (SoliDB is the published `ghcr.io/solisoft/solidb:v2.10.4`, with the same 2 GB per kept map and 2 GB write buffer), Memgraph's texts are the new ones, the containers have 4 cores and 16 GiB, and each series is three runs of 20 s after 5 s of warm-up. The pool of parameter sets grows with the graph, so that the starts cover the same share of it. One database at a time under the lock, 19:29 to 20:42 UTC. The same reader had asked whether a larger graph had been tried.
+
+Requests per second, median of the three runs (p50 in parentheses). 85,447,892 answers were checked and none was wrong, on any engine.
+
+| One client | SoliDB | Memgraph | Neo4j | ArangoDB |
+|---|---:|---:|---:|---:|
+| `hop1` | 55,255 (17 µs) | 19,098 (52 µs) | 11,087 (85 µs) | 9,302 (107 µs) |
+| `hop2` | 26,219 (37 µs) | 11,104 (89 µs) | 6,472 (153 µs) | 2,065 (485 µs) |
+| `hop3` | 2,451 (392 µs) | 2,428 (410 µs) | 1,430 (702 µs) | 247 (4.1 ms) |
+| `filtered` | 4,159 (71 µs), see below | **11,207** (88 µs) | 6,409 (154 µs) | 1,398 (708 µs) |
+| `fof_bought` | 5,941 (167 µs) | **9,543** (104 µs) | 2,471 (401 µs) | 384 (2.6 ms) |
+| `shortest` | 18,671 (41 µs) | 12,130 (64 µs) | 7,156 (117 µs) | 6,874 (121 µs) |
+
+| Eight clients | SoliDB | Memgraph | Neo4j | ArangoDB |
+|---|---:|---:|---:|---:|
+| `hop1` | 320,547 (24 µs) | 84,534 (91 µs) | 39,430 (197 µs) | 29,260 (258 µs) |
+| `hop2` | 142,961 (52 µs) | 51,427 (150 µs) | 28,578 (272 µs) | 8,336 (945 µs) |
+| `hop3` | 14,370 (545 µs) | 12,085 (656 µs) | 7,312 (1.1 ms) | 1,134 (7.0 ms) |
+| `filtered` | 71,347 (108 µs) | 53,252 (145 µs) | 28,730 (271 µs) | 5,930 (1.3 ms) |
+| `fof_bought` | 29,836 (258 µs) | **44,948** (172 µs) | 12,879 (607 µs) | 1,915 (4.1 ms) |
+| `shortest` | 98,420 (59 µs) | 50,680 (117 µs) | 30,982 (233 µs) | 24,600 (281 µs) |
+
+| | SoliDB | Memgraph | Neo4j | ArangoDB |
+|---|---:|---:|---:|---:|
+| Load (at 1M) | 137.1 s (22.2) | 507.5 s (102.5) | 232.8 s (49.6) | 153.5 s (26.9) |
+| Memory of its processes at the end | 16.57 GB | 8.96 GB | 9.82 GB | 5.20 GB |
+| File cache charged to it at the end | 0.46 GB | 0 | 4.07 GB | 5.01 GB |
+| Most the container held | 17.18 GB, its limit | 10.59 GB | 13.91 GB | 14.09 GB |
+| On disk after the run (at 1M) | 21.2 GB (6.7) | nothing | 7.2 GB (5.2) | 5.0 GB (1.7) |
+
+How to read them:
+- **SoliDB leads eight series, Memgraph three, and one is level.** Memgraph leads `fof_bought` by 61% at one client and 51% at eight (50% and 30% at a million people), and `filtered` at one client by the protocol's median. `hop3` at one client is 2,451 against 2,428, 1%. Where SoliDB leads, it is by 19% (`hop3` at eight clients) to 3.8 times (`hop1` at eight).
+- **SoliDB's `filtered` at one client is not one figure.** Its three runs are 331, 4,159 and 14,126 a second, and the median is the middle one, a run during which it was still reading people from disk (p50 71 µs, p99 5.8 ms). The third is 26% above Memgraph and 4% under SoliDB's own figure at a million people. The first run of four other series at one client is low the same way: `hop2` 20,292 then 26,264 and 26,219, `hop3` 481 then 2,451 and 2,514, `fof_bought` 5,375 then 5,941 and 5,950, `shortest` 12,342 then 18,746 and 18,671. Five seconds of warm-up at one client do not fill what SoliDB keeps of a graph this size; the series at eight clients, which follow, vary by 5% at most. The other three engines' first runs are within 5% of their median, except ArangoDB's `hop3` at one client (219, then 247 and 253).
+- **SoliDB filled its container.** Its processes held 16.57 GB at the end, of the 17.18 GB (16 GiB) allowed, and the container reached that limit at some point of the run: what was left for the file cache was 0.46 GB, for 21.2 GB on disk. No request failed. Memgraph, which holds the whole graph in memory, held 8.96 GB. This is with the settings of the published run: a block cache of 6 GB (the server's own choice for 16 GiB), a 2 GB write buffer and up to 2 GB per kept map, a limit that is per map and not for the server. Which of them held what was not measured, nor what SoliDB does on this graph with less.
+- **Each engine against itself at a million people** (SoliDB against the published image's figures there, Memgraph against its column of the same day): SoliDB −1% to −17% outside `filtered` at one client; Memgraph 0 to −16%; Neo4j +5% to −14%; ArangoDB −3% to −21%. A graph five times larger costs the four of them about the same.
+- **Load** takes 4.7 times (Neo4j) to 6.2 times (SoliDB) what a fifth of the graph took. SoliDB still loads first.
+
+What this size does not show: a graph larger than what Neo4j and ArangoDB can hold in memory (7.2 GB and 5.0 GB on disk, in 16 GiB), a run with writes, more than 10,000 starts per scenario, and a warm-up long enough for SoliDB's one-client series to be steady. SoliDB is the image of 2026-11-14, on purpose; 3.0 was not measured here.
+
+### Results, 2026-11-24: ArcadeDB
+
+`results/2026-11-24-graph/arcadedb/`: `./graph.sh arcadedb` at the default size, under the lock, the image and settings of [What runs](#what-runs-1) and [Settings and indexes](#settings-and-indexes). Its column beside the four others, which are those of 2026-11-14 (Memgraph's of 2026-11-24): requests per second, median of the three runs (p50 in parentheses). 16,187,403 answers were checked and none was wrong.
+
+| One client | SoliDB | Memgraph | ArcadeDB | Neo4j | ArangoDB |
+|---|---:|---:|---:|---:|---:|
+| `hop1` | 61,500 (16 µs) | 20,248 (49 µs) | 22,546 (44 µs) | 11,289 (83 µs) | 10,477 (95 µs) |
+| `hop2` | 28,341 (35 µs) | 12,613 (79 µs) | 8,062 (123 µs) | 6,837 (144 µs) | 2,527 (396 µs) |
+| `hop3` | 2,917 (339 µs) | 2,747 (359 µs) | 1,338 (741 µs) | 1,621 (621 µs) | 313 (3.2 ms) |
+| `filtered` | 14,174 (69 µs) | 12,754 (77 µs) | 7,600 (128 µs) | 6,940 (141 µs) | 1,656 (594 µs) |
+| `fof_bought` | 6,854 (146 µs) | 10,280 (97 µs) | 4,099 (244 µs) | 2,844 (349 µs) | 428 (2.3 ms) |
+| `shortest` | 22,324 (36 µs) | 14,271 (60 µs) | 12,602 (64 µs) | 8,309 (104 µs) | 7,578 (112 µs) |
+
+| Eight clients | SoliDB | Memgraph | ArcadeDB | Neo4j | ArangoDB |
+|---|---:|---:|---:|---:|---:|
+| `hop1` | 323,272 (23 µs) | 84,847 (90 µs) | 77,291 (99 µs) | 37,438 (207 µs) | 30,295 (249 µs) |
+| `hop2` | 150,343 (50 µs) | 54,422 (140 µs) | 33,137 (227 µs) | 28,481 (272 µs) | 9,648 (809 µs) |
+| `hop3` | 16,213 (485 µs) | 13,013 (608 µs) | 5,609 (1.4 ms) | 8,164 (966 µs) | 1,324 (6.0 ms) |
+| `filtered` | 74,274 (103 µs) | 55,114 (140 µs) | 29,099 (257 µs) | 29,014 (267 µs) | 6,721 (1.2 ms) |
+| `fof_bought` | 35,730 (215 µs) | 46,534 (166 µs) | 17,295 (439 µs) | 14,469 (534 µs) | 2,102 (3.8 ms) |
+| `shortest` | 112,449 (56 µs) | 60,651 (115 µs) | 51,334 (129 µs) | 31,701 (234 µs) | 25,957 (273 µs) |
+
+How to read them:
+- **ArcadeDB is third on most rows**: ahead of Neo4j on ten series of twelve (behind it on `hop3`, by 17% and 31%), ahead of Memgraph on `hop1` at one client (by 11%), behind SoliDB on all twelve, by 1.7 times (`fof_bought` at one client) to 4.5 times (`hop2` at eight).
+- **Load: 245.8 s**, the slowest of the five (SoliDB 23.5 s, Memgraph 101.5 s). It is not its best: the purchases go one batch at a time because concurrent batches conflict (see [ArcadeDB](#arcadedb-arcadedb-in-every-script)), the edges are created through Cypher (`UNWIND … MATCH … CREATE`), and its own importer was not tried.
+- **Its texts were chosen at full size.** `ALSO_FLAVORS="cypher sql"` ran each scenario in one language only on the same loaded graph (`arcadedb.cypher.json`, `arcadedb.sql.json`, one run of 10 s): Cypher answers `hop1` 27% faster than its SQL and `filtered` 31%, SQL answers `hop2` 29% faster than Cypher and `hop3` 68%; `fof_bought` and `shortest` are within 1% of each other in the two.
+- **A first pass** (`arcadedb-first-texts/`) had `fof_bought` in the SQL that reads each purchase's product: 3,583 a second at one client and 14,191 at eight; the text it has now is 14% and 22% faster. Its five other rows are within 6% of this pass, which is what two starts of the same server differ by here.
+- **Memory and disk.** The container held 14.7 GB at most, of which 12.4 GB is the JVM's heap, mapped from shared memory at the size the image gives it whatever it holds; `anon` is 0.46 GB. 1.85 GB on disk, where ArangoDB has 1.7 GB, Neo4j 5.2 GB and SoliDB 6.7 GB.
+- **What was read of its plans**, on 200,000 people: the profiles of its Cypher for one and three hops, the filtered traversal, `fof_bought` and the shortest path, and of its SQL for three hops and `fof_bought`. Two things in them decided a text: its Cypher hops expand every path (`EXPAND PATH … [DFS]`) before keeping the distinct people, and its Cypher `fof_bought` with the product matched after the walk expanded every purchase of every person reached.
 
 ### Licences
 
@@ -641,26 +794,28 @@ The licence texts were read on 2026-11-14, to check that publishing benchmark re
 | Memgraph Community | BSL 1.1 |
 | ArangoDB | BSL 1.1. Its community licence PDF could not be read, so that document is not covered by the statement above. |
 | PostgreSQL, the client crates | permissive (the PostgreSQL licence, Apache 2.0, MIT) |
+| ArcadeDB | Apache 2.0, read on 2026-11-24 |
 | SoliDB | the O'Saasy licence (`LICENCE.md`); its Rust client is MIT |
 
 ### Known limits and fairness
 
-- **Cypher enumerates paths; SoliDB and ArangoDB do not.** `[:KNOWS*1..3]` matches every path of one to three relationships that repeats no relationship, and `DISTINCT b` reduces them to people afterwards. SoliDB and ArangoDB walk breadth-first with global vertex uniqueness and reach each person once. The answers are the same; the work asked for is not, and it grows with the depth and around the hubs. This is the query a Cypher user would write for the question. Whether Neo4j's or Memgraph's planner avoids the enumeration was not examined, and no procedure-based alternative (APOC, Memgraph's own BFS expansion for the hop scenarios) was tried.
-- **`fof_bought` is not the same plan everywhere.** SoliDB and ArangoDB first collect the product's buyers, then filter the traversal with `v.n IN buyers`; Cypher extends each path by a `BOUGHT` relationship; PostgreSQL joins. Each is the direct way to write it in that language.
+- **Cypher asks for paths; SoliDB and ArangoDB do not.** `[:KNOWS*1..3]` matches every path of one to three relationships that repeats no relationship, and `DISTINCT b` reduces them to people afterwards. SoliDB and ArangoDB walk breadth-first with global vertex uniqueness and reach each person once. Memgraph does not enumerate them: its planner turns that text into one walk that reaches each person once (`PruningBFSExpand`, examined on 2026-11-24), and since that day it receives its `*BFS` expansion. Whether Neo4j's planner avoids the enumeration was not examined, and no procedure-based alternative (APOC) was tried.
+- **Memgraph's queries were read against its plans; the others' were not.** On 2026-11-24 two of its texts turned out to cost it 40 and 24,000 times what another text costs. Nobody looked at Neo4j's or ArangoDB's plans, or at SoliDB's, with the same question.
+- **`fof_bought` is not the same plan everywhere.** SoliDB and ArangoDB first collect the product's buyers, then filter the traversal with `v.n IN buyers`; Neo4j's text extends each path by a `BOUGHT` relationship; Memgraph's walks from the person and checks, for each one reached, an edge to the product it already holds; PostgreSQL joins. SoliDB's and ArangoDB's texts were not searched for a better form.
 - **Memgraph runs in memory, with snapshots and the WAL off.** Nothing it loads reaches the disk. The other three store the graph on disk and read it through a cache sized within the same 16 GB.
-- **The shortest-path query differs between Neo4j and Memgraph.** Neo4j gets `shortestPath` with `*..15`; Memgraph gets its `*BFS` expansion with the same bound. They are different operators. ArangoDB's and SoliDB's `SHORTEST_PATH` are given no bound. PostgreSQL's recursive CTE stops at depth 6 and returns the least depth; the targets are at most four hops away, so the bounds do not change an answer.
+- **The shortest-path query differs between Neo4j and Memgraph.** Neo4j gets `shortestPath` with `*..15`; Memgraph gets its `*BFS` expansion with the same bound, both ends carried through a `WITH` so that it searches from both. They are different operators. ArangoDB's and SoliDB's `SHORTEST_PATH` are given no bound. PostgreSQL's recursive CTE stops at depth 6 and returns the least depth; the targets are at most four hops away, so the bounds do not change an answer.
 - **SoliDB keeps what a traversal reads, and a read-only benchmark favours that.** On the `perf/traversal` branch (module `neighbourhoods` in `src/sdbql/executor/execution/graph.rs`), SoliDB keeps between queries, per collection:
   - where each expanded vertex's edges lead, one map per edge collection and direction (and a second kind that also holds each edge's key);
   - the vertex documents a traversal read, one map per set of fields read.
 
   A map is valid for one write generation of its collection: any committed write to that collection makes the whole map stale, and the next query starts an empty one. Maps are filled as queries expand vertices, not built ahead. Each map holds at most `SOLIDB_GRAPH_CACHE_MB` (default 256; `0` turns the cache off) by its own estimate of entry sizes; past that, new entries are not kept and nothing is evicted. The limit is per map, not for the whole server.
 
-  This benchmark writes nothing after the load, and its 2,000 parameter sets repeat, so once the maps hold those neighbourhoods and vertices SoliDB can answer from them without reading storage. That is the position an in-memory graph database is in, and the result says nothing about SoliDB on a graph that is written while it is read. No write-mixed scenario exists in this harness, and no run with `SOLIDB_GRAPH_CACHE_MB=0` has been made; `graph.sh` does not pass that variable through, so such a run needs the `docker run` line edited.
-- **The other engines' caches are warmed by the same repetition.** Every engine sees the same 2,000 requests again and again, and whatever it caches stays warm. How much each gains was not measured.
+  This benchmark writes nothing after the load, and its 2,000 parameter sets repeat, so once the maps hold those neighbourhoods and vertices SoliDB can answer from them without reading storage. That is the position an in-memory graph database is in, and the result says nothing about SoliDB on a graph that is written while it is read. The mixed runs above are with 1,000 updates a second. No run with `SOLIDB_GRAPH_CACHE_MB=0` has been made; `graph.sh` does not pass that variable through, so such a run needs the `docker run` line edited.
+- **The other engines' caches are warmed by the same repetition.** Every engine sees the same 2,000 requests (10,000 on the larger graph) again and again, and whatever it caches stays warm. How much each gains was not measured.
 - **Concurrency stops at 8.** The document benchmark goes to 32; this one runs 1 and 8 by default.
 - **Durability plays no part.** Nothing is written during the timed runs. The load is timed and reported, but the engines load under different guarantees (SoliDB's background fsync, Memgraph with no log, PostgreSQL with `synchronous_commit=off`, the others at their defaults), so `load` is not a like-for-like figure.
 - **One client library for two servers.** Neo4j and Memgraph are both driven through the `neo4rs` crate. No other Bolt driver was tried.
-- **One size.** The default is a million people with about ten `knows` edges each. Whether that fits each engine's cache within 16 GB was not checked, and nothing here measures a graph known to be larger than the cache.
+- **Two sizes.** A million people with about ten `knows` edges each, and [five million](#results-2026-11-24-a-graph-five-times-larger). At five million SoliDB's container reached its 16 GiB, with 21.2 GB on disk; Neo4j's and ArangoDB's data (7.2 GB and 5.0 GB) still fit in theirs, so nothing here measures those two on a graph larger than their memory.
 
 ## Time series (`ts.sh`)
 
@@ -1015,3 +1170,197 @@ Results: `results/2026-11-18-vec-1m/` (1,000,000 × 128, the blog post's
 figures) and `results/2026-11-18-vec-prelim/` (300,000 × 128, before the
 fixes of cards #983 and #984), each with its notes.
 
+## ArcadeDB (`arcadedb`, in every script)
+
+ArcadeDB is one server for documents, a graph, time series and vectors, as SoliDB is, so it was given a place in the five harnesses above: `./run.sh arcadedb` and `arcadedb-durable`, `./bank.sh arcadedb` and `crash-arcadedb`, `./graph.sh arcadedb`, `./ts.sh arcadedb`, `./vec.sh arcadedb`. It is in no `all`: each is run by name. Version 26.11.1, image `arcadedata/arcadedb@sha256:22a04989…`, Apache 2.0. The blog post is [SoliDB against ArcadeDB](https://solidb.solisoft.net/blog/solidb-against-arcadedb).
+
+**How it is run, everywhere:**
+- over its HTTP API (`/api/v1/query` for reads, `/api/v1/command` for writes and scripts, basic authentication, keep-alive connections), in its SQL, in openCypher where that is faster, and over the line protocol for time series points;
+- `arcadedb.server.mode=production`, `arcadedb.maxPageRAM=8192`. Its page cache lives inside the JVM heap, which the image sizes at 75% of the container (12 GB of the 16), and the collector maps that heap from shared memory: after the graph run the container's `anon` reads under 0.5 GB and its `shmem` 12.4 GB;
+- `arcadedb.txWalFlush=0` where the others run without an fsync at commit, and `2`, an fsync, in `arcadedb-durable` and in the bank (production mode alone would set 1, a flush without fsync). The server's log says which one it took;
+- properties declared with their types before any index: an index on an undeclared property has string keys;
+- its root password must have eight characters, so the scripts give it `benchbench1`.
+
+**SoliDB's column** in the tables below is 2.16.0, the latest image published (`ghcr.io/solisoft/solidb:v2.16.0`; 3.0.0 has no image), measured the same night with the same harness binaries: `./run.sh solidb-solistore solidb-solistore-durable`, `./graph.sh solidb`, `./ts.sh solidb`, `./bank.sh solidb-main crash-solidb` on that image, and `./vec.sh solidb` on the server binary taken out of it, since that script runs SoliDB in a systemd scope. Every configuration ran alone, one after the other, under the machine's benchmark lock, in the night of 2026-11-24 to 25.
+
+**Where the results are.** `results/2026-11-24-arcadedb/`: `docs/`, `bank/`, `ts/`, `vec/`, `vec-post/` and `vec-post-30/` are the passes the tables report, `solidb-2.16.0/` is SoliDB's side, and each first pass that was set aside keeps its files under the name of what was wrong with it (`bank-plain-audit/`, `ts-not-compacted/`, `vec-flat/`, `vec-flat-post/`). The graph is in `results/2026-11-24-graph/arcadedb/`, with its own first passes beside it (`arcadedb-failed-load/`, `arcadedb-first-texts/`).
+
+### What reading its plans and its documentation changed
+
+Each of these was found after a first pass, and each first pass would have published a figure that was ours and not ArcadeDB's.
+
+- **Graph, the load.** Eight loaders send batches of 2,000 edges. A batch of purchases writes the edge lists of most of the 10,000 products, so two batches sent together are always in conflict: one commits, the other is sent again. At a million people one batch was given up after 20 attempts, and the pass was thrown away (the hops were right, `fof_bought` was wrong 16 times at one client). Purchases now go one batch at a time and a batch that loses is sent again up to 500 times. ArcadeDB's load figure is therefore one writer's for 13% of the edges, and no importer of its own was tried.
+- **Graph, `fof_bought`.** Seven texts were timed on 200,000 people, the same answers from all. Matching the person and the product first and asking for the purchase as a pattern on the product held (`… WHERE b <> a AND (b)-[:BOUGHT]->(p)`) takes 369 µs a request; the SQL sent in the first pass (`… WHERE n <> :n AND out('BOUGHT').n CONTAINS :product`, which reads the product of every purchase) 461. Its profile of the hops in Cypher shows `EXPAND PATH … [DFS]`, every path and then the distinct people, which is why two and three hops go in SQL (`TRAVERSE … STRATEGY BREADTH_FIRST`).
+- **Bank, the auditor.** The harness sums every balance while transfers run, and the total must be the one loaded. A `SELECT sum(balance) … FROM accounts` reads each page as it stands when the scan reaches it. With 10,000 accounts, on several pages, 5,839 totals of 6,144 were wrong at one client (`bank-plain-audit/`), and on a trial as many in a transaction begun at `REPEATABLE_READ`. With 10 accounts none was, and none on a trial with 1,000, which is how a small pass missed it. The read that is right locks the type for its transaction (`BEGIN; LOCK TYPE accounts; …`), transfers wait for it, and that is the auditor's read in the figures below. No transfer was ever lost or doubled, with either read.
+- **Time series, the layout.** Points land in a mutable part that the server seals into blocks once a minute, and its documentation says to run `COMPACT TIMESERIES TYPE` after a bulk load and to cut blocks at the width of the buckets most asked for (`COMPACTION_INTERVAL`): "only sealed blocks are answered from their statistics". The first pass did neither (`ts-not-compacted/`). SoliDB's adapter seals its own blocks after the load, so ArcadeDB's now compacts, with blocks cut at five minutes and the default number of shards. The adapter's header has what each layout gave on a trial.
+- **Documents, the join.** Its SQL has no JOIN. One statement with a subquery per order scans the customers for each (14.8 ms on 5,000 customers, read in its profile); a script of three statements reads the 20 orders, their customers through the index, and joins the two lists (0.6 ms). The script is what is sent. Eight and 32 buckets per type instead of one were tried for the concurrent inserts, on 200,000 documents: no difference (4,527 and 4,389 inserts a second at 32 clients, 4,660 with one).
+- **Vectors, the index.** Its index is one layer by default, which its documentation recommends under 100,000 vectors; above, it recommends `addHierarchy: true`. The first pass had the default: recall@10 of 0.467 at `ef` 40 (`vec-flat/`). With the layers, 0.719, and a search 19% to 33% faster.
+- **Vectors, the filtered search.** Its documented form hands the search the records it may return (`filter: (SELECT @rid FROM items WHERE cat = :cat)`). A filter that keeps less than 20% of the vectors (`vectorIndex.prefilterMaxSelectivity`) is then scored record by record, with no walk of the graph: exact, and 160 ms a search for a category of 100,000. With that setting lowered to 5%, on a trial, the search walks the graph and takes 112 ms, the time going to the subquery that lists the category. So the form was measured beside another one, which asks the plain search for more neighbours than wanted and keeps those of the category (`ARCADE_FILTER=post`): see [the vectors](#arcadedb-on-vectors-vecsh) below.
+
+### ArcadeDB on documents (`run.sh`)
+
+`results/2026-11-24-arcadedb/docs/` and `solidb-2.16.0/docs/`: a million orders, the scenarios and timings of [Data and scenarios](#data-and-scenarios). Requests per second, median of three runs of 20 s (p50 in parentheses). ArcadeDB answered 13,051,376 requests and SoliDB 107,944,489; none was wrong and none failed.
+
+| | SoliDB 2.16.0 | ArcadeDB |
+|---|---:|---:|
+| load, 8 connections (documents/s) | 489,239 | 148,029 |
+| `get`, 1 client | 64,751 (15 µs) | 25,306 (38 µs) |
+| `get`, 32 clients | 811,340 (37 µs) | 77,602 (407 µs) |
+| `by_customer`, 1 client | 24,602 (40 µs) | 8,967 (110 µs) |
+| `by_customer`, 32 clients | 222,469 (136 µs) | 34,992 (903 µs) |
+| `recent`, 1 client | 14,517 (67 µs) | 5,337 (186 µs) |
+| `recent`, 32 clients | 125,002 (251 µs) | 22,351 (1.4 ms) |
+| `join`, 1 client | 13,368 (74 µs) | 2,974 (331 µs) |
+| `join`, 32 clients | 75,867 (414 µs) | 10,531 (3.0 ms) |
+| `insert`, 1 client | 40,923 (23 µs) | 5,883 (161 µs) |
+| `insert`, 32 clients | 146,239 (147 µs) | 6,569 (4.8 ms) |
+| `update`, 1 client | 41,938 (23 µs) | 7,878 (128 µs) |
+| `update`, 32 clients | 209,424 (120 µs) | 9,067 (2.8 ms) |
+| `aggregate`, 1 client | 24.6 (40.4 ms) | 20.1 (49.2 ms) |
+| **with an fsync at every commit** | `solidb-solistore-durable` | `arcadedb-durable` |
+| load, 8 connections (documents/s) | 384,001 | 141,201 |
+| `insert`, 1 client | 23,431 (39 µs) | 4,232 (227 µs) |
+| `insert`, 32 clients | 81,184 (295 µs) | 7,023 (4.5 ms) |
+| `update`, 1 client | 23,701 (38 µs) | 5,191 (179 µs) |
+| `update`, 32 clients | 96,906 (290 µs) | 10,315 (2.6 ms) |
+
+How to read them:
+- **SoliDB is ahead on every row**: 2.6 to 4.5 times on the reads at one client, 5.6 to 10.5 times on them at 32, 5.3 to 23 times on the writes, 3.3 times on the load. The closest row is the aggregate over the million orders, 40.4 ms against 49.2.
+- **ArcadeDB's writes do not gain from clients**: 5,883 inserts a second from one and 6,569 from 32, 7,878 updates and 9,067. Its reads gain 3.1 to 4.2 times from 32 clients on four cores (eight threads), SoliDB's 5.7 to 12.5 times.
+- **An fsync at every commit costs ArcadeDB 28% and 34% at one client and nothing at 32** (7,023 inserts against 6,569, 10,315 updates against 9,067: at 32 clients something else than the disk bounds its writes). It costs SoliDB 43% at one client and 44% to 54% at 32.
+- **Spread.** SoliDB's three runs of `insert` at 32 clients gave 173,598, 138,909 and 146,239, as on earlier passes of this harness; ArcadeDB's `update` at 32 gave 9,067, 9,135 and 7,752.
+- **On disk after the load**: SoliDB 411 MB, ArcadeDB 739 MB.
+- **The two clients are not the same kind.** SoliDB is driven through its native driver (MessagePack on a socket), ArcadeDB through HTTP and JSON, the API its documentation presents first. Its PostgreSQL wire protocol, its gRPC API and its Java API were not tried.
+
+### ArcadeDB in the bank (`bank.sh`)
+
+`results/2026-11-24-arcadedb/bank/` and `solidb-2.16.0/bank/`: the transfers, checks and series of [Transactions: the bank](#transactions-the-bank-banksh), every commit fsynced on both (`txWalFlush=2`, `SOLIDB_DURABILITY=full`). ArcadeDB has two modes: `script`, the three statements between `BEGIN` and `COMMIT` in one `sqlscript` command, and `session`, an HTTP transaction of five requests. Beside each is SoliDB's mode of the same shape. Transfers per second, median of three runs of 20 s (p50; p99).
+
+| | 10,000 accounts, 1 client | 10,000 accounts, 32 clients | 10 accounts, 32 clients |
+|---|---:|---:|---:|
+| **One request per transfer** | | | |
+| SoliDB `run` (driver) | 16,637 (56 µs; 92 µs) | 99,148 (269 µs; 1.0 ms) | 31,660 (252 µs; 4.8 ms) |
+| ArcadeDB `script` (HTTP) | 4,996 (167 µs; 1.7 ms) | 10,242 (2.8 ms; 4.9 ms) | 8,724 (2.3 ms; 13.0 ms) |
+| **Five requests per transfer** | | | |
+| SoliDB `driver` | 8,742 (103 µs; 172 µs) | 64,186 (447 µs; 1.1 ms) | 18,466 (415 µs; 8.2 ms) |
+| SoliDB `query` (HTTP) | 4,108 (239 µs; 335 µs) | 20,898 (1.4 ms; 3.2 ms) | 8,610 (953 µs; 17.6 ms) |
+| ArcadeDB `session` (HTTP) | 3,648 (232 µs; 1.8 ms) | 9,270 (3.1 ms; 5.8 ms) | 3,410 (3.0 ms; 86.2 ms) |
+
+| Crash (`kill -9` while 32 clients transfer) | Kills | Transfers acknowledged | Acknowledged, then lost | Accounts off | Ready again (median) |
+|---|---:|---:|---:|---:|---:|
+| `crash-solidb` | 20 | 860,522 | 0 | 0 | 221 ms |
+| `crash-arcadedb` | 20 | 111,260 | 0 | 0 | 1,376 ms |
+
+How to read them:
+- **Both keep the money.** Every check of the harness holds on both in every run: the total, no overdraft, each balance against the acknowledged transfers and against the ledger, and no acknowledged transfer lost in 20 kills each.
+- **ArcadeDB's audit is right only with the lock** (see [above](#what-reading-its-plans-and-its-documentation-changed)): with the plain `SELECT sum(balance)`, 89% to 99% of the audits saw a wrong total in each of the four series at 10,000 accounts (5,839 of 6,144 in the first). With `LOCK TYPE accounts` none of 35,464 did. That read makes transfers wait: the p99 of a transfer at one client goes from 265 µs to 1.7 ms, and the series lose 2% to 12% (`bank-plain-audit/` has the figures without it). SoliDB's auditor is one query with no lock, and none of its 43,664 audits was off.
+- **One request per transfer**: SoliDB 3.3 times ArcadeDB at one client, 9.7 times at 32, 3.6 times when every transfer contends.
+- **Five requests, both over HTTP**: 13% apart at one client (4,108 against 3,648), 2.3 and 2.5 times at 32 clients. Over its driver SoliDB is 2.4, 6.9 and 5.4 times ArcadeDB's session.
+- **How each handles two transfers on one account.** ArcadeDB refuses the second at its commit (`ConcurrentModificationException`, retried by the harness): 0.08 conflicts per commit in `script` on 10 accounts, 2.97 in `session`, whose transactions stay open across five requests. SoliDB makes the second wait for the lock (`SOLIDB_TX_LOCK_WAIT_MS`): 0.00 conflicts per commit in every series.
+- **After a kill** ArcadeDB answers again in 1.4 s (median of 20), SoliDB in 0.2 s.
+
+### ArcadeDB on the graph (`graph.sh`)
+
+ArcadeDB's column beside Memgraph's, Neo4j's and ArangoDB's is [above](#results-2026-11-24-arcadedb), where SoliDB's is the image of 2026-11-14. This is the same pass beside SoliDB 2.16.0 of the same night (`solidb-2.16.0/graph/`): a million people, requests per second, median of three runs (p50; p99). 50,680,811 answers checked for SoliDB and 16,187,403 for ArcadeDB, none wrong.
+
+| | SoliDB 2.16.0, 1 client | ArcadeDB, 1 client | SoliDB 2.16.0, 8 clients | ArcadeDB, 8 clients |
+|---|---:|---:|---:|---:|
+| `hop1` | 60,364 (16 µs; 21 µs) | 22,546 (44 µs; 54 µs) | 334,824 (23 µs; 33 µs) | 77,291 (99 µs; 196 µs) |
+| `hop2` | 26,784 (37 µs; 60 µs) | 8,062 (123 µs; 195 µs) | 143,510 (53 µs; 112 µs) | 33,137 (227 µs; 548 µs) |
+| `hop3` | 2,840 (348 µs; 719 µs) | 1,338 (741 µs; 1.4 ms) | 15,842 (497 µs; 1.0 ms) | 5,609 (1.4 ms; 3.4 ms) |
+| `filtered` | 14,290 (68 µs; 116 µs) | 7,600 (128 µs; 224 µs) | 73,836 (104 µs; 211 µs) | 29,099 (257 µs; 649 µs) |
+| `fof_bought` | 6,770 (147 µs; 214 µs) | 4,099 (244 µs; 434 µs) | 34,620 (221 µs; 469 µs) | 17,295 (439 µs; 1.1 ms) |
+| `shortest` | 20,623 (39 µs; 184 µs) | 12,602 (64 µs; 267 µs) | 110,522 (56 µs; 298 µs) | 51,334 (129 µs; 558 µs) |
+
+- **SoliDB is ahead on the twelve series**, by 1.6 times (`shortest` at one client) to 4.3 times (`hop1` and `hop2` at eight).
+- **Load**: 15.3 s against 245.8 s, which is not ArcadeDB's best (one writer for the purchases, no importer tried).
+- **Disk**: ArcadeDB 1.85 GB, SoliDB 4.67 GB (6.7 GB for the image of 2026-11-14).
+
+### ArcadeDB on time series (`ts.sh`)
+
+`results/2026-11-24-arcadedb/ts/` and `solidb-2.16.0/ts/`: 8,640,000 points of 1,000 series, the scenarios of [Time series](#time-series-tssh). ArcadeDB has a `TIMESERIES TYPE` with the series as a tag, written over the InfluxDB line protocol, read in SQL (its plans push the three aggregates down to the storage) and through its `latest` endpoint for `last`. Requests per second, median of three runs of 20 s (p50); every answer checked, none wrong.
+
+| | SoliDB 2.16.0 | ArcadeDB | ArcadeDB, first pass: no interval, not compacted |
+|---|---:|---:|---:|
+| load (points/s) | 1,882,352 (4.6 s) | 2,464,069 (3.5 s) | 3,676,950 (2.3 s) |
+| `range`, 1 client | 42,840 (23 µs) | 785 (1.3 ms) | 534 (2.0 ms) |
+| `range`, 8 clients | 199,048 (37 µs) | 1,163 (6.8 ms) | 837 (9.4 ms) |
+| `bucket`, 1 client | 9,323 (107 µs) | 182 (5.6 ms) | 198 (5.2 ms) |
+| `bucket`, 8 clients | 51,822 (148 µs) | 262 (30.3 ms) | 308 (26.0 ms) |
+| `window_all`, 1 client | 36,783 (27 µs) | 2,731 (364 µs) | 868 (1.1 ms) |
+| `window_all`, 8 clients | 161,606 (44 µs) | 3,042 (2.5 ms) | 1,226 (6.3 ms) |
+| `last`, 1 client | 68,271 (14 µs) | 5,402 (50 µs) | 17,011 (50 µs) |
+| `last`, 8 clients | 379,478 (20 µs) | 20,243 (100 µs) | 68,551 (103 µs) |
+| `insert`, 1 client | 66,015 (14 µs) | 26,838 (36 µs) | 26,458 (37 µs) |
+| `insert`, 8 clients | 283,469 (22 µs) | 84,265 (86 µs) | 84,908 (86 µs) |
+
+How to read them:
+- **ArcadeDB loads faster**: 2.46 million points a second against 1.88, its compaction included (1.2 s of the 3.5) as SoliDB's sealing is in its 4.6 s. Without the compaction, 3.68 million. SoliDB's load was already behind QuestDB's (6.65 million, above).
+- **SoliDB answers every question faster**: 55 and 171 times on an hour of one series, 51 and 198 times on its five-minute averages, 13 and 53 times on ten minutes of every series, 2.5 and 3.4 times on single inserts. An ArcadeDB block holds the points of every series of its shard, and on the trials no layout did much for a question about one series; SoliDB's blocks keep each series as a run, with subtotals.
+- **`last` is the row its layout cost.** Compacted with five-minute blocks, half of the requests still take 50 µs and at least one in ten takes over 0.5 ms (p90 525 µs at one client), and the rate falls from 17,011 to 5,402. The cause was not looked for. SoliDB is 12.6 and 18.7 times the compacted figure, 4.0 and 5.5 times the first pass's.
+- **The compaction and the interval gave it** 47% and 39% on `range`, 3.1 and 2.5 times on `window_all`, and took 8% and 15% from `bucket`: each column is the better one for some rows, and both are here for that reason.
+- **Disk after the run**: ArcadeDB 0.51 GB (half of it its transaction log), SoliDB 6.3 GB (0.9 GB of it log not yet flushed). Each inserted what its rate allowed, so the directories do not hold the same points: about 16 million in ArcadeDB's and 31 million in SoliDB's, by their insert rates. That is some 32 bytes a point against 200: SoliDB keeps each point as a document, two indexes and the blocks.
+
+### ArcadeDB on vectors (`vec.sh`)
+
+`results/2026-11-24-arcadedb/vec/` and `solidb-2.16.0/vec/`: a million vectors of 128 dimensions, the two scenarios of [Vector search](#vector-search-vecsh). ArcadeDB holds a document type with the vector in an `ARRAY_OF_FLOATS` property and an `LSM_VECTOR` index (cosine, `maxConnections` 32, which is M 16 at the base layer, `beamWidth` 200, `addHierarchy: true`) created after the load, searched with `vector.neighbors` in SQL. Requests per second, median of three runs of 10 s, with recall@10 over the 500 queries in parentheses.
+
+| Plain search | SoliDB 2.16.0 | ArcadeDB | ArcadeDB, first pass: one layer |
+|---|---:|---:|---:|
+| `ef` 40, 1 client | 4,653 (0.706) | 2,831 (0.719) | 2,385 (0.467) |
+| `ef` 100, 1 client | 2,713 (0.889) | 1,626 (0.904) | 1,270 (0.814) |
+| `ef` 200, 1 client | 1,746 (0.959) | 1,060 (0.969) | 839 (0.955) |
+| `ef` 40, 8 clients | 24,092 | 15,581 | 12,468 |
+| `ef` 100, 8 clients | 14,084 | 9,235 | 6,954 |
+| `ef` 200, 8 clients | 8,053 | 6,038 | 4,666 |
+
+The filtered search keeps the ten nearest of one category, a tenth of the vectors. ArcadeDB has it in three forms: the documented one (`filter: (SELECT @rid FROM items WHERE cat = :cat)`, `vec/`), and the plain search asked for 10 or 30 times the ten neighbours, of which the first ten of the category are kept (`ARCADE_FILTER=post`, `vec-post/`; with `ARCADE_OVERFETCH=30`, `vec-post-30/`). In that form the search is as wide as what it asks for, so at 10 times the rows `ef` 40 and 100 are one request, and at 30 times the three are.
+
+| Filtered | SoliDB 2.16.0 | ArcadeDB, `filter:` | ArcadeDB, 10 × k then the category | ArcadeDB, 30 × k then the category |
+|---|---:|---:|---:|---:|
+| `ef` 40, 1 client | 744 (0.972) | 6 (1.000) | 1,429 (0.777) | 705 (0.962) |
+| `ef` 100, 1 client | 401 (0.996) | 6 (1.000) | 1,431 (0.777) | 695 (0.962) |
+| `ef` 200, 1 client | 262 (0.998) | 6 (1.000) | 960 (0.847) | 632 (0.962) |
+| `ef` 40, 8 clients | 3,443 | 19 | 8,219 | 3,727 |
+| `ef` 100, 8 clients | 2,011 | 19 | 8,181 | 3,579 |
+| `ef` 200, 8 clients | 1,386 | 19 | 5,479 | 3,572 |
+
+How to read them:
+- **Plain search: SoliDB answers 1.6 to 1.7 times as many at one client and 1.3 to 1.5 times at eight**, and ArcadeDB finds one point more of the true neighbours at each width (0.719, 0.904 and 0.969 against 0.706, 0.889 and 0.959). Read by recall rather than by row: SoliDB at `ef` 200 (0.959) answers 1,746, more than ArcadeDB at `ef` 100 (0.904: 1,626).
+- **Filtered, its documented form is exact and slow**: every true neighbour, 160 ms a search. A filter that keeps under 20% of the vectors is scored record by record, without the graph.
+- **Filtered, asking for more and keeping the category** depends on how much more. Ten times the neighbours wanted returns ten of the category on average and fewer half of the time: 0.777. Thirty times: 0.962 at 705 a second, level with SoliDB's 0.972 at 744; at eight clients 3,727 against 3,443. The multiple has to be chosen for the filter: a category of a hundredth would need ten times more again. SoliDB's walk follows the filter and goes on to 0.996 and 0.998 at 401 and 262 a second.
+- **Each pass builds its index again**, and not the same one: three builds of ArcadeDB's index gave 0.719, 0.734 and 0.719 at `ef` 40.
+- **Load and build**: 3.0 s and 121.7 s for SoliDB, 11.0 s and 181.8 s for ArcadeDB (202.4 s for the one-layer index).
+- **Memory**: SoliDB's process held 4.2 GB at the end of the run. ArcadeDB's container held 13.3 GB, the heap its image reserves, which says nothing of what the index needs.
+
+### What was not tried with ArcadeDB
+
+- **Its other ways in**: the PostgreSQL wire protocol, gRPC, Bolt outside the graph (`ARCADE_FLAVOR=bolt` exists and was not run at full size), and its Java API in the application's process. Everything here is HTTP and JSON against SoliDB's native driver, except SoliDB's `query` mode in the bank, which is HTTP too.
+- **Its importer** for the graph, and any load of the edges that does not go through Cypher.
+- **Vectors**: an index per category (`partitioned('cat')`), which its documentation has for a filter like this one and which changes the plain search too; its quantizations; `vectorIndex.prefilterMaxSelectivity` at full size.
+- **Time series**: another number of shards or another interval at full size (the adapter's header has eight layouts on a quarter of the data), its downsampling and retention policies.
+- **Durability outside the documents and the bank**: the graph, the time series and the vectors run with `txWalFlush=0`, as the databases beside it there run without an fsync at commit.
+- **Memory.** The JVM's heap is 75% of the container whatever the data, so no figure here says what ArcadeDB needs.
+- **SoliDB 3.0.** The column is 2.16.0, the latest image published.
+
+### Running ArcadeDB
+
+```sh
+./run.sh arcadedb arcadedb-durable
+./bank.sh arcadedb crash-arcadedb
+./graph.sh arcadedb                      # ALSO_FLAVORS="cypher sql" times each language too
+./ts.sh arcadedb
+./vec.sh arcadedb
+ARCADE_FILTER=post ARCADE_OVERFETCH=30 ./vec.sh arcadedb
+```
+
+| Variable | Default | What |
+|---|---|---|
+| `ARCADE_AUDIT` | the locked read | `plain`: the auditor's `SELECT` alone; `repeatable`: in a transaction begun at `REPEATABLE_READ`. Both give wrong totals at 10,000 accounts |
+| `ARCADE_TS_COMPACT` | on | `0`: no `COMPACT TIMESERIES TYPE` after the load |
+| `ARCADE_TS_INTERVAL` | `5 MINUTES` | the type's `COMPACTION_INTERVAL`; `none` leaves it out |
+| `ARCADE_TS_SHARDS` | its default, the cores less one | the type's `SHARDS` |
+| `ARCADE_VEC_META` | `addHierarchy: true` | what is added to the index's metadata; `none` for the one-layer index |
+| `ARCADE_FILTER` | the documented `filter:` | `post`: the plain search for `ARCADE_OVERFETCH` × k neighbours, then the category |
+| `ARCADE_OVERFETCH` | 10 | see above |
+| `ARCADE_FLAVOR`, `ALSO_FLAVORS` | | the graph's: see [its variables](#running-it-2) |

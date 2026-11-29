@@ -13,8 +13,8 @@ pub fn err<T>(msg: impl Into<String>) -> Res<T> {
 pub struct Settings {
     pub addr: String,
     pub password: String,
-    /// bolt only: `neo4j` or `memgraph` (their index and shortest-path
-    /// syntaxes differ).
+    /// bolt: `neo4j` or `memgraph` (their queries and index statements
+    /// differ). arcade: `cypher`, `sql` or `bolt`, see its adapter.
     pub flavor: String,
 }
 
@@ -85,6 +85,7 @@ pub trait Engine: Sized + Send + Sync + 'static {
 }
 
 pub mod arango;
+pub mod arcade;
 pub mod bolt;
 pub mod postgres;
 pub mod soli;

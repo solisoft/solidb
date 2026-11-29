@@ -532,6 +532,7 @@ async fn main() {
         "solidb" => run::<engines::soli::Soli>(&a).await,
         "timescale" => run::<engines::timescale::Timescale>(&a).await,
         "questdb" => run::<engines::questdb::QuestDb>(&a).await,
+        "arcade" => run::<engines::arcade::Arcade>(&a).await,
         other => panic!("unknown engine {other}"),
     };
     match result {

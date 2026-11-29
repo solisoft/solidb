@@ -1,0 +1,20 @@
+== arcadedb: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=2 -Darcadedb.maxPageRAM=8192 -v /home/rocky/bench/data/arcadedb:/home/arcadedb/databases:Z,U docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
+arcadedb-session 10000 accounts, 1 clients, run 0: 3414/s p50 237 µs p99 1814 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1952 wrong; checks ok
+arcadedb-session 10000 accounts, 1 clients, run 1: 3648/s p50 232 µs p99 1844 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/2003 wrong; checks ok
+arcadedb-session 10000 accounts, 1 clients, run 2: 3676/s p50 231 µs p99 1781 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/2067 wrong; checks ok
+arcadedb-session 10000 accounts, 32 clients, run 0: 9202/s p50 3061 µs p99 6459 µs, 0.01 conflicts per commit, 0 gave up, 0 failed; audits 0/1803 wrong; checks ok
+arcadedb-session 10000 accounts, 32 clients, run 1: 9347/s p50 3039 µs p99 5905 µs, 0.01 conflicts per commit, 0 gave up, 0 failed; audits 0/1812 wrong; checks ok
+arcadedb-session 10000 accounts, 32 clients, run 2: 9270/s p50 3071 µs p99 5837 µs, 0.01 conflicts per commit, 0 gave up, 0 failed; audits 0/1806 wrong; checks ok
+arcadedb-session 10 accounts, 32 clients, run 0: 3408/s p50 2962 µs p99 87097 µs, 2.96 conflicts per commit, 0 gave up, 0 failed; audits 0/2252 wrong; checks ok
+arcadedb-session 10 accounts, 32 clients, run 1: 3410/s p50 2980 µs p99 86229 µs, 2.97 conflicts per commit, 0 gave up, 0 failed; audits 0/2251 wrong; checks ok
+arcadedb-session 10 accounts, 32 clients, run 2: 3428/s p50 2941 µs p99 84894 µs, 2.96 conflicts per commit, 0 gave up, 0 failed; audits 0/2251 wrong; checks ok
+arcadedb-script 10000 accounts, 1 clients, run 0: 4940/s p50 168 µs p99 1747 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/2079 wrong; checks ok
+arcadedb-script 10000 accounts, 1 clients, run 1: 4999/s p50 167 µs p99 1728 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/2081 wrong; checks ok
+arcadedb-script 10000 accounts, 1 clients, run 2: 4996/s p50 167 µs p99 1706 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/2081 wrong; checks ok
+arcadedb-script 10000 accounts, 32 clients, run 0: 10223/s p50 2820 µs p99 4942 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1685 wrong; checks ok
+arcadedb-script 10000 accounts, 32 clients, run 1: 10242/s p50 2812 µs p99 4865 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1689 wrong; checks ok
+arcadedb-script 10000 accounts, 32 clients, run 2: 10258/s p50 2808 µs p99 4892 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1691 wrong; checks ok
+arcadedb-script 10 accounts, 32 clients, run 0: 8724/s p50 2297 µs p99 13037 µs, 0.08 conflicts per commit, 0 gave up, 0 failed; audits 0/1986 wrong; checks ok
+arcadedb-script 10 accounts, 32 clients, run 1: 8712/s p50 2291 µs p99 13172 µs, 0.08 conflicts per commit, 0 gave up, 0 failed; audits 0/1988 wrong; checks ok
+arcadedb-script 10 accounts, 32 clients, run 2: 8749/s p50 2287 µs p99 13004 µs, 0.08 conflicts per commit, 0 gave up, 0 failed; audits 0/1987 wrong; checks ok
+results in /home/rocky/bench/results/arcadedb-2026-11-24/bank-locked-audit

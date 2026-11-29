@@ -45,5 +45,6 @@ pub trait Engine: Sized + Send + Sync + 'static {
     fn queries() -> Vec<(&'static str, String)>;
 }
 
+pub mod arcade;
 pub mod pgvector;
 pub mod soli;

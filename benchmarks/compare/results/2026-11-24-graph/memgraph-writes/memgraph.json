@@ -1,0 +1,767 @@
+{
+  "engine": "bolt",
+  "flavor": "memgraph",
+  "server_version": "3.14.0",
+  "people": 1000000,
+  "products": 10000,
+  "edges": 9985098,
+  "purchases": 1499179,
+  "load": {
+    "secs": 102.345616801,
+    "vertices_secs": 9.425825804,
+    "edges_per_sec": 123593.0
+  },
+  "warm_secs": 5,
+  "measure_secs": 20,
+  "runs": 3,
+  "pool": 2000,
+  "writes_per_sec": 1000,
+  "queries": [
+    {
+      "scenario": "hop1",
+      "query": "MATCH (a:Person {n: $n})-[:KNOWS]->(b) RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s"
+    },
+    {
+      "scenario": "hop2",
+      "query": "MATCH (a:Person {n: $n})-[:KNOWS *BFS ..2]->(b) RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s"
+    },
+    {
+      "scenario": "hop3",
+      "query": "MATCH (a:Person {n: $n})-[:KNOWS *BFS ..3]->(b) RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s"
+    },
+    {
+      "scenario": "filtered",
+      "query": "MATCH (a:Person {n: $n})-[:KNOWS]->(m)-[e:KNOWS]->(b) WHERE e.since >= $year AND b.country = $country AND b <> a WITH DISTINCT b RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s"
+    },
+    {
+      "scenario": "fof_bought",
+      "query": "MATCH (a:Person {n: $n}), (p:Product {n: $product}) WITH a, p MATCH (a)-[:KNOWS *BFS ..2]->(b)-[:BOUGHT]->(p) RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s"
+    },
+    {
+      "scenario": "shortest",
+      "query": "MATCH (a:Person {n: $from}), (b:Person {n: $to}) WITH a, b MATCH (a)-[r:KNOWS *BFS ..15]->(b) RETURN size(r) AS l"
+    }
+  ],
+  "series": [
+    {
+      "ops": 397517,
+      "secs": 20.001893514,
+      "ops_per_sec": 19874.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9748098834919159,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 49,
+      "p90_us": 52,
+      "p99_us": 57,
+      "max_us": 1703,
+      "scenario": "hop1",
+      "concurrency": 1,
+      "run": 0
+    },
+    {
+      "ops": 397323,
+      "secs": 20.001477512,
+      "ops_per_sec": 19864.7,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9727802596746438,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 49,
+      "p90_us": 52,
+      "p99_us": 57,
+      "max_us": 1116,
+      "scenario": "hop1",
+      "concurrency": 1,
+      "run": 1
+    },
+    {
+      "ops": 399000,
+      "secs": 20.001592428,
+      "ops_per_sec": 19948.4,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9731671436695888,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 49,
+      "p90_us": 52,
+      "p99_us": 57,
+      "max_us": 298,
+      "scenario": "hop1",
+      "concurrency": 1,
+      "run": 2
+    },
+    {
+      "ops": 1599399,
+      "secs": 20.002447715,
+      "ops_per_sec": 79960.2,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.078718815688706,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 95,
+      "p90_us": 127,
+      "p99_us": 167,
+      "max_us": 4428,
+      "scenario": "hop1",
+      "concurrency": 8,
+      "run": 0
+    },
+    {
+      "ops": 1531522,
+      "secs": 20.002459477,
+      "ops_per_sec": 76566.7,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.1295163059312205,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 95,
+      "p90_us": 128,
+      "p99_us": 167,
+      "max_us": 788032,
+      "scenario": "hop1",
+      "concurrency": 8,
+      "run": 1
+    },
+    {
+      "ops": 1609102,
+      "secs": 20.001671223,
+      "ops_per_sec": 80448.4,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.066558260265232,
+      "writes": {
+        "updates": 20000,
+        "first_problem": null
+      },
+      "p50_us": 95,
+      "p90_us": 127,
+      "p99_us": 166,
+      "max_us": 3090,
+      "scenario": "hop1",
+      "concurrency": 8,
+      "run": 2
+    },
+    {
+      "ops": 233827,
+      "secs": 20.001931064,
+      "ops_per_sec": 11690.2,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9824074422177493,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 85,
+      "p90_us": 107,
+      "p99_us": 121,
+      "max_us": 1161,
+      "scenario": "hop2",
+      "concurrency": 1,
+      "run": 0
+    },
+    {
+      "ops": 235732,
+      "secs": 20.001421005,
+      "ops_per_sec": 11785.8,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9817032494887044,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 84,
+      "p90_us": 106,
+      "p99_us": 119,
+      "max_us": 298,
+      "scenario": "hop2",
+      "concurrency": 1,
+      "run": 1
+    },
+    {
+      "ops": 236301,
+      "secs": 20.001448317,
+      "ops_per_sec": 11814.2,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.981613349784903,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 84,
+      "p90_us": 106,
+      "p99_us": 118,
+      "max_us": 331,
+      "scenario": "hop2",
+      "concurrency": 1,
+      "run": 2
+    },
+    {
+      "ops": 1017162,
+      "secs": 20.00159894,
+      "ops_per_sec": 50854.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.381064306051926,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 150,
+      "p90_us": 210,
+      "p99_us": 292,
+      "max_us": 2845,
+      "scenario": "hop2",
+      "concurrency": 8,
+      "run": 0
+    },
+    {
+      "ops": 1024796,
+      "secs": 20.002219857,
+      "ops_per_sec": 51234.1,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.37078194590509,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 149,
+      "p90_us": 209,
+      "p99_us": 290,
+      "max_us": 8983,
+      "scenario": "hop2",
+      "concurrency": 8,
+      "run": 1
+    },
+    {
+      "ops": 1017392,
+      "secs": 20.002365079,
+      "ops_per_sec": 50863.6,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.355681261635872,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 150,
+      "p90_us": 211,
+      "p99_us": 294,
+      "max_us": 6497,
+      "scenario": "hop2",
+      "concurrency": 8,
+      "run": 2
+    },
+    {
+      "ops": 51934,
+      "secs": 20.001698807,
+      "ops_per_sec": 2596.5,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9733814802863834,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 381,
+      "p90_us": 593,
+      "p99_us": 708,
+      "max_us": 1931,
+      "scenario": "hop3",
+      "concurrency": 1,
+      "run": 0
+    },
+    {
+      "ops": 51934,
+      "secs": 20.001862846,
+      "ops_per_sec": 2596.5,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9739965874176613,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 381,
+      "p90_us": 593,
+      "p99_us": 709,
+      "max_us": 1171,
+      "scenario": "hop3",
+      "concurrency": 1,
+      "run": 1
+    },
+    {
+      "ops": 51716,
+      "secs": 20.00148757,
+      "ops_per_sec": 2585.6,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9731475902419513,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 383,
+      "p90_us": 595,
+      "p99_us": 713,
+      "max_us": 2804,
+      "scenario": "hop3",
+      "concurrency": 1,
+      "run": 2
+    },
+    {
+      "ops": 244339,
+      "secs": 20.002228252,
+      "ops_per_sec": 12215.6,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.7719724543417295,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 619,
+      "p90_us": 1032,
+      "p99_us": 1708,
+      "max_us": 16372,
+      "scenario": "hop3",
+      "concurrency": 8,
+      "run": 0
+    },
+    {
+      "ops": 242405,
+      "secs": 20.002533686,
+      "ops_per_sec": 12118.7,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.808098836464569,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 627,
+      "p90_us": 1038,
+      "p99_us": 1719,
+      "max_us": 14289,
+      "scenario": "hop3",
+      "concurrency": 8,
+      "run": 1
+    },
+    {
+      "ops": 238255,
+      "secs": 20.002137191,
+      "ops_per_sec": 11911.5,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.791732778941535,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 635,
+      "p90_us": 1054,
+      "p99_us": 1792,
+      "max_us": 24007,
+      "scenario": "hop3",
+      "concurrency": 8,
+      "run": 2
+    },
+    {
+      "ops": 239043,
+      "secs": 20.001869053,
+      "ops_per_sec": 11951.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.982598570909672,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 82,
+      "p90_us": 103,
+      "p99_us": 115,
+      "max_us": 1263,
+      "scenario": "filtered",
+      "concurrency": 1,
+      "run": 0
+    },
+    {
+      "ops": 241554,
+      "secs": 20.001457379,
+      "ops_per_sec": 12076.8,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9824190932022272,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 82,
+      "p90_us": 101,
+      "p99_us": 113,
+      "max_us": 1948,
+      "scenario": "filtered",
+      "concurrency": 1,
+      "run": 1
+    },
+    {
+      "ops": 242044,
+      "secs": 20.001480102,
+      "ops_per_sec": 12101.3,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9812532271568015,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 81,
+      "p90_us": 101,
+      "p99_us": 113,
+      "max_us": 2743,
+      "scenario": "filtered",
+      "concurrency": 1,
+      "run": 2
+    },
+    {
+      "ops": 1064439,
+      "secs": 20.00152719,
+      "ops_per_sec": 53217.9,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.3673415834803375,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 144,
+      "p90_us": 195,
+      "p99_us": 259,
+      "max_us": 6408,
+      "scenario": "filtered",
+      "concurrency": 8,
+      "run": 0
+    },
+    {
+      "ops": 1054053,
+      "secs": 20.002384782,
+      "ops_per_sec": 52696.4,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.39161238079216,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 146,
+      "p90_us": 198,
+      "p99_us": 264,
+      "max_us": 2016,
+      "scenario": "filtered",
+      "concurrency": 8,
+      "run": 1
+    },
+    {
+      "ops": 1037300,
+      "secs": 20.002406272,
+      "ops_per_sec": 51858.8,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.386447759878794,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 147,
+      "p90_us": 201,
+      "p99_us": 270,
+      "max_us": 100347,
+      "scenario": "filtered",
+      "concurrency": 8,
+      "run": 2
+    },
+    {
+      "ops": 199086,
+      "secs": 20.00184126,
+      "ops_per_sec": 9953.4,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9838631096105357,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 100,
+      "p90_us": 129,
+      "p99_us": 145,
+      "max_us": 922,
+      "scenario": "fof_bought",
+      "concurrency": 1,
+      "run": 0
+    },
+    {
+      "ops": 201324,
+      "secs": 20.001604475,
+      "ops_per_sec": 10065.4,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9827020902031989,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 99,
+      "p90_us": 127,
+      "p99_us": 143,
+      "max_us": 600,
+      "scenario": "fof_bought",
+      "concurrency": 1,
+      "run": 1
+    },
+    {
+      "ops": 200395,
+      "secs": 20.001439045,
+      "ops_per_sec": 10019.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9834176386382034,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 99,
+      "p90_us": 128,
+      "p99_us": 144,
+      "max_us": 554,
+      "scenario": "fof_bought",
+      "concurrency": 1,
+      "run": 2
+    },
+    {
+      "ops": 902880,
+      "secs": 20.001581292,
+      "ops_per_sec": 45140.4,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.403839118421642,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 170,
+      "p90_us": 235,
+      "p99_us": 330,
+      "max_us": 6548,
+      "scenario": "fof_bought",
+      "concurrency": 8,
+      "run": 0
+    },
+    {
+      "ops": 901270,
+      "secs": 20.00160717,
+      "ops_per_sec": 45059.9,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.387325165630666,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 171,
+      "p90_us": 237,
+      "p99_us": 332,
+      "max_us": 3283,
+      "scenario": "fof_bought",
+      "concurrency": 8,
+      "run": 1
+    },
+    {
+      "ops": 904436,
+      "secs": 20.001618311,
+      "ops_per_sec": 45218.1,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.377929560771744,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 170,
+      "p90_us": 235,
+      "p99_us": 334,
+      "max_us": 3208,
+      "scenario": "fof_bought",
+      "concurrency": 8,
+      "run": 2
+    },
+    {
+      "ops": 268887,
+      "secs": 20.001886486,
+      "ops_per_sec": 13443.1,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.96897712761072,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 64,
+      "p90_us": 89,
+      "p99_us": 191,
+      "max_us": 4668,
+      "scenario": "shortest",
+      "concurrency": 1,
+      "run": 0
+    },
+    {
+      "ops": 271462,
+      "secs": 20.001376407,
+      "ops_per_sec": 13572.2,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.969464510763065,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 63,
+      "p90_us": 88,
+      "p99_us": 190,
+      "max_us": 4283,
+      "scenario": "shortest",
+      "concurrency": 1,
+      "run": 1
+    },
+    {
+      "ops": 267811,
+      "secs": 20.00151109,
+      "ops_per_sec": 13389.5,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 1.9701944929401904,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 64,
+      "p90_us": 90,
+      "p99_us": 192,
+      "max_us": 4240,
+      "scenario": "shortest",
+      "concurrency": 1,
+      "run": 2
+    },
+    {
+      "ops": 1132595,
+      "secs": 20.001771098,
+      "ops_per_sec": 56624.7,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.311700713074521,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 121,
+      "p90_us": 182,
+      "p99_us": 390,
+      "max_us": 51134,
+      "scenario": "shortest",
+      "concurrency": 8,
+      "run": 0
+    },
+    {
+      "ops": 1152203,
+      "secs": 20.00230421,
+      "ops_per_sec": 57603.5,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.2880222433133435,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 120,
+      "p90_us": 178,
+      "p99_us": 373,
+      "max_us": 13599,
+      "scenario": "shortest",
+      "concurrency": 8,
+      "run": 1
+    },
+    {
+      "ops": 1142289,
+      "secs": 20.001973008,
+      "ops_per_sec": 57108.8,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "db_cpu_cores": 7.312067561610229,
+      "writes": {
+        "updates": 20001,
+        "first_problem": null
+      },
+      "p50_us": 121,
+      "p90_us": 179,
+      "p99_us": 382,
+      "max_us": 10958,
+      "scenario": "shortest",
+      "concurrency": 8,
+      "run": 2
+    }
+  ]
+}

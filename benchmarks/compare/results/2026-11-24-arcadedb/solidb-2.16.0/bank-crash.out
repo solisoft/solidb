@@ -1,0 +1,22 @@
+== crash-solidb: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e SOLIDB_ADMIN_PASSWORD=bench -e SOLIDB_PORT=6800 -v /home/rocky/bench/data/crash-solidb:/data:Z,U -e SOLIDB_ENGINE=solistore -e SOLIDB_DURABILITY=full ghcr.io/solisoft/solidb:v2.16.0
+crash-solidb cycle 0: ran 2720 ms, 58586 acknowledged, 0 in flight (0 landed), ready again in 220 ms; checks ok
+crash-solidb cycle 1: ran 3541 ms, 74431 acknowledged, 18 in flight (0 landed), ready again in 221 ms; checks ok
+crash-solidb cycle 2: ran 1361 ms, 27285 acknowledged, 17 in flight (5 landed), ready again in 221 ms; checks ok
+crash-solidb cycle 3: ran 1244 ms, 24724 acknowledged, 2 in flight (1 landed), ready again in 117 ms; checks ok
+crash-solidb cycle 4: ran 2562 ms, 52986 acknowledged, 9 in flight (7 landed), ready again in 220 ms; checks ok
+crash-solidb cycle 5: ran 2043 ms, 40758 acknowledged, 5 in flight (3 landed), ready again in 220 ms; checks ok
+crash-solidb cycle 6: ran 1292 ms, 25585 acknowledged, 2 in flight (0 landed), ready again in 220 ms; checks ok
+crash-solidb cycle 7: ran 2799 ms, 57692 acknowledged, 15 in flight (0 landed), ready again in 221 ms; checks ok
+crash-solidb cycle 8: ran 1183 ms, 23449 acknowledged, 8 in flight (1 landed), ready again in 221 ms; checks ok
+crash-solidb cycle 9: ran 3498 ms, 71996 acknowledged, 25 in flight (0 landed), ready again in 220 ms; checks ok
+crash-solidb cycle 10: ran 1776 ms, 35847 acknowledged, 22 in flight (4 landed), ready again in 323 ms; checks ok
+crash-solidb cycle 11: ran 2508 ms, 49954 acknowledged, 20 in flight (9 landed), ready again in 221 ms; checks ok
+crash-solidb cycle 12: ran 2365 ms, 48237 acknowledged, 7 in flight (4 landed), ready again in 326 ms; checks ok
+crash-solidb cycle 13: ran 1566 ms, 31332 acknowledged, 8 in flight (7 landed), ready again in 426 ms; checks ok
+crash-solidb cycle 14: ran 1311 ms, 25641 acknowledged, 12 in flight (1 landed), ready again in 323 ms; checks ok
+crash-solidb cycle 15: ran 2547 ms, 52666 acknowledged, 9 in flight (7 landed), ready again in 432 ms; checks ok
+crash-solidb cycle 16: ran 1104 ms, 21266 acknowledged, 13 in flight (0 landed), ready again in 327 ms; checks ok
+crash-solidb cycle 17: ran 1592 ms, 32090 acknowledged, 7 in flight (2 landed), ready again in 324 ms; checks ok
+crash-solidb cycle 18: ran 3734 ms, 77466 acknowledged, 14 in flight (8 landed), ready again in 323 ms; checks ok
+crash-solidb cycle 19: ran 1429 ms, 28461 acknowledged, 11 in flight (11 landed), ready again in 426 ms; checks ok
+results in /home/rocky/bench/results/solidb-2.16.0-2026-11-24/bank

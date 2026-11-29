@@ -1,0 +1,11 @@
+     255.1 MB      8 bench/txlog_N.wal
+     165.5 MB      7 bench/points_shard_N.N.N.vN.tstb
+      69.5 MB      7 bench/points_shard_N.ts.sealed
+       0.1 MB      1 bench/points_tags.N.N.vN.tstd
+       0.1 MB      1 bench/dictionary.N.N.vN.dict
+       0.0 MB      1 .instance.id
+       0.0 MB      1 bench/schema.prev.json
+       0.0 MB      1 bench/schema.json
+       0.0 MB      1 bench/last-tx-id.bin
+       0.0 MB      1 bench/database.lck
+       0.0 MB      1 bench/configuration.json

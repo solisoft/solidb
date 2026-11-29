@@ -8,6 +8,7 @@ use std::future::Future;
 use surrealdb::types::SurrealValue;
 
 pub mod arango;
+pub mod arcade;
 pub mod mongo;
 pub mod postgres;
 pub mod soli;

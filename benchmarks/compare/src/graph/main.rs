@@ -1,5 +1,5 @@
 //! solidb-graph: the same graph and the same questions against SoliDB,
-//! Neo4j, Memgraph, ArangoDB and PostgreSQL (see graph.sh).
+//! Neo4j, Memgraph, ArangoDB, ArcadeDB and PostgreSQL (see graph.sh).
 //!
 //! Every answer is checked against the harness's own copy of the graph,
 //! before and during timing: a series with a wrong answer is reported as
@@ -19,8 +19,6 @@ use std::time::{Duration, Instant};
 const BATCH: usize = 2_000;
 const LOADERS: usize = 8;
 const OP_TIMEOUT: Duration = Duration::from_secs(120);
-/// Parameter sets prepared per scenario, with their expected answers.
-const POOL: usize = 2_000;
 const SCENARIOS: [&str; 6] = ["hop1", "hop2", "hop3", "filtered", "fof_bought", "shortest"];
 
 struct Args {
@@ -32,6 +30,14 @@ struct Args {
     warm: u64,
     secs: u64,
     runs: usize,
+    /// Parameter sets prepared per scenario, with their expected answers.
+    /// Every worker cycles through them, so they are what the databases get
+    /// to remember: a larger graph asked the same 2,000 questions is the
+    /// same benchmark.
+    pool: usize,
+    /// The graph is already in the database: neither reset nor loaded.
+    /// For timing a second form of a query on what a first pass loaded.
+    no_load: bool,
     only: Option<Vec<String>>,
     /// Edge updates per second sent by one more connection while a series
     /// is timed (0: none, the read-only benchmark).
@@ -54,6 +60,8 @@ fn parse_args() -> Args {
         warm: 5,
         secs: 20,
         runs: 3,
+        pool: 2_000,
+        no_load: false,
         only: None,
         writes: 0,
         cgroup: None,
@@ -61,6 +69,10 @@ fn parse_args() -> Args {
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
+        if flag == "--no-load" {
+            a.no_load = true;
+            continue;
+        }
         let mut value = || it.next().unwrap_or_else(|| panic!("{flag} needs a value"));
         match flag.as_str() {
             "--engine" => a.engine = value(),
@@ -75,6 +87,7 @@ fn parse_args() -> Args {
             "--warm" => a.warm = value().parse().expect("--warm"),
             "--secs" => a.secs = value().parse().expect("--secs"),
             "--runs" => a.runs = value().parse().expect("--runs"),
+            "--pool" => a.pool = value().parse().expect("--pool"),
             "--only" => a.only = Some(value().split(',').map(str::to_string).collect()),
             "--writes" => a.writes = value().parse().expect("--writes"),
             "--cgroup" => a.cgroup = Some(value()),
@@ -83,6 +96,7 @@ fn parse_args() -> Args {
         }
     }
     assert!(!a.engine.is_empty() && !a.settings.addr.is_empty(), "--engine and --addr are required");
+    assert!(a.pool >= 50, "--pool: at least the 50 sets checked before a scenario is timed");
     a
 }
 
@@ -111,12 +125,12 @@ enum Case {
     Shortest { from: u32, to: u32, want: u64 },
 }
 
-fn cases(graph: &Graph, scenario: &str) -> Vec<Case> {
+fn cases(graph: &Graph, scenario: &str, pool: usize) -> Vec<Case> {
     let seed = scenario.bytes().fold(7u64, |s, b| s.wrapping_mul(31).wrapping_add(b as u64));
     let person = |i: u64| (data::pick(seed, i) % graph.people as u64) as u32;
-    let mut out = Vec::with_capacity(POOL);
+    let mut out = Vec::with_capacity(pool);
     let mut i = 0u64;
-    while out.len() < POOL {
+    while out.len() < pool {
         i += 1;
         let start = person(i);
         let case = match scenario {
@@ -343,7 +357,9 @@ async fn run<E: Engine>(a: &Args) -> Res<Value> {
     eprintln!("{} edges, {} purchases", graph.edges(), graph.purchases());
 
     let engine = E::open(&a.settings).await?;
-    engine.reset().await?;
+    if !a.no_load {
+        engine.reset().await?;
+    }
     // One more than the readers need: the writer of the mixed runs.
     let workers = a.concurrency.iter().copied().max().unwrap_or(1).max(LOADERS) + 1;
     let mut pool = Vec::with_capacity(workers);
@@ -351,37 +367,40 @@ async fn run<E: Engine>(a: &Args) -> Res<Value> {
         pool.push(engine.connect().await?);
     }
 
-    let people = batches((0..a.people).map(|n| (n, data::country(n), data::age(n))).collect());
-    let products = batches((0..a.products).collect());
-    let knows = batches(
-        graph.knows.iter().enumerate()
-            .flat_map(|(from, to)| {
-                let from = from as u32;
-                to.iter().map(move |to| (from, *to, data::since(from, *to), data::weight(from, *to)))
-            })
-            .collect(),
-    );
-    let bought = batches(
-        graph.bought.iter().enumerate()
-            .flat_map(|(person, items)| items.iter().map(move |item| (person as u32, *item)))
-            .collect(),
-    );
-    let started = Instant::now();
-    load::<E, _, _, _>(&mut pool, people, |mut c, b| async move { let r = E::load_people(&mut c, b).await; (c, r) }).await?;
-    load::<E, _, _, _>(&mut pool, products, |mut c, b| async move { let r = E::load_products(&mut c, b).await; (c, r) }).await?;
-    let vertices_secs = started.elapsed().as_secs_f64();
-    load::<E, _, _, _>(&mut pool, knows, |mut c, b| async move { let r = E::load_knows(&mut c, b).await; (c, r) }).await?;
-    load::<E, _, _, _>(&mut pool, bought, |mut c, b| async move { let r = E::load_bought(&mut c, b).await; (c, r) }).await?;
-    engine.after_load().await?;
-    let load_secs = started.elapsed().as_secs_f64();
-    eprintln!("loaded in {load_secs:.1} s");
+    let (mut load_secs, mut vertices_secs) = (0.0, 0.0);
+    if !a.no_load {
+        let people = batches((0..a.people).map(|n| (n, data::country(n), data::age(n))).collect());
+        let products = batches((0..a.products).collect());
+        let knows = batches(
+            graph.knows.iter().enumerate()
+                .flat_map(|(from, to)| {
+                    let from = from as u32;
+                    to.iter().map(move |to| (from, *to, data::since(from, *to), data::weight(from, *to)))
+                })
+                .collect(),
+        );
+        let bought = batches(
+            graph.bought.iter().enumerate()
+                .flat_map(|(person, items)| items.iter().map(move |item| (person as u32, *item)))
+                .collect(),
+        );
+        let started = Instant::now();
+        load::<E, _, _, _>(&mut pool, people, |mut c, b| async move { let r = E::load_people(&mut c, b).await; (c, r) }).await?;
+        load::<E, _, _, _>(&mut pool, products, |mut c, b| async move { let r = E::load_products(&mut c, b).await; (c, r) }).await?;
+        vertices_secs = started.elapsed().as_secs_f64();
+        load::<E, _, _, _>(&mut pool, knows, |mut c, b| async move { let r = E::load_knows(&mut c, b).await; (c, r) }).await?;
+        load::<E, _, _, _>(&mut pool, bought, |mut c, b| async move { let r = E::load_bought(&mut c, b).await; (c, r) }).await?;
+        engine.after_load().await?;
+        load_secs = started.elapsed().as_secs_f64();
+        eprintln!("loaded in {load_secs:.1} s");
+    }
 
     let mut series = Vec::new();
     for scenario in SCENARIOS {
         if a.only.as_ref().is_some_and(|only| !only.iter().any(|s| s == scenario)) {
             continue;
         }
-        let cases = Arc::new(cases(&graph, scenario));
+        let cases = Arc::new(cases(&graph, scenario, a.pool));
         // Checked before anything is timed: a wrong answer stops the scenario.
         let mut guard = Ok(None);
         for case in cases.iter().take(50) {
@@ -427,9 +446,9 @@ async fn run<E: Engine>(a: &Args) -> Res<Value> {
         "products": a.products,
         "edges": graph.edges(),
         "purchases": graph.purchases(),
-        "load": {"secs": load_secs, "vertices_secs": vertices_secs,
-                 "edges_per_sec": ((graph.edges() + graph.purchases()) as f64 / (load_secs - vertices_secs)).round()},
-        "warm_secs": a.warm, "measure_secs": a.secs, "runs": a.runs,
+        "load": if a.no_load { json!(null) } else { json!({"secs": load_secs, "vertices_secs": vertices_secs,
+                 "edges_per_sec": ((graph.edges() + graph.purchases()) as f64 / (load_secs - vertices_secs)).round()}) },
+        "warm_secs": a.warm, "measure_secs": a.secs, "runs": a.runs, "pool": a.pool,
         "writes_per_sec": a.writes,
         "queries": E::queries(&a.settings).into_iter()
             .map(|(scenario, query)| json!({"scenario": scenario, "query": query})).collect::<Vec<_>>(),
@@ -444,6 +463,7 @@ async fn main() {
         "solidb" => run::<engines::soli::Soli>(&a).await,
         "postgres" => run::<engines::postgres::Postgres>(&a).await,
         "arango" => run::<engines::arango::Arango>(&a).await,
+        "arcade" => run::<engines::arcade::Arcade>(&a).await,
         "bolt" => run::<engines::bolt::Bolt>(&a).await,
         other => panic!("unknown engine {other}"),
     };

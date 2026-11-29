@@ -1,0 +1,21 @@
+== solidb-solistore-durable: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e SOLIDB_ADMIN_PASSWORD=bench -e SOLIDB_PORT=6800 -v /home/rocky/bench/data/solidb-solistore-durable:/data:Z,U -e SOLIDB_ENGINE=solistore -e SOLIDB_DURABILITY=full ghcr.io/solisoft/solidb:v2.16.0
+[solidb-solistore-durable] building the reference for 1000000 orders
+[solidb-solistore-durable] loading 100000 customers
+[solidb-solistore-durable] loading orders 0..100000 from 1 connection
+[solidb-solistore-durable]   {"docs":100000,"loaders":1,"secs":0.549765898,"docs_per_sec":181896.0}
+[solidb-solistore-durable] loading orders 100000..1000000 from 8 connections
+[solidb-solistore-durable]   {"docs":900000,"loaders":8,"secs":2.343746739,"docs_per_sec":384001.0}
+[solidb-solistore-durable] insert c=1 run 1: 24024.0 ops/s p50 38us p99 57us errors 0 wrong 0
+[solidb-solistore-durable] insert c=1 run 2: 23431.0 ops/s p50 39us p99 57us errors 0 wrong 0
+[solidb-solistore-durable] insert c=1 run 3: 23088.0 ops/s p50 39us p99 57us errors 0 wrong 0
+[solidb-solistore-durable] insert c=32 run 1: 81184.0 ops/s p50 295us p99 773us errors 0 wrong 0
+[solidb-solistore-durable] insert c=32 run 2: 83292.0 ops/s p50 294us p99 768us errors 0 wrong 0
+[solidb-solistore-durable] insert c=32 run 3: 79181.0 ops/s p50 299us p99 782us errors 0 wrong 0
+[solidb-solistore-durable] update c=1 run 1: 24145.0 ops/s p50 37us p99 63us errors 0 wrong 0
+[solidb-solistore-durable] update c=1 run 2: 23701.0 ops/s p50 38us p99 64us errors 0 wrong 0
+[solidb-solistore-durable] update c=1 run 3: 23553.0 ops/s p50 38us p99 65us errors 0 wrong 0
+[solidb-solistore-durable] update c=32 run 1: 98350.0 ops/s p50 287us p99 684us errors 0 wrong 0
+[solidb-solistore-durable] update c=32 run 2: 93834.0 ops/s p50 293us p99 743us errors 0 wrong 0
+[solidb-solistore-durable] update c=32 run 3: 96906.0 ops/s p50 290us p99 704us errors 0 wrong 0
+[solidb-solistore-durable] done: /home/rocky/bench/results/solidb-2.16.0-2026-11-24/docs/solidb-solistore-durable.json
+results in /home/rocky/bench/results/solidb-2.16.0-2026-11-24/docs

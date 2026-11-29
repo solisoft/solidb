@@ -1,0 +1,29 @@
+== solidb-main: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e SOLIDB_ADMIN_PASSWORD=bench -e SOLIDB_PORT=6800 -v /home/rocky/bench/data/solidb-main:/data:Z,U -e SOLIDB_ENGINE=solistore -e SOLIDB_DURABILITY=full ghcr.io/solisoft/solidb:v2.16.0
+solidb-main-query 10000 accounts, 1 clients, run 0: 4085/s p50 235 µs p99 341 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1916 wrong; checks ok
+solidb-main-query 10000 accounts, 1 clients, run 1: 4155/s p50 229 µs p99 337 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1971 wrong; checks ok
+solidb-main-query 10000 accounts, 1 clients, run 2: 4108/s p50 239 µs p99 335 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1934 wrong; checks ok
+solidb-main-query 10000 accounts, 32 clients, run 0: 21112/s p50 1428 µs p99 3241 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1266 wrong; checks ok
+solidb-main-query 10000 accounts, 32 clients, run 1: 20849/s p50 1447 µs p99 3252 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1261 wrong; checks ok
+solidb-main-query 10000 accounts, 32 clients, run 2: 20898/s p50 1442 µs p99 3229 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1275 wrong; checks ok
+solidb-main-query 10 accounts, 32 clients, run 0: 8435/s p50 948 µs p99 17662 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1853 wrong; checks ok
+solidb-main-query 10 accounts, 32 clients, run 1: 8610/s p50 953 µs p99 17564 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1886 wrong; checks ok
+solidb-main-query 10 accounts, 32 clients, run 2: 8663/s p50 946 µs p99 17461 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1830 wrong; checks ok
+solidb-main-driver 10000 accounts, 1 clients, run 0: 8712/s p50 103 µs p99 173 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1876 wrong; checks ok
+solidb-main-driver 10000 accounts, 1 clients, run 1: 8772/s p50 103 µs p99 172 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1876 wrong; checks ok
+solidb-main-driver 10000 accounts, 1 clients, run 2: 8742/s p50 103 µs p99 172 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1879 wrong; checks ok
+solidb-main-driver 10000 accounts, 32 clients, run 0: 64500/s p50 445 µs p99 1105 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1246 wrong; checks ok
+solidb-main-driver 10000 accounts, 32 clients, run 1: 64037/s p50 449 µs p99 1118 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1258 wrong; checks ok
+solidb-main-driver 10000 accounts, 32 clients, run 2: 64186/s p50 447 µs p99 1112 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1253 wrong; checks ok
+solidb-main-driver 10 accounts, 32 clients, run 0: 18825/s p50 414 µs p99 8243 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1801 wrong; checks ok
+solidb-main-driver 10 accounts, 32 clients, run 1: 18404/s p50 415 µs p99 8227 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1727 wrong; checks ok
+solidb-main-driver 10 accounts, 32 clients, run 2: 18466/s p50 415 µs p99 8215 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1772 wrong; checks ok
+solidb-main-run 10000 accounts, 1 clients, run 0: 16619/s p50 56 µs p99 95 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1714 wrong; checks ok
+solidb-main-run 10000 accounts, 1 clients, run 1: 16700/s p50 56 µs p99 91 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1738 wrong; checks ok
+solidb-main-run 10000 accounts, 1 clients, run 2: 16637/s p50 56 µs p99 92 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1738 wrong; checks ok
+solidb-main-run 10000 accounts, 32 clients, run 0: 99148/s p50 269 µs p99 1007 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1152 wrong; checks ok
+solidb-main-run 10000 accounts, 32 clients, run 1: 99479/s p50 268 µs p99 983 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1160 wrong; checks ok
+solidb-main-run 10000 accounts, 32 clients, run 2: 94252/s p50 272 µs p99 1004 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1143 wrong; checks ok
+solidb-main-run 10 accounts, 32 clients, run 0: 31705/s p50 252 µs p99 4777 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1677 wrong; checks ok
+solidb-main-run 10 accounts, 32 clients, run 1: 31658/s p50 252 µs p99 4789 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1730 wrong; checks ok
+solidb-main-run 10 accounts, 32 clients, run 2: 31660/s p50 252 µs p99 4811 µs, 0.00 conflicts per commit, 0 gave up, 0 failed; audits 0/1732 wrong; checks ok
+results in /home/rocky/bench/results/solidb-2.16.0-2026-11-24/bank

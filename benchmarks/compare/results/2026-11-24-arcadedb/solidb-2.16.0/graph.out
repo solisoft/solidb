@@ -1,0 +1,41 @@
+== solidb: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e SOLIDB_ADMIN_PASSWORD=bench -e SOLIDB_PORT=6800 -e SOLIDB_ENGINE=solistore -e SOLIDB_GRAPH_CACHE_MB=2048 -e SOLIDB_WRITE_BUFFER_SIZE=2GB -v /home/rocky/bench/data/graph-solidb:/data:Z,U ghcr.io/solisoft/solidb:v2.16.0
+generating 1000000 people…
+9985098 edges, 1499179 purchases
+loaded in 15.3 s
+hop1 c=1 run 0: 59654.0/s p50 16 µs p99 22 µs, 0 wrong, 0 errors
+hop1 c=1 run 1: 60605.3/s p50 16 µs p99 21 µs, 0 wrong, 0 errors
+hop1 c=1 run 2: 60364.3/s p50 16 µs p99 21 µs, 0 wrong, 0 errors
+hop1 c=8 run 0: 335459.5/s p50 23 µs p99 34 µs, 0 wrong, 0 errors
+hop1 c=8 run 1: 334823.6/s p50 23 µs p99 33 µs, 0 wrong, 0 errors
+hop1 c=8 run 2: 334160.5/s p50 23 µs p99 33 µs, 0 wrong, 0 errors
+hop2 c=1 run 0: 26783.8/s p50 37 µs p99 60 µs, 0 wrong, 0 errors
+hop2 c=1 run 1: 26810.3/s p50 37 µs p99 60 µs, 0 wrong, 0 errors
+hop2 c=1 run 2: 26591.4/s p50 37 µs p99 60 µs, 0 wrong, 0 errors
+hop2 c=8 run 0: 143867.3/s p50 53 µs p99 111 µs, 0 wrong, 0 errors
+hop2 c=8 run 1: 143510.0/s p50 53 µs p99 112 µs, 0 wrong, 0 errors
+hop2 c=8 run 2: 143354.8/s p50 53 µs p99 112 µs, 0 wrong, 0 errors
+hop3 c=1 run 0: 2839.9/s p50 349 µs p99 719 µs, 0 wrong, 0 errors
+hop3 c=1 run 1: 2838.4/s p50 348 µs p99 720 µs, 0 wrong, 0 errors
+hop3 c=1 run 2: 2847.8/s p50 347 µs p99 718 µs, 0 wrong, 0 errors
+hop3 c=8 run 0: 15856.2/s p50 496 µs p99 1028 µs, 0 wrong, 0 errors
+hop3 c=8 run 1: 15842.0/s p50 497 µs p99 1029 µs, 0 wrong, 0 errors
+hop3 c=8 run 2: 15814.5/s p50 498 µs p99 1030 µs, 0 wrong, 0 errors
+filtered c=1 run 0: 14359.8/s p50 68 µs p99 116 µs, 0 wrong, 0 errors
+filtered c=1 run 1: 14288.9/s p50 68 µs p99 116 µs, 0 wrong, 0 errors
+filtered c=1 run 2: 14290.2/s p50 68 µs p99 117 µs, 0 wrong, 0 errors
+filtered c=8 run 0: 73836.4/s p50 104 µs p99 211 µs, 0 wrong, 0 errors
+filtered c=8 run 1: 72860.6/s p50 106 µs p99 214 µs, 0 wrong, 0 errors
+filtered c=8 run 2: 74648.6/s p50 103 µs p99 208 µs, 0 wrong, 0 errors
+fof_bought c=1 run 0: 6737.9/s p50 148 µs p99 215 µs, 0 wrong, 0 errors
+fof_bought c=1 run 1: 6770.4/s p50 147 µs p99 214 µs, 0 wrong, 0 errors
+fof_bought c=1 run 2: 6777.2/s p50 147 µs p99 214 µs, 0 wrong, 0 errors
+fof_bought c=8 run 0: 33946.3/s p50 226 µs p99 479 µs, 0 wrong, 0 errors
+fof_bought c=8 run 1: 34619.5/s p50 221 µs p99 468 µs, 0 wrong, 0 errors
+fof_bought c=8 run 2: 34873.6/s p50 220 µs p99 469 µs, 0 wrong, 0 errors
+shortest c=1 run 0: 20490.1/s p50 39 µs p99 185 µs, 0 wrong, 0 errors
+shortest c=1 run 1: 20622.9/s p50 39 µs p99 184 µs, 0 wrong, 0 errors
+shortest c=1 run 2: 20748.6/s p50 39 µs p99 183 µs, 0 wrong, 0 errors
+shortest c=8 run 0: 110848.3/s p50 56 µs p99 297 µs, 0 wrong, 0 errors
+shortest c=8 run 1: 110519.0/s p50 56 µs p99 298 µs, 0 wrong, 0 errors
+shortest c=8 run 2: 110521.7/s p50 56 µs p99 298 µs, 0 wrong, 0 errors
+results in /home/rocky/bench/results/solidb-2.16.0-2026-11-24/graph

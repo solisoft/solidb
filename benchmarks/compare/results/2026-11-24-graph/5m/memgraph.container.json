@@ -1,0 +1,342 @@
+[
+     {
+          "Id": "4353555c9dcc6455d3603f58cd145cb919ead9e8f50a2e7608ab07140e40af5c",
+          "Created": "2026-11-24T19:29:12.87796502Z",
+          "Path": "/usr/lib/memgraph/memgraph",
+          "Args": [
+               "--memory-limit=14000",
+               "--storage-snapshot-interval-sec=0",
+               "--storage-wal-enabled=false",
+               "--log-level=WARNING"
+          ],
+          "State": {
+               "OciVersion": "1.2.1",
+               "Status": "running",
+               "Running": true,
+               "Paused": false,
+               "Restarting": false,
+               "OOMKilled": false,
+               "Dead": false,
+               "Pid": 3727936,
+               "ConmonPid": 3727934,
+               "ExitCode": 0,
+               "Error": "",
+               "StartedAt": "2026-11-24T19:29:12.919499986Z",
+               "FinishedAt": "0001-01-01T00:00:00Z",
+               "CgroupPath": "/machine.slice/libpod-4353555c9dcc6455d3603f58cd145cb919ead9e8f50a2e7608ab07140e40af5c.scope",
+               "CheckpointedAt": "0001-01-01T00:00:00Z",
+               "RestoredAt": "0001-01-01T00:00:00Z"
+          },
+          "Image": "f26585d548f5be007e59449af68164afbf58ac7cd1327f8c95e2a1aa8a06082c",
+          "ImageDigest": "sha256:a732421217951066e42f5749111bc3d0c7b51b12c756be04850d4dafa84cc05e",
+          "ImageName": "docker.io/memgraph/memgraph@sha256:a732421217951066e42f5749111bc3d0c7b51b12c756be04850d4dafa84cc05e",
+          "Rootfs": "",
+          "Pod": "",
+          "ResolvConfPath": "/run/containers/storage/overlay-containers/4353555c9dcc6455d3603f58cd145cb919ead9e8f50a2e7608ab07140e40af5c/userdata/resolv.conf",
+          "HostnamePath": "/run/containers/storage/overlay-containers/4353555c9dcc6455d3603f58cd145cb919ead9e8f50a2e7608ab07140e40af5c/userdata/hostname",
+          "HostsPath": "/run/containers/storage/overlay-containers/4353555c9dcc6455d3603f58cd145cb919ead9e8f50a2e7608ab07140e40af5c/userdata/hosts",
+          "StaticDir": "/var/lib/containers/storage/overlay-containers/4353555c9dcc6455d3603f58cd145cb919ead9e8f50a2e7608ab07140e40af5c/userdata",
+          "OCIConfigPath": "/var/lib/containers/storage/overlay-containers/4353555c9dcc6455d3603f58cd145cb919ead9e8f50a2e7608ab07140e40af5c/userdata/config.json",
+          "OCIRuntime": "crun",
+          "ConmonPidFile": "/run/containers/storage/overlay-containers/4353555c9dcc6455d3603f58cd145cb919ead9e8f50a2e7608ab07140e40af5c/userdata/conmon.pid",
+          "PidFile": "/run/containers/storage/overlay-containers/4353555c9dcc6455d3603f58cd145cb919ead9e8f50a2e7608ab07140e40af5c/userdata/pidfile",
+          "Name": "bench-db",
+          "RestartCount": 0,
+          "Driver": "overlay",
+          "MountLabel": "",
+          "ProcessLabel": "",
+          "AppArmorProfile": "",
+          "EffectiveCaps": null,
+          "BoundingCaps": [
+               "CAP_CHOWN",
+               "CAP_DAC_OVERRIDE",
+               "CAP_FOWNER",
+               "CAP_FSETID",
+               "CAP_KILL",
+               "CAP_NET_BIND_SERVICE",
+               "CAP_SETFCAP",
+               "CAP_SETGID",
+               "CAP_SETPCAP",
+               "CAP_SETUID",
+               "CAP_SYS_CHROOT"
+          ],
+          "ExecIDs": [],
+          "GraphDriver": {
+               "Name": "overlay",
+               "Data": {
+                    "LowerDir": "/var/lib/containers/storage/overlay/938d1b2da0d147000e47a7414f6ea7bdd98454f4a0b7a18a68a403d81cc73818/diff:/var/lib/containers/storage/overlay/23a90e197e38e568ada8f4f389fb8081a0363165a4098bf31d91516118917368/diff:/var/lib/containers/storage/overlay/280457adadd52e88ce00567a13ea73cef5dd90761ea1aa14d662a763fbf6166e/diff:/var/lib/containers/storage/overlay/7bb99290936d0c1db5209cfea046ae55fe85c36766d1a9a01170125dcce37aa5/diff:/var/lib/containers/storage/overlay/d81fb2a7c6ee3be05fdefaa7fd223be219c1ab172083ec1b994c3ecda33ac0a8/diff",
+                    "MergedDir": "/var/lib/containers/storage/overlay/a39ecd79aebd24734aa1e6a8569d0a68ee81a5c8cfba6d30b04f0d1336d18b23/merged",
+                    "UpperDir": "/var/lib/containers/storage/overlay/a39ecd79aebd24734aa1e6a8569d0a68ee81a5c8cfba6d30b04f0d1336d18b23/diff",
+                    "WorkDir": "/var/lib/containers/storage/overlay/a39ecd79aebd24734aa1e6a8569d0a68ee81a5c8cfba6d30b04f0d1336d18b23/work"
+               }
+          },
+          "Mounts": [
+               {
+                    "Type": "volume",
+                    "Name": "5b6dfdd489b99e7d51d87f5faa27110f0fa4a6b01e3ea28a7e86fbcb4d0b6cf1",
+                    "Source": "/var/lib/containers/storage/volumes/5b6dfdd489b99e7d51d87f5faa27110f0fa4a6b01e3ea28a7e86fbcb4d0b6cf1/_data",
+                    "Destination": "/var/log/memgraph",
+                    "Driver": "local",
+                    "Mode": "",
+                    "Options": [
+                         "nodev",
+                         "exec",
+                         "nosuid",
+                         "rbind"
+                    ],
+                    "RW": true,
+                    "Propagation": "rprivate"
+               },
+               {
+                    "Type": "volume",
+                    "Name": "d09a84e0ef9bc82b36ec4b759e962744e31a2d61f0d36c57e276cfe511d48097",
+                    "Source": "/var/lib/containers/storage/volumes/d09a84e0ef9bc82b36ec4b759e962744e31a2d61f0d36c57e276cfe511d48097/_data",
+                    "Destination": "/etc/memgraph",
+                    "Driver": "local",
+                    "Mode": "",
+                    "Options": [
+                         "nodev",
+                         "exec",
+                         "nosuid",
+                         "rbind"
+                    ],
+                    "RW": true,
+                    "Propagation": "rprivate"
+               },
+               {
+                    "Type": "volume",
+                    "Name": "6e4da8b387176505a09a74260c6993d329b6bf4b4d324b553d00719bc335bf18",
+                    "Source": "/var/lib/containers/storage/volumes/6e4da8b387176505a09a74260c6993d329b6bf4b4d324b553d00719bc335bf18/_data",
+                    "Destination": "/var/lib/memgraph",
+                    "Driver": "local",
+                    "Mode": "",
+                    "Options": [
+                         "nodev",
+                         "exec",
+                         "nosuid",
+                         "rbind"
+                    ],
+                    "RW": true,
+                    "Propagation": "rprivate"
+               }
+          ],
+          "Dependencies": [],
+          "NetworkSettings": {
+               "EndpointID": "",
+               "Gateway": "",
+               "IPAddress": "",
+               "IPPrefixLen": 0,
+               "IPv6Gateway": "",
+               "GlobalIPv6Address": "",
+               "GlobalIPv6PrefixLen": 0,
+               "MacAddress": "",
+               "Bridge": "",
+               "SandboxID": "",
+               "HairpinMode": false,
+               "LinkLocalIPv6Address": "",
+               "LinkLocalIPv6PrefixLen": 0,
+               "Ports": {},
+               "SandboxKey": "",
+               "Networks": {
+                    "host": {
+                         "EndpointID": "",
+                         "Gateway": "",
+                         "IPAddress": "",
+                         "IPPrefixLen": 0,
+                         "IPv6Gateway": "",
+                         "GlobalIPv6Address": "",
+                         "GlobalIPv6PrefixLen": 0,
+                         "MacAddress": "",
+                         "NetworkID": "host",
+                         "DriverOpts": null,
+                         "IPAMConfig": null,
+                         "Links": null
+                    }
+               }
+          },
+          "Namespace": "",
+          "IsInfra": false,
+          "IsService": false,
+          "KubeExitCodePropagation": "invalid",
+          "lockNumber": 0,
+          "Config": {
+               "Hostname": "ns3445088.ip-213-32-26.eu",
+               "Domainname": "",
+               "User": "memgraph",
+               "AttachStdin": false,
+               "AttachStdout": false,
+               "AttachStderr": false,
+               "Tty": false,
+               "OpenStdin": false,
+               "StdinOnce": false,
+               "Env": [
+                    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                    "container=podman",
+                    "MEMGRAPH_TELEMETRY_ID=DOCKER",
+                    "HOME=/home/memgraph",
+                    "HOSTNAME=ns3445088.ip-213-32-26.eu"
+               ],
+               "Cmd": [
+                    "--memory-limit=14000",
+                    "--storage-snapshot-interval-sec=0",
+                    "--storage-wal-enabled=false",
+                    "--log-level=WARNING"
+               ],
+               "Image": "docker.io/memgraph/memgraph@sha256:a732421217951066e42f5749111bc3d0c7b51b12c756be04850d4dafa84cc05e",
+               "Volumes": null,
+               "WorkingDir": "/usr/lib/memgraph",
+               "Entrypoint": [
+                    "/usr/lib/memgraph/memgraph"
+               ],
+               "OnBuild": null,
+               "Labels": {
+                    "org.opencontainers.image.version": "24.04"
+               },
+               "Annotations": {
+                    "io.container.manager": "libpod",
+                    "io.podman.annotations.cpuset": "0-3,16-19",
+                    "org.opencontainers.image.stopSignal": "15",
+                    "org.systemd.property.KillSignal": "15",
+                    "org.systemd.property.TimeoutStopUSec": "uint64 10000000"
+               },
+               "StopSignal": "SIGTERM",
+               "HealthcheckOnFailureAction": "none",
+               "HealthLogDestination": "local",
+               "HealthcheckMaxLogCount": 5,
+               "HealthcheckMaxLogSize": 500,
+               "CreateCommand": [
+                    "podman",
+                    "run",
+                    "-d",
+                    "--name",
+                    "bench-db",
+                    "--network",
+                    "host",
+                    "--cpuset-cpus",
+                    "0-3,16-19",
+                    "--memory",
+                    "16g",
+                    "--memory-swap",
+                    "16g",
+                    "docker.io/memgraph/memgraph@sha256:a732421217951066e42f5749111bc3d0c7b51b12c756be04850d4dafa84cc05e",
+                    "--memory-limit=14000",
+                    "--storage-snapshot-interval-sec=0",
+                    "--storage-wal-enabled=false",
+                    "--log-level=WARNING"
+               ],
+               "Umask": "0022",
+               "Timeout": 0,
+               "StopTimeout": 10,
+               "Passwd": true,
+               "sdNotifyMode": "container",
+               "ExposedPorts": {
+                    "7687/tcp": {}
+               }
+          },
+          "HostConfig": {
+               "Binds": [
+                    "5b6dfdd489b99e7d51d87f5faa27110f0fa4a6b01e3ea28a7e86fbcb4d0b6cf1:/var/log/memgraph:rprivate,rw,nodev,exec,nosuid,rbind",
+                    "d09a84e0ef9bc82b36ec4b759e962744e31a2d61f0d36c57e276cfe511d48097:/etc/memgraph:rprivate,rw,nodev,exec,nosuid,rbind",
+                    "6e4da8b387176505a09a74260c6993d329b6bf4b4d324b553d00719bc335bf18:/var/lib/memgraph:rprivate,rw,nodev,exec,nosuid,rbind"
+               ],
+               "CgroupManager": "systemd",
+               "CgroupMode": "private",
+               "ContainerIDFile": "",
+               "LogConfig": {
+                    "Type": "journald",
+                    "Config": null,
+                    "Path": "",
+                    "Tag": "",
+                    "Size": "-1B"
+               },
+               "NetworkMode": "host",
+               "PortBindings": {},
+               "RestartPolicy": {
+                    "Name": "no",
+                    "MaximumRetryCount": 0
+               },
+               "AutoRemove": false,
+               "AutoRemoveImage": false,
+               "Annotations": {
+                    "io.container.manager": "libpod",
+                    "io.podman.annotations.cpuset": "0-3,16-19",
+                    "org.opencontainers.image.stopSignal": "15",
+                    "org.systemd.property.KillSignal": "15",
+                    "org.systemd.property.TimeoutStopUSec": "uint64 10000000"
+               },
+               "VolumeDriver": "",
+               "VolumesFrom": null,
+               "CapAdd": [],
+               "CapDrop": [],
+               "Dns": [],
+               "DnsOptions": [],
+               "DnsSearch": [],
+               "ExtraHosts": [],
+               "HostsFile": "",
+               "GroupAdd": [],
+               "IpcMode": "shareable",
+               "Cgroup": "",
+               "Cgroups": "default",
+               "Links": null,
+               "OomScoreAdj": 0,
+               "PidMode": "private",
+               "Privileged": false,
+               "PublishAllPorts": false,
+               "ReadonlyRootfs": false,
+               "SecurityOpt": [],
+               "Tmpfs": {},
+               "UTSMode": "private",
+               "UsernsMode": "",
+               "ShmSize": 65536000,
+               "Runtime": "oci",
+               "ConsoleSize": [
+                    0,
+                    0
+               ],
+               "Isolation": "",
+               "CpuShares": 0,
+               "Memory": 17179869184,
+               "NanoCpus": 0,
+               "CgroupParent": "",
+               "BlkioWeight": 0,
+               "BlkioWeightDevice": null,
+               "BlkioDeviceReadBps": null,
+               "BlkioDeviceWriteBps": null,
+               "BlkioDeviceReadIOps": null,
+               "BlkioDeviceWriteIOps": null,
+               "CpuPeriod": 0,
+               "CpuQuota": 0,
+               "CpuRealtimePeriod": 0,
+               "CpuRealtimeRuntime": 0,
+               "CpusetCpus": "0-3,16-19",
+               "CpusetMems": "",
+               "Devices": [],
+               "DiskQuota": 0,
+               "KernelMemory": 0,
+               "MemoryReservation": 0,
+               "MemorySwap": 17179869184,
+               "MemorySwappiness": -1,
+               "OomKillDisable": false,
+               "PidsLimit": 2048,
+               "Ulimits": [
+                    {
+                         "Name": "RLIMIT_NOFILE",
+                         "Soft": 1048576,
+                         "Hard": 1048576
+                    },
+                    {
+                         "Name": "RLIMIT_NPROC",
+                         "Soft": 1048576,
+                         "Hard": 1048576
+                    }
+               ],
+               "CpuCount": 0,
+               "CpuPercent": 0,
+               "IOMaximumIOps": 0,
+               "IOMaximumBandwidth": 0,
+               "CgroupConf": null
+          },
+          "UseImageHosts": false,
+          "UseImageHostname": false
+     }
+]

@@ -1,0 +1,34 @@
+== arcadedb: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=0 -Darcadedb.maxPageRAM=8192 -v /home/rocky/bench/data/ts-arcadedb:/home/arcadedb/databases:Z,U docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
+1000 series x 8640 steps = 8640000 points
+loaded in 2.3 s (3676950 points/s)
+range c=1 run 0: 511.3/s p50 2076 µs p99 2467 µs, 0 wrong, 0 errors
+range c=1 run 1: 533.7/s p50 2017 µs p99 2170 µs, 0 wrong, 0 errors
+range c=1 run 2: 534.6/s p50 2012 µs p99 2179 µs, 0 wrong, 0 errors
+range c=8 run 0: 836.2/s p50 9431 µs p99 14439 µs, 0 wrong, 0 errors
+range c=8 run 1: 837.3/s p50 9403 µs p99 14428 µs, 0 wrong, 0 errors
+range c=8 run 2: 837.4/s p50 9411 µs p99 14519 µs, 0 wrong, 0 errors
+bucket c=1 run 0: 198.2/s p50 5220 µs p99 5633 µs, 0 wrong, 0 errors
+bucket c=1 run 1: 197.1/s p50 5231 µs p99 5645 µs, 0 wrong, 0 errors
+bucket c=1 run 2: 197.7/s p50 5215 µs p99 5636 µs, 0 wrong, 0 errors
+bucket c=8 run 0: 304.4/s p50 26310 µs p99 31138 µs, 0 wrong, 0 errors
+bucket c=8 run 1: 308.1/s p50 25907 µs p99 30402 µs, 0 wrong, 0 errors
+bucket c=8 run 2: 307.6/s p50 25964 µs p99 30694 µs, 0 wrong, 0 errors
+last c=1 run 0: 17031.8/s p50 50 µs p99 87 µs, 0 wrong, 0 errors
+last c=1 run 1: 16911.3/s p50 50 µs p99 87 µs, 0 wrong, 0 errors
+last c=1 run 2: 17011.4/s p50 50 µs p99 86 µs, 0 wrong, 0 errors
+last c=8 run 0: 68886.6/s p50 102 µs p99 248 µs, 0 wrong, 0 errors
+last c=8 run 1: 68550.8/s p50 103 µs p99 247 µs, 0 wrong, 0 errors
+last c=8 run 2: 68391.4/s p50 103 µs p99 247 µs, 0 wrong, 0 errors
+window_all c=1 run 0: 869.1/s p50 1072 µs p99 1759 µs, 0 wrong, 0 errors
+window_all c=1 run 1: 868.2/s p50 1074 µs p99 1758 µs, 0 wrong, 0 errors
+window_all c=1 run 2: 867.5/s p50 1074 µs p99 1762 µs, 0 wrong, 0 errors
+window_all c=8 run 0: 1224.9/s p50 6293 µs p99 11545 µs, 0 wrong, 0 errors
+window_all c=8 run 1: 1226.2/s p50 6275 µs p99 11563 µs, 0 wrong, 0 errors
+window_all c=8 run 2: 1228.6/s p50 6267 µs p99 11352 µs, 0 wrong, 0 errors
+insert c=1 run 0: 26411.0/s p50 37 µs p99 46 µs, 0 wrong, 0 errors
+insert c=1 run 1: 26527.1/s p50 37 µs p99 46 µs, 0 wrong, 0 errors
+insert c=1 run 2: 26458.3/s p50 37 µs p99 46 µs, 0 wrong, 0 errors
+insert c=8 run 0: 84261.2/s p50 86 µs p99 207 µs, 0 wrong, 0 errors
+insert c=8 run 1: 85209.6/s p50 86 µs p99 203 µs, 0 wrong, 0 errors
+insert c=8 run 2: 84908.2/s p50 86 µs p99 205 µs, 0 wrong, 0 errors
+results in /home/rocky/bench/results/arcadedb-2026-11-24/ts

@@ -1,0 +1,22 @@
+docs waits 21:33:10
+docs exit 0 21:47:45
+docs-durable waits 21:47:45
+docs-durable exit 0 21:52:35
+bank waits 21:52:35
+bank exit 1 22:00:15
+bank-crash waits 22:00:15
+bank-crash exit 0 22:01:46
+ts waits 22:01:46
+ts exit 0 22:12:51
+vec waits 22:12:51
+vec exit 0 22:27:31
+vec-post waits 22:27:31
+vec-post exit 0 22:38:13
+bank-locked waits 23:01:27
+ts-compacted waits 23:01:39
+bank-locked exit 0 23:09:07
+bank-crash-locked waits 23:09:07
+vec build exit 0 23:09:14
+vec-hierarchy waits 23:09:14
+ts-compacted exit 0 23:20:21
+bank-crash-locked exit 0 23:21:51

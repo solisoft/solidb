@@ -785,6 +785,7 @@ async fn main() {
         "postgres" => run::<engines::postgres::Postgres>(&a).await,
         "mongo" => run::<engines::mongo::Mongo>(&a).await,
         "arango" => run::<engines::arango::Arango>(&a).await,
+        "arcade" => run::<engines::arcade::Arcade>(&a).await,
         "surreal" => run::<engines::surreal::SurrealEngine>(&a).await,
         other => {
             eprintln!("unknown engine {other}");

@@ -1,0 +1,207 @@
+== memgraph: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g docker.io/memgraph/memgraph@sha256:a732421217951066e42f5749111bc3d0c7b51b12c756be04850d4dafa84cc05e --memory-limit=14000 --storage-snapshot-interval-sec=0 --storage-wal-enabled=false --log-level=WARNING
+generating 5000000 people…
+49913241 edges, 7498811 purchases
+loaded in 507.5 s
+hop1 c=1 run 0: 19092.1/s p50 52 µs p99 57 µs, 0 wrong, 0 errors
+hop1 c=1 run 1: 19097.8/s p50 52 µs p99 56 µs, 0 wrong, 0 errors
+hop1 c=1 run 2: 19113.4/s p50 52 µs p99 56 µs, 0 wrong, 0 errors
+hop1 c=8 run 0: 84533.8/s p50 91 µs p99 151 µs, 0 wrong, 0 errors
+hop1 c=8 run 1: 84363.8/s p50 91 µs p99 153 µs, 0 wrong, 0 errors
+hop1 c=8 run 2: 84544.9/s p50 91 µs p99 151 µs, 0 wrong, 0 errors
+hop2 c=1 run 0: 11104.1/s p50 89 µs p99 126 µs, 0 wrong, 0 errors
+hop2 c=1 run 1: 11135.0/s p50 89 µs p99 126 µs, 0 wrong, 0 errors
+hop2 c=1 run 2: 11076.2/s p50 90 µs p99 127 µs, 0 wrong, 0 errors
+hop2 c=8 run 0: 51511.4/s p50 149 µs p99 286 µs, 0 wrong, 0 errors
+hop2 c=8 run 1: 51427.3/s p50 150 µs p99 277 µs, 0 wrong, 0 errors
+hop2 c=8 run 2: 50988.5/s p50 151 µs p99 286 µs, 0 wrong, 0 errors
+hop3 c=1 run 0: 2431.0/s p50 409 µs p99 770 µs, 0 wrong, 0 errors
+hop3 c=1 run 1: 2428.4/s p50 410 µs p99 770 µs, 0 wrong, 0 errors
+hop3 c=1 run 2: 2427.1/s p50 410 µs p99 771 µs, 0 wrong, 0 errors
+hop3 c=8 run 0: 12111.1/s p50 655 µs p99 1274 µs, 0 wrong, 0 errors
+hop3 c=8 run 1: 12084.9/s p50 657 µs p99 1273 µs, 0 wrong, 0 errors
+hop3 c=8 run 2: 12084.1/s p50 656 µs p99 1276 µs, 0 wrong, 0 errors
+filtered c=1 run 0: 11223.0/s p50 88 µs p99 124 µs, 0 wrong, 0 errors
+filtered c=1 run 1: 11207.2/s p50 88 µs p99 124 µs, 0 wrong, 0 errors
+filtered c=1 run 2: 11172.8/s p50 89 µs p99 124 µs, 0 wrong, 0 errors
+filtered c=8 run 0: 53428.8/s p50 144 µs p99 265 µs, 0 wrong, 0 errors
+filtered c=8 run 1: 53252.0/s p50 145 µs p99 257 µs, 0 wrong, 0 errors
+filtered c=8 run 2: 52109.6/s p50 149 µs p99 267 µs, 0 wrong, 0 errors
+fof_bought c=1 run 0: 9557.1/s p50 104 µs p99 151 µs, 0 wrong, 0 errors
+fof_bought c=1 run 1: 9543.4/s p50 104 µs p99 151 µs, 0 wrong, 0 errors
+fof_bought c=1 run 2: 9523.6/s p50 104 µs p99 151 µs, 0 wrong, 0 errors
+fof_bought c=8 run 0: 45720.8/s p50 169 µs p99 317 µs, 0 wrong, 0 errors
+fof_bought c=8 run 1: 44124.8/s p50 175 µs p99 343 µs, 0 wrong, 0 errors
+fof_bought c=8 run 2: 44947.5/s p50 172 µs p99 333 µs, 0 wrong, 0 errors
+shortest c=1 run 0: 12080.8/s p50 65 µs p99 360 µs, 0 wrong, 0 errors
+shortest c=1 run 1: 12129.7/s p50 64 µs p99 359 µs, 0 wrong, 0 errors
+shortest c=1 run 2: 12158.4/s p50 64 µs p99 358 µs, 0 wrong, 0 errors
+shortest c=8 run 0: 50679.5/s p50 117 µs p99 791 µs, 0 wrong, 0 errors
+shortest c=8 run 1: 50758.9/s p50 117 µs p99 762 µs, 0 wrong, 0 errors
+shortest c=8 run 2: 50625.9/s p50 117 µs p99 798 µs, 0 wrong, 0 errors
+time="2026-11-24T19:51:00Z" level=warning msg="StopSignal SIGTERM failed to stop container bench-db in 10 seconds, resorting to SIGKILL"
+results in /home/rocky/bench/results/graph-2026-11-24-5m
+== solidb: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e SOLIDB_ADMIN_PASSWORD=bench -e SOLIDB_PORT=6800 -e SOLIDB_ENGINE=solistore -e SOLIDB_GRAPH_CACHE_MB=2048 -e SOLIDB_WRITE_BUFFER_SIZE=2GB -v /home/rocky/bench/data/graph-solidb:/data:Z,U ghcr.io/solisoft/solidb:v2.10.4
+generating 5000000 people…
+49913241 edges, 7498811 purchases
+loaded in 137.1 s
+hop1 c=1 run 0: 54943.4/s p50 17 µs p99 23 µs, 0 wrong, 0 errors
+hop1 c=1 run 1: 55255.0/s p50 17 µs p99 23 µs, 0 wrong, 0 errors
+hop1 c=1 run 2: 57321.0/s p50 17 µs p99 22 µs, 0 wrong, 0 errors
+hop1 c=8 run 0: 321329.5/s p50 23 µs p99 40 µs, 0 wrong, 0 errors
+hop1 c=8 run 1: 320096.9/s p50 24 µs p99 41 µs, 0 wrong, 0 errors
+hop1 c=8 run 2: 320546.9/s p50 24 µs p99 40 µs, 0 wrong, 0 errors
+hop2 c=1 run 0: 20292.0/s p50 38 µs p99 507 µs, 0 wrong, 0 errors
+hop2 c=1 run 1: 26264.4/s p50 37 µs p99 63 µs, 0 wrong, 0 errors
+hop2 c=1 run 2: 26219.0/s p50 37 µs p99 63 µs, 0 wrong, 0 errors
+hop2 c=8 run 0: 143091.4/s p50 52 µs p99 117 µs, 0 wrong, 0 errors
+hop2 c=8 run 1: 142473.9/s p50 52 µs p99 118 µs, 0 wrong, 0 errors
+hop2 c=8 run 2: 142961.1/s p50 52 µs p99 116 µs, 0 wrong, 0 errors
+hop3 c=1 run 0: 480.9/s p50 1946 µs p99 6640 µs, 0 wrong, 0 errors
+hop3 c=1 run 1: 2450.6/s p50 392 µs p99 880 µs, 0 wrong, 0 errors
+hop3 c=1 run 2: 2513.9/s p50 389 µs p99 839 µs, 0 wrong, 0 errors
+hop3 c=8 run 0: 14380.6/s p50 544 µs p99 1161 µs, 0 wrong, 0 errors
+hop3 c=8 run 1: 14335.9/s p50 546 µs p99 1158 µs, 0 wrong, 0 errors
+hop3 c=8 run 2: 14369.7/s p50 545 µs p99 1159 µs, 0 wrong, 0 errors
+filtered c=1 run 0: 330.6/s p50 2914 µs p99 8327 µs, 0 wrong, 0 errors
+filtered c=1 run 1: 4159.2/s p50 71 µs p99 5783 µs, 0 wrong, 0 errors
+filtered c=1 run 2: 14125.6/s p50 69 µs p99 119 µs, 0 wrong, 0 errors
+filtered c=8 run 0: 71443.7/s p50 108 µs p99 219 µs, 0 wrong, 0 errors
+filtered c=8 run 1: 71346.7/s p50 108 µs p99 219 µs, 0 wrong, 0 errors
+filtered c=8 run 2: 70987.0/s p50 109 µs p99 222 µs, 0 wrong, 0 errors
+fof_bought c=1 run 0: 5374.9/s p50 170 µs p99 807 µs, 0 wrong, 0 errors
+fof_bought c=1 run 1: 5940.8/s p50 167 µs p99 245 µs, 0 wrong, 0 errors
+fof_bought c=1 run 2: 5949.8/s p50 167 µs p99 244 µs, 0 wrong, 0 errors
+fof_bought c=8 run 0: 29256.2/s p50 263 µs p99 542 µs, 0 wrong, 0 errors
+fof_bought c=8 run 1: 29835.8/s p50 258 µs p99 533 µs, 0 wrong, 0 errors
+fof_bought c=8 run 2: 30516.8/s p50 253 µs p99 523 µs, 0 wrong, 0 errors
+shortest c=1 run 0: 12341.5/s p50 43 µs p99 1003 µs, 0 wrong, 0 errors
+shortest c=1 run 1: 18745.6/s p50 41 µs p99 236 µs, 0 wrong, 0 errors
+shortest c=1 run 2: 18670.6/s p50 41 µs p99 237 µs, 0 wrong, 0 errors
+shortest c=8 run 0: 98778.3/s p50 59 µs p99 354 µs, 0 wrong, 0 errors
+shortest c=8 run 1: 98125.9/s p50 60 µs p99 355 µs, 0 wrong, 0 errors
+shortest c=8 run 2: 98420.5/s p50 59 µs p99 353 µs, 0 wrong, 0 errors
+results in /home/rocky/bench/results/graph-2026-11-24-5m
+== neo4j: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e NEO4J_AUTH=neo4j/benchbench1 -e NEO4J_server_memory_heap_initial__size=4g -e NEO4J_server_memory_heap_max__size=4g -e NEO4J_server_memory_pagecache_size=8g -v /home/rocky/bench/data/graph-neo4j:/data:Z,U docker.io/library/neo4j@sha256:4a2fd4f41ce384aa7d6a74b399f22c202e154f3966119c28a18ed9a500904f5e
+generating 5000000 people…
+49913241 edges, 7498811 purchases
+loaded in 232.8 s
+hop1 c=1 run 0: 10977.2/s p50 85 µs p99 157 µs, 0 wrong, 0 errors
+hop1 c=1 run 1: 11234.6/s p50 83 µs p99 157 µs, 0 wrong, 0 errors
+hop1 c=1 run 2: 11086.9/s p50 85 µs p99 157 µs, 0 wrong, 0 errors
+hop1 c=8 run 0: 39496.0/s p50 196 µs p99 295 µs, 0 wrong, 0 errors
+hop1 c=8 run 1: 39420.1/s p50 197 µs p99 296 µs, 0 wrong, 0 errors
+hop1 c=8 run 2: 39429.8/s p50 197 µs p99 295 µs, 0 wrong, 0 errors
+hop2 c=1 run 0: 6471.6/s p50 153 µs p99 258 µs, 0 wrong, 0 errors
+hop2 c=1 run 1: 6472.0/s p50 153 µs p99 260 µs, 0 wrong, 0 errors
+hop2 c=1 run 2: 6200.3/s p50 160 µs p99 270 µs, 0 wrong, 0 errors
+hop2 c=8 run 0: 28578.3/s p50 272 µs p99 477 µs, 0 wrong, 0 errors
+hop2 c=8 run 1: 28405.4/s p50 274 µs p99 479 µs, 0 wrong, 0 errors
+hop2 c=8 run 2: 28708.5/s p50 271 µs p99 473 µs, 0 wrong, 0 errors
+hop3 c=1 run 0: 1454.5/s p50 689 µs p99 1319 µs, 0 wrong, 0 errors
+hop3 c=1 run 1: 1429.6/s p50 702 µs p99 1339 µs, 0 wrong, 0 errors
+hop3 c=1 run 2: 1424.9/s p50 703 µs p99 1340 µs, 0 wrong, 0 errors
+hop3 c=8 run 0: 7627.0/s p50 1034 µs p99 2309 µs, 0 wrong, 0 errors
+hop3 c=8 run 1: 7312.1/s p50 1082 µs p99 2395 µs, 0 wrong, 0 errors
+hop3 c=8 run 2: 7294.0/s p50 1084 µs p99 2402 µs, 0 wrong, 0 errors
+filtered c=1 run 0: 6210.7/s p50 159 µs p99 268 µs, 0 wrong, 0 errors
+filtered c=1 run 1: 6541.0/s p50 151 µs p99 256 µs, 0 wrong, 0 errors
+filtered c=1 run 2: 6408.8/s p50 154 µs p99 264 µs, 0 wrong, 0 errors
+filtered c=8 run 0: 29085.6/s p50 266 µs p99 463 µs, 0 wrong, 0 errors
+filtered c=8 run 1: 27752.0/s p50 279 µs p99 496 µs, 0 wrong, 0 errors
+filtered c=8 run 2: 28730.4/s p50 271 µs p99 466 µs, 0 wrong, 0 errors
+fof_bought c=1 run 0: 2470.6/s p50 401 µs p99 751 µs, 0 wrong, 0 errors
+fof_bought c=1 run 1: 2470.1/s p50 401 µs p99 754 µs, 0 wrong, 0 errors
+fof_bought c=1 run 2: 2498.3/s p50 396 µs p99 745 µs, 0 wrong, 0 errors
+fof_bought c=8 run 0: 12878.9/s p50 607 µs p99 1341 µs, 0 wrong, 0 errors
+fof_bought c=8 run 1: 12830.5/s p50 610 µs p99 1344 µs, 0 wrong, 0 errors
+fof_bought c=8 run 2: 13174.7/s p50 593 µs p99 1298 µs, 0 wrong, 0 errors
+shortest c=1 run 0: 6928.6/s p50 120 µs p99 433 µs, 0 wrong, 0 errors
+shortest c=1 run 1: 7155.9/s p50 117 µs p99 409 µs, 0 wrong, 0 errors
+shortest c=1 run 2: 7433.1/s p50 113 µs p99 404 µs, 0 wrong, 0 errors
+shortest c=8 run 0: 31214.1/s p50 231 µs p99 611 µs, 0 wrong, 0 errors
+shortest c=8 run 1: 30613.9/s p50 236 µs p99 620 µs, 0 wrong, 0 errors
+shortest c=8 run 2: 30982.4/s p50 233 µs p99 620 µs, 0 wrong, 0 errors
+time="2026-11-24T20:25:23Z" level=warning msg="StopSignal SIGTERM failed to stop container bench-db in 10 seconds, resorting to SIGKILL"
+results in /home/rocky/bench/results/graph-2026-11-24-5m
+== arango: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e ARANGO_ROOT_PASSWORD=bench -e ARANGODB_OVERRIDE_DETECTED_TOTAL_MEMORY=16G -e ARANGODB_OVERRIDE_DETECTED_NUMBER_OF_CORES=8 -v /home/rocky/bench/data/graph-arango:/var/lib/arangodb3:Z docker.io/arangodb/arangodb@sha256:258323b83ed5cd5bacc6e2d7574777db5a8a61ec75f663e4d690824c3301c7c2
+generating 5000000 people…
+49913241 edges, 7498811 purchases
+loaded in 153.5 s
+hop1 c=1 run 0: 9228.0/s p50 108 µs p99 146 µs, 0 wrong, 0 errors
+hop1 c=1 run 1: 9301.5/s p50 107 µs p99 142 µs, 0 wrong, 0 errors
+hop1 c=1 run 2: 9323.1/s p50 107 µs p99 142 µs, 0 wrong, 0 errors
+hop1 c=8 run 0: 29351.8/s p50 257 µs p99 579 µs, 0 wrong, 0 errors
+hop1 c=8 run 1: 29009.3/s p50 259 µs p99 593 µs, 0 wrong, 0 errors
+hop1 c=8 run 2: 29259.9/s p50 258 µs p99 579 µs, 0 wrong, 0 errors
+hop2 c=1 run 0: 2046.8/s p50 489 µs p99 903 µs, 0 wrong, 0 errors
+hop2 c=1 run 1: 2073.2/s p50 484 µs p99 877 µs, 0 wrong, 0 errors
+hop2 c=1 run 2: 2065.1/s p50 485 µs p99 883 µs, 0 wrong, 0 errors
+hop2 c=8 run 0: 8382.8/s p50 939 µs p99 1983 µs, 0 wrong, 0 errors
+hop2 c=8 run 1: 8335.8/s p50 945 µs p99 2001 µs, 0 wrong, 0 errors
+hop2 c=8 run 2: 8278.8/s p50 953 µs p99 2027 µs, 0 wrong, 0 errors
+hop3 c=1 run 0: 218.9/s p50 4543 µs p99 9262 µs, 0 wrong, 0 errors
+hop3 c=1 run 1: 247.3/s p50 4060 µs p99 8160 µs, 0 wrong, 0 errors
+hop3 c=1 run 2: 253.2/s p50 3970 µs p99 7811 µs, 0 wrong, 0 errors
+hop3 c=8 run 0: 1138.2/s p50 7003 µs p99 13945 µs, 0 wrong, 0 errors
+hop3 c=8 run 1: 1133.9/s p50 7028 µs p99 14040 µs, 0 wrong, 0 errors
+hop3 c=8 run 2: 1132.8/s p50 7032 µs p99 14044 µs, 0 wrong, 0 errors
+filtered c=1 run 0: 1345.6/s p50 732 µs p99 1418 µs, 0 wrong, 0 errors
+filtered c=1 run 1: 1397.7/s p50 708 µs p99 1288 µs, 0 wrong, 0 errors
+filtered c=1 run 2: 1398.3/s p50 708 µs p99 1287 µs, 0 wrong, 0 errors
+filtered c=8 run 0: 5950.2/s p50 1330 µs p99 2603 µs, 0 wrong, 0 errors
+filtered c=8 run 1: 5930.4/s p50 1336 µs p99 2588 µs, 0 wrong, 0 errors
+filtered c=8 run 2: 5929.0/s p50 1335 µs p99 2599 µs, 0 wrong, 0 errors
+fof_bought c=1 run 0: 368.8/s p50 2674 µs p99 4748 µs, 0 wrong, 0 errors
+fof_bought c=1 run 1: 383.8/s p50 2567 µs p99 4583 µs, 0 wrong, 0 errors
+fof_bought c=1 run 2: 383.7/s p50 2563 µs p99 4573 µs, 0 wrong, 0 errors
+fof_bought c=8 run 0: 1926.4/s p50 4102 µs p99 7405 µs, 0 wrong, 0 errors
+fof_bought c=8 run 1: 1906.1/s p50 4147 µs p99 7696 µs, 0 wrong, 0 errors
+fof_bought c=8 run 2: 1915.0/s p50 4133 µs p99 7435 µs, 0 wrong, 0 errors
+shortest c=1 run 0: 6849.3/s p50 121 µs p99 476 µs, 0 wrong, 0 errors
+shortest c=1 run 1: 6882.0/s p50 121 µs p99 476 µs, 0 wrong, 0 errors
+shortest c=1 run 2: 6874.2/s p50 121 µs p99 477 µs, 0 wrong, 0 errors
+shortest c=8 run 0: 24783.0/s p50 280 µs p99 891 µs, 0 wrong, 0 errors
+shortest c=8 run 1: 24600.2/s p50 281 µs p99 898 µs, 0 wrong, 0 errors
+shortest c=8 run 2: 24558.2/s p50 282 µs p99 903 µs, 0 wrong, 0 errors
+results in /home/rocky/bench/results/graph-2026-11-24-5m
+== memgraph: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g docker.io/memgraph/memgraph@sha256:a732421217951066e42f5749111bc3d0c7b51b12c756be04850d4dafa84cc05e --memory-limit=14000 --storage-snapshot-interval-sec=0 --storage-wal-enabled=false --log-level=WARNING
+generating 1000000 people…
+9985098 edges, 1499179 purchases
+loaded in 102.3 s
+hop1 c=1 run 0: 19874.0/s p50 49 µs p99 57 µs, 0 wrong, 0 errors
+hop1 c=1 run 1: 19864.7/s p50 49 µs p99 57 µs, 0 wrong, 0 errors
+hop1 c=1 run 2: 19948.4/s p50 49 µs p99 57 µs, 0 wrong, 0 errors
+hop1 c=8 run 0: 79960.2/s p50 95 µs p99 167 µs, 0 wrong, 0 errors
+hop1 c=8 run 1: 76566.7/s p50 95 µs p99 167 µs, 0 wrong, 0 errors
+hop1 c=8 run 2: 80448.4/s p50 95 µs p99 166 µs, 0 wrong, 0 errors
+hop2 c=1 run 0: 11690.2/s p50 85 µs p99 121 µs, 0 wrong, 0 errors
+hop2 c=1 run 1: 11785.8/s p50 84 µs p99 119 µs, 0 wrong, 0 errors
+hop2 c=1 run 2: 11814.2/s p50 84 µs p99 118 µs, 0 wrong, 0 errors
+hop2 c=8 run 0: 50854.0/s p50 150 µs p99 292 µs, 0 wrong, 0 errors
+hop2 c=8 run 1: 51234.1/s p50 149 µs p99 290 µs, 0 wrong, 0 errors
+hop2 c=8 run 2: 50863.6/s p50 150 µs p99 294 µs, 0 wrong, 0 errors
+hop3 c=1 run 0: 2596.5/s p50 381 µs p99 708 µs, 0 wrong, 0 errors
+hop3 c=1 run 1: 2596.5/s p50 381 µs p99 709 µs, 0 wrong, 0 errors
+hop3 c=1 run 2: 2585.6/s p50 383 µs p99 713 µs, 0 wrong, 0 errors
+hop3 c=8 run 0: 12215.6/s p50 619 µs p99 1708 µs, 0 wrong, 0 errors
+hop3 c=8 run 1: 12118.7/s p50 627 µs p99 1719 µs, 0 wrong, 0 errors
+hop3 c=8 run 2: 11911.5/s p50 635 µs p99 1792 µs, 0 wrong, 0 errors
+filtered c=1 run 0: 11951.0/s p50 82 µs p99 115 µs, 0 wrong, 0 errors
+filtered c=1 run 1: 12076.8/s p50 82 µs p99 113 µs, 0 wrong, 0 errors
+filtered c=1 run 2: 12101.3/s p50 81 µs p99 113 µs, 0 wrong, 0 errors
+filtered c=8 run 0: 53217.9/s p50 144 µs p99 259 µs, 0 wrong, 0 errors
+filtered c=8 run 1: 52696.4/s p50 146 µs p99 264 µs, 0 wrong, 0 errors
+filtered c=8 run 2: 51858.8/s p50 147 µs p99 270 µs, 0 wrong, 0 errors
+fof_bought c=1 run 0: 9953.4/s p50 100 µs p99 145 µs, 0 wrong, 0 errors
+fof_bought c=1 run 1: 10065.4/s p50 99 µs p99 143 µs, 0 wrong, 0 errors
+fof_bought c=1 run 2: 10019.0/s p50 99 µs p99 144 µs, 0 wrong, 0 errors
+fof_bought c=8 run 0: 45140.4/s p50 170 µs p99 330 µs, 0 wrong, 0 errors
+fof_bought c=8 run 1: 45059.9/s p50 171 µs p99 332 µs, 0 wrong, 0 errors
+fof_bought c=8 run 2: 45218.1/s p50 170 µs p99 334 µs, 0 wrong, 0 errors
+shortest c=1 run 0: 13443.1/s p50 64 µs p99 191 µs, 0 wrong, 0 errors
+shortest c=1 run 1: 13572.2/s p50 63 µs p99 190 µs, 0 wrong, 0 errors
+shortest c=1 run 2: 13389.5/s p50 64 µs p99 192 µs, 0 wrong, 0 errors
+shortest c=8 run 0: 56624.7/s p50 121 µs p99 390 µs, 0 wrong, 0 errors
+shortest c=8 run 1: 57603.5/s p50 120 µs p99 373 µs, 0 wrong, 0 errors
+shortest c=8 run 2: 57108.8/s p50 121 µs p99 382 µs, 0 wrong, 0 errors
+results in /home/rocky/bench/results/graph-2026-11-24-memgraph-writes

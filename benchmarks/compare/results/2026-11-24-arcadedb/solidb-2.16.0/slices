@@ -1,0 +1,15 @@
+image exit 0 23:09:11
+docs waits 23:09:11
+docs exit 0 23:36:19
+docs-durable waits 23:36:19
+docs-durable exit 0 23:55:20
+graph waits 23:55:20
+graph exit 0 00:19:08
+ts waits 00:19:08
+ts exit 0 00:30:11
+bank waits 00:30:11
+bank exit 0 00:41:46
+bank-crash waits 00:41:46
+bank-crash exit 0 00:42:50
+vec waits 00:42:50
+vec exit 0 00:51:47

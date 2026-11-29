@@ -1,25 +1,63 @@
 //! Neo4j and Memgraph through the Bolt protocol (neo4rs), Cypher with
-//! parameters. The two share every query but the shortest path and the
-//! index statements, which `--flavor` selects.
+//! parameters. The two share the load, the filtered traversal and the write;
+//! `--flavor` selects the other queries and the index statements.
+//!
+//! Memgraph's own texts date from 2026-11-24. Until then it received
+//! Neo4j's for the hops and for `fof_bought`, and a one-pattern `*BFS` for
+//! the shortest path; its plans (`EXPLAIN`, `PROFILE`) said what those cost
+//! it, and each text below says what it replaces.
 
 use super::{Engine, Knows, Person, Res, Settings, Tally};
 use neo4rs::{query, ConfigBuilder, Graph, Query};
 
-fn q_hops(depth: u32) -> String {
+/// Neo4j: every path of one to `depth` relationships, reduced to people.
+fn q_hops_neo4j(depth: u32) -> String {
     format!(
         "MATCH (a:Person {{n: $n}})-[:KNOWS*1..{depth}]->(b) WHERE b <> a \
          WITH DISTINCT b RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s"
     )
 }
+
+/// Memgraph: one hop is a plain pattern (the graph has no parallel edge and
+/// no self-loop); further, its breadth-first expansion, which reaches each
+/// person once and never returns the start, so nothing is left to make
+/// distinct. Memgraph already planned Neo4j's text as one walk
+/// (`PruningBFSExpand`), not path by path: on one connection these measured
+/// 3 to 8% shorter, no more.
+fn q_hops_memgraph(depth: u32) -> String {
+    if depth == 1 {
+        return "MATCH (a:Person {n: $n})-[:KNOWS]->(b) \
+                RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s"
+            .into();
+    }
+    format!(
+        "MATCH (a:Person {{n: $n}})-[:KNOWS *BFS ..{depth}]->(b) \
+         RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s"
+    )
+}
+
 const Q_FILTERED: &str = "MATCH (a:Person {n: $n})-[:KNOWS]->(m)-[e:KNOWS]->(b) \
      WHERE e.since >= $year AND b.country = $country AND b <> a \
      WITH DISTINCT b RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s";
-const Q_FOF: &str = "MATCH (a:Person {n: $n})-[:KNOWS*1..2]->(b)-[:BOUGHT]->(:Product {n: $product}) \
+const Q_FOF_NEO4J: &str = "MATCH (a:Person {n: $n})-[:KNOWS*1..2]->(b)-[:BOUGHT]->(:Product {n: $product}) \
      WHERE b <> a WITH DISTINCT b RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s";
+/// Memgraph starts Neo4j's text from the product and walks back two hops
+/// from each of its buyers, about 150 of them: 17,130 paths for a request
+/// whose start has a hundred people within two hops. Here the person and
+/// the product are found first, the walk leaves from the person, and the
+/// purchase is an expansion to a node already known.
+const Q_FOF_MEMGRAPH: &str = "MATCH (a:Person {n: $n}), (p:Product {n: $product}) WITH a, p \
+     MATCH (a)-[:KNOWS *BFS ..2]->(b)-[:BOUGHT]->(p) \
+     RETURN count(b) AS c, coalesce(sum(b.n), 0) AS s";
 const Q_SHORTEST_NEO4J: &str = "MATCH (a:Person {n: $from}), (b:Person {n: $to}) \
      MATCH p = shortestPath((a)-[:KNOWS*..15]->(b)) RETURN length(p) AS l";
-const Q_SHORTEST_MEMGRAPH: &str = "MATCH p = (a:Person {n: $from})-[:KNOWS *BFS ..15]->(b:Person {n: $to}) \
-     RETURN size(relationships(p)) AS l";
+/// Memgraph searches from both ends (`STShortestPath`) only when the target
+/// is known before the expansion, and it takes the WITH to make it so. With
+/// both ends in one pattern, or in two MATCH clauses, the plan is a search
+/// from the start that reaches every person (`SingleSourceShortestPath`,
+/// 999,887 of them) and filters afterwards: 1.8 s a request.
+const Q_SHORTEST_MEMGRAPH: &str = "MATCH (a:Person {n: $from}), (b:Person {n: $to}) WITH a, b \
+     MATCH (a)-[r:KNOWS *BFS ..15]->(b) RETURN size(r) AS l";
 
 pub struct Bolt {
     graph: Graph,
@@ -28,7 +66,31 @@ pub struct Bolt {
 
 pub struct Conn {
     graph: Graph,
-    shortest: &'static str,
+    memgraph: bool,
+}
+
+fn q_hops(memgraph: bool, depth: u32) -> String {
+    if memgraph {
+        q_hops_memgraph(depth)
+    } else {
+        q_hops_neo4j(depth)
+    }
+}
+
+fn q_fof(memgraph: bool) -> &'static str {
+    if memgraph {
+        Q_FOF_MEMGRAPH
+    } else {
+        Q_FOF_NEO4J
+    }
+}
+
+fn q_shortest(memgraph: bool) -> &'static str {
+    if memgraph {
+        Q_SHORTEST_MEMGRAPH
+    } else {
+        Q_SHORTEST_NEO4J
+    }
 }
 
 async fn tally(graph: &Graph, q: Query) -> Res<Tally> {
@@ -97,11 +159,7 @@ impl Engine for Bolt {
     async fn connect(&self) -> Res<Conn> {
         Ok(Conn {
             graph: self.graph.clone(),
-            shortest: if self.memgraph {
-                Q_SHORTEST_MEMGRAPH
-            } else {
-                Q_SHORTEST_NEO4J
-            },
+            memgraph: self.memgraph,
         })
     }
 
@@ -154,7 +212,8 @@ impl Engine for Bolt {
     }
 
     async fn hops(c: &mut Conn, start: u32, depth: u32) -> Res<Tally> {
-        tally(&c.graph, query(&q_hops(depth)).param("n", start as i64)).await
+        let text = q_hops(c.memgraph, depth);
+        tally(&c.graph, query(&text).param("n", start as i64)).await
     }
 
     async fn filtered(c: &mut Conn, start: u32, year: i64, country: &str) -> Res<Tally> {
@@ -166,14 +225,14 @@ impl Engine for Bolt {
     }
 
     async fn fof_bought(c: &mut Conn, start: u32, product: u32) -> Res<Tally> {
-        let q = query(Q_FOF)
+        let q = query(q_fof(c.memgraph))
             .param("n", start as i64)
             .param("product", product as i64);
         tally(&c.graph, q).await
     }
 
     async fn shortest(c: &mut Conn, from: u32, to: u32) -> Res<Option<u64>> {
-        let q = query(c.shortest)
+        let q = query(q_shortest(c.memgraph))
             .param("from", from as i64)
             .param("to", to as i64);
         let mut rows = c.graph.execute(q).await?;
@@ -194,18 +253,14 @@ impl Engine for Bolt {
     }
 
     fn queries(s: &Settings) -> Vec<(&'static str, String)> {
-        let shortest = if s.flavor == "memgraph" {
-            Q_SHORTEST_MEMGRAPH
-        } else {
-            Q_SHORTEST_NEO4J
-        };
+        let memgraph = s.flavor == "memgraph";
         vec![
-            ("hop1", q_hops(1)),
-            ("hop2", q_hops(2)),
-            ("hop3", q_hops(3)),
+            ("hop1", q_hops(memgraph, 1)),
+            ("hop2", q_hops(memgraph, 2)),
+            ("hop3", q_hops(memgraph, 3)),
             ("filtered", Q_FILTERED.into()),
-            ("fof_bought", Q_FOF.into()),
-            ("shortest", shortest.into()),
+            ("fof_bought", q_fof(memgraph).into()),
+            ("shortest", q_shortest(memgraph).into()),
         ]
     }
 }

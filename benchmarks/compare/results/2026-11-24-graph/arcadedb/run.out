@@ -1,0 +1,69 @@
+== arcadedb: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=0 -Darcadedb.maxPageRAM=8192 -Darcadedb.server.plugins=Bolt:com.arcadedb.bolt.BoltProtocolPlugin -v /home/rocky/bench/data/graph-arcadedb:/home/arcadedb/databases:Z,U docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
+generating 1000000 people…
+9985098 edges, 1499179 purchases
+loaded in 245.8 s
+hop1 c=1 run 0: 22586.8/s p50 43 µs p99 54 µs, 0 wrong, 0 errors
+hop1 c=1 run 1: 22235.9/s p50 44 µs p99 54 µs, 0 wrong, 0 errors
+hop1 c=1 run 2: 22545.9/s p50 44 µs p99 54 µs, 0 wrong, 0 errors
+hop1 c=8 run 0: 77421.6/s p50 98 µs p99 195 µs, 0 wrong, 0 errors
+hop1 c=8 run 1: 77291.3/s p50 99 µs p99 196 µs, 0 wrong, 0 errors
+hop1 c=8 run 2: 76888.3/s p50 99 µs p99 196 µs, 0 wrong, 0 errors
+hop2 c=1 run 0: 8010.0/s p50 124 µs p99 196 µs, 0 wrong, 0 errors
+hop2 c=1 run 1: 8061.6/s p50 123 µs p99 195 µs, 0 wrong, 0 errors
+hop2 c=1 run 2: 8078.9/s p50 123 µs p99 194 µs, 0 wrong, 0 errors
+hop2 c=8 run 0: 32789.6/s p50 229 µs p99 563 µs, 0 wrong, 0 errors
+hop2 c=8 run 1: 33209.0/s p50 227 µs p99 538 µs, 0 wrong, 0 errors
+hop2 c=8 run 2: 33137.0/s p50 227 µs p99 548 µs, 0 wrong, 0 errors
+hop3 c=1 run 0: 1340.9/s p50 741 µs p99 1428 µs, 0 wrong, 0 errors
+hop3 c=1 run 1: 1337.8/s p50 741 µs p99 1435 µs, 0 wrong, 0 errors
+hop3 c=1 run 2: 1335.7/s p50 742 µs p99 1434 µs, 0 wrong, 0 errors
+hop3 c=8 run 0: 5599.3/s p50 1384 µs p99 3490 µs, 0 wrong, 0 errors
+hop3 c=8 run 1: 5613.7/s p50 1384 µs p99 3415 µs, 0 wrong, 0 errors
+hop3 c=8 run 2: 5608.6/s p50 1384 µs p99 3409 µs, 0 wrong, 0 errors
+filtered c=1 run 0: 7599.6/s p50 128 µs p99 224 µs, 0 wrong, 0 errors
+filtered c=1 run 1: 7286.8/s p50 134 µs p99 233 µs, 0 wrong, 0 errors
+filtered c=1 run 2: 7743.9/s p50 126 µs p99 221 µs, 0 wrong, 0 errors
+filtered c=8 run 0: 29098.8/s p50 257 µs p99 669 µs, 0 wrong, 0 errors
+filtered c=8 run 1: 29458.6/s p50 256 µs p99 631 µs, 0 wrong, 0 errors
+filtered c=8 run 2: 29093.6/s p50 258 µs p99 649 µs, 0 wrong, 0 errors
+fof_bought c=1 run 0: 4099.3/s p50 244 µs p99 434 µs, 0 wrong, 0 errors
+fof_bought c=1 run 1: 4134.5/s p50 241 µs p99 431 µs, 0 wrong, 0 errors
+fof_bought c=1 run 2: 4080.3/s p50 245 µs p99 436 µs, 0 wrong, 0 errors
+fof_bought c=8 run 0: 17294.6/s p50 439 µs p99 1127 µs, 0 wrong, 0 errors
+fof_bought c=8 run 1: 17459.9/s p50 435 µs p99 1106 µs, 0 wrong, 0 errors
+fof_bought c=8 run 2: 17176.4/s p50 444 µs p99 1114 µs, 0 wrong, 0 errors
+shortest c=1 run 0: 12544.7/s p50 64 µs p99 268 µs, 0 wrong, 0 errors
+shortest c=1 run 1: 12601.9/s p50 64 µs p99 267 µs, 0 wrong, 0 errors
+shortest c=1 run 2: 12935.8/s p50 63 µs p99 255 µs, 0 wrong, 0 errors
+shortest c=8 run 0: 51379.5/s p50 129 µs p99 558 µs, 0 wrong, 0 errors
+shortest c=8 run 1: 51334.1/s p50 129 µs p99 558 µs, 0 wrong, 0 errors
+shortest c=8 run 2: 50917.1/s p50 130 µs p99 574 µs, 0 wrong, 0 errors
+generating 1000000 people…
+9985098 edges, 1499179 purchases
+hop1 c=1 run 0: 22857.8/s p50 43 µs p99 54 µs, 0 wrong, 0 errors
+hop1 c=8 run 0: 77218.2/s p50 98 µs p99 196 µs, 0 wrong, 0 errors
+hop2 c=1 run 0: 6213.4/s p50 161 µs p99 276 µs, 0 wrong, 0 errors
+hop2 c=8 run 0: 22716.3/s p50 334 µs p99 857 µs, 0 wrong, 0 errors
+hop3 c=1 run 0: 798.0/s p50 1232 µs p99 2494 µs, 0 wrong, 0 errors
+hop3 c=8 run 0: 3013.7/s p50 2599 µs p99 6078 µs, 0 wrong, 0 errors
+filtered c=1 run 0: 7362.7/s p50 133 µs p99 229 µs, 0 wrong, 0 errors
+filtered c=8 run 0: 28811.2/s p50 261 µs p99 670 µs, 0 wrong, 0 errors
+fof_bought c=1 run 0: 4249.3/s p50 235 µs p99 416 µs, 0 wrong, 0 errors
+fof_bought c=8 run 0: 16581.7/s p50 462 µs p99 1162 µs, 0 wrong, 0 errors
+shortest c=1 run 0: 12688.7/s p50 64 µs p99 262 µs, 0 wrong, 0 errors
+shortest c=8 run 0: 50456.6/s p50 132 µs p99 547 µs, 0 wrong, 0 errors
+generating 1000000 people…
+9985098 edges, 1499179 purchases
+hop1 c=1 run 0: 17954.5/s p50 55 µs p99 66 µs, 0 wrong, 0 errors
+hop1 c=8 run 0: 61111.0/s p50 123 µs p99 256 µs, 0 wrong, 0 errors
+hop2 c=1 run 0: 8013.3/s p50 124 µs p99 196 µs, 0 wrong, 0 errors
+hop2 c=8 run 0: 32302.7/s p50 233 µs p99 560 µs, 0 wrong, 0 errors
+hop3 c=1 run 0: 1343.6/s p50 739 µs p99 1430 µs, 0 wrong, 0 errors
+hop3 c=8 run 0: 5565.8/s p50 1380 µs p99 3871 µs, 0 wrong, 0 errors
+filtered c=1 run 0: 5623.5/s p50 172 µs p99 309 µs, 0 wrong, 0 errors
+filtered c=8 run 0: 20551.3/s p50 354 µs p99 1043 µs, 0 wrong, 0 errors
+fof_bought c=1 run 0: 4233.3/s p50 235 µs p99 399 µs, 0 wrong, 0 errors
+fof_bought c=8 run 0: 15716.9/s p50 478 µs p99 1284 µs, 0 wrong, 0 errors
+shortest c=1 run 0: 12819.3/s p50 63 µs p99 256 µs, 0 wrong, 0 errors
+shortest c=8 run 0: 46599.7/s p50 144 µs p99 594 µs, 0 wrong, 0 errors
+results in /home/rocky/bench/results/graph-2026-11-24-arcadedb-2

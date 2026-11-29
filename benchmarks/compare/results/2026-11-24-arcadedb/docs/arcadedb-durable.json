@@ -1,0 +1,351 @@
+{
+  "engine": "arcade",
+  "label": "arcadedb-durable",
+  "server_version": "26.11.1 (build a3a5d124572608412aa187f9c4b290e071699473/1793826579842/main)",
+  "settings": {
+    "durable": true,
+    "typed": false,
+    "fk": false
+  },
+  "docs": 1000000,
+  "customers": 100000,
+  "concurrency": [
+    1,
+    32
+  ],
+  "warm_secs": 5,
+  "measure_secs": 20,
+  "runs": 3,
+  "queries": [
+    {
+      "scenario": "load",
+      "query": "INSERT INTO orders CONTENT :docs RETURN @rid [1,000 documents in :docs, limit 1]"
+    },
+    {
+      "scenario": "insert",
+      "query": "INSERT INTO orders CONTENT :doc RETURN @rid"
+    },
+    {
+      "scenario": "get",
+      "query": "SELECT customer_id FROM orders WHERE key = :key"
+    },
+    {
+      "scenario": "update",
+      "query": "UPDATE orders SET status = :status WHERE key = :key"
+    },
+    {
+      "scenario": "by_customer",
+      "query": "SELECT FROM orders WHERE customer_id = :c"
+    },
+    {
+      "scenario": "recent",
+      "query": "SELECT FROM orders WHERE created_at >= :lo AND created_at < :hi ORDER BY created_at DESC LIMIT 20"
+    },
+    {
+      "scenario": "join",
+      "query": "LET $o = SELECT key, amount, customer_id FROM orders WHERE created_at >= :lo AND created_at < :hi ORDER BY created_at DESC LIMIT 20; LET $c = SELECT key, name, tier FROM customers WHERE key IN $o.customer_id; SELECT key AS order, amount, $m[0].name AS name, $m[0].tier AS tier FROM (SELECT expand($o)) LET $m = (SELECT name, tier FROM (SELECT expand($c)) WHERE key = $parent.$current.customer_id);"
+    },
+    {
+      "scenario": "aggregate",
+      "query": "SELECT status, count(*) AS n, sum(amount) AS total FROM orders GROUP BY status"
+    },
+    {
+      "scenario": "indexes",
+      "query": "CREATE DOCUMENT TYPE orders; CREATE PROPERTY orders.key STRING; CREATE PROPERTY orders.customer_id STRING; CREATE PROPERTY orders.created_at STRING; CREATE PROPERTY orders.status STRING; CREATE PROPERTY orders.amount DOUBLE; CREATE INDEX ON orders (key) UNIQUE; CREATE INDEX ON orders (customer_id) NOTUNIQUE; CREATE INDEX ON orders (created_at) NOTUNIQUE; CREATE INDEX ON orders (status) NOTUNIQUE; CREATE DOCUMENT TYPE customers; CREATE PROPERTY customers.key STRING; CREATE INDEX ON customers (key) UNIQUE"
+    },
+    {
+      "scenario": "durability",
+      "query": "the server's txWalFlush, set by run.sh: 2 (fsync at commit)"
+    }
+  ],
+  "meta": {
+    "server_version": "",
+    "host_memory": "125 GB",
+    "image_digest": "sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035",
+    "container": "sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=2 -Darcadedb.maxPageRAM=8192 -v /home/rocky/bench/data/arcadedb-durable:/home/arcadedb/databases:Z,U docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035",
+    "host_cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+    "image": "docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035",
+    "db_memory": "16g",
+    "db_cpus": "0-3,16-19",
+    "host_kernel": "6.12.0-211.56.1.el10_2.0.1.x86_64",
+    "client_cpus": "8-15,24-31"
+  },
+  "load": [
+    {
+      "phase": "customers",
+      "result": {
+        "docs": 100000,
+        "loaders": 8,
+        "secs": 0.634609177,
+        "docs_per_sec": 157577.0
+      }
+    },
+    {
+      "phase": "orders_1",
+      "result": {
+        "docs": 100000,
+        "loaders": 1,
+        "secs": 2.021841318,
+        "docs_per_sec": 49460.0
+      }
+    },
+    {
+      "phase": "orders_8",
+      "result": {
+        "docs": 900000,
+        "loaders": 8,
+        "secs": 6.373878038,
+        "docs_per_sec": 141201.0
+      }
+    }
+  ],
+  "series": [
+    {
+      "scenario": "insert",
+      "concurrency": 1,
+      "run": 1,
+      "ops": 84194,
+      "secs": 20.001272619,
+      "ops_per_sec": 4209.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.08349468715373635,
+      "db_cpu_cores": 0.9228488282523519,
+      "load_avg_before": 2.08,
+      "p50_us": 229,
+      "p90_us": 291,
+      "p99_us": 343,
+      "p999_us": 876,
+      "max_us": 4028
+    },
+    {
+      "scenario": "insert",
+      "concurrency": 1,
+      "run": 2,
+      "ops": 84639,
+      "secs": 20.000596879,
+      "ops_per_sec": 4232.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.0844974782614837,
+      "db_cpu_cores": 0.9015708935633308,
+      "load_avg_before": 2.0,
+      "p50_us": 227,
+      "p90_us": 288,
+      "p99_us": 337,
+      "p999_us": 692,
+      "max_us": 4091
+    },
+    {
+      "scenario": "insert",
+      "concurrency": 1,
+      "run": 3,
+      "ops": 86313,
+      "secs": 20.001302969,
+      "ops_per_sec": 4315.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.08599439759828773,
+      "db_cpu_cores": 0.9433229439723507,
+      "load_avg_before": 1.78,
+      "p50_us": 223,
+      "p90_us": 283,
+      "p99_us": 328,
+      "p999_us": 620,
+      "max_us": 10004
+    },
+    {
+      "scenario": "insert",
+      "concurrency": 32,
+      "run": 1,
+      "ops": 140504,
+      "secs": 20.005438356,
+      "ops_per_sec": 7023.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.15995650497907038,
+      "db_cpu_cores": 2.5593614140748797,
+      "load_avg_before": 1.53,
+      "p50_us": 4511,
+      "p90_us": 5418,
+      "p99_us": 6546,
+      "p999_us": 9957,
+      "max_us": 12848
+    },
+    {
+      "scenario": "insert",
+      "concurrency": 32,
+      "run": 2,
+      "ops": 142182,
+      "secs": 20.004861843,
+      "ops_per_sec": 7107.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.16396014257642685,
+      "db_cpu_cores": 2.503132708088256,
+      "load_avg_before": 2.54,
+      "p50_us": 4443,
+      "p90_us": 5359,
+      "p99_us": 6146,
+      "p999_us": 8815,
+      "max_us": 13459
+    },
+    {
+      "scenario": "insert",
+      "concurrency": 32,
+      "run": 3,
+      "ops": 140129,
+      "secs": 20.004784937,
+      "ops_per_sec": 7005.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.15996172966005842,
+      "db_cpu_cores": 2.530131573990838,
+      "load_avg_before": 3.55,
+      "p50_us": 4526,
+      "p90_us": 5425,
+      "p99_us": 6362,
+      "p999_us": 9687,
+      "max_us": 35413
+    },
+    {
+      "scenario": "update",
+      "concurrency": 1,
+      "run": 1,
+      "ops": 103830,
+      "secs": 20.000793727,
+      "ops_per_sec": 5191.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.055997777652596725,
+      "db_cpu_cores": 0.8272709686347952,
+      "load_avg_before": 3.6,
+      "p50_us": 181,
+      "p90_us": 261,
+      "p99_us": 308,
+      "p999_us": 750,
+      "max_us": 97175
+    },
+    {
+      "scenario": "update",
+      "concurrency": 1,
+      "run": 2,
+      "ops": 103333,
+      "secs": 20.000699445,
+      "ops_per_sec": 5166.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.05549805910800234,
+      "db_cpu_cores": 0.8875395607445947,
+      "load_avg_before": 2.92,
+      "p50_us": 179,
+      "p90_us": 256,
+      "p99_us": 306,
+      "p999_us": 584,
+      "max_us": 94582
+    },
+    {
+      "scenario": "update",
+      "concurrency": 1,
+      "run": 3,
+      "ops": 105957,
+      "secs": 20.009767572,
+      "ops_per_sec": 5295.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.056472420078543556,
+      "db_cpu_cores": 0.808374807043463,
+      "load_avg_before": 2.45,
+      "p50_us": 177,
+      "p90_us": 251,
+      "p99_us": 301,
+      "p999_us": 540,
+      "max_us": 112048
+    },
+    {
+      "scenario": "update",
+      "concurrency": 32,
+      "run": 1,
+      "ops": 205586,
+      "secs": 20.002246701,
+      "ops_per_sec": 10278.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.1329850611165104,
+      "db_cpu_cores": 2.522867093598897,
+      "load_avg_before": 1.97,
+      "p50_us": 2651,
+      "p90_us": 4110,
+      "p99_us": 5099,
+      "p999_us": 163824,
+      "max_us": 263649
+    },
+    {
+      "scenario": "update",
+      "concurrency": 32,
+      "run": 2,
+      "ops": 206793,
+      "secs": 20.047212097,
+      "ops_per_sec": 10315.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.13368442390057084,
+      "db_cpu_cores": 2.458158209807861,
+      "load_avg_before": 2.28,
+      "p50_us": 2564,
+      "p90_us": 4004,
+      "p99_us": 4820,
+      "p999_us": 171505,
+      "max_us": 268670
+    },
+    {
+      "scenario": "update",
+      "concurrency": 32,
+      "run": 3,
+      "ops": 206547,
+      "secs": 20.004402521,
+      "ops_per_sec": 10325.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.13397050960090506,
+      "db_cpu_cores": 2.614862450657444,
+      "load_avg_before": 2.47,
+      "p50_us": 2638,
+      "p90_us": 4011,
+      "p99_us": 5281,
+      "p999_us": 166558,
+      "max_us": 244360
+    }
+  ],
+  "aborted": [],
+  "after_load": {
+    "disk": "585328977",
+    "memory": {
+      "anon_bytes": 169406464,
+      "file_bytes": 11658440704,
+      "current_bytes": 11879841792,
+      "peak_bytes": 11913289728
+    }
+  },
+  "after_all": {
+    "disk": "1213969633",
+    "memory": {
+      "anon_bytes": 263184384,
+      "file_bytes": 14094827520,
+      "current_bytes": 14421893120,
+      "peak_bytes": 15125794816
+    }
+  }
+}

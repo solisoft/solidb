@@ -13,6 +13,8 @@
 #               runs it without the blocks.
 #   timescale   TimescaleDB, a hypertable, prepared statements
 #   questdb     QuestDB over its PostgreSQL wire protocol
+#   arcadedb    ArcadeDB, a time series type, line protocol in and SQL out
+#               over HTTP (by name only, not in `all`)
 #
 # Every answer is checked against the generator's own arithmetic
 # (src/ts/main.rs); a scenario whose first answers are wrong is skipped and
@@ -37,6 +39,8 @@ SOLIDB_IMAGE=${SOLIDB_IMAGE:-ghcr.io/solisoft/solidb:v2.10.4}
 # Pinned by digest; the tag is for the reader.
 TIMESCALE_IMAGE=${TIMESCALE_IMAGE:-docker.io/timescale/timescaledb@sha256:6a6b7d7a346d7c6be03a310c240706f3bbc6d7adbdf3fbc07823570b34337f5e} # latest-pg17, 2026-11-15: 2.32.0 on PostgreSQL 17.11
 QUESTDB_IMAGE=${QUESTDB_IMAGE:-docker.io/questdb/questdb@sha256:bbf5b3cb0dfb08ad667a008dbcc48794bf942d18d1ad832cb6ecb7ff87314694}             # latest, 2026-11-15: 10.2.0
+
+ARCADE_IMAGE=${ARCADE_IMAGE:-docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035}                # 26.11.1
 
 ALL=(solidb timescale questdb)
 mkdir -p "$OUT"
@@ -73,6 +77,8 @@ run_one() {
   local cfg=$1
   local data=$ROOT/data/ts-$cfg
   local engine port image settle=5 run=()
+  # A configuration may need another password than the script's: kept to it.
+  local PASSWORD=$PASSWORD
   $SUDO rm -rf "$data"
   mkdir -p "$data"
   # shellcheck disable=SC2206
@@ -96,6 +102,16 @@ run_one() {
     questdb)
       engine=questdb port=8812 image=$QUESTDB_IMAGE settle=10
       run=("${base[@]}" -v "$data:/var/lib/questdb:Z" "$image")
+      ;;
+    arcadedb)
+      engine=arcade port=2480 image=$ARCADE_IMAGE settle=10
+      # Its root password wants eight characters. The JVM takes 75% of the
+      # container's memory as heap, the page cache is inside it (8 GB here),
+      # and txWalFlush=0 is its setting outside production mode: no flush of
+      # the log at commit, as the others are run.
+      PASSWORD=benchbench1
+      run=("${base[@]}" -e "ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=$PASSWORD -Darcadedb.server.mode=production -Darcadedb.txWalFlush=0 -Darcadedb.maxPageRAM=8192"
+        -v "$data:/home/arcadedb/databases:Z,U" "$image")
       ;;
     *)
       echo "unknown configuration $cfg" >&2

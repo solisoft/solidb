@@ -1,0 +1,47 @@
+[vec] solidb see the image
+[vec] 1000000 vectors of 128 dims, 500 queries, exact answers in 7.3 s
+[vec] solidb index: {"name":"emb_idx","field":"emb","dimension":128,"metric":"cosine","quantization":"none","type":"vector","status":"created","indexed_vectors":1000000,"memory_bytes":0,"compression_ratio":1.0}
+[vec] loaded in 3.0 s, index ready 121.7 s later
+[vec] search ef=40: recall@10 0.7064
+[vec] search ef=40 c=1 run 0: 4653/s p50 213 µs p99 248 µs
+[vec] search ef=40 c=1 run 1: 4699/s p50 211 µs p99 245 µs
+[vec] search ef=40 c=1 run 2: 4643/s p50 213 µs p99 247 µs
+[vec] search ef=40 c=8 run 0: 24092/s p50 316 µs p99 624 µs
+[vec] search ef=40 c=8 run 1: 24151/s p50 313 µs p99 636 µs
+[vec] search ef=40 c=8 run 2: 23807/s p50 318 µs p99 648 µs
+[vec] search ef=100: recall@10 0.8890
+[vec] search ef=100 c=1 run 0: 2713/s p50 366 µs p99 413 µs
+[vec] search ef=100 c=1 run 1: 2709/s p50 367 µs p99 418 µs
+[vec] search ef=100 c=1 run 2: 2720/s p50 366 µs p99 413 µs
+[vec] search ef=100 c=8 run 0: 14225/s p50 533 µs p99 1103 µs
+[vec] search ef=100 c=8 run 1: 13451/s p50 568 µs p99 1160 µs
+[vec] search ef=100 c=8 run 2: 14084/s p50 537 µs p99 1126 µs
+[vec] search ef=200: recall@10 0.9586
+[vec] search ef=200 c=1 run 0: 1747/s p50 569 µs p99 747 µs
+[vec] search ef=200 c=1 run 1: 1746/s p50 569 µs p99 751 µs
+[vec] search ef=200 c=1 run 2: 1742/s p50 571 µs p99 752 µs
+[vec] search ef=200 c=8 run 0: 8040/s p50 950 µs p99 1895 µs
+[vec] search ef=200 c=8 run 1: 8053/s p50 950 µs p99 1893 µs
+[vec] search ef=200 c=8 run 2: 8387/s p50 899 µs p99 1868 µs
+[vec] filtered ef=40: recall@10 0.9716
+[vec] filtered ef=40 c=1 run 0: 742/s p50 1323 µs p99 2254 µs
+[vec] filtered ef=40 c=1 run 1: 744/s p50 1321 µs p99 2251 µs
+[vec] filtered ef=40 c=1 run 2: 744/s p50 1321 µs p99 2254 µs
+[vec] filtered ef=40 c=8 run 0: 3816/s p50 1996 µs p99 4020 µs
+[vec] filtered ef=40 c=8 run 1: 3443/s p50 2181 µs p99 4252 µs
+[vec] filtered ef=40 c=8 run 2: 3438/s p50 2183 µs p99 4280 µs
+[vec] filtered ef=100: recall@10 0.9960
+[vec] filtered ef=100 c=1 run 0: 401/s p50 2459 µs p99 4647 µs
+[vec] filtered ef=100 c=1 run 1: 401/s p50 2456 µs p99 4621 µs
+[vec] filtered ef=100 c=1 run 2: 401/s p50 2456 µs p99 4709 µs
+[vec] filtered ef=100 c=8 run 0: 2011/s p50 3754 µs p99 7308 µs
+[vec] filtered ef=100 c=8 run 1: 2009/s p50 3758 µs p99 7381 µs
+[vec] filtered ef=100 c=8 run 2: 2012/s p50 3747 µs p99 7369 µs
+[vec] filtered ef=200: recall@10 0.9982
+[vec] filtered ef=200 c=1 run 0: 262/s p50 3785 µs p99 6539 µs
+[vec] filtered ef=200 c=1 run 1: 262/s p50 3780 µs p99 6446 µs
+[vec] filtered ef=200 c=1 run 2: 262/s p50 3779 µs p99 6441 µs
+[vec] filtered ef=200 c=8 run 0: 1390/s p50 5497 µs p99 10015 µs
+[vec] filtered ef=200 c=8 run 1: 1386/s p50 5497 µs p99 9915 µs
+[vec] filtered ef=200 c=8 run 2: 1384/s p50 5507 µs p99 9957 µs
+results in /home/rocky/bench/results/solidb-2.16.0-2026-11-24/vec

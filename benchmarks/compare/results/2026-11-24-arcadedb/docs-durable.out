@@ -1,0 +1,21 @@
+== arcadedb-durable: sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e ARCADEDB_SETTINGS=-Darcadedb.server.rootPassword=benchbench1 -Darcadedb.server.mode=production -Darcadedb.txWalFlush=2 -Darcadedb.maxPageRAM=8192 -v /home/rocky/bench/data/arcadedb-durable:/home/arcadedb/databases:Z,U docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035
+[arcadedb-durable] building the reference for 1000000 orders
+[arcadedb-durable] loading 100000 customers
+[arcadedb-durable] loading orders 0..100000 from 1 connection
+[arcadedb-durable]   {"docs":100000,"loaders":1,"secs":2.021841318,"docs_per_sec":49460.0}
+[arcadedb-durable] loading orders 100000..1000000 from 8 connections
+[arcadedb-durable]   {"docs":900000,"loaders":8,"secs":6.373878038,"docs_per_sec":141201.0}
+[arcadedb-durable] insert c=1 run 1: 4209.0 ops/s p50 229us p99 343us errors 0 wrong 0
+[arcadedb-durable] insert c=1 run 2: 4232.0 ops/s p50 227us p99 337us errors 0 wrong 0
+[arcadedb-durable] insert c=1 run 3: 4315.0 ops/s p50 223us p99 328us errors 0 wrong 0
+[arcadedb-durable] insert c=32 run 1: 7023.0 ops/s p50 4511us p99 6546us errors 0 wrong 0
+[arcadedb-durable] insert c=32 run 2: 7107.0 ops/s p50 4443us p99 6146us errors 0 wrong 0
+[arcadedb-durable] insert c=32 run 3: 7005.0 ops/s p50 4526us p99 6362us errors 0 wrong 0
+[arcadedb-durable] update c=1 run 1: 5191.0 ops/s p50 181us p99 308us errors 0 wrong 0
+[arcadedb-durable] update c=1 run 2: 5166.0 ops/s p50 179us p99 306us errors 0 wrong 0
+[arcadedb-durable] update c=1 run 3: 5295.0 ops/s p50 177us p99 301us errors 0 wrong 0
+[arcadedb-durable] update c=32 run 1: 10278.0 ops/s p50 2651us p99 5099us errors 0 wrong 0
+[arcadedb-durable] update c=32 run 2: 10315.0 ops/s p50 2564us p99 4820us errors 0 wrong 0
+[arcadedb-durable] update c=32 run 3: 10325.0 ops/s p50 2638us p99 5281us errors 0 wrong 0
+[arcadedb-durable] done: /home/rocky/bench/results/arcadedb-2026-11-24/docs/arcadedb-durable.json
+results in /home/rocky/bench/results/arcadedb-2026-11-24/docs
