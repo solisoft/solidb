@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [3.1.2](https://github.com/solisoft/solidb/compare/v3.1.1...v3.1.2) (2026-11-29)
+
+### Performance
+
+- **Deleting a file no longer compacts its collection inside the request.** `DELETE /_api/database/{db}/document/{collection}/{key}` on a `blob` collection called a compaction of the whole collection before answering, and on solistore a compaction starts by flushing the memtable that every collection shares: a deleted file of 1 KB took 70 ms on tmpfs (0.2 ms for a document), about 800 ms in an application. The blob's chunks are deleted by the delete itself, as before; the space comes back with background compaction, or at once with `PUT /_api/database/{db}/collection/{name}/compact`. The driver's delete never compacted.
+
 ## [3.1.1](https://github.com/solisoft/solidb/compare/v3.1.0...v3.1.1) (2026-11-28)
 
 ### Security

@@ -9,6 +9,19 @@
     </p>
   </div>
 
+  <!-- 3.1.2 -->
+  <section id="v3-1-2" class="mb-16 scroll-mt-24">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
+      <h2 class="text-3xl font-bold text-white">v3.1.2</h2>
+      <span class="text-sm font-medium text-gray-400">November 29, 2026</span>
+    </div>
+    <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
+      <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
+        <li><strong class="text-white">Deleting a file is fast again</strong> &mdash; deleting a document of a <code>blob</code> collection over HTTP no longer compacts the collection before answering. That compaction flushed the memory table shared by every collection, inside the request: 70&nbsp;ms for a 1&nbsp;KB file on tmpfs, about 800&nbsp;ms in an application. The file's chunks are still deleted with it; the space comes back with background compaction, or at once with <code>PUT /_api/database/{db}/collection/{name}/compact</code>.</li>
+      </ul>
+    </div>
+  </section>
+
   <!-- 3.1.1 -->
   <section id="v3-1-1" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
