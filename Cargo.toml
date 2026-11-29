@@ -2,6 +2,7 @@
 members = [
     "crates/solidb-types",
     "crates/solidb-kv",
+    "crates/solidb-storage",
     "crates/solidb-sql",
     "crates/solidb-cli",
     "clients/rust-client",
@@ -29,6 +30,7 @@ include = ["src/**/*", "README.md", "LICENCE.md", "Cargo.toml", "docs/**/*"]
 # Internal workspace crates
 solidb-types = { path = "crates/solidb-types", features = ["http"] }
 solidb-kv = { path = "crates/solidb-kv", default-features = false }
+solidb-storage = { path = "crates/solidb-storage", default-features = false }
 solidb-sql = { path = "crates/solidb-sql" }
 solidb-cli = { path = "crates/solidb-cli" }
 
@@ -284,6 +286,9 @@ opt-level = 1
 [profile.ci.package.solidb-kv]
 opt-level = 1
 
+[profile.ci.package.solidb-storage]
+opt-level = 1
+
 [profile.ci.package.solidb-sql]
 opt-level = 1
 
@@ -355,14 +360,14 @@ aws-lc-rs = { version = "1", features = ["prebuilt-nasm"] }
 default = ["engine-solistore", "export-arrow"]
 # RocksDB as an engine, off from 3.0: what opens a 2.x RocksDB directory
 # (and `solidb-migrate-engine`, which converts one).
-engine-rocksdb = ["solidb-kv/engine-rocksdb", "dep:rust-rocksdb"]
+engine-rocksdb = ["solidb-kv/engine-rocksdb", "solidb-storage/engine-rocksdb", "dep:rust-rocksdb"]
 fuse = ["dep:fuser"]
 # solistore, the engine of a new data directory (`SOLIDB_ENGINE=rocksdb`
 # picks RocksDB for one in a binary that has both). On by default. A build
 # needs at least one of the two engines.
-engine-solistore = ["solidb-kv/engine-solistore"]
+engine-solistore = ["solidb-kv/engine-solistore", "solidb-storage/engine-solistore"]
 # `?format=parquet|arrow` on the collection and columnar exports.
-export-arrow = ["dep:arrow-array", "dep:arrow-schema", "dep:arrow-ipc", "dep:parquet", "dep:arrow-json"]
+export-arrow = ["solidb-storage/export-arrow", "dep:arrow-array", "dep:arrow-schema", "dep:arrow-ipc", "dep:parquet", "dep:arrow-json"]
 # The six files in tests/ that are benchmarks rather than tests. Off by
 # default, so `cargo test` does not build them — see the [[test]] blocks below.
 bench-tests = []

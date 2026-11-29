@@ -4690,6 +4690,7 @@ dependencies = [
  "solidb-client",
  "solidb-kv",
  "solidb-sql",
+ "solidb-storage",
  "solidb-types",
  "subtle",
  "sysinfo",
@@ -4793,6 +4794,54 @@ name = "solidb-sql"
 version = "3.1.2"
 dependencies = [
  "solidb-types",
+]
+
+[[package]]
+name = "solidb-storage"
+version = "3.1.2"
+dependencies = [
+ "arrow-array",
+ "arrow-ipc",
+ "arrow-json",
+ "arrow-schema",
+ "axum",
+ "bincode",
+ "bytes",
+ "chrono",
+ "chrono-tz",
+ "cuckoofilter",
+ "dashmap",
+ "deunicode",
+ "fastbloom",
+ "foldhash 0.2.0",
+ "hex",
+ "jsonschema",
+ "libc",
+ "lz4_flex 0.12.1",
+ "once_cell",
+ "opentelemetry",
+ "parking_lot",
+ "parquet",
+ "rand 0.8.7",
+ "rayon",
+ "reqwest 0.13.2",
+ "rmp",
+ "rmp-serde",
+ "rust-rocksdb",
+ "seahash",
+ "serde",
+ "serde_bytes",
+ "serde_json",
+ "solidb-kv",
+ "solidb-types",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "tracing-opentelemetry",
+ "url",
+ "uuid",
+ "uuid7",
 ]
 
 [[package]]

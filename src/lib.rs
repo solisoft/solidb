@@ -6,15 +6,15 @@ pub mod driver;
 pub mod error;
 pub mod fd_limit;
 pub mod graph;
-pub mod observability;
+pub use solidb_storage::observability;
 pub mod queue;
 pub mod scripting;
 pub mod sdbql;
 pub mod server;
 pub mod sharding;
 pub use solidb_sql as sql;
-pub mod storage;
-pub mod transaction;
+pub use solidb_storage::storage;
+pub use solidb_storage::transaction;
 pub mod triggers;
 pub mod ttl;
 
