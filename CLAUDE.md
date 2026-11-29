@@ -42,15 +42,12 @@ cargo clippy -- -D warnings
 
 - **`crates/solidb-types/`** — Shared leaf types (`DbError`/`DbResult`, `ExactSum`, RFC 6902 `JsonPatch`, `CollectionShardConfig`/`ShardTable`, `ClusterConfig`, date/text helpers, SSRF guard, `constant_time_eq`, blob chunk layout).
 - **`crates/solidb-kv/`** — Storage KV engine abstraction (`solistore` and optional `engine-rocksdb`, `EngineProfile`, `memory_limit`).
+- **`crates/solidb-storage/`** — Document, columnar, time-series, vector/HNSW storage engine (`storage/`), single-node ACID transactions (`transaction/`), and trace propagation (`observability/`). All collections share one keyspace (`__keyspaces__`, 8-byte prefix); see `docs/storage-format.md`. Unified write capabilities live in `collection/caps.rs`.
+- **`crates/solidb-cluster/`** — Multi-node HLC coordination (`cluster/`), replication worker & deferred sync log (`sync/`), and horizontal sharding (`sharding/`). Always build inter-node URLs with `cluster::http::peer_url`.
+- **`crates/solidb-sdbql/`** — SDBQL query language (`sdbql/`: lexer, parser, AST, executor, builtins, AST-aware `query_cache`; shared fast-path guards in `executor/execution/guards.rs`) and graph analytics (`graph/`).
 - **`crates/solidb-sql/`** — SQL-to-SDBQL lexer, parser, and translator.
 - **`crates/solidb-cli/`** — CLI subcommands, TUI (`ratatui`), script dev workflow, self-updater, and user management.
-- **`sdbql/`** — Custom query language (lexer, parser, AST, executor, AST-aware `query_cache`). Execution starts at `executor/execution/clauses.rs`; shared fast-path guards live in `executor/execution/guards.rs`.
-- **`storage/`** — Storage layer built on `solidb-kv`. `collection/` holds document operations (`crud.rs`, `indexes.rs`, `caps.rs`, `fulltext.rs`, `geo.rs`, `ttl.rs`, `blobs.rs`, `vector.rs`, `versioning.rs`, `schema.rs`, `references.rs`, `counters.rs`). All collections share one keyspace (`__keyspaces__`, 8-byte prefix); see `docs/storage-format.md`.
 - **`server/`** — Axum HTTP API and WebSocket handlers (`handlers/` + sibling files); all routes live in `routes.rs`.
-- **`cluster/`** — Multi-node coordination with Hybrid Logical Clocks; always build inter-node URLs with `src/cluster/http.rs` `peer_url`.
-- **`sync/`** — Replication worker, deferred sync log, and full sync.
-- **`sharding/`** — Horizontal partitioning (`coordinator.rs`, `columnar.rs`, `migration.rs`).
-- **`transaction/`** — ACID transactions (single-node), isolation levels, WAL, row locks.
 - **`scripting/`** — Embedded Lua 5.4 behind the Cargo feature `lua` (**off by default**). Without `lua`, `scripting::engine` compiles `engine_off.rs` returning 501 (`lua_disabled_error`). Any new engine symbol called from outside `scripting/` must exist in `engine_off.rs`; anything touching `mlua` goes behind `#[cfg(feature = "lua")]`.
 - **`queue/`** — Internal scheduled work: trigger dispatch (script + signed webhook), embedding generation, materialized-view refresh (no client-facing job queue).
 - **`driver/`** — MessagePack binary protocol for official clients.

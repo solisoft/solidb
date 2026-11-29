@@ -4690,6 +4690,7 @@ dependencies = [
  "solidb-client",
  "solidb-cluster",
  "solidb-kv",
+ "solidb-sdbql",
  "solidb-sql",
  "solidb-storage",
  "solidb-types",
@@ -4825,6 +4826,49 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "solidb-sdbql"
+version = "3.1.2"
+dependencies = [
+ "argon2",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "chrono-tz",
+ "deunicode",
+ "foldhash 0.2.0",
+ "hex",
+ "hmac",
+ "lru 0.18.2",
+ "md5",
+ "nanoid",
+ "once_cell",
+ "parking_lot",
+ "rand 0.8.7",
+ "rand_core 0.6.4",
+ "rayon",
+ "regex",
+ "reqwest 0.13.2",
+ "rmp",
+ "rmp-serde",
+ "seahash",
+ "serde",
+ "serde_json",
+ "sha2",
+ "slug",
+ "solidb-cluster",
+ "solidb-kv",
+ "solidb-storage",
+ "solidb-types",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "ulid",
+ "url",
+ "uuid",
+ "uuid7",
 ]
 
 [[package]]
