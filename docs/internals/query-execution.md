@@ -1,0 +1,193 @@
+# Query Execution, Fast Paths & Graph Traversals
+
+## Query Language (SDBQL)
+
+ArangoDB-inspired syntax supporting:
+- FOR/FILTER/SORT/LIMIT/RETURN clauses
+- JOIN/LEFT JOIN operations
+- UPSERT/INSERT/UPDATE/REMOVE operations
+- 60+ built-in functions
+- Graph traversal and aggregations
+- Indexes: hash, persistent, geo, fulltext
+
+Example:
+```sdbql
+FOR doc IN users
+  FILTER doc.age > 25
+  SORT doc.age DESC
+  LIMIT 10
+  RETURN {name: doc.name, age: doc.age}
+```
+
+## Raw rows: driver reads that never decode (2.0.5)
+
+`FOR v IN c [FILTER v.f == x] [LIMIT …] RETURN v | v.f | {k: v.f, …}` over a
+plain local collection (the FILTER only when a single-field index on `f`
+serves it), sent over the driver with the query cache off, is answered by
+copying the stored MessagePack bytes into the response
+(`sdbql/executor/execution/raw_scan.rs` plans it, `storage/raw_rows.rs` writes
+the rows, `Response::RawRows` carries them). The output must stay
+byte-identical to decoding and re-encoding, which tests check — so a change to
+the stored document format (`serializer.rs`: `StoredDocRef` is read by hand)
+or to what `Document::to_value` returns (system fields, timestamp form) has to
+be made in `raw_rows` too. Anything the planner does not recognise, and any
+guard it cannot clear (row policy, search view, columnar, sharded, row
+ceiling), falls back to the ordinary executor.
+
+Since 2.8.0 two more shapes take that path:
+- **An index-ordered read** (`FILTER … SORT v.f LIMIT n RETURN v | v.f | {…}`, the `index_sort` walk). Each candidate is checked against the FILTER on its stored bytes when the FILTER compiles to the typed predicates of `typed_scan.rs` (`TypedFilters`: fields compared with constants or bind variables, AND / OR / NOT, IN), else on a decode of only the fields it reads (`raw_rows::project`), then copied.
+- **An index equality naming at most 64 documents.** It is answered on the connection's async worker instead of the blocking pool (`driver/handlers/query.rs`, `execute_raw_msgpack_small`); the index is read first to decide.
+
+A whole document (`RETURN v`) is copied as runs of its stored map entries,
+the system fields written where they sort (`raw_rows::write_whole_in_runs`),
+when its keys are UTF-8, strictly increasing and behind their shortest string
+header — what every writer stores; any other document is written entry by
+entry. The per-row LETs of an index-ordered read (`index_sort.rs`,
+`sorted_rows_out`) fetch a `LET v = DOCUMENT(id)` that the rest of the row
+reads only as `v.field` with just those fields decoded
+(`Collection::get_value_projected`), except where a row policy needs the whole
+document.
+
+## Raw writes: driver writes that never decode (2.9.0)
+
+The write-side twin. A driver `insert`, `bulk_insert` or `update` with
+`merge: true` is stored straight from the client's MessagePack:
+`storage/raw_write.rs` transcodes each document into its stored form
+(`canonical_document`) and decodes only the fields an index reads
+(`indexed_view`), `storage/collection/raw_insert.rs` writes it, and the reply
+is written from the stored bytes (`raw_rows`). The stored bytes, index entries,
+replies, events and errors must stay identical to the decoded path's, which
+tests check (`raw_write`, the fuzzed `codec` tests, `driver/handlers/document.rs`)
+— so the transcoder must take exactly what the driver's direct decoder
+(`codec.rs`, `frame::value`) takes and write what `write_msgpack` writes for
+the decoded value. A change to either, to the stored format, to
+`Document::with_key`/`update` (keys, revisions, timestamps, system fields) or
+to what `insert`/`merge_update` check has to be made there too. Collections
+whose writes need a decoded document — neither a plain `document` nor a
+`timeseries` collection, a schema, versioning, a vector index — an active
+replication log, and any document it refuses go the decoded way
+(`Collection::raw_write_ready`, `document::prepare_raw`). A `timeseries`
+collection takes the raw path for inserts only: its update is sent the
+decoded way, which refuses it (`Collection::refuses_updates`). A document
+that arrives without a key gets a UUIDv7 made in `raw_insert::document_key`,
+and the write does not look for a stored document under it; a new way to
+give a document a key that a client could have chosen must not report it as
+made here.
+
+## The parse cache & index counts
+
+`/cursor` and the driver look a query's text up in `sdbql/prepared.rs` before
+parsing it: one `Arc<Query>` per exact text (not a hash of it), shared by
+every request whatever its bind variables, at most 1,000 texts and 4 MiB of
+text, the least recently used quarter evicted past either, texts over 16 KiB
+never stored. That is only right while parsing stays a pure function of the
+text and nothing mutates a parsed tree: bind variables stay `@name` nodes
+resolved by the executor, and anything that rewrites a tree (constant
+folding, for EXPLAIN) works on a clone. Hand the shared `Arc` to a blocking
+task rather than cloning the tree. `/metrics` reports it as
+`solidb_query_parse_cache_{hits,misses}_total` and
+`solidb_query_parse_cache_entries`.
+
+Counts are read from an index the same way, on every transport:
+`FOR v IN c FILTER v.f == x COLLECT WITH COUNT INTO n RETURN …` and
+`LENGTH(FOR v IN c FILTER v.f == x RETURN 1)` (the Soli ORM's `count` with a
+`where`) count the entries of the single-field index on `f` and read no
+document (`sdbql/executor/execution/index_count.rs`). Both the raw path and
+the count rely on an index holding exactly one entry per document under the
+value's `encode_key` form; anything that changes that (array expansion,
+sparse entries) must change them too.
+
+## Rows and subqueries that skip the pipeline, or leave the query's thread
+
+Four paths measured by `benchmarks/document_workload.py` and held to the
+paths they replace by `tests/document_workload_tests.rs`:
+
+- **A subquery over an array in memory** (`execution/array_subquery.rs`):
+  `(FOR x IN <variable | expression> [FILTER …]* RETURN …)` binds each
+  element in one copy of the parent's bindings. The elements of an array of
+  documents are put behind `Arc`s once per array and thread
+  (`ExecCaches::array_elements`). It must stay what the pipeline answers,
+  errors included: several FILTERs are run clause by clause (which FILTER
+  records a mistake of the query first depends on it), and a name that is
+  also a collection is left to the pipeline, whose index and columnar reads
+  look at the name before the row (`names_a_collection`). A clause added to
+  the shape (LET, SORT…) has to keep the pipeline's order of evaluation.
+- **A LET or a RETURN on the scan threads** (`execution/par_rows.rs`): for
+  256 rows or more, when the expression holds a subquery or `DOCUMENT()`,
+  writes nothing and calls only what a memoised subquery may call
+  (`subquery_memo::is_nondeterministic`), outside a transaction. Sound only
+  while everything the evaluator shares is behind a lock or atomic and keyed
+  by what it describes; a new `ExecCaches` field that keeps "the last one"
+  of something per query must hold under several threads. A FILTER mistake
+  recorded during such a run is forgotten and the clause run again on one
+  thread, which decides which mistake the query fails with.
+- **A COLLECT behind a range on a single-field index**
+  (`scan_collect.rs`, `try_range_collect`): `>` and `>=` only, folded from
+  the stored bytes in the index's order, the range cut into slices of key
+  space (`Collection::key_range_slices`) that threads take one by one, rows
+  numbered by slice (`CollectFold::number_from`). It is never handed to a
+  scan of the collection, however wide the range: a scan reads in key order
+  and the first row of a group shows (`UNIQUE`, a key that is `1` here and
+  `1.0` there). `<` / `<=` are read downwards by the ordinary path and are
+  left to it for the same reason.
+- **A filtered REMOVE** (`execution/scan_remove.rs`):
+  `FOR x IN c [FILTER …]* REMOVE x | x._key IN c` with nothing after it
+  checks the FILTERs on the stored bytes (`TypedFilters::compile_unsorted`)
+  and keeps keys only, then calls the same `delete_batch_strict`. It steps
+  aside at the guards of `scan_collect_source`, for a row policy, a
+  transaction, OPTIONS, `OLD`, and a sharded target.
+
+`Collection::delete_batch_checked` reads its documents with `multi_get`, and
+from 64 documents decodes only `IndexMetaSnapshot::read_fields` of each when
+the collection keeps no versions and has no change subscriber: a new thing
+a delete must read of a document (as blobs, vectors and versions are handled
+after the batch) has to be in that list or turn the slim read off. A delete
+of several documents announces them with `publish_changes` (one
+invalidation, the coarse generation), one document with `emit_change`.
+
+## Graph traversals
+
+A traversal (`FOR v[, e[, p]] IN min..max OUTBOUND … edges`) and the path
+searches expand a vertex through `EdgeExpander`
+(`sdbql/executor/execution/graph.rs`).
+
+- **Edge indexes.** An edge collection carries four: on `_from`, on `_to`,
+  and on `[_from, _to]` and `[_to, _from]` (`Database::create_edge_indexes`;
+  `EdgeExpander::new` creates the missing ones of an older collection at
+  its first traversal). The two-field ones answer "where do this vertex's
+  edges lead" from their entries (`Collection::index_pairs`,
+  `EdgeExpander::far_ends` / `far_steps`): no edge document is read unless
+  the query reads the edge. That relies on the entry key of a two-field
+  index, `idx:<name>:<hex(first)>_<hex(second)>:<key>` (`idx_entry_key`),
+  and on a string being encoded `04 <utf-8> 00` (`codec::encode_key`): a
+  change to either has to be made in `index_pairs` too.
+- **Level by level.** A breadth-first traversal with no path variable and
+  no `PRUNE` (each vertex once, or once per path) collects the edges of a
+  whole level, then reads its vertices, and the edges it returns, in one
+  batch each (`read_kept`), decoding only the fields the query reads
+  (`projection::traversal_projection` / `traversal_edge_projection`). The
+  older frame-by-frame loop below it serves depth-first walks, `PRUNE` and
+  paths. Both must return the same rows in the same order.
+- **Kept between queries.** `storage/kept.rs` keeps, per collection, the far
+  ends of each expanded vertex's edges, the documents read with each
+  projection, and whole neighbourhoods with their documents. What keeps it
+  right: a single document write (`Collection::emit_change`) forgets that
+  document and, for an edge, the neighbourhoods of both its ends
+  (`kept::changed`); anything else that calls
+  `Collection::invalidate_cached_queries` (a batch, a truncate, an index
+  created or dropped) moves the collection's *coarse* generation
+  (`KsState::coarse_generation`), which empties its maps. A reader notes a
+  map's epoch before it reads storage and its entry is kept only if no
+  write forgot anything meanwhile (`Kept::put`). A read served from a map
+  calls `note_range_read`. A write that reaches neither function would
+  leave a traversal reading what was there before, as it would leave the
+  query cache; a new write path that announces documents one by one must
+  pass an event with the edge's ends (`data` / `old_data`), or `changed`
+  falls back to the coarse generation.
+- **One shortest path** without a weight is searched from both ends
+  (`EdgeExpander::shortest_unweighted`); the weighted and the several-paths
+  searches go through `paths.rs` and the `Neighbours` trait.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `SOLIDB_GRAPH_CACHE_MB` | 256 | What one map of kept neighbourhoods or documents may hold; a full map stops taking entries. `0` turns the maps off. |
