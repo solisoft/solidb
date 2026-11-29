@@ -62,15 +62,7 @@ fn plan(query: &Query) -> Option<Plan<'_>> {
     let (BodyClause::For(for_clause), BodyClause::Remove(remove)) = (first, last) else {
         return None;
     };
-    if for_clause.source_expression.is_some()
-        || for_clause.system_time.is_some()
-        || for_clause.valid_time.is_some()
-        || for_clause.options.is_some()
-        || for_clause.collection.is_empty()
-        || for_clause
-            .source_variable
-            .as_ref()
-            .is_some_and(|s| s != &for_clause.collection)
+    if !super::guards::is_plain_collection_loop(for_clause, super::guards::ForLoopAllow::PLAIN)
         || remove.collection != for_clause.collection
         || remove.options != MutationOptions::default()
         || remove.binds_old

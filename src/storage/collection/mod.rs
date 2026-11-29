@@ -21,6 +21,7 @@ use fastbloom::BloomFilter;
 
 pub mod auto_index;
 pub mod blobs;
+pub(crate) mod caps;
 pub mod core;
 pub mod counters;
 pub mod crud;

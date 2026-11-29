@@ -27,6 +27,7 @@ mod columnar_top;
 mod entry;
 mod graph;
 mod graph_rag;
+mod guards;
 pub(super) mod hash_probe;
 mod index_count;
 mod index_sort;

@@ -55,15 +55,7 @@ fn raw_plan(query: &Query) -> Option<(&ForClause, Option<&Expression>, RawShape)
         }
         _ => return None,
     };
-    if for_clause.source_expression.is_some()
-        || for_clause.system_time.is_some()
-        || for_clause.valid_time.is_some()
-        || for_clause.options.is_some()
-        || for_clause
-            .source_variable
-            .as_ref()
-            .is_some_and(|s| s != &for_clause.collection)
-    {
+    if !super::guards::is_plain_collection_loop(for_clause, super::guards::ForLoopAllow::PLAIN) {
         return None;
     }
     let shape = return_shape(query, &for_clause.variable)?;
@@ -176,7 +168,7 @@ impl QueryExecutor<'_> {
             return Ok(SmallRaw::Ordinary);
         };
         let name = &for_clause.collection;
-        if self.row_policy_applies(name) || self.tx_wrote(name) {
+        if !self.collection_allows_fast_path(name, None) {
             return Ok(SmallRaw::Ordinary);
         }
         let Ok(database) = self.storage.get_database(db_name) else {

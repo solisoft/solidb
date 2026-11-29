@@ -1585,16 +1585,8 @@ impl Collection {
     /// history, and nobody subscribed to the collection's changes. A batch
     /// of updates then writes the documents and nothing else.
     fn holds_documents_only(&self) -> bool {
-        self.collection_type.read().as_str() != "blob"
-            && self.counters().is_none()
-            && self.fk().is_none()
-            && !self.is_versioned()
-            && !self.has_vector_indexes()
-            && self.change_sender.receiver_count() == 0
-            && self.get_all_indexes().is_empty()
-            && self.get_all_geo_indexes().is_empty()
-            && self.get_all_fulltext_indexes().is_empty()
-            && self.get_all_ttl_indexes().is_empty()
+        let (caps, _) = self.capabilities();
+        !caps.intersects(super::caps::CollectionCaps::DOCUMENTS_ONLY_BLOCKERS)
     }
 
     /// The end of [`Self::write_existing_batch`] for a collection that

@@ -23,31 +23,12 @@ use crate::sdbql::ast::{BinaryOperator, BodyClause, Expression, ForClause, Query
 
 /// True when the query block is nothing but its body and RETURN.
 fn bare(query: &Query) -> bool {
-    query.set_operations.is_empty()
-        && query.join_clauses.is_empty()
-        && query.with_clause.is_none()
-        && query.window_clause.is_none()
-        && query.create_stream_clause.is_none()
-        && query.create_materialized_view_clause.is_none()
-        && query.refresh_materialized_view_clause.is_none()
-        && query.let_clauses.is_empty()
-        && query.post_limit_lets.is_empty()
-        && query.sort_clause.is_none()
-        && query.limit_clause.is_none()
-        && query.qualify.is_none()
+    super::guards::query_allows_fast_path(query, super::guards::QueryAllow::BARE)
 }
 
 /// `FOR v IN c` over a collection, no options.
 fn plain_loop(for_clause: &ForClause) -> bool {
-    for_clause.source_expression.is_none()
-        && for_clause.sample.is_none()
-        && for_clause.system_time.is_none()
-        && for_clause.valid_time.is_none()
-        && for_clause.options.is_none()
-        && for_clause
-            .source_variable
-            .as_ref()
-            .is_none_or(|s| s == &for_clause.collection)
+    super::guards::is_plain_collection_loop(for_clause, super::guards::ForLoopAllow::PLAIN)
 }
 
 /// `FOR v IN c FILTER <equalities>` over a collection, no options.
@@ -208,7 +189,7 @@ impl QueryExecutor<'_> {
         }
         let name = &for_clause.collection;
         // A LET-bound array of that name is iterated, not the collection.
-        if bindings.contains_key(name) || self.row_policy_applies(name) || self.tx_wrote(name) {
+        if !self.collection_allows_fast_path(name, Some(bindings)) {
             return Ok(None);
         }
         let Some(ref db_name) = self.database else {

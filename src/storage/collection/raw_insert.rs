@@ -144,29 +144,22 @@ impl Collection {
         // A time series collection stores what a document collection
         // stores; what it refuses is an update, which the caller sends the
         // decoded way for its error (`refuses_updates`).
-        if !matches!(
-            self.collection_type.read().as_str(),
-            "document" | "timeseries"
-        ) {
+        let (caps, meta) = self.capabilities();
+        if caps.intersects(super::caps::CollectionCaps::RAW_WRITE_BLOCKERS) {
             return None;
         }
-        if self.stored_schema().is_some() || self.is_versioned() {
-            return None;
-        }
-        // A counter's number goes into the decoded document.
-        if !self.ks.state().has_no_counter() && !self.counter_defs().is_empty() {
-            return None;
-        }
-        let meta = self.index_meta()?;
+        let meta = meta?;
         // A foreign key is checked on the indexed view, which holds its
         // field as long as its index is there.
-        if let Some(links) = self.fk() {
-            let read = |field: &String| meta.read_fields.contains(field);
-            if !links.outgoing.iter().all(|link| read(&link.key.field)) {
-                return None;
+        if caps.contains(super::caps::CollectionCaps::FOREIGN_KEYS) {
+            if let Some(links) = self.fk() {
+                let read = |field: &String| meta.read_fields.contains(field);
+                if !links.outgoing.iter().all(|link| read(&link.key.field)) {
+                    return None;
+                }
             }
         }
-        meta.vector.is_empty().then_some(meta)
+        Some(meta)
     }
 
     /// [`Self::insert_value`] for a document already in its stored form,

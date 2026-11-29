@@ -193,12 +193,10 @@ impl QueryExecutor<'_> {
         if !self.stream_collect
             || filters.is_empty()
             || scan_limit.is_some()
-            || for_clause.system_time.is_some()
-            || for_clause.valid_time.is_some()
-            || for_clause
-                .source_variable
-                .as_ref()
-                .is_some_and(|src| src != &for_clause.collection)
+            || !super::guards::is_plain_collection_loop(
+                for_clause,
+                super::guards::ForLoopAllow::WITH_OPTIONS,
+            )
             || IndexHint::of(for_clause).is_some()
             || self.row_policy_applies(&for_clause.collection)
         {

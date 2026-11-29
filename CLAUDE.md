@@ -22,10 +22,10 @@ cargo build                                 # Debug build
 cargo build --release                       # Release build
 ./target/release/solidb --port 6745 --data-dir ./data
 
-# Testing — ALWAYS use --profile ci, NEVER --release (and NEVER run the full suite locally)
-cargo test --profile ci --test <name>       # Specific test file (e.g., http_api_test)
-cargo test --profile ci <pattern>           # Tests matching pattern (e.g., sdbql)
-cargo test --profile ci --features lua --test lua_integration_tests
+# Testing — ALWAYS use --profile ci, NEVER --release
+cargo test --profile ci --test <harness>    # Harnesses: sdbql, storage, columnar, http_api, transactions, cluster, search, arrow, lua
+cargo test --profile ci --test sdbql <pat>  # Filter tests inside a harness
+cargo test --profile ci --features lua --test lua
 cargo test --profile ci --features bench-tests -- --ignored   # Benchmarks in tests/
 
 # Code quality (required before commits)
@@ -38,10 +38,14 @@ cargo clippy -- -D warnings
 
 ## Architecture
 
-### Core Modules
+### Workspace Crates & Core Modules
 
-- **`sdbql/`** — Custom query language (lexer, parser, AST, executor). Execution starts at `executor/execution/clauses.rs` for the FOR/FILTER/SORT/LIMIT pipeline.
-- **`storage/`** — Storage layer (`storage::kv` abstracts `solistore` and optional `engine-rocksdb`). `collection/` holds document operations split across `crud.rs`, `indexes.rs`, `fulltext.rs`, `geo.rs`, `ttl.rs`, `blobs.rs`, `vector.rs`, `versioning.rs`, `schema.rs`, `references.rs`, `counters.rs`. All collections share one keyspace (`__keyspaces__`, 8-byte prefix); see `docs/storage-format.md`.
+- **`crates/solidb-types/`** — Shared leaf types (`DbError`/`DbResult`, `ExactSum`, RFC 6902 `JsonPatch`, `CollectionShardConfig`/`ShardTable`, `ClusterConfig`, date/text helpers, SSRF guard, `constant_time_eq`, blob chunk layout).
+- **`crates/solidb-kv/`** — Storage KV engine abstraction (`solistore` and optional `engine-rocksdb`, `EngineProfile`, `memory_limit`).
+- **`crates/solidb-sql/`** — SQL-to-SDBQL lexer, parser, and translator.
+- **`crates/solidb-cli/`** — CLI subcommands, TUI (`ratatui`), script dev workflow, self-updater, and user management.
+- **`sdbql/`** — Custom query language (lexer, parser, AST, executor, AST-aware `query_cache`). Execution starts at `executor/execution/clauses.rs`; shared fast-path guards live in `executor/execution/guards.rs`.
+- **`storage/`** — Storage layer built on `solidb-kv`. `collection/` holds document operations (`crud.rs`, `indexes.rs`, `caps.rs`, `fulltext.rs`, `geo.rs`, `ttl.rs`, `blobs.rs`, `vector.rs`, `versioning.rs`, `schema.rs`, `references.rs`, `counters.rs`). All collections share one keyspace (`__keyspaces__`, 8-byte prefix); see `docs/storage-format.md`.
 - **`server/`** — Axum HTTP API and WebSocket handlers (`handlers/` + sibling files); all routes live in `routes.rs`.
 - **`cluster/`** — Multi-node coordination with Hybrid Logical Clocks; always build inter-node URLs with `src/cluster/http.rs` `peer_url`.
 - **`sync/`** — Replication worker, deferred sync log, and full sync.

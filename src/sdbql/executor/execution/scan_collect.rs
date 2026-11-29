@@ -84,15 +84,10 @@ pub(super) fn plan(clauses: &[BodyClause], i: usize) -> Option<Plan<'_>> {
     let BodyClause::For(for_clause) = clauses.get(i)? else {
         return None;
     };
-    if for_clause.source_expression.is_some()
-        || for_clause.system_time.is_some()
-        || for_clause.valid_time.is_some()
-        || for_clause.collection.is_empty()
-        || for_clause
-            .source_variable
-            .as_ref()
-            .is_some_and(|s| s != &for_clause.collection)
-    {
+    if !super::guards::is_plain_collection_loop(
+        for_clause,
+        super::guards::ForLoopAllow::WITH_OPTIONS,
+    ) {
         return None;
     }
     let rest = &clauses[i + 1..];

@@ -39,15 +39,10 @@ pub(super) struct SortPlan<'q> {
 }
 
 fn sort_plan(query: &Query) -> Option<SortPlan<'_>> {
-    if query.needs_full_pipeline()
-        || !query.set_operations.is_empty()
-        || !query.join_clauses.is_empty()
-        || query.with_clause.is_some()
-        || query.window_clause.is_some()
-        || query.create_stream_clause.is_some()
-        || query.create_materialized_view_clause.is_some()
-        || query.refresh_materialized_view_clause.is_some()
-        || query.limit_clause.as_ref()?.count.is_none()
+    if !super::guards::query_allows_fast_path(
+        query,
+        super::guards::QueryAllow::SORT_LIMIT_WITH_LETS,
+    ) || query.limit_clause.as_ref()?.count.is_none()
     {
         return None;
     }
@@ -58,15 +53,7 @@ fn sort_plan(query: &Query) -> Option<SortPlan<'_>> {
     let (BodyClause::For(for_clause), rest) = query.body_clauses.split_first()? else {
         return None;
     };
-    if for_clause.source_expression.is_some()
-        || for_clause.system_time.is_some()
-        || for_clause.valid_time.is_some()
-        || for_clause.options.is_some()
-        || for_clause
-            .source_variable
-            .as_ref()
-            .is_some_and(|s| s != &for_clause.collection)
-    {
+    if !super::guards::is_plain_collection_loop(for_clause, super::guards::ForLoopAllow::PLAIN) {
         return None;
     }
     let Expression::FieldAccess(base, sort_field) = sort_expr else {
@@ -289,7 +276,7 @@ impl QueryExecutor<'_> {
         let plan = sort_plan(query)?;
         let name = &plan.for_clause.collection;
         // A LET-bound array of that name is iterated, not the collection.
-        if bindings.contains_key(name) || self.row_policy_applies(name) || self.tx_wrote(name) {
+        if !self.collection_allows_fast_path(name, Some(bindings)) {
             return None;
         }
         let db_name = self.database.as_ref()?;
