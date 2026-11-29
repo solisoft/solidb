@@ -1,0 +1,35 @@
+#[path = "../common/mod.rs"]
+mod common;
+
+mod bind_modification_tests;
+mod blob_storage_tests;
+mod bloom_filter_tests;
+mod codec_database_tests;
+mod collection_coverage_tests;
+mod collection_properties_test;
+mod counter_tests;
+mod cuckoo_filter_tests;
+mod document_edge_case_tests;
+mod document_operations_tests;
+mod document_workload_tests;
+mod error_handling_tests;
+mod field_rules_tests;
+mod foreign_key_tests;
+mod id_lookup_tests;
+mod index_tests;
+mod keyspace_isolation_tests;
+mod materialized_views_tests;
+mod patch_document_tests;
+mod replace_header_tests;
+mod reproduce_document_issue;
+mod schema_persistence_tests;
+mod schema_validation_tests;
+mod storage_engine_tests;
+mod storage_integrity_fixes_tests;
+mod storage_tests;
+mod test_index_optimization;
+mod test_truncate;
+mod timeseries_tests;
+mod ttl_expiration_tests;
+mod upsert_unique_tests;
+mod versioning_tests;

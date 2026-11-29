@@ -165,17 +165,16 @@ rmp-serde = "1.3.1"
 rmp = "0.8"
 
 # Enhanced validation and sanitization
-sanitizer = "1.0"
 slug = "0.1"
 # UNACCENT: ASCII folding of Latin letters (already pulled in by slug)
 deunicode = "1.6"
 
-# Image processing
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+# Image processing (Lua solidb.image bindings only; behind `lua` feature)
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"], optional = true }
 
-# Cookie handling
-cookie = "0.18"
-time = "0.3.47"
+# Cookie handling (Lua solidb.set_cookie only; behind `lua` feature)
+cookie = { version = "0.18", optional = true }
+time = { version = "0.3.47", optional = true }
 
 # Caching
 lru = "0.18"
@@ -362,7 +361,7 @@ bench-tests = []
 # Lua REPL, trigger and job scripts, `solidb scripts test`. Off by default:
 # without it scripts are still stored, listed and synced, and running one is
 # refused as `--no-lua` refuses it. Builds Lua 5.4 from source (`vendored`).
-lua = ["dep:mlua"]
+lua = ["dep:mlua", "dep:image", "dep:cookie", "dep:time"]
 
 # Benchmarks living in tests/. Every test in these six files is
 # `#[test] #[ignore]`, so they were paying a full release link each and never
