@@ -1,0 +1,159 @@
+<article class="post">
+<header class="post-header wrap-narrow">
+  <span class="eyebrow">SDBQL · Aggregations</span>
+  <h1><%= post["title"] %></h1>
+  <p class="post-meta"><time datetime="<%= post["date"] %>"><%= post["display_date"] %></time> · <%= post["read_minutes"] %> min read</p>
+  <p class="post-lede">Until now, asking SDBQL for the status of each customer&rsquo;s latest order, paid and cancelled totals in one scan, or a comma-separated list of tags meant writing <code>COLLECT … INTO g</code> and holding every matching document in memory. Fourteen new <code>COLLECT … AGGREGATE</code> functions replace those patterns with streaming accumulators that keep one state per group and merge cleanly across threads and <code>ROLLUP</code> / <code>CUBE</code> subtotals.</p>
+  <p class="post-note">Every query and output on this page comes from the test suite added in commit <code>34165a1e</code>, where each query is checked four ways: materialised, streamed, typed, and across four scan threads.</p>
+</header>
+<div class="wrap-narrow"><%- partial("blog/cover", {"post": post, "css_class": "post-cover", "loading": "eager"}) %></div>
+
+<div class="post-body wrap-narrow">
+<nav class="post-toc" aria-label="In this post">
+  <p class="post-toc-title">In this post</p>
+  <ol>
+    <li><a href="#why">Why <code>INTO g</code> was the wrong answer</a></li>
+    <li><a href="#arg-extrema"><code>ARG_MAX</code> and <code>ARG_MIN</code>: the value of the winning row</a></li>
+    <li><a href="#conditional">Conditional aggregates (<code>*_IF</code>)</a></li>
+    <li><a href="#pick"><code>ANY_VALUE</code>, <code>FIRST</code>, and <code>LAST</code></a></li>
+    <li><a href="#bool-text"><code>BOOL_AND</code>, <code>BOOL_OR</code>, and <code>STRING_AGG</code></a></li>
+    <li><a href="#parallel">Parallel scans, <code>ROLLUP</code> / <code>CUBE</code>, and shards</a></li>
+    <li><a href="#limits">Where the fast paths step aside</a></li>
+  </ol>
+</nav>
+
+<section id="why"><h2>Why <code>INTO g</code> was the wrong answer</h2>
+<p>When a <code>COLLECT</code> uses only <code>AGGREGATE</code>, SoliDB never buffers the input documents: each row updates a compact accumulator in place and is discarded immediately. The moment you reach for <code>INTO g</code> — because you need the status of the latest order, a conditional distinct count, or a single representative field — the executor has to keep every row of every group in RAM until the scan finishes.</p>
+
+<figure class="post-figure"><svg viewBox="0 0 680 306" role="img" aria-labelledby="agg-mem-t">
+<title id="agg-mem-t">Comparing COLLECT INTO g against streaming COLLECT AGGREGATE: INTO g buffers every row of each group in memory before computing MAX_BY or filtered sums; the new streaming aggregates keep one fixed state per group and merge cleanly across threads.</title>
+<text x="18" y="24" font-family="Inter, sans-serif" font-size="13" fill="#9ba39c">What each group holds in memory during the scan</text>
+
+<!-- Left panel: COLLECT ... INTO g -->
+<rect x="18" y="40" width="308" height="226" rx="8" fill="#101716" stroke="#29322f" stroke-width="1.2"/>
+<text x="34" y="66" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600" fill="#ece6d6">COLLECT cust INTO g</text>
+<text x="34" y="84" font-family="Inter, sans-serif" font-size="11.5" fill="#9ba39c">buffers every row per group — O(N) RAM</text>
+
+<rect x="34" y="100" width="276" height="26" rx="4" fill="#141d1b" stroke="#3a4541"/>
+<text x="44" y="117" font-family="JetBrains Mono, monospace" font-size="10" fill="#9ba39c">{_key:"o1", status:"paid", total:10, at:3}</text>
+<rect x="34" y="132" width="276" height="26" rx="4" fill="#141d1b" stroke="#3a4541"/>
+<text x="44" y="149" font-family="JetBrains Mono, monospace" font-size="10" fill="#9ba39c">{_key:"o2", status:"cancelled", at:1}</text>
+<rect x="34" y="164" width="276" height="26" rx="4" fill="#141d1b" stroke="#3a4541"/>
+<text x="44" y="181" font-family="JetBrains Mono, monospace" font-size="10" fill="#9ba39c">{_key:"o3", status:"paid", total:7, at:2}</text>
+<rect x="34" y="196" width="276" height="26" rx="4" fill="none" stroke="#ff6b6b" stroke-dasharray="4 3"/>
+<text x="44" y="213" font-family="JetBrains Mono, monospace" font-size="10" fill="#ff6b6b">+ every remaining row in the group…</text>
+<text x="34" y="250" font-family="JetBrains Mono, monospace" font-size="11" fill="#6b746c">post-pass over g[] in RETURN</text>
+
+<!-- Right panel: Streaming AGGREGATE -->
+<rect x="354" y="40" width="308" height="226" rx="8" fill="#141d1b" stroke="#f5a623" stroke-width="1.4"/>
+<text x="370" y="66" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600" fill="#ece6d6">COLLECT cust AGGREGATE …</text>
+<text x="370" y="84" font-family="Inter, sans-serif" font-size="11.5" fill="#f5a623">one accumulator per group — O(groups)</text>
+
+<rect x="370" y="104" width="276" height="34" rx="5" fill="#101716" stroke="#f5a623" stroke-width="1.1"/>
+<text x="382" y="120" font-family="JetBrains Mono, monospace" font-size="11" fill="#f5a623">ARG_MAX(status, at)</text>
+<text x="382" y="133" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4fd1c5">→ {val: "paid", best_by: 3}</text>
+
+<rect x="370" y="146" width="276" height="34" rx="5" fill="#101716" stroke="#3a4541"/>
+<text x="382" y="162" font-family="JetBrains Mono, monospace" font-size="11" fill="#ece6d6">SUM_IF(total, paid)</text>
+<text x="382" y="175" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4fd1c5">→ ExactSum(17)</text>
+
+<rect x="370" y="188" width="276" height="34" rx="5" fill="#101716" stroke="#3a4541"/>
+<text x="382" y="204" font-family="JetBrains Mono, monospace" font-size="11" fill="#ece6d6">BOOL_AND(ok) · ANY_VALUE(tag)</text>
+<text x="382" y="217" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#4fd1c5">→ false · "x"</text>
+
+<text x="370" y="250" font-family="JetBrains Mono, monospace" font-size="11" fill="#9ba39c">exact merge: threads · ROLLUP · shards</text>
+
+<text x="18" y="292" font-family="Inter, sans-serif" font-size="11.5" fill="#6b746c">STRING_AGG keeps the group&rsquo;s non-null texts; the other thirteen hold fixed state per group.</text>
+</svg><figcaption>Streaming accumulators fold each row as it arrives and drop the document, instead of copying every row into an <code>INTO g</code> array.</figcaption></figure>
+
+<p>Here is one query using all fourteen new aggregates on a seven-order sample dataset (<code>cust</code> <code>"a"</code>, <code>"b"</code>, and <code>"c"</code>, including a timestamp tie in <code>"b"</code>, null fields, and a group <code>"c"</code> where no row matches the condition):</p>
+
+<div class="code-card post-code"><div class="cc-bar"><span class="dotk"></span> summary.sdbql</div><pre><span class="tok-kw">FOR</span> o <span class="tok-kw">IN</span> orders
+  <span class="tok-kw">COLLECT</span> cust = o.cust
+  <span class="tok-kw">AGGREGATE</span>
+    last       = <span class="tok-fn">ARG_MAX</span>(o.status, o.at),
+    earliest   = <span class="tok-fn">ARG_MIN</span>(o.status, o.at),
+    paid       = <span class="tok-fn">COUNT_IF</span>(o.status == <span class="tok-str">"paid"</span>),
+    paid_total = <span class="tok-fn">SUM_IF</span>(o.total, o.status == <span class="tok-str">"paid"</span>),
+    paid_tags  = <span class="tok-fn">COUNT_DISTINCT_IF</span>(o.tag, o.status == <span class="tok-str">"paid"</span>),
+    any_tag    = <span class="tok-fn">ANY_VALUE</span>(o.tag),
+    first_tag  = <span class="tok-fn">FIRST</span>(o.tag),
+    all_ok     = <span class="tok-fn">BOOL_AND</span>(o.ok),
+    tags       = <span class="tok-fn">STRING_AGG</span>(o.tag, <span class="tok-str">"|"</span>, <span class="tok-kw">true</span>)
+  <span class="tok-kw">RETURN</span> { cust, last, earliest, paid, paid_total, paid_tags, any_tag, first_tag, all_ok, tags }</pre><div class="post-result"><span class="post-arrow" aria-hidden="true">→</span><pre>[
+  {"cust": "a", "last": "paid", "earliest": "cancelled", "paid": 2, "paid_total": 17, "paid_tags": 1, "any_tag": "x", "first_tag": "x", "all_ok": false, "tags": "x|y"},
+  {"cust": "b", "last": "paid", "earliest": "new",       "paid": 1, "paid_total": 20, "paid_tags": 1, "any_tag": "z", "first_tag": null, "all_ok": true,  "tags": "z"},
+  {"cust": "c", "last": null,   "earliest": null,        "paid": 0, "paid_total": 0,  "paid_tags": 0, "any_tag": "",  "first_tag": "",   "all_ok": null,  "tags": ""}
+]</pre></div></div>
+</section>
+
+<section id="arg-extrema"><h2><code>ARG_MAX</code> and <code>ARG_MIN</code>: the value of the winning row</h2>
+<p><code>MAX(o.at)</code> tells you when a customer&rsquo;s latest order happened, not what its status was. <code>ARG_MAX(o.status, o.at)</code> keeps the value from the row with the largest <code>by</code> expression in one pass.</p>
+
+<div class="post-fn" id="arg_max"><h3><code>ARG_MAX(value, by)</code> / <code>MAX_BY(value, by)</code> · <code>ARG_MIN(value, by)</code> / <code>MIN_BY(value, by)</code> <span class="post-ver">Unreleased</span></h3>
+<p>Compares <code>by</code> in AQL type order and returns the winning row&rsquo;s <code>value</code>. Rows whose <code>by</code> is <code>null</code> are skipped; if every row has a null <code>by</code> (like customer <code>"c"</code> above), the result is <code>null</code>. On a tie, the earliest row in scan order wins — deterministic even when merged across threads, because each accumulator tracks the winning row&rsquo;s ordinal. Passing the wrong number of arguments is a parse error (<code>The aggregate ARG_MAX takes two arguments</code>).</p></div>
+</section>
+
+<section id="conditional"><h2>Conditional aggregates (<code>*_IF</code>)</h2>
+<p>Building a monthly dashboard — paid orders, cancelled orders, paid revenue, average paid basket — used to mean either scanning the collection once per status or wrapping every expression in a ternary:</p>
+
+<div class="post-table"><table>
+  <thead><tr><th>Function</th><th>Empty group</th><th>Behaviour</th></tr></thead>
+  <tbody>
+    <tr><td><pre>COUNT_IF(cond)</pre></td><td><pre>0</pre></td><td><pre>Counts rows where cond is truthy (null, false, 0, "" are falsy)</pre></td></tr>
+    <tr><td><pre>SUM_IF(expr, cond)</pre></td><td><pre>0</pre></td><td><pre>Exact sum over rows where cond is truthy</pre></td></tr>
+    <tr><td><pre>AVG_IF(expr, cond)</pre></td><td><pre>null</pre></td><td><pre>Arithmetic mean over rows where cond is truthy</pre></td></tr>
+    <tr><td><pre>MIN_IF(expr, cond)</pre></td><td><pre>null</pre></td><td><pre>Minimum over rows where cond is truthy</pre></td></tr>
+    <tr><td><pre>MAX_IF(expr, cond)</pre></td><td><pre>null</pre></td><td><pre>Maximum over rows where cond is truthy</pre></td></tr>
+    <tr><td><pre>COUNT_DISTINCT_IF(expr, cond)</pre></td><td><pre>0</pre></td><td><pre>Distinct values of expr among rows where cond is truthy</pre></td></tr>
+  </tbody>
+</table></div>
+
+<p>Why add <code>COUNT_DISTINCT_IF</code> when <code>SUM(cond ? x : null)</code> already exists? Because <code>COUNT_DISTINCT</code> counts <code>null</code> as a distinct value. Writing <code>COUNT_DISTINCT(o.status == "paid" ? o.tag : null)</code> feeds one extra <code>null</code> into the set for every unpaid row and inflates the count by one. <code>COUNT_DISTINCT_IF(o.tag, o.status == "paid")</code> never feeds skipped rows to the accumulator at all — while still counting an explicit <code>null</code> tag on a row that <em>did</em> match the condition (customer <code>"b"</code> above has one paid row whose tag is <code>null</code>, so <code>paid_tags</code> is <code>1</code>).</p>
+</section>
+
+<section id="pick"><h2><code>ANY_VALUE</code>, <code>FIRST</code>, and <code>LAST</code></h2>
+<p>Three single-argument pickers cover the remaining cases where SQL or SDBQL developers used to put functionally dependent columns into the <code>COLLECT</code> key or fall back to <code>INTO g</code>:</p>
+<ul>
+  <li><strong><code>ANY_VALUE(expr)</code></strong> returns the first non-null value in the group (or <code>null</code> if every row is null). An empty string <code>""</code> is a real value, not null, so customer <code>"c"</code> returns <code>""</code>.</li>
+  <li><strong><code>FIRST(expr)</code></strong> and <strong><code>LAST(expr)</code></strong> return the value from the group&rsquo;s first or last row in the order rows reach the <code>COLLECT</code> — <code>null</code> included (note customer <code>"b"</code>: <code>first_tag</code> is <code>null</code> while <code>any_tag</code> skips it and returns <code>"z"</code>).</li>
+</ul>
+<p>Collection scan order is key order, which for generated keys is not always insertion order. Whenever row order matters for <code>FIRST</code>, <code>LAST</code>, or <code>STRING_AGG</code>, sort in a subquery first:</p>
+<div class="code-card post-code"><div class="cc-bar"><span class="dotk"></span> ordered-first-last.sdbql</div><pre><span class="tok-kw">FOR</span> o <span class="tok-kw">IN</span> (<span class="tok-kw">FOR</span> x <span class="tok-kw">IN</span> orders <span class="tok-kw">SORT</span> x.at <span class="tok-kw">ASC</span> <span class="tok-kw">RETURN</span> x)
+  <span class="tok-kw">COLLECT</span> cust = o.cust
+  <span class="tok-kw">AGGREGATE</span> opened = <span class="tok-fn">FIRST</span>(o.status), latest = <span class="tok-fn">LAST</span>(o.status)
+  <span class="tok-kw">RETURN</span> { cust, opened, latest }</pre></div>
+</section>
+
+<section id="bool-text"><h2><code>BOOL_AND</code>, <code>BOOL_OR</code>, and <code>STRING_AGG</code></h2>
+
+<div class="post-fn" id="bool_agg"><h3><code>BOOL_AND(expr)</code> / <code>EVERY(expr)</code> · <code>BOOL_OR(expr)</code> <span class="post-ver">Unreleased</span></h3>
+<p>Folds truthiness across all non-null values in the group. A group with no non-null values returns <code>null</code> (not <code>true</code> or <code>false</code>), matching SQL&rsquo;s three-valued semantics. Useful for invariant checks per parent: &ldquo;are every invoice&rsquo;s line items approved?&rdquo; or &ldquo;has any task in this project failed?&rdquo;</p></div>
+
+<div class="post-fn" id="string_agg"><h3><code>STRING_AGG(expr[, separator[, distinct]])</code> / <code>GROUP_CONCAT(…)</code> <span class="post-ver">Unreleased</span></h3>
+<p>Joins all non-null values as text in row order, separated by <code>separator</code> (default <code>","</code>). Numbers and booleans are formatted cleanly as text (<code>totals: "10,5,7"</code> above). Passing <code>true</code> as the third argument deduplicates values while preserving their first-seen order (<code>"x|y"</code> instead of <code>"x, y, x"</code>). Both <code>separator</code> and <code>distinct</code> must be constants or bind variables. A group with no non-null values returns <code>null</code>.</p></div>
+</section>
+
+<section id="parallel"><h2>Parallel scans, <code>ROLLUP</code> / <code>CUBE</code>, and shards</h2>
+<p>Every new accumulator implements an exact associative merge, so partial states computed independently combine into the exact single-thread answer:</p>
+<ul>
+  <li><strong>Parallel collection scans.</strong> When a scan splits across <code>SOLIDB_SCAN_THREADS</code> key ranges, each thread keeps its own partial accumulators with row ordinals. Merging preserves exact sums (via <code>ExactSum</code>), tie-breaking by earliest row for <code>ARG_MIN</code> / <code>ARG_MAX</code>, and row order for <code>FIRST</code>, <code>LAST</code>, and <code>STRING_AGG</code>.</li>
+  <li><strong><code>ROLLUP</code> and <code>CUBE</code> subtotals.</strong> Detail groups merge cleanly into super-groups and the grand total. For order-sensitive aggregates (<code>FIRST</code>, <code>LAST</code>, <code>STRING_AGG</code>), subtotals follow the rows&rsquo; original order rather than group-key order.</li>
+  <li><strong>Sharded collections.</strong> Twelve of the fourteen functions serialize their partial accumulator state (<code>AccState</code>) across shards and merge on the coordinator. The two exceptions are <code>COUNT_DISTINCT_IF</code> and <code>STRING_AGG</code>, which do not ship raw sets/strings in <code>AccState</code> yet.</li>
+</ul>
+</section>
+
+<section id="limits"><h2>Where the fast paths step aside</h2>
+<p>Two implementation details are worth knowing if you profile queries with <code>EXPLAIN</code>:</p>
+<ul>
+  <li><strong>Two-argument aggregates decode their fields.</strong> Functions that take two row expressions (<code>ARG_MAX(v, by)</code>, <code>SUM_IF(x, cond)</code>, etc.) are parsed internally as an evaluated pair (<code>AggregateExpr::takes_a_pair</code>). That keeps every evaluation path uniform, but it means they decode the fields they read instead of using the single-field typed byte reader, so they stay on one thread for the raw byte fast path.</li>
+  <li><strong>Time-series column blocks and columnar folds.</strong> Time-series column blocks read rows ordered by series then timestamp, not collection key order. To avoid silent mismatches, <code>AggKind::follows_row_order</code> keeps <code>FIRST</code>, <code>LAST</code>, <code>ANY_VALUE</code>, <code>STRING_AGG</code>, <code>ARG_MIN</code>, and <code>ARG_MAX</code> on the document path there; columnar block folding leaves all fourteen to the row path for now.</li>
+</ul>
+<p>See the full table and notes in the <a href="/docs/sdbql-aggregations">SDBQL Aggregations documentation</a>.</p>
+</section>
+
+</div>
+<footer class="post-footer wrap-narrow">
+  <a href="/blog">← Back to the blog</a>
+</footer>
+</article>

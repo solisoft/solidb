@@ -1,0 +1,223 @@
+<article class="post">
+<header class="post-header wrap-narrow">
+  <span class="eyebrow">Architecture · Internals</span>
+  <h1><%= post["title"] %></h1>
+  <p class="post-meta"><time datetime="<%= post["date"] %>"><%= post["display_date"] %></time> · <%= post["read_minutes"] %> min read</p>
+  <p class="post-lede">SoliDB grew to roughly 220,000 lines of Rust inside one crate. Over time, seventeen direct dependency cycles accumulated across its layers, integration tests spawned nearly 160 separate binaries, and six query fast paths each carried their own copy of the same safety checks. Over eight commits, we split the engine into an eight-crate acyclic workspace, consolidated the test suite, and centralized the fast-path guards — without moving the performance numbers.</p>
+  <p class="post-note">Every file count, line count, and commit hash below is taken directly from the repository between <code>fd3c4faf</code> and <code>9b277da3</code>. Root <code>solidb</code> re-exports the extracted modules so external callers and existing imports keep working unchanged.</p>
+</header>
+<div class="wrap-narrow"><%- partial("blog/cover", {"post": post, "css_class": "post-cover", "loading": "eager"}) %></div>
+
+<div class="post-body wrap-narrow">
+<nav class="post-toc" aria-label="In this post">
+  <p class="post-toc-title">In this post</p>
+  <ol>
+    <li><a href="#why">What one 220,000-line crate cost us</a></li>
+    <li><a href="#graph">The eight-crate dependency graph</a></li>
+    <li><a href="#cycles">Breaking seventeen cross-module cycles</a></li>
+    <li><a href="#tests">Cutting test binaries from ~159 to 21</a></li>
+    <li><a href="#guards">Centralizing fast-path guards and CollectionCaps</a></li>
+    <li><a href="#perf">Keeping the hot paths just as fast</a></li>
+    <li><a href="#limits">What this did not change</a></li>
+  </ol>
+</nav>
+
+<section id="why"><h2>What one 220,000-line crate cost us</h2>
+<p>Single-crate Rust repositories are fast to start and painless until every subsystem starts reaching into every other subsystem. By the time SoliDB held documents, graphs, vectors, time series, columnar blocks, transactions, clustering, Lua scripting, and a TUI client inside one <code>src/</code> tree, four concrete costs showed up on every change:</p>
+<ul>
+  <li><strong>No compiler-enforced boundaries.</strong> <code>storage</code> imported types from <code>server</code> and <code>sdbql</code>; <code>sync</code> owned Axum HTTP handlers; <code>transaction</code> knew about the binary driver&rsquo;s wire enum. Seventeen direct two-way cycles connected top-level modules.</li>
+  <li><strong>Link time dominated every test run.</strong> <code>tests/</code> held 145 standalone integration test files, each compiled and linked into its own binary against the whole 220k-line crate — roughly 159 test targets in total.</li>
+  <li><strong>Dead and misplaced dependencies.</strong> An unused <code>src/ai/</code> contribution/marketplace subsystem added ~6,180 lines of code and a background worker spawned on every server boot. An unused <code>sanitizer</code> crate pulled 18 transitive crates into <code>Cargo.lock</code>; <code>image</code>, <code>cookie</code>, and <code>time</code> were compiled unconditionally even though only optional Lua scripting used them; nine TUI/CLI crates lived in the server&rsquo;s root <code>Cargo.toml</code>.</li>
+  <li><strong>Duplicated fast-path invariants.</strong> Six SDBQL execution shortcuts and two write-side fast paths each re-derived their own list of conditions under which they were safe to run. Adding a new clause modifier (<code>SAMPLE</code>, <code>SYSTEM_TIME</code>, <code>VALID_TIME</code>, <code>QUALIFY</code>) meant remembering to update every shortcut by hand.</li>
+</ul>
+</section>
+
+<section id="graph"><h2>The eight-crate dependency graph</h2>
+<p>Modules inside one crate can depend on each other in any direction; workspace crates cannot. Moving subsystems into separate crates turns architectural intent into a compiler check: if <code>solidb-storage</code> tries to import from <code>solidb-sdbql</code> or <code>solidb</code>, <code>cargo</code> refuses to build.</p>
+
+<figure class="post-figure"><svg viewBox="0 0 680 344" role="img" aria-labelledby="arch-dag-t">
+<title id="arch-dag-t">SoliDB eight-crate acyclic dependency graph: solidb-types at the base, feeding solidb-kv and solidb-sql; solidb-storage above solidb-kv; solidb-cluster above solidb-storage; solidb-sdbql above solidb-cluster and solidb-storage; and the root solidb server crate plus solidb-cli at the top.</title>
+<defs>
+  <marker id="dag-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M0,1 L9,5 L0,9 z" fill="#9ba39c"/>
+  </marker>
+  <marker id="dag-arr-acc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M0,1 L9,5 L0,9 z" fill="#f5a623"/>
+  </marker>
+  <marker id="dag-arr-data" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M0,1 L9,5 L0,9 z" fill="#4fd1c5"/>
+  </marker>
+</defs>
+
+<text x="16" y="22" font-family="Inter, sans-serif" font-size="12.5" fill="#9ba39c">Workspace dependency DAG (arrows point from caller to dependency — zero cycles)</text>
+
+<!-- Row 1 -> Row 2 & CLI -->
+<path d="M168,84 L168,110" fill="none" stroke="#f5a623" stroke-width="1.6" marker-end="url(#dag-arr-acc)"/>
+<path d="M300,61 L460,61" fill="none" stroke="#9ba39c" stroke-width="1.3" marker-end="url(#dag-arr)"/>
+<path d="M276,84 L460,126" fill="none" stroke="#9ba39c" stroke-width="1.3" marker-end="url(#dag-arr)"/>
+
+<!-- sdbql -> cluster & storage -->
+<path d="M138,158 L138,186" fill="none" stroke="#f5a623" stroke-width="1.6" marker-end="url(#dag-arr-acc)"/>
+<path d="M236,158 L322,186" fill="none" stroke="#9ba39c" stroke-width="1.3" marker-end="url(#dag-arr)"/>
+
+<!-- cluster -> storage -->
+<path d="M242,213 L294,213" fill="none" stroke="#f5a623" stroke-width="1.6" marker-end="url(#dag-arr-acc)"/>
+
+<!-- storage -> kv & types -->
+<path d="M402,238 L402,268" fill="none" stroke="#f5a623" stroke-width="1.6" marker-end="url(#dag-arr-acc)"/>
+<path d="M338,238 L224,268" fill="none" stroke="#9ba39c" stroke-width="1.3" marker-end="url(#dag-arr)"/>
+
+<!-- kv -> types -->
+<path d="M294,294 L244,294" fill="none" stroke="#f5a623" stroke-width="1.6" marker-end="url(#dag-arr-acc)"/>
+
+<!-- sql -> types (routed cleanly around right & bottom margin) -->
+<path d="M622,158 L622,332 L138,332 L138,320" fill="none" stroke="#4fd1c5" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#dag-arr-data)"/>
+
+<!-- Row 1: root solidb + solidb-cli -->
+<rect x="34" y="38" width="266" height="46" rx="6" fill="#141d1b" stroke="#f5a623" stroke-width="1.6"/>
+<text x="48" y="58" font-family="JetBrains Mono, monospace" font-size="13" font-weight="600" fill="#ece6d6">solidb (root)</text>
+<text x="48" y="74" font-family="JetBrains Mono, monospace" font-size="10.8" fill="#9ba39c">server · driver · lua · 61.7k LOC</text>
+
+<rect x="462" y="38" width="194" height="46" rx="6" fill="#101716" stroke="#3a4541" stroke-width="1.2"/>
+<text x="476" y="58" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600" fill="#ece6d6">solidb-cli</text>
+<text x="476" y="74" font-family="JetBrains Mono, monospace" font-size="10.8" fill="#9ba39c">TUI · dev · 7.2k LOC</text>
+
+<!-- Row 2: solidb-sdbql + solidb-sql -->
+<rect x="34" y="112" width="222" height="46" rx="6" fill="#141d1b" stroke="#3a4541" stroke-width="1.3"/>
+<text x="48" y="132" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600" fill="#ece6d6">solidb-sdbql</text>
+<text x="48" y="148" font-family="JetBrains Mono, monospace" font-size="10.8" fill="#9ba39c">sdbql · graph · 60.3k LOC</text>
+
+<rect x="462" y="112" width="194" height="46" rx="6" fill="#101716" stroke="#4fd1c5" stroke-width="1.2"/>
+<text x="476" y="132" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600" fill="#ece6d6">solidb-sql</text>
+<text x="476" y="148" font-family="JetBrains Mono, monospace" font-size="10.8" fill="#9ba39c">SQL → SDBQL · 2.7k LOC</text>
+
+<!-- Row 3: solidb-cluster + solidb-storage -->
+<rect x="34" y="188" width="208" height="50" rx="6" fill="#141d1b" stroke="#3a4541" stroke-width="1.3"/>
+<text x="48" y="209" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600" fill="#ece6d6">solidb-cluster</text>
+<text x="48" y="226" font-family="JetBrains Mono, monospace" font-size="10.8" fill="#9ba39c">cluster · sync · 25.6k LOC</text>
+
+<rect x="296" y="188" width="212" height="50" rx="6" fill="#141d1b" stroke="#f5a623" stroke-width="1.4"/>
+<text x="310" y="209" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600" fill="#ece6d6">solidb-storage</text>
+<text x="310" y="226" font-family="JetBrains Mono, monospace" font-size="10.8" fill="#9ba39c">storage · tx · 47.5k LOC</text>
+
+<!-- Row 4: solidb-types + solidb-kv -->
+<rect x="34" y="270" width="208" height="48" rx="6" fill="#101716" stroke="#4fd1c5" stroke-width="1.4"/>
+<text x="48" y="291" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600" fill="#ece6d6">solidb-types</text>
+<text x="48" y="307" font-family="JetBrains Mono, monospace" font-size="10.8" fill="#9ba39c">errors · patch · 2.4k LOC</text>
+
+<rect x="296" y="270" width="212" height="48" rx="6" fill="#101716" stroke="#4fd1c5" stroke-width="1.4"/>
+<text x="310" y="291" font-family="JetBrains Mono, monospace" font-size="12.5" font-weight="600" fill="#ece6d6">solidb-kv</text>
+<text x="310" y="307" font-family="JetBrains Mono, monospace" font-size="10.8" fill="#9ba39c">solistore · rocksdb · 3.1k</text>
+</svg><figcaption>Each crate compiles independently against only the layers below it. <code>solistore</code> and optional <code>rust-rocksdb</code> are encapsulated behind <code>solidb-kv</code>; CLI dependencies live exclusively in <code>solidb-cli</code>.</figcaption></figure>
+
+<p>Here is the exact layout on disk after the final extraction commit (<code>9b277da3</code>):</p>
+
+<div class="post-table"><table>
+  <thead><tr><th>Crate</th><th>Files</th><th>Rust LOC</th><th>Owns</th></tr></thead>
+  <tbody>
+    <tr><td><pre>solidb-types</pre></td><td><pre>11</pre></td><td><pre>2,410</pre></td><td><pre>DbError/DbResult, ExactSum, RFC 6902 JsonPatch, shard/cluster config, date parsing, SSRF guard</pre></td></tr>
+    <tr><td><pre>solidb-kv</pre></td><td><pre>7</pre></td><td><pre>3,060</pre></td><td><pre>Kv backend trait, solistore adapter, optional engine-rocksdb, EngineProfile, memory_limit</pre></td></tr>
+    <tr><td><pre>solidb-sql</pre></td><td><pre>4</pre></td><td><pre>2,680</pre></td><td><pre>SQL lexer, parser, and SDBQL translator (depends only on solidb-types)</pre></td></tr>
+    <tr><td><pre>solidb-cli</pre></td><td><pre>24</pre></td><td><pre>7,238</pre></td><td><pre>TUI client, scripts dev workflow, self-updater, user CLI (isolates 9 CLI-only crates)</pre></td></tr>
+    <tr><td><pre>solidb-storage</pre></td><td><pre>64</pre></td><td><pre>47,468</pre></td><td><pre>StorageEngine, collections, indexes, columnar, vectors, transactions, observability</pre></td></tr>
+    <tr><td><pre>solidb-cluster</pre></td><td><pre>46</pre></td><td><pre>25,552</pre></td><td><pre>Cluster membership, HMAC replication, offline sync, sharding &amp; rebalancing</pre></td></tr>
+    <tr><td><pre>solidb-sdbql</pre></td><td><pre>93</pre></td><td><pre>60,342</pre></td><td><pre>SDBQL lexer, parser, AST, planner, executor, 175+ functions, graph traversal</pre></td></tr>
+    <tr><td><pre>solidb (root)</pre></td><td><pre>123</pre></td><td><pre>61,699</pre></td><td><pre>Axum HTTP server, binary MessagePack driver, Lua scripting, stream engine, CLI binaries</pre></td></tr>
+  </tbody>
+</table></div>
+
+<p>Notice what this gives us for incremental builds and testing: editing a SQL parser rule recompiles 2,680 lines of <code>solidb-sql</code> and runs its tests in milliseconds. Editing a storage engine index never touches the HTTP server or SDBQL until you link the final binary. And <code>solistore</code> is no longer imported anywhere outside <code>solidb-kv</code>.</p>
+</section>
+
+<section id="cycles"><h2>Breaking seventeen cross-module cycles</h2>
+<p>Before extracting a single storage or query crate, we mapped every direct two-way dependency between top-level modules in <code>src/</code>. There were seventeen of them. Every cross-layer cycle fell into one of four patterns, and each had a clean fix:</p>
+<ul>
+  <li><strong>Shared leaf types pulled down into <code>solidb-types</code>.</strong> <code>DbError</code> (with an optional <code>http</code> feature for Axum&rsquo;s <code>IntoResponse</code>), <code>ExactSum</code>, <code>JsonPatch</code>, <code>constant_time_eq</code>, blob <code>record_chunk_layout</code>, and shard/cluster configuration structs were imported everywhere. Putting them in a zero-internal-dep crate broke half the cycles immediately.</li>
+  <li><strong>Misplaced transport code moved to the layer that owns it.</strong> <code>llm_client</code> lived inside <code>src/server/</code> even though <code>storage</code> called it; moving it into <code>storage</code> removed a <code>storage &rarr; server</code> edge. <code>From&lt;ClientIsolationLevel&gt; for IsolationLevel</code> lived in <code>transaction/</code>, forcing transactions to depend on the wire protocol; moving the impl to <code>driver/protocol/types.rs</code> reversed the arrow. Axum handlers sitting inside <code>sync/blob_replication.rs</code> moved to <code>server/handlers/blob_replication.rs</code>.</li>
+  <li><strong>AST-aware logic split from storage caches.</strong> <code>storage::query_cache</code> used to inspect SDBQL AST nodes directly, creating a <code>storage &harr; sdbql</code> cycle. The LRU store and collection-level invalidation stayed in <code>solidb-storage</code>; AST key extraction and cache-eligibility helpers moved into <code>solidb-sdbql</code>.</li>
+  <li><strong>Runtime callback registration for upward notifications.</strong> When API keys change in storage, the server needs to propagate them across peers. Instead of making <code>solidb-storage</code> depend on the server or cluster layer, the server registers a lightweight <code>OnceLock</code> hook at boot.</li>
+</ul>
+<p>By the end of Phase 3 (<code>ffc1eed3</code>), cross-layer cycles dropped from seventeen to zero. Only four intra-layer cycles remained (inside the same subsystem), which is why <code>solidb-storage</code>, <code>solidb-cluster</code>, and <code>solidb-sdbql</code> then extracted cleanly in three consecutive commits.</p>
+</section>
+
+<section id="tests"><h2>Cutting test binaries from ~159 to 21</h2>
+<p>Each file under <code>tests/</code> in Cargo is compiled as an independent integration test binary. SoliDB had accumulated 145 standalone test files — so <code>cargo test --tests</code> ran the linker ~159 times (including crate unit tests and binaries), spending far more wall-clock time linking than executing assertions.</p>
+<p>In Phase 1 (<code>64b31cd4</code>), we consolidated those 145 files into nine thematic harnesses:</p>
+<div class="code-card post-code"><div class="cc-bar"><span class="dotk"></span> tests/ layout</div><pre>tests/
+  arrow.rs          <span class="tok-com"># Arrow / Parquet export integration tests</span>
+  cluster.rs        <span class="tok-com"># Membership, replication, sharding, failover</span>
+  columnar.rs       <span class="tok-com"># Columnar blocks, filters, aggregates</span>
+  http_api.rs       <span class="tok-com"># REST surface, auth, RBAC, blobs, backups</span>
+  lua.rs            <span class="tok-com"># Embedded Lua scripting &amp; services (cfg feature = "lua")</span>
+  sdbql.rs          <span class="tok-com"># Query language, CTEs, joins, functions, graphs</span>
+  search.rs         <span class="tok-com"># Vector HNSW, fulltext, BM25, hybrid search</span>
+  storage.rs        <span class="tok-com"># Collections, indexes, foreign keys, counters, time series</span>
+  transactions.rs   <span class="tok-com"># ACID, isolation, durability, conflict handling</span></pre></div>
+<p>Twelve tests that mutate process-wide environment variables or global counters stayed in their own files so they can never race with parallel tests in a shared process, along with six benchmark-style tests. Total active test binaries dropped from ~159 to 21, while keeping every single test case running.</p>
+<p>At the same time we pruned dead code and dependencies: removing the unused <code>src/ai/</code> agent/marketplace subsystem deleted 9,925 lines across 34 files (keeping <code>POST /_api/database/{db}/ai/generate</code> intact in <code>src/server/handlers/ai.rs</code>), dropping the unused <code>sanitizer</code> dependency removed 18 transitive crates from <code>Cargo.lock</code>, and gating <code>image</code>, <code>cookie</code>, and <code>time</code> behind <code>--features lua</code> trimmed the default server build.</p>
+<p>We also split the 1,736-line root <code>CLAUDE.md</code> into a 107-line workspace index plus ten focused guides under <code>docs/internals/</code> (storage engines, query execution, columnar blocks, transactions, constraints, security, vector indexes, replication).</p>
+</section>
+
+<section id="guards"><h2>Centralizing fast-path guards and CollectionCaps</h2>
+<p>SoliDB&rsquo;s read and write throughput depends heavily on bypassing generic machinery when a query or write is simple: scanning raw bytes without JSON decoding, counting directly from an index, pushing <code>COLLECT</code> into the scan loop, or writing documents directly to KV without running hooks that are not configured.</p>
+<p>The risk of fast paths is silent drift. Every shortcut had accumulated its own hand-written <code>if</code> chain checking for <code>SAMPLE</code>, <code>SYSTEM_TIME</code>, <code>VALID_TIME</code>, <code>QUALIFY</code>, row-level security policies, or uncommitted transaction writes. Phase 4 (<code>6d61c859</code>) replaced those copies with two single sources of truth:</p>
+
+<p><strong>1. SDBQL fast-path allowlists (<code>crates/solidb-sdbql/src/sdbql/executor/execution/guards.rs</code>).</strong> All six shortcuts (<code>raw_scan</code>, <code>index_count</code>, <code>index_sort</code>, <code>scan_collect</code>, <code>scan_remove</code>, <code>block_scan</code>) now call <code>is_plain_collection_loop</code>, <code>query_allows_fast_path</code>, and <code>collection_allows_fast_path</code> with explicit opt-in structs:</p>
+
+<div class="code-card post-code"><div class="cc-bar"><span class="dotk"></span> crates/solidb-sdbql/src/sdbql/executor/execution/guards.rs</div><pre><span class="tok-kw">#[inline]</span>
+<span class="tok-kw">pub</span>(super) <span class="tok-kw">fn</span> <span class="tok-fn">is_plain_collection_loop</span>(for_clause: &amp;ForClause, allow: ForLoopAllow) -&gt; <span class="tok-kw">bool</span> {
+    <span class="tok-kw">if</span> for_clause.collection.<span class="tok-fn">is_empty</span>()
+        || for_clause.source_expression.<span class="tok-fn">is_some</span>()
+        || for_clause.sample.<span class="tok-fn">is_some</span>()
+        || for_clause.system_time.<span class="tok-fn">is_some</span>()
+        || for_clause.valid_time.<span class="tok-fn">is_some</span>()
+        || (!allow.options &amp;&amp; for_clause.options.<span class="tok-fn">is_some</span>())
+        || for_clause.source_variable.<span class="tok-fn">as_ref</span>()
+            .<span class="tok-fn">is_some_and</span>(|src| src != &amp;for_clause.collection)
+    {
+        <span class="tok-kw">return</span> <span class="tok-kw">false</span>;
+    }
+    <span class="tok-kw">true</span>
+}</pre></div>
+
+<p>When a future release adds a new modifier to <code>ForClause</code> or <code>Query</code>, adding one check here automatically makes every fast path step aside unless it explicitly opts in.</p>
+
+<p><strong>2. Collection capability bitflags (<code>crates/solidb-storage/src/storage/collection/caps.rs</code>).</strong> On the write path, <code>holds_documents_only</code> previously scanned KV index definitions up to four times per batch to check whether a collection had secondary indexes, vector indexes, counters, versioning, or foreign keys. <code>CollectionCaps(u32)</code> packs all ten write-relevant capabilities into a single bitmask computed from the cached <code>IndexMetaSnapshot</code>:</p>
+
+<div class="code-card post-code"><div class="cc-bar"><span class="dotk"></span> crates/solidb-storage/src/storage/collection/caps.rs</div><pre><span class="tok-kw">pub const</span> DOCUMENTS_ONLY_BLOCKERS: Self = Self(
+    Self::BLOB.0
+        | Self::COUNTERS.0
+        | Self::FOREIGN_KEYS.0
+        | Self::VERSIONING.0
+        | Self::VECTOR_INDEXES.0
+        | Self::CHANGE_SUBSCRIBERS.0
+        | Self::SECONDARY_INDEXES.0,
+);</pre></div>
+
+<p>Both <code>write_existing_batch</code> and the zero-decode driver path (<code>raw_write_ready</code>) now check one mask instead of re-deriving overlapping predicates.</p>
+</section>
+
+<section id="perf"><h2>Keeping the hot paths just as fast</h2>
+<p>Splitting a single crate into eight crates in Rust has one real performance pitfall: without <code>#[inline]</code> or LTO, functions that used to be inlined within one compilation unit become cross-crate calls. Before starting, our hard constraint was zero measurable regression on the release binary.</p>
+<p>Three habits kept the numbers flat:</p>
+<ul>
+  <li><strong>No new dynamic dispatch on hot loops.</strong> Cross-layer decoupling used static crate boundaries, type movement, and boot-time <code>OnceLock</code> hooks on cold control paths — never <code>dyn Trait</code> per document or per row.</li>
+  <li><strong>Explicit <code>#[inline]</code> on cross-crate leaf helpers.</strong> Hot arithmetic (<code>ExactSum</code>), KV wrappers, capability masks, and fast-path guards carry <code>#[inline]</code> so even non-LTO builds inline them across crate boundaries.</li>
+  <li><strong>Before-and-after benchmark checks.</strong> Release builds (with LTO enabled, matching shipped binaries) were run against the document and engine workloads before Phase 1 and after the final extraction. Key lookups, indexed queries, batch inserts, and <code>COLLECT</code> scans stayed within normal run-to-run variance — and <code>holds_documents_only</code> actually does less work per write batch than before thanks to <code>CollectionCaps</code>.</li>
+</ul>
+</section>
+
+<section id="limits"><h2>What this did not change</h2>
+<p>An honest postmortem says where we stopped:</p>
+<ul>
+  <li><strong>The root <code>solidb</code> crate is still 61,699 lines.</strong> It holds the HTTP/Axum handlers, the binary MessagePack driver, Lua scripting, and the stream engine. Those sit cleanly at the top of the DAG; extracting them into further crates is now mechanical whenever a second consumer appears, and not worth extra boilerplate until one does.</li>
+  <li><strong>Four intra-layer cycles remain.</strong> They live inside the same crate (for example between peer sub-modules of <code>solidb-storage</code> or <code>solidb-sdbql</code>). Breaking them would have introduced artificial trait indirection without adding a meaningful compilation boundary.</li>
+  <li><strong>No wire format, HTTP route, or SDBQL behaviour changed</strong> — except the removal of the unused <code>/ai/contributions</code>…<code>/ai/recovery</code> endpoints from <code>src/ai/</code>. Every existing data directory opens untouched.</li>
+</ul>
+</section>
+
+</div>
+<footer class="post-footer wrap-narrow">
+  <a href="/blog">← Back to the blog</a>
+</footer>
+</article>

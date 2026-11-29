@@ -38,7 +38,7 @@
 </head>
 <body class="soli-body docs-body">
 
-  <!-- top bar — redesigned: brand + centered command-palette trigger + links -->
+  <!-- top bar: brand + centered command-palette trigger + links -->
   <header class="nav docs-nav">
     <div class="docs-nav-inner">
       <div class="docs-nav-left">
@@ -46,14 +46,8 @@
           <i class="fas fa-bars"></i>
         </label>
         <a class="brand" href="/" aria-label="SoliDB home">
-          <span class="mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <ellipse cx="12" cy="6" rx="7.5" ry="3"></ellipse>
-              <path d="M4.5 6v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6"></path>
-              <path d="M4.5 12v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6"></path>
-            </svg>
-          </span>
-          SoliDB
+          <%- partial("shared/brand_mark", {}) %>
+          <span>SoliDB</span>
           <span class="docs-tag">Docs</span>
         </a>
       </div>
@@ -91,19 +85,41 @@
       <div class="docs-prose">
         <%= yield %>
       </div>
+
+      <% pager = docs_prev_next(current_page) %>
+      <% if pager["prev"] != nil or pager["next"] != nil %>
+        <nav class="docs-pager" aria-label="Page navigation">
+          <% if pager["prev"] != nil %>
+            <a class="docs-pager-link" href="<%= pager["prev"]["path"] %>">
+              <span class="docs-pager-dir">← Previous</span>
+              <span class="docs-pager-label"><%= pager["prev"]["label"] %></span>
+            </a>
+          <% end %>
+          <% if pager["next"] != nil %>
+            <a class="docs-pager-link docs-pager-next" href="<%= pager["next"]["path"] %>">
+              <span class="docs-pager-dir">Next →</span>
+              <span class="docs-pager-label"><%= pager["next"]["label"] %></span>
+            </a>
+          <% end %>
+        </nav>
+      <% end %>
     </main>
+
+    <aside class="docs-toc" id="docs-toc" aria-label="On this page" hidden>
+      <p class="docs-toc-title">On this page</p>
+      <ul class="docs-toc-list" id="docs-toc-list"></ul>
+    </aside>
   </div>
 
-  <!-- search modal -->
-  <div id="docs-search-modal" class="hidden" style="position:fixed; inset:0; z-index:200; display:none; align-items:flex-start; justify-content:center; padding-top:14vh; background:var(--scrim);">
-    <div style="width:100%; max-width:600px; background:var(--ink-850); border:1px solid var(--line-strong); border-radius:4px; overflow:hidden; box-shadow:var(--shadow-pop);">
-      <div style="display:flex; align-items:center; gap:10px; padding:14px 16px; border-bottom:1px solid var(--line);">
-        <i class="fas fa-search" style="color:var(--paper-faint);"></i>
-        <input type="text" id="docs-search-input" placeholder="Search pages, SDBQL syntax &amp; functions…" autocomplete="off"
-               style="flex:1; background:transparent; border:0; outline:none; color:var(--paper); font-size:14px; font-family:var(--font-sans);">
-        <kbd style="font-family:var(--font-mono); font-size:10px; padding:2px 6px; border:1px solid var(--line); border-radius:4px; color:var(--paper-faint);">ESC</kbd>
+  <!-- command palette search modal -->
+  <div id="docs-search-modal" class="ds-modal" role="dialog" aria-modal="true" aria-label="Search documentation">
+    <div class="ds-dialog">
+      <div class="ds-header">
+        <i class="fas fa-search" aria-hidden="true"></i>
+        <input type="text" id="docs-search-input" class="ds-input" placeholder="Search pages, SDBQL syntax &amp; functions…" autocomplete="off">
+        <kbd class="ds-esc">ESC</kbd>
       </div>
-      <div id="docs-search-results" style="max-height:52vh; overflow-y:auto;"></div>
+      <div id="docs-search-results" class="ds-results"></div>
       <div class="ds-foot">
         <span><span class="kb">↑</span><span class="kb">↓</span> navigate</span>
         <span><span class="kb">↵</span> open</span>
@@ -125,7 +141,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/go.min.js"></script>
   <script src="<%= public_path("js/docs-search.js") %>"></script>
   <script>
-    // SDBQL grammar for highlight.js (ported from the old docs site)
+    // SDBQL grammar for highlight.js + code copy buttons + language pills
     if (window.hljs) {
       hljs.registerLanguage('sdbql', function(hljs) {
         return {
@@ -154,12 +170,21 @@
         try { hljs.highlightElement(block); } catch (e) {}
       });
 
-      // copy buttons
       document.querySelectorAll('.docs-prose pre').forEach(function(pre) {
         var wrap = document.createElement('div');
         wrap.className = 'code-wrap';
         pre.parentNode.insertBefore(wrap, pre);
         wrap.appendChild(pre);
+
+        var codeEl = pre.querySelector('code');
+        var langMatch = codeEl && codeEl.className.match(/language-([a-z0-9]+)/i);
+        if (langMatch) {
+          var badge = document.createElement('span');
+          badge.className = 'code-lang';
+          badge.textContent = langMatch[1];
+          wrap.appendChild(badge);
+        }
+
         var btn = document.createElement('button');
         btn.className = 'copy-btn';
         btn.type = 'button';
@@ -180,9 +205,64 @@
       });
     }
 
+    // Dynamic "On this page" TOC with IntersectionObserver scroll-spy
+    (function() {
+      var prose = document.querySelector('.docs-prose');
+      var toc = document.getElementById('docs-toc');
+      var list = document.getElementById('docs-toc-list');
+      if (!prose || !toc || !list || prose.querySelector('.dh')) return;
+
+      var headings = Array.prototype.slice.call(prose.querySelectorAll('h2, h3')).filter(function(h) {
+        var txt = (h.textContent || '').trim();
+        return txt.length > 0 && txt !== 'Table of Contents' && !h.closest('[id^="fn-"]');
+      });
+      if (headings.length < 2) return;
+
+      var used = {};
+      var links = [];
+      headings.forEach(function(h) {
+        if (!h.id) {
+          var slug = h.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'section';
+          var unique = slug, n = 2;
+          while (used[unique] || document.getElementById(unique)) { unique = slug + '-' + (n++); }
+          h.id = unique;
+        }
+        used[h.id] = true;
+
+        var li = document.createElement('li');
+        var a = document.createElement('a');
+        a.className = 'docs-toc-link' + (h.tagName === 'H3' ? ' is-sub' : '');
+        a.href = '#' + h.id;
+        a.textContent = h.textContent.trim();
+        li.appendChild(a);
+        list.appendChild(li);
+        links.push({ el: h, link: a });
+      });
+
+      toc.hidden = false;
+
+      if ('IntersectionObserver' in window) {
+        var activeLink = null;
+        var setActive = function(link) {
+          if (activeLink === link) return;
+          if (activeLink) activeLink.classList.remove('is-active');
+          activeLink = link;
+          if (activeLink) activeLink.classList.add('is-active');
+        };
+        setActive(links[0].link);
+        var obs = new IntersectionObserver(function(entries) {
+          entries.forEach(function(entry) {
+            if (entry.isIntersecting) {
+              var found = links.find(function(x) { return x.el === entry.target; });
+              if (found) setActive(found.link);
+            }
+          });
+        }, { rootMargin: '-84px 0px -70% 0px', threshold: 0 });
+        links.forEach(function(x) { obs.observe(x.el); });
+      }
+    })();
+
     // Centre the active item in the sidebar by scrolling the sidebar alone.
-    // scrollIntoView would also scroll the window, cancelling nav.js's
-    // scroll-to-top after a link click (this script re-runs on every visit).
     (function() {
       var side = document.querySelector('.docs-side');
       var active = side && side.querySelector('.active');

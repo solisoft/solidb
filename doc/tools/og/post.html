@@ -5,26 +5,26 @@
 <title>SoliDB — blog post share card</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400..600&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
 <style>
   /* The share card of one blog post: its headline beside its first figure.
      tools/og/posts.py fills the three slots below and screenshots the page.
-     Same tokens and ink band as og.html; always the light theme. */
+     Matches the site's Forged Precision dark obsidian + copper identity. */
   :root {
-    --bg: #e9e3d6;
-    --surface: #efeadf;
-    --sunken: #ded7c8;
-    --text: #1a1915;
-    --text-2: #433f36;
-    --text-3: #5e5849;
-    --rule: #cfc6b3;
-    --rule-strong: #b3a88f;
-    --accent: #a02d0a;
-    --data: #1b5499;
-    --error: #b42318;
-    --font-sans: "IBM Plex Sans", system-ui, sans-serif;
-    --font-display: "Newsreader", Georgia, serif;
-    --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+    --bg: #0a0b0e;
+    --surface: #11141a;
+    --sunken: #07080b;
+    --text: #f2f4f8;
+    --text-2: #a2aab8;
+    --text-3: #6d7688;
+    --rule: #1e232e;
+    --rule-strong: #2c3342;
+    --accent: #ea7b3b;
+    --data: #5cb4f6;
+    --error: #f87171;
+    --font-sans: "Inter", system-ui, sans-serif;
+    --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
   }
 
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -61,19 +61,20 @@
   }
   h1 {
     font-family: var(--font-display);
-    font-weight: 400;
-    font-size: 46px;
+    font-weight: 700;
+    font-size: 44px;
     line-height: 1.08;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.028em;
     text-wrap: balance;
   }
-  .meta { margin-top: 22px; font-size: 18px; color: var(--text-3); }
+  .meta { margin-top: 22px; font-family: var(--font-mono); font-size: 16px; color: var(--text-3); }
 
-  /* The figure, ruled like .post-figure on the site. */
+  /* The figure, framed like .post-figure on the site. */
   .figure {
-    border-top: 2px solid var(--text);
-    border-bottom: 1px solid var(--rule);
-    padding: 16px 0 12px;
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: 10px;
+    padding: 18px 18px 14px;
   }
   .figure svg { display: block; width: 100%; height: auto; max-height: 410px; }
 
@@ -97,17 +98,18 @@
 
   .band {
     flex: none;
-    height: 88px;
+    height: 84px;
     padding: 0 64px;
-    background: var(--text);
-    color: var(--bg);
+    background: var(--surface);
+    border-top: 1px solid var(--rule-strong);
+    color: var(--text);
     display: flex;
     align-items: center;
     justify-content: space-between;
   }
-  .band .word { font-family: var(--font-display); font-size: 34px; font-weight: 500; letter-spacing: -0.01em; }
-  .band .word span { font-family: var(--font-sans); font-size: 22px; font-weight: 400; opacity: 0.7; margin-left: 14px; }
-  .band .url { font-family: var(--font-mono); font-size: 20px; opacity: 0.8; }
+  .band .word { font-family: var(--font-display); font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+  .band .word span { font-family: var(--font-mono); font-size: 16px; font-weight: 500; color: var(--accent); margin-left: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
+  .band .url { font-family: var(--font-mono); font-size: 18px; color: var(--text-3); }
 </style>
 </head>
 <body>

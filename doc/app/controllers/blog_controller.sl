@@ -72,6 +72,30 @@ class BlogController < Controller
   def posts
     return [
       {
+        "slug": "splitting-solidb-into-eight-crates",
+        "title": "Splitting a 220,000-line Rust database into eight crates",
+        "date": "2026-11-29",
+        "display_date": "November 29, 2026",
+        "summary": "SoliDB grew into one ~220,000-line crate with 17 cross-module dependency cycles, ~159 "
+        + "integration test binaries, and fast-path guards duplicated across six execution shortcuts. "
+        + "Over eight commits we split it into an eight-crate acyclic workspace, consolidated the tests "
+        + "into 21 binaries, centralized fast-path guards and CollectionCaps, and kept hot-path performance flat.",
+        "tags": ["Architecture", "Internals", "Rust"],
+        "read_minutes": 10
+      },
+      {
+        "slug": "sdbql-collect-aggregates-without-into",
+        "title": "Fourteen new COLLECT aggregates, so you can drop INTO g",
+        "date": "2026-11-29",
+        "display_date": "November 29, 2026",
+        "summary": "COLLECT … AGGREGATE adds ARG_MIN / ARG_MAX, six conditional *_IF aggregates, "
+        + "ANY_VALUE, FIRST / LAST, BOOL_AND / BOOL_OR, and STRING_AGG — replacing the patterns that "
+        + "used to require COLLECT … INTO g and hold every row in memory. Every aggregate merges "
+        + "cleanly across parallel scans and ROLLUP / CUBE subtotals.",
+        "tags": ["SDBQL", "Query language", "Aggregations"],
+        "read_minutes": 8
+      },
+      {
         "slug": "solidb-against-arcadedb",
         "title": "SoliDB against ArcadeDB, across five benchmarks",
         "date": "2026-11-25",

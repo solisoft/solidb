@@ -170,4 +170,19 @@ describe("Docs pages") do
     response = get("/docs/not-a-real-page")
     expect(res_status(response)).to_equal(404)
   end
+
+  test("docs pages include prev/next pagination and the on-this-page TOC") do
+    first = res_body(get("/docs/getting-started"))
+    expect(first.include?("id=\"docs-toc\"")).to_equal(true)
+    expect(first.include?("class=\"docs-pager\"")).to_equal(true)
+    expect(first.include?("Next →")).to_equal(true)
+    expect(first.include?("← Previous")).to_equal(false)
+
+    mid = res_body(get("/docs/changelog"))
+    expect(mid.include?("← Previous")).to_equal(true)
+    expect(mid.include?("Next →")).to_equal(true)
+
+    hub = res_body(get("/docs"))
+    expect(hub.include?("class=\"docs-pager\"")).to_equal(false)
+  end
 end

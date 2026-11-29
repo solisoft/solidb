@@ -9,6 +9,21 @@
     </p>
   </div>
 
+  <!-- Unreleased -->
+  <section id="unreleased" class="mb-16 scroll-mt-24">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
+      <h2 class="text-3xl font-bold text-white">Unreleased</h2>
+      <span class="text-sm font-medium text-gray-400">on <code>main</code></span>
+    </div>
+    <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
+      <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
+        <li><strong class="text-white">New <code>COLLECT … AGGREGATE</code> functions</strong> &mdash; adds <code>ARG_MAX</code> / <code>MAX_BY</code>, <code>ARG_MIN</code> / <code>MIN_BY</code>, conditional aggregates (<code>COUNT_IF</code>, <code>SUM_IF</code>, <code>AVG_IF</code>, <code>MIN_IF</code>, <code>MAX_IF</code>, <code>COUNT_DISTINCT_IF</code>), <code>ANY_VALUE</code>, <code>FIRST</code> / <code>LAST</code>, <code>BOOL_AND</code> / <code>EVERY</code>, <code>BOOL_OR</code>, and <code>STRING_AGG</code> / <code>GROUP_CONCAT</code>, merging cleanly across threads, <code>ROLLUP</code> / <code>CUBE</code> subtotals, and shards. See <a href="/blog/sdbql-collect-aggregates-without-into" class="text-cyan-400 hover:underline">Fourteen new COLLECT aggregates, so you can drop INTO g</a>.</li>
+        <li><strong class="text-white">Eight-crate acyclic workspace &amp; architectural cleanup</strong> &mdash; split the ~220k-line Rust server into <code>solidb-types</code>, <code>solidb-kv</code>, <code>solidb-sql</code>, <code>solidb-cli</code>, <code>solidb-storage</code>, <code>solidb-cluster</code>, <code>solidb-sdbql</code>, and root <code>solidb</code>, eliminating all 17 cross-layer module cycles, consolidating 145 standalone integration test files into 9 harnesses (21 active test binaries), trimming dead/ungated dependencies, and centralizing SDBQL fast-path guards (<code>guards.rs</code>) and <code>CollectionCaps</code> bitflags (<code>caps.rs</code>). See <a href="/blog/splitting-solidb-into-eight-crates" class="text-cyan-400 hover:underline">Splitting a 220,000-line Rust database into eight crates</a>.</li>
+        <li><strong class="text-white">Breaking: removed unused <code>src/ai/</code> subsystem</strong> &mdash; drops the unused agent contribution/marketplace/validation endpoints (<code>/ai/contributions</code>, <code>/ai/tasks</code>, <code>/ai/agents</code>, <code>/ai/marketplace</code>, <code>/ai/learning</code>, <code>/ai/recovery</code>, <code>/_api/ai/validate</code>), the background <code>RecoveryWorker</code>, and Lua <code>solidb.ai</code> bindings. <code>POST /_api/database/{db}/ai/generate</code> is unchanged.</li>
+      </ul>
+    </div>
+  </section>
+
   <!-- 3.1.2 -->
   <section id="v3-1-2" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">

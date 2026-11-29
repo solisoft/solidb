@@ -46,14 +46,8 @@
 <header class="nav">
   <div class="wrap nav-inner">
     <a class="brand" href="/" aria-label="SoliDB home">
-      <span class="mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <ellipse cx="12" cy="6" rx="7.5" ry="3"></ellipse>
-          <path d="M4.5 6v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6"></path>
-          <path d="M4.5 12v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6"></path>
-        </svg>
-      </span>
-      SoliDB
+      <%- partial("shared/brand_mark", {}) %>
+      <span>SoliDB</span>
     </a>
 
     <%# The home page's menu: its section links point back at it. %>
@@ -68,7 +62,10 @@
 
     <div class="nav-right">
       <a class="btn btn-ghost btn-sm" href="/blog/feed.xml">Feed</a>
-      <a class="btn btn-ghost btn-sm" href="https://github.com/solisoft/solidb">GitHub</a>
+      <a class="btn btn-ghost btn-sm" href="https://github.com/solisoft/solidb">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+        GitHub
+      </a>
       <%- partial("shared/theme_toggle", {}) %>
     </div>
   </div>
@@ -80,6 +77,31 @@
 
 <footer class="foot">
   <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="brand" href="/"><%- partial("shared/brand_mark", {}) %><span>SoliDB</span></a>
+        <p class="foot-tagline">Engineering notes, benchmarks, and release postmortems from the SoliDB team.</p>
+      </div>
+      <div class="foot-col">
+        <p class="foot-col-title">Documentation</p>
+        <a href="/docs">Documentation</a>
+        <a href="/docs/getting-started">Getting Started</a>
+        <a href="/docs/sdbql">SDBQL Reference</a>
+        <a href="/docs/api">HTTP API</a>
+      </div>
+      <div class="foot-col">
+        <p class="foot-col-title">Blog</p>
+        <a href="/blog">All posts</a>
+        <a href="/blog/feed.xml">Atom feed</a>
+        <a href="/docs/changelog">Changelog</a>
+      </div>
+      <div class="foot-col">
+        <p class="foot-col-title">Project</p>
+        <a href="/">Home</a>
+        <a href="https://github.com/solisoft/solidb">GitHub</a>
+        <a href="https://github.com/solisoft/solidb/releases">Releases</a>
+      </div>
+    </div>
     <div class="foot-bottom">
       <span>© SoliSoft · O'Saasy License</span>
       <span><a href="/docs">Documentation</a> · <a href="/blog/feed.xml">Atom feed</a> · <a href="https://github.com/solisoft/solidb/releases">Releases</a></span>

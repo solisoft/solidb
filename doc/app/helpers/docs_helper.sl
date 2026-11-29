@@ -300,3 +300,26 @@ def docs_pages()
     end
     return pages
 end
+
+# Adjacent sidebar pages for the prev/next footer on a docs page.
+def docs_prev_next(slug)
+    return {"prev": nil, "next": nil} if slug == "index"
+
+    norm = slug == "getting-started-changelog" ? "changelog" : slug
+    target = "/docs/" + norm
+    pages = docs_pages()
+    idx = -1
+    i = 0
+    while i < pages.length
+        if pages[i]["path"] == target
+            idx = i
+            break
+        end
+        i = i + 1
+    end
+    return {"prev": nil, "next": nil} if idx < 0
+
+    prev_page = idx > 0 ? pages[idx - 1] : nil
+    next_page = idx + 1 < pages.length ? pages[idx + 1] : nil
+    return {"prev": prev_page, "next": next_page}
+end

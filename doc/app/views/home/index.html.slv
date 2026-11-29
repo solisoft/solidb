@@ -7,7 +7,7 @@
 
 <header class="nav">
   <div class="wrap nav-inner">
-    <a class="brand" href="/" aria-label="SoliDB home">SoliDB <%- partial("shared/version_pill", {}) %></a>
+    <a class="brand" href="/" aria-label="SoliDB home"><%- partial("shared/brand_mark", {}) %><span>SoliDB</span> <%- partial("shared/version_pill", {}) %></a>
 
     <nav class="nav-links" aria-label="Primary">
       <a href="#perf">Performance</a>
@@ -19,7 +19,10 @@
     </nav>
 
     <div class="nav-right">
-      <a class="btn btn-ghost btn-sm" href="https://github.com/solisoft/solidb">GitHub</a>
+      <a class="btn btn-ghost btn-sm" href="https://github.com/solisoft/solidb">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+        GitHub
+      </a>
       <%- partial("shared/theme_toggle", {}) %>
     </div>
   </div>
@@ -31,6 +34,7 @@
 <section class="hero">
   <div class="wrap hero-grid">
     <div>
+      <div class="hero-badge"><span class="hero-badge-dot" aria-hidden="true"></span><span>Rust · solistore · Multi-model engine</span></div>
       <h1>Seven data models in one server.</h1>
 
       <%# One row per model: its name, and the SDBQL that reads it. A model
@@ -55,7 +59,7 @@
       </p>
       <div class="hero-cta">
         <a class="btn btn-primary" href="/docs/getting-started">Read the getting-started guide</a>
-        <a class="btn-link" href="/docs/changelog">What changed in the latest release</a>
+        <a class="btn btn-ghost" href="/docs/changelog">Latest release notes</a>
       </div>
       <p class="hero-meta">O'Saasy License · Rust, on solistore · HTTP, WebSocket and a MessagePack driver</p>
     </div>
@@ -65,6 +69,10 @@
         "abridged" where lines were cut. Add a slide only with its source.
         Script at the bottom of this file; without JS the first slide shows. %>
     <section class="capture slideshow" aria-roledescription="carousel" aria-label="Captured from real servers" data-slideshow>
+      <div class="capture-top">
+        <span class="capture-label"><span class="capture-dots" aria-hidden="true"><i></i><i></i><i></i></span>captured-session.sdbql</span>
+        <span class="capture-label">real server output</span>
+      </div>
       <div class="slide-tabs" role="tablist" aria-label="Features">
         <button type="button" role="tab" id="st-tx" aria-controls="sl-tx" aria-selected="true">Transactions</button>
         <button type="button" role="tab" id="st-col" aria-controls="sl-col" aria-selected="false" tabindex="-1">Columnar</button>
@@ -199,7 +207,10 @@ Full sync complete, final sequence: 5
 <section class="sec" id="perf">
   <div class="wrap">
     <div class="sec-head">
-      <h2>Measured against the databases built for each job.</h2>
+      <div class="sec-head-title">
+        <span class="eyebrow">Benchmarks</span>
+        <h2>Measured against the databases built for each job.</h2>
+      </div>
       <p>
         Five workloads, each against the databases people choose for it, on one machine (an AMD Ryzen 9
         9950X), each database alone in a container of 4 cores and 16&nbsp;GB. Every chart starts at 0 and
@@ -564,10 +575,13 @@ Full sync complete, final sequence: 5
 </section>
 
 <!-- ========================== CLUSTERING ========================== -->
-<section class="sec" id="cluster">
+<section class="sec sec-band" id="cluster">
   <div class="wrap">
     <div class="sec-head">
-      <h2>A cluster is a peer and a keyfile.</h2>
+      <div class="sec-head-title">
+        <span class="eyebrow">Distributed</span>
+        <h2>A cluster is a peer and a keyfile.</h2>
+      </div>
       <p>
         A new node names one existing member with <code class="mono">--peer</code>. It
         learns the other members from that member's answer, then pulls the data that
@@ -666,7 +680,10 @@ $ curl -u admin:… 10.0.0.3:6745/_api/cluster/status</pre>
 <section class="sec" id="query">
   <div class="wrap">
     <div class="sec-head">
-      <h2>The same query shape for every model.</h2>
+      <div class="sec-head-title">
+        <span class="eyebrow">SDBQL</span>
+        <h2>The same query shape for every model.</h2>
+      </div>
       <p>
         <code class="mono">FOR … RETURN</code> walks a graph, ranks vectors and buckets a
         time series. The query text is shown without invented output: run it against
@@ -712,7 +729,10 @@ $ curl -u admin:… 10.0.0.3:6745/_api/cluster/status</pre>
 <section class="sec sec-band" id="limits">
   <div class="wrap">
     <div class="sec-head">
-      <h2>What it will not do for you.</h2>
+      <div class="sec-head-title">
+        <span class="eyebrow">Boundaries</span>
+        <h2>What it will not do for you.</h2>
+      </div>
       <p>Written down here so you find them before production does. Each one is also in the docs.</p>
     </div>
 
@@ -749,7 +769,10 @@ $ curl -u admin:… 10.0.0.3:6745/_api/cluster/status</pre>
 <section class="sec" id="releases">
   <div class="wrap">
     <div class="sec-head">
-      <h2>Recent releases, and what each one fixed.</h2>
+      <div class="sec-head-title">
+        <span class="eyebrow">Engineering log</span>
+        <h2>Recent releases, and what each one fixed.</h2>
+      </div>
       <p>Each one starts from the bug, not the feature: in a post where there is one, otherwise in its changelog entry. The full list is in the <a class="text-link" href="/docs/changelog">changelog</a>.</p>
     </div>
 
@@ -794,9 +817,10 @@ $ curl -u admin:… 10.0.0.3:6745/_api/cluster/status</pre>
 </section>
 
 <!-- ========================= QUICK START ========================= -->
-<section class="sec" id="start">
+<section class="sec sec-band" id="start">
   <div class="wrap qs">
     <div>
+      <span class="eyebrow">Quick start</span>
       <h2>Build it and run it.</h2>
       <p>
         The storage engine is pure Rust, but a few dependencies are C (zstd, jemalloc),
@@ -809,13 +833,19 @@ $ curl -u admin:… 10.0.0.3:6745/_api/cluster/status</pre>
         <a class="text-link" href="/docs/clients">Clients in the docs</a>.
       </p>
     </div>
-    <pre class="shell"><span class="dim"># Debian / Ubuntu build dependencies</span>
+    <div class="shell-card">
+      <div class="shell-bar">
+        <span>terminal · build &amp; run</span>
+        <button type="button" class="shell-copy" data-copy-shell>Copy</button>
+      </div>
+      <pre class="shell" data-shell-code><span class="dim"># Debian / Ubuntu build dependencies</span>
 $ apt-get install build-essential clang libclang-dev \
     pkg-config libssl-dev libzstd-dev
 
 $ git clone https://github.com/solisoft/solidb
 $ cd solidb &amp;&amp; cargo install --path .
 $ solidb --port 6745 --data-dir ./data</pre>
+    </div>
   </div>
 </section>
 
@@ -823,21 +853,56 @@ $ solidb --port 6745 --data-dir ./data</pre>
 
 <!-- ============================ FOOTER ============================ -->
 <footer class="foot">
-  <div class="wrap foot-row">
-    <div class="foot-brand">
-      <a class="brand" href="/">SoliDB</a>
-      <span>SoliSoft · O'Saasy License</span>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div>
+        <a class="brand" href="/"><%- partial("shared/brand_mark", {}) %><span>SoliDB</span></a>
+        <p class="foot-tagline">Multi-model database written in Rust. Documents, graphs, vectors, full-text, time series, columnar and geo behind one engine.</p>
+      </div>
+      <div class="foot-col">
+        <p class="foot-col-title">Documentation</p>
+        <a href="/docs/getting-started">Getting Started</a>
+        <a href="/docs/sdbql">SDBQL Reference</a>
+        <a href="/docs/api">HTTP API</a>
+        <a href="/docs/clients">Official Clients</a>
+      </div>
+      <div class="foot-col">
+        <p class="foot-col-title">Engine</p>
+        <a href="/docs/storage-engine">solistore &amp; RocksDB</a>
+        <a href="/docs/cluster">Clustering</a>
+        <a href="/docs/sharding">Sharding</a>
+        <a href="/docs/transactions">Transactions</a>
+      </div>
+      <div class="foot-col">
+        <p class="foot-col-title">Project</p>
+        <a href="/blog">Blog</a>
+        <a href="/docs/changelog">Changelog</a>
+        <a href="/blog/feed.xml">Atom feed</a>
+        <a href="https://github.com/solisoft/solidb">GitHub</a>
+        <a href="https://github.com/solisoft/solidb/releases">Releases</a>
+      </div>
     </div>
-    <span class="foot-note">Claims on this page last checked against v2.2.1</span>
-    <nav class="foot-links" aria-label="Footer">
-      <a href="/docs">Docs</a>
-      <a href="/blog">Blog</a>
-      <a href="/blog/feed.xml">Atom feed</a>
-      <a href="https://github.com/solisoft/solidb">GitHub</a>
-      <a href="https://github.com/solisoft/solidb/releases">Releases</a>
-    </nav>
+    <div class="foot-bottom">
+      <span>SoliSoft · O'Saasy License</span>
+      <span>Claims on this page last checked against v2.2.1</span>
+    </div>
   </div>
 </footer>
+
+<script>
+  (function () {
+    var btn = document.querySelector("[data-copy-shell]");
+    var code = document.querySelector("[data-shell-code]");
+    if (!btn || !code) return;
+    btn.addEventListener("click", function () {
+      var cmd = "git clone https://github.com/solisoft/solidb\ncd solidb && cargo install --path .\nsolidb --port 6745 --data-dir ./data";
+      navigator.clipboard.writeText(cmd).then(function () {
+        btn.textContent = "Copied";
+        setTimeout(function () { btn.textContent = "Copy"; }, 1800);
+      });
+    });
+  })();
+</script>
 
 <script>
   // Performance tabs: without this script every benchmark is shown, one

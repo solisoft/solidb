@@ -18,6 +18,8 @@ describe("BlogController", fn() {
 
   test("every listed post renders with its title", fn() {
     posts = {
+      "splitting-solidb-into-eight-crates": "Breaking seventeen cross-module cycles",
+      "sdbql-collect-aggregates-without-into": "COUNT_DISTINCT_IF",
       "solidb-against-arcadedb": "Five first passes we set aside",
       "foreign-keys-in-a-document-database": "Why the application cannot do it",
       "durability-and-transactions": "The bug the bank found",
@@ -46,8 +48,8 @@ describe("BlogController", fn() {
 
   test("the index links every post, newest first", fn() {
     body = res_body(get("/blog"))
-    expect(body.split("class=\"post-card\"").length()).to_equal(25)
-    newest = body.index_of("/blog/solidb-against-arcadedb")
+    expect(body.split("class=\"post-card\"").length()).to_equal(27)
+    newest = body.index_of("/blog/splitting-solidb-into-eight-crates")
     oldest = body.index_of("/blog/backups-checkpoints-vs-dumps")
     expect(newest > 0 && newest < oldest).to_equal(true)
   })
