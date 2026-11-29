@@ -7,8 +7,6 @@
 //! it, `engine` is `engine_off.rs`: scripts and services are stored and
 //! routed as usual and refused when run, as `--no-lua` refuses them.
 
-#[cfg(feature = "lua")]
-mod ai_bindings;
 mod auth;
 pub mod channel_manager;
 #[cfg(feature = "lua")]

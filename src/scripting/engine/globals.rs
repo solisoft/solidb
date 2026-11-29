@@ -12,7 +12,7 @@ use crate::scripting::file_handling::*;
 use crate::scripting::http_helpers::*;
 use crate::scripting::types::ScriptContext;
 use crate::scripting::validation::*;
-use crate::scripting::{ai_bindings, auth, lua_globals};
+use crate::scripting::{auth, lua_globals};
 use crate::sdbql::parser::parse;
 use crate::storage::StorageEngine;
 use crate::stream::StreamManager;
@@ -246,7 +246,6 @@ pub struct ScriptNeeds {
     pub solidb_auth: bool,
     pub solidb_env: bool,
     pub solidb_file: bool,
-    pub solidb_ai: bool,
     pub solidb_stream: bool,
 }
 
@@ -263,7 +262,6 @@ impl ScriptNeeds {
             solidb_file: code.contains("solidb.file")
                 || code.contains("solidb.upload")
                 || code.contains("solidb.image"),
-            solidb_ai: code.contains("solidb.ai"),
             solidb_stream: code.contains("solidb.stream"),
         }
     }
@@ -277,7 +275,6 @@ impl ScriptNeeds {
             || self.solidb_auth
             || self.solidb_env
             || self.solidb_file
-            || self.solidb_ai
             || self.solidb_stream
     }
 }
@@ -314,7 +311,6 @@ pub fn setup_request_globals_selective(
         solidb_auth: true,
         solidb_env: true,
         solidb_file: true,
-        solidb_ai: true,
         solidb_stream: true,
     };
     let needs = needs.unwrap_or(&all);
@@ -381,7 +377,6 @@ pub fn setup_request_globals_selective(
         || needs.solidb_auth
         || needs.solidb_env
         || needs.solidb_file
-        || needs.solidb_ai
         || needs.solidb_stream;
 
     let solidb: Option<mlua::Table> = if needs_solidb {
@@ -427,16 +422,6 @@ pub fn setup_request_globals_selective(
     if needs.solidb_file {
         if let Some(ref solidb) = solidb {
             setup_file_functions(lua, solidb, &engine.storage, db_name)?;
-        }
-    }
-
-    if needs.solidb_ai {
-        if let Some(ref solidb) = solidb {
-            let ai_table = ai_bindings::create_ai_table(lua, engine.storage.clone(), db_name)
-                .map_err(|e| DbError::InternalError(format!("Failed to create AI table: {}", e)))?;
-            solidb
-                .set("ai", ai_table)
-                .map_err(|e| DbError::InternalError(format!("Failed to set solidb.ai: {}", e)))?;
         }
     }
 
@@ -1879,13 +1864,6 @@ pub fn setup_lua_globals(
     solidb
         .set("env", env_table)
         .map_err(|e| DbError::InternalError(format!("Failed to set solidb.env: {}", e)))?;
-
-    // Add AI bindings (solidb.ai.*)
-    let ai_table = ai_bindings::create_ai_table(lua, engine.storage.clone(), db_name)
-        .map_err(|e| DbError::InternalError(format!("Failed to create AI table: {}", e)))?;
-    solidb
-        .set("ai", ai_table)
-        .map_err(|e| DbError::InternalError(format!("Failed to set solidb.ai: {}", e)))?;
 
     globals
         .set("solidb", solidb)

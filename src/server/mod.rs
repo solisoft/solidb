@@ -1,4 +1,3 @@
-pub mod ai_handlers;
 pub mod auth;
 pub mod authorization;
 pub mod authz_middleware;

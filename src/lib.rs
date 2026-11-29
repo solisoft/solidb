@@ -21,9 +21,6 @@ pub mod ttl;
 // Synchronization module (new architecture)
 pub mod sync;
 
-// AI-augmented database module
-pub mod ai;
-
 // Stream Processing module
 pub mod stream;
 

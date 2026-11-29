@@ -866,11 +866,6 @@ kubectl -n solidb get pods -w</pre>
                       <td class="p-3">Accept replication connections that do not authenticate with the keyfile. <code class="text-amber-400">SOLIDB_REQUIRE_KEYFILE=true</code> overrides it. Leave it off outside a test bench.</td>
                     </tr>
                     <tr>
-                      <td class="p-3 font-mono text-indigo-400">SOLIDB_ENABLE_AI_VALIDATION</td>
-                      <td class="p-3">false</td>
-                      <td class="p-3">Enables the AI validation endpoints (<code class="text-amber-400">/_api/ai/validate</code>…), which run <code class="text-amber-400">cargo</code> on the server host. They also require a global admin. Development hosts only.</td>
-                    </tr>
-                    <tr>
                       <td class="p-3 font-mono text-indigo-400">SOLIDB_ALLOW_WEBHOOK_LOOPBACK</td>
                       <td class="p-3">false</td>
                       <td class="p-3">Let trigger webhooks target loopback addresses (<code class="text-amber-400">127.0.0.1</code>, <code class="text-amber-400">::1</code>, <code class="text-amber-400">localhost</code>). Development only.</td>
