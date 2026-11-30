@@ -343,6 +343,11 @@ var SDBQL_KEYWORDS = [
 ["RECURSIVE","WITH RECURSIVE t AS (anchor UNION ALL step)","Walk hierarchies: the step re-runs on the previous iteration's rows until empty.","/docs/sdbql-cte"],
 ["NONE","NONE x IN arr SATISFIES cond","True when no element satisfies. Function form: NONE(arr, x -> cond).","/docs/sdbql-operators#op-none"],
 ["KEEP","COLLECT … INTO g KEEP v1, v2","Restrict which variables are stored in COLLECT group arrays.","/docs/sdbql-aggregations"],
+["QUALIFY","QUALIFY ROW_NUMBER() OVER (…) <= 3","Filter rows on window functions, after the body and before SORT.","/docs/sdbql-syntax#qualify"],
+["EXPLAIN","EXPLAIN [ANALYZE] FOR … RETURN …","Return the query plan as one row; ANALYZE runs a read and adds timings.","/docs/sdbql-syntax#explain"],
+["OVER","fn() OVER (PARTITION BY … ORDER BY …)","Window function call: numbered or ranked over a partition of the rows.","/docs/sdbql-aggregations#window-functions"],
+["ROLLUP","COLLECT a = x, b = y ROLLUP AGGREGATE …","Add subtotal rows for each prefix of the group variables, then a grand total.","/docs/sdbql-aggregations#rollup-cube"],
+["CUBE","COLLECT a = x, b = y CUBE AGGREGATE …","Add a subtotal row for every subset of the group variables.","/docs/sdbql-aggregations#rollup-cube"],
 ["LIKE","FILTER str LIKE \"%foo%\"","Pattern-match a string with % / _ wildcards.","/docs/sdbql-operators"]
 ];
 
@@ -370,7 +375,36 @@ var EXTRA_FUNCS = [
 ["RAG_PIPELINE","RAG_PIPELINE(name, query_vector, options?)","Run a stored retrieve→expand→rerank pipeline defined in the _rag_pipelines collection (GRAPH_RAG retrieval + rerank + limit).","graph","/docs/graph-rag#rag-pipeline"],
 ["DOC_AS_OF","DOC_AS_OF(collection, key, timestamp)","Time-travel read: the document as it was at a past time (epoch millis or an RFC3339 string). Requires versioning enabled on the collection.","document","/docs/documents#time-travel"],
 ["DOC_HISTORY","DOC_HISTORY(collection, key)","Full version history of a document, newest first: [{ts, deleted, value}, ...]. Requires versioning enabled.","document","/docs/documents#time-travel"],
-["SNAPSHOT_DIFF-doc","SNAPSHOT_DIFF(collection, t1, t2)","Diff two historical scans: inserted, updated, deleted.","document","/docs/documents#time-travel"]
+["SNAPSHOT_DIFF-doc","SNAPSHOT_DIFF(collection, t1, t2)","Diff two historical scans: inserted, updated, deleted.","document","/docs/documents#time-travel"],
+// COLLECT … AGGREGATE functions (not callable on arrays), on the aggregations page.
+["ARG_MAX","ARG_MAX(value, by)","COLLECT aggregate: value of the row with the largest by. Alias: MAX_BY(value, by).","collect","/docs/sdbql-aggregations#group-aggregate"],
+["ARG_MIN","ARG_MIN(value, by)","COLLECT aggregate: value of the row with the smallest by. Alias: MIN_BY(value, by).","collect","/docs/sdbql-aggregations#group-aggregate"],
+["COUNT_IF","COUNT_IF(cond)","COLLECT aggregate: number of rows whose condition is truthy.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["SUM_IF","SUM_IF(expr, cond)","COLLECT aggregate: sum of the rows whose condition is truthy.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["AVG_IF","AVG_IF(expr, cond)","COLLECT aggregate: average of the rows whose condition is truthy. Alias: AVERAGE_IF.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["MIN_IF","MIN_IF(expr, cond)","COLLECT aggregate: minimum of the rows whose condition is truthy.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["MAX_IF","MAX_IF(expr, cond)","COLLECT aggregate: maximum of the rows whose condition is truthy.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["COUNT_DISTINCT_IF","COUNT_DISTINCT_IF(expr, cond)","COLLECT aggregate: distinct values among the rows whose condition is truthy.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["ANY_VALUE","ANY_VALUE(expr)","COLLECT aggregate: the group's first value that is not null.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["FIRST-collect","FIRST(expr) / LAST(expr)","COLLECT aggregate: the value of the group's first / last row, null included.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["BOOL_AND","BOOL_AND(expr)","COLLECT aggregate: true when every non-null value is truthy. Alias: EVERY.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["BOOL_OR","BOOL_OR(expr)","COLLECT aggregate: true when any non-null value is truthy.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["STRING_AGG","STRING_AGG(expr[, separator[, distinct]])","COLLECT aggregate: non-null values joined as text in row order (\",\" by default). Alias: GROUP_CONCAT.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["COLLECT_LIST","COLLECT_LIST(expr)","COLLECT aggregate: every value of the group, as an array. Alias: PUSH.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["BIT_AND","BIT_AND(expr) / BIT_OR(expr) / BIT_XOR(expr)","COLLECT aggregate: bitwise AND / OR / XOR of the group's integers.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["GROUPING","GROUPING(var)","1 on a ROLLUP / CUBE row where var is rolled up, 0 otherwise.","collect","/docs/sdbql-aggregations#rollup-cube"],
+// Window functions, called with OVER (…).
+["ROW_NUMBER","ROW_NUMBER() OVER (…)","Window function: 1, 2, 3… within each partition.","window","/docs/sdbql-aggregations#window-functions"],
+["RANK","RANK() OVER (…)","Window function: rank with gaps after ties.","window","/docs/sdbql-aggregations#window-functions"],
+["DENSE_RANK","DENSE_RANK() OVER (…)","Window function: rank without gaps after ties.","window","/docs/sdbql-aggregations#window-functions"],
+["PERCENT_RANK","PERCENT_RANK() OVER (…)","Window function: (rank - 1) / (rows - 1), between 0 and 1.","window","/docs/sdbql-aggregations#window-functions"],
+["CUME_DIST","CUME_DIST() OVER (…)","Window function: share of the partition's rows up to this one.","window","/docs/sdbql-aggregations#window-functions"],
+["NTILE","NTILE(n) OVER (…)","Window function: bucket number from 1 to n.","window","/docs/sdbql-aggregations#window-functions"],
+["LAG","LAG(expr[, offset[, default]]) OVER (…)","Window function: value of a previous row in the partition.","window","/docs/sdbql-aggregations#window-functions"],
+["LEAD","LEAD(expr[, offset[, default]]) OVER (…)","Window function: value of a following row in the partition.","window","/docs/sdbql-aggregations#window-functions"],
+["FIRST_VALUE","FIRST_VALUE(expr) OVER (…)","Window function: value of the partition's first row.","window","/docs/sdbql-aggregations#window-functions"],
+["LAST_VALUE","LAST_VALUE(expr) OVER (…)","Window function: value of the partition's last row.","window","/docs/sdbql-aggregations#window-functions"],
+["NTH_VALUE","NTH_VALUE(expr, n) OVER (…)","Window function: value of the partition's n-th row.","window","/docs/sdbql-aggregations#window-functions"]
 ];
 
   var pageIndex = null, funcs = null, keywords = null, active = -1;
