@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Deploy the admin console to the server it runs on. Run ON the server, from a
+# sparse clone of this repository that holds admin/ only, by the forced
+# command of the CI deploy key (admin/docs/deploy.md):
+#
+#   cd <clone> && git pull --ff-only -q && exec admin/bin/deploy
+#
+# Only the pull lives in the key; these steps ship with the code they deploy.
+# The repository is public, so nothing here names a host, a user or a secret:
+# the site folder and the proxy's files come from the environment, with the
+# soli-proxy layout as default.
+#
+#   ADMIN_SITE_DIR     the site folder   (default ~/sites/db.solisoft.net)
+#   ADMIN_PROXY_CONF   soli-proxy's routing file (default ~/proxy.conf)
+#   ADMIN_PROXY_APP    the `name` in the site's app.infos (default db.solisoft.net)
+#
+# The site folder must already hold app.infos and .env: this script creates
+# neither, and the sync never touches them.
+set -euo pipefail
+
+src="$(cd "$(dirname "$0")/.." && pwd)"
+site="${ADMIN_SITE_DIR:-$HOME/sites/db.solisoft.net}"
+proxy_conf="${ADMIN_PROXY_CONF:-$HOME/proxy.conf}"
+app="${ADMIN_PROXY_APP:-db.solisoft.net}"
+
+for required in app.infos .env; do
+  if [ ! -f "$site/$required" ]; then
+    echo "deploy: $site/$required is missing; create the site first (admin/docs/deploy.md)" >&2
+    exit 1
+  fi
+done
+
+# --delete-delay: what leaves the repository leaves the server. Excluded: what
+# belongs to the server -- secrets (.env*), the proxy's files (app.infos,
+# restart.txt, config.toml, run/, sites/), the sessions and passkeys on disk
+# (sessions/, storage/) -- and what production has no use for (tests,
+# coverage, node_modules, the dev server's .soli/).
+rsync -rl --delete-delay --delay-updates \
+  --exclude='.env' \
+  --exclude='.env.*' \
+  --exclude='app.infos' \
+  --exclude='restart.txt' \
+  --exclude='config.toml' \
+  --exclude='run/' \
+  --exclude='sites/' \
+  --exclude='sessions/' \
+  --exclude='storage/' \
+  --exclude='tmp/' \
+  --exclude='coverage/' \
+  --exclude='node_modules/' \
+  --exclude='.soli/' \
+  --exclude='tests/' \
+  --exclude='*.log' \
+  "$src/" "$site/"
+
+# soli-proxy deploy rather than touching restart.txt: it answers with an exit
+# code and a reason, where the trigger file is ignored in silence when the
+# proxy cannot start the new slot.
+soli-proxy deploy -c "$proxy_conf" "$app"
+# After the switch the proxy still balances over both slot ports; restart
+# brings both up on the new code.
+soli-proxy restart -c "$proxy_conf" "$app"
+
+echo "deployed $(git -C "$src" rev-parse HEAD)"

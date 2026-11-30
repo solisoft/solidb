@@ -1,0 +1,81 @@
+# Deploy the admin console (admin/, served at db.solisoft.net) on every push to
+# main that touches it.
+#
+# This repository is public, so the workflow holds no host, user or key, and
+# its key can do one thing only. The server's authorized_keys entry forces
+#
+#   cd <sparse clone> && git pull --ff-only -q && exec admin/bin/deploy
+#
+# whatever the client asks: no shell, no forwarding, no pty. Leaked, the key
+# redeploys public code from main and nothing else. Setup: admin/docs/deploy.md.
+#
+# Never a self-hosted runner here: on a public repository, a fork's pull
+# request could run code on it. And never on pull_request: fork pull requests
+# get no secrets, and must not deploy anyway.
+name: deploy admin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'admin/**'
+      - '.github/workflows/deploy-admin.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two pushes close together must not interleave halfway through a sync, and a
+# deployment already running is never cancelled.
+concurrency:
+  group: deploy-admin
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy the admin console
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: admin
+      url: https://db.solisoft.net
+    steps:
+      # The key and known_hosts arrive through env:, never spliced into the
+      # script: a ${{ }} expression is pasted into the shell source before it
+      # runs.
+      - name: Pull and switch on the server
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.ADMIN_DEPLOY_SSH_KEY }}
+          DEPLOY_TARGET: ${{ secrets.ADMIN_DEPLOY_TARGET }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_SSH_KEY:-}" ] || [ -z "${DEPLOY_TARGET:-}" ]; then
+            echo "::warning::deploy skipped: ADMIN_DEPLOY_SSH_KEY / ADMIN_DEPLOY_TARGET are not set (admin/docs/deploy.md)"
+            echo "DEPLOY_SKIPPED=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          install -d -m 700 ~/.ssh
+          (umask 077 && printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/admin_deploy)
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          output="$(ssh -i ~/.ssh/admin_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_TARGET" deploy 2>&1)" || { echo "$output"; exit 1; }
+          echo "$output"
+          deployed="$(printf '%s\n' "$output" | sed -n 's/^deployed //p' | tail -1)"
+          # A newer push may already have been pulled: the server must be at
+          # this commit or after it, never on an older one.
+          if [ "$deployed" != "$GITHUB_SHA" ]; then
+            echo "::warning::server is at ${deployed:-?}, this run is $GITHUB_SHA (a newer push may already be live)"
+          fi
+
+      - name: The site answers
+        if: env.DEPLOY_SKIPPED != '1'
+        run: |
+          for _ in $(seq 1 30); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' -m 8 https://db.solisoft.net/up || true)"
+            [ "$code" = "200" ] && { echo "https://db.solisoft.net/up -> 200"; exit 0; }
+            sleep 3
+          done
+          echo "::error::https://db.solisoft.net/up did not answer 200"
+          exit 1
