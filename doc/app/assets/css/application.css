@@ -340,11 +340,121 @@ a { color: inherit; text-decoration: none; }
     position: relative; overflow: hidden;
     padding: 76px 0 84px;
     background-image:
-        radial-gradient(ellipse 65% 50% at 50% -12%, var(--accent-glow), transparent 72%),
-        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
-        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-    background-size: 100% 100%, 44px 44px, 44px 44px;
-    background-position: top center, top center, top center;
+        radial-gradient(ellipse 68% 54% at 50% -10%, var(--accent-glow), transparent 72%);
+}
+.hero .wrap { position: relative; z-index: 1; }
+
+/* Animated multi-model thematic backdrop (documents, graph, vectors, full-text,
+   time series, columnar, geo). Subtle, theme-aware, pointer-events: none. */
+.hero-bg {
+    position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+    -webkit-mask-image: radial-gradient(ellipse 92% 86% at 52% 46%, #000 45%, transparent 100%);
+    mask-image: radial-gradient(ellipse 92% 86% at 52% 46%, #000 45%, transparent 100%);
+}
+.hero-bg svg {
+    width: 100%; height: 100%; display: block;
+    color: var(--rule-ink);
+}
+.hero-bg .hm-group {
+    opacity: 0.42;
+    transition: opacity .35s ease;
+}
+:root[data-theme="light"] .hero-bg .hm-group { opacity: 0.34; }
+.hero-bg[data-focus] .hm-group { opacity: 0.16; }
+.hero-bg[data-focus="documents"] .hm-documents,
+.hero-bg[data-focus="graphs"] .hm-graphs,
+.hero-bg[data-focus="vectors"] .hm-vectors,
+.hero-bg[data-focus="search"] .hm-search,
+.hero-bg[data-focus="timeseries"] .hm-timeseries,
+.hero-bg[data-focus="columnar"] .hm-columnar,
+.hero-bg[data-focus="geo"] .hm-geo {
+    opacity: 0.92;
+}
+
+.hero-bg .hm-stroke { fill: none; stroke: var(--rule-strong); stroke-width: 1.15; }
+.hero-bg .hm-accent { fill: none; stroke: var(--accent); stroke-width: 1.3; }
+.hero-bg .hm-data   { fill: none; stroke: var(--data); stroke-width: 1.25; }
+.hero-bg .hm-fill   { fill: var(--surface); stroke: var(--rule-strong); stroke-width: 1.1; }
+.hero-bg .hm-dot    { fill: var(--accent); }
+.hero-bg .hm-dot-d  { fill: var(--data); }
+.hero-bg .hm-dot-m  { fill: var(--text-3); }
+
+.hero-bg .hm-flow {
+    stroke-dasharray: 6 10;
+    animation: hm-dash 18s linear infinite;
+}
+.hero-bg .hm-flow-slow {
+    stroke-dasharray: 4 12;
+    animation: hm-dash 26s linear infinite reverse;
+}
+.hero-bg .hm-float {
+    animation: hm-float 15s ease-in-out infinite;
+}
+.hero-bg .hm-float-alt {
+    animation: hm-float 19s ease-in-out infinite reverse;
+}
+.hero-bg .hm-pulse {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: hm-pulse 5.5s ease-in-out infinite;
+}
+.hero-bg .hm-pulse-2 {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: hm-pulse 7s ease-in-out 1.8s infinite;
+}
+.hero-bg .hm-ring {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: hm-ring 7.5s ease-out infinite;
+}
+.hero-bg .hm-ring-2 {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: hm-ring 9s ease-out 3s infinite;
+}
+.hero-bg .hm-wave {
+    stroke-dasharray: 920;
+    stroke-dashoffset: 0;
+    animation: hm-wave 14s ease-in-out infinite;
+}
+.hero-bg .hm-bar {
+    animation: hm-bar 6.5s ease-in-out infinite;
+}
+.hero-bg .hm-bar-2 {
+    animation: hm-bar 6.5s ease-in-out 2.1s infinite;
+}
+.hero-bg .hm-bar-3 {
+    animation: hm-bar 6.5s ease-in-out 4.2s infinite;
+}
+
+@keyframes hm-dash {
+    to { stroke-dashoffset: -160; }
+}
+@keyframes hm-float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-9px); }
+}
+@keyframes hm-pulse {
+    0%, 100% { opacity: 0.45; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.28); }
+}
+@keyframes hm-ring {
+    0% { opacity: 0.7; transform: scale(0.45); }
+    100% { opacity: 0; transform: scale(1.9); }
+}
+@keyframes hm-wave {
+    0% { stroke-dashoffset: 180; opacity: 0.55; }
+    50% { stroke-dashoffset: 0; opacity: 0.95; }
+    100% { stroke-dashoffset: -180; opacity: 0.55; }
+}
+@keyframes hm-bar {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 0.9; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hero-bg * { animation: none !important; }
 }
 .hero-grid {
     display: grid; grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
