@@ -565,6 +565,13 @@ cannot lock itself out. `{database}` in `ADMIN_UI_PASSKEYS_FILE` stands for
 `SOLIDB_DATABASE`, which `.env.test` uses to give each parallel test worker
 its own store.
 
+Failed sign-ins, by password or passkey, are limited to ten per client
+address in fifteen minutes (`AdminAuth.login_limiter`). Only failures count,
+and the limit is checked before the password is compared. The client address
+is the right-most `X-Forwarded-For` entry, which needs `SOLI_TRUST_PROXY=1`
+behind a proxy. `.env.test` sets it so each limiter spec can use its own
+address.
+
 With neither, the app answers 503 with an explanation. `.env.test` sets the
 second one so specs can drive controllers directly.
 

@@ -109,4 +109,41 @@ describe("require_admin_auth") do
   test("no sign-out button without a login to end") do
     assert_not(res_body(get("/databases")).includes?("admin-logout"))
   end
+
+  # Ten failed sign-ins per address in fifteen minutes, password and passkey
+  # together. The spec server has no ADMIN_UI_PASSWORD, so the passkey path
+  # stands for both: they share AdminAuth.login_limiter.
+  test("an address is turned away after ten failed sign-ins") do
+    set_header("Content-Type", "application/json")
+    set_header("X-Forwarded-For", "203.0.113.7")
+    for attempt in range(0, 10)
+      response = post("/login/passkey", JSON.stringify({ "id": "nope", "type": "public-key" }))
+      assert_eq(res_status(response), 401)
+    end
+    blocked = post("/login/passkey", JSON.stringify({ "id": "nope", "type": "public-key" }))
+    assert_eq(res_status(blocked), 429)
+
+    # Another address is not affected.
+    clear_headers()
+    set_header("Content-Type", "application/json")
+    set_header("X-Forwarded-For", "203.0.113.8")
+    other = post("/login/passkey", JSON.stringify({ "id": "nope", "type": "public-key" }))
+    assert_eq(res_status(other), 401)
+    clear_headers()
+  end
+
+  test("the limiter counts failures only, per address") do
+    client = { "remote_addr": "198.51.100.1" }
+    assert_eq(AdminAuth.login_wait(client), 0)
+    # Reading the wait spends nothing.
+    for attempt in range(0, 20)
+      AdminAuth.login_wait(client)
+    end
+    assert_eq(AdminAuth.login_wait(client), 0)
+    for attempt in range(0, 10)
+      AdminAuth.count_failed_login(client)
+    end
+    assert_gt(AdminAuth.login_wait(client), 0)
+    assert_eq(AdminAuth.login_wait({ "remote_addr": "198.51.100.2" }), 0)
+  end
 end

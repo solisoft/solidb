@@ -57,6 +57,13 @@ The deploy:
    - `ADMIN_UI_PASSWORD`: the first sign-in, which registers the first passkey.
      Then set `ADMIN_UI_PASSKEYS_ONLY=1`.
    - `SOLI_SESSION_DRIVER=disk` and `SOLI_FORCE_SECURE_COOKIES=1`.
+   - `SOLI_SESSION_SECRET`: at least 32 characters (`openssl rand -hex 32`).
+     A production boot refuses to start without it.
+   - `SOLI_TRUST_PROXY=1` and `SOLI_TRUSTED_PROXIES=127.0.0.1,::1`. Sign-in
+     allows ten failed attempts per client address in fifteen minutes
+     (`AdminAuth.login_limiter`). Behind soli-proxy, the TCP peer is the proxy
+     for every visitor, so without these settings everyone shares one budget,
+     and ten wrong passwords from anyone close the form for all.
 
    Without `ADMIN_UI_PASSWORD` or a passkey, the console answers 503: it fails
    closed.

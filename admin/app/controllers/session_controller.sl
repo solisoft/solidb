@@ -22,7 +22,17 @@ class SessionController < Controller
       @login_error = "sign in with a passkey" if AdminAuth.password_configured?()
       return render("session/new")
     end
-    unless AdminAuth.password_matches?(params["password"] ?? "")
+    # Checked before the password is: a throttled address learns nothing,
+    # not even whether this guess was right.
+    wait = AdminAuth.login_wait(req)
+    if wait > 0
+      @login_error = "too many failed attempts -- try again in " + ((wait + 59) / 60).to_s + " min"
+      response = render("session/new")
+      response["status"] = 429
+      return response
+    end
+    unless AdminAuth.password_matches?(params["password"].to_s)
+      AdminAuth.count_failed_login(req)
       # Deliberately says nothing about what was wrong.
       @login_error = "incorrect password"
       return render("session/new")
@@ -43,9 +53,16 @@ class SessionController < Controller
   # POST /login/passkey -- the browser's assertion. Every failure gets the
   # same answer, so it says nothing about which passkeys exist.
   def passkey_create
+    if AdminAuth.login_wait(req) > 0
+      return render_json({ "error": "Too many failed attempts. Try again later." }, 429)
+    end
+
     pending = AdminPasskeys.take_challenge("login")
     verified = !pending.nil? && AdminPasskeys.verify_authentication(req["json"] ?? {}, pending)
-    return render_json({ "error": "Passkey sign-in failed." }, 401) unless verified
+    unless verified
+      AdminAuth.count_failed_login(req)
+      return render_json({ "error": "Passkey sign-in failed." }, 401)
+    end
 
     AdminAuth.open_session()
     return render_json({ "redirect": databases_path() })

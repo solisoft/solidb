@@ -86,6 +86,36 @@ class AdminAuth
     return secure_compare(expected, candidate ?? "")
   end
 
+  # Failed sign-ins (password or passkey) an address may make in a window.
+  static def login_attempts_per_ip()
+    return 10
+  end
+
+  static def login_window_seconds()
+    return 900
+  end
+
+  # The sign-in limiter of the request's client address. Behind soli-proxy the
+  # TCP peer is the proxy for every visitor, so production sets
+  # SOLI_TRUST_PROXY=1 and SOLI_TRUSTED_PROXIES to the proxy's address: the
+  # client is then the right-most X-Forwarded-For entry, the one the proxy
+  # wrote. Without it every visitor shares one bucket, and ten wrong passwords
+  # from anyone close the form for all (admin/docs/deploy.md).
+  static def login_limiter(req)
+    return rate_limiter_from_ip(req, AdminAuth.login_attempts_per_ip(), AdminAuth.login_window_seconds())
+  end
+
+  # Seconds this address must wait before its next attempt; 0 when it may try.
+  # Only reads: a request turned away is not counted again.
+  static def login_wait(req)
+    return AdminAuth.login_limiter(req).throttle()
+  end
+
+  # Count one failed attempt against this address.
+  static def count_failed_login(req)
+    AdminAuth.login_limiter(req).allowed()
+  end
+
   # Open the console's session (password or passkey). A new session id on
   # privilege change, so a pre-login cookie cannot be fixed onto it.
   static def open_session()
