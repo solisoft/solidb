@@ -88,6 +88,7 @@
   <script defer src="<%= public_path("js/admin-json.js") %>"></script>
   <script defer src="<%= public_path("js/admin-drop.js") %>"></script>
   <script defer src="<%= public_path("js/admin-nav-keys.js") %>"></script>
+  <script defer src="<%= public_path("js/admin-passkeys.js") %>"></script>
   <%# Monaco editors: bootstrap lives here (not on the page) so it survives
       SPA-style navigation and auto-mounts any textarea[data-editor] on every
       nav event. The Monaco loader itself is lazy-injected only when needed. %>

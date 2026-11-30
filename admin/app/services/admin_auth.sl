@@ -51,6 +51,8 @@ class AdminAuth
   static def public_path?(request_path)
     return true if request_path == "/health"
     return true if request_path == "/login"
+    return true if request_path == "/login/passkey"
+    return true if request_path == "/login/passkey/options"
     return true if request_path == "/logout"
     return true if request_path == "/manifest.json"
     return true if request_path == "/sw.js"
@@ -62,11 +64,33 @@ class AdminAuth
     return false
   end
 
+  # True when the password may open a session: it is set, and
+  # ADMIN_UI_PASSKEYS_ONLY has not retired it in favour of a registered
+  # passkey. With that flag and no passkey yet, the password still works --
+  # it is how the first passkey gets added.
+  static def password_login_allowed?()
+    return false unless AdminAuth.password_configured?()
+    return true unless AdminPasskeys.passkeys_only?()
+    return !AdminPasskeys.any?()
+  end
+
+  # Some way to sign in exists: a password or a registered passkey.
+  static def login_configured?()
+    return AdminAuth.password_configured?() || AdminPasskeys.any?()
+  end
+
   # Verify a submitted password in constant time.
   static def password_matches?(candidate)
+    return false unless AdminAuth.password_login_allowed?()
     expected = AdminAuth.configured_password()
-    return false if expected.blank?
     return secure_compare(expected, candidate ?? "")
+  end
+
+  # Open the console's session (password or passkey). A new session id on
+  # privilege change, so a pre-login cookie cannot be fixed onto it.
+  static def open_session()
+    session_regenerate
+    session_set(AdminAuth.session_key(), true)
   end
 
   # Middleware decision.
@@ -74,7 +98,7 @@ class AdminAuth
     request_path = req["path"] ?? ""
     return { "continue": true, "request": req } if AdminAuth.public_path?(request_path)
 
-    if AdminAuth.password_configured?()
+    if AdminAuth.login_configured?()
       return { "continue": true, "request": req } if AdminAuth.logged_in?()
       return AdminAuth.unauthenticated_response(req)
     end

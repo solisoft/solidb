@@ -95,4 +95,18 @@ describe("require_admin_auth") do
       assert_eq(nav["response"]["headers"]["Location"], "/login")
     end
   end
+
+  test("a signed-in session gets a sign-out button that ends it") do
+    with_session({ "admin_ui_authenticated": true })
+    assert_contains(res_body(get("/databases")), "admin-logout")
+
+    response = post("/logout", {})
+    assert_eq(res_status(response), 302)
+    assert_eq(res_location(response), "/login")
+    assert_not(res_body(get("/databases")).includes?("admin-logout"))
+  end
+
+  test("no sign-out button without a login to end") do
+    assert_not(res_body(get("/databases")).includes?("admin-logout"))
+  end
 end

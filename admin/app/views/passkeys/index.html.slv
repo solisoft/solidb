@@ -1,0 +1,69 @@
+<%- partial("shared/banners", { "solidb_down": @solidb_down, "flash_error": @flash_error, "flash_notice": @flash_notice }) %>
+
+<div class="space-y-5 animate-fade-up" data-passkeys>
+  <div>
+    <p class="console-label">Access</p>
+    <h2 class="mt-1">Passkeys <span class="font-mono text-sm text-zinc-500">(<%= @passkeys.length() %>)</span></h2>
+    <p class="mt-1 max-w-2xl console-help">
+      passkeys that open this console, kept in a file of the app rather than in SoliDB —
+      <% if @passkeys_only %>
+        <span class="font-mono">ADMIN_UI_PASSKEYS_ONLY</span> is set: once one is registered, the password no longer signs in
+      <% else %>
+        the password keeps working beside them; set <span class="font-mono">ADMIN_UI_PASSKEYS_ONLY=1</span> to retire it
+      <% end %>
+    </p>
+  </div>
+
+  <% if @configured %>
+    <form data-passkey-register class="console-card flex flex-wrap items-end gap-3 p-4">
+      <div class="min-w-0 flex-1">
+        <label class="console-label" for="passkey-name">name <span class="text-zinc-700">— which device or key this is</span></label>
+        <input id="passkey-name" name="name" type="text" placeholder="laptop touch id"
+               class="console-input mt-1 font-mono" autocomplete="off">
+      </div>
+      <button type="submit" class="btn-primary">Add a passkey</button>
+      <p class="hidden w-full font-mono text-xs text-red-300" data-passkey-error></p>
+      <p class="w-full font-mono text-xs text-zinc-600">works on <%= @rp_ids.join(", ") %> — a passkey belongs to the name it was added on</p>
+    </form>
+  <% else %>
+    <div class="console-card border-amber-900 px-4 py-3">
+      <p class="console-label text-amber-400">passkeys are not set up</p>
+      <p class="mt-1 font-mono text-xs text-amber-200"><%= @setup_hint %></p>
+    </div>
+  <% end %>
+
+  <div class="console-card">
+    <div class="overflow-x-auto"><table class="console-table">
+      <thead>
+        <tr>
+          <th>name</th>
+          <th>synced</th>
+          <th>added</th>
+          <th>last used</th>
+          <th class="text-right">actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% for passkey in @passkeys %>
+          <tr>
+            <td class="font-mono text-zinc-200"><%= passkey["name"] ?? "" %></td>
+            <td class="font-mono text-xs text-zinc-500"><%= (passkey["backed_up"] ?? false) ? "yes" : "no" %></td>
+            <td class="font-mono text-xs text-zinc-500"><%= (passkey["created_at"] ?? "").substring(0, 10) %></td>
+            <td class="font-mono text-xs text-zinc-500"><%= (passkey["last_used_at"] ?? "").blank? ? "never" : (passkey["last_used_at"] ?? "").substring(0, 16) %></td>
+            <td class="w-px whitespace-nowrap text-right">
+              <button class="btn-danger"
+                      hx-delete="<%= passkeys_path() %>/<%= url(passkey["credential_id"] ?? "") %>"
+                      hx-target="#content" hx-swap="innerHTML show:top"
+                      hx-confirm="Remove passkey '<%= attr(passkey["name"] ?? "") %>'? It will no longer open this console.">
+                Remove
+              </button>
+            </td>
+          </tr>
+        <% end %>
+      </tbody>
+    </table></div>
+    <% if @passkeys.length() == 0 %>
+      <p class="px-4 py-8 text-center font-mono text-sm text-zinc-600">no passkeys</p>
+    <% end %>
+  </div>
+</div>

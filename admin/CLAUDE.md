@@ -552,6 +552,19 @@ exactly one of:
 - `ADMIN_UI_ALLOW_NO_AUTH=1` — you terminate authentication in front of this app
   and accept that this port is unauthenticated.
 
+Passkeys (`app/services/admin_passkeys.sl`, page `/passkeys`) open the console
+too. They are kept in a JSON file of the app (`ADMIN_UI_PASSKEYS_FILE`, default
+`storage/admin_passkeys.json`, gitignored), not in SoliDB, because the
+Connection page can point a session at another server. The relying party is
+the first `SOLI_APP_HOSTS` entry and the origins are `https://` + each entry,
+unless `ADMIN_UI_WEBAUTHN_RP_ID` / `ADMIN_UI_WEBAUTHN_ORIGINS` say otherwise.
+A registered passkey counts as a configured login, like the password. The
+password signs in to add the first passkey; `ADMIN_UI_PASSKEYS_ONLY=1` then
+retires it. Removing the last passkey brings the password back, so the console
+cannot lock itself out. `{database}` in `ADMIN_UI_PASSKEYS_FILE` stands for
+`SOLIDB_DATABASE`, which `.env.test` uses to give each parallel test worker
+its own store.
+
 With neither, the app answers 503 with an explanation. `.env.test` sets the
 second one so specs can drive controllers directly.
 

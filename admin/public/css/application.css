@@ -1027,6 +1027,10 @@ label.console-label {
   height: 0.75rem;
 }
 
+.h-3\.5 {
+  height: 0.875rem;
+}
+
 .h-4 {
   height: 1rem;
 }
@@ -1105,6 +1109,10 @@ label.console-label {
 
 .w-3 {
   width: 0.75rem;
+}
+
+.w-3\.5 {
+  width: 0.875rem;
 }
 
 .w-32 {
@@ -1500,6 +1508,11 @@ label.console-label {
 .border-amber-800 {
   --tw-border-opacity: 1;
   border-color: rgb(146 64 14 / var(--tw-border-opacity, 1));
+}
+
+.border-amber-900 {
+  --tw-border-opacity: 1;
+  border-color: rgb(120 53 15 / var(--tw-border-opacity, 1));
 }
 
 .border-red-800 {
@@ -1933,6 +1946,11 @@ label.console-label {
 
 .tracking-widest {
   letter-spacing: 0.1em;
+}
+
+.text-amber-200 {
+  --tw-text-opacity: 1;
+  color: rgb(253 230 138 / var(--tw-text-opacity, 1));
 }
 
 .text-amber-200\/80 {
@@ -2621,6 +2639,11 @@ label.console-label {
 
 .hover\:bg-zinc-900\/80:hover {
   background-color: rgb(var(--surface-900) / 0.8);
+}
+
+.hover\:text-red-300:hover {
+  --tw-text-opacity: 1;
+  color: rgb(252 165 165 / var(--tw-text-opacity, 1));
 }
 
 .hover\:text-red-400:hover {

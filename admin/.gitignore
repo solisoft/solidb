@@ -35,3 +35,6 @@ coverage/
 
 # Admin console sessions (runtime state)
 sessions/
+
+# Admin UI passkeys (app/services/admin_passkeys.sl): credentials, not source
+storage/

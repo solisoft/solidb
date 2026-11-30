@@ -17,6 +17,14 @@ get("/health", "home#health")
 get("/login", "session#new", name: "login")
 post("/login", "session#create")
 post("/logout", "session#destroy", name: "logout")
+post("/login/passkey/options", "session#passkey_options")
+post("/login/passkey", "session#passkey_create")
+
+# --- Passkeys that open this console (app/services/admin_passkeys.sl) ---
+get("/passkeys", "passkeys#index", name: "passkeys")
+post("/passkeys/options", "passkeys#options")
+post("/passkeys", "passkeys#create")
+delete("/passkeys/:id", "passkeys#delete")
 
 # --- Connection (per-session SoliDB server override) ---
 get("/connection", "connection#show", name: "connection")
