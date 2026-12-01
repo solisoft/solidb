@@ -710,7 +710,7 @@ fn new_group(collect: &CollectClause, key: Vec<Value>, first: u64) -> DbResult<G
     let aggregates = collect
         .aggregates
         .iter()
-        .map(|a| AggregateAccumulator::new(&a.function, a.argument.is_some()))
+        .map(AggregateAccumulator::for_expr)
         .collect::<DbResult<Vec<_>>>()?;
     Ok(Group {
         key,

@@ -1801,3 +1801,100 @@ fn dec_sum_fails_on_a_value_that_is_not_a_decimal() {
         vec![json!("1.50")]
     );
 }
+
+// ---------------------------------------------------------------------------
+// Ordered, bounded aggregates: ARRAY_AGG / COLLECT_LIST / STRING_AGG with
+// ORDER BY … LIMIT n (card #1136)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn ordered_aggregates_keep_the_first_n_in_their_order() {
+    let (engine, _tmp) = engine_with(order_docs());
+    let binds = BindVars::new();
+    // The two latest orders per customer, latest first; `at` 5 twice in
+    // `b`: the earlier row first. A null `at` sorts first ascending, last
+    // descending.
+    let q = "FOR o IN c COLLECT cust = o.cust AGGREGATE \
+             last2 = ARRAY_AGG(o._key ORDER BY o.at DESC LIMIT 2), \
+             by_at = ARRAY_AGG(o._key ORDER BY o.at), \
+             tags = STRING_AGG(o.tag, '|' ORDER BY o.at DESC), \
+             cheapest = COLLECT_LIST(o.total ORDER BY o.total, o.at LIMIT 1) \
+             RETURN {cust, last2, by_at, tags, cheapest}";
+    let groups = same_everywhere(&engine, q, &binds).unwrap_or_else(|e| panic!("{q}: {e}"));
+    assert_eq!(
+        groups,
+        vec![
+            json!({"cust": "a", "last2": ["o1", "o3"], "by_at": ["o2", "o3", "o1"],
+                   "tags": "x|x|y", "cheapest": [5]}),
+            json!({"cust": "b", "last2": ["o4", "o6"], "by_at": ["o5", "o4", "o6"],
+                   "tags": "z|z", "cheapest": [null]}),
+            json!({"cust": "c", "last2": ["o7"], "by_at": ["o7"], "tags": "", "cheapest": [1]}),
+        ]
+    );
+    // ARRAY_AGG without ORDER BY is COLLECT_LIST.
+    let q = "FOR o IN c COLLECT cust = o.cust AGGREGATE a = ARRAY_AGG(o._key), \
+             l = COLLECT_LIST(o._key) RETURN a == l";
+    assert!(same_everywhere(&engine, q, &binds)
+        .unwrap()
+        .iter()
+        .all(|v| v == &json!(true)));
+}
+
+#[test]
+fn an_ordered_aggregate_over_a_large_group_stays_right() {
+    // 3,000 payments over two customers: the three largest each, after
+    // the group has been cut back many times.
+    let docs: Vec<Value> = (0..3000)
+        .map(|i| {
+            let cust = ["a", "b"][i % 2];
+            json!({"_key": format!("p{i:05}"), "cust": cust, "amount": (i * 7919) % 3001,
+                   "padding": "p".repeat(40)})
+        })
+        .collect();
+    let (engine, _tmp) = engine_with(docs);
+    let binds = BindVars::new();
+    let q = "FOR p IN c COLLECT cust = p.cust \
+             AGGREGATE top3 = ARRAY_AGG(p.amount ORDER BY p.amount DESC LIMIT 3) \
+             RETURN {cust, top3}";
+    let got = same_everywhere(&engine, q, &binds).unwrap_or_else(|e| panic!("{q}: {e}"));
+    // The materialising INTO form, written the long way, agrees.
+    let want = run(
+        &engine,
+        "FOR p IN c COLLECT cust = p.cust INTO g \
+         RETURN {cust, top3: (FOR x IN g[*].p SORT x.amount DESC LIMIT 3 RETURN x.amount)}",
+        false,
+        &binds,
+    )
+    .unwrap();
+    assert_eq!(got, want);
+    // With a subtotal over every customer.
+    let q = "FOR p IN c COLLECT cust = p.cust ROLLUP \
+             AGGREGATE top3 = ARRAY_AGG(p.amount ORDER BY p.amount DESC LIMIT 3) \
+             RETURN {cust, top3}";
+    let rows = same_everywhere(&engine, q, &binds).unwrap_or_else(|e| panic!("{q}: {e}"));
+    assert!(
+        rows.contains(&json!({"cust": null, "top3": [3000, 2999, 2998]})),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn ordered_aggregates_are_parsed_strictly() {
+    for (q, want) in [
+        (
+            "FOR o IN c COLLECT AGGREGATE s = SUM(o.total ORDER BY o.at) RETURN s",
+            "takes no ORDER BY",
+        ),
+        (
+            "FOR o IN c COLLECT AGGREGATE l = ARRAY_AGG(o.total LIMIT 2) RETURN l",
+            "needs an ORDER BY",
+        ),
+        (
+            "FOR o IN c COLLECT AGGREGATE l = ARRAY_AGG(o.total ORDER BY o.at LIMIT 0) RETURN l",
+            "whole number from 1",
+        ),
+    ] {
+        let err = parse(q).unwrap_err().to_string();
+        assert!(err.contains(want), "{q}: {err}");
+    }
+}

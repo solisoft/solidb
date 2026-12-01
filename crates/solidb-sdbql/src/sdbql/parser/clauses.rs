@@ -958,6 +958,69 @@ impl Parser {
                     options.push(option);
                 }
 
+                // `ORDER BY k [DESC], … [LIMIT n]` (card #1136): the keys are
+                // read on every row with the value, as `[expr, [k, …]]`.
+                let mut order = Vec::new();
+                let mut keys = Vec::new();
+                let mut limit = None;
+                if arg.is_some() && matches!(self.current_token(), Token::Sort) {
+                    if !AggregateExpr::takes_an_order(&func) {
+                        return Err(DbError::ParseError(format!(
+                            "The aggregate {func} takes no ORDER BY (ARRAY_AGG, COLLECT_LIST and \
+                             STRING_AGG do)"
+                        )));
+                    }
+                    self.advance();
+                    if matches!(self.current_token(), Token::Identifier(w) if w.eq_ignore_ascii_case("BY"))
+                    {
+                        self.advance();
+                    }
+                    loop {
+                        keys.push(self.with_in_allowed(|p| p.parse_expression())?);
+                        order.push(match self.current_token() {
+                            Token::Desc => {
+                                self.advance();
+                                true
+                            }
+                            Token::Asc => {
+                                self.advance();
+                                false
+                            }
+                            _ => false,
+                        });
+                        if matches!(self.current_token(), Token::Comma) {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                if arg.is_some() && matches!(self.current_token(), Token::Limit) {
+                    if order.is_empty() {
+                        return Err(DbError::ParseError(format!(
+                            "The LIMIT of the aggregate {func} needs an ORDER BY before it"
+                        )));
+                    }
+                    self.advance();
+                    match self.current_token() {
+                        Token::Integer(n) if *n >= 1 => {
+                            limit = Some(*n as u64);
+                            self.advance();
+                        }
+                        _ => {
+                            return Err(DbError::ParseError(format!(
+                                "The LIMIT of the aggregate {func} is a whole number from 1"
+                            )))
+                        }
+                    }
+                }
+                let arg = match arg {
+                    Some(value) if !keys.is_empty() => {
+                        Some(Expression::Array(vec![value, Expression::Array(keys)]))
+                    }
+                    other => other,
+                };
+
                 self.expect(Token::RightParen)?;
 
                 aggregates.push(AggregateExpr {
@@ -965,6 +1028,8 @@ impl Parser {
                     function: func,
                     argument: arg,
                     options,
+                    order,
+                    limit,
                 });
 
                 // Check for comma for more aggregates

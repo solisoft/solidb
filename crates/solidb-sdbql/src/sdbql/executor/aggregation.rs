@@ -265,7 +265,7 @@ impl AggKind {
             "COUNT_DISTINCT" | "COUNT_UNIQUE" => Self::CountDistinct,
             "UNIQUE" => Self::Unique,
             "SORTED_UNIQUE" => Self::SortedUnique,
-            "COLLECT_LIST" | "COLLECT" | "PUSH" => Self::List,
+            "COLLECT_LIST" | "COLLECT" | "PUSH" | "ARRAY_AGG" => Self::List,
             "VARIANCE" | "VARIANCE_POPULATION" | "VAR_POP" => Self::Variance { sample: false },
             "VARIANCE_SAMPLE" | "VAR_SAMP" => Self::Variance { sample: true },
             "STDDEV" | "STDDEV_POPULATION" | "STDDEV_POP" => Self::Stddev { sample: false },
@@ -504,6 +504,16 @@ pub(super) enum AggregateAccumulator {
     /// `STRING_AGG`: each value as text with its row's ordinal, put in row
     /// order when the aggregate finishes (so partial results merge).
     Strings(Vec<(u64, String)>),
+    /// `ARRAY_AGG` / `COLLECT_LIST` / `STRING_AGG` with `ORDER BY … [LIMIT
+    /// n]` (card #1136): each row's sort keys, ordinal and value, cut back
+    /// to the first `n` in that order whenever it holds twice as many (so a
+    /// group keeps O(n), not its rows). Equal keys keep the rows' order.
+    Ordered {
+        items: Vec<(Vec<Value>, u64, Value)>,
+        desc: Vec<bool>,
+        limit: Option<usize>,
+        strings: bool,
+    },
     /// `DEC_SUM`: the sum so far, and why a value could not be added (the
     /// first such value), which fails the query when it finishes.
     DecSum {
@@ -636,6 +646,42 @@ impl AggregateAccumulator {
                     bad: Some(format!("DEC_SUM: a shard sent '{sum}', not a decimal")),
                 },
             },
+        }
+    }
+
+    /// The accumulator of one aggregate of a COLLECT: [`Self::new`], or an
+    /// ordered list when the call has an `ORDER BY` (card #1136).
+    pub(super) fn for_expr(agg: &crate::sdbql::ast::AggregateExpr) -> DbResult<Self> {
+        if agg.order.is_empty() {
+            return Self::new(&agg.function, agg.argument.is_some());
+        }
+        Ok(Self::Ordered {
+            items: Vec::new(),
+            desc: agg.order.clone(),
+            limit: agg.limit.map(|n| n as usize),
+            strings: matches!(
+                agg.function.to_ascii_uppercase().as_str(),
+                "STRING_AGG" | "GROUP_CONCAT"
+            ),
+        })
+    }
+
+    /// `items` in their order (keys, then the row's), cut to `limit`.
+    fn order_items(items: &mut Vec<(Vec<Value>, u64, Value)>, desc: &[bool], limit: Option<usize>) {
+        items.sort_by(|a, b| {
+            for (i, d) in desc.iter().enumerate() {
+                let x = a.0.get(i).unwrap_or(&Value::Null);
+                let y = b.0.get(i).unwrap_or(&Value::Null);
+                let ord = compare_values(x, y);
+                let ord = if *d { ord.reverse() } else { ord };
+                if ord != std::cmp::Ordering::Equal {
+                    return ord;
+                }
+            }
+            a.1.cmp(&b.1)
+        });
+        if let Some(n) = limit {
+            items.truncate(n);
         }
     }
 
@@ -896,6 +942,35 @@ impl AggregateAccumulator {
                     });
                 }
                 false
+            }
+            Self::Ordered {
+                items,
+                desc,
+                limit,
+                strings,
+            } => {
+                // `[value, [keys…]]`, as the parser builds the argument.
+                let Some(Value::Array(mut pair)) = value.map(Datum::into_value) else {
+                    return false;
+                };
+                if pair.len() != 2 {
+                    return false;
+                }
+                let keys = match pair.pop() {
+                    Some(Value::Array(keys)) => keys,
+                    _ => Vec::new(),
+                };
+                let v = pair.pop().unwrap_or(Value::Null);
+                if *strings && v.is_null() {
+                    return false;
+                }
+                items.push((keys, ordinal, v));
+                if let Some(n) = *limit {
+                    if items.len() >= 2 * n + 64 {
+                        Self::order_items(items, desc, Some(n));
+                    }
+                }
+                true
             }
             Self::DecSum { sum, bad } => {
                 if bad.is_some() {
@@ -1240,6 +1315,17 @@ impl AggregateAccumulator {
                 sum: *sum,
                 bad: bad.clone(),
             },
+            Self::Ordered {
+                items,
+                desc,
+                limit,
+                strings,
+            } => Self::Ordered {
+                items: items.clone(),
+                desc: desc.clone(),
+                limit: *limit,
+                strings: *strings,
+            },
             Self::Bool { acc, all } => Self::Bool {
                 acc: *acc,
                 all: *all,
@@ -1435,6 +1521,20 @@ impl AggregateAccumulator {
                 0
             }
             (
+                Self::Ordered {
+                    items, desc, limit, ..
+                },
+                Self::Ordered { items: other, .. },
+            ) => {
+                items.extend(other);
+                if let Some(n) = *limit {
+                    if items.len() >= 2 * n + 64 {
+                        Self::order_items(items, desc, Some(n));
+                    }
+                }
+                0
+            }
+            (
                 Self::DecSum { sum, bad },
                 Self::DecSum {
                     sum: other,
@@ -1474,6 +1574,31 @@ impl AggregateAccumulator {
         }
     }
 
+    /// `STRING_AGG`'s text: `texts` joined by the separator option (`","`
+    /// by default), each text once with the `distinct` option.
+    fn join_texts(texts: impl Iterator<Item = String>, options: &[Value]) -> Value {
+        let separator = match options.first() {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Null) | None => ",".to_string(),
+            Some(other) => super::builtins::string::stringify(other),
+        };
+        let distinct = options.get(1).is_some_and(super::to_bool);
+        let mut seen = std::collections::HashSet::new();
+        let mut out = String::new();
+        let mut first = true;
+        for text in texts {
+            if distinct && !seen.insert(text.clone()) {
+                continue;
+            }
+            if !first {
+                out.push_str(&separator);
+            }
+            first = false;
+            out.push_str(&text);
+        }
+        Value::String(out)
+    }
+
     pub(super) fn finish(self, options: &[Value]) -> Value {
         match self {
             Self::CountRows(n) | Self::CountNonNull(n) => Value::Number(n.into()),
@@ -1508,33 +1633,30 @@ impl AggregateAccumulator {
             Self::Pick { kept, .. } => kept.map_or(Value::Null, |(v, _)| v),
             Self::Bool { acc, .. } => acc.map_or(Value::Null, Value::Bool),
             Self::DecSum { sum, .. } => Value::String(sum.to_string()),
+            Self::Strings(items) if items.is_empty() => Value::Null,
             Self::Strings(mut items) => {
-                if items.is_empty() {
+                items.sort_by_key(|(at, _)| *at);
+                Self::join_texts(items.into_iter().map(|(_, text)| text), options)
+            }
+            Self::Ordered {
+                mut items,
+                desc,
+                limit,
+                strings,
+            } => {
+                Self::order_items(&mut items, &desc, limit);
+                if strings && items.is_empty() {
                     return Value::Null;
                 }
-                // Row order: partial results and subtotals are merged in
-                // any order, and each value kept its row's ordinal.
-                items.sort_by_key(|(at, _)| *at);
-                let separator = match options.first() {
-                    Some(Value::String(s)) => s.clone(),
-                    Some(Value::Null) | None => ",".to_string(),
-                    Some(other) => super::builtins::string::stringify(other),
-                };
-                let distinct = options.get(1).is_some_and(super::to_bool);
-                let mut seen = std::collections::HashSet::new();
-                let mut out = String::new();
-                let mut first = true;
-                for (_, text) in items {
-                    if distinct && !seen.insert(text.clone()) {
-                        continue;
-                    }
-                    if !first {
-                        out.push_str(&separator);
-                    }
-                    first = false;
-                    out.push_str(&text);
+                let values = items.into_iter().map(|(_, _, v)| v);
+                if strings {
+                    Self::join_texts(
+                        values.map(|v| super::builtins::string::stringify(&v)),
+                        options,
+                    )
+                } else {
+                    Value::Array(values.collect())
                 }
-                Value::String(out)
             }
         }
     }

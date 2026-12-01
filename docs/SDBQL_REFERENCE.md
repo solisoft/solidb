@@ -38,7 +38,7 @@ SDBQL queries are composed of high-level clauses that can be chained together.
 | `LET` | Defines a variable | `LET full_name = CONCAT(user.first, " ", user.last)` |
 | `SORT` | Sorts results (stable, index-optimized). A `SORT` written before `QUALIFY` is a parse error | `SORT user.age DESC, user.name ASC` |
 | `LIMIT` | Limits the number of results | `LIMIT 10` |
-| `COLLECT` | Groups results. `ROLLUP` or `CUBE` after the group variables adds subtotals; see [ROLLUP and CUBE](#rollup-and-cube) | `COLLECT country = o.country, status = o.status ROLLUP AGGREGATE total = SUM(o.amount)` |
+| `COLLECT` | Groups results. `ROLLUP` or `CUBE` after the group variables adds subtotals; see [ROLLUP and CUBE](#rollup-and-cube). `ARRAY_AGG` / `COLLECT_LIST` / `STRING_AGG` take `ORDER BY k [DESC], … [LIMIT n]` inside the call (the first n in key order; equal keys keep row order) | `COLLECT country = o.country, status = o.status ROLLUP AGGREGATE total = SUM(o.amount)` |
 | `QUALIFY` | One predicate after the body and before `SORT`. Windows in `QUALIFY` and `RETURN` are numbered on the pre-filter rows; see [QUALIFY](#qualify) | `FOR e IN emp QUALIFY ROW_NUMBER() OVER (PARTITION BY e.dept ORDER BY e.salary DESC) <= 3 RETURN e` |
 | `EXPLAIN` | Returns one row, the plan. Plan-only does not write. `EXPLAIN ANALYZE` of a write does; see [EXPLAIN](#explain) | `EXPLAIN FOR u IN users FILTER u.email == @e RETURN u` |
 | `WINDOW` | Performs window functions | `WINDOW w AS (PARTITION BY city ORDER BY age)` |
@@ -544,6 +544,7 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `DEC_ADD(a, b, …)` / `DEC_SUB(a, b)` / `DEC_MUL(a, b, …)` | Exact decimals as text or integers (no floats), up to 28 digits; result as text | `DEC_ADD("0.1", "0.2")` → `"0.3"` |
 | `DEC_DIV(a, b, scale, mode?)` / `DEC_ROUND(a, scale, mode?)` | Quotient / rounding to `scale` digits; mode `half_even` by default (also `half_up`, `half_down`, `up`, `down`, `ceil`, `floor`) | `DEC_ROUND("0.125", 2)` → `"0.12"` |
 | `DEC_CMP(a, b)` / `DEC_SUM(array)` | -1/0/1; exact sum, nulls skipped (also a COLLECT aggregate) | `DEC_CMP("2.50", "2.5")` → `0` |
+| `DEC_SPLIT(amount, n \| [weights], scale?)` | Parts of `scale` digits (2) adding up exactly; extra cents to the largest remainders, the last parts on a tie | `DEC_SPLIT("10", 3)` → `["3.33","3.33","3.34"]` |
 | `SQRT(n)` | Square root | `SQRT(16)` → `4` |
 | `POW(base, exp)` | Power | `POW(2, 3)` → `8` |
 | `EXP(x)` | e^x | `EXP(1)` |

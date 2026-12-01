@@ -1023,9 +1023,25 @@ pub struct AggregateExpr {
     /// per row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<Expression>,
+    /// `ORDER BY k1 [DESC], …` inside the call (card #1136): per key,
+    /// whether it is descending. The keys themselves are in `argument`,
+    /// which is then `[expr, [k1, …]]`, read on every row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub order: Vec<bool>,
+    /// `LIMIT n` inside the call: the first `n` values in that order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u64>,
 }
 
 impl AggregateExpr {
+    /// The aggregates that take `ORDER BY … [LIMIT n]` inside their call.
+    pub fn takes_an_order(function: &str) -> bool {
+        matches!(
+            function.to_ascii_uppercase().as_str(),
+            "ARRAY_AGG" | "COLLECT_LIST" | "PUSH" | "STRING_AGG" | "GROUP_CONCAT"
+        )
+    }
+
     /// The functions whose `argument`, as the parser builds it, is the array
     /// `[expr, second]` of their two arguments, both read on every row:
     /// `ARG_MAX(v, by)` is folded from `[v, by]`, `SUM_IF(x, c)` from
@@ -1647,6 +1663,8 @@ mod tests {
                 "price".to_string(),
             )),
             options: Vec::new(),
+            order: Vec::new(),
+            limit: None,
         };
 
         assert_eq!(agg.variable, "total");

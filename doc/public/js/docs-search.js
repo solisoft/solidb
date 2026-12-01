@@ -134,6 +134,7 @@ var SDBQL_FUNCS=[
 ["DEC_ROUND","DEC_ROUND(a, scale, mode?)","Round a decimal to scale digits; half_even (banker's) by default.","numeric"],
 ["DEC_CMP","DEC_CMP(a, b)","Compare two decimals: -1, 0 or 1.","numeric"],
 ["DEC_SUM","DEC_SUM(array) / AGGREGATE DEC_SUM(expr)","Exact sum of decimals, nulls skipped; also a COLLECT aggregate, exact across threads and shards.","numeric"],
+["DEC_SPLIT","DEC_SPLIT(amount, n | [weights], scale?)","Split an amount into parts that add up exactly: DEC_SPLIT(\"10\", 3) is [\"3.33\", \"3.33\", \"3.34\"]; or by weights.","numeric"],
 ["SIGN","SIGN(num)","Returns sign of number (-1, 0, 1).","numeric"],
 ["SQRT","SQRT(number)","Returns the square root.","numeric"],
 ["CBRT","CBRT(num)","Cube root.","numeric"],
@@ -405,8 +406,9 @@ var EXTRA_FUNCS = [
 ["FIRST-collect","FIRST(expr) / LAST(expr)","COLLECT aggregate: the value of the group's first / last row, null included.","collect","/docs/sdbql-aggregations#group-aggregate"],
 ["BOOL_AND","BOOL_AND(expr)","COLLECT aggregate: true when every non-null value is truthy. Alias: EVERY.","collect","/docs/sdbql-aggregations#group-aggregate"],
 ["BOOL_OR","BOOL_OR(expr)","COLLECT aggregate: true when any non-null value is truthy.","collect","/docs/sdbql-aggregations#group-aggregate"],
-["STRING_AGG","STRING_AGG(expr[, separator[, distinct]])","COLLECT aggregate: non-null values joined as text in row order (\",\" by default). Alias: GROUP_CONCAT.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["STRING_AGG","STRING_AGG(expr[, separator[, distinct]] [ORDER BY k [DESC] [LIMIT n]])","COLLECT aggregate: non-null values joined as text in row order or ORDER BY order (\",\" by default). Alias: GROUP_CONCAT.","collect","/docs/sdbql-aggregations#group-aggregate"],
 ["COLLECT_LIST","COLLECT_LIST(expr)","COLLECT aggregate: every value of the group, as an array. Alias: PUSH.","collect","/docs/sdbql-aggregations#group-aggregate"],
+["ARRAY_AGG","ARRAY_AGG(expr [ORDER BY k [DESC], … [LIMIT n]])","COLLECT aggregate: the group's values as an array, optionally in key order and only the first n (the 3 latest per customer, without INTO). Same as COLLECT_LIST.","collect","/docs/sdbql-aggregations#ordered-aggregates"],
 ["BIT_AND","BIT_AND(expr) / BIT_OR(expr) / BIT_XOR(expr)","COLLECT aggregate: bitwise AND / OR / XOR of the group's integers.","collect","/docs/sdbql-aggregations#group-aggregate"],
 ["GROUPING","GROUPING(var)","1 on a ROLLUP / CUBE row where var is rolled up, 0 otherwise.","collect","/docs/sdbql-aggregations#rollup-cube"],
 // Window functions, called with OVER (…).

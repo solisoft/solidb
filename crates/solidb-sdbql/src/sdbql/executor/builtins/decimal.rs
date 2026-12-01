@@ -21,6 +21,7 @@ pub const NAMES: &[&str] = &[
     "DEC_ROUND",
     "DEC_CMP",
     "DEC_SUM",
+    "DEC_SPLIT",
 ];
 
 /// A decimal from a value: text (`"19.90"`, `"-3"`, `"1.5e3"`) or an
@@ -139,6 +140,67 @@ pub fn sum_values<'a>(
     Ok(total)
 }
 
+/// `amount` cut into parts of `scale` digits that add up to it exactly
+/// (card #1139): in proportion to `weights`, each part rounded down, then
+/// one unit (a cent at scale 2) more to the parts with the largest
+/// remainders, the later part first on a tie — so equal parts give the
+/// extra cents to the last ones: "10" in 3 is 3.33, 3.33, 3.34.
+fn split(name: &str, amount: Decimal, weights: &[Decimal], scale: u32) -> DbResult<Vec<Decimal>> {
+    let unit = Decimal::new(1, scale);
+    let units = amount
+        .abs()
+        .checked_div(unit)
+        .ok_or_else(|| overflow(name))?;
+    if units.fract() != Decimal::ZERO {
+        return Err(DbError::ExecutionError(format!(
+            "{name}: {amount} has more digits than the scale {scale}; round it first"
+        )));
+    }
+    let total: Decimal = weights.iter().copied().sum();
+    if weights.iter().any(|w| w.is_sign_negative()) || total.is_zero() {
+        return Err(DbError::ExecutionError(format!(
+            "{name}: the weights must be zero or more, and not all zero"
+        )));
+    }
+    let mut parts = Vec::with_capacity(weights.len());
+    let mut remainders = Vec::with_capacity(weights.len());
+    let mut given = Decimal::ZERO;
+    for w in weights {
+        let exact = units
+            .checked_mul(*w)
+            .and_then(|x| x.checked_div(total))
+            .ok_or_else(|| overflow(name))?;
+        let floor = exact.floor();
+        given += floor;
+        parts.push(floor);
+        remainders.push(exact - floor);
+    }
+    // The units left, one each to the largest remainders; on a tie, the
+    // later part.
+    let mut left = (units - given).to_string().parse::<usize>().unwrap_or(0);
+    let mut order: Vec<usize> = (0..parts.len()).collect();
+    order.sort_by(|a, b| remainders[*b].cmp(&remainders[*a]).then(b.cmp(a)));
+    for i in order {
+        if left == 0 {
+            break;
+        }
+        parts[i] += Decimal::ONE;
+        left -= 1;
+    }
+    let negative = amount.is_sign_negative() && !amount.is_zero();
+    Ok(parts
+        .into_iter()
+        .map(|p| {
+            let mut d = p * unit;
+            if negative {
+                d = -d;
+            }
+            d.rescale(scale);
+            d
+        })
+        .collect())
+}
+
 pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
     match name {
         // Null in, null out, as the arithmetic operators.
@@ -208,6 +270,51 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 return Ok(Some(Value::Null));
             };
             Ok(Some(Value::from(a.cmp(&b) as i64)))
+        }
+        // DEC_SPLIT(amount, n | [weights], scale = 2)
+        "DEC_SPLIT" => {
+            if args.len() < 2 || args.len() > 3 {
+                return Err(arity(
+                    name,
+                    "2-3 arguments: amount, parts (a count or weights), [scale]",
+                ));
+            }
+            let s = match args.get(2) {
+                None | Some(Value::Null) => 2,
+                v => scale(name, v)?,
+            };
+            let Some(amount) = parse(name, &args[0])? else {
+                return Ok(Some(Value::Null));
+            };
+            let weights: Vec<Decimal> = match &args[1] {
+                Value::Number(n) => match n.as_u64() {
+                    Some(k) if (1..=10_000).contains(&k) => vec![Decimal::ONE; k as usize],
+                    _ => {
+                        return Err(DbError::ExecutionError(format!(
+                            "{name}: the number of parts must be from 1 to 10000"
+                        )))
+                    }
+                },
+                Value::Array(ws) if !ws.is_empty() && ws.len() <= 10_000 => ws
+                    .iter()
+                    .map(|w| {
+                        parse(name, w)?.ok_or_else(|| {
+                            DbError::ExecutionError(format!("{name}: a weight is null"))
+                        })
+                    })
+                    .collect::<DbResult<_>>()?,
+                _ => {
+                    return Err(DbError::ExecutionError(format!(
+                        "{name}: parts must be a count (3) or an array of weights ([50, 30, 20])"
+                    )))
+                }
+            };
+            Ok(Some(Value::Array(
+                split(name, amount, &weights, s)?
+                    .into_iter()
+                    .map(text)
+                    .collect(),
+            )))
         }
         "DEC_SUM" => {
             if args.len() != 1 {
@@ -325,6 +432,58 @@ mod tests {
             (net, vat, total),
             (json!("59.70"), json!("11.94"), json!("71.64"))
         );
+    }
+
+    #[test]
+    fn split_adds_up_to_the_amount() {
+        let split = |args: &[Value]| call("DEC_SPLIT", args);
+        assert_eq!(
+            split(&[json!("10"), json!(3)]),
+            json!(["3.33", "3.33", "3.34"])
+        );
+        assert_eq!(
+            split(&[json!("100"), json!(3)]),
+            json!(["33.33", "33.33", "33.34"])
+        );
+        assert_eq!(
+            split(&[json!("0.05"), json!(3)]),
+            json!(["0.01", "0.02", "0.02"])
+        );
+        assert_eq!(
+            split(&[json!("-10"), json!(3)]),
+            json!(["-3.33", "-3.33", "-3.34"])
+        );
+        assert_eq!(
+            split(&[json!("10"), json!(3), json!(0)]),
+            json!(["3", "3", "4"])
+        );
+        // By weights: 50/30/20, and a remainder to the largest fraction.
+        assert_eq!(
+            split(&[json!("100"), json!([50, 30, 20])]),
+            json!(["50.00", "30.00", "20.00"])
+        );
+        assert_eq!(
+            split(&[json!("10"), json!(["1", "1", "2"])]),
+            json!(["2.50", "2.50", "5.00"])
+        );
+        assert_eq!(
+            split(&[json!("1"), json!([1, 1, 1])]),
+            json!(["0.33", "0.33", "0.34"])
+        );
+        // Any amount, any count: the parts add up to it.
+        for (amount, n) in [("1234.57", 7), ("0.01", 4), ("999999.99", 13)] {
+            let parts = split(&[json!(amount), json!(n)]);
+            let sum = call("DEC_SUM", &[parts]);
+            assert_eq!(
+                call("DEC_CMP", &[sum, json!(amount)]),
+                json!(0),
+                "{amount} in {n}"
+            );
+        }
+        assert!(evaluate("DEC_SPLIT", &[json!("10.005"), json!(3)]).is_err());
+        assert!(evaluate("DEC_SPLIT", &[json!("10"), json!(0)]).is_err());
+        assert!(evaluate("DEC_SPLIT", &[json!("10"), json!([0, 0])]).is_err());
+        assert!(evaluate("DEC_SPLIT", &[json!("10"), json!([1, -1])]).is_err());
     }
 
     #[test]
