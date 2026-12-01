@@ -40,7 +40,7 @@ impl ForLoopAllow {
 /// carrying only modifiers allowed by `allow`.
 #[inline]
 pub(super) fn is_plain_collection_loop(for_clause: &ForClause, allow: ForLoopAllow) -> bool {
-    if for_clause.collection.is_empty()
+    !(for_clause.collection.is_empty()
         || for_clause.source_expression.is_some()
         || for_clause.sample.is_some()
         || for_clause.system_time.is_some()
@@ -49,11 +49,7 @@ pub(super) fn is_plain_collection_loop(for_clause: &ForClause, allow: ForLoopAll
         || for_clause
             .source_variable
             .as_ref()
-            .is_some_and(|src| src != &for_clause.collection)
-    {
-        return false;
-    }
-    true
+            .is_some_and(|src| src != &for_clause.collection))
 }
 
 /// Top-level [`Query`] clauses that a fast path may explicitly opt into.
