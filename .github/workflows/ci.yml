@@ -355,8 +355,9 @@ jobs:
         run: cargo check --all-targets
 
   release:
-    # `msrv` gates the release because cargo publish ships the declared
-    # rust-version; publishing an MSRV nothing verified is a lie to consumers.
+    # `msrv` gates the release because the binaries ship the declared
+    # rust-version as the floor to build from source; an MSRV nothing
+    # verified is a lie. (Nothing is published to crates.io since 3.2.0.)
     # `docs-sync` gates it because a release whose changelog page does not
     # mention it is how the site fell three versions behind.
     # `audit` deliberately does not gate: an unfixable transitive advisory
@@ -608,35 +609,3 @@ jobs:
           tags: |
             ghcr.io/${{ github.repository }}:${{ github.ref_name }}
             ghcr.io/${{ github.repository }}:latest
-
-  publish:
-    needs: publish-release
-    runs-on: ubuntu-latest
-    environment: main
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      # crates.io refuses a package with a git dependency, even an optional
-      # one, and solistore is still taken from git. Skip rather than fail
-      # after the GitHub release and the image have already shipped.
-      - name: Check for git dependencies
-        id: gitdeps
-        run: |
-          if grep -Eq '^[a-z0-9_-]+ = \{[^}]*\bgit = ' Cargo.toml; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "::warning::Cargo.toml has a git dependency; not publishing to crates.io"
-          fi
-
-      - name: Publish to crates.io
-        if: steps.gitdeps.outputs.skip != 'true'
-        run: cargo publish --allow-dirty
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

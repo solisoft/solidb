@@ -119,8 +119,8 @@ When bumping the version, update all three of these in the same commit:
 Steps 2 and 3 are enforced by `scripts/check_docs_sync.sh`, which fails when
 the docs site does not describe the version in `Cargo.toml`. It runs as the
 `docs-sync` CI job (which gates `release`) and at the top of
-`scripts/release.sh`, so a stale docs site stops the release before a tag or a
-crates.io publish exists.
+`scripts/release.sh`, so a stale docs site stops the release before a tag
+exists.
 
 Step 3 is the one that used to get forgotten: the docs changelog is
 hand-written and duplicates `CHANGELOG.md` (which release-please generates from
@@ -128,6 +128,11 @@ conventional commits). Between v0.31.0 and v0.32.2 the page was never touched,
 so the docs site advertised a release three versions behind the shipped binary.
 Copy the `CHANGELOG.md` entry across, or write the section directly if the
 release was tagged by hand.
+
+Nothing is published to crates.io since 3.2.0 (every crate is `publish =
+false`): a release ships the GitHub release, the binaries and the Docker
+image. Bump the version of the root crate, of the seven `crates/*` and of
+the root's path dependencies on them together.
 
 Tag releases as annotated tags on the release commit (`git tag -a vX.Y.Z`),
 matching the existing `v0.32.1` style — CI's `release` job triggers on

@@ -41,7 +41,7 @@ fi
 
 # The docs site is not touched by `cargo release`, so it drifts unless someone
 # remembers. Check it up front: failing here costs nothing, whereas noticing
-# after the tag and crates.io publish means a follow-up release.
+# after the tag means a follow-up release.
 #
 # This checks the *current* version. Bump the version pill and add the
 # changelog section for the version you are about to release, then re-run.
@@ -73,7 +73,6 @@ else
     echo "  2. Update Cargo.lock"
     echo "  3. Create git commits for changes"
     echo "  4. Create git tags"
-    echo "  5. Publish to crates.io"
     echo ""
     read -p "Proceed? (y/N) " -n 1 -r
     echo
