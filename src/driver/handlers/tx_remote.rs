@@ -74,6 +74,31 @@ pub(crate) fn writer_elsewhere(handler: &DriverHandler) -> Result<Option<Writer>
     }))
 }
 
+/// After a commit here: wait until a majority of the cluster holds it
+/// (card #1086).
+pub(crate) async fn await_majority(handler: &DriverHandler) -> Result<(), DriverError> {
+    let manager = handler
+        .shard_coordinator
+        .as_ref()
+        .and_then(|c| c.cluster_manager())
+        .cloned();
+    let Some(log) = manager.as_ref().and_then(|m| m.replication_log()) else {
+        return Ok(());
+    };
+    let secret = handler
+        .storage
+        .cluster_config()
+        .and_then(|c| c.keyfile.clone())
+        .unwrap_or_default();
+    crate::server::writer_election::await_majority(
+        manager.as_ref(),
+        log.current_sequence(),
+        &secret,
+    )
+    .await
+    .map_err(|e| DriverError::TransactionError(e.to_string()))
+}
+
 /// Whether a transaction held here may commit: this node is alone, or the
 /// writer with its lease (card #1081).
 pub(crate) fn may_commit_here(handler: &DriverHandler) -> Result<(), DriverError> {

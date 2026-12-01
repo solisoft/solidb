@@ -84,6 +84,17 @@ pub async fn handle_commit(handler: &mut DriverHandler, tx_id: String) -> Respon
     if let Err(e) = super::tx_remote::may_commit_here(handler) {
         return Response::error(e);
     }
+    let response = commit_here(handler, tx_id).await;
+    if matches!(response, Response::Ok { .. }) {
+        // Acknowledged once a majority holds it (card #1086).
+        if let Err(e) = super::tx_remote::await_majority(handler).await {
+            return Response::error(e);
+        }
+    }
+    response
+}
+
+async fn commit_here(handler: &mut DriverHandler, tx_id: String) -> Response {
     if !commits_in_groups(handler) {
         return handle_commit_transaction(handler, tx_id);
     }

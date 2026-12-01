@@ -72,6 +72,22 @@ pub struct LeaseRequest {
     pub candidate: String,
     /// The candidate already leads this term and renews its lease.
     pub renew: bool,
+    /// What the writers before this one committed and no majority had
+    /// (card #1086), carried by every renewal.
+    #[serde(default)]
+    pub fences: Vec<Fence>,
+}
+
+/// The commits of `origin` as the writer of `term` past its own sequence
+/// `through` never reached the majority that elected the next writer: the
+/// origin acknowledged none of them (a commit waits for a majority), and
+/// the next writer wrote without them. Nobody applies them; the origin
+/// takes back, from the writer, the documents they wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fence {
+    pub origin: String,
+    pub term: u64,
+    pub through: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +117,12 @@ struct Inner {
     catch_up_since: Instant,
     /// Since when no leader is known (for the candidate's wait).
     leaderless_since: Option<Instant>,
+    /// The last leader this node knew and its term: the one a new leader
+    /// elected by this node replaces.
+    last_leader: Option<(String, u64)>,
+    fences: Vec<Fence>,
+    /// A renewal was heard since this node started: it knows the fences.
+    heard_renewal: bool,
 }
 
 pub struct Election {
@@ -126,6 +148,9 @@ impl Election {
                 catch_up: HashMap::new(),
                 catch_up_since: now,
                 leaderless_since: None,
+                last_leader: None,
+                fences: Vec::new(),
+                heard_renewal: false,
             }),
         }
     }
@@ -202,6 +227,13 @@ impl Election {
             s.leader = Some(req.candidate.clone());
             s.leader_seen = now;
             s.leaderless_since = None;
+            s.last_leader = Some((req.candidate.clone(), req.term));
+            s.heard_renewal = true;
+            for fence in &req.fences {
+                if !s.fences.contains(fence) {
+                    s.fences.push(fence.clone());
+                }
+            }
         }
         let voted_elsewhere = s.voted_for.as_deref().is_some_and(|v| v != req.candidate);
         if bound_elsewhere || voted_elsewhere || self.in_startup(now) {
@@ -232,6 +264,7 @@ impl Election {
                 term: s.term,
                 candidate: self.local.clone(),
                 renew: true,
+                fences: s.fences.clone(),
             });
         }
         let leader_heard =
@@ -248,13 +281,18 @@ impl Election {
         s.voted_for = Some(self.local.clone());
         s.promise_to = Some(self.local.clone());
         s.promise_until = now + PROMISE;
-        s.leader = None;
+        if let Some(previous) = s.leader.take() {
+            if previous != self.local {
+                s.last_leader = Some((previous, s.term - 1));
+            }
+        }
         // The next attempt, if this one fails, waits its turn again.
         s.leaderless_since = Some(now);
         Some(LeaseRequest {
             term: s.term,
             candidate: self.local.clone(),
             renew: false,
+            fences: Vec::new(),
         })
     }
 
@@ -281,8 +319,9 @@ impl Election {
             s.voted_for = None;
             s.lease_until = None;
             s.leader = higher.leader.clone().filter(|l| *l != self.local);
-            if s.leader.is_some() {
+            if let Some(l) = s.leader.clone() {
                 s.leader_seen = now;
+                s.last_leader = Some((l, higher.term));
             }
             return;
         }
@@ -302,6 +341,26 @@ impl Election {
                         *t = (*t).max(*seq);
                     }
                 }
+                // The writer replaced: what no voter had of it is set aside.
+                if let Some((previous, term)) = s.last_leader.clone() {
+                    if previous != self.local {
+                        let through = target
+                            .get(&previous)
+                            .copied()
+                            .unwrap_or(0)
+                            .max(own_applied.get(&previous).copied().unwrap_or(0));
+                        let fence = Fence {
+                            origin: previous,
+                            term,
+                            through,
+                        };
+                        tracing::info!("writer node: fencing {:?}", fence);
+                        if !s.fences.contains(&fence) {
+                            s.fences.push(fence);
+                        }
+                    }
+                }
+                s.heard_renewal = true;
                 target.retain(|origin, seq| own_applied.get(origin).copied().unwrap_or(0) < *seq);
                 s.ready = target.is_empty();
                 tracing::info!(
@@ -336,6 +395,46 @@ impl Election {
             s.leader = Some(other);
             s.leader_seen = now;
         }
+    }
+
+    /// The term this node writes under, while it is the writer.
+    pub fn term_if_writer(&self, size: usize, now: Instant) -> Option<u64> {
+        match self.writer(size, now) {
+            Writer::Node(n) if n == self.local => Some(self.lock().term),
+            _ => None,
+        }
+    }
+
+    /// Whether the commit of `origin` as the writer of `term`, whose
+    /// marker has the origin sequence `seq`, is set aside (card #1086).
+    pub fn is_fenced(&self, origin: &str, term: u64, seq: u64) -> bool {
+        self.lock()
+            .fences
+            .iter()
+            .any(|f| f.origin == origin && term <= f.term && seq > f.through)
+    }
+
+    /// Whether this node knows the fences: it heard a renewal since it
+    /// started, or leads. Until then it cannot tell an origin's set-aside
+    /// commits from the others, and does not apply any.
+    pub fn knows_fences(&self) -> bool {
+        self.lock().heard_renewal
+    }
+
+    /// The fences set on this node's own commits.
+    pub fn own_fences(&self) -> Vec<Fence> {
+        self.lock()
+            .fences
+            .iter()
+            .filter(|f| f.origin == self.local)
+            .cloned()
+            .collect()
+    }
+
+    /// The writer as last known, whatever its lease: where to read back
+    /// documents.
+    pub fn known_leader(&self) -> Option<String> {
+        self.lock().leader.clone()
     }
 
     /// For a leader still catching up: whether it now has what it waits
@@ -500,10 +599,55 @@ mod tests {
             term: n3.term() + 1,
             candidate: "n3".into(),
             renew: false,
+            fences: Vec::new(),
         };
         let a = n2.on_request(&req, at(now, 1_000), HashMap::new());
         assert!(!a.granted, "n2 promised n1");
         assert_eq!(n2.writer(3, at(now, 1_000)), Writer::Node("n1".into()));
+    }
+
+    /// Card #1086: the writer elected after another sets aside what no
+    /// voter had of it, and every node learns it from the renewals.
+    #[test]
+    fn a_new_leader_fences_what_the_previous_one_left_unreplicated() {
+        let t = Instant::now();
+        let (n1, n2, n3) = (
+            Election::new("n1".into(), t),
+            Election::new("n2".into(), t),
+            Election::new("n3".into(), t),
+        );
+        let start = at(t, 5_000);
+        assert!(elect(&n2, 3, 0, &[&n1, &n3], start));
+        let term = n2.term();
+        let renew = n2.plan(3, 0, start).unwrap();
+        n1.on_request(&renew, start, HashMap::new());
+        n3.on_request(&renew, start, HashMap::new());
+        assert!(n1.knows_fences());
+        // n2 dies; n1 is elected by n3, which had n2's log up to 70.
+        let mut now = start;
+        let req = loop {
+            now += TICK;
+            if let Some(req) = n1.plan(3, 0, now) {
+                break req;
+            }
+        };
+        let mut applied = HashMap::new();
+        applied.insert("n2".to_string(), 70);
+        let answer = n3.on_request(&req, now, applied.clone());
+        assert!(answer.granted);
+        n1.on_answers(&req, now, &[answer], 3, &applied, now);
+        assert!(n1.is_fenced("n2", term, 71));
+        assert!(!n1.is_fenced("n2", term, 70), "what a voter had stays");
+        assert!(
+            !n1.is_fenced("n2", term + 5, 90),
+            "a later term of n2 is its own"
+        );
+        // The renewals carry it to n3, and to n2 when it is back.
+        let renew = n1.plan(3, 0, now).unwrap();
+        let n2 = Election::new("n2".into(), now);
+        n2.on_request(&renew, now, HashMap::new());
+        assert_eq!(n2.own_fences().len(), 1);
+        assert_eq!(n2.own_fences()[0].through, 70);
     }
 
     #[test]

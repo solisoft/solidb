@@ -118,10 +118,35 @@ cluster of one), `Unknown` (no writer right now: wait, answer 503), or
   never passed on again: a node that is not the writer answers 503).
   A writer paused past its lease commits nothing when it wakes.
 
-Not covered (card #1086, seen by `faults cluster` `writer-crash`): the
-writer acknowledges a commit before any peer has it. Killed right after,
-it is lost; if the writer returns, its peers apply it in arrival order over
-newer writes (#1078). Writes outside transactions are taken by any node.
+- **Acknowledged by a majority** (card #1086). After a commit the writer
+  waits (`writer_election::await_majority`, 5 s, then 504) until
+  ⌊N/2⌋ peers have asked for entries past it (`SyncState::
+  sent_sequences`, recorded on each `IncrementalSyncRequest`), asking
+  them to pull now (`POST /_api/cluster/sync-now`, every 20 ms while it
+  waits). A puller asks once more after any non-empty batch, so the ack
+  comes without waiting for its next tick.
+- **Fences.** The writer stamps its term on every commit's
+  `TransactionBegin` (`{"writes": n, "term": t}`, one write included;
+  `protocol::transaction_term`). A writer elected after another adds a
+  `Fence {origin, term, through}` (through = the most its voters had of
+  that origin) and every renewal carries the fences. `apply_in_batches`
+  skips a commit of the fenced origin and term past `through`, and does
+  not apply a term-stamped commit before it has heard a renewal
+  (`knows_fences`, so a restarted node cannot apply one it should skip).
+  The fenced node itself reads back, from the writer, every document its
+  set-aside commits wrote (`take_back_fenced`, under the writer's origin
+  lock) and stores it without logging.
+- **Electorate.** `ClusterManager::known_nodes` keeps every node ever
+  seen with its API address; a node taken for dead leaves the members,
+  not this, and only `forget_node` (the remove-node API) shrinks it. The
+  sync worker no longer drops a dead node's sync peer either.
+- **Joining.** A node whose log is new (`number_from_if_new`) and that
+  has peers refuses client writes under `/_api/database/` with 503
+  (`writer_election::joining_guard`) until its first full sync is done
+  (or no seed answered, or 120 s): a full sync sends a collection's
+  indexes after its documents.
+
+Writes outside transactions are taken by any node.
 
 - **Transactions** run there. `server::tx_forward::tx_writer_forward` (a
   route layer inside auth and authz) passes any request under

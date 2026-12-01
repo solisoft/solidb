@@ -899,12 +899,14 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
     // any log this node had before, or peers that remember its old log
     // would skip its entries as already applied (card #1082). A node
     // started without --peer may still be a cluster's seed.
-    {
+    let fresh_log = {
         let start = chrono::Utc::now().timestamp_micros().max(1) as u64;
-        if replication_log.number_from_if_new(start) {
+        let fresh = replication_log.number_from_if_new(start);
+        if fresh {
             tracing::info!("Replication log is new: its entries are numbered from {start}");
         }
-    }
+        fresh
+    };
     if args.no_sync_log {
         tracing::warn!(
             "Sync log is DISABLED via --no-sync-log; do not use this flag on a node participating in replication"
@@ -920,6 +922,19 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
         Some(Arc::new(storage.clone())),
     ));
     cluster_manager.set_configured_peers(args.peers.len());
+    // Empty and with peers: no client write until the first full sync has
+    // brought the data and its indexes (see `ClusterManager::set_joining`).
+    if fresh_log && !args.peers.is_empty() {
+        cluster_manager.set_joining(true);
+        let joining = cluster_manager.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+            if joining.is_joining() {
+                tracing::warn!("no full sync after 120 s: taking writes anyway");
+                joining.set_joining(false);
+            }
+        });
+    }
 
     // 4. Start Background Tasks
 
@@ -1146,6 +1161,10 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
                 }
             }
 
+            if !joined && mgr_clone3.is_joining() {
+                tracing::warn!("no seed answered: this node takes writes with what it has");
+                mgr_clone3.set_joining(false);
+            }
             // If we joined the cluster, wait for shard tables to sync then cleanup orphaned data
             if joined {
                 // Ask for everything that existed before this node did.

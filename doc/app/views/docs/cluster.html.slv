@@ -49,7 +49,7 @@
                    Replication batches are sized by encoded bytes (at most 8&nbsp;MB per batch) rather than by entry count, and an entry too large for one frame is split into chunks, so one big document never stalls the stream. Signed cluster messages carry a timestamp and nonce and are rejected if replayed.
                  </p>
                  <p class="text-gray-400 leading-relaxed">
-                   Each node keeps in its replication log the writes of the other nodes it applied, and serves them to its peers: a write that reached one survivor reaches all of them, even when the node that took it is lost before the others pulled it. A node whose data directory was lost can be started again empty, under the same node id: it rebuilds from its peers, and what it writes next is replicated as before. What it had acknowledged and not yet sent to anyone is lost, as with any asynchronous replication.
+                   Each node keeps in its replication log the writes of the other nodes it applied, and serves them to its peers: a write that reached one survivor reaches all of them, even when the node that took it is lost before the others pulled it. A node whose data directory was lost can be started again empty, under the same node id: it rebuilds from its peers, refusing client writes with 503 until its first full sync is done, and what it writes next is replicated as before. A node taken for dead (stopped, paused, or cut off) keeps being pulled from, and replication resumes when it answers. What it had acknowledged and not yet sent to anyone is lost, as with any asynchronous replication.
                  </p>
                </div>
             </div>

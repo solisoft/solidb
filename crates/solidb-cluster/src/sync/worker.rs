@@ -126,7 +126,7 @@ pub struct Replayed {
 /// One lock per origin, taken while a pulled batch of its entries is
 /// checked, applied and relayed (`apply_pulled_entries`), always in the
 /// origins' order.
-fn origin_lock(origin: &str) -> Arc<tokio::sync::Mutex<()>> {
+pub fn origin_lock(origin: &str) -> Arc<tokio::sync::Mutex<()>> {
     static LOCKS: std::sync::OnceLock<
         std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     > = std::sync::OnceLock::new();
@@ -383,8 +383,15 @@ impl SyncWorker {
                             self.state.persist();
                         }
                         SyncCommand::RequestFullSync { peer_addr } => {
-                            if let Err(e) = self.request_full_sync(&peer_addr).await {
-                                error!("Full sync request failed: {}", e);
+                            match self.request_full_sync(&peer_addr).await {
+                                Ok(()) => {
+                                    if let Some(manager) = &self.cluster_manager {
+                                        if manager.is_joining() {
+                                            manager.set_joining(false);
+                                        }
+                                    }
+                                }
+                                Err(e) => error!("Full sync request failed: {}", e),
                             }
                         }
                         SyncCommand::SyncNow => {
@@ -645,14 +652,47 @@ impl SyncWorker {
             // A transaction's writes: as one write when they are all here
             // (card #1076); otherwise one by one, as the entries after.
             if first.operation == Operation::TransactionBegin {
-                self.state
-                    .update_origin_sequence(&first.origin_node, first.origin_sequence);
-                batch_start += 1;
                 let n = super::protocol::transaction_writes(
                     first.operation,
                     first.document_data.as_deref(),
                 )
                 .unwrap_or(0);
+                // A writer's commit no majority had when the next writer
+                // was elected (card #1086): set aside, never applied.
+                if let (Some(term), Some(manager)) = (
+                    super::protocol::transaction_term(
+                        first.operation,
+                        first.document_data.as_deref(),
+                    ),
+                    self.cluster_manager.as_ref(),
+                ) {
+                    if !manager.knows_fences() {
+                        return Err(TransportError::ConnectionFailed(
+                            "a writer's commit waits until this node has heard the writer's \
+                             renewal (fences)"
+                                .to_string(),
+                        ));
+                    }
+                    if manager.is_fenced(&first.origin_node, term, first.origin_sequence) {
+                        let last = entries
+                            .get(batch_start..(batch_start + 1 + n).min(entries.len()))
+                            .unwrap_or_default();
+                        warn!(
+                            "skipped a commit of {} as writer of term {} (sequence {}): set aside \
+                             by the next writer",
+                            first.origin_node, term, first.origin_sequence
+                        );
+                        for e in last {
+                            self.state
+                                .update_origin_sequence(&e.origin_node, e.origin_sequence);
+                        }
+                        batch_start += 1 + n;
+                        continue;
+                    }
+                }
+                self.state
+                    .update_origin_sequence(&first.origin_node, first.origin_sequence);
+                batch_start += 1;
                 if let Some(group) = entries.get(batch_start..batch_start + n) {
                     if self.apply_transaction(group).await {
                         batch_start += n;
@@ -794,7 +834,10 @@ impl SyncWorker {
             .map(|e| e.sequence)
             .max()
             .unwrap_or(after_seq);
-        Ok(current_sequence > latest_we_have)
+        // After a batch, ask once more even at the head: that request tells
+        // the peer what this node now holds, and a writer waiting for a
+        // majority to hold its commit (card #1086) learns it then.
+        Ok(current_sequence > latest_we_have || !entries.is_empty())
     }
 
     /// Which of the entries pulled from `peer_addr` to apply (card #1083):
@@ -2009,7 +2052,12 @@ impl SyncWorker {
 
         for node_id in &dead {
             warn!("Node {} is dead, removing from cluster", node_id);
-            self.state.remove_peer(node_id);
+            // Its sync peer stays: a node taken for dead may only have been
+            // paused, or be the one that was (its own clock jumped and it
+            // takes everyone else for dead). Pulled again once it answers;
+            // removing it cut replication both ways for good
+            // (`faults cluster`, writer-freeze). The remove-node API still
+            // removes it.
 
             // Also update cluster manager if present
             if let Some(ref mgr) = self.cluster_manager {

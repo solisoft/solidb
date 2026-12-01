@@ -106,6 +106,17 @@ pub fn transaction_writes(operation: Operation, data: Option<&[u8]>) -> Option<u
     payload.get("writes")?.as_u64().map(|n| n as usize)
 }
 
+/// The election term of the writer that committed the writes behind a
+/// `TransactionBegin` (card #1086): `{"writes": n, "term": t}`. `None` for
+/// writes stored as one outside a writer (a delete's cascade).
+pub fn transaction_term(operation: Operation, data: Option<&[u8]>) -> Option<u64> {
+    if operation != Operation::TransactionBegin {
+        return None;
+    }
+    let payload: serde_json::Value = serde_json::from_slice(data?).ok()?;
+    payload.get("term")?.as_u64()
+}
+
 /// A single entry in the sync log
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyncEntry {

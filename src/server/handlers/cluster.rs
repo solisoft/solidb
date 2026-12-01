@@ -425,6 +425,10 @@ pub async fn cluster_remove_node(
 
     // Remove the node and trigger rebalancing
     coordinator.remove_node(&node_addr).await?;
+    // Removed on purpose: it no longer counts in the writer's majority.
+    if let Some(manager) = state.cluster_manager.as_ref() {
+        manager.forget_node(&node_addr);
+    }
 
     // Get remaining nodes
     let remaining = coordinator.get_node_addresses();

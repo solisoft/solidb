@@ -41,6 +41,16 @@ pub struct ClusterManager {
     /// How many peers the node was started with (`--peer`): it belongs to
     /// a cluster before it has heard from any of them.
     configured_peers: std::sync::atomic::AtomicUsize,
+    /// Every node this one has known, with its API address: the electorate.
+    /// A node taken for dead leaves the members, not this: it still counts
+    /// in the majority, and is reached when it comes back (as the writer,
+    /// say). Only `forget_node` (the remove-node API) shrinks it.
+    known: std::sync::Mutex<HashMap<String, String>>,
+    /// Started on an empty data directory with peers, and its first full
+    /// sync not done: it has neither the data nor the indexes yet (a unique
+    /// index arrives after its collection's documents), so it takes no
+    /// client write.
+    joining: std::sync::atomic::AtomicBool,
 }
 
 impl ClusterManager {
@@ -59,6 +69,8 @@ impl ClusterManager {
         Self {
             election,
             configured_peers: std::sync::atomic::AtomicUsize::new(0),
+            known: std::sync::Mutex::new(HashMap::new()),
+            joining: std::sync::atomic::AtomicBool::new(false),
             local_node,
             state,
             transport,
@@ -78,6 +90,20 @@ impl ClusterManager {
         let _ = self.sync.set((state, commands));
     }
 
+    /// This node starts empty and has its data to receive (see `joining`).
+    pub fn set_joining(&self, joining: bool) {
+        self.joining
+            .store(joining, std::sync::atomic::Ordering::SeqCst);
+        if !joining {
+            info!("joined: this node has its data and takes writes");
+        }
+    }
+
+    /// Whether this node is still receiving its first full sync.
+    pub fn is_joining(&self) -> bool {
+        self.joining.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// The node was started with `n` peers: it belongs to a cluster.
     pub fn set_configured_peers(&self, n: usize) {
         self.configured_peers
@@ -88,21 +114,54 @@ impl ClusterManager {
     /// members, the peers it ever replicated with, the peers it was started
     /// with. A majority of it elects the writer.
     pub fn cluster_size(&self) -> usize {
-        let mut ids: HashSet<String> = self
-            .state
-            .get_all_members()
-            .into_iter()
-            .map(|m| m.node.id)
-            .collect();
-        if let Some((sync, _)) = self.sync.get() {
-            ids.extend(sync.get_peers().into_iter().map(|p| p.node_id));
-        }
-        ids.insert(self.local_node.id.clone());
-        ids.len().max(
+        (self.known_nodes().len() + 1).max(
             self.configured_peers
                 .load(std::sync::atomic::Ordering::Relaxed)
                 + 1,
         )
+    }
+
+    /// The other nodes of the cluster as far as this one ever knew, with
+    /// their API addresses (see `known`).
+    pub fn known_nodes(&self) -> Vec<(String, String)> {
+        let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        for m in self.state.get_all_members() {
+            if m.node.id != self.local_node.id {
+                let entry = known.entry(m.node.id).or_default();
+                if !m.node.api_address.is_empty() {
+                    *entry = m.node.api_address;
+                }
+            }
+        }
+        if let Some((sync, _)) = self.sync.get() {
+            for p in sync.get_peers() {
+                if p.node_id != self.local_node.id {
+                    let entry = known.entry(p.node_id).or_default();
+                    if entry.is_empty() {
+                        *entry = p.http_address;
+                    }
+                }
+            }
+        }
+        known
+            .iter()
+            .map(|(id, a)| (id.clone(), a.clone()))
+            .collect()
+    }
+
+    /// A node removed from the cluster on purpose (`remove-node`), by its
+    /// id or one of its addresses: it no longer counts in the majority.
+    pub fn forget_node(&self, id_or_address: &str) {
+        let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        let member_id = self
+            .state
+            .get_all_members()
+            .into_iter()
+            .find(|m| m.node.address == id_or_address || m.node.api_address == id_or_address)
+            .map(|m| m.node.id);
+        known.retain(|id, address| {
+            id != id_or_address && address != id_or_address && Some(id) != member_id.as_ref()
+        });
     }
 
     /// The node that takes every transaction of the cluster and checks its
@@ -160,11 +219,9 @@ impl ClusterManager {
         if let Some(req) = self.election.plan(size, self.election_rank(), now) {
             let asked = std::time::Instant::now();
             let peers: Vec<(String, String)> = self
-                .state
-                .get_all_members()
+                .known_nodes()
                 .into_iter()
-                .filter(|m| m.node.id != self.local_node.id && !m.node.api_address.is_empty())
-                .map(|m| (m.node.id, m.node.api_address))
+                .filter(|(_, address)| !address.is_empty())
                 .collect();
             let client = crate::storage::http_client::get_http_client();
             let asks = peers.iter().map(|(_, address)| {
@@ -201,6 +258,7 @@ impl ClusterManager {
                 std::time::Instant::now(),
             );
         }
+        self.take_back_fenced(secret).await;
         let behind = self
             .election
             .catch_up(&self.applied_positions(), std::time::Instant::now());
@@ -208,6 +266,218 @@ impl ClusterManager {
             if let Some((_, commands)) = self.sync.get() {
                 let _ = commands.try_send(crate::sync::worker::SyncCommand::SyncNow);
             }
+        }
+    }
+
+    /// This node's replication log, if it keeps one.
+    pub fn replication_log(&self) -> Option<Arc<crate::sync::log::SyncLog>> {
+        self.replication_log.clone()
+    }
+
+    /// The term this node commits under while it is the writer (stamped on
+    /// its commits' `TransactionBegin`, card #1086).
+    pub fn term_if_writer(&self) -> Option<u64> {
+        self.election
+            .term_if_writer(self.cluster_size(), std::time::Instant::now())
+    }
+
+    /// Whether `origin`'s commit of `term` at `seq` was set aside.
+    pub fn is_fenced(&self, origin: &str, term: u64, seq: u64) -> bool {
+        self.election.is_fenced(origin, term, seq)
+    }
+
+    /// Whether this node can tell set-aside commits from the others yet.
+    pub fn knows_fences(&self) -> bool {
+        self.cluster_size() <= 1 || self.election.knows_fences()
+    }
+
+    /// Have this node pull from its peers now.
+    pub fn sync_now(&self) {
+        if let Some((_, commands)) = self.sync.get() {
+            let _ = commands.try_send(crate::sync::worker::SyncCommand::SyncNow);
+        }
+    }
+
+    /// Wait until a majority of the cluster, this node included, holds
+    /// this node's log up to `position` (card #1086): the peers are asked
+    /// to pull at once, and what each has pulled is what it asked for
+    /// after. A commit acknowledged then survives the writer, and is in
+    /// what elects the next one. Whether it got there within `wait`.
+    pub async fn await_majority(
+        &self,
+        position: u64,
+        secret: &str,
+        wait: std::time::Duration,
+    ) -> bool {
+        let size = self.cluster_size();
+        if size <= 1 {
+            return true;
+        }
+        let needed = size / 2;
+        let Some((state, _)) = self.sync.get() else {
+            return false;
+        };
+        let peers: Vec<(String, String)> = self
+            .known_nodes()
+            .into_iter()
+            .filter(|(_, address)| !address.is_empty())
+            .collect();
+        let held = |state: &crate::sync::state::SyncState| {
+            peers
+                .iter()
+                .filter(|(id, _)| state.get_sent_sequence(id) >= position)
+                .count()
+        };
+        if held(state) >= needed {
+            return true;
+        }
+        let client = crate::storage::http_client::get_http_client();
+        for (_, address) in &peers {
+            let request = client
+                .post(super::http::peer_url(address, "/_api/cluster/sync-now"))
+                .header("X-Cluster-Secret", secret)
+                .header("X-Shard-Direct", "true")
+                .timeout(std::time::Duration::from_secs(2));
+            tokio::spawn(async move {
+                let _ = request.send().await;
+            });
+        }
+        let deadline = tokio::time::Instant::now() + wait;
+        let mut asked = tokio::time::Instant::now();
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            if held(state) >= needed {
+                return true;
+            }
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            // A pull already under way may have missed the commit.
+            if now.duration_since(asked) >= std::time::Duration::from_millis(20) {
+                asked = now;
+                for (_, address) in &peers {
+                    let request = client
+                        .post(super::http::peer_url(address, "/_api/cluster/sync-now"))
+                        .header("X-Cluster-Secret", secret)
+                        .header("X-Shard-Direct", "true")
+                        .timeout(std::time::Duration::from_secs(2));
+                    tokio::spawn(async move {
+                        let _ = request.send().await;
+                    });
+                }
+            }
+        }
+    }
+
+    /// The writer set aside commits of this node (card #1086): it
+    /// committed them as a writer that then lost its place, before a
+    /// majority had them, and nobody else applies them. Read back from the
+    /// writer every document they wrote, and store it here as the cluster
+    /// has it. Once per fence and run.
+    async fn take_back_fenced(&self, secret: &str) {
+        let fences = self.election.own_fences();
+        if fences.is_empty() {
+            return;
+        }
+        let Some(leader) = self
+            .election
+            .known_leader()
+            .filter(|l| *l != self.local_node.id)
+        else {
+            return;
+        };
+        let Some(address) = self.get_node_api_address(&leader) else {
+            return;
+        };
+        let (Some(log), Some(storage)) = (&self.replication_log, &self.storage) else {
+            return;
+        };
+        static DONE: std::sync::OnceLock<std::sync::Mutex<HashSet<(String, u64)>>> =
+            std::sync::OnceLock::new();
+        let done = DONE.get_or_init(Default::default);
+        for fence in fences {
+            let id = (fence.origin.clone(), fence.term);
+            if done.lock().unwrap_or_else(|e| e.into_inner()).contains(&id) {
+                continue;
+            }
+            // The set-aside commits are the last ones of that term: near
+            // the end of the log.
+            let from = log.current_sequence().saturating_sub(200_000);
+            let entries = log.get_entries_after(from, 400_000);
+            let mut keys: Vec<(String, String, String)> = Vec::new();
+            let mut i = 0;
+            while i < entries.len() {
+                let e = &entries[i];
+                let own = e.node_id == self.local_node.id;
+                let seq = e.origin_sequence.unwrap_or(e.sequence);
+                let term = crate::sync::protocol::transaction_term(e.operation, e.data.as_deref());
+                let writes =
+                    crate::sync::protocol::transaction_writes(e.operation, e.data.as_deref());
+                if let (true, Some(term), Some(n)) = (own, term, writes) {
+                    if term <= fence.term && seq > fence.through {
+                        for w in entries.iter().skip(i + 1).take(n) {
+                            keys.push((w.database.clone(), w.collection.clone(), w.key.clone()));
+                        }
+                    }
+                    i += 1 + n;
+                    continue;
+                }
+                i += 1;
+            }
+            keys.sort();
+            keys.dedup();
+            let lock = crate::sync::worker::origin_lock(&leader);
+            let _held = lock.lock().await;
+            let client = crate::storage::http_client::get_http_client();
+            let mut restored = 0usize;
+            for (db, coll, key) in &keys {
+                let path = format!("/_api/database/{db}/document/{coll}/{key}");
+                let Ok(answer) = client
+                    .get(super::http::peer_url(&address, &path))
+                    .header("X-Cluster-Secret", secret)
+                    .header("X-Shard-Direct", "true")
+                    .timeout(std::time::Duration::from_secs(5))
+                    .send()
+                    .await
+                else {
+                    return; // tried again next tick
+                };
+                let status = answer.status();
+                let document = if status.is_success() {
+                    match answer.json::<serde_json::Value>().await {
+                        Ok(d) => Some(d),
+                        Err(_) => return,
+                    }
+                } else if status == reqwest::StatusCode::NOT_FOUND {
+                    None
+                } else {
+                    return;
+                };
+                let Ok(collection) = storage.get_collection(&format!("{db}:{coll}")) else {
+                    continue;
+                };
+                let key = key.clone();
+                let written = tokio::task::spawn_blocking(move || {
+                    crate::storage::foreign_keys::unchecked(|| match document {
+                        Some(d) => collection.upsert_replicated(vec![(key, d)]).map(|_| ()),
+                        None => match collection.delete(&key) {
+                            Err(crate::error::DbError::DocumentNotFound(_)) => Ok(()),
+                            other => other,
+                        },
+                    })
+                })
+                .await;
+                if matches!(written, Ok(Ok(()))) {
+                    restored += 1;
+                }
+            }
+            done.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+            info!(
+                "writer node: took back {} document(s) of the commits set aside on this node \
+                 (term {}, after {}) from {}",
+                restored, fence.term, fence.through, leader
+            );
         }
     }
 
@@ -262,7 +532,17 @@ impl ClusterManager {
 
     /// Get the HTTP API address for a node (used for scatter-gather queries)
     pub fn get_node_api_address(&self, node_id: &str) -> Option<String> {
-        self.state.get_member(node_id).map(|m| m.node.api_address)
+        self.state
+            .get_member(node_id)
+            .map(|m| m.node.api_address)
+            .filter(|a| !a.is_empty())
+            .or_else(|| {
+                // Taken for dead and back, as the writer say (see `known`).
+                self.known_nodes()
+                    .into_iter()
+                    .find(|(id, a)| id == node_id && !a.is_empty())
+                    .map(|(_, a)| a)
+            })
     }
 
     pub fn state(&self) -> &ClusterState {

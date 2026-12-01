@@ -108,6 +108,18 @@ pub async fn commit_transaction(
         .as_ref()
         .map(|log| log.own_sequence())
         .unwrap_or(0);
+    // Acknowledged once a majority holds it (card #1086).
+    let position = state
+        .replication_log
+        .as_ref()
+        .map(|log| log.current_sequence())
+        .unwrap_or(0);
+    crate::server::writer_election::await_majority(
+        state.cluster_manager.as_ref(),
+        position,
+        &state.cluster_secret(),
+    )
+    .await?;
     Ok((
         [(
             crate::server::tx_forward::LOG_SEQUENCE_HEADER,

@@ -144,6 +144,7 @@ pub fn create_router(
     if let Some(log) = replication_log.clone() {
         let listening = log.clone();
         storage.observe_commits_when(move || listening.is_active());
+        let writer = cluster_manager.clone();
         storage.observe_cascades(move |writes| {
             use crate::sync::log::LogEntry;
             use crate::sync::protocol::Operation;
@@ -169,14 +170,22 @@ pub fn create_router(
             // Several writes stored as one (a transaction's commit, or what
             // one delete cascaded into) are announced as such: a peer then
             // applies them as one write too (card #1076).
+            // On the writer, every commit carries its election term, one
+            // write or several: the next writer can then set aside those no
+            // majority had (card #1086).
+            let term = writer.as_ref().and_then(|m| m.term_if_writer());
             let entries = match entries.first() {
-                Some(first) if entries.len() > 1 => {
+                Some(first) if entries.len() > 1 || term.is_some() => {
+                    let mut payload = serde_json::json!({"writes": entries.len()});
+                    if let Some(term) = term {
+                        payload["term"] = serde_json::json!(term);
+                    }
                     let marker = LogEntry::new_op(
                         first.database.clone(),
                         String::new(),
                         Operation::TransactionBegin,
                         String::new(),
-                        serde_json::to_vec(&serde_json::json!({"writes": entries.len()})).ok(),
+                        serde_json::to_vec(&payload).ok(),
                     );
                     std::iter::once(marker).chain(entries).collect()
                 }
@@ -999,6 +1008,10 @@ pub fn create_router(
             "/_api/cluster/writer-lease",
             post(crate::server::writer_election::writer_lease),
         )
+        .route(
+            "/_api/cluster/sync-now",
+            post(crate::server::writer_election::sync_now),
+        )
         .route("/_api/sync/push", post(push_changes))
         .route("/_api/sync/ack", post(acknowledge_changes))
         .route("/_api/sync/conflicts", get(list_conflicts))
@@ -1009,6 +1022,11 @@ pub fn create_router(
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::server::tx_forward::tx_writer_forward,
+        ))
+        // A node still receiving its first full sync takes no client write.
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::server::writer_election::joining_guard,
         ))
         // Per-database authorization. Added BEFORE the auth layer so that
         // auth (added last = outermost) runs first and provides Claims.
