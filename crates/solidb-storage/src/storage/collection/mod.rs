@@ -34,6 +34,7 @@ pub mod indexes;
 pub mod locks;
 pub mod raw_insert;
 pub mod references;
+pub mod replicated;
 pub mod schema;
 pub mod ttl;
 pub mod txn;

@@ -212,7 +212,10 @@ fn clamp_pull_limit(requested: Option<u64>) -> usize {
 /// `_user_roles`) is never readable by name, and the sync log carries its
 /// rows verbatim — password and key hashes included (audit H3).
 fn servable_to_sync_client(entry: &LogEntry) -> bool {
-    !crate::storage::is_protected_collection(&entry.collection)
+    // A transaction marker is between nodes (card #1076): a client applies
+    // the writes it announces one by one, as before.
+    entry.operation != Operation::TransactionBegin
+        && !crate::storage::is_protected_collection(&entry.collection)
 }
 
 /// Look up a session and check it belongs to the caller.

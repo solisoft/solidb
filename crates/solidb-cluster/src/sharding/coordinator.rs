@@ -96,6 +96,11 @@ async fn remote_failure(op: &str, res: reqwest::Response) -> crate::error::DbErr
 }
 
 impl ShardCoordinator {
+    /// The cluster this coordinator serves, on a running server.
+    pub fn cluster_manager(&self) -> Option<&Arc<ClusterManager>> {
+        self.cluster_manager.as_ref()
+    }
+
     pub const MAX_BLOB_REPLICAS: u16 = 10;
     pub const MIN_BLOB_REPLICAS: u16 = 2;
 

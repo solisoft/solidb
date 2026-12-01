@@ -1171,6 +1171,19 @@ impl Collection {
                 }
             }
         }
+        // On a cluster, the writer node holds the value for this document
+        // too, or says which other document has it (card #1075).
+        if let Some(arbiter) = crate::storage::unique_arbiter::of(&self.db) {
+            let tokens = self.unique_tokens(doc_value);
+            if !tokens.is_empty() {
+                arbiter(&crate::storage::unique_arbiter::Claim {
+                    collection: &self.name,
+                    key: doc_key,
+                    document: doc_value,
+                    tokens,
+                })?;
+            }
+        }
         Ok(())
     }
 

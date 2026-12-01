@@ -88,6 +88,22 @@ pub enum Operation {
     /// A named instant of a versioned collection set or removed (card
     /// #1001): `{"name", "micros"}` or `{"name", "deleted": true}`.
     SetVersionTag,
+    /// The writes of one transaction's commit follow: the payload is
+    /// `{"writes": n}`, the `Insert` / `Update` / `Delete` entries right
+    /// after this one. A node applies them as one storage write, so that
+    /// a reader there sees the transaction whole or not at all, and a pull
+    /// never ends inside them (card #1076). Applies nothing itself.
+    TransactionBegin,
+}
+
+/// How many document writes follow a [`Operation::TransactionBegin`] entry
+/// whose payload is `data`. `None` for any other entry.
+pub fn transaction_writes(operation: Operation, data: Option<&[u8]>) -> Option<usize> {
+    if operation != Operation::TransactionBegin {
+        return None;
+    }
+    let payload: serde_json::Value = serde_json::from_slice(data?).ok()?;
+    payload.get("writes")?.as_u64().map(|n| n as usize)
 }
 
 /// A single entry in the sync log

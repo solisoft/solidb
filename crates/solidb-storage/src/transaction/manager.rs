@@ -62,10 +62,15 @@ impl TransactionManager {
     /// Get a transaction (returns a clone for thread safety)
     pub fn get(&self, tx_id: TransactionId) -> DbResult<Arc<RwLock<Transaction>>> {
         let active = self.active_transactions.read().unwrap();
-        active
-            .get(&tx_id)
-            .cloned()
-            .ok_or_else(|| DbError::TransactionNotFound(tx_id.to_string()))
+        active.get(&tx_id).cloned().ok_or_else(|| {
+            // In a cluster, the usual cause is a request sent to another
+            // node than the one that began it (card #1077).
+            DbError::TransactionNotFound(format!(
+                "{tx_id} is not open on this node: it has committed, rolled back or \
+                     expired, or it was begun on another node (a transaction lives on the \
+                     node that began it; send each of its requests there)"
+            ))
+        })
     }
 
     /// Check if a transaction exists and is active

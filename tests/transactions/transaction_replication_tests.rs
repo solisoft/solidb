@@ -392,3 +392,158 @@ async fn a_deferred_log_takes_nothing_and_an_active_one_takes_the_commit() {
         .collect();
     assert_eq!(keys, ["heard"]);
 }
+
+/// A peer that replays `entries` (sequences after 0) into a fresh engine,
+/// through the path that applies a peer's pulled entries.
+async fn peer_replaying(entries: Vec<solidb::sync::log::LogEntry>) -> (StorageEngine, TempDir) {
+    use solidb::sync::{create_command_channel, ConnectionPool, SyncConfig, SyncState, SyncWorker};
+    let tmp = TempDir::new().unwrap();
+    let engine = StorageEngine::new(tmp.path().join("data").to_str().unwrap()).unwrap();
+    engine.initialize().unwrap();
+    let storage = Arc::new(engine.clone());
+    let (_commands, command_rx) = create_command_channel();
+    let worker = SyncWorker::new(
+        storage.clone(),
+        Arc::new(SyncState::new(storage.clone(), "peer".to_string())),
+        Arc::new(ConnectionPool::new("peer".to_string(), String::new())),
+        Arc::new(
+            SyncLog::new(
+                "peer".to_string(),
+                tmp.path().join("log").to_str().unwrap(),
+                64,
+            )
+            .unwrap(),
+        ),
+        SyncConfig::default(),
+        command_rx,
+        "peer".to_string(),
+        String::new(),
+        "127.0.0.1:0".to_string(),
+    );
+    worker.replay(entries, 0, None).await.unwrap();
+    (engine, tmp)
+}
+
+/// Card #1076: a commit of several writes is logged behind a
+/// `TransactionBegin` marker that counts them, and a peer applies them as
+/// one write: the documents, their revisions and their index entries are
+/// the origin's. A commit of one write needs no marker. Writes cut short
+/// (an archive that ends inside them) are applied one by one, as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_commit_is_announced_and_a_peer_applies_it_whole() {
+    use solidb::sync::protocol::transaction_writes;
+    let app = App::new();
+    for name in ["accounts", "ledger"] {
+        app.ok(
+            "POST",
+            &format!("{BASE}/collection"),
+            json!({ "name": name }),
+        )
+        .await;
+    }
+    app.ok(
+        "POST",
+        &format!("{BASE}/index/ledger"),
+        json!({"type": "persistent", "fields": ["from"], "name": "by_from"}),
+    )
+    .await;
+    for key in ["a", "b", "gone"] {
+        app.ok(
+            "POST",
+            &format!("{BASE}/document/accounts"),
+            json!({"_key": key, "balance": 100}),
+        )
+        .await;
+    }
+    let before = app.log.current_sequence();
+
+    let tx = app.begin().await;
+    app.in_tx(&tx, "UPDATE 'a' WITH {balance: 70} IN accounts")
+        .await;
+    app.in_tx(&tx, "UPDATE 'b' WITH {balance: 130} IN accounts")
+        .await;
+    app.in_tx(&tx, "INSERT {_key: 't1', from: 'a', to: 'b'} INTO ledger")
+        .await;
+    app.in_tx(&tx, "REMOVE 'gone' IN accounts").await;
+    app.ok(
+        "POST",
+        &format!("{BASE}/transaction/{tx}/commit"),
+        json!({}),
+    )
+    .await;
+    let logged = app.log.get_entries_after(before, 100);
+    assert_eq!(logged.len(), 5, "{logged:?}");
+    assert_eq!(logged[0].operation, Operation::TransactionBegin);
+    assert_eq!(
+        transaction_writes(logged[0].operation, logged[0].data.as_deref()),
+        Some(4)
+    );
+
+    // One write: no marker.
+    let one = app.log.current_sequence();
+    let tx = app.begin().await;
+    app.in_tx(&tx, "UPDATE 'a' WITH {balance: 60} IN accounts")
+        .await;
+    app.ok(
+        "POST",
+        &format!("{BASE}/transaction/{tx}/commit"),
+        json!({}),
+    )
+    .await;
+    let single = app.log.get_entries_after(one, 100);
+    assert_eq!(single.len(), 1, "{single:?}");
+    assert_eq!(single[0].operation, Operation::Update);
+
+    // A peer replaying the whole log holds what the origin holds.
+    let (peer, _peer_dir) = peer_replaying(app.log.get_entries_after(0, 10_000)).await;
+    let doc = |engine: &StorageEngine, collection: &str, key: &str| {
+        engine
+            .get_database("_system")
+            .unwrap()
+            .get_collection(collection)
+            .unwrap()
+            .get(key)
+            .ok()
+            .map(|d| d.to_value())
+    };
+    for (collection, key) in [("accounts", "a"), ("accounts", "b"), ("ledger", "t1")] {
+        assert_eq!(
+            doc(&peer, collection, key),
+            doc(&app.engine, collection, key),
+            "{collection}/{key}"
+        );
+    }
+    assert_eq!(doc(&peer, "accounts", "gone"), None);
+    assert_eq!(doc(&peer, "accounts", "a").unwrap()["balance"], json!(60));
+    // The index entry the group wrote answers an indexed FILTER.
+    let query = solidb::sdbql::parse("FOR l IN ledger FILTER l.from == 'a' RETURN l._key").unwrap();
+    let rows = solidb::sdbql::QueryExecutor::with_database(&peer, "_system".to_string())
+        .execute(&query)
+        .unwrap();
+    assert_eq!(rows, vec![json!("t1")]);
+    let peer_accounts = peer
+        .get_database("_system")
+        .unwrap()
+        .get_collection("accounts")
+        .unwrap();
+    assert_eq!(peer_accounts.count(), 2);
+
+    // An archive that ends inside the transaction: what is there is
+    // applied, one by one.
+    let mut cut = app.log.get_entries_after(0, 10_000);
+    let marker = cut
+        .iter()
+        .position(|e| e.operation == Operation::TransactionBegin)
+        .unwrap();
+    cut.truncate(marker + 3);
+    let (partial, _partial_dir) = peer_replaying(cut).await;
+    assert_eq!(
+        doc(&partial, "accounts", "a").unwrap()["balance"],
+        json!(70)
+    );
+    assert_eq!(
+        doc(&partial, "accounts", "b").unwrap()["balance"],
+        json!(130)
+    );
+    assert_eq!(doc(&partial, "ledger", "t1"), None);
+}

@@ -1530,6 +1530,28 @@ pub(crate) fn refresh_jwt_roles(mut claims: Claims, storage: &StorageEngine) -> 
     Some(claims)
 }
 
+/// The header a node passes a transaction request on to the writer node
+/// with (card #1074): the caller's claims, as base64url JSON. Honoured only
+/// with the cluster secret.
+pub const ON_BEHALF_OF_HEADER: &str = "X-Solidb-On-Behalf-Of";
+
+/// `claims` as [`ON_BEHALF_OF_HEADER`] carries them.
+pub fn encode_on_behalf_of(claims: &Claims) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(serde_json::to_vec(claims).unwrap_or_default())
+}
+
+fn decode_on_behalf_of(encoded: &str) -> Option<Claims> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(encoded)
+        .ok()?;
+    let claims: Claims = serde_json::from_slice(&bytes).ok()?;
+    // Never the cluster's own identity, which is admin of everything.
+    (claims.sub != CLUSTER_INTERNAL_SUB).then_some(claims)
+}
+
 pub async fn auth_middleware(
     State(state): State<crate::server::handlers::AppState>,
     mut req: Request<Body>,
@@ -1538,8 +1560,17 @@ pub async fn auth_middleware(
     // Allow internal cluster shard forwarding without auth
     // SECURITY: Requires BOTH X-Shard-Direct/X-Scatter-Gather header AND valid X-Cluster-Secret
     // The secret must match the keyfile content configured at startup
+    // A transaction request a peer passed on to the writer node carries
+    // the caller's own identity (card #1074): checked below like any
+    // internal request, then acted on as that caller, never as admin.
+    let on_behalf_of = req
+        .headers()
+        .get(ON_BEHALF_OF_HEADER)
+        .and_then(|h| h.to_str().ok())
+        .map(str::to_string);
     let is_internal_cluster_request = req.headers().contains_key("X-Shard-Direct")
-        || req.headers().contains_key("X-Scatter-Gather");
+        || req.headers().contains_key("X-Scatter-Gather")
+        || on_behalf_of.is_some();
 
     // Get cluster secret from keyfile via storage config
     let cluster_secret = state
@@ -1566,6 +1597,14 @@ pub async fn auth_middleware(
         // Only bypass if secrets match
         let provided = provided_secret.as_deref().unwrap_or("");
         if constant_time_eq(cluster_secret.as_bytes(), provided.as_bytes()) {
+            if let Some(encoded) = on_behalf_of {
+                let Some(claims) = decode_on_behalf_of(&encoded) else {
+                    tracing::warn!("CLUSTER AUTH FAILURE: unreadable {ON_BEHALF_OF_HEADER}.");
+                    return Err(StatusCode::UNAUTHORIZED);
+                };
+                req.extensions_mut().insert(claims);
+                return Ok(next.run(req).await);
+            }
             let claims = Claims {
                 sub: CLUSTER_INTERNAL_SUB.to_string(),
                 exp: usize::MAX,

@@ -481,12 +481,17 @@ impl ConnectionPool {
             return Err(TransportError::MessageTooLarge(len));
         }
 
-        let mut header = [0u8; 5];
-        header[0] = if compressed { 1 } else { 0 };
-        header[1..5].copy_from_slice(&len.to_be_bytes());
+        // One write: the header written apart is a small segment, and Nagle
+        // holds the data behind it until the peer acknowledges it, which a
+        // delayed ACK puts off by 40 ms. Every request and every answer of
+        // a pull paid it: 80 ms per pull, the whole wait of a commit for
+        // its writes to come back (card #1074).
+        let mut frame = Vec::with_capacity(5 + data.len());
+        frame.push(if compressed { 1 } else { 0 });
+        frame.extend_from_slice(&len.to_be_bytes());
+        frame.extend_from_slice(&data);
 
-        stream.write_all(&header).await?;
-        stream.write_all(&data).await?;
+        stream.write_all(&frame).await?;
         stream.flush().await?;
 
         Ok(())

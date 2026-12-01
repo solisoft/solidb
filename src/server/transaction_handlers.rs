@@ -25,6 +25,10 @@ pub struct BeginTransactionResponse {
     #[serde(rename = "isolationLevel")]
     pub isolation_level: String,
     pub status: String,
+    /// The node the transaction lives on, in a cluster: every request of
+    /// the transaction goes to it (card #1077).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
 }
 
 pub async fn begin_transaction(
@@ -59,6 +63,10 @@ pub async fn begin_transaction(
         id: tx_id.to_string(),
         isolation_level: format!("{:?}", isolation_level),
         status: "active".to_string(),
+        node: state
+            .cluster_manager
+            .as_ref()
+            .map(|manager| manager.local_node_id()),
     }))
 }
 
@@ -71,7 +79,7 @@ pub struct CommitTransactionResponse {
 pub async fn commit_transaction(
     State(state): State<AppState>,
     Path((_db_name, tx_id_str)): Path<(String, String)>,
-) -> Result<Json<CommitTransactionResponse>, DbError> {
+) -> Result<([(&'static str, String); 1], Json<CommitTransactionResponse>), DbError> {
     // Parse transaction ID
     let tx_id_value: u64 = tx_id_str
         .strip_prefix("tx:")
@@ -90,10 +98,23 @@ pub async fn commit_transaction(
     // Invalidate query cache since committed data is now visible
     query_cache::get_query_cache().invalidate_all();
 
-    Ok(Json(CommitTransactionResponse {
-        id: tx_id.to_string(),
-        status: "committed".to_string(),
-    }))
+    // Where this node's log stands, the commit in it: a node that passed
+    // the commit on waits until it has applied that much (card #1074).
+    let sequence = state
+        .replication_log
+        .as_ref()
+        .map(|log| log.current_sequence())
+        .unwrap_or(0);
+    Ok((
+        [(
+            crate::server::tx_forward::LOG_SEQUENCE_HEADER,
+            sequence.to_string(),
+        )],
+        Json(CommitTransactionResponse {
+            id: tx_id.to_string(),
+            status: "committed".to_string(),
+        }),
+    ))
 }
 
 pub async fn rollback_transaction(
@@ -212,13 +233,29 @@ pub async fn get_document_tx(
     let tx_id = TransactionId::from_u64(tx_id_value);
     let tx_manager = state.storage.transaction_manager()?;
     let tx_arc = tx_manager.get(tx_id)?;
-    let tx = tx_arc.read().unwrap();
 
     // Scoped to the database named in the path (SEC-179), as a plain read.
     let collection = state
         .storage
         .get_database(&db_name)?
         .get_collection(&coll_name)?;
+
+    // A sharded document is read from the node that holds its shard, as a
+    // read outside the transaction: the transaction cannot have written it
+    // (card #1072). At the levels that check reads at commit, nothing would
+    // check this one, and `get_tx_view` refuses it.
+    let tracks_reads = tx_arc.read().unwrap().isolation_level.tracks_reads();
+    if !tracks_reads
+        && collection
+            .get_shard_config()
+            .is_some_and(|config| config.num_shards > 0)
+    {
+        if let Some(coordinator) = state.shard_coordinator.as_ref() {
+            return coordinator.get(&db_name, &coll_name, &key).await.map(Json);
+        }
+    }
+
+    let tx = tx_arc.read().unwrap();
     let lock_manager = tx_manager.lock_manager().clone();
     match collection.get_tx_view(&tx, &lock_manager, &key)? {
         Some(doc) => Ok(Json(doc.to_value())),
@@ -364,13 +401,6 @@ pub async fn execute_transactional_sdbql(
     let principal =
         crate::server::handlers::query::principal_for_writes(&state, &claims, &db_name, mutates)
             .await;
-    let mut executor = QueryExecutor::with_database_and_bind_vars(
-        &state.storage,
-        db_name.clone(),
-        req.bind_vars.clone(),
-    )
-    .with_principal(principal)
-    .with_timeout(std::time::Duration::from_secs(30));
     // Only document writes can be staged; anything else would apply at once
     // and survive a rollback.
     if query.has_unstageable_writes() {
@@ -380,13 +410,31 @@ pub async fn execute_transactional_sdbql(
                 .to_string(),
         ));
     }
-    // A query that only reads is attached too: it reads the transaction's
-    // own writes by key, and at `repeatable_read` and `serializable` what it
-    // reads is recorded for the commit to check.
-    executor =
-        executor.with_transaction(crate::sdbql::executor::TxWriter::new(tx_arc, &tx_manager));
-
-    let outcome = executor.execute_with_stats(&query)?;
+    let writer = crate::sdbql::executor::TxWriter::new(tx_arc, &tx_manager);
+    let storage = state.storage.clone();
+    let coordinator = state.shard_coordinator.clone();
+    let bind_vars = req.bind_vars.clone();
+    // On the blocking pool, as for /cursor: gathering a sharded collection
+    // waits on the other nodes.
+    let outcome = tokio::task::spawn_blocking(move || {
+        let mut executor = QueryExecutor::with_database_and_bind_vars(&storage, db_name, bind_vars)
+            .with_principal(principal)
+            .with_timeout(std::time::Duration::from_secs(30));
+        // A sharded collection is read from its shards, as outside a
+        // transaction: without the coordinator it read as this node's empty
+        // collection (card #1073). At `repeatable_read` and `serializable`
+        // that read is refused (`refuse_untracked_read`), and a write to it
+        // is refused at every level (card #1072).
+        if let Some(coordinator) = coordinator {
+            executor = executor.with_shard_coordinator(coordinator);
+        }
+        // A query that only reads is attached too: it reads the
+        // transaction's own writes by key, and at `repeatable_read` and
+        // `serializable` what it reads is recorded for the commit to check.
+        executor.with_transaction(writer).execute_with_stats(&query)
+    })
+    .await
+    .map_err(|e| DbError::InternalError(format!("Query task failed: {}", e)))??;
 
     if !mutates {
         return Ok(Json(serde_json::json!({"result": outcome.results})));

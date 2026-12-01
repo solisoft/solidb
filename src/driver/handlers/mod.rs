@@ -20,6 +20,7 @@ pub mod index;
 pub mod query;
 pub mod scheduler;
 pub mod transaction;
+pub mod tx_remote;
 
 /// Handler for a single driver connection
 pub struct DriverHandler {
@@ -29,6 +30,9 @@ pub struct DriverHandler {
     pub(crate) replication: Option<Arc<crate::sync::log::SyncLog>>,
     /// Active transactions for this connection
     pub(crate) transactions: HashMap<String, TransactionId>,
+    /// Transactions of this connection that live on the writer node, when
+    /// it is another node (card #1074).
+    pub(crate) remote_transactions: HashMap<String, tx_remote::RemoteTx>,
     /// Present on a running server; commands that drive shard movement need it.
     pub(crate) shard_coordinator: Option<Arc<crate::sharding::coordinator::ShardCoordinator>>,
     /// Authenticated database (None = not authenticated)
@@ -163,6 +167,7 @@ impl DriverHandler {
             storage,
             replication,
             transactions: HashMap::new(),
+            remote_transactions: HashMap::new(),
             shard_coordinator: None,
             authenticated_db: None,
             session_subject: String::new(),
@@ -746,13 +751,11 @@ impl DriverHandler {
             Command::BeginTransaction {
                 database,
                 isolation_level,
-            } => transaction::handle_begin_transaction(self, database, isolation_level),
+            } => transaction::begin(self, database, isolation_level).await,
 
             Command::CommitTransaction { tx_id } => transaction::handle_commit(self, tx_id).await,
 
-            Command::RollbackTransaction { tx_id } => {
-                transaction::handle_rollback_transaction(self, tx_id)
-            }
+            Command::RollbackTransaction { tx_id } => transaction::rollback(self, tx_id).await,
 
             Command::TransactionCommand { tx_id, command } => {
                 transaction::handle_transaction_command(self, tx_id, command).await

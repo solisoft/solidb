@@ -126,7 +126,21 @@ impl<'a> QueryExecutor<'a> {
         }
         // Not the tracked handle: what a write reads on its way (a unique
         // value, the document it replaces) is checked by the commit itself.
-        self.get_collection_untracked(name)
+        let collection = self.get_collection_untracked(name)?;
+        // In a transaction, a sharded write would go to the owning nodes at
+        // once, outside the transaction, or be staged here where no read
+        // looks (card #1072): refused, as the transactional writes are.
+        if self.tx_writer.is_some()
+            && collection
+                .get_shard_config()
+                .is_some_and(|config| config.num_shards > 0)
+        {
+            return Err(DbError::OperationNotSupported(format!(
+                "collection '{name}' is sharded: a transaction commits on one node and \
+                 cannot write a sharded collection; write it outside the transaction"
+            )));
+        }
+        Ok(collection)
     }
 
     /// The query's database, when `name` is one of its columnar collections.

@@ -29,6 +29,7 @@ pub mod kept;
 pub mod keyspace;
 pub mod keyspace_gc;
 pub mod keyspace_migration;
+pub mod unique_arbiter;
 pub use solidb_kv as kv;
 pub mod llm_client;
 pub use solidb_kv::memory_limit;

@@ -30,6 +30,12 @@ pub struct ClusterManager {
     health_monitor: Option<HealthMonitor>,
     replication_log: Option<Arc<crate::sync::log::SyncLog>>,
     storage: Option<Arc<crate::storage::engine::StorageEngine>>,
+    /// What the sync worker has applied, and a way to have it pull now:
+    /// a commit taken by the writer node waits on them (card #1074).
+    sync: std::sync::OnceLock<(
+        Arc<crate::sync::state::SyncState>,
+        tokio::sync::mpsc::Sender<crate::sync::worker::SyncCommand>,
+    )>,
 }
 
 impl ClusterManager {
@@ -50,6 +56,72 @@ impl ClusterManager {
             health_monitor: None,
             replication_log,
             storage,
+            sync: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Give the manager the sync worker's state and command channel (once).
+    pub fn attach_sync(
+        &self,
+        state: Arc<crate::sync::state::SyncState>,
+        commands: tokio::sync::mpsc::Sender<crate::sync::worker::SyncCommand>,
+    ) {
+        let _ = self.sync.set((state, commands));
+    }
+
+    /// The node that takes every transaction of the cluster (card #1074):
+    /// the healthy node with the lowest id, this one included. Transactions
+    /// committed on several nodes were each checked against their own
+    /// node's data only, so two of them could both commit over the same
+    /// document. `None` when this node replicates with nobody.
+    pub fn writer_node(&self) -> Option<String> {
+        let now = chrono::Utc::now().timestamp_millis() as u64;
+        let members = self.state.get_all_members();
+        if members.len() < 2 {
+            return None;
+        }
+        members
+            .into_iter()
+            .filter(|m| {
+                m.node.id == self.local_node.id
+                    || (matches!(m.status, NodeStatus::Active | NodeStatus::Syncing)
+                        && now.saturating_sub(m.last_heartbeat) <= 30_000)
+            })
+            // A node marks itself `Syncing` for every pull it makes: that
+            // must not move the writer. One still joining cannot be it.
+            .map(|m| m.node.id)
+            .min()
+    }
+
+    /// Wait until this node has applied `origin`'s log up to `sequence`,
+    /// asking the sync worker to pull at once, for at most `wait`. Whether
+    /// it got there.
+    pub async fn await_applied(
+        &self,
+        origin: &str,
+        sequence: u64,
+        wait: std::time::Duration,
+    ) -> bool {
+        let Some((state, commands)) = self.sync.get() else {
+            return false;
+        };
+        let deadline = tokio::time::Instant::now() + wait;
+        let mut asked = tokio::time::Instant::now() - std::time::Duration::from_secs(1);
+        loop {
+            if state.applied_from(origin) >= sequence {
+                return true;
+            }
+            let now = tokio::time::Instant::now();
+            if now >= deadline {
+                return false;
+            }
+            // Ask for a pull, and again every 5 ms while waiting: one
+            // asked while a pull was under way may end before the commit.
+            if now.duration_since(asked) >= std::time::Duration::from_millis(5) {
+                let _ = commands.try_send(crate::sync::worker::SyncCommand::SyncNow);
+                asked = now;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
         }
     }
 
@@ -813,5 +885,62 @@ impl ClusterManager {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod writer_tests {
+    use super::*;
+    use crate::cluster::transport::TcpTransport;
+
+    fn manager(local: &str) -> ClusterManager {
+        let node = Node::new(local.to_string(), String::new(), String::new());
+        ClusterManager::new(
+            node,
+            ClusterState::new(local.to_string()),
+            Arc::new(TcpTransport::new(String::new(), None)),
+            None,
+            None,
+        )
+    }
+
+    fn join(m: &ClusterManager, id: &str, status: NodeStatus) {
+        m.state.add_member(
+            Node::new(id.to_string(), String::new(), String::new()),
+            status.clone(),
+        );
+        m.state.update_heartbeat(id, 0, None);
+        m.state.mark_status(id, status);
+    }
+
+    /// Card #1074: one node takes the cluster's transactions, the live one
+    /// with the lowest id. A node pulling from its peers marks itself
+    /// `Syncing` for the pull: that must not move the writer. A node still
+    /// joining, or silent past the heartbeat timeout, cannot be it.
+    #[test]
+    fn the_writer_is_the_lowest_live_node() {
+        let m = manager("n2");
+        assert_eq!(m.writer_node(), None, "alone, there is no writer");
+        join(&m, "n3", NodeStatus::Active);
+        assert_eq!(m.writer_node().as_deref(), Some("n2"));
+        join(&m, "n1", NodeStatus::Syncing);
+        assert_eq!(m.writer_node().as_deref(), Some("n1"));
+        m.state.mark_status("n1", NodeStatus::Joining);
+        assert_eq!(m.writer_node().as_deref(), Some("n2"));
+        m.state.mark_status("n1", NodeStatus::Dead);
+        assert_eq!(m.writer_node().as_deref(), Some("n2"));
+        join(&m, "n0", NodeStatus::Active);
+        m.state
+            .members
+            .write()
+            .unwrap()
+            .get_mut("n0")
+            .unwrap()
+            .last_heartbeat = 0;
+        assert_eq!(
+            m.writer_node().as_deref(),
+            Some("n2"),
+            "silent for too long"
+        );
     }
 }

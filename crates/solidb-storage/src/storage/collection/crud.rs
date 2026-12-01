@@ -117,7 +117,7 @@ impl Written {
 }
 
 /// The revision and timestamps a replicated document arrives with.
-struct OriginStamp {
+pub(super) struct OriginStamp {
     rev: String,
     created_at: Option<chrono::DateTime<chrono::Utc>>,
     updated_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -126,7 +126,7 @@ struct OriginStamp {
 impl OriginStamp {
     /// `None` when the payload carries no `_rev`: it is not a whole
     /// document as its origin stored it.
-    fn of(data: &Value) -> Option<Self> {
+    pub(super) fn of(data: &Value) -> Option<Self> {
         let rev = data.get("_rev")?.as_str()?.to_string();
         let parse = |field: &str| {
             data.get(field)
@@ -141,7 +141,7 @@ impl OriginStamp {
         })
     }
 
-    fn stamp(self, doc: &mut Document) {
+    pub(super) fn stamp(self, doc: &mut Document) {
         doc.rev = self.rev;
         if let Some(at) = self.created_at {
             doc.created_at = at;
@@ -296,7 +296,7 @@ impl Collection {
         Ok(())
     }
 
-    fn add_update_entries(
+    pub(super) fn add_update_entries(
         &self,
         batch: &mut KvBatch,
         cf: &KsCf,
@@ -335,7 +335,7 @@ impl Collection {
         Ok(())
     }
 
-    fn add_delete_entries(
+    pub(super) fn add_delete_entries(
         &self,
         batch: &mut KvBatch,
         cf: &KsCf,

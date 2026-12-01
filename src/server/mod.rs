@@ -21,6 +21,8 @@ pub mod ssrf;
 pub mod tls;
 pub mod transaction_handlers;
 pub mod trigger_handlers;
+pub mod tx_forward;
+pub mod unique_claims;
 pub mod upload_session;
 
 pub use authorization::{

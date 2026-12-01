@@ -1060,6 +1060,9 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
     // carried new writes, and `_admins` — created before the peer joined —
     // never arrived, so the peer answered 401 to everything for good.
     let (sync_cmd_tx, worker_cmd_rx) = solidb::sync::worker::create_command_channel();
+    // A commit the writer node took waits here until its writes are back
+    // (card #1074).
+    cluster_manager.attach_sync(sync_state.clone(), sync_cmd_tx.clone());
     let sync_config = solidb::sync::worker::SyncConfig::default();
 
     // Create base worker with ClusterManager for peer discovery

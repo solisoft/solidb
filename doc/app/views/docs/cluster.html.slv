@@ -138,10 +138,13 @@
           </div>
           <div class="p-8 space-y-4">
             <p class="text-gray-300 leading-relaxed">
-              Every node takes writes. A unique index and a foreign key are checked by the node that takes a write; the other nodes apply it as it was written, without checking it again, because entries can arrive out of order. On one node a constraint always holds. Across nodes it holds as long as two nodes do not accept conflicting writes at the same moment.
+              Every node takes writes, and the other nodes apply each one as it was written, without checking it again, because entries can arrive out of order.
             </p>
             <p class="text-gray-300 leading-relaxed">
-              When they do &mdash; two documents with the same unique value inserted on two nodes, or a child inserted on one node while its parent is deleted on another &mdash; both writes succeed, and every node ends with both documents, or with the orphan. Last-write-wins settles a document, not a constraint. Nothing repairs it, and two checks find it:
+              A <strong>unique index</strong> holds across the cluster. A node checks a new value against its own data, then has the <strong>writer node</strong> (the live node with the lowest id, which also runs every <a href="/docs/transactions#distributed-transactions" class="text-indigo-400 hover:text-indigo-300">transaction</a>) check it against its data and hold it for the document for a minute, until the document is replicated there. The same value written to another document through another node in the meantime is refused with 400, as a duplicate on one node is. This costs a round trip to the writer for each write that sets a unique value on another node. A node that cannot reach the writer refuses those writes rather than risk a duplicate. A value held for a write that then failed stays held for that minute.
+            </p>
+            <p class="text-gray-300 leading-relaxed">
+              A <strong>foreign key</strong> is checked by the node that takes a write. On one node it always holds; across nodes it holds as long as two nodes do not accept conflicting writes at the same moment. When they do &mdash; a child inserted on one node while its parent is deleted on another &mdash; both writes succeed, and every node ends with the orphan. Nothing repairs it, and two checks find what a constraint let through, here or from before this version:
             </p>
             <ul class="list-disc list-inside text-gray-300 space-y-1">
               <li><code class="text-indigo-300">POST /_api/database/{db}/index/{collection}/check</code> reports the unique values held by more than one document;</li>
@@ -151,7 +154,7 @@
               With <code class="text-indigo-300">SOLIDB_CONSTRAINT_CHECK_SECS</code> set (for example <code>3600</code>), a node runs both checks on that schedule over every collection that carries a foreign key or a unique index. What it finds is a warning in its log and two gauges on <code>/metrics</code>, <code>solidb_fk_orphans</code> and <code>solidb_unique_duplicates</code>, by database and collection. A pass reads those collections whole: choose an interval to match.
             </p>
             <p class="text-gray-300 leading-relaxed">
-              If an application cannot tolerate that window, send the writes of a collection that carries a unique index or a foreign key to one node. A <a href="/docs/counters" class="text-indigo-400 hover:text-indigo-300">counter field</a> already works that way: one node numbers, the others refuse the insert.
+              If an application cannot tolerate that window, send the writes of a collection that carries a foreign key to one node. A <a href="/docs/counters" class="text-indigo-400 hover:text-indigo-300">counter field</a> already works that way: one node numbers, the others refuse the insert.
             </p>
           </div>
         </div>

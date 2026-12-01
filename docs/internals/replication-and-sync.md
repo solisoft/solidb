@@ -57,3 +57,63 @@ skipped operation used to bring (a collection's shard configuration came
 with `CreateCollection`) has to be in the full sync's own messages. `FullSyncDefinitions` and
 `FullSyncOrigins` are appended to `SyncMessage` (bincode identifies variants
 by position): an older requester logs an unexpected message and carries on.
+
+## A transaction reaches a peer whole (card #1076)
+
+Several writes stored as one (a transaction's commit, or what one delete
+cascades into) are logged behind an `Operation::TransactionBegin` entry
+whose payload is `{"writes": n}`, the `n` document entries right after it
+(`src/server/routes.rs`, the commit observer). They are contiguous:
+`SyncLog::append_batch` numbers a batch under one lock.
+
+- **Serving a pull** (`IncrementalSyncRequest`): `complete_last_transaction`
+  reads past the entry limit to the end of a transaction cut by it (up to
+  `MAX_TRANSACTION_WRITES`), and a transaction goes in one batch, past the
+  requester's byte budget if need be, never past `BATCH_BYTE_BUDGET`: a
+  batch ends before its marker, not inside it. One too large for a frame
+  goes entry by entry.
+- **Applying** (`apply_in_batches`): the marker's writes, when all present,
+  go through `apply_transaction` → `storage::collection::replicated::
+  apply_replicated_group`: each collection's part staged into one `KvBatch`
+  under the keys' locks, taken in collection-name order as a commit takes
+  them, written once, then counts, vector indexes, versions and change
+  events. A collection with foreign keys, counter fields, blob chunks or
+  time series, the API keys (their in-memory cache), or a failed write:
+  `false`, nothing written, and the entries are applied one by one as
+  before. A new kind of collection with a write path of its own must be
+  excluded in `joins_replicated_group`.
+- Offline-sync clients never see the marker (`servable_to_sync_client`).
+- `TransactionBegin` is appended to `Operation`: a node of an older build
+  fails to decode a batch that holds one. Upgrade every node of a cluster
+  before committing multi-write transactions on the new build.
+
+## The writer node (cards #1074, #1075)
+
+`ClusterManager::writer_node`: the lowest id among the members that are
+`Active` or `Syncing` (a node marks itself `Syncing` for every pull, which
+must not move the writer) and heard from in the last 30 s, this node
+included; `None` alone.
+
+- **Transactions** run there. `server::tx_forward::tx_writer_forward` (a
+  route layer inside auth and authz) passes any request under
+  `/transaction/` or carrying `X-Transaction-ID` on to the writer, with the
+  caller's claims in `X-Solidb-On-Behalf-Of` (`auth::encode_on_behalf_of`),
+  which `auth_middleware` honours only with the cluster secret and never
+  as `cluster-internal`. A request that arrives with that header runs where
+  it lands, so two nodes that disagree for a moment do not bounce it. The
+  driver does the same through `driver::handlers::tx_remote` (the
+  connection keeps `remote_transactions`).
+- **Read your writes**: the commit answers `X-Solidb-Log-Sequence`; the
+  node that passed it on waits (`ClusterManager::await_applied`, which
+  sends `SyncCommand::SyncNow`) until `SyncState::applied_from(writer)`
+  reaches it, up to 5 s.
+- **Unique values**: `Collection::check_unique_constraints` ends with the
+  engine's arbiter (`storage::unique_arbiter`, set by
+  `server::unique_claims::UniqueClaims::install` when there is a keyfile).
+  On the writer it holds each token for its document for a minute; on
+  another node it asks the writer (`POST /_api/cluster/unique-claim`, on a
+  runtime of its own so that a waiting write never starves the call), which
+  runs the same check there. Replicated writes (`foreign_keys::unchecked`)
+  are not arbitrated.
+- Sync frames are one write (`ConnectionPool::write_message`): a separate
+  5-byte header made Nagle hold the body for a delayed ACK, 40 ms each way.

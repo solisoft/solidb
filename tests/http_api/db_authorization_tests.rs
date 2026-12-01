@@ -1763,3 +1763,98 @@ async fn transactional_query_mutations_refuse_the_write_protected_tier() {
         );
     }
 }
+
+// ==================== Card #1074: requests passed on to the writer node ====================
+
+/// A node passes a transaction request on to the writer node with the
+/// caller's claims (`X-Solidb-On-Behalf-Of`). The writer acts as that
+/// caller, never as the cluster's own admin identity, and only when the
+/// request carries the cluster secret.
+#[tokio::test]
+async fn a_request_on_behalf_of_a_caller_acts_as_that_caller() {
+    use solidb::cluster::ClusterConfig;
+    use solidb::server::auth::{encode_on_behalf_of, Claims, ON_BEHALF_OF_HEADER};
+    const SECRET: &str = "on-behalf-secret";
+    let tmp = TempDir::new().unwrap();
+    let engine = StorageEngine::with_cluster_config(
+        tmp.path().to_str().unwrap(),
+        ClusterConfig {
+            node_id: "writer".to_string(),
+            peers: vec![],
+            replication_port: 6746,
+            keyfile: Some(SECRET.to_string()),
+        },
+    )
+    .unwrap();
+    engine.initialize().unwrap();
+    let router = create_router(
+        engine.clone(),
+        None,
+        None,
+        None,
+        None,
+        Arc::new(ScriptStats::default()),
+        None,
+        None,
+        0,
+    );
+    common::seed_user_token(&engine, "vwr", &["viewer"]);
+    common::seed_user_token(&engine, "adm", &["admin"]);
+    let as_caller = |sub: &str, role: &str| {
+        encode_on_behalf_of(&Claims {
+            sub: sub.to_string(),
+            exp: usize::MAX,
+            livequery: None,
+            roles: Some(vec![role.to_string()]),
+            scoped_databases: None,
+        })
+    };
+    let create = |secret: Option<&str>, on_behalf: String, name: &str| {
+        let mut builder = Request::builder()
+            .method("POST")
+            .uri("/_api/database/_system/collection")
+            .header("Content-Type", "application/json")
+            .header(ON_BEHALF_OF_HEADER, on_behalf);
+        if let Some(secret) = secret {
+            builder = builder.header("X-Cluster-Secret", secret);
+        }
+        let request = builder
+            .body(Body::from(json!({ "name": name }).to_string()))
+            .unwrap();
+        let router = router.clone();
+        async move { router.oneshot(request).await.unwrap().status() }
+    };
+
+    // A viewer stays a viewer: no collection.
+    assert_eq!(
+        create(Some(SECRET), as_caller("vwr", "viewer"), "by_viewer").await,
+        StatusCode::FORBIDDEN
+    );
+    // An admin is an admin.
+    assert!(create(Some(SECRET), as_caller("adm", "admin"), "by_admin")
+        .await
+        .is_success());
+    // Without the secret, or with a wrong one, or claiming the cluster's
+    // own identity: refused.
+    assert_eq!(
+        create(None, as_caller("adm", "admin"), "no_secret").await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        create(Some("wrong"), as_caller("adm", "admin"), "wrong_secret").await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        create(
+            Some(SECRET),
+            as_caller("cluster-internal", "admin"),
+            "as_cluster"
+        )
+        .await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        create(Some(SECRET), "not base64 json".to_string(), "garbage").await,
+        StatusCode::UNAUTHORIZED
+    );
+}

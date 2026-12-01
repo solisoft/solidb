@@ -538,3 +538,119 @@ async fn the_coordinator_refuses_an_update_computed_from_an_old_revision() {
         .unwrap();
     assert_eq!(plain["n"], json!(32));
 }
+
+/// `q` on transaction `tx`, as the transactional query handlers run it: with
+/// the coordinator, on the blocking pool.
+async fn run_in_tx(
+    f: &Fixture,
+    tx: solidb::transaction::TransactionId,
+    q: &str,
+) -> Result<Vec<Value>, String> {
+    let (engine, coord, q) = (f.engine.clone(), f.coord.clone(), q.to_string());
+    tokio::task::spawn_blocking(move || {
+        let manager = engine.transaction_manager().unwrap();
+        let writer = solidb::sdbql::executor::TxWriter::new(manager.get(tx).unwrap(), &manager);
+        let query = parse(&q).map_err(|e| e.to_string())?;
+        QueryExecutor::with_database(&engine, "d".to_string())
+            .with_shard_coordinator(coord)
+            .with_transaction(writer)
+            .execute(&query)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .unwrap()
+}
+
+async fn sharded_count(f: &Fixture) -> Value {
+    run(f, "RETURN LENGTH(FOR d IN c RETURN 1)").await.unwrap()[0].clone()
+}
+
+/// Card #1072: a transaction's write to a sharded collection was staged into
+/// the collection itself, where no read looks, and the commit answered
+/// "committed". Every transactional write is refused now, and nothing lands.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transaction_refuses_to_write_a_sharded_collection() {
+    use solidb::transaction::IsolationLevel;
+    let f = fixture().await;
+    seed(&f).await;
+    let manager = f.engine.transaction_manager().unwrap();
+
+    for statement in [
+        r#"INSERT {_key: "t1"} INTO c"#,
+        r#"FOR i IN 1..3 INSERT {_key: CONCAT("t", i)} INTO c"#,
+        r#"FOR d IN c FILTER d._key == "k1" UPDATE d WITH {n: 0} IN c"#,
+        r#"FOR d IN c FILTER d._key == "k1" REMOVE d IN c"#,
+        r#"UPSERT {_key: "k2"} INSERT {_key: "k2"} UPDATE {n: 0} IN c"#,
+    ] {
+        let tx = manager.begin(IsolationLevel::ReadCommitted).unwrap();
+        let err = run_in_tx(&f, tx, statement).await.unwrap_err();
+        assert!(err.contains("is sharded"), "{statement}: {err}");
+        f.engine.rollback_transaction(tx).unwrap();
+    }
+
+    // The document API: insert, update, delete and get by key.
+    let tx = manager.begin(IsolationLevel::ReadCommitted).unwrap();
+    let coll = f
+        .engine
+        .get_database("d")
+        .unwrap()
+        .get_collection("c")
+        .unwrap();
+    let tx_arc = manager.get(tx).unwrap();
+    {
+        let mut t = tx_arc.write().unwrap();
+        let (wal, locks) = (manager.wal(), manager.lock_manager());
+        let refused = |e: solidb::DbError| assert!(e.to_string().contains("is sharded"), "{e}");
+        refused(
+            coll.insert_tx(&mut t, wal, locks, json!({"_key": "t9"}))
+                .unwrap_err(),
+        );
+        refused(
+            coll.update_tx(&mut t, wal, locks, "k1", json!({"n": 0}))
+                .unwrap_err(),
+        );
+        refused(coll.delete_tx(&mut t, wal, locks, "k1").unwrap_err());
+        refused(coll.get_tx_view(&t, locks, "k1").map(|_| ()).unwrap_err());
+    }
+    f.engine.commit_transaction(tx).unwrap();
+
+    assert_eq!(sharded_count(&f).await, json!(6));
+    let k1 = run(&f, r#"FOR d IN c FILTER d._key == "k1" RETURN d.n"#)
+        .await
+        .unwrap();
+    assert_eq!(k1, vec![json!(1)]);
+}
+
+/// Card #1073: a transaction's query read a sharded collection as this
+/// node's empty collection. At read committed it reads the shards; at the
+/// levels that check reads at commit, the read is refused, as documented.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transaction_reads_a_sharded_collection_from_its_shards() {
+    use solidb::transaction::IsolationLevel;
+    let f = fixture().await;
+    seed(&f).await;
+    let manager = f.engine.transaction_manager().unwrap();
+
+    let tx = manager.begin(IsolationLevel::ReadCommitted).unwrap();
+    let rows = run_in_tx(&f, tx, "RETURN LENGTH(FOR d IN c RETURN 1)")
+        .await
+        .unwrap();
+    assert_eq!(rows, vec![json!(6)]);
+    let rows = run_in_tx(&f, tx, r#"FOR d IN c FILTER d._key == "k4" RETURN d.n"#)
+        .await
+        .unwrap();
+    assert_eq!(rows, vec![json!(4)]);
+    f.engine.rollback_transaction(tx).unwrap();
+
+    for level in [IsolationLevel::RepeatableRead, IsolationLevel::Serializable] {
+        let tx = manager.begin(level).unwrap();
+        let err = run_in_tx(&f, tx, "FOR d IN c RETURN d._key")
+            .await
+            .unwrap_err();
+        assert!(
+            err.contains("not supported in a transaction"),
+            "{level:?}: {err}"
+        );
+        f.engine.rollback_transaction(tx).unwrap();
+    }
+}

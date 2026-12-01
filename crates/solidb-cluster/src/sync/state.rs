@@ -385,6 +385,17 @@ impl SyncState {
                 .is_some_and(|floor| *floor >= origin_seq)
     }
 
+    /// How far this node has applied `origin`'s own log: the highest of
+    /// its sequences applied here.
+    pub fn applied_from(&self, origin: &str) -> u64 {
+        self.origin_sequences
+            .read()
+            .unwrap()
+            .get(origin)
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// Check if an entry is a duplicate (already applied)
     pub fn is_duplicate(&self, origin: &str, origin_seq: u64) -> bool {
         let origins = self.origin_sequences.read().unwrap();

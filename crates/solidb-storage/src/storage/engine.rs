@@ -1104,6 +1104,12 @@ impl StorageEngine {
         super::foreign_keys::listen_when(&self.db, Arc::new(listening));
     }
 
+    /// Have `arbiter` claim every unique value a write takes on this
+    /// instance (`storage::unique_arbiter`, card #1075).
+    pub fn set_unique_arbiter(&self, arbiter: super::unique_arbiter::Arbiter) {
+        super::unique_arbiter::set(&self.db, arbiter);
+    }
+
     /// Say which node of a cluster this instance is: `node` is the id it
     /// was started with (`None` when it was given none), `peers` whether
     /// it replicates with others. Counter fields are numbered by one node,

@@ -165,9 +165,38 @@ pub fn create_router(
                         None,
                     ),
                 })
-                .collect();
+                .collect::<Vec<_>>();
+            // Several writes stored as one (a transaction's commit, or what
+            // one delete cascaded into) are announced as such: a peer then
+            // applies them as one write too (card #1076).
+            let entries = match entries.first() {
+                Some(first) if entries.len() > 1 => {
+                    let marker = LogEntry::new_op(
+                        first.database.clone(),
+                        String::new(),
+                        Operation::TransactionBegin,
+                        String::new(),
+                        serde_json::to_vec(&serde_json::json!({"writes": entries.len()})).ok(),
+                    );
+                    std::iter::once(marker).chain(entries).collect()
+                }
+                _ => entries,
+            };
             log.append_batch(entries);
         });
+    }
+
+    // On a cluster, a unique value is claimed on the writer node, not only
+    // checked here (card #1075). Nodes vouch for each other with the
+    // keyfile: without one there is no arbiter.
+    if let Some(manager) = cluster_manager.clone() {
+        let secret = storage
+            .cluster_config()
+            .and_then(|c| c.keyfile.clone())
+            .unwrap_or_default();
+        if !secret.is_empty() {
+            crate::server::unique_claims::UniqueClaims::install(&storage, manager, secret);
+        }
     }
 
     // Initialize Auth (create default admin if needed)
@@ -956,10 +985,21 @@ pub fn create_router(
         // Offline sync routes
         .route("/_api/sync/session", post(register_sync_session))
         .route("/_api/sync/pull", post(pull_changes))
+        .route(
+            "/_api/cluster/unique-claim",
+            post(crate::server::unique_claims::unique_claim),
+        )
         .route("/_api/sync/push", post(push_changes))
         .route("/_api/sync/ack", post(acknowledge_changes))
         .route("/_api/sync/conflicts", get(list_conflicts))
         .route("/_api/sync/resolve", post(resolve_conflict))
+        // A transaction request reaching a node that is not the writer is
+        // passed on to it (card #1074), once authenticated and authorized
+        // here: innermost of the three.
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::server::tx_forward::tx_writer_forward,
+        ))
         // Per-database authorization. Added BEFORE the auth layer so that
         // auth (added last = outermost) runs first and provides Claims.
         // Routes without a {db} path param pass through and rely on their

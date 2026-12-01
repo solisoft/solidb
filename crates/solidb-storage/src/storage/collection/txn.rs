@@ -70,6 +70,27 @@ impl Collection {
         }
     }
 
+    /// A sharded collection's documents live in its shards (`<name>_s<n>`),
+    /// on the nodes that own them, while a transaction stages and commits on
+    /// this node's storage only. Staged into the collection itself, its
+    /// writes landed where no read looks, and the commit answered
+    /// "committed" (card #1072): refused instead, like any write a
+    /// transaction cannot carry.
+    fn refuse_sharded_in_tx(&self) -> DbResult<()> {
+        match self.get_shard_config() {
+            Some(config) if config.num_shards > 0 => {
+                let (_, coll) = self.parse_db_coll();
+                Err(DbError::OperationNotSupported(format!(
+                    "collection '{}' is sharded: a transaction commits on one node and \
+                     cannot read or write a sharded collection by key; use it outside \
+                     the transaction",
+                    coll
+                )))
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn parse_db_coll(&self) -> (String, String) {
         let (a, b) = self.name.split_once(':').unwrap_or(("", &self.name));
         (a.to_string(), b.to_string())
@@ -81,6 +102,7 @@ impl Collection {
         lock_manager: &Arc<LockManager>,
         key: &str,
     ) -> DbResult<Option<Document>> {
+        self.refuse_sharded_in_tx()?;
         let (db_name, coll_name) = self.parse_db_coll();
 
         lock_manager.acquire_shared(tx_id, &db_name, &coll_name, key)?;
@@ -102,6 +124,7 @@ impl Collection {
         key: &str,
     ) -> DbResult<Option<Document>> {
         Self::ensure_tx_active(tx)?;
+        self.refuse_sharded_in_tx()?;
         let (db_name, coll_name) = self.parse_db_coll();
         if let Some(staged) = Self::tx_local_state(tx, &db_name, &coll_name, key) {
             return Ok(staged.map(|value| Self::txn_document(&self.name, key, &value)));
@@ -122,6 +145,7 @@ impl Collection {
         mut data: Value,
     ) -> DbResult<Document> {
         Self::ensure_tx_active(tx)?;
+        self.refuse_sharded_in_tx()?;
         if self.collection_type.read().as_str() == "edge" {
             self.validate_edge_document(&data)?;
         }
@@ -226,6 +250,7 @@ impl Collection {
         expected_rev: Option<&str>,
     ) -> DbResult<Option<Value>> {
         Self::ensure_tx_active(tx)?;
+        self.refuse_sharded_in_tx()?;
         if self.collection_type.read().as_str() == "timeseries" {
             return Err(DbError::OperationNotSupported(
                 "Update operations are not allowed on timeseries collections".to_string(),
@@ -328,6 +353,7 @@ impl Collection {
         key: &str,
     ) -> DbResult<()> {
         Self::ensure_tx_active(tx)?;
+        self.refuse_sharded_in_tx()?;
         let (db_name, coll_name) = self.parse_db_coll();
         lock_manager.acquire_exclusive_for(
             tx.id,

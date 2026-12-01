@@ -27,6 +27,27 @@ pub fn handle_begin_transaction(
     }
 }
 
+/// Begin a transaction: here, or on the writer node when that is another
+/// node (card #1074).
+pub async fn begin(
+    handler: &mut DriverHandler,
+    database: String,
+    isolation_level: IsolationLevel,
+) -> Response {
+    if let Some(writer) = super::tx_remote::writer_elsewhere(handler) {
+        return super::tx_remote::begin(handler, writer, database, isolation_level).await;
+    }
+    handle_begin_transaction(handler, database, isolation_level)
+}
+
+/// Roll a transaction back, wherever it lives.
+pub async fn rollback(handler: &mut DriverHandler, tx_id: String) -> Response {
+    if let Some(remote) = handler.remote_transactions.remove(&tx_id) {
+        return super::tx_remote::rollback(handler, remote, tx_id).await;
+    }
+    handle_rollback_transaction(handler, tx_id)
+}
+
 pub fn handle_commit_transaction(handler: &mut DriverHandler, tx_id: String) -> Response {
     match handler.transactions.remove(&tx_id) {
         Some(tx) => {
@@ -54,6 +75,9 @@ pub fn handle_commit_transaction(handler: &mut DriverHandler, tx_id: String) -> 
 /// whose engine merges batches, the commit goes to the group committer
 /// and this connection waits for it as a future, with no thread held.
 pub async fn handle_commit(handler: &mut DriverHandler, tx_id: String) -> Response {
+    if let Some(remote) = handler.remote_transactions.remove(&tx_id) {
+        return super::tx_remote::commit(handler, remote, tx_id).await;
+    }
     if !commits_in_groups(handler) {
         return handle_commit_transaction(handler, tx_id);
     }
@@ -118,7 +142,7 @@ pub async fn handle_run_transaction(
             )));
         }
     }
-    let tx_id = match handle_begin_transaction(handler, database.clone(), isolation_level) {
+    let tx_id = match begin(handler, database.clone(), isolation_level).await {
         Response::Ok {
             tx_id: Some(id), ..
         } => id,
@@ -135,7 +159,7 @@ pub async fn handle_run_transaction(
                 Some(&database),
                 handler.session_scoped_databases.as_deref(),
             ) {
-                let _ = handle_rollback_transaction(handler, tx_id);
+                let _ = rollback(handler, tx_id).await;
                 return Response::error(DriverError::AuthError(format!("step {i}: {e}")));
             }
         }
@@ -144,12 +168,12 @@ pub async fn handle_run_transaction(
         let value = match step_value(response) {
             Ok(value) => value,
             Err(e) => {
-                let _ = handle_rollback_transaction(handler, tx_id);
+                let _ = rollback(handler, tx_id).await;
                 return Response::error(at_step(i, e));
             }
         };
         if step.require_rows && value.as_array().is_none_or(|rows| rows.is_empty()) {
-            let _ = handle_rollback_transaction(handler, tx_id);
+            let _ = rollback(handler, tx_id).await;
             return Response::ok(serde_json::json!({"committed": false, "stopped_at": i}));
         }
         results.push(value);
@@ -359,6 +383,9 @@ pub async fn handle_transaction_command(
     tx_id: String,
     command: Box<Command>,
 ) -> Response {
+    if let Some(remote) = handler.remote_transactions.get(&tx_id).cloned() {
+        return super::tx_remote::command(handler, remote, tx_id, *command).await;
+    }
     let Some(&id) = handler.transactions.get(&tx_id) else {
         return Response::error(DriverError::TransactionError(
             "Transaction not found".to_string(),
@@ -521,15 +548,23 @@ async fn stage_query(
     };
     let principal = handler.query_principal(&database);
     let storage = handler.storage.clone();
-    let inline = is_point_statement(&query);
+    // A sharded collection waits on other nodes: never inline.
+    let inline = is_point_statement(&query) && !names_sharded(handler, &database, &query);
+    let coordinator = handler.shard_coordinator.clone();
     let run = move || {
-        crate::sdbql::QueryExecutor::with_database_and_bind_vars(&storage, database, bind_vars)
-            .with_principal(principal)
-            .with_timeout(std::time::Duration::from_secs(
-                super::query::QUERY_TIMEOUT_SECS,
-            ))
-            .with_transaction(writer)
-            .execute(&query)
+        let mut executor =
+            crate::sdbql::QueryExecutor::with_database_and_bind_vars(&storage, database, bind_vars)
+                .with_principal(principal)
+                .with_timeout(std::time::Duration::from_secs(
+                    super::query::QUERY_TIMEOUT_SECS,
+                ));
+        // A sharded collection is read from its shards, as outside a
+        // transaction, or refused at the levels that track reads (card
+        // #1073); writing one is refused (card #1072).
+        if let Some(coordinator) = coordinator {
+            executor = executor.with_shard_coordinator(coordinator);
+        }
+        executor.with_transaction(writer).execute(&query)
     };
     let outcome = if inline {
         run()
@@ -550,6 +585,22 @@ async fn stage_query(
         Ok(rows) => Response::ok(serde_json::Value::Array(rows)),
         Err(e) => Response::error(DriverError::TransactionError(e.to_string())),
     }
+}
+
+/// Whether the collection a point statement ([`is_point_statement`]) names
+/// is sharded.
+fn names_sharded(handler: &DriverHandler, database: &str, query: &crate::sdbql::Query) -> bool {
+    use crate::sdbql::ast::BodyClause;
+    let name = match query.body_clauses.first() {
+        Some(BodyClause::Insert(insert)) => &insert.collection,
+        Some(BodyClause::For(f)) => &f.collection,
+        _ => return false,
+    };
+    handler
+        .storage
+        .get_database(database)
+        .and_then(|db| db.get_collection(name))
+        .is_ok_and(|coll| coll.get_shard_config().is_some_and(|c| c.num_shards > 0))
 }
 
 /// Whether a staged statement reaches documents only by key: `FOR d IN c

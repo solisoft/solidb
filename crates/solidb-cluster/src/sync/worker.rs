@@ -104,6 +104,9 @@ pub enum SyncCommand {
     RemovePeer { node_id: String },
     /// Shutdown the worker
     Shutdown,
+    /// Pull from the peers now rather than at the next tick: a commit
+    /// taken by the writer node waits for its writes here (card #1074).
+    SyncNow,
 }
 
 /// Sync worker running in background
@@ -368,6 +371,9 @@ impl SyncWorker {
                                 error!("Full sync request failed: {}", e);
                             }
                         }
+                        SyncCommand::SyncNow => {
+                            self.sync_with_peers().await;
+                        }
                     }
                 }
 
@@ -620,6 +626,25 @@ impl SyncWorker {
         while batch_start < entries.len() {
             let first = &entries[batch_start];
 
+            // A transaction's writes: as one write when they are all here
+            // (card #1076); otherwise one by one, as the entries after.
+            if first.operation == Operation::TransactionBegin {
+                self.state
+                    .update_origin_sequence(&first.origin_node, first.origin_sequence);
+                batch_start += 1;
+                let n = super::protocol::transaction_writes(
+                    first.operation,
+                    first.document_data.as_deref(),
+                )
+                .unwrap_or(0);
+                if let Some(group) = entries.get(batch_start..batch_start + n) {
+                    if self.apply_transaction(group).await {
+                        batch_start += n;
+                    }
+                }
+                continue;
+            }
+
             // Only batch data operations
             if matches!(
                 first.operation,
@@ -727,6 +752,101 @@ impl SyncWorker {
         Ok(current_sequence > latest_we_have)
     }
 
+    /// Apply the writes of one transaction (the entries after its
+    /// `TransactionBegin`) as one storage write. `false`, with nothing
+    /// applied, when they cannot be: an entry that is not a document write,
+    /// a collection with a write path of its own, the API keys (whose
+    /// in-memory cache `apply_batch` keeps), or a failed write. The caller
+    /// then applies them one by one.
+    async fn apply_transaction(&self, group: &[SyncEntry]) -> bool {
+        use crate::storage::collection::replicated::{apply_replicated_group, ReplicatedWrites};
+        if !group.iter().all(|e| {
+            matches!(
+                e.operation,
+                Operation::Insert | Operation::Update | Operation::Delete
+            ) && !(e.database == "_system" && e.collection == "_api_keys")
+        }) {
+            return false;
+        }
+        let mut parts: Vec<ReplicatedWrites> = Vec::new();
+        for entry in group {
+            if is_node_local(&entry.collection)
+                || is_physical_shard(&entry.collection)
+                || self
+                    .state
+                    .is_duplicate_document(&entry.origin_node, entry.origin_sequence)
+            {
+                continue;
+            }
+            let write = match entry.operation {
+                Operation::Delete => None,
+                _ => match entry
+                    .document_data
+                    .as_deref()
+                    .and_then(|data| serde_json::from_slice(data).ok())
+                {
+                    Some(doc) => Some(doc),
+                    None => return false,
+                },
+            };
+            let at = parts.iter().position(|p| {
+                p.collection.name == format!("{}:{}", entry.database, entry.collection)
+            });
+            let part = match at {
+                Some(at) => &mut parts[at],
+                None => {
+                    if write.is_some() {
+                        if self.storage.get_database(&entry.database).is_err() {
+                            let _ = self.storage.create_database(entry.database.clone());
+                        }
+                        if let Ok(db) = self.storage.get_database(&entry.database) {
+                            if db.system_collection(&entry.collection).is_err() {
+                                let _ = db.create_collection(entry.collection.clone(), None);
+                            }
+                        }
+                    }
+                    let Some(collection) = self
+                        .storage
+                        .get_database(&entry.database)
+                        .ok()
+                        .and_then(|db| db.system_collection(&entry.collection).ok())
+                    else {
+                        // A delete in a collection this node does not have.
+                        continue;
+                    };
+                    parts.push(ReplicatedWrites {
+                        collection,
+                        writes: Vec::new(),
+                        stamps: std::collections::HashMap::new(),
+                    });
+                    parts.last_mut().expect("just pushed")
+                }
+            };
+            part.stamps.insert(
+                entry.document_key.clone(),
+                crate::storage::collection::versioning::origin_micros(
+                    entry.hlc_ts,
+                    entry.hlc_count,
+                ),
+            );
+            part.writes.push((entry.document_key.clone(), write));
+        }
+        match crate::storage::foreign_keys::unchecked(|| apply_replicated_group(parts)) {
+            Ok(true) => {
+                for entry in group {
+                    self.state
+                        .update_origin_sequence(&entry.origin_node, entry.origin_sequence);
+                }
+                true
+            }
+            Ok(false) => false,
+            Err(e) => {
+                warn!("apply_transaction: applying entry by entry: {}", e);
+                false
+            }
+        }
+    }
+
     /// Apply a batch of sync entries to local storage
     async fn apply_batch(&self, entries: &[SyncEntry]) -> Result<(), TransportError> {
         if entries.is_empty() {
@@ -744,13 +864,7 @@ impl SyncWorker {
 
         // Skip physical shard collections - sharded data is partitioned, NOT replicated cluster-wide
         // Physical shards have names like "users_s0", "users_s1" etc.
-        let is_physical_shard = collection.contains("_s")
-            && collection
-                .chars()
-                .last()
-                .map(|c| c.is_ascii_digit())
-                .unwrap_or(false);
-        if is_physical_shard {
+        if is_physical_shard(collection) {
             debug!(
                 "apply_batch: Skipping physical shard collection {} (partitioned, not replicated)",
                 collection
@@ -1377,6 +1491,8 @@ impl SyncWorker {
                     }
                 }
             }
+            // Its writes are the entries after it (`apply_in_batches`).
+            Operation::TransactionBegin => {}
         }
 
         // Update origin sequence
@@ -2075,7 +2191,8 @@ impl SyncWorker {
                     // batch always fits a frame.
                     let budget = (max_batch_bytes as usize).clamp(64 * 1024, BATCH_BYTE_BUDGET);
                     let limit = (budget / 1024).max(100);
-                    let log_entries = sync_log.get_entries_after(after_sequence, limit);
+                    let mut log_entries = sync_log.get_entries_after(after_sequence, limit);
+                    complete_last_transaction(&sync_log, &mut log_entries);
                     let current_seq = sync_log.current_sequence();
 
                     debug!(
@@ -2089,11 +2206,46 @@ impl SyncWorker {
                     let mut entries: Vec<SyncEntry> = Vec::new();
                     let mut batch_bytes = 0usize;
                     let mut oversized: Option<SyncEntry> = None;
-                    for log_entry in &log_entries {
-                        let entry = log_entry.to_sync_entry(&hlc);
-                        let size = bincode::serialized_size(&entry)
+                    let size_of = |entry: &SyncEntry| {
+                        bincode::serialized_size(entry)
                             .map(|n| n as usize)
-                            .unwrap_or(usize::MAX);
+                            .unwrap_or(usize::MAX)
+                    };
+                    let mut at = 0;
+                    while at < log_entries.len() {
+                        let log_entry = &log_entries[at];
+                        // A transaction's writes travel in one batch, which
+                        // may then pass the requester's budget (never a
+                        // frame's): the requester applies them as one write
+                        // (card #1076). Cut short, or too large for a frame,
+                        // they go one by one as any other entries.
+                        if let Some(n) = super::protocol::transaction_writes(
+                            log_entry.operation,
+                            log_entry.data.as_deref(),
+                        ) {
+                            let end = at + 1 + n;
+                            if end <= log_entries.len() {
+                                let group: Vec<SyncEntry> = log_entries[at..end]
+                                    .iter()
+                                    .map(|e| e.to_sync_entry(&hlc))
+                                    .collect();
+                                let group_bytes = group
+                                    .iter()
+                                    .map(size_of)
+                                    .fold(0usize, usize::saturating_add);
+                                if group_bytes <= BATCH_BYTE_BUDGET {
+                                    if !entries.is_empty() && batch_bytes + group_bytes > budget {
+                                        break;
+                                    }
+                                    batch_bytes += group_bytes;
+                                    entries.extend(group);
+                                    at = end;
+                                    continue;
+                                }
+                            }
+                        }
+                        let entry = log_entry.to_sync_entry(&hlc);
+                        let size = size_of(&entry);
                         if size > BATCH_BYTE_BUDGET {
                             // Cannot share a frame with anything. Ship it on
                             // its own, in parts, once it is first in line.
@@ -2107,6 +2259,7 @@ impl SyncWorker {
                         }
                         batch_bytes += size;
                         entries.push(entry);
+                        at += 1;
                     }
 
                     let result = match oversized {
@@ -2219,6 +2372,42 @@ where
 /// node's operator sets for that node.
 fn is_node_local(collection: &str) -> bool {
     collection == "_env"
+}
+
+/// A shard's own collection (`users_s0`): partitioned, not replicated
+/// cluster-wide.
+fn is_physical_shard(collection: &str) -> bool {
+    collection.contains("_s")
+        && collection
+            .chars()
+            .last()
+            .is_some_and(|c| c.is_ascii_digit())
+}
+
+/// The most writes of one transaction a pull reads past its limit to send
+/// them together; a larger one goes in several batches, one by one.
+const MAX_TRANSACTION_WRITES: usize = 100_000;
+
+/// When the last entries read for a pull are a transaction cut short by the
+/// read's limit, read the rest of it: its writes go in one batch.
+fn complete_last_transaction(log: &super::log::SyncLog, entries: &mut Vec<super::log::LogEntry>) {
+    let Some(at) = entries
+        .iter()
+        .rposition(|e| e.operation == Operation::TransactionBegin)
+    else {
+        return;
+    };
+    let Some(n) =
+        super::protocol::transaction_writes(entries[at].operation, entries[at].data.as_deref())
+    else {
+        return;
+    };
+    let missing = (at + 1 + n).saturating_sub(entries.len());
+    if missing == 0 || n > MAX_TRANSACTION_WRITES {
+        return;
+    }
+    let last = entries.last().map(|e| e.sequence).unwrap_or(0);
+    entries.extend(log.get_entries_after(last, missing));
 }
 
 /// Send a columnar collection: its definition, its rows in byte-bounded

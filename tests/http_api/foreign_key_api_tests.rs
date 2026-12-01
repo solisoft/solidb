@@ -328,10 +328,19 @@ async fn a_cascade_is_in_the_replication_log() {
         [("orders", "fk_customer"), ("notes", "fk_about")]
     );
 
+    // What the delete cascaded into was stored as one write, and is
+    // announced as such to the peers (card #1076).
+    let markers: Vec<_> = log
+        .get_entries_after(before, 1000)
+        .into_iter()
+        .filter(|e| e.operation == Operation::TransactionBegin)
+        .map(|e| solidb::sync::protocol::transaction_writes(e.operation, e.data.as_deref()))
+        .collect();
+    assert_eq!(markers, [Some(2)]);
     let caused: Vec<_> = log
         .get_entries_after(before, 1000)
         .into_iter()
-        .filter(|e| e.database == "shop")
+        .filter(|e| e.database == "shop" && e.operation != Operation::TransactionBegin)
         .collect();
     let mut seen: Vec<_> = caused
         .iter()
