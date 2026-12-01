@@ -42,7 +42,9 @@
 //! - every index agrees with its documents (`…/index/{c}/check`), and each
 //!   collection's count with the documents it holds;
 //! - the cluster recovered: transfers committed, and events were accepted
-//!   on every node, in the last half of the time after the recovery.
+//!   on every node, in the last half of the time after the recovery;
+//! - it was never unavailable for long: at most 12 s without a committed
+//!   transfer, whatever failed.
 //!
 //! `disk-loss` loses, by design of an asynchronous replication, what n3
 //! acknowledged and had not yet sent: such losses are counted
@@ -71,7 +73,7 @@ const DB: &str = "faults";
 const ACCOUNTS: u64 = 20;
 const START_BALANCE: i64 = 1000;
 /// A request to a stopped node hangs: the client gives up after this.
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 /// After the load stops, how long the nodes have to agree.
 const CONVERGE: Duration = Duration::from_secs(120);
 /// How long a writer stays down: long past the few seconds after which
@@ -79,6 +81,8 @@ const CONVERGE: Duration = Duration::from_secs(120);
 const WRITER_DOWN: Duration = Duration::from_secs(45);
 /// One email per slot of this length, raced for by every node.
 const CLAIM_SLOT_MS: u128 = 25;
+/// The longest a scenario may go without a committed transfer.
+const MAX_WITHOUT_COMMIT_S: f64 = 12.0;
 
 pub const SCENARIOS: &[&str] = &[
     "baseline",
@@ -332,6 +336,17 @@ async fn scenario(cluster: &mut Cluster, name: &str, opts: &Opts) -> Res<Report>
     let stopped_at = load.now();
 
     report.stats = load.stats(fault_at, recovered_at, stopped_at);
+    // Not unavailable for long: a writer lost or paused is replaced within
+    // a few seconds (card #1088: 16 s after a crash and 40 s after a pause
+    // before).
+    if let Some(gap) = report.stats["longest_without_commit_s"].as_f64() {
+        if gap > MAX_WITHOUT_COMMIT_S {
+            report.violations.push(format!(
+                "{gap:.1} s without a committed transfer (from {:.1} s): more than {MAX_WITHOUT_COMMIT_S} s",
+                report.stats["longest_without_commit_from_s"].as_f64().unwrap_or(0.0)
+            ));
+        }
+    }
     report.stats["writer_at_fault"] = json!(report.stats_writer);
     liveness(&load, recovered_at, stopped_at, &mut report);
     let snapshots = converge(&load, &mut report).await;
@@ -901,12 +916,19 @@ impl Load {
             .collect();
         commits.sort_by(f64::total_cmp);
         let mut longest = 0f64;
+        let mut longest_from = 0f64;
         let mut prev = commits.first().copied().unwrap_or(0.0);
         for at in &commits {
-            longest = longest.max(at - prev);
+            if at - prev > longest {
+                longest = at - prev;
+                longest_from = prev;
+            }
             prev = *at;
         }
-        longest = longest.max(stopped_at - prev);
+        if stopped_at - prev > longest {
+            longest = stopped_at - prev;
+            longest_from = prev;
+        }
         let resumed = commits
             .iter()
             .find(|at| **at > fault_at + 0.5)
@@ -919,6 +941,7 @@ impl Load {
             "events": count(&events),
             "claims": count(&claims),
             "longest_without_commit_s": round(longest),
+            "longest_without_commit_from_s": round(longest_from),
             "first_commit_after_fault_s": resumed.map(round),
             "refusals": *self.refusals.lock().unwrap(),
         })

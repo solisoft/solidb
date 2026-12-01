@@ -257,6 +257,7 @@ that does not know a node is down:
 | Unique values | No email is held by two users. |
 | Indexes and counts | `…/index/{c}/check` finds every index consistent, and `COLLECTION_COUNT` equals the documents held. |
 | Recovery | In the last half of the time after the recovery, transfers sent to every node committed, and every node accepted events. |
+| Availability | Never more than 12 s without a committed transfer. |
 
 **Output:** one JSON line per scenario: counts per outcome, refusals
 grouped by message, the longest time without a committed transfer, the time
@@ -309,8 +310,13 @@ dropped both others when it woke, and the cluster split for good), and a
 node rebuilt from an empty directory took a write before its unique index
 had arrived (an email held twice).
 
-Not yet good: the time without a writer after it is lost (16 s) or paused
-(30–40 s), past the few seconds the lease timings allow.
+Availability since (card #1088), `--seed 5`, longest time without a
+committed transfer: `writer-crash` 4.1 s (16.4 before), `writer-freeze`
+8.6 s (40.0), `cluster-crash` 7.1 s, `rolling-restart` 4.6 s. A new writer
+no longer waits its full catch-up for entries its peers skip on purpose,
+two candidates of one term no longer hold each other back, and a paused
+peer no longer holds every pull of the others (each connection and page
+of a pull has a budget, and a silent or stalled peer is left out).
 
 ## `shards`
 
