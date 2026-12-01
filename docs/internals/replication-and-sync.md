@@ -243,3 +243,28 @@ Found by `faults shards`. The rules:
   (version ≥ 1) says this node does not hold it.
 - A scatter-gather sub-query follows every batch (`fetch_all_rows`): it
   read the first 1,000 rows of each remote shard.
+
+## A paused peer holds nothing (card #1088)
+
+`faults cluster` writer-freeze: a writer replaced after a pause left the
+cluster without commits for 30–40 s. Three causes, three fixes:
+
+- **Election.** A candidate's promise to itself kept it from standing
+  again, and from voting for another's higher term, for 4 s after a split
+  vote. A promise to oneself now binds only a node that leads (its own
+  vote is part of its lease); one to another node binds as before.
+- **Catch-up.** A pulled entry skipped on purpose (a node-local
+  collection, a shard's copy, what the full sync held) did not advance its
+  origin's applied position, and a new writer waited its full 15 s for a
+  head it already had. Every accepted entry advances it now, and
+  `applied_positions` counts the snapshot floors.
+- **Pulls.** `sync_with_peers` pulls peers together and waited for the
+  slowest: a paused peer accepts the connection and never answers, so
+  every pull from the others (and a new writer's majority acks) waited for
+  its read timeout. Each connection and page now has a budget
+  (`PEER_PAGE_BUDGET` 3 s, `PEER_PROBE_BUDGET` 1 s for a peer that
+  stalled before), a stalled peer is left out (5 s, doubling to 30 s,
+  reset when it answers), and a member silent for 5 s is not pulled.
+
+Measured (seed 5): writer-crash 16.4 → 4.1 s, writer-freeze 40.0 → 8.6 s
+without a commit. The harness fails a scenario past 12 s.

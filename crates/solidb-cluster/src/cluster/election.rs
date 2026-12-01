@@ -208,8 +208,17 @@ impl Election {
         if req.term < s.term {
             return answer(&s, false);
         }
-        let bound_elsewhere =
-            s.promise_to.as_deref().is_some_and(|p| p != req.candidate) && now < s.promise_until;
+        // Bound by a promise to another node: its lease may still run. A
+        // promise this node made to itself binds only once it leads (its own
+        // vote is part of its lease); as a mere candidate, no node counts on
+        // it (two candidates of one term each kept the other waiting 4 s,
+        // `faults cluster` writer-freeze).
+        let leads = s.leader.as_deref() == Some(self.local.as_str());
+        let bound_elsewhere = s
+            .promise_to
+            .as_deref()
+            .is_some_and(|p| p != req.candidate && (p != self.local || leads))
+            && now < s.promise_until;
         if req.term > s.term {
             if bound_elsewhere {
                 return answer(&s, false);
@@ -269,7 +278,8 @@ impl Election {
         }
         let leader_heard =
             s.leader.is_some() && now.saturating_duration_since(s.leader_seen) < DEAD;
-        if leader_heard || now < s.promise_until || self.in_startup(now) {
+        let bound = now < s.promise_until && s.promise_to.as_deref() != Some(self.local.as_str());
+        if leader_heard || bound || self.in_startup(now) {
             s.leaderless_since = None;
             return None;
         }
@@ -648,6 +658,48 @@ mod tests {
         n2.on_request(&renew, now, HashMap::new());
         assert_eq!(n2.own_fences().len(), 1);
         assert_eq!(n2.own_fences()[0].through, 70);
+    }
+
+    /// Two candidates of one term split the vote; the next one is not held
+    /// back by the promise each made to itself, and a candidate grants a
+    /// higher term. A leader's own promise still binds it.
+    #[test]
+    fn a_split_vote_is_retried_at_once() {
+        let t = Instant::now();
+        let (n1, n3) = (Election::new("n1".into(), t), Election::new("n3".into(), t));
+        let now = at(t, 5_000);
+        let r1 = n1.plan(3, 0, now).unwrap();
+        let r3 = n3.plan(3, 0, now).unwrap();
+        assert!(
+            !n3.on_request(&r1, now, HashMap::new()).granted,
+            "voted for itself this term"
+        );
+        assert!(!n1.on_request(&r3, now, HashMap::new()).granted);
+        let next = at(now, 600);
+        let again = n1
+            .plan(3, 0, next)
+            .expect("not held back by its own promise");
+        assert!(again.term > r1.term);
+        assert!(
+            n3.on_request(&again, next, HashMap::new()).granted,
+            "a higher term from another"
+        );
+
+        // A leader's own vote is part of its lease: it grants no rival.
+        let (a, b, c) = (
+            Election::new("a".into(), t),
+            Election::new("b".into(), t),
+            Election::new("c".into(), t),
+        );
+        assert!(elect(&a, 3, 0, &[&b], now));
+        let rival = LeaseRequest {
+            term: a.term() + 1,
+            candidate: "c".into(),
+            renew: false,
+            fences: Vec::new(),
+        };
+        assert!(!a.on_request(&rival, at(now, 100), HashMap::new()).granted);
+        let _ = c;
     }
 
     #[test]

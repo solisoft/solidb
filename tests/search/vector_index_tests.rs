@@ -1000,9 +1000,13 @@ fn test_quantized_index_rescored_from_documents() {
         let nb: f32 = b.iter().map(|x| x * x).sum::<f32>().sqrt();
         dot / (na * nb)
     };
+    // The graph's levels are drawn at random, so its recall varies a little
+    // from run to run: a wide search makes "finds itself" a certainty. What
+    // is checked here is the rescoring (card #1114: this failed once in CI
+    // at the default width).
     for i in [0usize, 17, 4_242, 10_499] {
         let found = collection
-            .vector_search("idx", &vectors[i], 5, None)
+            .vector_search("idx", &vectors[i], 5, Some(256))
             .unwrap();
         assert_eq!(found.len(), 5);
         assert_eq!(
@@ -1021,7 +1025,7 @@ fn test_quantized_index_rescored_from_documents() {
     let mut filter = serde_json::Map::new();
     filter.insert("group".to_string(), json!(1));
     let found = collection
-        .vector_search_filtered("idx", &vectors[17], 5, 4, None, &filter)
+        .vector_search_filtered("idx", &vectors[17], 5, 4, Some(256), &filter)
         .unwrap();
     assert_eq!(found.len(), 5);
     assert_eq!(found[0].0["_key"], json!("d17"));

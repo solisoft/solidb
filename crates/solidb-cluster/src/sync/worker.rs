@@ -123,6 +123,14 @@ pub struct Replayed {
     pub last_timestamp: Option<u64>,
 }
 
+/// The most one page of a pull from a peer may take (see `sync_with_peers`).
+const PEER_PAGE_BUDGET: Duration = Duration::from_secs(3);
+/// The budget of a page from a peer that stalled before.
+const PEER_PROBE_BUDGET: Duration = Duration::from_secs(1);
+/// How long a peer whose page stalled is first left out of the pulls
+/// (doubled at each stall in a row, at most 30 s).
+const PEER_STALL_BACKOFF: Duration = Duration::from_secs(5);
+
 /// One lock per origin, taken while a pulled batch of its entries is
 /// checked, applied and relayed (`apply_pulled_entries`), always in the
 /// origins' order.
@@ -153,6 +161,10 @@ pub struct SyncWorker {
     cluster_manager: Option<Arc<crate::cluster::manager::ClusterManager>>,
     shard_coordinator: Option<Arc<crate::sharding::ShardCoordinator>>,
     system: sysinfo::System,
+    /// Peers whose last pull stalled, and until when they are left out.
+    /// Peers whose pulls stalled: until when they are left out, and how
+    /// many times in a row.
+    stalled: std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, u32)>>,
 }
 
 impl SyncWorker {
@@ -182,6 +194,7 @@ impl SyncWorker {
             cluster_manager: None,
             shard_coordinator: None,
             system: sysinfo::System::new(),
+            stalled: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
 
@@ -485,6 +498,41 @@ impl SyncWorker {
 
         // Peers are independent connections, so pull from them concurrently:
         // one slow or black-holed peer no longer delays the others (audit A7).
+        // A peer that accepts the connection and never answers (paused, a
+        // stalled disk) still held the whole round until the read timed out,
+        // and with it every pull from the others: a new writer waiting for
+        // a majority to hold its commits answered 504 for 20 s (`faults
+        // cluster`, writer-freeze). Each page of a pull gets
+        // `PEER_PAGE_BUDGET` (`sync_with_peer`); a peer that overruns it is
+        // dropped and left out for `PEER_STALL_BACKOFF`.
+        // Left out too: a member silent for 5 s (no heartbeat), whose pull
+        // would only wait for its page budget.
+        let now = std::time::Instant::now();
+        let now_ms = chrono::Utc::now().timestamp_millis() as u64;
+        let silent: std::collections::HashSet<String> = self
+            .cluster_manager
+            .as_ref()
+            .map(|m| {
+                m.state()
+                    .get_all_members()
+                    .into_iter()
+                    .filter(|mm| now_ms.saturating_sub(mm.last_heartbeat) > 5_000)
+                    .map(|mm| mm.node.id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let peers: Vec<_> = {
+            let stalled = self.stalled.lock().unwrap_or_else(|e| e.into_inner());
+            peers
+                .into_iter()
+                .filter(|p| !silent.contains(&p.node_id))
+                .filter(|p| {
+                    stalled
+                        .get(&p.node_id)
+                        .is_none_or(|(until, _)| *until <= now)
+                })
+                .collect()
+        };
         futures::future::join_all(peers.iter().map(|peer| self.sync_with_peer(peer))).await;
 
         // Mark ourselves as active again
@@ -496,6 +544,24 @@ impl SyncWorker {
         }
     }
 
+    /// `peer` did not answer within `budget`: left out of the pulls for a
+    /// while, longer at each stall in a row.
+    fn note_stall(&self, peer: &super::state::PeerInfo, budget: Duration) {
+        warn!(
+            "Sync with {} stalled past {:?}: left out for a while",
+            peer.node_id, budget
+        );
+        self.state.set_peer_connected(&peer.node_id, false);
+        let mut stalled = self.stalled.lock().unwrap_or_else(|e| e.into_inner());
+        let times = stalled.get(&peer.node_id).map(|(_, n)| n + 1).unwrap_or(1);
+        let backoff =
+            (PEER_STALL_BACKOFF * 2u32.pow(times.min(3) - 1)).min(Duration::from_secs(30));
+        stalled.insert(
+            peer.node_id.clone(),
+            (std::time::Instant::now() + backoff, times),
+        );
+    }
+
     /// Pull up to [`MAX_PAGES_PER_TICK`] pages from one peer.
     async fn sync_with_peer(&self, peer: &super::state::PeerInfo) {
         debug!(
@@ -503,8 +569,33 @@ impl SyncWorker {
             peer.node_id, peer.sync_address
         );
         // `connect` returns at once when a connection is already pooled, and
-        // is bounded (connect + handshake) when it is not.
-        if let Err(e) = self.pool.connect(&peer.sync_address).await {
+        // is bounded (connect + handshake) when it is not. A paused peer
+        // accepts the connection and never completes the handshake: held to
+        // the same budget as a page, or it held the round (and every pull
+        // from the others) for the handshake's own timeout, and a writer's
+        // commits waited 4–5 s for a majority (`faults cluster`,
+        // writer-freeze).
+        let connect_budget = if self
+            .stalled
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains_key(&peer.node_id)
+        {
+            PEER_PROBE_BUDGET
+        } else {
+            PEER_PAGE_BUDGET
+        };
+        let connected =
+            match tokio::time::timeout(connect_budget, self.pool.connect(&peer.sync_address)).await
+            {
+                Ok(r) => r,
+                Err(_) => {
+                    self.pool.disconnect(&peer.sync_address).await;
+                    self.note_stall(peer, connect_budget);
+                    return;
+                }
+            };
+        if let Err(e) = connected {
             debug!(
                 "sync_with_peers: failed to connect to {}: {}",
                 peer.node_id, e
@@ -517,7 +608,37 @@ impl SyncWorker {
         let mut pages = 0;
         let mut has_more = true;
         while has_more && pages < MAX_PAGES_PER_TICK {
-            match self.incremental_sync(&peer.sync_address).await {
+            // A page that does not come within the budget: the peer accepts
+            // connections and does not answer. Cutting it short is safe:
+            // the cursor moves only once a batch is applied, and a batch
+            // applied again is skipped as a duplicate.
+            // A peer that stalled before is tried with a short budget: it may
+            // still be paused, and it holds the round (and every pull from
+            // the others) for as long as it is waited for. It gets the full
+            // budget again once it has answered.
+            let stalled_before = self
+                .stalled
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .contains_key(&peer.node_id);
+            let budget = if stalled_before {
+                PEER_PROBE_BUDGET
+            } else {
+                PEER_PAGE_BUDGET
+            };
+            let page =
+                tokio::time::timeout(budget, self.incremental_sync(&peer.sync_address)).await;
+            let Ok(page) = page else {
+                self.pool.disconnect(&peer.sync_address).await;
+                self.note_stall(peer, budget);
+                break;
+            };
+            // It answered: no longer left out.
+            self.stalled
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&peer.node_id);
+            match page {
                 Ok(more) => {
                     has_more = more;
                     pages += 1;
