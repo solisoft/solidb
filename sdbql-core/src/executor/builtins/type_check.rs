@@ -269,7 +269,7 @@ mod tests {
             Some(json!([1]))
         );
         assert_eq!(
-            call("TYPENAME", &[json!(3.14)]).unwrap(),
+            call("TYPENAME", &[json!(2.5)]).unwrap(),
             Some(json!("number"))
         );
     }

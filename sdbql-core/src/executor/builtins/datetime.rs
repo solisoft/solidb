@@ -637,14 +637,23 @@ mod tests {
         let date = json!("2024-03-15T10:30:45Z");
 
         assert_eq!(
-            call("DATE_YEAR", &[date.clone()]).unwrap(),
+            call("DATE_YEAR", std::slice::from_ref(&date)).unwrap(),
             Some(json!(2024))
         );
-        assert_eq!(call("DATE_MONTH", &[date.clone()]).unwrap(), Some(json!(3)));
-        assert_eq!(call("DATE_DAY", &[date.clone()]).unwrap(), Some(json!(15)));
-        assert_eq!(call("DATE_HOUR", &[date.clone()]).unwrap(), Some(json!(10)));
         assert_eq!(
-            call("DATE_MINUTE", &[date.clone()]).unwrap(),
+            call("DATE_MONTH", std::slice::from_ref(&date)).unwrap(),
+            Some(json!(3))
+        );
+        assert_eq!(
+            call("DATE_DAY", std::slice::from_ref(&date)).unwrap(),
+            Some(json!(15))
+        );
+        assert_eq!(
+            call("DATE_HOUR", std::slice::from_ref(&date)).unwrap(),
+            Some(json!(10))
+        );
+        assert_eq!(
+            call("DATE_MINUTE", std::slice::from_ref(&date)).unwrap(),
             Some(json!(30))
         );
         assert_eq!(call("DATE_SECOND", &[date]).unwrap(), Some(json!(45)));

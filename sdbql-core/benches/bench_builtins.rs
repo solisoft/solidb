@@ -158,7 +158,7 @@ fn bench_array_functions(c: &mut Criterion) {
 
     let arr = vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
     let arr2 = vec![7, 8, 9, 10, 11, 12];
-    let nested_arr = vec![vec![1, 2], vec![3, 4], vec![5, 6]];
+    let nested_arr = [vec![1, 2], vec![3, 4], vec![5, 6]];
     let arr_with_dups = vec![1, 1, 2, 2, 3, 3, 4, 4, 5, 5];
 
     // Access - O(1)
@@ -330,7 +330,7 @@ fn bench_array_functions(c: &mut Criterion) {
         b.iter(|| arr.iter().filter(|x| **x > 5).cloned().collect::<Vec<_>>());
     });
     group.bench_function("REDUCE", |b| {
-        b.iter(|| arr.iter().fold(0, |acc, x| acc + x));
+        b.iter(|| arr.iter().sum::<i32>());
     });
 
     // RANGE - O(n)
@@ -446,7 +446,7 @@ fn bench_math_functions(c: &mut Criterion) {
             let mut arr: Vec<f64> = (0..1000).map(|i| i as f64).collect();
             arr.sort_by(|a, b| a.partial_cmp(b).unwrap());
             let mid = arr.len() / 2;
-            black_box(if arr.len() % 2 == 0 {
+            black_box(if arr.len().is_multiple_of(2) {
                 (arr[mid - 1] + arr[mid]) / 2.0
             } else {
                 arr[mid]
@@ -875,10 +875,10 @@ fn bench_type_check_functions(c: &mut Criterion) {
         b.iter(|| black_box(json_obj.is_object()));
     });
     group.bench_function("IS_EMPTY_string", |b| {
-        b.iter(|| black_box(json_empty_str.as_str().map_or(true, |s| s.is_empty())));
+        b.iter(|| black_box(json_empty_str.as_str().is_none_or(|s| s.is_empty())));
     });
     group.bench_function("IS_EMPTY_array", |b| {
-        b.iter(|| black_box(json_empty_arr.as_array().map_or(true, |a| a.is_empty())));
+        b.iter(|| black_box(json_empty_arr.as_array().is_none_or(|a| a.is_empty())));
     });
 
     group.finish();
@@ -956,7 +956,7 @@ fn bench_misc_functions(c: &mut Criterion) {
 
     // NULLIF - O(1)
     group.bench_function("NULLIF_equal", |b| {
-        b.iter(|| black_box(if 42 == 42 { None } else { Some(42) }));
+        b.iter(|| black_box(if black_box(42) == 42 { None } else { Some(42) }));
     });
     group.bench_function("NULLIF_not_equal", |b| {
         b.iter(|| black_box(if 42 == 13 { None } else { Some(42) }));
@@ -991,7 +991,7 @@ fn bench_misc_functions(c: &mut Criterion) {
         b.iter(|| black_box(42.to_string()));
     });
     group.bench_function("TO_BOOL", |b| {
-        b.iter(|| black_box(true as bool));
+        b.iter(|| black_box(true));
     });
     group.bench_function("TO_ARRAY", |b| {
         b.iter(|| black_box(serde_json::json!([1, 2, 3])));

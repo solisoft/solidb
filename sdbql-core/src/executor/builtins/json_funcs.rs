@@ -431,7 +431,7 @@ mod tests {
     #[test]
     fn test_keys_values() {
         let obj = json!({"a": 1, "b": 2});
-        let keys = call("KEYS", &[obj.clone()]).unwrap().unwrap();
+        let keys = call("KEYS", std::slice::from_ref(&obj)).unwrap().unwrap();
         assert!(keys.as_array().unwrap().contains(&json!("a")));
         assert!(keys.as_array().unwrap().contains(&json!("b")));
 

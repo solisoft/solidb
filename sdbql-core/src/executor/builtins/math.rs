@@ -448,13 +448,18 @@ mod tests {
             Some(Value::Null)
         );
         let five = json!([1, 2, 3, 4, 5]);
-        assert_eq!(call("VARIANCE", &[five.clone()]).unwrap(), Some(json!(2.0)));
         assert_eq!(
-            call("VARIANCE_SAMPLE", &[five.clone()]).unwrap(),
+            call("VARIANCE", std::slice::from_ref(&five)).unwrap(),
+            Some(json!(2.0))
+        );
+        assert_eq!(
+            call("VARIANCE_SAMPLE", std::slice::from_ref(&five)).unwrap(),
             Some(json!(2.5))
         );
         // AQL: STDDEV is the population deviation.
-        let sd = call("STDDEV", &[five.clone()]).unwrap().unwrap();
+        let sd = call("STDDEV", std::slice::from_ref(&five))
+            .unwrap()
+            .unwrap();
         assert!((sd.as_f64().unwrap() - 2f64.sqrt()).abs() < 1e-12);
         let sd = call("STDDEV_SAMPLE", &[five]).unwrap().unwrap();
         assert!((sd.as_f64().unwrap() - 2.5f64.sqrt()).abs() < 1e-12);
@@ -478,7 +483,7 @@ mod tests {
     #[test]
     fn test_constants() {
         let pi = call("PI", &[]).unwrap().unwrap();
-        assert!(pi.as_f64().unwrap() > 3.14 && pi.as_f64().unwrap() < 3.15);
+        assert!((pi.as_f64().unwrap() - std::f64::consts::PI).abs() < 1e-12);
 
         let e = call("E", &[]).unwrap().unwrap();
         assert!(e.as_f64().unwrap() > 2.71 && e.as_f64().unwrap() < 2.72);
