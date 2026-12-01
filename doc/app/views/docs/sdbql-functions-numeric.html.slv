@@ -401,6 +401,67 @@ RETURN ROUND(principal * POW(1 + rate, years), 2)  -- 1628.89</code></pre>
         </div>
       </section>
 
+      <!-- Exact Decimals -->
+      <section id="decimals" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-gradient-to-r from-emerald-500/10 to-teal-500/10">
+            <h2 class="text-2xl font-bold text-white">Exact Decimals (Money)</h2>
+          </div>
+          <div class="p-8 space-y-6">
+            <p class="text-gray-300 leading-relaxed">
+              A float cannot hold most cents: <code class="text-indigo-300">0.1 + 0.2</code> is <code class="text-indigo-300">0.30000000000000004</code>. For invoices, prices and balances, the <code class="text-indigo-300">DEC_</code> functions compute on decimals written as text (<code class="text-indigo-300">"19.90"</code>) or as integers, exactly, with up to 28 significant digits, and return text. A float argument is refused (pass <code class="text-indigo-300">TO_STRING(x)</code> if its shortest form is what you mean), an operation that would need more than 28 digits is an error, never a silent rounding, and a null argument gives null.
+            </p>
+            <div class="bg-gray-950/50 rounded-lg border border-white/5 p-4">
+              <pre><code class="language-sql text-sm">LET net   = DEC_MUL("19.90", 3)                -- "59.70"
+LET vat   = DEC_ROUND(DEC_MUL(net, "0.20"), 2)  -- "11.94"
+RETURN {net, vat, total: DEC_ADD(net, vat)}     -- total "71.64"</code></pre>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div id="fn-DEC_ADD" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-DEC_ADD" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-emerald-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-emerald-500/20 px-2 py-1 rounded border border-emerald-500/30 w-fit mb-3">DEC_ADD(a, b, …) · DEC_SUB(a, b)</code>
+                <p class="text-sm text-gray-400 mb-3">Exact sum / difference. The scale is the larger of the operands&rsquo;: <code>"19.90"</code> + <code>"0.10"</code> is <code>"20.00"</code>.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN DEC_ADD("0.1", "0.2")    --"0.3"   (0.1 + 0.2 is 0.30000000000000004)
+RETURN DEC_SUB("10", "0.01")   --"9.99"</code></pre>
+              </div>
+              <div id="fn-DEC_MUL" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-DEC_MUL" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-emerald-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-emerald-500/20 px-2 py-1 rounded border border-emerald-500/30 w-fit mb-3">DEC_MUL(a, b, …)</code>
+                <p class="text-sm text-gray-400 mb-3">Exact product; the scales add up (<code>"19.90"</code> &times; <code>"0.2"</code> is <code>"3.980"</code>). Round it with <code>DEC_ROUND</code>.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN DEC_MUL("19.90", 3)     --"59.70"</code></pre>
+              </div>
+              <div id="fn-DEC_DIV" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-DEC_DIV" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-emerald-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-emerald-500/20 px-2 py-1 rounded border border-emerald-500/30 w-fit mb-3">DEC_DIV(a, b, scale, mode?)</code>
+                <p class="text-sm text-gray-400 mb-3">Quotient rounded to <code>scale</code> digits after the point, which is required: a division need not end. Division by zero is an error.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN DEC_DIV("10", "3", 2)   --"3.33"</code></pre>
+              </div>
+              <div id="fn-DEC_ROUND" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-DEC_ROUND" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-emerald-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-emerald-500/20 px-2 py-1 rounded border border-emerald-500/30 w-fit mb-3">DEC_ROUND(a, scale, mode?)</code>
+                <p class="text-sm text-gray-400 mb-3">Rounds to <code>scale</code> digits (0 to 28) and always writes that many: <code>"20"</code> becomes <code>"20.00"</code>. <strong>The default mode is <code>half_even</code></strong> (banker&rsquo;s rounding: <code>"0.125"</code> &rarr; <code>"0.12"</code>), not the one of <code>ROUND</code>; the others are <code>half_up</code>, <code>half_down</code>, <code>up</code>, <code>down</code>, <code>ceil</code> and <code>floor</code>.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN DEC_ROUND("0.125", 2)             --"0.12"
+RETURN DEC_ROUND("0.125", 2, "half_up")  --"0.13"</code></pre>
+              </div>
+              <div id="fn-DEC_CMP" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-DEC_CMP" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-emerald-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-emerald-500/20 px-2 py-1 rounded border border-emerald-500/30 w-fit mb-3">DEC_CMP(a, b)</code>
+                <p class="text-sm text-gray-400 mb-3"><code>-1</code>, <code>0</code> or <code>1</code>: <code>"2.50"</code> and <code>"2.5"</code> are equal. Decimals as text do not compare as numbers with <code>&lt;</code> (<code>"10" &lt; "9.99"</code>): use this in a <code>FILTER</code>.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">FILTER DEC_CMP(o.total, "100.00") &gt;= 0</code></pre>
+              </div>
+              <div id="fn-DEC_SUM" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-DEC_SUM" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-emerald-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-emerald-500/20 px-2 py-1 rounded border border-emerald-500/30 w-fit mb-3">DEC_SUM(array) · COLLECT … AGGREGATE DEC_SUM(expr)</code>
+                <p class="text-sm text-gray-400 mb-3">The exact sum, nulls skipped, as a function over an array or as an aggregate. The aggregate gives the same answer on one thread, in parallel, in <code>ROLLUP</code> / <code>CUBE</code> subtotals and across shards; a value that is not a decimal fails the query.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">FOR l IN lines
+  COLLECT invoice = l.invoice AGGREGATE total = DEC_SUM(l.amount)
+  RETURN {invoice, total}</code></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- Navigation -->
       <div class="flex justify-between items-center pt-8 border-t border-white/10">
         <a href="/docs/sdbql-functions-array" class="text-gray-400 hover:text-white transition-colors">

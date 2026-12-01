@@ -581,6 +581,9 @@ impl<'c> CollectFold<'c> {
                     }
                 }
             }
+            if let Some(why) = aggregates.iter().find_map(|acc| acc.failure()) {
+                return Err(DbError::ExecutionError(why.to_string()));
+            }
             for (((agg, acc), options), borrowed) in collect
                 .aggregates
                 .iter()

@@ -246,6 +246,9 @@ pub(super) enum AggKind {
     /// `STRING_AGG(expr[, separator[, distinct]])`: the values that are not
     /// null, as text, in the order of the rows.
     StringAgg,
+    /// `DEC_SUM(expr)`: the exact sum of decimals given as text (card
+    /// #1139); a value that is not one fails the query.
+    DecSum,
 }
 
 impl AggKind {
@@ -290,6 +293,7 @@ impl AggKind {
             "BOOL_AND" | "EVERY" => Self::BoolAnd,
             "BOOL_OR" => Self::BoolOr,
             "STRING_AGG" | "GROUP_CONCAT" => Self::StringAgg,
+            "DEC_SUM" => Self::DecSum,
             _ => return None,
         })
     }
@@ -500,6 +504,12 @@ pub(super) enum AggregateAccumulator {
     /// `STRING_AGG`: each value as text with its row's ordinal, put in row
     /// order when the aggregate finishes (so partial results merge).
     Strings(Vec<(u64, String)>),
+    /// `DEC_SUM`: the sum so far, and why a value could not be added (the
+    /// first such value), which fails the query when it finishes.
+    DecSum {
+        sum: rust_decimal::Decimal,
+        bad: Option<String>,
+    },
 }
 
 /// What a shard sends of an accumulator whose state merges exactly
@@ -532,6 +542,11 @@ pub enum AccState {
         acc: Option<bool>,
         all: bool,
     },
+    // The sum as its text: exact, and the same on every node.
+    DecSum {
+        sum: String,
+        bad: Option<String>,
+    },
 }
 
 impl AggregateAccumulator {
@@ -558,6 +573,7 @@ impl AggregateAccumulator {
                 | AggKind::Last
                 | AggKind::BoolAnd
                 | AggKind::BoolOr
+                | AggKind::DecSum
         )
     }
 
@@ -589,6 +605,10 @@ impl AggregateAccumulator {
                 acc: *acc,
                 all: *all,
             },
+            Self::DecSum { sum, bad } => AccState::DecSum {
+                sum: sum.to_string(),
+                bad: bad.clone(),
+            },
             _ => return None,
         })
     }
@@ -609,6 +629,13 @@ impl AggregateAccumulator {
             },
             AccState::Pick { kept, pick } => Self::Pick { kept, pick },
             AccState::Bool { acc, all } => Self::Bool { acc, all },
+            AccState::DecSum { sum, bad } => match sum.parse() {
+                Ok(sum) => Self::DecSum { sum, bad },
+                Err(_) => Self::DecSum {
+                    sum: rust_decimal::Decimal::ZERO,
+                    bad: Some(format!("DEC_SUM: a shard sent '{sum}', not a decimal")),
+                },
+            },
         }
     }
 
@@ -687,6 +714,10 @@ impl AggregateAccumulator {
             AggKind::BoolAnd => Self::Bool {
                 acc: None,
                 all: true,
+            },
+            AggKind::DecSum => Self::DecSum {
+                sum: rust_decimal::Decimal::ZERO,
+                bad: None,
             },
             AggKind::BoolOr => Self::Bool {
                 acc: None,
@@ -863,6 +894,30 @@ impl AggregateAccumulator {
                         Some(a) if *all => a && t,
                         Some(a) => a || t,
                     });
+                }
+                false
+            }
+            Self::DecSum { sum, bad } => {
+                if bad.is_some() {
+                    return false;
+                }
+                if let Some(v) = value.filter(|v| !v.is_null()) {
+                    let v = v.into_value();
+                    match super::builtins::decimal::parse("DEC_SUM", &v) {
+                        Ok(Some(d)) => match sum.checked_add(d) {
+                            Some(total) => *sum = total,
+                            None => {
+                                *bad = Some(
+                                    "DEC_SUM: the sum needs more than 28 significant digits"
+                                        .to_string(),
+                                )
+                            }
+                        },
+                        Ok(None) => {}
+                        // The message alone: the query's error wraps it.
+                        Err(DbError::ExecutionError(why)) => *bad = Some(why),
+                        Err(e) => *bad = Some(e.to_string()),
+                    }
                 }
                 false
             }
@@ -1181,6 +1236,10 @@ impl AggregateAccumulator {
                 kept: kept.clone(),
                 pick: *pick,
             },
+            Self::DecSum { sum, bad } => Self::DecSum {
+                sum: *sum,
+                bad: bad.clone(),
+            },
             Self::Bool { acc, all } => Self::Bool {
                 acc: *acc,
                 all: *all,
@@ -1231,6 +1290,7 @@ impl AggregateAccumulator {
                 | AggKind::BoolAnd
                 | AggKind::BoolOr
                 | AggKind::StringAgg
+                | AggKind::DecSum
         )
     }
 
@@ -1374,12 +1434,46 @@ impl AggregateAccumulator {
                 a.extend(b);
                 0
             }
+            (
+                Self::DecSum { sum, bad },
+                Self::DecSum {
+                    sum: other,
+                    bad: other_bad,
+                },
+            ) => {
+                if bad.is_none() {
+                    *bad = other_bad;
+                }
+                if bad.is_none() {
+                    match sum.checked_add(other) {
+                        Some(total) => *sum = total,
+                        None => {
+                            *bad = Some(
+                                "DEC_SUM: the sum needs more than 28 significant digits"
+                                    .to_string(),
+                            )
+                        }
+                    }
+                }
+                0
+            }
             _ => unreachable!("only mergeable accumulators of one kind are merged"),
         }
     }
 
     /// The aggregate's value. `options` is what the query gave after the
     /// argument (see `AggregateExpr::options`).
+    /// Why this aggregate cannot give a value: the query fails with it
+    /// rather than leave a value out (`DEC_SUM` of a value that is not a
+    /// decimal, card #1139).
+    pub(super) fn failure(&self) -> Option<&str> {
+        match self {
+            Self::DecSum { bad, .. } => bad.as_deref(),
+            Self::If { inner, .. } => inner.failure(),
+            _ => None,
+        }
+    }
+
     pub(super) fn finish(self, options: &[Value]) -> Value {
         match self {
             Self::CountRows(n) | Self::CountNonNull(n) => Value::Number(n.into()),
@@ -1413,6 +1507,7 @@ impl AggregateAccumulator {
             Self::If { inner, .. } => inner.finish(options),
             Self::Pick { kept, .. } => kept.map_or(Value::Null, |(v, _)| v),
             Self::Bool { acc, .. } => acc.map_or(Value::Null, Value::Bool),
+            Self::DecSum { sum, .. } => Value::String(sum.to_string()),
             Self::Strings(mut items) => {
                 if items.is_empty() {
                     return Value::Null;
@@ -1522,6 +1617,33 @@ mod tests {
         assert_eq!(fold("STDDEV_SAMPLE", &[json!(7)]), Value::Null);
         assert_eq!(fold("MEDIAN", &[]), Value::Null);
         assert_eq!(fold("AVERAGE", &vals), json!(3.0));
+    }
+
+    #[test]
+    fn dec_sum_merges_and_travels_exactly() {
+        use serde_json::json;
+        let push = |acc: &mut AggregateAccumulator, v: Value| {
+            acc.push(Some(Datum::of(std::borrow::Cow::Owned(v))), 0);
+        };
+        let mut a = AggregateAccumulator::new("DEC_SUM", true).unwrap();
+        let mut b = AggregateAccumulator::new("DEC_SUM", true).unwrap();
+        push(&mut a, json!("0.10"));
+        push(&mut a, json!("0.20"));
+        push(&mut b, json!("19.90"));
+        // What a shard sends, read back on the node that merges.
+        let b = AggregateAccumulator::from_state(b.to_state().unwrap());
+        a.merge(b);
+        assert!(a.failure().is_none());
+        assert_eq!(a.finish(&[]), json!("20.20"));
+        // A bad value on one side fails the merged result.
+        let mut c = AggregateAccumulator::new("DEC_SUM", true).unwrap();
+        let mut d = AggregateAccumulator::new("DEC_SUM", true).unwrap();
+        push(&mut c, json!("1"));
+        push(&mut d, json!("x"));
+        c.merge(AggregateAccumulator::from_state(d.to_state().unwrap()));
+        assert!(c
+            .failure()
+            .is_some_and(|w| w.contains("'x' is not a decimal")));
     }
 
     #[test]

@@ -610,3 +610,30 @@ fn duration_composes_with_date_add() {
         json!(true)
     );
 }
+
+#[test]
+fn decimals_for_an_invoice() {
+    // Card #1139: 3 × 19.90, VAT 20 % rounded to the cent, total.
+    let (engine, _tmp) = create_test_engine();
+    let row = execute_single(
+        &engine,
+        r#"LET net = DEC_MUL("19.90", 3)
+           LET vat = DEC_ROUND(DEC_MUL(net, "0.20"), 2)
+           RETURN [net, vat, DEC_ADD(net, vat), DEC_ADD("0.1", "0.2"), 0.1 + 0.2,
+                   DEC_DIV("10", "3", 2), DEC_CMP("2.50", "2.5"),
+                   DEC_SUM(FOR x IN ["0.10", "0.20", null] RETURN x)]"#,
+    );
+    assert_eq!(
+        row,
+        json!([
+            "59.70",
+            "11.94",
+            "71.64",
+            "0.3",
+            0.30000000000000004,
+            "3.33",
+            0,
+            "0.30"
+        ])
+    );
+}

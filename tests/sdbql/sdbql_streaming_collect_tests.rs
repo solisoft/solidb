@@ -1742,3 +1742,62 @@ fn new_aggregates_refuse_a_wrong_number_of_arguments() {
     .unwrap_err();
     assert!(err.contains("BOOL_AND"), "{err}");
 }
+
+// ---------------------------------------------------------------------------
+// DEC_SUM: exact decimals (card #1139)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn dec_sum_is_exact_on_every_path() {
+    // 3,000 lines of 0.10, 0.20 and 19.90 per customer: a float SUM drifts,
+    // DEC_SUM lands on the cent whichever path folds it.
+    let docs: Vec<Value> = (0..3000)
+        .map(|i| {
+            let amount = ["0.10", "0.20", "19.90"][i % 3];
+            let cust = ["a", "b"][i % 2];
+            json!({"_key": format!("l{i:05}"), "cust": cust, "amount": amount,
+                   "padding": "p".repeat(40)})
+        })
+        .collect();
+    let (engine, _tmp) = engine_with(docs);
+    let binds = BindVars::new();
+    let q = "FOR l IN c COLLECT cust = l.cust AGGREGATE total = DEC_SUM(l.amount), \
+             n = COUNT() RETURN {cust, total, n}";
+    let groups = same_everywhere(&engine, q, &binds).unwrap_or_else(|e| panic!("{q}: {e}"));
+    // 1,500 lines each; a: 500 × (0.10 + 19.90) + 500 × 0.20 = 10100.00…
+    assert_eq!(
+        groups,
+        vec![
+            json!({"cust": "a", "total": "10100.00", "n": 1500}),
+            json!({"cust": "b", "total": "10100.00", "n": 1500}),
+        ]
+    );
+    // A subtotal over every group.
+    let q = "FOR l IN c COLLECT cust = l.cust ROLLUP AGGREGATE total = DEC_SUM(l.amount) \
+             RETURN {cust, total}";
+    let rows = same_everywhere(&engine, q, &binds).unwrap_or_else(|e| panic!("{q}: {e}"));
+    assert!(
+        rows.contains(&json!({"cust": null, "total": "20200.00"})),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn dec_sum_fails_on_a_value_that_is_not_a_decimal() {
+    let (engine, _tmp) = engine_with(vec![
+        json!({"_key": "a", "k": 1, "amount": "1.50"}),
+        json!({"_key": "b", "k": 1, "amount": null}),
+        json!({"_key": "c", "k": 1, "amount": 0.1}),
+    ]);
+    let binds = BindVars::new();
+    let q = "FOR l IN c COLLECT k = l.k AGGREGATE total = DEC_SUM(l.amount) RETURN total";
+    let err = same_everywhere(&engine, q, &binds).unwrap_err();
+    assert!(err.contains("is a float"), "{err}");
+    // Nulls alone are skipped.
+    let q = "FOR l IN c FILTER l._key != 'c' COLLECT k = l.k AGGREGATE total = DEC_SUM(l.amount) \
+             RETURN total";
+    assert_eq!(
+        same_everywhere(&engine, q, &binds).unwrap(),
+        vec![json!("1.50")]
+    );
+}

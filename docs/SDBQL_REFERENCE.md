@@ -541,6 +541,9 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `MOD(a, b)` | Modulo | `MOD(7, 3)` → `1` |
 | `CLAMP(val, min, max)` | Clamps value | `CLAMP(10, 0, 5)` → `5` |
 | `GREATEST(a, b, …)` / `LEAST(a, b, …)` | Largest / smallest of any values, nulls skipped, `SORT` type order, value unchanged | `GREATEST(3, null, 7)` → `7` |
+| `DEC_ADD(a, b, …)` / `DEC_SUB(a, b)` / `DEC_MUL(a, b, …)` | Exact decimals as text or integers (no floats), up to 28 digits; result as text | `DEC_ADD("0.1", "0.2")` → `"0.3"` |
+| `DEC_DIV(a, b, scale, mode?)` / `DEC_ROUND(a, scale, mode?)` | Quotient / rounding to `scale` digits; mode `half_even` by default (also `half_up`, `half_down`, `up`, `down`, `ceil`, `floor`) | `DEC_ROUND("0.125", 2)` → `"0.12"` |
+| `DEC_CMP(a, b)` / `DEC_SUM(array)` | -1/0/1; exact sum, nulls skipped (also a COLLECT aggregate) | `DEC_CMP("2.50", "2.5")` → `0` |
 | `SQRT(n)` | Square root | `SQRT(16)` → `4` |
 | `POW(base, exp)` | Power | `POW(2, 3)` → `8` |
 | `EXP(x)` | e^x | `EXP(1)` |

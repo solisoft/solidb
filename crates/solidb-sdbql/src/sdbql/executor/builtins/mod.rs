@@ -10,11 +10,13 @@
 //! - geo: DISTANCE, GEO_DISTANCE, etc.
 //! - json: JSON_PARSE, JSON_STRINGIFY
 //! - misc: UUID, TYPEOF, COALESCE, etc.
+//! - decimal: DEC_ADD, DEC_MUL, DEC_DIV, DEC_ROUND… on exact decimals
 
 pub mod approx;
 pub mod array;
 pub mod crypto;
 pub mod datetime;
+pub mod decimal;
 pub mod geo;
 pub mod json;
 pub mod math;
@@ -53,6 +55,7 @@ pub enum Route {
     Json,
     Crypto,
     Math,
+    Decimal,
     Str,
     Array,
     Misc,
@@ -496,6 +499,7 @@ static ROUTES: Lazy<HashMap<&'static str, Route>> = Lazy::new(|| {
         (GEO, Route::Geo),
         (JSON_FNS, Route::Json),
         (CRYPTO, Route::Crypto),
+        (decimal::NAMES, Route::Decimal),
         // builtins cascade
         (STRING, Route::Str),
         (ARRAY, Route::Array),
@@ -533,6 +537,7 @@ pub fn call_route(route: Route, name: &str, args: &[Value]) -> DbResult<Option<V
         Route::Json => json::evaluate(name, args),
         Route::Crypto => crypto::evaluate(name, args),
         Route::Math => math::evaluate(name, args),
+        Route::Decimal => decimal::evaluate(name, args),
         Route::Str => string::evaluate(name, args),
         Route::Array => array::evaluate(name, args),
         Route::Misc => misc::evaluate(name, args),
