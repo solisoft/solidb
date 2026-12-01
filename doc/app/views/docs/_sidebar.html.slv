@@ -25,6 +25,15 @@ sections = docs_nav()
               <a href="/docs/<%= sub["slug"] %>" class="sb-sublink <%= current_page == sub["slug"] ? "active" : "" %>"><%= sub["label"] %></a>
             <% end %>
           </div>
+        <% elsif item["subitems"].present? %>
+          <%# A closed group's sub-pages, not shown: the search palette
+              (public/js/docs-search.js) indexes the sidebar's links, and
+              would otherwise find them only from inside their group. %>
+          <div class="sb-sub" hidden style="display:none">
+            <% for sub in item["subitems"] %>
+              <a href="/docs/<%= sub["slug"] %>" class="sb-sublink" tabindex="-1"><%= sub["label"] %></a>
+            <% end %>
+          </div>
         <% end %>
       <% end %>
     </div>

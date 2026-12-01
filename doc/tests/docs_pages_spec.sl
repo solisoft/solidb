@@ -139,6 +139,13 @@ describe("Docs pages") do
     expect(body.include?("Deletes")).to_equal(true)
   end
 
+  test("the sidebar carries closed groups' sub-pages for the search palette") do
+    body = res_body(get("/docs/counters"))
+    expect(body.include?("href=\"/docs/zones\"")).to_equal(true)
+    expect(body.include?("href=\"/docs/sdbql-functions-array\"")).to_equal(true)
+    expect(body.include?("class=\"sb-sub\" hidden")).to_equal(true)
+  end
+
   test("clustering lists its two sub-pages") do
     body = res_body(get("/docs/zones"))
     expect(body.include?("href=\"/docs/consistency\"")).to_equal(true)
