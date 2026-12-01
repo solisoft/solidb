@@ -285,26 +285,31 @@ clean restart); #1078 (writes applied in arrival order) shows in
 `replica-crash` and `writer-freeze`.
 
 After: the elected writer (lease from a majority, sticky, catches up
-before it writes), relayed replication, new logs numbered from the clock,
-counts that survive a write during shutdown. `--seed 5`, the scenarios
-failing the writer `begin` names:
+before it writes), commits acknowledged by a majority and fenced when no
+majority had them (#1086), relayed replication, new logs numbered from the
+clock, dead nodes still pulled from, empty nodes refusing writes until
+their first full sync, counts that survive a write during shutdown. The
+scenarios fail the writer `begin` names. `--seed 5` and `--seed 7`, all
+seven: **0 violations**.
 
-| Scenario | Transfers committed | Longest without a commit | Violations |
-|---|---|---|---|
-| `baseline` | 23,118 | 0.0 s | 0 |
-| `replica-crash` | 17,589 | 0.1 s | 0 |
-| `writer-crash` | 28,032 | 11.9 s | **6**: sum 20,691, 2 accounts against the ledger |
-| `writer-freeze` | 17,624 | 15.0 s | 0 |
-| `cluster-crash` | 11,015 | 8.1 s | 0 |
-| `disk-loss` | 17,464 | 0.0 s | 0 (28 writes lost with the disk) |
-| `rolling-restart` | 16,092 | 4.0 s | 0 |
+| Scenario | Transfers committed (seed 5 / 7) | Longest without a commit (seed 5 / 7) |
+|---|---|---|
+| `baseline` | 22,704 / 22,234 | 0.0 / 0.0 s |
+| `replica-crash` | 18,648 / 5,778 | 2.0 / 0.5 s |
+| `writer-crash` | 23,539 / 23,499 | 16.4 / 16.9 s |
+| `writer-freeze` | 15,374 / 15,585 | 40.0 / 30.1 s |
+| `cluster-crash` | 12,833 / 13,479 | 8.3 / 8.3 s |
+| `disk-loss` | 17,292 / 18,206 | 2.5 / 2.5 s |
+| `rolling-restart` | 19,632 / 21,196 | 4.0 / 4.0 s |
 
-What `writer-crash` still finds: the writer acknowledges a commit as soon
-as it is in its own data, before any peer has it. Killed right after, it
-comes back 45 s later with commits nobody pulled, and the peers apply
-them in arrival order over newer ones (#1078). Closing it takes a commit
-acknowledged once a majority holds it, and the returning writer's
-unacknowledged tail set aside: card #1086.
+On the way, the runs found two more failures, fixed in the same change: a
+node taken for dead was dropped from the replication peers (a paused node
+dropped both others when it woke, and the cluster split for good), and a
+node rebuilt from an empty directory took a write before its unique index
+had arrived (an email held twice).
+
+Not yet good: the time without a writer after it is lost (16 s) or paused
+(30–40 s), past the few seconds the lease timings allow.
 
 ## A power loss: `power.sh`
 

@@ -49,6 +49,9 @@
 //! (`lost_with_disk`), and are a violation only for a write acknowledged by
 //! another node.
 //!
+//! `FAULTS_KEEP=1` keeps every scenario's data and logs, not only a
+//! failed one's.
+//!
 //! Output: one JSON line per scenario, with the counts, the longest time
 //! without a committed transfer and every violation.
 
@@ -141,7 +144,7 @@ pub async fn run(bin: &Path, root: &Path, opts: &Opts, out: &mut dyn std::io::Wr
         for v in &report.violations {
             eprintln!("[cluster]   {v}");
         }
-        if report.violations.is_empty() {
+        if report.violations.is_empty() && std::env::var("FAULTS_KEEP").as_deref() != Ok("1") {
             // Kept only for a scenario that failed, with its logs.
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -369,20 +372,20 @@ async fn setup(load: &Load) -> Res<()> {
     // first writes are taken by a node that believes it is alone.
     must(
         "create database",
-        load.call(0, "POST", "/_api/database", Some(json!({"name": DB})))
+        load.call_ready(0, "POST", "/_api/database", Some(json!({"name": DB})))
             .await,
     )?;
     for c in ["accounts", "ledger", "events", "users"] {
         must(
             &format!("create {c}"),
-            load.call(0, "POST", &db_path("/collection"), Some(json!({"name": c})))
+            load.call_ready(0, "POST", &db_path("/collection"), Some(json!({"name": c})))
                 .await,
         )?;
     }
     for (c, field) in [("events", "uid"), ("users", "email")] {
         must(
             &format!("index {c}.{field}"),
-            load.call(
+            load.call_ready(
                 0,
                 "POST",
                 &db_path(&format!("/index/{c}")),
@@ -395,7 +398,7 @@ async fn setup(load: &Load) -> Res<()> {
     for a in 0..ACCOUNTS {
         must(
             "create account",
-            load.call(
+            load.call_ready(
                 0,
                 "POST",
                 &db_path("/document/accounts"),
@@ -438,13 +441,13 @@ async fn setup(load: &Load) -> Res<()> {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let begun = load
-            .call(0, "POST", &db_path("/transaction/begin"), Some(json!({})))
+            .call_ready(0, "POST", &db_path("/transaction/begin"), Some(json!({})))
             .await;
         if let Ok((s, body)) = &begun {
             if s.is_success() {
                 let tx = body["id"].as_str().unwrap_or_default();
                 let _ = load
-                    .call(
+                    .call_ready(
                         0,
                         "POST",
                         &db_path(&format!("/transaction/{tx}/rollback")),
@@ -583,6 +586,30 @@ impl Load {
     }
 
     /// Every row of `query`, batch after batch.
+    /// [`Self::call`], tried again while the node answers 503: a node
+    /// that starts empty takes no write until its first full sync is done,
+    /// and a new cluster has no writer for its first seconds.
+    async fn call_ready(
+        &self,
+        node: usize,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<(StatusCode, Value), String> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            let r = self.call(node, method, path, body.clone()).await;
+            match &r {
+                Ok((s, _))
+                    if *s == StatusCode::SERVICE_UNAVAILABLE && Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+                _ => return r,
+            }
+        }
+    }
+
     async fn query(&self, node: usize, query: &str) -> Result<Vec<Value>, String> {
         let (s, mut body) = self
             .call(
