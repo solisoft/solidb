@@ -30,13 +30,13 @@ include = ["src/**/*", "README.md", "LICENCE.md", "Cargo.toml", "docs/**/*"]
 
 [dependencies]
 # Internal workspace crates
-solidb-types = { path = "crates/solidb-types", features = ["http"] }
-solidb-kv = { path = "crates/solidb-kv", default-features = false }
-solidb-storage = { path = "crates/solidb-storage", default-features = false }
-solidb-cluster = { path = "crates/solidb-cluster" }
-solidb-sdbql = { path = "crates/solidb-sdbql" }
-solidb-sql = { path = "crates/solidb-sql" }
-solidb-cli = { path = "crates/solidb-cli" }
+solidb-types = { path = "crates/solidb-types", version = "3.1.2", features = ["http"] }
+solidb-kv = { path = "crates/solidb-kv", version = "3.1.2", default-features = false }
+solidb-storage = { path = "crates/solidb-storage", version = "3.1.2", default-features = false }
+solidb-cluster = { path = "crates/solidb-cluster", version = "3.1.2" }
+solidb-sdbql = { path = "crates/solidb-sdbql", version = "3.1.2" }
+solidb-sql = { path = "crates/solidb-sql", version = "3.1.2" }
+solidb-cli = { path = "crates/solidb-cli", version = "3.1.2" }
 
 # Async runtime
 tokio = { version = "1.35", features = ["full"] }
@@ -122,7 +122,7 @@ rand = "0.8"
 hex = "0.4"
 sha2 = "0.10"
 hmac = "0.12"
-x25519-dalek = { version = "2.0", features = ["static_secrets"] }
+x25519-dalek = { version = "3.0", features = ["static_secrets"] }
 md5 = "0.8"
 subtle = "2.6"
 

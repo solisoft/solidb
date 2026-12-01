@@ -1,6 +1,10 @@
 [package]
 name = "solidb-cluster"
 version = "3.1.2"
+# Part of the solidb workspace, never published on its own: lets cargo-deny
+# accept its path dependencies (`allow-wildcard-paths` holds for unpublished
+# crates only).
+publish = false
 edition = "2021"
 description = "Multi-node clustering, HLC replication, sync log, and sharding for SoliDB"
 license-file = "../../LICENCE.md"

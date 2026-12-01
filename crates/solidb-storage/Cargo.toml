@@ -1,6 +1,10 @@
 [package]
 name = "solidb-storage"
 version = "3.1.2"
+# Part of the solidb workspace, never published on its own: lets cargo-deny
+# accept its path dependencies (`allow-wildcard-paths` holds for unpublished
+# crates only).
+publish = false
 edition = "2021"
 description = "Document, columnar, time-series, vector/HNSW storage engine and ACID transactions for SoliDB"
 license-file = "../../LICENCE.md"
