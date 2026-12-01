@@ -141,6 +141,17 @@ impl OriginStamp {
         })
     }
 
+    /// Whether this copy of a document is newer than `existing`: by
+    /// `_updated_at`, then `_rev`. Every node keeps the newer one, whatever
+    /// order the writes arrive in, and so ends with the same (card #1078).
+    /// A stamp without a time is taken as newer, as before.
+    pub(super) fn newer_than(&self, existing: &Document) -> bool {
+        match self.updated_at {
+            Some(at) => (at, self.rev.as_str()) > (existing.updated_at, existing.rev.as_str()),
+            None => true,
+        }
+    }
+
     pub(super) fn stamp(self, doc: &mut Document) {
         doc.rev = self.rev;
         if let Some(at) = self.created_at {
@@ -642,6 +653,7 @@ impl Collection {
                 ));
             }
             doc.created_at = old_doc.created_at;
+            doc.updated_at = Document::after(old_doc.updated_at);
             self.keep_numbers(&old_doc.data, &mut doc.data)?;
             let old_value = old_doc.to_value();
             let new_value = doc.to_value();
@@ -753,6 +765,7 @@ impl Collection {
             }
         }
         doc.created_at = old_doc.created_at;
+        doc.updated_at = Document::after(old_doc.updated_at);
         self.keep_numbers(&old_doc.data, &mut doc.data)?;
         let old_value = old_doc.to_value();
         let new_value = doc.to_value();
@@ -781,6 +794,7 @@ impl Collection {
 
             let mut doc = Document::with_key(&self.name, key.to_string(), patched);
             doc.created_at = old_doc.created_at;
+            doc.updated_at = Document::after(old_doc.updated_at);
             let new_value = doc.to_value();
 
             if self.collection_type.read().as_str() == "edge" {
@@ -1299,6 +1313,12 @@ impl Collection {
             // The same key twice in one batch builds on the pending version,
             // so the index diff below is still taken against what is on disk.
             if let Some(&i) = positions.get(&key) {
+                if origin
+                    .as_ref()
+                    .is_some_and(|o| !o.newer_than(&pending[i].2))
+                {
+                    continue;
+                }
                 pending[i].2.update(data);
                 if let Some(origin) = origin {
                     origin.stamp(&mut pending[i].2);
@@ -1311,6 +1331,11 @@ impl Collection {
             let stored = db.get_ks(&cf, Self::doc_key(&key)).ok().flatten();
             let existed = stored.is_some();
             let (old_value, doc) = match stored.and_then(|bytes| deserialize_doc(&bytes).ok()) {
+                // A peer's copy older than the one here: kept as it is, so
+                // that every node ends with the newest (card #1078).
+                Some(existing) if origin.as_ref().is_some_and(|o| !o.newer_than(&existing)) => {
+                    continue;
+                }
                 Some(mut existing) => {
                     let old_value = existing.to_value();
                     existing.update(data);

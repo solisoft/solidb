@@ -360,3 +360,58 @@ async fn restore_and_tags_over_http_reach_a_peer() {
     }
     assert_eq!(names, [1, 0], "set, then removed");
 }
+
+/// Card #1078: two nodes wrote the same document at once, and each node
+/// kept whichever copy reached it last; the nodes disagreed for good. A
+/// replicated copy now replaces the stored one only if it is newer (by
+/// `_updated_at`, then `_rev`), whatever order the copies arrive in.
+#[test]
+fn the_newer_copy_wins_whatever_the_order() {
+    let a = json!({"_key": "h0", "_rev": "r-a", "_created_at": "2026-12-01T10:00:00Z",
+                   "_updated_at": "2026-12-01T10:00:01Z", "by": "n1"});
+    let b = json!({"_key": "h0", "_rev": "r-b", "_created_at": "2026-12-01T10:00:00Z",
+                   "_updated_at": "2026-12-01T10:00:02Z", "by": "n2"});
+    let tie = json!({"_key": "h0", "_rev": "r-c", "_created_at": "2026-12-01T10:00:00Z",
+                     "_updated_at": "2026-12-01T10:00:02Z", "by": "n3"});
+    let mut ends = Vec::new();
+    for order in [vec![&a, &b, &tie], vec![&tie, &b, &a], vec![&b, &a, &tie]] {
+        let tmp = TempDir::new().unwrap();
+        let storage = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+        storage.create_database("d".to_string()).unwrap();
+        let db = storage.get_database("d").unwrap();
+        db.create_collection("hot".to_string(), None).unwrap();
+        let coll = db.get_collection("hot").unwrap();
+        for copy in order {
+            coll.upsert_replicated(vec![("h0".to_string(), copy.clone())])
+                .unwrap();
+        }
+        let doc = coll.get("h0").unwrap().to_value();
+        ends.push((doc["by"].clone(), doc["_rev"].clone()));
+    }
+    // The latest time wins; at the same time, the higher `_rev`.
+    assert!(
+        ends.iter().all(|e| *e == (json!("n3"), json!("r-c"))),
+        "{ends:?}"
+    );
+}
+
+/// A write on this node replaces a version whose time may be ahead of this
+/// node's clock (a peer's): it is stamped after it, so that it is the newer
+/// copy everywhere.
+#[test]
+fn a_local_write_is_stamped_after_what_it_replaces() {
+    let tmp = TempDir::new().unwrap();
+    let storage = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+    storage.create_database("d".to_string()).unwrap();
+    let db = storage.get_database("d").unwrap();
+    db.create_collection("hot".to_string(), None).unwrap();
+    let coll = db.get_collection("hot").unwrap();
+    let ahead = json!({"_key": "h0", "_rev": "r-peer", "_created_at": "2099-01-01T00:00:00Z",
+                       "_updated_at": "2099-01-01T00:00:00Z", "by": "peer"});
+    coll.upsert_replicated(vec![("h0".to_string(), ahead)])
+        .unwrap();
+    let written = coll.update("h0", json!({"by": "here"})).unwrap();
+    assert!(
+        written.updated_at > chrono::DateTime::parse_from_rfc3339("2099-01-01T00:00:00Z").unwrap()
+    );
+}

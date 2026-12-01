@@ -81,6 +81,8 @@ const CONVERGE: Duration = Duration::from_secs(120);
 const WRITER_DOWN: Duration = Duration::from_secs(45);
 /// One email per slot of this length, raced for by every node.
 const CLAIM_SLOT_MS: u128 = 25;
+/// Documents every node replaces at once, outside any transaction.
+const HOT_KEYS: u64 = 10;
 /// The longest a scenario may go without a committed transfer.
 const MAX_WITHOUT_COMMIT_S: f64 = 12.0;
 
@@ -410,7 +412,7 @@ async fn setup(load: &Load) -> Res<()> {
         load.call_ready(0, "POST", "/_api/database", Some(json!({"name": DB})))
             .await,
     )?;
-    for c in ["accounts", "ledger", "events", "users"] {
+    for c in ["accounts", "ledger", "events", "users", "hot"] {
         must(
             &format!("create {c}"),
             load.call_ready(0, "POST", &db_path("/collection"), Some(json!({"name": c})))
@@ -766,6 +768,26 @@ impl Load {
                     });
                 }
             }));
+            // The same few documents replaced through every node at once,
+            // outside any transaction: whatever wins, every node must end
+            // with the same version (card #1078).
+            let load = self.clone();
+            tasks.push(tokio::spawn(async move {
+                let mut seq = 0u64;
+                while !load.stopped() {
+                    let key = format!("h{}", seq % HOT_KEYS);
+                    let _ = load
+                        .call(
+                            node,
+                            "PUT",
+                            &db_path(&format!("/document/hot/{key}?upsert=true")),
+                            Some(json!({"by": node + 1, "n": seq})),
+                        )
+                        .await;
+                    seq += 1;
+                    tokio::time::sleep(Duration::from_millis(7)).await;
+                }
+            }));
         }
         tasks
     }
@@ -1047,6 +1069,8 @@ struct Snapshot {
     events: BTreeSet<String>,
     /// key -> email
     users: BTreeMap<String, String>,
+    /// key -> (by, n) of the hot documents.
+    hot: BTreeMap<String, (i64, i64)>,
     /// COLLECTION_COUNT of the four, in that order.
     counts: Vec<u64>,
 }
@@ -1079,6 +1103,12 @@ async fn snapshot(load: &Load, node: usize) -> Result<Snapshot, String> {
         .into_iter()
         .map(|r| (s(&r[0]), s(&r[1])))
         .collect();
+    let hot = load
+        .query(node, "FOR d IN hot RETURN [d._key, d.by, d.n]")
+        .await?
+        .into_iter()
+        .map(|r| (s(&r[0]), (r[1].as_i64().unwrap_or(-1), r[2].as_i64().unwrap_or(-1))))
+        .collect();
     let counts = load
         .query(
             node,
@@ -1095,6 +1125,7 @@ async fn snapshot(load: &Load, node: usize) -> Result<Snapshot, String> {
         ledger,
         events,
         users,
+        hot,
         counts,
     })
 }
@@ -1126,6 +1157,7 @@ async fn converge(load: &Load, report: &mut Report) -> Vec<Option<Snapshot>> {
                     && s.ledger == first.ledger
                     && s.events == first.events
                     && s.users == first.users
+                    && s.hot == first.hot
             })
         };
         if same {
@@ -1165,6 +1197,7 @@ async fn converge(load: &Load, report: &mut Report) -> Vec<Option<Snapshot>> {
                         report,
                     );
                     diverged("users", 1, i + 1, &first.users, &snap.users, report);
+                    diverged("hot", 1, i + 1, &first.hot, &snap.hot, report);
                 }
             }
             return snaps.into_iter().map(Result::ok).collect();

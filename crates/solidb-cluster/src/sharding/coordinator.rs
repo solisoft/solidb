@@ -2183,23 +2183,7 @@ impl ShardCoordinator {
         else {
             return Ok(());
         };
-        let Some(table) = self.get_shard_table(database, logical) else {
-            return Ok(());
-        };
-        let Some(assignment) = table.assignments.get(&shard) else {
-            return Ok(());
-        };
-        let local = self.my_node_id();
-        if assignment.primary_node != local && assignment.primary_node != "local" {
-            return Ok(());
-        }
-        // Every copy, those being filled included (card #1092).
-        let targets: Vec<String> = table
-            .holders(shard)
-            .into_iter()
-            .filter(|n| *n != local && n != "local")
-            .collect();
-        if targets.is_empty() || ops.is_empty() {
+        if ops.is_empty() {
             return Ok(());
         }
         let body: Vec<serde_json::Value> = ops
@@ -2208,50 +2192,90 @@ impl ShardCoordinator {
             .collect();
         let secret = self.cluster_secret();
         let client = get_http_client();
-        let version = table.version.to_string();
-        let sends = targets.iter().map(|node| {
-            let address = self
-                .cluster_manager
-                .as_ref()
-                .and_then(|m| m.get_node_api_address(node));
-            let body = &body;
-            let secret = &secret;
-            let version = &version;
-            let client = client.clone();
-            async move {
-                let Some(address) = address else {
-                    return Err(format!("{node}: no known address"));
-                };
-                let url = crate::cluster::http::peer_url(
-                    &address,
-                    &format!(
-                        "/_api/database/{}/document/{}/_replicate",
-                        database, physical
-                    ),
-                );
-                match client
-                    .post(&url)
-                    .header("X-Shard-Direct", "true")
-                    .header("X-Cluster-Secret", secret)
-                    .header("X-Shard-Table-Version", version)
-                    .timeout(std::time::Duration::from_secs(5))
-                    .json(body)
-                    .send()
-                    .await
-                {
-                    Ok(r) if r.status().is_success() => Ok(()),
-                    Ok(r) => Err(format!("{node}: HTTP {}", r.status())),
-                    Err(e) => Err(format!("{node}: {e}")),
+        let local = self.my_node_id();
+        let mut failed: Vec<String> = Vec::new();
+        for attempt in 0..3 {
+            let Some(table) = self.get_shard_table(database, logical) else {
+                return Ok(());
+            };
+            let Some(assignment) = table.assignments.get(&shard) else {
+                return Ok(());
+            };
+            if assignment.primary_node != local && assignment.primary_node != "local" {
+                // The placement moved the shard while this write was made:
+                // nothing here says the new holders have it.
+                if attempt == 0 {
+                    return Ok(());
                 }
+                break;
             }
-        });
-        let failed: Vec<String> = futures::future::join_all(sends)
-            .await
-            .into_iter()
-            .filter_map(Result::err)
-            .collect();
-        if failed.is_empty() {
-            return Ok(());
+            // Every copy, those being filled included (card #1092).
+            let targets: Vec<String> = table
+                .holders(shard)
+                .into_iter()
+                .filter(|n| *n != local && n != "local")
+                .collect();
+            if targets.is_empty() {
+                return Ok(());
+            }
+            let version = table.version.to_string();
+            let sends = targets.iter().map(|node| {
+                let address = self
+                    .cluster_manager
+                    .as_ref()
+                    .and_then(|m| m.get_node_api_address(node));
+                let body = &body;
+                let secret = &secret;
+                let version = &version;
+                let client = client.clone();
+                async move {
+                    let Some(address) = address else {
+                        return Err((false, format!("{node}: no known address")));
+                    };
+                    let url = crate::cluster::http::peer_url(
+                        &address,
+                        &format!(
+                            "/_api/database/{}/document/{}/_replicate",
+                            database, physical
+                        ),
+                    );
+                    match client
+                        .post(&url)
+                        .header("X-Shard-Direct", "true")
+                        .header("X-Cluster-Secret", secret)
+                        .header("X-Shard-Table-Version", version)
+                        .timeout(std::time::Duration::from_secs(5))
+                        .json(body)
+                        .send()
+                        .await
+                    {
+                        Ok(r) if r.status().is_success() => Ok(()),
+                        Ok(r) => Err((
+                            r.status() == reqwest::StatusCode::CONFLICT,
+                            format!("{node}: HTTP {}", r.status()),
+                        )),
+                        Err(e) => Err((false, format!("{node}: {e}"))),
+                    }
+                }
+            });
+            let errors: Vec<(bool, String)> = futures::future::join_all(sends)
+                .await
+                .into_iter()
+                .filter_map(Result::err)
+                .collect();
+            if errors.is_empty() {
+                return Ok(());
+            }
+            let stale = errors.iter().any(|(stale, _)| *stale);
+            failed = errors.into_iter().map(|(_, e)| e).collect();
+            if !stale {
+                break;
+            }
+            // A copy holds a newer placement than this node (a rebalance
+            // published it during the write): take it and send again to
+            // its holders. A copy that already has the write skips it as
+            // not newer than its own (card #1078).
+            self.pull_tables().await;
         }
         // Answered only once every copy has it, so that any copy can take
         // over without losing an acknowledged write (card #1093). The

@@ -83,6 +83,13 @@ impl Collection {
                     }
                     let origin = super::crud::OriginStamp::of(&data);
                     let mut doc = match before.clone() {
+                        // Older than the copy here: kept (card #1078).
+                        Some(existing)
+                            if origin.as_ref().is_some_and(|o| !o.newer_than(&existing)) =>
+                        {
+                            current.insert(key, Some(existing));
+                            continue;
+                        }
                         Some(mut existing) => {
                             existing.update(data);
                             existing
@@ -105,6 +112,11 @@ impl Collection {
             match (after, old) {
                 (Some(doc), old) => {
                     let new = doc.to_value();
+                    // Every write to it skipped as older (card #1078):
+                    // nothing to write, version or announce.
+                    if old.as_ref() == Some(&new) {
+                        continue;
+                    }
                     if validates {
                         self.validate_written(&new)?;
                     }

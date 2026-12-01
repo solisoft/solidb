@@ -431,9 +431,10 @@ impl Collection {
             created_at,
             updated_at: old_updated_at,
         };
-        // As `Document::update`: a new revision, now as the update time.
+        // As `Document::update`: a new revision, and now (or just after the
+        // version it replaces) as the update time.
         let rev = uuid_text(uuid::Uuid::new_v4());
-        let updated_at = Utc::now();
+        let updated_at = crate::storage::document::Document::after(old_updated_at);
         let new_header = Header {
             key: doc_key,
             id,

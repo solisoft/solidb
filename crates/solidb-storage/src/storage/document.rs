@@ -114,7 +114,15 @@ impl Document {
             self.data = new_data;
         }
         self.rev = Self::generate_rev();
-        self.updated_at = Utc::now();
+        self.updated_at = Self::after(self.updated_at);
+    }
+
+    /// The time to stamp on a write replacing a version stamped `previous`:
+    /// now, or just after `previous` when this node's clock is behind the
+    /// one that wrote it. Copies keep the newest version by this time (card
+    /// #1078), so a later write must never look older than what it replaces.
+    pub fn after(previous: DateTime<Utc>) -> DateTime<Utc> {
+        Utc::now().max(previous + chrono::Duration::microseconds(1))
     }
 
     /// Get the current revision

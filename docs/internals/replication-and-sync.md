@@ -31,8 +31,19 @@ and `_updated_at` of the payload (`OriginStamp`, `collection/crud.rs`);
 `upsert_batch` gives new ones, which is right for a client's upsert and
 was wrong for a replica (the same document had a revision per node, card
 #853). A new path that applies a peer's document goes through
-`upsert_replicated`. Entries of two origins are still applied in arrival
-order: nothing compares these dates yet.
+`upsert_replicated`.
+
+A peer's copy replaces the stored document only if it is newer
+(`OriginStamp::newer_than`: `_updated_at`, then `_rev`); an older one is
+skipped, in `upsert_batch_as` and in `stage_replicated` alike, so the
+nodes converge whatever order two origins' writes reach them (card
+#1078). For that to pick the later write, every local write stamps
+`Document::after(previous)`: now, or a microsecond after the version it
+replaces when this node's clock is behind (`Document::update`, the
+replace paths, `patch_document`, the raw update in `raw_insert.rs`). A
+new write path that renews `_updated_at` must do the same. A payload
+without `_updated_at` is applied as before. Deletes carry no time and
+are still applied in arrival order (no tombstones).
 
 ## What a joining node replays after its full sync
 
@@ -214,6 +225,12 @@ Found by `faults shards`. The rules:
   `check_primary` refuses a passed-on write on a node the published table
   does not make primary; `accept_replication` refuses a sender whose table
   is older, or a shard this node does not hold in the same version.
+  That refusal is a 409: the primary then pulls the published tables and
+  sends the write again to the new table's holders (three tries), instead
+  of leaving a copy without a write its primary holds (a write made during
+  a `remove-node` left the two copies of a shard apart for good). The
+  second send is harmless where the first landed: the copy is not newer
+  than the stored one, so it is skipped (card #1078).
 - **One placement authority**: the elected writer
   (`coordinator/authority.rs`, `is_placement_authority`). `ShardTable`
   carries `version`, `syncing` and `frozen` (JSON, serde defaults). The

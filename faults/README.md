@@ -231,7 +231,10 @@ that does not know a node is down:
 - **events**: one writer per node inserts documents with a unique `uid`;
 - **claims**: every 25 ms, each node's client inserts a user with the email
   of that slot into `users` (unique index on `email`): three nodes race for
-  every value.
+  every value;
+- **hot documents**: every 7 ms, each node's client replaces one of ten
+  documents of `hot`, outside any transaction: the three nodes overwrite
+  the same documents at once.
 
 **Scenarios:**
 
@@ -249,7 +252,7 @@ that does not know a node is down:
 
 | What | Holds when |
 |---|---|
-| Convergence | Within 120 s every node holds the same documents in the four collections. |
+| Convergence | Within 120 s every node holds the same documents in the four collections, and the same version of each `hot` document (through 3.1.2 each node kept the version that reached it last: card #1078). |
 | No money made or lost | On every node the balances sum to 20,000. |
 | Atomicity, no lost update | Each balance is 1,000 plus what the ledger present moved to it, minus what it moved away. |
 | Durability | Every acknowledged transfer, event and claim is present. In `disk-loss`, writes acknowledged by the lost node that had not reached another one are counted (`lost_with_disk`) instead. |
