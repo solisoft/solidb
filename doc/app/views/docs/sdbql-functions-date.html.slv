@@ -468,6 +468,24 @@ DATE_DIFF("2025-06-15T00:00:00Z", "2025-06-10T00:00:00Z", "days")
             </div>
 
             <!-- TIME_BUCKET -->
+            <div id="fn-DURATION" class="group relative bg-gray-800/30 rounded-xl border border-white/5 overflow-hidden">
+              <a href="#fn-DURATION" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity z-10"><i class="fas fa-link text-xs"></i></a>
+              <div class="p-5 border-b border-white/5 bg-white/5">
+                <h3 class="text-lg font-bold text-pink-300 flex items-center">
+                  <span class="bg-pink-500/20 text-pink-400 text-xs font-mono px-2 py-1 rounded mr-3">DURATION</span>
+                  Duration in Milliseconds
+                </h3>
+              </div>
+              <div class="p-5 space-y-4">
+                <p class="text-sm text-gray-400">The milliseconds of a duration, to store it, compare two delays, or add it to a date. Takes an ISO 8601 duration (<code>"P1DT2H"</code>, <code>"PT90M"</code>, <code>"P2W"</code>) or a compact one: numbers each followed by a unit, largest first (<code>"1h30m"</code>, <code>"90s"</code>, <code>"2d"</code>, <code>"500ms"</code>, <code>"1.5h"</code>; units <code>w d h m s ms</code>). Either may start with <code>-</code>. A day is 24 hours and a week 7 days; months and years have no fixed length and are refused: add those to a date with <code>DATE_ADD(date, "P1M")</code>. <code>HUMAN_TIME</code> stays the relative display ("3 minutes ago").</p>
+                <div class="bg-gray-950/50 rounded-lg border border-white/5 p-4">
+                  <code class="text-sm text-gray-300">DURATION(<span class="text-pink-400">text</span>)</code>
+                </div>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-3 rounded border border-white/5 block">RETURN DURATION("1h30m")                                  -- 5400000
+RETURN DATE_ADD(o.created_at, DURATION(o.sla), "ms")    -- a delay stored as text
+FILTER DATE_DIFF(t.opened, t.closed, "ms") &gt; DURATION("P1D")</code></pre>
+              </div>
+            </div>
             <div id="fn-TIME_BUCKET" class="group relative bg-gray-800/30 rounded-xl border border-white/5 overflow-hidden">
               <a href="#fn-TIME_BUCKET" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity z-10"><i class="fas fa-link text-xs"></i></a>
               <div class="p-5 border-b border-white/5 bg-white/5">

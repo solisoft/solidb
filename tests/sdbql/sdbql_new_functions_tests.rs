@@ -500,3 +500,113 @@ fn test_range_sum() {
     let result = execute_single(&engine, "RETURN SUM(RANGE(1, 10))");
     assert_eq!(result.as_f64().unwrap(), 55.0);
 }
+
+// ============================================================================
+// GREATEST / LEAST, REGEX_EXTRACT, HAS on a path, DISTINCT_BY, DURATION
+// (cards #1133–#1138), through the query engine: per row, folded constant,
+// and the lambda form of DISTINCT_BY.
+// ============================================================================
+
+#[test]
+fn greatest_and_least_per_row_and_folded() {
+    let (engine, _tmp) = create_test_engine();
+    let rows = execute_query(
+        &engine,
+        r#"FOR o IN [{u: "2026-03-01T10:00:00Z", s: null}, {u: "2026-03-01T10:00:00Z", s: "2026-11-30T08:00:00Z"}]
+           RETURN GREATEST(o.u, o.s, "2026-01-01T00:00:00Z")"#,
+    );
+    assert_eq!(
+        rows,
+        vec![json!("2026-03-01T10:00:00Z"), json!("2026-11-30T08:00:00Z")]
+    );
+    assert_eq!(
+        execute_single(&engine, "RETURN LEAST(3, null, 7, 5)"),
+        json!(3)
+    );
+    assert_eq!(
+        execute_single(&engine, "RETURN GREATEST(null, null)"),
+        json!(null)
+    );
+}
+
+#[test]
+fn regex_extract_in_a_query() {
+    let (engine, _tmp) = create_test_engine();
+    assert_eq!(
+        execute_single(
+            &engine,
+            r#"RETURN REGEX_EXTRACT("INV-2024-0042", "INV-(\\d+)-(\\d+)", 2)"#
+        ),
+        json!("0042")
+    );
+    assert_eq!(
+        execute_single(
+            &engine,
+            r#"RETURN REGEX_EXTRACT("ana@example.org", "@(?P<domain>.+)$", "domain")"#
+        ),
+        json!("example.org")
+    );
+    assert_eq!(
+        execute_single(&engine, r#"RETURN REGEX_EXTRACT("abc", "\\d+")"#),
+        json!(null)
+    );
+}
+
+#[test]
+fn has_on_a_dotted_path_in_a_query() {
+    let (engine, _tmp) = create_test_engine();
+    let rows = execute_query(
+        &engine,
+        r#"FOR d IN [{address: {city: null}}, {address: {zip: "1"}}, {address: "Paris"}, {}]
+           RETURN HAS(d, "address.city")"#,
+    );
+    assert_eq!(
+        rows,
+        vec![json!(true), json!(false), json!(false), json!(false)]
+    );
+}
+
+#[test]
+fn distinct_by_with_a_path_and_a_lambda() {
+    let (engine, _tmp) = create_test_engine();
+    let events = r#"[{user: "a", n: 1}, {user: "b", n: 2}, {user: "a", n: 3}]"#;
+    assert_eq!(
+        execute_single(
+            &engine,
+            &format!(r#"RETURN DISTINCT_BY({events}, "user")[*].n"#)
+        ),
+        json!([1, 2])
+    );
+    assert_eq!(
+        execute_single(
+            &engine,
+            &format!(r#"RETURN DISTINCT_BY({events}, e -> e.user)[*].n"#)
+        ),
+        json!([1, 2])
+    );
+}
+
+#[test]
+fn duration_composes_with_date_add() {
+    let (engine, _tmp) = create_test_engine();
+    assert_eq!(
+        execute_single(&engine, r#"RETURN DURATION("1h30m")"#),
+        json!(5_400_000)
+    );
+    assert_eq!(
+        execute_single(&engine, r#"RETURN DURATION("P1DT2H")"#),
+        json!(93_600_000)
+    );
+    assert_eq!(
+        execute_single(
+            &engine,
+            r#"RETURN DATE_ADD("2026-12-01T10:00:00Z", DURATION("1h30m"), "ms")"#
+        ),
+        json!("2026-12-01T11:30:00.000Z")
+    );
+    // Two delays compared.
+    assert_eq!(
+        execute_single(&engine, r#"RETURN DURATION("PT90M") == DURATION("1h30m")"#),
+        json!(true)
+    );
+}

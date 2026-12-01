@@ -100,6 +100,7 @@ const PHONETIC_STRING: &[&str] = &[
     "IS_BLANK",
 ];
 const DATETIME: &[&str] = &[
+    "DURATION",
     "NOW",
     "DATE_NOW",
     "NOW_ISO",
@@ -253,6 +254,7 @@ const STRING: &[&str] = &[
     "REGEX_TEST",
     "REGEX_REPLACE",
     "REGEX_MATCHES",
+    "REGEX_EXTRACT",
     "REGEX_SPLIT",
     "REPEAT",
     "PAD_LEFT",
@@ -305,6 +307,7 @@ const ARRAY: &[&str] = &[
     "UNION",
     "INTERSECTION",
     "KEY_BY",
+    "DISTINCT_BY",
     "COUNT_BY",
     "MODE",
     "PAIRWISE",
@@ -353,6 +356,8 @@ const MATH: &[&str] = &[
     "BIT_SHIFT_LEFT",
     "BIT_SHIFT_RIGHT",
     "CLAMP",
+    "GREATEST",
+    "LEAST",
     "MIN",
     "MAX",
     "SUM",

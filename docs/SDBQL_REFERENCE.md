@@ -511,6 +511,7 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `REGEX_TEST(str, pattern, ci?)` | Tests regex match | `REGEX_TEST("abc", "^a")` → `true` |
 | `REGEX_REPLACE(str, pat, repl, ci?)` | Replaces with regex | `REGEX_REPLACE("abc", "b", "d")` → `"adc"` |
 | `REGEX_MATCHES(str, pattern)` | All non-overlapping matches | `REGEX_MATCHES("a1b2", "\\d")` → `["1","2"]` |
+| `REGEX_EXTRACT(str, pattern, group?, ci?)` | One group (number, 0 = whole match, or name) of the first match; null if none | `REGEX_EXTRACT("INV-2024-0042", "INV-(\\d+)-(\\d+)", 2)` → `"0042"` |
 | `REGEX_SPLIT(str, pattern, limit?)` | Split on regex | `REGEX_SPLIT("a,b", ",")` → `["a","b"]` |
 | `RANDOM_TOKEN(n)` | Random alphanumeric | `RANDOM_TOKEN(8)` |
 | `JOIN(arr, sep)` | Join array with separator | `JOIN(["a","b"], ",")` → `"a,b"` |
@@ -539,6 +540,7 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `RANDOM_INT(min, max)` | Random integer | `RANDOM_INT(1, 10)` |
 | `MOD(a, b)` | Modulo | `MOD(7, 3)` → `1` |
 | `CLAMP(val, min, max)` | Clamps value | `CLAMP(10, 0, 5)` → `5` |
+| `GREATEST(a, b, …)` / `LEAST(a, b, …)` | Largest / smallest of any values, nulls skipped, `SORT` type order, value unchanged | `GREATEST(3, null, 7)` → `7` |
 | `SQRT(n)` | Square root | `SQRT(16)` → `4` |
 | `POW(base, exp)` | Power | `POW(2, 3)` → `8` |
 | `EXP(x)` | e^x | `EXP(1)` |
@@ -582,6 +584,7 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `DATE_ADD(d, n, unit)` | Add time (calendar months/years) | `DATE_ADD(DATE_NOW(), 1, "day")` |
 | `DATE_SUBTRACT(d, n, unit)` | Subtract time | `DATE_SUBTRACT(DATE_NOW(), 1, "day")` |
 | `DATE_DIFF(d1, d2, unit?)` | Units from `d1` to `d2` | `DATE_DIFF(start, end, "days")` |
+| `DURATION(text)` | Milliseconds of `"P1DT2H"` or `"1h30m"` (units w d h m s ms); months/years refused | `DURATION("1h30m")` → `5400000` |
 | `DATE_TRUNC(d, unit)` | Truncate (includes `week`) | `DATE_TRUNC(now, "day")` |
 | `DATE_END_OF(d, unit, tz?)` | Last millisecond of the year/quarter/month/week/day… holding `d` | `DATE_END_OF("2024-02-10", "month")` → `"2024-02-29T23:59:59.999Z"` |
 | `DATE_SERIES(start, end, unit, step?, tz?)` | Every date from `start` to `end` inclusive; `FOR d IN DATE_SERIES(...)` fills days with no rows | `DATE_SERIES(@from, @to, "day")` |
@@ -623,6 +626,7 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `SORT_BY(arr, x -> key)` | Sort by computed key | `SORT_BY(docs, x -> x.score)` |
 | `MIN_BY(arr, x -> key \| "path")` / `MAX_BY` | Whole element with the smallest / largest key; null keys skipped | `MIN_BY(offers, "price")` |
 | `KEY_BY(arr, x -> key \| "path")` | Object keyed for lookup; later items win, null keys skipped | `KEY_BY(users, "_key")[o.user_id]` |
+| `DISTINCT_BY(arr, x -> key \| "path")` | First item of each key, in order; missing/null key is one key | `DISTINCT_BY(events, "user")` |
 | `COUNT_BY(arr, x -> key \| "path"?)` | `{key: count}`; without a key, counts the values | `COUNT_BY(doc.tags)` |
 | `MODE(arr)` | Most frequent value; first seen wins a tie | `MODE([3, 1, 3])` → `3` |
 | `PAIRWISE(arr)` | Consecutive pairs | `PAIRWISE([1, 2, 3])` → `[[1,2],[2,3]]` |
@@ -660,7 +664,7 @@ FOR u IN users RETURN {id: 1, [u._key]: u.age}
 | `GET(obj, path, default)` | Get by path | `GET(doc, "a.b", 0)` |
 | `SET_PATH(obj, path, value)` | Copy with a nested value set, creating levels | `SET_PATH(doc, "a.b.c", 1)` |
 | `UNSET_PATH(obj, path)` | Copy without a nested value | `UNSET_PATH(doc, "a.b")` |
-| `HAS(obj, key)` | Check key existence | `HAS(doc, "email")` |
+| `HAS(obj, key \| "a.b" \| ["a","b"])` | Key or path present (null counts); a dotted top-level key is found first | `HAS(doc, "address.city")` |
 | `KEEP(obj, keys...)` | Pick keys | `KEEP(doc, "id", "name")` |
 | `UNSET(obj, keys...)` | Omit keys | `UNSET(doc, "password")` |
 | `ATTRIBUTES(obj)` | Get keys | `ATTRIBUTES({a:1})` → `["a"]` |

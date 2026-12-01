@@ -315,6 +315,105 @@ fn parse_iso_duration(s: &str) -> Option<IsoDuration> {
     Some(d)
 }
 
+/// `1h30m`, `90s`, `2d`, `500ms`, `1.5h`, `-5m`: numbers each followed by
+/// a unit (`w d h m s ms`), largest first, each unit once, spaces allowed
+/// between parts. Milliseconds, rounded.
+fn parse_compact_duration(s: &str) -> Option<i64> {
+    let s = s.trim();
+    let (neg, rest) = match s.strip_prefix('-') {
+        Some(r) => (true, r.trim_start()),
+        None => (false, s.strip_prefix('+').unwrap_or(s).trim_start()),
+    };
+    let bytes = rest.as_bytes();
+    let mut i = 0;
+    let mut total = 0f64;
+    let mut last_rank = u8::MAX;
+    let mut any = false;
+    while i < bytes.len() {
+        if bytes[i] == b' ' {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
+            i += 1;
+        }
+        let number: f64 = rest[start..i].parse().ok()?;
+        let unit_start = i;
+        while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+            i += 1;
+        }
+        let (rank, factor) = match &rest[unit_start..i] {
+            "w" => (6, 604_800_000.0),
+            "d" => (5, 86_400_000.0),
+            "h" => (4, 3_600_000.0),
+            "m" => (3, 60_000.0),
+            "s" => (2, 1_000.0),
+            "ms" => (1, 1.0),
+            _ => return None,
+        };
+        if rank >= last_rank {
+            return None;
+        }
+        last_rank = rank;
+        total += number * factor;
+        any = true;
+    }
+    if !any || !total.is_finite() || total.abs() > 9.0e15 {
+        return None;
+    }
+    let ms = total.round() as i64;
+    Some(if neg { -ms } else { ms })
+}
+
+/// `DURATION(text)` (card #1138): the milliseconds of an ISO 8601 duration
+/// (`P1DT2H`) or a compact one (`1h30m`). A day is 24 h and a week 7 days;
+/// months and years have no fixed length and are refused.
+fn duration(args: &[Value]) -> DbResult<Option<Value>> {
+    let fname = "DURATION";
+    if args.len() != 1 {
+        return Err(arity(fname, "1: a duration like 'P1DT2H' or '1h30m'"));
+    }
+    let text = match &args[0] {
+        Value::Null => return Ok(Some(Value::Null)),
+        Value::String(t) => t.as_str(),
+        other => {
+            return Err(DbError::ExecutionError(format!(
+                "{fname}: expects a text like 'P1DT2H' or '1h30m', not {other}"
+            )))
+        }
+    };
+    let looks_iso = text
+        .trim()
+        .trim_start_matches(['-', '+'])
+        .starts_with(['P', 'p']);
+    let ms = if looks_iso {
+        let d = parse_iso_duration(text).ok_or_else(|| {
+            DbError::ExecutionError(format!(
+                "{fname}: '{text}' is not an ISO 8601 duration (like 'P1DT2H')"
+            ))
+        })?;
+        if d.months != 0 {
+            return Err(DbError::ExecutionError(format!(
+                "{fname}: '{text}' counts months or years, which have no fixed length; \
+                 add them to a date with DATE_ADD(date, '{text}')"
+            )));
+        }
+        d.days
+            .checked_mul(86_400_000)
+            .and_then(|days| days.checked_add(d.ms))
+            .ok_or_else(|| DbError::ExecutionError(format!("{fname}: '{text}' is too long")))?
+    } else {
+        parse_compact_duration(text).ok_or_else(|| {
+            DbError::ExecutionError(format!(
+                "{fname}: '{text}' is not a duration: use ISO 8601 ('P1DT2H') or numbers with \
+                 units, largest first ('1h30m', '90s', '500ms'; units w d h m s ms)"
+            ))
+        })?
+    };
+    Ok(Some(Value::Number(ms.into())))
+}
+
 fn apply_duration(dt: DateTime<Utc>, d: IsoDuration, tz: Tz) -> DbResult<DateTime<Utc>> {
     let mut out = dt;
     if d.months != 0 {
@@ -439,6 +538,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
         "DATE_ADD" => date_add_args("DATE_ADD", args, 1),
         "DATE_SUBTRACT" | "DATE_SUB" => date_add_args("DATE_SUBTRACT", args, -1),
         "DATE_DIFF" => date_diff(args),
+        "DURATION" => duration(args),
         "DATE_UTCTOLOCAL" => utc_to_local(args),
         "DATE_LOCALTOUTC" => local_to_utc(args),
         "DATE_TIMEZONE" => {
@@ -1592,6 +1692,28 @@ mod tests {
             &[json!("2024-01-01"), json!("%Y"), json!(true)]
         )
         .is_err());
+    }
+
+    #[test]
+    fn duration_in_milliseconds() {
+        let ms = |t: &str| duration(&[json!(t)]).unwrap().unwrap();
+        assert_eq!(ms("P1DT2H"), json!(93_600_000));
+        assert_eq!(ms("PT90M"), json!(5_400_000));
+        assert_eq!(ms("P2W"), json!(1_209_600_000));
+        assert_eq!(ms("-PT5M"), json!(-300_000));
+        assert_eq!(ms("1h30m"), json!(5_400_000));
+        assert_eq!(ms("1h 30m"), json!(5_400_000));
+        assert_eq!(ms("90s"), json!(90_000));
+        assert_eq!(ms("2d"), json!(172_800_000));
+        assert_eq!(ms("500ms"), json!(500));
+        assert_eq!(ms("1.5h"), json!(5_400_000));
+        assert_eq!(ms("-5m"), json!(-300_000));
+        assert_eq!(duration(&[Value::Null]).unwrap().unwrap(), Value::Null);
+        // Months have no length; units out of order, twice, unknown; empty.
+        for bad in ["P1M", "P1Y", "30m1h", "1h1h", "1x", "", "h", "P"] {
+            assert!(duration(&[json!(bad)]).is_err(), "{bad}");
+        }
+        assert!(duration(&[json!(5)]).is_err());
     }
 
     #[test]

@@ -930,6 +930,19 @@ impl<'a> QueryExecutor<'a> {
                 }
                 Ok(Value::Object(out))
             }
+            "DISTINCT_BY" => {
+                // The first element of each key, in order (card #1137).
+                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut seen = ValueSet::with_capacity(arr.len());
+                let mut out = Vec::new();
+                for item in arr {
+                    let (key, item) = scope.eval_keep(self, body, item)?;
+                    if seen.insert(&key) {
+                        out.push(item);
+                    }
+                }
+                Ok(Value::Array(out))
+            }
             "MIN_BY" | "MAX_BY" => {
                 let want = if name == "MIN_BY" {
                     std::cmp::Ordering::Less

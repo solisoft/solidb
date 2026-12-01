@@ -232,6 +232,13 @@ RETURN FIND_LAST("foobarbaz", "ba", 0, 5) --3</code></pre>
             <p class="text-sm text-gray-400 mb-3">Returns every non-overlapping match as an array of strings. Note: this differs from AQL, whose <code>REGEX_MATCHES</code> returns the first match and its groups.</p>
             <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN REGEX_MATCHES("a1b2", "[0-9]") --["1", "2"]</code></pre>
           </div>
+          <div id="fn-REGEX_EXTRACT" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+            <a href="#fn-REGEX_EXTRACT" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-purple-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+            <code class="block text-sm font-bold text-white bg-purple-500/20 px-2 py-1 rounded border border-purple-500/30 w-fit mb-3">REGEX_EXTRACT(str, pattern, group?, caseInsensitive?)</code>
+            <p class="text-sm text-gray-400 mb-3">One group of the first match: <code>group</code> is a number (0, the default, is the whole match) or the name of a <code>(?P&lt;name&gt;…)</code> group. Null when nothing matches or the group took no part in the match; a group the pattern does not have is an error. Inside an SDBQL string literal, double the backslashes.</p>
+            <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN REGEX_EXTRACT("INV-2024-0042", "INV-(\\d+)-(\\d+)", 2) --"0042"
+RETURN REGEX_EXTRACT(u.email, "@(?P&lt;domain&gt;.+)$", "domain")</code></pre>
+          </div>
           <div id="fn-LIKE" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
             <a href="#fn-LIKE" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-purple-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
             <code class="block text-sm font-bold text-white bg-purple-500/20 px-2 py-1 rounded border border-purple-500/30 w-fit mb-3">LIKE(text, pattern, caseInsensitive?)</code>

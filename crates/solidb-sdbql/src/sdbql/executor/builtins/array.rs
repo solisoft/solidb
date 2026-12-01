@@ -761,6 +761,40 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             }
             Ok(Some(Value::Array(out)))
         }
+        // The first element of each key, in order (card #1137): `key` an
+        // attribute path as GET's (`DISTINCT_BY(arr, x -> …)` is evaluated
+        // by the executor's lambda dispatch). A missing key is null, and
+        // the first element with a null key is kept, as one more key.
+        "DISTINCT_BY" => {
+            if args.len() != 2 {
+                return Err(DbError::ExecutionError(
+                    "DISTINCT_BY requires 2 arguments: array, key (an attribute path or a lambda)"
+                        .to_string(),
+                ));
+            }
+            if args[0].is_null() {
+                return Ok(Some(Value::Null));
+            }
+            let arr = array_arg(name, &args[0], "the first")?;
+            let path = args[1].as_str().ok_or_else(|| {
+                DbError::ExecutionError(
+                    "DISTINCT_BY: second argument must be an attribute path or a lambda"
+                        .to_string(),
+                )
+            })?;
+            let mut seen = ValueSet::with_capacity(arr.len());
+            let out: Vec<Value> = arr
+                .iter()
+                .filter(|item| {
+                    let key = super::misc::lookup_path(item, path)
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    seen.insert(&key)
+                })
+                .cloned()
+                .collect();
+            Ok(Some(Value::Array(out)))
+        }
         // Path forms; `KEY_BY(arr, x -> …)` / `COUNT_BY(arr, x -> …)` are
         // evaluated by the executor's lambda dispatch with the same helpers.
         "KEY_BY" | "COUNT_BY" => {
@@ -1052,6 +1086,31 @@ mod tests {
         );
         assert!(evaluate("MIN_BY", &[json!([1]), json!(1)]).is_err());
         assert!(evaluate("MIN_BY", &[json!("x"), json!("p")]).is_err());
+    }
+
+    #[test]
+    fn distinct_by_keeps_the_first_of_each_key() {
+        let events = json!([
+            {"user": "a", "n": 1}, {"user": "b", "n": 2}, {"user": "a", "n": 3},
+            {"n": 4}, {"user": null, "n": 5}, {"user": 1, "n": 6}, {"user": "1", "n": 7}
+        ]);
+        let ns: Vec<Value> = call("DISTINCT_BY", &[events, json!("user")])
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["n"].clone())
+            .collect();
+        // a, b, the missing/null key once, 1 and "1" apart.
+        assert_eq!(ns, vec![json!(1), json!(2), json!(4), json!(6), json!(7)]);
+        let nested = json!([{"u": {"id": 1}, "n": 1}, {"u": {"id": 1}, "n": 2}]);
+        assert_eq!(
+            call("DISTINCT_BY", &[nested, json!("u.id")])
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(call("DISTINCT_BY", &[Value::Null, json!("u")]), Value::Null);
     }
 
     #[test]

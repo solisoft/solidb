@@ -244,6 +244,35 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 .fold(f64::NEG_INFINITY, f64::max);
             Ok(Some(num(max)))
         }
+        // SQL's GREATEST / LEAST: any number of values, of any type, in the
+        // type order of SORT (null < bool < number < string < array <
+        // object); nulls are skipped, null only when every value is
+        // (card #1133). The value comes back as given: an integer stays
+        // one, a date stays its text.
+        "GREATEST" | "LEAST" => {
+            if args.is_empty() {
+                return Err(DbError::ExecutionError(format!(
+                    "{name} needs at least one value"
+                )));
+            }
+            let greatest = name == "GREATEST";
+            let best = args.iter().filter(|v| !v.is_null()).fold(
+                None,
+                |best: Option<&Value>, v| match best {
+                    None => Some(v),
+                    Some(cur) => {
+                        let ord = compare_values(v, cur);
+                        let better = if greatest {
+                            ord == std::cmp::Ordering::Greater
+                        } else {
+                            ord == std::cmp::Ordering::Less
+                        };
+                        Some(if better { v } else { cur })
+                    }
+                },
+            );
+            Ok(Some(best.cloned().unwrap_or(Value::Null)))
+        }
         // AQL: the smallest / largest non-null element in the type order
         // (null < bool < number < string < array < object). Numbers keep
         // coming back as floats, as they always have.
@@ -941,6 +970,36 @@ mod tests {
             ),
             json!(2.5)
         );
+    }
+
+    #[test]
+    fn greatest_and_least_skip_nulls_and_keep_the_value() {
+        assert_eq!(
+            call("GREATEST", &[json!(3), Value::Null, json!(7), json!(5)]),
+            json!(7)
+        );
+        assert_eq!(call("LEAST", &[json!(3), Value::Null, json!(7)]), json!(3));
+        assert_eq!(call("GREATEST", &[Value::Null, Value::Null]), Value::Null);
+        assert_eq!(call("GREATEST", &[json!(4)]), json!(4));
+        // Dates as ISO text compare as text, and come back unchanged.
+        assert_eq!(
+            call(
+                "GREATEST",
+                &[
+                    json!("2026-03-01T10:00:00Z"),
+                    Value::Null,
+                    json!("2026-11-30T08:00:00Z")
+                ]
+            ),
+            json!("2026-11-30T08:00:00Z")
+        );
+        // Mixed types: the type order of SORT (a string beats a number).
+        assert_eq!(call("GREATEST", &[json!(100), json!("a")]), json!("a"));
+        assert_eq!(
+            call("LEAST", &[json!(100), json!("a"), json!(false)]),
+            json!(false)
+        );
+        assert!(evaluate("GREATEST", &[]).is_err());
     }
 
     #[test]

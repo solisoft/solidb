@@ -404,6 +404,12 @@ RETURN CONTAINS_ARRAY([1, 2], 1) --true</code></pre>
 FOR o IN orders
   RETURN {total: o.total, customer: users[o.user_id].name}</code></pre>
                 </div>
+                <div id="fn-DISTINCT_BY" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5">
+                  <code class="block text-sm font-bold text-white bg-orange-500/20 px-2 py-1 rounded border border-orange-500/30 w-fit mb-3">DISTINCT_BY(arr, x -&gt; key | "path")</code>
+                  <p class="text-sm text-gray-400 mb-3">Keeps the first item of each key, in order, and returns an array (<code>UNIQUE</code> compares whole values; <code>KEY_BY</code> keeps the last item, in an object). Keys compare as <code>UNIQUE</code> does (<code>1</code> and <code>"1"</code> differ); a missing or null key counts as one more key.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN DISTINCT_BY(events, "user")         -- the first event of each user
+RETURN DISTINCT_BY(rows, r -&gt; LOWER(r.email))</code></pre>
+                </div>
                 <div id="fn-COUNT_BY" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5">
                   <code class="block text-sm font-bold text-white bg-orange-500/20 px-2 py-1 rounded border border-orange-500/30 w-fit mb-3">COUNT_BY(arr, x -&gt; key | "path"?)</code>
                   <p class="text-sm text-gray-400 mb-3">Counts the items per key: <code>{key: count}</code>. Without a key, counts the values themselves. Null keys are skipped. For grouping the rows of a query, <code>COLLECT … WITH COUNT INTO</code> is still the tool; this is for an array you already have.</p>

@@ -108,6 +108,13 @@ RETURN NUMBER_FORMAT(1234.5, 2, {decimal: ",", thousands: " "}) --"1 234,50"</co
                   <p class="text-sm text-gray-400 mb-3">Clamp value to range.</p>
                   <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN CLAMP(15, 0, 10) --10</code></pre>
                 </div>
+                <div id="fn-GREATEST" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                  <a href="#fn-GREATEST" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-indigo-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                  <code class="block text-sm font-bold text-white bg-indigo-500/20 px-2 py-1 rounded border border-indigo-500/30 w-fit mb-3">GREATEST(a, b, …) · LEAST(a, b, …)</code>
+                  <p class="text-sm text-gray-400 mb-3">The largest / smallest of any number of values, as in SQL. Nulls are skipped: null only when every value is null. Values of any type compare in the order of <code>SORT</code> (null &lt; bool &lt; number &lt; string &lt; array &lt; object), so ISO dates compare as dates, and the value comes back unchanged (an integer stays one). <code>MAX(a, b)</code> takes numbers only and is null as soon as one is null.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN GREATEST(o.updated_at, o.shipped_at, @floor)
+RETURN LEAST(3, null, 7) --3</code></pre>
+                </div>
                 <div id="fn-SIGN" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
                   <a href="#fn-SIGN" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-indigo-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
                   <code class="block text-sm font-bold text-white bg-indigo-500/20 px-2 py-1 rounded border border-indigo-500/30 w-fit mb-3">SIGN(num)</code>

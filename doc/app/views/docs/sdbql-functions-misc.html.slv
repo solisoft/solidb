@@ -316,9 +316,11 @@ RETURN SET_PATH(doc, ["meta", "v1.2"], true)</code></pre>
               </div>
               <div id="fn-HAS" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
                 <a href="#fn-HAS" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
-                <code class="block text-sm font-bold text-white bg-gray-700 px-2 py-1 rounded border border-gray-600 w-fit mb-3">HAS(doc, attr)</code>
-                <p class="text-sm text-gray-400 mb-3">Checks if document contains attribute.</p>
-                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">FILTER HAS(doc, "email")</code></pre>
+                <code class="block text-sm font-bold text-white bg-gray-700 px-2 py-1 rounded border border-gray-600 w-fit mb-3">HAS(doc, attr | "a.b.c" | ["a", "b"])</code>
+                <p class="text-sm text-gray-400 mb-3">True when the attribute is there, even if its value is null. A dotted path follows nested objects and array indexes as <code>GET</code> does, and is false (not an error) when a parent is missing or is not an object; an array of segments reaches keys that hold a dot. A top-level key that is itself dotted (<code>"a.b"</code>) is found first, as before.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">FILTER HAS(doc, "email")
+FILTER HAS(doc, "address.city")   -- true for {address: {city: null}}
+FILTER HAS(doc, ["meta", "v1.2"])</code></pre>
               </div>
               <div id="fn-EXISTS" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
                 <a href="#fn-EXISTS" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>

@@ -996,6 +996,71 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 .collect();
             Ok(Some(Value::Array(matches)))
         }
+        // One group of the first match (card #1134): `group` a number (0,
+        // the default, is the whole match) or a name, `(?P<num>…)`. Null
+        // when nothing matches or the group took no part in the match; a
+        // group the pattern does not have is an error.
+        "REGEX_EXTRACT" => {
+            if args.len() < 2 || args.len() > 4 {
+                return Err(err_arity(
+                    name,
+                    "2-4: string, pattern, [group], [caseInsensitive]",
+                ));
+            }
+            if args[0].is_null() || args[1].is_null() {
+                return Ok(Some(Value::Null));
+            }
+            let ci = args.get(3).and_then(Value::as_bool).unwrap_or(false);
+            let re = cached_regex_with(require_str(name, args, 1)?, ci, RegexKind::Regex)?;
+            let text = require_str(name, args, 0)?;
+            enum Group<'a> {
+                Index(usize),
+                Name(&'a str),
+            }
+            let group = match args.get(2) {
+                None | Some(Value::Null) => Group::Index(0),
+                Some(Value::Number(n)) => match n.as_u64() {
+                    Some(i) => Group::Index(i as usize),
+                    None => {
+                        return Err(DbError::ExecutionError(format!(
+                            "{name}: the group must be a number from 0 or a name, not {n}"
+                        )))
+                    }
+                },
+                Some(Value::String(g)) => Group::Name(g.as_str()),
+                Some(other) => {
+                    return Err(DbError::ExecutionError(format!(
+                        "{name}: the group must be a number from 0 or a name, not {other}"
+                    )))
+                }
+            };
+            match group {
+                Group::Index(i) if i >= re.captures_len() => {
+                    return Err(DbError::ExecutionError(format!(
+                        "{name}: the pattern has no group {i} (it has {})",
+                        re.captures_len() - 1
+                    )))
+                }
+                Group::Name(g) if !re.capture_names().any(|n| n == Some(g)) => {
+                    return Err(DbError::ExecutionError(format!(
+                        "{name}: the pattern has no group named '{g}'"
+                    )))
+                }
+                _ => {}
+            }
+            let Some(caps) = re.captures(text) else {
+                return Ok(Some(Value::Null));
+            };
+            let found = match group {
+                Group::Index(i) => caps.get(i),
+                Group::Name(g) => caps.name(g),
+            };
+            Ok(Some(
+                found
+                    .map(|m| Value::String(m.as_str().to_string()))
+                    .unwrap_or(Value::Null),
+            ))
+        }
         "REGEX_SPLIT" => {
             if args.len() < 2 || args.len() > 3 {
                 return Err(err_arity(name, "2-3: string, pattern, [limit]"));
@@ -1691,6 +1756,59 @@ mod tests {
 
     fn call(name: &str, args: &[Value]) -> Value {
         evaluate(name, args).unwrap().unwrap()
+    }
+
+    #[test]
+    fn regex_extract_takes_one_group_of_the_first_match() {
+        let inv = json!("INV-2024-0042");
+        assert_eq!(
+            call(
+                "REGEX_EXTRACT",
+                &[inv.clone(), json!(r"INV-(\d+)-(\d+)"), json!(2)]
+            ),
+            json!("0042")
+        );
+        // Group 0 by default: the whole match.
+        assert_eq!(
+            call("REGEX_EXTRACT", &[inv.clone(), json!(r"\d+")]),
+            json!("2024")
+        );
+        // A named group.
+        assert_eq!(
+            call(
+                "REGEX_EXTRACT",
+                &[
+                    json!("ana@example.org"),
+                    json!(r"@(?P<domain>.+)$"),
+                    json!("domain")
+                ]
+            ),
+            json!("example.org")
+        );
+        // No match, a group that took no part: null.
+        assert_eq!(
+            call("REGEX_EXTRACT", &[inv.clone(), json!("xyz")]),
+            Value::Null
+        );
+        assert_eq!(
+            call("REGEX_EXTRACT", &[json!("a"), json!("(a)|(b)"), json!(2)]),
+            Value::Null
+        );
+        // Case-insensitive as the other regex functions.
+        assert_eq!(
+            call(
+                "REGEX_EXTRACT",
+                &[json!("V1.2"), json!(r"v(\d+)"), json!(1), json!(true)]
+            ),
+            json!("1")
+        );
+        // A group the pattern does not have is an error.
+        assert!(evaluate("REGEX_EXTRACT", &[inv.clone(), json!(r"(\d+)"), json!(2)]).is_err());
+        assert!(evaluate("REGEX_EXTRACT", &[inv, json!(r"(\d+)"), json!("nope")]).is_err());
+        assert_eq!(
+            call("REGEX_EXTRACT", &[Value::Null, json!("a")]),
+            Value::Null
+        );
     }
 
     #[test]

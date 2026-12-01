@@ -413,17 +413,32 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                     "HAS requires 2 arguments: object, key".to_string(),
                 ));
             }
-            let key = args[1].as_str().ok_or_else(|| {
-                DbError::ExecutionError("HAS: second argument must be a string (key)".to_string())
-            })?;
-            let has_key = match &args[0] {
-                Value::Object(obj) => obj.contains_key(key),
-                Value::Array(arr) => arr
-                    .iter()
-                    .any(|item| item.as_object().is_some_and(|o| o.contains_key(key))),
-                _ => false,
-            };
-            Ok(Some(Value::Bool(has_key)))
+            // A dotted path or an array of segments, as GET and SET_PATH
+            // take; a value that is null is there (card #1135). A key that
+            // is itself dotted is found first, as before.
+            let parts =
+                match &args[1] {
+                    Value::String(key) => {
+                        let direct = match &args[0] {
+                            Value::Object(obj) => obj.contains_key(key.as_str()),
+                            Value::Array(arr) => arr.iter().any(|item| {
+                                item.as_object()
+                                    .is_some_and(|o| o.contains_key(key.as_str()))
+                            }),
+                            _ => false,
+                        };
+                        if direct || !key.contains('.') {
+                            return Ok(Some(Value::Bool(direct)));
+                        }
+                        path_parts(name, &args[1])?
+                    }
+                    Value::Array(_) => path_parts(name, &args[1])?,
+                    _ => return Err(DbError::ExecutionError(
+                        "HAS: second argument must be a key, a dotted path or an array of segments"
+                            .to_string(),
+                    )),
+                };
+            Ok(Some(Value::Bool(path_exists(&args[0], &parts))))
         }
         "MATCHES" => {
             if args.len() < 2 || args.len() > 3 {
@@ -1052,6 +1067,32 @@ pub fn lookup_path<'v>(root: &'v Value, path: &str) -> Option<&'v Value> {
     Some(cur)
 }
 
+/// Whether `parts` leads to a value in `root`, null included.
+fn path_exists(root: &Value, parts: &[String]) -> bool {
+    let Some((last, parents)) = parts.split_last() else {
+        return false;
+    };
+    let mut cur = root;
+    for part in parents {
+        cur = match cur {
+            Value::Object(obj) => match obj.get(part) {
+                Some(v) => v,
+                None => return false,
+            },
+            Value::Array(arr) => match part.parse::<usize>().ok().and_then(|i| arr.get(i)) {
+                Some(v) => v,
+                None => return false,
+            },
+            _ => return false,
+        };
+    }
+    match cur {
+        Value::Object(obj) => obj.contains_key(last),
+        Value::Array(arr) => last.parse::<usize>().is_ok_and(|i| i < arr.len()),
+        _ => false,
+    }
+}
+
 /// A `SET_PATH` / `UNSET_PATH` path: a dotted string like `GET`'s, or an
 /// array of segments for keys that themselves contain a dot.
 fn path_parts(name: &str, path: &Value) -> DbResult<Vec<String>> {
@@ -1201,6 +1242,30 @@ mod tests {
 
     fn call(name: &str, args: &[Value]) -> Value {
         evaluate(name, args).unwrap().unwrap()
+    }
+
+    #[test]
+    fn has_follows_a_dotted_path() {
+        let doc =
+            json!({"address": {"city": null, "zip": "75001"}, "tags": ["a"], "a.b": 1, "n": 5});
+        let has = |path: Value| call("HAS", &[doc.clone(), path]);
+        // Present, even null; absent.
+        assert_eq!(has(json!("address.city")), json!(true));
+        assert_eq!(has(json!("address.street")), json!(false));
+        // The parent is not an object: false, not an error.
+        assert_eq!(has(json!("n.x")), json!(false));
+        assert_eq!(has(json!("missing.x")), json!(false));
+        // Array indexes, as GET.
+        assert_eq!(has(json!("tags.0")), json!(true));
+        assert_eq!(has(json!("tags.1")), json!(false));
+        // A key that holds a dot is found first, as before.
+        assert_eq!(has(json!("a.b")), json!(true));
+        // Segments, for keys with dots inside a path.
+        assert_eq!(has(json!(["address", "zip"])), json!(true));
+        assert_eq!(has(json!(["a.b"])), json!(true));
+        // Top-level keys as before.
+        assert_eq!(has(json!("address")), json!(true));
+        assert_eq!(has(json!("nope")), json!(false));
     }
 
     #[test]
