@@ -142,6 +142,13 @@ pub async fn update_collection_properties(
         // Several shards per node are fine (creation never capped them),
         // and they are what lets a collection spread over nodes added
         // later: 8 asked on 3 nodes used to give 3 (card #1095).
+        // A zoned collection splits its shards evenly between its zones
+        // (card #1130).
+        if let Some(zones) = &config.zones {
+            zones
+                .check(num_shards, &config.shard_key)
+                .map_err(DbError::BadRequest)?;
+        }
         if num_shards != config.num_shards {
             tracing::info!(
                 "Updating num_shards for {}.{} from {} to {}",
@@ -168,7 +175,20 @@ pub async fn update_collection_properties(
         }
 
         // More copies than nodes cannot be placed: refused, never lowered
-        // without a word (card #1095).
+        // without a word (card #1095). In a zoned collection, than the
+        // nodes of each zone (card #1130).
+        if let (Some(zones), Some(coordinator)) = (&config.zones, state.shard_coordinator.as_ref())
+        {
+            let node_zones = coordinator.node_zones();
+            for zone in zones.names() {
+                let nodes = node_zones.values().filter(|z| **z == zone).count();
+                if rf as usize > nodes {
+                    return Err(DbError::BadRequest(format!(
+                        "replicationFactor {rf} is more than the {nodes} node(s) of zone '{zone}'"
+                    )));
+                }
+            }
+        }
         if rf as usize > healthy_node_count {
             return Err(DbError::BadRequest(format!(
                 "replicationFactor {rf} needs {rf} nodes; {healthy_node_count} are available"

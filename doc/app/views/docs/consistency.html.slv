@@ -1,0 +1,201 @@
+<div class="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
+  <div class="mb-8">
+    <a href="/docs" class="inline-flex items-center text-indigo-400 hover:text-indigo-300 font-medium transition-colors group">
+      <svg class="w-4 h-4 mr-2 transform group-hover:-translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+      </svg>
+      Back to Documentation
+    </a>
+  </div>
+
+  <div class="lg:grid lg:grid-cols-12 lg:gap-12">
+    <main class="lg:col-span-12 space-y-12">
+      <div class="relative">
+        <div class="absolute -inset-1 bg-gradient-to-r from-amber-500 to-rose-600 rounded-lg blur opacity-25"></div>
+        <div class="relative">
+          <h1 class="text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-orange-400 to-rose-400 mb-4 tracking-tight">
+            Writes Across Nodes
+          </h1>
+          <p class="text-xl text-gray-300 max-w-3xl leading-relaxed">
+            Every node of a cluster accepts writes. What a write is checked against, when it is answered, and which version every node keeps when two of them change the same document: the rules, kind of write by kind of write.
+          </p>
+        </div>
+      </div>
+
+      <section id="at-a-glance" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">At a glance</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <div class="overflow-x-auto">
+              <table class="min-w-full text-sm text-left text-gray-300">
+                <thead class="text-xs uppercase text-gray-400 border-b border-white/10">
+                  <tr>
+                    <th class="py-2 pr-6">Write</th>
+                    <th class="py-2 pr-6">Taken by</th>
+                    <th class="py-2 pr-6">Answered once</th>
+                    <th class="py-2">Two at once on one document</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-white/5 align-top">
+                  <tr>
+                    <td class="py-3 pr-6 text-white">A document write</td>
+                    <td class="py-3 pr-6">the node that receives it</td>
+                    <td class="py-3 pr-6">that node has stored it; the others get it within moments</td>
+                    <td class="py-3">both succeed; every node keeps the <a href="#concurrent" class="text-indigo-400 hover:text-indigo-300">later one</a></td>
+                  </tr>
+                  <tr>
+                    <td class="py-3 pr-6 text-white">A <a href="/docs/transactions" class="text-indigo-400 hover:text-indigo-300">transaction</a></td>
+                    <td class="py-3 pr-6">the <a href="#writer" class="text-indigo-400 hover:text-indigo-300">writer node</a>, whichever node receives it</td>
+                    <td class="py-3 pr-6">a majority of the cluster holds the commit</td>
+                    <td class="py-3">isolation holds across the cluster: two <code class="text-indigo-300">serializable</code> transactions do not both commit</td>
+                  </tr>
+                  <tr>
+                    <td class="py-3 pr-6 text-white">A value of a unique index</td>
+                    <td class="py-3 pr-6">the receiving node, after the writer has claimed it</td>
+                    <td class="py-3 pr-6">as a document write</td>
+                    <td class="py-3">the second is refused with <code class="text-indigo-300">400</code>, as a duplicate on one node is</td>
+                  </tr>
+                  <tr>
+                    <td class="py-3 pr-6 text-white">A <a href="/docs/sharding" class="text-indigo-400 hover:text-indigo-300">sharded</a> document</td>
+                    <td class="py-3 pr-6">its shard's primary</td>
+                    <td class="py-3 pr-6">every copy of the shard has it</td>
+                    <td class="py-3">applied in the order the primary takes them</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="concurrent" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">Two nodes, one document</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <p class="text-gray-300 leading-relaxed">
+              Two clients replace the same document at the same moment, one through <code class="text-indigo-300">n1</code>, one through <code class="text-indigo-300">n2</code>. Both are answered <code class="text-indigo-300">2xx</code>. Each node then receives the other's version, in an order that differs from node to node, and keeps whichever is <strong>newer</strong>:
+            </p>
+            <ol class="list-decimal pl-6 space-y-2 text-gray-300">
+              <li>the later <code class="text-indigo-300">_updated_at</code>;</li>
+              <li>at the same instant, the higher <code class="text-indigo-300">_rev</code>.</li>
+            </ol>
+            <p class="text-gray-300 leading-relaxed">
+              The rule is the same on every node, so every node ends with the same version, whatever order the writes reached it in. The other write is lost, whichever node it went through.
+            </p>
+            <div class="grid gap-4 md:grid-cols-2">
+              <div class="rounded-xl bg-gray-950/50 border border-rose-500/20 p-5 space-y-2">
+                <div class="text-rose-300 font-semibold text-sm">Through 3.1.2</div>
+                <pre class="text-xs text-gray-300 overflow-x-auto"><code>h0 on n1: {by: 3, n: 4050}
+h0 on n2: {by: 1, n: 4080}     # for good</code></pre>
+                <p class="text-gray-400 text-sm">Each node kept the version that arrived last.</p>
+              </div>
+              <div class="rounded-xl bg-gray-950/50 border border-emerald-500/20 p-5 space-y-2">
+                <div class="text-emerald-300 font-semibold text-sm">Now</div>
+                <pre class="text-xs text-gray-300 overflow-x-auto"><code>h0 on n1, n2, n3: {by: 1, n: 4080}</code></pre>
+                <p class="text-gray-400 text-sm">The newest version, everywhere.</p>
+              </div>
+            </div>
+            <ul class="list-disc pl-6 space-y-2 text-gray-300">
+              <li><strong>Clocks.</strong> <code class="text-indigo-300">_updated_at</code> is the clock of the node that took the write. A write is always stamped after the version it replaces, even when its node's clock is behind, so an update never looks older than what it updated. Keep the nodes' clocks synchronized (NTP): between truly concurrent writes, a node whose clock runs ahead wins.</li>
+              <li><strong>To keep both changes</strong>, make them in a transaction: the writer node runs transactions one after another, and the second one sees the first.</li>
+              <li><strong>Deletes</strong> carry no time yet. A delete and an update of the same document at the same moment through two nodes are still applied in the order each node receives them.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="writer" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">The writer node</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <p class="text-gray-300 leading-relaxed">
+              A majority of the cluster elects one node, the <strong>writer</strong>, which holds a lease the others renew every half second. It runs every transaction, claims every unique value, and decides where shards live. Any node passes a transaction request on to it and answers what it answered, so a client never needs to know which node it is.
+            </p>
+            <div class="grid gap-4 md:grid-cols-3">
+              <div class="rounded-xl bg-gray-950/50 border border-white/10 p-5">
+                <div class="text-3xl font-bold text-white">~4 s</div>
+                <p class="text-gray-400 text-sm mt-2">without a commit after the writer's process is killed, before another node is elected and writing.</p>
+              </div>
+              <div class="rounded-xl bg-gray-950/50 border border-white/10 p-5">
+                <div class="text-3xl font-bold text-white">~9 s</div>
+                <p class="text-gray-400 text-sm mt-2">after the writer is paused (a frozen VM, a stalled disk). Paused, it answers nothing and does not block the others.</p>
+              </div>
+              <div class="rounded-xl bg-gray-950/50 border border-white/10 p-5">
+                <div class="text-3xl font-bold text-white">0</div>
+                <p class="text-gray-400 text-sm mt-2">commits lost: a commit is answered only once a majority holds it, and the new writer applies what the majority had first.</p>
+              </div>
+            </div>
+            <p class="text-gray-300 leading-relaxed">
+              What a client sees meanwhile:
+            </p>
+            <ul class="list-disc pl-6 space-y-2 text-gray-300">
+              <li><code class="text-indigo-300">503</code> "no writer node is elected right now …; try again in a few seconds" on a transaction, and on a write that sets a unique value: retry.</li>
+              <li><code class="text-indigo-300">404</code> for the id of a transaction that was open on the lost writer: it is gone, start it again.</li>
+              <li><code class="text-indigo-300">504</code> when a commit cannot reach a majority within 5 seconds: it may or may not stand, read before retrying.</li>
+              <li><code class="text-indigo-300">503</code> "this node is joining the cluster …" for writes to a node started on an empty data directory, until it has copied the others.</li>
+            </ul>
+            <p class="text-gray-300 leading-relaxed">
+              A writer that was paused and wakes up has no lease left and commits nothing; what it had stored and no majority had is set aside on every node, itself included. Plain document writes do not go through the writer: they carry on during an election.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="durability" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">How a write reaches every node</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <p class="text-gray-300 leading-relaxed">
+              A node records each write it takes in its replication log, and every other node pulls from it. A node also passes on what it pulled, so a write reaches every node even if the node that took it dies right after one peer got it. A paused or unreachable peer is set aside for a few seconds and does not hold up the others.
+            </p>
+            <p class="text-gray-300 leading-relaxed">
+              A document write is answered once the node that took it has stored it. Until it has reached another node, it exists on that node only: if that node's disk is lost in between, so is the write. When that matters, write in a transaction, which is answered only once a majority holds it.
+            </p>
+            <p class="text-gray-300 leading-relaxed">
+              Sharded collections and <a href="/docs/zones" class="text-indigo-400 hover:text-indigo-300">zones</a> do not use the replication log: a shard's primary sends each write to the shard's other copies, and answers once they all have it.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="tested" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">How it is tested</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <p class="text-gray-300 leading-relaxed">
+              The <code class="text-indigo-300">faults cluster</code> harness of the repository runs three real processes under a realistic load: money transfers in <code class="text-indigo-300">serializable</code> transactions, inserts with unique values, three nodes racing to claim the same emails, and three nodes overwriting the same ten documents every few milliseconds. Each scenario breaks the cluster in one way, then checks every node.
+            </p>
+            <div class="overflow-x-auto">
+              <table class="min-w-full text-sm text-left text-gray-300">
+                <thead class="text-xs uppercase text-gray-400 border-b border-white/10">
+                  <tr><th class="py-2 pr-6">Scenario</th><th class="py-2">Failure</th></tr>
+                </thead>
+                <tbody class="divide-y divide-white/5">
+                  <tr><td class="py-2 pr-6 font-mono text-amber-300">replica-crash</td><td class="py-2">a node that is not the writer killed, restarted 10 s later</td></tr>
+                  <tr><td class="py-2 pr-6 font-mono text-amber-300">writer-crash</td><td class="py-2">the writer killed, restarted 45 s later</td></tr>
+                  <tr><td class="py-2 pr-6 font-mono text-amber-300">writer-freeze</td><td class="py-2">the writer paused for 45 s</td></tr>
+                  <tr><td class="py-2 pr-6 font-mono text-amber-300">cluster-crash</td><td class="py-2">every node killed at once, all restarted</td></tr>
+                  <tr><td class="py-2 pr-6 font-mono text-amber-300">disk-loss</td><td class="py-2">a node killed and its data directory deleted</td></tr>
+                  <tr><td class="py-2 pr-6 font-mono text-amber-300">rolling-restart</td><td class="py-2">each node stopped and restarted in turn</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="text-gray-300 leading-relaxed">
+              The checks: within two minutes every node holds the same documents and the same version of each; no money is made or lost; every acknowledged transfer, insert and claim is there, and nothing that was refused; no email belongs to two users; every index agrees with its collection; and never more than 12 seconds without a committed transfer.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>

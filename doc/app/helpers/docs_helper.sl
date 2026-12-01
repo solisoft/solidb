@@ -91,7 +91,10 @@ def docs_nav()
           { "slug": "blobs", "label": "Blob Storage", "icon": "fa-database" }
         ] },
         { "title": "Distributed", "items": [
-          { "slug": "cluster", "label": "Clustering", "icon": "fa-network-wired" },
+          { "slug": "cluster", "label": "Clustering", "icon": "fa-network-wired", "subitems": [
+            { "slug": "consistency", "label": "Writes Across Nodes" },
+            { "slug": "zones", "label": "Zones" }
+          ] },
           { "slug": "sharding", "label": "Sharding", "icon": "fa-cubes" }
         ] },
         { "title": "Reference", "items": [

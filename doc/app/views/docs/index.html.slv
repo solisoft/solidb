@@ -46,7 +46,11 @@ groups = [
     { "slug": "cluster", "icon": "fa-network-wired", "label": "Clustering",
       "desc": "Replication, leader election, and failover." },
     { "slug": "sharding", "icon": "fa-cubes", "label": "Sharding",
-      "desc": "Horizontal partitioning with auto-rebalancing." }
+      "desc": "Horizontal partitioning with auto-rebalancing." },
+    { "slug": "consistency", "icon": "fa-code-branch", "label": "Writes Across Nodes",
+      "desc": "Who takes a write, when it is answered, which version wins." },
+    { "slug": "zones", "icon": "fa-earth-europe", "label": "Zones",
+      "desc": "Keep each user's data on servers in their region." }
   ] },
   { "title": "Storage and operations", "items": [
     { "slug": "documents", "icon": "fa-file-lines", "label": "Documents",

@@ -1,0 +1,300 @@
+<div class="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
+  <div class="mb-8">
+    <a href="/docs" class="inline-flex items-center text-indigo-400 hover:text-indigo-300 font-medium transition-colors group">
+      <svg class="w-4 h-4 mr-2 transform group-hover:-translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+      </svg>
+      Back to Documentation
+    </a>
+  </div>
+
+  <div class="lg:grid lg:grid-cols-12 lg:gap-12">
+    <main class="lg:col-span-12 space-y-12">
+      <div class="relative">
+        <div class="absolute -inset-1 bg-gradient-to-r from-sky-500 to-indigo-600 rounded-lg blur opacity-25"></div>
+        <div class="relative">
+          <h1 class="text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-indigo-400 to-violet-400 mb-4 tracking-tight">
+            Zones
+          </h1>
+          <p class="text-xl text-gray-300 max-w-3xl leading-relaxed">
+            Keep each document on the servers near the people it belongs to: French users on your servers in Europe, US users on your servers in the US. One cluster, one database, one query language; each document's copies stay in its zone.
+          </p>
+        </div>
+      </div>
+
+      <section id="overview" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">Overview</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <p class="text-gray-300 leading-relaxed">
+              Every node is started with the name of its zone: a region, a datacenter, a provider. A <strong>zoned collection</strong> names one of its fields, <code class="text-indigo-300">country</code> for example, and maps its values to zones. Each document is then stored only on nodes of its value's zone, and so are its replicas.
+            </p>
+            <ul class="list-disc pl-6 space-y-2 text-gray-300">
+              <li><strong>Residency</strong>: a document of a European user is never written to the disk of a node outside Europe, neither in its collection nor in the replication log, nor sent there by a node catching up.</li>
+              <li><strong>Latency</strong>: the users of a zone read and write on servers next to them.</li>
+              <li><strong>Failures stay local</strong>: when every node of a zone is down, that zone's documents cannot be written, and the other zones carry on.</li>
+            </ul>
+            <p class="text-gray-300 leading-relaxed">
+              A zoned collection is a <a href="/docs/sharding" class="text-indigo-400 hover:text-indigo-300">sharded collection</a> whose shards each belong to a zone. Everything else in the cluster (users, configuration, collections that are not zoned) is still replicated to every node.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="layout" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">A cluster in two zones</h2>
+          </div>
+          <div class="p-8 space-y-6">
+            <p class="text-gray-300 leading-relaxed">
+              Two nodes in Europe, two in the US, and a fifth node elsewhere that votes but holds no zoned document. A collection <code class="text-indigo-300">users</code> with four shards and two copies of each:
+            </p>
+            <div class="grid gap-4 md:grid-cols-3">
+              <div class="rounded-xl border border-sky-500/30 bg-sky-500/5 p-5 space-y-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-sky-300 font-semibold">zone eu</span>
+                  <span class="text-xs text-gray-400">FR, DE</span>
+                </div>
+                <div class="grid grid-cols-2 gap-3 text-sm">
+                  <div class="rounded-lg bg-gray-950/60 border border-white/10 p-3">
+                    <div class="text-white font-mono">paris-1</div>
+                    <div class="text-gray-400 font-mono text-xs mt-1">users_s0 · users_s1</div>
+                  </div>
+                  <div class="rounded-lg bg-gray-950/60 border border-white/10 p-3">
+                    <div class="text-white font-mono">paris-2</div>
+                    <div class="text-gray-400 font-mono text-xs mt-1">users_s0 · users_s1</div>
+                  </div>
+                </div>
+              </div>
+              <div class="rounded-xl border border-violet-500/30 bg-violet-500/5 p-5 space-y-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-violet-300 font-semibold">zone us</span>
+                  <span class="text-xs text-gray-400">US, CA</span>
+                </div>
+                <div class="grid grid-cols-2 gap-3 text-sm">
+                  <div class="rounded-lg bg-gray-950/60 border border-white/10 p-3">
+                    <div class="text-white font-mono">virginia-1</div>
+                    <div class="text-gray-400 font-mono text-xs mt-1">users_s2 · users_s3</div>
+                  </div>
+                  <div class="rounded-lg bg-gray-950/60 border border-white/10 p-3">
+                    <div class="text-white font-mono">virginia-2</div>
+                    <div class="text-gray-400 font-mono text-xs mt-1">users_s2 · users_s3</div>
+                  </div>
+                </div>
+              </div>
+              <div class="rounded-xl border border-white/10 bg-white/5 p-5 space-y-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-gray-200 font-semibold">zone witness</span>
+                  <span class="text-xs text-gray-400">no value</span>
+                </div>
+                <div class="rounded-lg bg-gray-950/60 border border-white/10 p-3 text-sm">
+                  <div class="text-white font-mono">frankfurt-1</div>
+                  <div class="text-gray-400 text-xs mt-1">votes; holds the collections that are not zoned, and no user</div>
+                </div>
+              </div>
+            </div>
+            <p class="text-gray-300 leading-relaxed">
+              The shards are split evenly between the zones, in the alphabetical order of their names: <code class="text-indigo-300">eu</code> holds shards 0 and 1, <code class="text-indigo-300">us</code> shards 2 and 3. Inside a zone, a document goes to one of its shards by the hash of its key, as in any sharded collection.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="setup" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">Setting it up</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <h3 class="text-lg font-semibold text-white">1. Start each node with its zone</h3>
+            <p class="text-gray-300 leading-relaxed">
+              <code class="text-indigo-300">--zone</code> (or <code class="text-indigo-300">SOLIDB_ZONE</code>) is the only new setting; the rest is an ordinary <a href="/docs/cluster" class="text-indigo-400 hover:text-indigo-300">cluster</a>.
+            </p>
+            <div class="bg-gray-950/50 rounded-lg border border-white/5 p-4">
+              <pre><code class="language-bash text-sm"># on paris-1 (and the same on each node, with its own id, address and zone)
+solidb --node-id paris-1 --zone eu --host 0.0.0.0 --advertise 10.1.0.1 \
+  --keyfile /etc/solidb/keyfile \
+  --peer 10.1.0.2:6745 --peer 10.2.0.1:6745 --peer 10.2.0.2:6745 --peer 10.3.0.1:6745
+
+# on frankfurt-1: a zone no value maps to
+solidb --node-id frankfurt-1 --zone witness ...</code></pre>
+            </div>
+
+            <h3 class="text-lg font-semibold text-white pt-4">2. Create the collection with its zones</h3>
+            <div class="bg-gray-950/50 rounded-lg border border-white/5 p-4">
+              <pre><code class="language-bash text-sm">curl -X POST http://localhost:6745/_api/database/app/collection \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "users", "numShards": 4, "replicationFactor": 2,
+       "zones": {"field": "country",
+                 "map": {"FR": "eu", "DE": "eu", "US": "us", "CA": "us"}}}'
+
+{"name": "users", "status": "created", "numShards": 4}</code></pre>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="min-w-full text-sm text-left text-gray-300">
+                <thead class="text-xs uppercase text-gray-400 border-b border-white/10">
+                  <tr><th class="py-2 pr-6">Key</th><th class="py-2">Meaning</th></tr>
+                </thead>
+                <tbody class="divide-y divide-white/5">
+                  <tr><td class="py-2 pr-6 font-mono text-indigo-300">field</td><td class="py-2">The field whose value decides the zone. A string; not a system field.</td></tr>
+                  <tr><td class="py-2 pr-6 font-mono text-indigo-300">map</td><td class="py-2">Each value and its zone. Several values may share a zone.</td></tr>
+                  <tr><td class="py-2 pr-6 font-mono text-indigo-300">default</td><td class="py-2">Optional. The zone of any other value, and of a document without the field. Without it, those are refused.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="text-gray-300 leading-relaxed">
+              The collection is refused with <code class="text-indigo-300">400</code> when <code class="text-indigo-300">numShards</code> is not a multiple of the number of zones, when a zone has no node the cluster knows (<code class="text-indigo-300">"no node of zone 'us' is known: start its nodes with --zone us"</code>), or when a zone has fewer nodes than <code class="text-indigo-300">replicationFactor</code>. Zones are for document and edge collections sharded by <code class="text-indigo-300">_key</code>.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="keys" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">The key carries the zone</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <p class="text-gray-300 leading-relaxed">
+              A zoned document's key starts with its value and a colon: <code class="text-indigo-300">FR:01a232be-7a6c-…</code>. Any node can then tell where a document lives from its key alone, so a read or an update by key goes straight to its zone. Insert without a key and one is made that way:
+            </p>
+            <div class="bg-gray-950/50 rounded-lg border border-white/5 p-4">
+              <pre><code class="language-bash text-sm">POST /_api/database/app/document/users   {"country": "FR", "name": "Ana"}
+
+{"_key": "FR:01a232be-7a6c-709f-93e5-fbe2b76c5f04", "country": "FR", "name": "Ana", ...}</code></pre>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="min-w-full text-sm text-left text-gray-300">
+                <thead class="text-xs uppercase text-gray-400 border-b border-white/10">
+                  <tr><th class="py-2 pr-6">You send</th><th class="py-2">You get</th></tr>
+                </thead>
+                <tbody class="divide-y divide-white/5">
+                  <tr><td class="py-2 pr-6 font-mono">{"country": "FR"}</td><td class="py-2">a key <code class="text-indigo-300">FR:…</code></td></tr>
+                  <tr><td class="py-2 pr-6 font-mono">{"_key": "DE:7"}</td><td class="py-2">stored, with <code class="text-indigo-300">country: "DE"</code> added from the key</td></tr>
+                  <tr><td class="py-2 pr-6 font-mono">{"_key": "FR:8", "country": "DE"}</td><td class="py-2"><code class="text-rose-300">400</code> the key 'FR:8' must start with 'DE:', the document's 'country'</td></tr>
+                  <tr><td class="py-2 pr-6 font-mono">{"_key": "9", "country": "FR"}</td><td class="py-2"><code class="text-rose-300">400</code> the key '9' must start with 'FR:', …</td></tr>
+                  <tr><td class="py-2 pr-6 font-mono">{"country": "JP"}</td><td class="py-2"><code class="text-rose-300">400</code> 'country' value 'JP' has no zone (unless there is a <code class="text-indigo-300">default</code>)</td></tr>
+                  <tr><td class="py-2 pr-6 font-mono">{"name": "Bo"}</td><td class="py-2"><code class="text-rose-300">400</code> a document of this collection needs 'country' (unless there is a <code class="text-indigo-300">default</code>)</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="text-gray-300 leading-relaxed">
+              SDBQL follows the same rules: <code class="text-indigo-300">INSERT {country: "DE", name: "q"} INTO users</code> stores <code class="text-indigo-300">DE:…</code>.
+            </p>
+            <h3 class="text-lg font-semibold text-white pt-2">Moving a document to another zone</h3>
+            <p class="text-gray-300 leading-relaxed">
+              A document stays where its key puts it. Changing its field to another value of the same zone is accepted (<code class="text-indigo-300">FR</code> to <code class="text-indigo-300">DE</code>); to a value of another zone, it is refused:
+            </p>
+            <div class="bg-gray-950/50 rounded-lg border border-white/5 p-4">
+              <pre><code class="language-bash text-sm">PUT /_api/database/app/document/users/DE:7   {"country": "US"}
+
+400 'country' cannot move the document 'DE:7' to another zone (eu to us): insert it
+    again under a key starting with 'US:', then remove this one</code></pre>
+            </div>
+            <p class="text-gray-300 leading-relaxed">
+              Moving a user is an explicit act: insert the new document, then remove the old one.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="failures" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">When nodes fail</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <div class="grid gap-4 md:grid-cols-2">
+              <div class="rounded-xl bg-gray-950/50 border border-white/10 p-5 space-y-2">
+                <div class="text-white font-semibold">One node of a zone</div>
+                <p class="text-gray-300 text-sm leading-relaxed">Its zone's other node holds a copy of each of its shards and takes over as their primary, about ten seconds after the node stops answering. Writes to those shards answer <code class="text-indigo-300">503</code> until then. A replacement copy is only ever made on a node of the same zone; with no other node there, the shard keeps one copy until the node returns.</p>
+              </div>
+              <div class="rounded-xl bg-gray-950/50 border border-white/10 p-5 space-y-2">
+                <div class="text-white font-semibold">A whole zone</div>
+                <p class="text-gray-300 text-sm leading-relaxed">Its documents are not moved anywhere else. Their writes answer <code class="text-indigo-300">503</code> until the zone is back, and every other zone keeps reading and writing. A node coming back takes the writes it missed from its zone's other copies.</p>
+              </div>
+            </div>
+            <p class="text-gray-300 leading-relaxed">
+              <strong>Keep a third site.</strong> The cluster elects its <a href="/docs/consistency" class="text-indigo-400 hover:text-indigo-300">writer node</a> by majority. With two sites, losing the larger one, or the link between them, loses the majority: transactions, unique values and placement changes stop until it is back. A small node in a third place, started with a zone no value maps to, keeps a majority on either side of a single site's loss and holds no zoned document.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="where" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">What is stored where</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <div class="overflow-x-auto">
+              <table class="min-w-full text-sm text-left text-gray-300">
+                <thead class="text-xs uppercase text-gray-400 border-b border-white/10">
+                  <tr><th class="py-2 pr-6">Data</th><th class="py-2">On which nodes</th></tr>
+                </thead>
+                <tbody class="divide-y divide-white/5">
+                  <tr><td class="py-2 pr-6">A zoned document and its copies</td><td class="py-2">its zone's nodes only</td></tr>
+                  <tr><td class="py-2 pr-6">Its writes in the replication log</td><td class="py-2">none: a shard's copies get each write from its primary directly</td></tr>
+                  <tr><td class="py-2 pr-6">A node catching up after a restart</td><td class="py-2">receives the collections that are not sharded; a shard's documents come only to the nodes that hold it</td></tr>
+                  <tr><td class="py-2 pr-6">Collections that are not zoned, users, configuration</td><td class="py-2">every node: keep personal data out of them</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="text-gray-300 leading-relaxed">
+              <strong>In transit.</strong> Any node can serve any request: a French document sent to a US node is passed on to its shard in Europe and is not stored on the way, but it does go through that node's memory. A query that reads users of every zone brings them to the node that runs it. Route your clients to a node of their zone (by DNS or by load balancer), and filter queries on the zone field.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="verified" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">How it is tested</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <p class="text-gray-300 leading-relaxed">
+              The <code class="text-indigo-300">faults zones</code> harness of the repository starts the five-node cluster above as real processes, writes and rewrites users of four countries through every node in turn (as a load balancer that knows nothing of zones would), breaks something, and checks every node. Every document carries a marker per country, and the harness searches every file of every node's data directory for the markers of the other zones.
+            </p>
+            <div class="grid gap-4 md:grid-cols-3">
+              <div class="rounded-xl bg-gray-950/50 border border-white/10 p-5">
+                <div class="font-mono text-sky-300">zone-baseline</div>
+                <p class="text-gray-400 text-sm mt-2">No failure: about 26,000 acknowledged writes.</p>
+              </div>
+              <div class="rounded-xl bg-gray-950/50 border border-white/10 p-5">
+                <div class="font-mono text-sky-300">zone-node-crash</div>
+                <p class="text-gray-400 text-sm mt-2">One European node killed for 20 seconds.</p>
+              </div>
+              <div class="rounded-xl bg-gray-950/50 border border-white/10 p-5">
+                <div class="font-mono text-sky-300">zone-loss</div>
+                <p class="text-gray-400 text-sm mt-2">Both US nodes killed for 30 seconds: Europe wrote on (over 10,000 writes in the last 15 seconds of the outage), no US write was acknowledged.</p>
+              </div>
+            </div>
+            <p class="text-gray-300 leading-relaxed">
+              In each, every node ends with the same placement, every shard's copies in its zone and in agreement, every acknowledged document readable through every node, and no other zone's marker anywhere on a node's disk (while its own zone's are found there, so the search is not blind).
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="limits" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">Not yet</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <ul class="list-disc pl-6 space-y-2 text-gray-300">
+              <li><strong>One writer for the cluster.</strong> Transactions run on the single writer node, wherever it is, and cannot write a sharded collection; a value of a unique index is checked by that node too. A writer per zone is planned.</li>
+              <li><strong>Queries read every zone.</strong> A query is sent to every shard, even with a filter on the zone field.</li>
+              <li><strong>Requests through another zone.</strong> A node does not refuse a document of another zone; it passes it on (see <a href="#where" class="text-indigo-400 hover:text-indigo-300">In transit</a>).</li>
+              <li><strong>Zones are set at creation.</strong> The map of a collection cannot be changed afterwards.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>

@@ -120,6 +120,30 @@ describe("Docs pages") do
     expect(body.include?("not atomic against a concurrent writer")).to_equal(true)
   end
 
+  test("zones document the key, the placement and what stays where") do
+    response = get("/docs/zones")
+    expect(res_status(response)).to_equal(200)
+    body = res_body(response)
+    expect(body.include?("The key carries the zone")).to_equal(true)
+    expect(body.include?("cannot move the document")).to_equal(true)
+    expect(body.include?("What is stored where")).to_equal(true)
+    expect(body.include?("faults zones")).to_equal(true)
+  end
+
+  test("writes across nodes document which version wins") do
+    response = get("/docs/consistency")
+    expect(res_status(response)).to_equal(200)
+    body = res_body(response)
+    expect(body.include?("the higher <code class=\"text-indigo-300\">_rev</code>")).to_equal(true)
+    expect(body.include?("The writer node")).to_equal(true)
+    expect(body.include?("Deletes")).to_equal(true)
+  end
+
+  test("clustering lists its two sub-pages") do
+    body = res_body(get("/docs/zones"))
+    expect(body.include?("href=\"/docs/consistency\"")).to_equal(true)
+  end
+
   test("offline sync documents conflict detection and resolution") do
     response = get("/docs/offline-sync")
     expect(res_status(response)).to_equal(200)

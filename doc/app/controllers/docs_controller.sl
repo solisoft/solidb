@@ -64,6 +64,8 @@ class DocsController < Controller
             "api": "API Reference",
             "driver": "Native Driver",
             "nl-queries": "Natural Language Queries",
+            "consistency": "Writes Across Nodes",
+            "zones": "Zones",
             "transactions": "ACID & Distributed Transactions",
             "foreign-keys": "Foreign Keys",
             "counters": "Counters",
@@ -96,7 +98,7 @@ class DocsController < Controller
             "blobs", "changefeeds", "clients", "clients-android", "clients-elixir",
             "clients-flutter", "clients-go", "clients-ios", "clients-iyi", "clients-laravel",
             "clients-nodejs", "clients-php", "clients-python", "clients-react-native",
-            "clients-ruby", "clients-rust", "cluster", "columnar", "comparison", "counters", "documents",
+            "clients-ruby", "clients-rust", "cluster", "columnar", "comparison", "consistency", "counters", "documents",
             "driver", "foreign-keys", "getting-started", "graph-rag", "graphs", "hybrid-search", "indexes",
             "live-queries", "nl-queries", "observability", "offline-sync",
             "scripting", "scripting-core", "scripting-database", "scripting-development",
@@ -108,6 +110,7 @@ class DocsController < Controller
             "sdbql-functions-numeric", "sdbql-functions-search", "sdbql-functions-string",
             "sdbql-functions-vector", "sdbql-graphs", "sdbql-mutations", "sdbql-operators",
             "sdbql-syntax", "security", "sharding", "sql", "storage-engine", "streams", "timeseries", "tooling",
+            "zones",
             "transactions", "triggers", "vector-search", "views", "changelog", "getting-started-changelog"]
     end
 end
