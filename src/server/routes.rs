@@ -458,6 +458,10 @@ pub fn create_router(
             post(insert_documents_replica),
         )
         .route(
+            "/_api/database/{db}/document/{collection}/_replicate",
+            post(crate::server::handlers::documents::replicate_documents),
+        )
+        .route(
             "/_api/database/{db}/document/{collection}/_verify",
             post(verify_documents_exist),
         )
@@ -1011,6 +1015,15 @@ pub fn create_router(
         .route(
             "/_api/cluster/sync-now",
             post(crate::server::writer_election::sync_now),
+        )
+        .route(
+            "/_api/cluster/shard-tables",
+            post(crate::server::handlers::cluster::shard_tables)
+                .get(crate::server::handlers::cluster::shard_tables_list),
+        )
+        .route(
+            "/_api/cluster/shard-copy",
+            post(crate::server::handlers::cluster::shard_copy),
         )
         .route("/_api/sync/push", post(push_changes))
         .route("/_api/sync/ack", post(acknowledge_changes))

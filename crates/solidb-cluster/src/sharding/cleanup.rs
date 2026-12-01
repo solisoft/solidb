@@ -70,16 +70,17 @@ pub async fn cleanup_orphaned_shards(
                         .read()
                         .map_err(|_| DbError::InternalError("Lock poisoned".to_string()))?;
 
-                    let is_assigned_to_us = if let Some(table) = tables.get(&key) {
-                        if let Some(assignment) = table.assignments.get(&shard_id) {
-                            assignment.primary_node == my_node_id
-                                || assignment.replica_nodes.iter().any(|n| n == my_node_id)
-                        } else {
-                            false
+                    // Only a published table (version 1 and up, decided
+                    // by the placement authority) says what this node no
+                    // longer holds: a table this node worked out alone
+                    // could drop data it does hold (card #1093). A node
+                    // still being filled keeps its copy (`syncing`).
+                    let is_assigned_to_us = match tables.get(&key) {
+                        Some(table) if table.version > 0 => {
+                            table.holders(shard_id).iter().any(|n| n == my_node_id)
                         }
-                    } else {
-                        // No shard table means we can't determine - be safe and keep it
-                        true
+                        // No published table: we can't tell; keep it.
+                        _ => true,
                     };
 
                     if !is_assigned_to_us {

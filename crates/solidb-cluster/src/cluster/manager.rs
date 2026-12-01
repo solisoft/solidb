@@ -195,6 +195,15 @@ impl ClusterManager {
             .get()
             .map(|(sync, _)| sync.origin_sequences().into_iter().collect())
             .unwrap_or_default();
+        // What the full sync this node started from held counts as
+        // applied: those entries are skipped when pulled, and a new writer
+        // waited 15 s for a position it already had (`faults shards`).
+        if let Some((sync, _)) = self.sync.get() {
+            for (origin, floor) in sync.snapshot_floors() {
+                let a = applied.entry(origin).or_default();
+                *a = (*a).max(floor);
+            }
+        }
         if let Some(log) = &self.replication_log {
             applied.insert(self.local_node.id.clone(), log.own_sequence());
         }

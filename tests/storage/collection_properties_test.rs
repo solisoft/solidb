@@ -62,7 +62,7 @@ async fn response_json(response: axum::response::Response) -> Value {
 }
 
 #[tokio::test]
-async fn test_update_replication_factor_capped() {
+async fn test_update_replication_factor_refused_shards_kept() {
     let (app, _tmp, token) = create_test_app();
 
     // 1. Create DB and Collection
@@ -92,7 +92,8 @@ async fn test_update_replication_factor_capped() {
         .await
         .unwrap();
 
-    // 2. Update Properties: RF=5 (Should be capped to 1)
+    // 2. RF=5 on one node cannot be placed: refused, never lowered without
+    // a word (card #1095).
     let response = app
         .clone()
         .oneshot(
@@ -104,7 +105,7 @@ async fn test_update_replication_factor_capped() {
                 .body(Body::from(
                     json!({
                         "replication_factor": 5,
-                        "num_shards": 2 // Also capped to 1
+                        "num_shards": 2
                     })
                     .to_string(),
                 ))
@@ -113,18 +114,26 @@ async fn test_update_replication_factor_capped() {
         .await
         .unwrap();
 
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    // 3. More shards than nodes are fine: several shards per node
+    // (card #1095, 8 asked on 3 nodes used to give 3).
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri("/_api/database/prop_db/collection/test_col/properties")
+                .header("Content-Type", "application/json")
+                .header("Authorization", auth_header(&token))
+                .body(Body::from(json!({ "num_shards": 2 }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let json = response_json(response).await;
-
-    let config = &json["shardConfig"];
-    assert_eq!(
-        config["replication_factor"], 1,
-        "Replication factor should be capped to 1 node"
-    );
-    assert_eq!(
-        config["num_shards"], 1,
-        "Num shards should be capped to 1 node"
-    );
+    assert_eq!(json["shardConfig"]["num_shards"], 2);
 }
 
 #[tokio::test]

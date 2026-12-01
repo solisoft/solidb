@@ -110,12 +110,12 @@
               <div class="space-y-2">
                  <div class="text-amber-400 text-xs font-bold uppercase tracking-widest border-l-2 border-amber-500 pl-3">Phase 2</div>
                  <h3 class="text-white font-bold">Replica Promotion</h3>
-                 <p class="text-gray-400 text-sm">For affected shards, an available <strong>Replica</strong> is immediately promoted to <strong>Primary</strong> to accept writes.</p>
+                 <p class="text-gray-400 text-sm">The <strong>writer node</strong>, which alone decides where shards live, promotes a <strong>Replica</strong> of each affected shard to <strong>Primary</strong> about ten seconds after the node stops answering, and sends the new placement to every node. A write is answered only once every copy of its shard has it, so the promoted replica holds every acknowledged write. Until then, writes to those shards answer 503.</p>
               </div>
               <div class="space-y-2">
                  <div class="text-blue-400 text-xs font-bold uppercase tracking-widest border-l-2 border-blue-500 pl-3">Phase 3</div>
                  <h3 class="text-white font-bold">Rebalancing</h3>
-                 <p class="text-gray-400 text-sm">New replicas are created on healthy nodes to restore the <code class="text-xs bg-gray-800 px-1 rounded">replicationFactor</code>.</p>
+                 <p class="text-gray-400 text-sm">New replicas are created on healthy nodes to restore the <code class="text-xs bg-gray-800 px-1 rounded">replicationFactor</code>. A new copy receives every write from the start, is filled from the primary, and only then counts as a replica.</p>
               </div>
             </div>
 
@@ -125,7 +125,7 @@
               </div>
               <div>
                 <h4 class="text-blue-400 font-bold text-sm mb-1">Manual Rebalancing</h4>
-                <p class="text-gray-300 text-sm mb-2">When a node rejoins or a new node is added, trigger a rebalance to distribute load evenly.</p>
+                <p class="text-gray-300 text-sm mb-2">When a node rejoins or a new node is added, trigger a rebalance to distribute load evenly, on any node: the writer node moves each shard's data to its new holders before it drops the old ones, and every node then uses the same placement. <code class="text-xs bg-black/40 px-1 rounded">POST /_api/cluster/remove-node</code> does the same before taking a node out. Changing a collection's <code class="text-xs bg-black/40 px-1 rounded">numShards</code> moves every document to its new shard; writes to that collection answer 503 meanwhile. More shards than nodes are fine; a <code class="text-xs bg-black/40 px-1 rounded">replicationFactor</code> above the node count is refused with 400.</p>
                 <code class="text-xs bg-black/40 text-blue-300 px-2 py-1 rounded font-mono">POST /_api/cluster/rebalance</code>
               </div>
             </div>

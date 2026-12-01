@@ -423,20 +423,90 @@ pub async fn cluster_remove_node(
         DbError::InternalError("Shard coordinator not available - not in cluster mode".to_string())
     })?;
 
-    // Remove the node and trigger rebalancing
-    coordinator.remove_node(&node_addr).await?;
+    // The placement authority (the writer node) moves the node's shards to
+    // the others before it drops them from the placement (card #1094);
+    // another node passes the request on.
+    if state.cluster_manager.is_some() && !coordinator.is_placement_authority() {
+        let address = coordinator.placement_authority_address().ok_or_else(|| {
+            DbError::Unavailable(
+                "no writer node is elected to decide shard placement; try again".to_string(),
+            )
+        })?;
+        let r = crate::storage::http_client::get_http_client()
+            .post(crate::cluster::http::peer_url(
+                &address,
+                "/_api/cluster/remove-node",
+            ))
+            .header("X-Shard-Direct", "true")
+            .header("X-Cluster-Secret", state.cluster_secret())
+            .timeout(crate::cluster::http::stream_timeout())
+            .json(&serde_json::json!({"node_address": node_addr}))
+            .send()
+            .await
+            .map_err(|e| DbError::Unavailable(e.to_string()))?;
+        if let Some(manager) = state.cluster_manager.as_ref() {
+            manager.forget_node(&node_addr);
+        }
+        let status = r.status();
+        let body: serde_json::Value = r.json().await.unwrap_or_default();
+        if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+            return Err(DbError::Unavailable(format!(
+                "the writer node cannot remove the node yet; try again ({body})"
+            )));
+        }
+        if !status.is_success() {
+            return Err(DbError::InternalError(format!(
+                "remove-node on the writer node: HTTP {status} {body}"
+            )));
+        }
+        return Ok(Json(RemoveNodeResponse {
+            success: true,
+            message: body["message"].as_str().unwrap_or_default().to_string(),
+            removed_node: body["removed_node"]
+                .as_str()
+                .unwrap_or(&node_addr)
+                .to_string(),
+            remaining_nodes: body["remaining_nodes"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }));
+    }
+    let removed = if state.cluster_manager.is_some() {
+        coordinator.decommission(&node_addr).await?
+    } else {
+        coordinator.remove_node(&node_addr).await?;
+        node_addr.clone()
+    };
     // Removed on purpose: it no longer counts in the writer's majority.
     if let Some(manager) = state.cluster_manager.as_ref() {
         manager.forget_node(&node_addr);
+        manager.forget_node(&removed);
     }
-
-    // Get remaining nodes
-    let remaining = coordinator.get_node_addresses();
+    let remaining: Vec<String> = state
+        .cluster_manager
+        .as_ref()
+        .map(|m| {
+            let mut ids: Vec<String> = m
+                .known_nodes()
+                .into_iter()
+                .map(|(id, _)| id)
+                .filter(|id| *id != removed)
+                .collect();
+            ids.push(m.local_node_id());
+            ids.sort();
+            ids
+        })
+        .unwrap_or_else(|| coordinator.get_node_addresses());
 
     Ok(Json(RemoveNodeResponse {
         success: true,
-        message: format!("Node {} removed, rebalancing complete", node_addr),
-        removed_node: node_addr,
+        message: format!("Node {} removed: its shards moved to the others", removed),
+        removed_node: removed,
         remaining_nodes: remaining,
     }))
 }
@@ -858,4 +928,79 @@ pub async fn blob_rebalance(
             "min_chunks_required": config.min_chunks_to_rebalance
         })))
     }
+}
+
+// ==================== Shard placement between nodes (cards #1092–#1094) ====================
+
+/// `POST /_api/cluster/shard-tables`, between nodes only: the placement
+/// authority's tables; each is taken if newer than this node's.
+pub async fn shard_tables(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(tables): Json<Vec<crate::sharding::ShardTable>>,
+) -> Result<Json<serde_json::Value>, DbError> {
+    if claims.sub != crate::server::auth::CLUSTER_INTERNAL_SUB {
+        return Err(DbError::Forbidden(
+            "only a node of the cluster sends shard tables".to_string(),
+        ));
+    }
+    let coordinator = state
+        .shard_coordinator
+        .as_ref()
+        .ok_or_else(|| DbError::BadRequest("no shard coordinator here".to_string()))?;
+    let adopted = tables
+        .into_iter()
+        .filter(|t| coordinator.adopt_table(t.clone()))
+        .count();
+    Ok(Json(serde_json::json!({"adopted": adopted})))
+}
+
+/// `GET /_api/cluster/shard-tables`, between nodes only: this node's
+/// tables, for a placement authority that may have missed newer ones.
+pub async fn shard_tables_list(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+) -> Result<Json<Vec<crate::sharding::ShardTable>>, DbError> {
+    if claims.sub != crate::server::auth::CLUSTER_INTERNAL_SUB {
+        return Err(DbError::Forbidden(
+            "only a node of the cluster reads shard tables".to_string(),
+        ));
+    }
+    Ok(Json(
+        state
+            .shard_coordinator
+            .as_ref()
+            .map(|c| c.all_tables())
+            .unwrap_or_default(),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ShardCopyRequest {
+    pub database: String,
+    pub collection: String,
+    pub shard: u16,
+    pub source: String,
+}
+
+/// `POST /_api/cluster/shard-copy`, between nodes only: fill this node's
+/// copy of a shard from `source` before it counts as a holder.
+pub async fn shard_copy(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(req): Json<ShardCopyRequest>,
+) -> Result<Json<serde_json::Value>, DbError> {
+    if claims.sub != crate::server::auth::CLUSTER_INTERNAL_SUB {
+        return Err(DbError::Forbidden(
+            "only a node of the cluster asks for a shard copy".to_string(),
+        ));
+    }
+    let coordinator = state
+        .shard_coordinator
+        .as_ref()
+        .ok_or_else(|| DbError::BadRequest("no shard coordinator here".to_string()))?;
+    let copied = coordinator
+        .copy_shard_in(&req.database, &req.collection, req.shard, &req.source)
+        .await?;
+    Ok(Json(serde_json::json!({"copied": copied})))
 }

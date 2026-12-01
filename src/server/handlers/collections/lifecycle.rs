@@ -134,7 +134,7 @@ pub async fn create_collection(
             );
 
             // 1. Compute assignments (in-memory)
-            coordinator
+            let table = coordinator
                 .init_collection(&db_name, &req.name, &config)
                 .map_err(|e| DbError::InternalError(format!("Failed to init sharding: {}", e)))?;
 
@@ -143,6 +143,10 @@ pub async fn create_collection(
                 .create_shards(&db_name, &req.name)
                 .await
                 .map_err(|e| DbError::InternalError(format!("Failed to create shards: {}", e)))?;
+
+            // 3. The placement, version 1, to every node now: a node that
+            // worked one out on its own would route elsewhere (card #1093).
+            coordinator.publish_table(table).await;
         }
     }
 

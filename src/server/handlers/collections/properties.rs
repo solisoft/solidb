@@ -133,30 +133,15 @@ pub async fn update_collection_properties(
     };
 
     // Update num_shards if specified
-    if let Some(mut num_shards) = payload.num_shards {
+    if let Some(num_shards) = payload.num_shards {
         if num_shards < 1 {
             return Err(DbError::BadRequest(
                 "Number of shards must be >= 1".to_string(),
             ));
         }
-
-        // Cap num_shards to the number of healthy nodes
-        tracing::info!(
-            "Shard update check: requested={}, available_nodes={}",
-            num_shards,
-            healthy_node_count
-        );
-
-        if num_shards as usize > healthy_node_count {
-            tracing::warn!(
-                "Requested {} shards but only {} nodes available, capping to {}",
-                num_shards,
-                healthy_node_count,
-                healthy_node_count
-            );
-            num_shards = healthy_node_count as u16;
-        }
-
+        // Several shards per node are fine (creation never capped them),
+        // and they are what lets a collection spread over nodes added
+        // later: 8 asked on 3 nodes used to give 3 (card #1095).
         if num_shards != config.num_shards {
             tracing::info!(
                 "Updating num_shards for {}.{} from {} to {}",
@@ -175,22 +160,19 @@ pub async fn update_collection_properties(
     }
 
     // Update replication_factor if specified
-    if let Some(mut rf) = payload.replication_factor {
+    if let Some(rf) = payload.replication_factor {
         if rf < 1 {
             return Err(DbError::BadRequest(
                 "Replication factor must be >= 1".to_string(),
             ));
         }
 
-        // Cap replication_factor to the number of healthy nodes
+        // More copies than nodes cannot be placed: refused, never lowered
+        // without a word (card #1095).
         if rf as usize > healthy_node_count {
-            tracing::warn!(
-                "Requested replication factor {} but only {} nodes available, capping to {}",
-                rf,
-                healthy_node_count,
-                healthy_node_count
-            );
-            rf = healthy_node_count as u16;
+            return Err(DbError::BadRequest(format!(
+                "replicationFactor {rf} needs {rf} nodes; {healthy_node_count} are available"
+            )));
         }
 
         config.replication_factor = rf;

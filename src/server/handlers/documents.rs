@@ -273,7 +273,25 @@ pub async fn insert_document(
     // Only reach here for:
     // 1. Non-sharded collections
     // 2. Sharded with X-Shard-Direct header (PRIMARY receiving forwarded insert)
+    if is_physical_shard_collection(&coll_name) {
+        if let Some(ref coordinator) = state.shard_coordinator {
+            coordinator.check_primary(&db_name, &coll_name)?;
+        }
+    }
     let doc = collection.insert(data)?;
+    // A write to this node's copy of a shard, as its primary: the
+    // shard's replicas get it before it is answered (card #1091).
+    if is_physical_shard_collection(&coll_name) {
+        if let Some(ref coordinator) = state.shard_coordinator {
+            coordinator
+                .replicate_if_primary(
+                    &db_name,
+                    &coll_name,
+                    vec![(doc.key.clone(), Some(doc.to_value()))],
+                )
+                .await?;
+        }
+    }
 
     // Add to replication log ONLY for non-sharded collections
     // Physical shard collections are partitioned across the cluster - do NOT replicate them
@@ -460,6 +478,74 @@ pub async fn insert_documents_batch(
         "inserted": insert_count,
         "success": true
     })))
+}
+
+/// `POST /_api/database/{db}/document/{shard}/_replicate`, between nodes
+/// only: a shard's primary hands its replicas the writes it just made
+/// (card #1091). `[{"key", "doc"}]`, `doc` null for a delete. Stored as
+/// they are (`upsert_replicated` keeps the primary's `_rev`), without a
+/// log entry or a foreign-key check, like any replicated write.
+pub async fn replicate_documents(
+    State(state): State<AppState>,
+    claims: Option<axum::Extension<crate::server::auth::Claims>>,
+    Path((db_name, coll_name)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(ops): Json<Vec<Value>>,
+) -> Result<Json<Value>, DbError> {
+    if !headers.contains_key("X-Shard-Direct") {
+        return Err(DbError::BadRequest(
+            "Replicate endpoint requires X-Shard-Direct header".to_string(),
+        ));
+    }
+    require_cluster_internal(claims.as_deref(), "_replicate")?;
+    if !is_physical_shard_collection(&coll_name) {
+        return Err(DbError::BadRequest(format!(
+            "'{coll_name}' is not a shard's collection"
+        )));
+    }
+    if let Some(ref coordinator) = state.shard_coordinator {
+        let version = headers
+            .get("X-Shard-Table-Version")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok());
+        coordinator.accept_replication(&db_name, &coll_name, version)?;
+    }
+    let database = state.storage.get_database(&db_name)?;
+    let collection = match database.get_collection(&coll_name) {
+        Ok(c) => c,
+        // The replica's copy is created with the shard; one that is not
+        // there yet is made now rather than lose the write.
+        Err(DbError::CollectionNotFound(_)) => {
+            database.create_collection(coll_name.clone(), None)?;
+            database.get_collection(&coll_name)?
+        }
+        Err(e) => return Err(e),
+    };
+    let applied = tokio::task::spawn_blocking(move || {
+        crate::storage::foreign_keys::unchecked(|| -> Result<usize, DbError> {
+            let mut applied = 0;
+            for op in ops {
+                let Some(key) = op.get("key").and_then(Value::as_str) else {
+                    continue;
+                };
+                match op.get("doc") {
+                    Some(doc) if !doc.is_null() => {
+                        collection.upsert_replicated(vec![(key.to_string(), doc.clone())])?;
+                    }
+                    _ => match collection.delete(key) {
+                        Ok(()) | Err(DbError::DocumentNotFound(_)) => {}
+                        Err(e) => return Err(e),
+                    },
+                }
+                applied += 1;
+            }
+            Ok(applied)
+        })
+    })
+    .await
+    .map_err(|e| DbError::InternalError(format!("replicate task failed: {e}")))??;
+    query_cache::get_query_cache().invalidate_collection(&coll_name);
+    Ok(Json(serde_json::json!({"applied": applied})))
 }
 
 /// Replica insert endpoint - stores documents without further forwarding
@@ -877,6 +963,11 @@ pub async fn update_document(
         }
     }
 
+    if is_physical_shard_collection(&coll_name) {
+        if let Some(ref coordinator) = state.shard_coordinator {
+            coordinator.check_primary(&db_name, &coll_name)?;
+        }
+    }
     // Get old document for trigger (before update)
     let old_doc_value = collection.get(&key).ok().map(|d| d.to_value());
 
@@ -902,6 +993,18 @@ pub async fn update_document(
             },
         }
     };
+
+    if is_physical_shard_collection(&coll_name) {
+        if let Some(ref coordinator) = state.shard_coordinator {
+            coordinator
+                .replicate_if_primary(
+                    &db_name,
+                    &coll_name,
+                    vec![(doc.key.clone(), Some(doc.to_value()))],
+                )
+                .await?;
+        }
+    }
 
     // Record to replication log ONLY for non-sharded collections
     // Physical shard collections are partitioned across the cluster - do NOT replicate them
@@ -999,7 +1102,19 @@ pub async fn delete_document(
     // Get document before deletion (for trigger)
     let old_doc = collection.get(&key).ok();
 
+    if is_physical_shard_collection(&coll_name) {
+        if let Some(ref coordinator) = state.shard_coordinator {
+            coordinator.check_primary(&db_name, &coll_name)?;
+        }
+    }
     collection.delete(&key)?;
+    if is_physical_shard_collection(&coll_name) {
+        if let Some(ref coordinator) = state.shard_coordinator {
+            coordinator
+                .replicate_if_primary(&db_name, &coll_name, vec![(key.clone(), None)])
+                .await?;
+        }
+    }
 
     // Invalidate query cache for this collection
     query_cache::get_query_cache().invalidate_collection(&coll_name);

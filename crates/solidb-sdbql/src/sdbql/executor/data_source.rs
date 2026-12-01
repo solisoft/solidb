@@ -912,31 +912,12 @@ impl<'a> QueryExecutor<'a> {
 
                     for node_id in nodes_to_try {
                         if let Some(addr) = coordinator.get_node_api_address(&node_id) {
-                            let url = format!(
-                                "{}://{}/_api/database/{}/cursor",
-                                scheme, addr, db_name
-                            );
-
-                            let response = client
-                                .post(&url)
-                                .header("X-Scatter-Gather", "true")
-                                .header("X-Cluster-Secret", cluster_secret.clone())
-                                .json(&serde_json::json!({ "query": query }))
-                                .send();
-
-                            match response {
-                                Ok(resp) => {
-                                    if let Ok(body) = resp.json::<serde_json::Value>() {
-                                        if let Some(results) =
-                                            body.get("result").and_then(|r| r.as_array())
-                                        {
-                                            for doc in results {
-                                                all_values.push(doc.clone());
-                                            }
-                                            found = true;
-                                            break;
-                                        }
-                                    }
+                            match fetch_all_rows(&client, &scheme, &addr, &db_name, &cluster_secret, &query)
+                            {
+                                Ok(rows) => {
+                                    all_values.extend(rows);
+                                    found = true;
+                                    break;
                                 }
                                 Err(e) => {
                                     tracing::warn!(
@@ -1073,21 +1054,9 @@ impl<'a> QueryExecutor<'a> {
                 let Some(addr) = coordinator.get_node_api_address(node) else {
                     continue;
                 };
-                let url = format!("{scheme}://{addr}/_api/database/{db_name}/cursor");
-                let answer = client
-                    .post(&url)
-                    .header("X-Scatter-Gather", "true")
-                    .header("X-Cluster-Secret", secret.clone())
-                    .json(&serde_json::json!({ "query": query }))
-                    .send()
-                    .ok()
-                    .and_then(|r| r.json::<Value>().ok());
-                if let Some(rows) = answer
-                    .as_ref()
-                    .and_then(|b| b.get("result"))
-                    .and_then(Value::as_array)
+                if let Ok(rows) = fetch_all_rows(&client, &scheme, &addr, db_name, &secret, &query)
                 {
-                    out.extend(rows.iter().cloned());
+                    out.extend(rows);
                     reached = true;
                     break;
                 }
@@ -1214,5 +1183,51 @@ impl<'a> QueryExecutor<'a> {
         let micros = |e: &Value| e.get("ts_micros").and_then(Value::as_u64).unwrap_or(0);
         history.sort_by_key(|e| std::cmp::Reverse(micros(e)));
         Ok(history)
+    }
+}
+
+/// Every row of `query` on the node at `addr`, batch after batch (card
+/// #1096). A shard's sub-query read only the first batch (1,000 rows by
+/// default) and ignored `has_more`: a shard held elsewhere lost every row
+/// past it, and a full scan of 30,000 documents returned 22,000.
+fn fetch_all_rows(
+    client: &reqwest::blocking::Client,
+    scheme: &str,
+    addr: &str,
+    db_name: &str,
+    secret: &str,
+    query: &str,
+) -> Result<Vec<Value>, String> {
+    let url = format!("{scheme}://{addr}/_api/database/{db_name}/cursor");
+    let mut body: Value = client
+        .post(&url)
+        .header("X-Scatter-Gather", "true")
+        .header("X-Cluster-Secret", secret)
+        .json(&serde_json::json!({ "query": query, "batchSize": 10_000 }))
+        .send()
+        .map_err(|e| e.to_string())?
+        .json()
+        .map_err(|e| e.to_string())?;
+    let mut rows = Vec::new();
+    loop {
+        let page = body
+            .get("result")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("no result in the answer: {body}"))?;
+        rows.extend(page.iter().cloned());
+        let more = body.get("has_more").and_then(Value::as_bool) == Some(true)
+            || body.get("hasMore").and_then(Value::as_bool) == Some(true);
+        let Some(id) = body.get("id").and_then(Value::as_str).filter(|_| more) else {
+            return Ok(rows);
+        };
+        let next = format!("{scheme}://{addr}/_api/cursor/{id}");
+        body = client
+            .put(&next)
+            .header("X-Scatter-Gather", "true")
+            .header("X-Cluster-Secret", secret)
+            .send()
+            .map_err(|e| e.to_string())?
+            .json()
+            .map_err(|e| e.to_string())?;
     }
 }

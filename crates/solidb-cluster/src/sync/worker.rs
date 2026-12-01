@@ -807,6 +807,15 @@ impl SyncWorker {
             .map(|(e, _)| e.clone())
             .collect();
         self.apply_in_batches(&accepted).await?;
+        // Every entry taken counts as applied, those skipped on purpose too
+        // (a node-local collection, a shard's own copy, what the full sync
+        // held): otherwise how far this node has an origin's log stays
+        // below that origin's head for good, and a new writer waiting to
+        // catch up with it waited its whole 15 s (`faults shards`).
+        for e in &accepted {
+            self.state
+                .update_origin_sequence(&e.origin_node, e.origin_sequence);
+        }
         self.relay(
             accepted
                 .iter()
@@ -2069,14 +2078,12 @@ impl SyncWorker {
             self.state.persist();
         }
 
-        // Trigger shard rebalancing if we have a coordinator
+        // The writer node promotes and replaces the copies the dead node
+        // held (card #1093); every other node does nothing on its own.
         if let Some(ref coordinator) = self.shard_coordinator {
-            info!("Triggering automatic shard rebalance after node death");
             let coordinator = coordinator.clone();
             tokio::spawn(async move {
-                if let Err(e) = coordinator.rebalance().await {
-                    error!("Failed to rebalance shards after node death: {}", e);
-                }
+                coordinator.placement_tick().await;
             });
         }
     }

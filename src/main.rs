@@ -1002,8 +1002,12 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
                 failed = true;
             }
 
-            // Then, heal shards by creating replicas on healthy nodes
-            if let Err(e) = healing_coordinator.heal_shards().await {
+            // Then, on the placement authority (the writer node): drop
+            // unhealthy copies, promote, add copies, send the tables again
+            // (cards #1092–#1094). A node alone heals as before.
+            if healing_coordinator.cluster_manager().is_some() {
+                healing_coordinator.placement_tick().await;
+            } else if let Err(e) = healing_coordinator.heal_shards().await {
                 tracing::error!("Shard healing failed: {}", e);
                 failed = true;
             }
@@ -1193,10 +1197,9 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
                 // Wait for initial sync and shard table discovery
                 tokio::time::sleep(tokio::time::Duration::from_secs(10)).await;
 
-                // Trigger a rebalance first to load the latest shard tables from other nodes
-                if let Err(e) = startup_coordinator.rebalance().await {
-                    tracing::warn!("Startup rebalance failed: {}", e);
-                }
+                // No rebalance from here: placement is the writer node's, and a
+                // node starting moves nothing (card #1093). Its tables come
+                // from the writer's next tick; the cleanup trusts only those.
 
                 // Now clean up any shards that were reassigned while we were down
                 match startup_coordinator.cleanup_orphaned_shards().await {
@@ -1213,18 +1216,8 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
                     }
                 }
 
-                // Trigger heal_shards to sync data for newly assigned shards
-                // This ensures fresh nodes get their data immediately instead of waiting 60s
-                match startup_coordinator.heal_shards().await {
-                    Ok(count) => {
-                        if count > 0 {
-                            tracing::info!("STARTUP: Healed {} shard replicas", count);
-                        }
-                    }
-                    Err(e) => {
-                        tracing::warn!("STARTUP: Shard healing failed: {}", e);
-                    }
-                }
+                // Copies are added and filled by the writer node's ticks.
+                startup_coordinator.placement_tick().await;
             }
         });
     }

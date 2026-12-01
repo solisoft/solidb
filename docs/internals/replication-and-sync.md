@@ -198,3 +198,48 @@ log from 1, below what they had applied of its old one: they skipped every
 new entry. `main` calls `SyncLog::number_from_if_new(now in µs)`: a log
 that has never held an entry starts its log position and own numbering
 there, above any log the node had before.
+
+## Shard placement and replication (cards #1091–#1096)
+
+Found by `faults shards`. The rules:
+
+- **A write reaches every copy before it is answered.**
+  `ShardCoordinator::replicate_if_primary` runs after every write to a
+  shard's copy on its primary (the coordinator's local branch, and the
+  document handlers' path for a physical `<coll>_s<n>` reached with
+  `X-Shard-Direct`): `POST …/document/<coll>_s<n>/_replicate`
+  (`[{key, doc|null}]`, stored with `upsert_replicated`, the primary's
+  `_rev` kept) to every holder, `syncing` ones included, with
+  `X-Shard-Table-Version`. One that fails makes the write answer 503.
+  `check_primary` refuses a passed-on write on a node the published table
+  does not make primary; `accept_replication` refuses a sender whose table
+  is older, or a shard this node does not hold in the same version.
+- **One placement authority**: the elected writer
+  (`coordinator/authority.rs`, `is_placement_authority`). `ShardTable`
+  carries `version`, `syncing` and `frozen` (JSON, serde defaults). The
+  authority bumps the version at each change (`publish_table`) and sends
+  tables to every known node (`POST /_api/cluster/shard-tables`); it pulls
+  them first at every tick (`GET` on the same route) in case another node
+  holds a newer one. `adopt_table` takes only a newer version. In a
+  cluster, `get_shard_table` never recomputes a cached table, and
+  `promote_replica` does nothing: promotions are the authority's.
+- **`placement_tick`** (every 5 s, `main.rs`; also on a dead node):
+  drops holders not heard from in 10 s (promoting the first replica in a
+  primary's place), adds a replica where copies are missing, and sends
+  the tables again.
+- **Moves copy before they switch** (`move_to`): the nodes a shard gains
+  are published as `syncing` (they receive every write; a node newly
+  syncing truncates its stale copy on adoption), filled from the primary
+  (`POST /_api/cluster/shard-copy` → `copy_shard_in`, only documents it
+  lacks), then the target is published. `rebalance` and `remove-node` on
+  another node are passed to the authority; `decommission` keeps a
+  removed node out of placement.
+- **Reshard** (`reshard_as_authority`): `frozen` published (the six
+  write paths answer 503), every document read from each shard's
+  primary, the new table published (each node drops its copies of that
+  collection: `reset_local_shards`, only from a published table), every
+  document stored on its new shard's holders, `frozen` cleared.
+- **Cleanup** removes a local `<coll>_s<n>` only when a published table
+  (version ≥ 1) says this node does not hold it.
+- A scatter-gather sub-query follows every batch (`fetch_all_rows`): it
+  read the first 1,000 rows of each remote shard.

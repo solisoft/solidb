@@ -343,6 +343,9 @@ pub async fn rebalance(
                 replication_factor: config.replication_factor,
                 shard_key: config.shard_key.clone(),
                 assignments: new_assignments.clone(),
+                version: 0,
+                syncing: Default::default(),
+                frozen: false,
             };
 
             // Save to storage

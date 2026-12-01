@@ -45,6 +45,8 @@ impl<'a> BatchSender for CoordinatorBatchSender<'a> {
 }
 
 /// Coordinator for managing shard assignments
+mod authority;
+
 pub struct ShardCoordinator {
     storage: Arc<StorageEngine>,
     cluster_manager: Option<Arc<ClusterManager>>,
@@ -54,6 +56,8 @@ pub struct ShardCoordinator {
     recently_failed_nodes: RwLock<HashMap<String, std::time::Instant>>,
     /// Timestamp of last resharding completion - used to delay healing
     last_reshard_time: RwLock<Option<std::time::Instant>>,
+    /// Nodes taken out of placement on purpose (`decommission`).
+    removed_nodes: RwLock<std::collections::HashSet<String>>,
 }
 
 /// Forward a write to a replica and wait for it.
@@ -113,6 +117,7 @@ impl ShardCoordinator {
             storage,
             cluster_manager,
             shard_tables: RwLock::new(HashMap::new()),
+            removed_nodes: RwLock::new(std::collections::HashSet::new()),
             replication_log,
             is_rebalancing: AtomicBool::new(false),
             recently_failed_nodes: RwLock::new(HashMap::new()),
@@ -181,7 +186,11 @@ impl ShardCoordinator {
                 false
             };
 
-            if !is_stale {
+            // In a cluster the placement authority changes tables (card
+            // #1093): a table worked out here because it looked stale was
+            // one nobody else had, and its shard count could differ from
+            // the published one's (`faults shards`, shard-reshard).
+            if !is_stale || self.cluster_manager.is_some() {
                 return Some(table);
             }
             tracing::debug!("Cached shard table {} is stale (unhealthy primaries or shard count mismatch), checking storage for update", key);
@@ -268,9 +277,15 @@ impl ShardCoordinator {
     }
 
     /// Update local shard table cache (used when receiving updates from coordinator)
-    pub fn update_shard_table_cache(&self, table: ShardTable) {
+    pub fn update_shard_table_cache(&self, mut table: ShardTable) {
         let key = format!("{}.{}", table.database, table.collection);
         if let Ok(mut tables) = self.shard_tables.write() {
+            // A table's version never goes back (card #1093): a table worked
+            // out here takes the version it replaces, so the next published
+            // one is above what every node has.
+            if let Some(previous) = tables.get(&key) {
+                table.version = table.version.max(previous.version);
+            }
             tables.insert(key.clone(), table.clone());
             tracing::info!("CACHE: Updated shard table for {}", key);
 
@@ -320,6 +335,9 @@ impl ShardCoordinator {
             replication_factor: config.replication_factor,
             shard_key: config.shard_key.clone(),
             assignments,
+            version: 0,
+            syncing: Default::default(),
+            frozen: false,
         })
     }
 
@@ -474,6 +492,51 @@ impl ShardCoordinator {
     /// and redistributes shards to maintain equal distribution using the
     /// new resilient distribution logic.
     pub async fn rebalance(&self) -> Result<(), crate::error::DbError> {
+        if self.cluster_manager.is_none() {
+            return self.rebalance_legacy().await;
+        }
+        // One node decides placement (card #1093): another asks it.
+        if !self.is_placement_authority() {
+            let Some(address) = self.placement_authority_address() else {
+                return Err(crate::error::DbError::Unavailable(
+                    "no writer node is elected to decide shard placement; try again".to_string(),
+                ));
+            };
+            let r = get_http_client()
+                .post(crate::cluster::http::peer_url(
+                    &address,
+                    "/_api/cluster/rebalance",
+                ))
+                .header("X-Shard-Direct", "true")
+                .header("X-Cluster-Secret", self.cluster_secret())
+                .timeout(crate::cluster::http::stream_timeout())
+                .send()
+                .await
+                .map_err(|e| crate::error::DbError::Unavailable(e.to_string()))?;
+            if r.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+                return Err(crate::error::DbError::Unavailable(
+                    "the writer node cannot decide shard placement yet; try again".to_string(),
+                ));
+            }
+            if !r.status().is_success() {
+                return Err(crate::error::DbError::InternalError(format!(
+                    "rebalance on the writer node: HTTP {}",
+                    r.status()
+                )));
+            }
+            return Ok(());
+        }
+        if self.is_rebalancing.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        let result = self.rebalance_as_authority().await;
+        self.is_rebalancing.store(false, Ordering::SeqCst);
+        result
+    }
+
+    /// The rebalance before card #1093, for a node without a cluster and
+    /// for a change of shard count.
+    async fn rebalance_legacy(&self) -> Result<(), crate::error::DbError> {
         // Prevent concurrent rebalancing operations which can cause deadlocks
         if self.is_rebalancing.load(Ordering::SeqCst) {
             tracing::warn!(
@@ -593,6 +656,9 @@ impl ShardCoordinator {
                     replication_factor: config.replication_factor,
                     shard_key: config.shard_key.clone(),
                     assignments: new_assignments.clone(),
+                    version: 0,
+                    syncing: Default::default(),
+                    frozen: false,
                 };
 
                 // Save to storage
@@ -963,6 +1029,12 @@ impl ShardCoordinator {
         collection: &str,
         shard_id: u16,
     ) -> Option<String> {
+        // In a cluster the placement authority promotes (`placement_tick`)
+        // and every node learns it from the table; a promotion made here
+        // only was a placement nobody else had (card #1093).
+        if self.cluster_manager.is_some() {
+            return None;
+        }
         let key = format!("{}.{}", database, collection);
         let mut table_to_persist = None;
         let mut result = None;
@@ -1640,6 +1712,12 @@ impl ShardCoordinator {
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard table not found".to_string())
         })?;
+        if table.frozen {
+            // Documents moving to a new shard count (card #1095).
+            return Err(crate::error::DbError::Unavailable(format!(
+                "{collection} is being resharded; try again in a few seconds"
+            )));
+        }
 
         let local_id = if let Some(mgr) = &self.cluster_manager {
             mgr.local_node_id()
@@ -1875,6 +1953,12 @@ impl ShardCoordinator {
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard table not found".to_string())
         })?;
+        if table.frozen {
+            // Documents moving to a new shard count (card #1095).
+            return Err(crate::error::DbError::Unavailable(format!(
+                "{collection} is being resharded; try again in a few seconds"
+            )));
+        }
 
         let local_id = if let Some(mgr) = &self.cluster_manager {
             mgr.local_node_id()
@@ -2079,6 +2163,177 @@ impl ShardCoordinator {
     }
 
     /// Insert a single document with shard coordination
+    /// After a write to this node's copy of a shard (`<collection>_s<n>`):
+    /// when this node is that shard's primary, the same writes on every
+    /// replica, before the write is answered (card #1091). Each op is a key
+    /// and the stored document (`None`: deleted); a replica stores the
+    /// document as it is, its `_rev` included, so the copies are the same.
+    /// Until now a single-document write reached the primary only, and a
+    /// replica fell behind for good (`faults shards`, shard-baseline).
+    /// A replica that cannot be reached is logged and left behind.
+    pub async fn replicate_if_primary(
+        &self,
+        database: &str,
+        physical: &str,
+        ops: Vec<(String, Option<serde_json::Value>)>,
+    ) -> Result<(), crate::error::DbError> {
+        let Some((logical, shard)) = physical
+            .rsplit_once("_s")
+            .and_then(|(l, s)| s.parse::<u16>().ok().map(|s| (l, s)))
+        else {
+            return Ok(());
+        };
+        let Some(table) = self.get_shard_table(database, logical) else {
+            return Ok(());
+        };
+        let Some(assignment) = table.assignments.get(&shard) else {
+            return Ok(());
+        };
+        let local = self.my_node_id();
+        if assignment.primary_node != local && assignment.primary_node != "local" {
+            return Ok(());
+        }
+        // Every copy, those being filled included (card #1092).
+        let targets: Vec<String> = table
+            .holders(shard)
+            .into_iter()
+            .filter(|n| *n != local && n != "local")
+            .collect();
+        if targets.is_empty() || ops.is_empty() {
+            return Ok(());
+        }
+        let body: Vec<serde_json::Value> = ops
+            .iter()
+            .map(|(key, doc)| serde_json::json!({"key": key, "doc": doc}))
+            .collect();
+        let secret = self.cluster_secret();
+        let client = get_http_client();
+        let version = table.version.to_string();
+        let sends = targets.iter().map(|node| {
+            let address = self
+                .cluster_manager
+                .as_ref()
+                .and_then(|m| m.get_node_api_address(node));
+            let body = &body;
+            let secret = &secret;
+            let version = &version;
+            let client = client.clone();
+            async move {
+                let Some(address) = address else {
+                    return Err(format!("{node}: no known address"));
+                };
+                let url = crate::cluster::http::peer_url(
+                    &address,
+                    &format!(
+                        "/_api/database/{}/document/{}/_replicate",
+                        database, physical
+                    ),
+                );
+                match client
+                    .post(&url)
+                    .header("X-Shard-Direct", "true")
+                    .header("X-Cluster-Secret", secret)
+                    .header("X-Shard-Table-Version", version)
+                    .timeout(std::time::Duration::from_secs(5))
+                    .json(body)
+                    .send()
+                    .await
+                {
+                    Ok(r) if r.status().is_success() => Ok(()),
+                    Ok(r) => Err(format!("{node}: HTTP {}", r.status())),
+                    Err(e) => Err(format!("{node}: {e}")),
+                }
+            }
+        });
+        let failed: Vec<String> = futures::future::join_all(sends)
+            .await
+            .into_iter()
+            .filter_map(Result::err)
+            .collect();
+        if failed.is_empty() {
+            return Ok(());
+        }
+        // Answered only once every copy has it, so that any copy can take
+        // over without losing an acknowledged write (card #1093). The
+        // writer node drops a copy that is gone, and writes resume.
+        Err(crate::error::DbError::Unavailable(format!(
+            "shard {physical}: the write is on its primary but did not reach {}; its outcome \
+             is open until the placement drops that copy, try again",
+            failed.join(", ")
+        )))
+    }
+
+    /// Before a write to this node's copy of a shard passed on as its
+    /// primary: refused when the published placement says another node is
+    /// (this node's table is then the newer one) (card #1093).
+    pub fn check_primary(
+        &self,
+        database: &str,
+        physical: &str,
+    ) -> Result<(), crate::error::DbError> {
+        let Some((logical, shard)) = physical
+            .rsplit_once("_s")
+            .and_then(|(l, s)| s.parse::<u16>().ok().map(|s| (l, s)))
+        else {
+            return Ok(());
+        };
+        let Some(table) = self.get_shard_table(database, logical) else {
+            return Ok(());
+        };
+        if table.frozen {
+            return Err(crate::error::DbError::Unavailable(format!(
+                "{logical} is being resharded; try again in a few seconds"
+            )));
+        }
+        let me = self.my_node_id();
+        match table.assignments.get(&shard) {
+            Some(a) if table.version > 0 && a.primary_node != me && a.primary_node != "local" => {
+                Err(crate::error::DbError::Unavailable(format!(
+                    "{physical}: this node is not its primary (placement version {}); try again",
+                    table.version
+                )))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Before applying a primary's writes to this node's copy: refused when
+    /// the sender works from an older placement than this node, or this
+    /// node does not hold the shard in the same one (card #1093).
+    pub fn accept_replication(
+        &self,
+        database: &str,
+        physical: &str,
+        sender_version: Option<u64>,
+    ) -> Result<(), crate::error::DbError> {
+        let Some((logical, shard)) = physical
+            .rsplit_once("_s")
+            .and_then(|(l, s)| s.parse::<u16>().ok().map(|s| (l, s)))
+        else {
+            return Ok(());
+        };
+        let Some(table) = self.get_shard_table(database, logical) else {
+            return Ok(());
+        };
+        let sender = sender_version.unwrap_or(0);
+        if table.version > sender {
+            return Err(crate::error::DbError::ConflictError(format!(
+                "{physical}: the sender's placement (version {sender}) is older than this \
+                 node's ({})",
+                table.version
+            )));
+        }
+        if table.version == sender
+            && table.version > 0
+            && !table.holders(shard).contains(&self.my_node_id())
+        {
+            return Err(crate::error::DbError::ConflictError(format!(
+                "{physical}: this node does not hold it in placement version {sender}"
+            )));
+        }
+        Ok(())
+    }
+
     pub async fn insert(
         &self,
         database: &str,
@@ -2119,6 +2374,12 @@ impl ShardCoordinator {
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard table not found".to_string())
         })?;
+        if table.frozen {
+            // Documents moving to a new shard count (card #1095).
+            return Err(crate::error::DbError::Unavailable(format!(
+                "{collection} is being resharded; try again in a few seconds"
+            )));
+        }
 
         let assignment = table.assignments.get(&shard_id).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard assignment not found".to_string())
@@ -2138,12 +2399,15 @@ impl ShardCoordinator {
             let db = self.storage.get_database(database)?;
             // Ensure physical collection exists (it should)
             let coll = db.get_collection(&physical_coll)?;
-            let inserted = coll.insert(document)?;
-
-            // NOTE: Do NOT log to replication log for sharded data!
-            // Each node only stores its assigned shards - data is partitioned, not replicated.
-
-            Ok(inserted.to_value())
+            let inserted = coll.insert(document)?.to_value();
+            // The shard's replicas get it too (card #1091).
+            self.replicate_if_primary(
+                database,
+                &physical_coll,
+                vec![(key.clone(), Some(inserted.clone()))],
+            )
+            .await?;
+            Ok(inserted)
         } else {
             // Check if primary is healthy
             let target_node = if let Some(mgr) = &self.cluster_manager {
@@ -2160,8 +2424,9 @@ impl ShardCoordinator {
                     {
                         new_primary
                     } else {
-                        return Err(crate::error::DbError::InternalError(format!(
-                            "Primary {} unhealthy and no healthy replica for failover",
+                        return Err(crate::error::DbError::Unavailable(format!(
+                            "the primary {} of this shard is unavailable and the writer node \
+                             has not promoted a replica yet; try again",
                             primary_node
                         )));
                     }
@@ -2174,8 +2439,14 @@ impl ShardCoordinator {
             if target_node == local_id {
                 let db = self.storage.get_database(database)?;
                 let coll = db.get_collection(&physical_coll)?;
-                let inserted = coll.insert(document)?;
-                return Ok(inserted.to_value());
+                let inserted = coll.insert(document)?.to_value();
+                self.replicate_if_primary(
+                    database,
+                    &physical_coll,
+                    vec![(key.clone(), Some(inserted.clone()))],
+                )
+                .await?;
+                return Ok(inserted);
             }
 
             // FORWARD to Remote Primary
@@ -2314,8 +2585,9 @@ impl ShardCoordinator {
                     {
                         new_primary
                     } else {
-                        return Err(crate::error::DbError::InternalError(format!(
-                            "Primary {} unhealthy and no healthy replica for failover",
+                        return Err(crate::error::DbError::Unavailable(format!(
+                            "the primary {} of this shard is unavailable and the writer node \
+                             has not promoted a replica yet; try again",
                             primary_node
                         )));
                     }
@@ -2899,6 +3171,12 @@ impl ShardCoordinator {
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard table not found".to_string())
         })?;
+        if table.frozen {
+            // Documents moving to a new shard count (card #1095).
+            return Err(crate::error::DbError::Unavailable(format!(
+                "{collection} is being resharded; try again in a few seconds"
+            )));
+        }
         let assignment = table.assignments.get(&shard_id).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard assignment not found".to_string())
         })?;
@@ -2942,6 +3220,12 @@ impl ShardCoordinator {
                 };
                 let _ = log.append(entry);
             }
+            self.replicate_if_primary(
+                database,
+                &physical_coll,
+                vec![(key.to_string(), Some(merged.clone()))],
+            )
+            .await?;
 
             Ok(Some(merged))
         } else {
@@ -3025,6 +3309,12 @@ impl ShardCoordinator {
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard table not found".to_string())
         })?;
+        if table.frozen {
+            // Documents moving to a new shard count (card #1095).
+            return Err(crate::error::DbError::Unavailable(format!(
+                "{collection} is being resharded; try again in a few seconds"
+            )));
+        }
         let assignment = table.assignments.get(&shard_id).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard assignment not found".to_string())
         })?;
@@ -3069,6 +3359,12 @@ impl ShardCoordinator {
                 };
                 let _ = log.append(entry);
             }
+            self.replicate_if_primary(
+                database,
+                &physical_coll,
+                vec![(key.to_string(), Some(merged.clone()))],
+            )
+            .await?;
 
             Ok(merged)
         } else {
@@ -3150,6 +3446,12 @@ impl ShardCoordinator {
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard table not found".to_string())
         })?;
+        if table.frozen {
+            // Documents moving to a new shard count (card #1095).
+            return Err(crate::error::DbError::Unavailable(format!(
+                "{collection} is being resharded; try again in a few seconds"
+            )));
+        }
         let assignment = table.assignments.get(&shard_id).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard assignment not found".to_string())
         })?;
@@ -3180,6 +3482,9 @@ impl ShardCoordinator {
                 };
                 let _ = log.append(entry);
             }
+
+            self.replicate_if_primary(database, &physical_coll, vec![(key.to_string(), None)])
+                .await?;
 
             Ok(())
         } else {
@@ -4046,6 +4351,9 @@ mod tests {
             replication_factor: 2,
             shard_key: "_key".to_string(),
             assignments,
+            version: 0,
+            syncing: Default::default(),
+            frozen: false,
         };
 
         assert_eq!(table.database, "test_db");
@@ -4085,6 +4393,9 @@ mod tests {
             replication_factor: 2,
             shard_key: "_key".to_string(),
             assignments: HashMap::new(),
+            version: 0,
+            syncing: Default::default(),
+            frozen: false,
         };
 
         coordinator.update_shard_table_cache(table.clone());

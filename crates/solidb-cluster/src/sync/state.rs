@@ -385,6 +385,16 @@ impl SyncState {
                 .is_some_and(|floor| *floor >= origin_seq)
     }
 
+    /// Every origin's snapshot floor (see `snapshot_floor_of`).
+    pub fn snapshot_floors(&self) -> Vec<(String, u64)> {
+        self.snapshot_floor
+            .read()
+            .unwrap()
+            .iter()
+            .map(|(o, s)| (o.clone(), *s))
+            .collect()
+    }
+
     /// Up to which of `origin`'s sequences the full sync this node started
     /// from held its documents (0: none).
     pub fn snapshot_floor_of(&self, origin: &str) -> u64 {
