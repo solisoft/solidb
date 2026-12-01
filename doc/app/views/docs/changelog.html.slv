@@ -9,11 +9,11 @@
     </p>
   </div>
 
-  <!-- Unreleased -->
-  <section id="unreleased" class="mb-16 scroll-mt-24">
+  <!-- 3.2.0 -->
+  <section id="v3-2-0" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
-      <h2 class="text-3xl font-bold text-white">Unreleased</h2>
-      <span class="text-sm font-medium text-gray-400">on <code>main</code></span>
+      <h2 class="text-3xl font-bold text-white">v3.2.0</h2>
+      <span class="text-sm font-medium text-gray-400">December 1, 2026</span>
     </div>
     <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
       <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
@@ -37,6 +37,7 @@
         <li><strong class="text-white">Sharded collections keep their replicas</strong> &mdash; a single-document write reached a shard&rsquo;s primary only, each node changed its own shard table, a rebalance moved no data, and a query read only the first 1,000 rows of each remote shard. Every write now reaches every copy of its shard before it is answered, the writer node alone decides placement and moves data before it switches, a failed primary is replaced by a replica, and a change of <code>numShards</code> moves every document. See <a href="/docs/cluster" class="text-cyan-400 hover:underline">Cluster</a>.</li>
         <li><strong class="text-white">Replication pulls 80&nbsp;ms sooner</strong> &mdash; every replication message was sent as two writes, which TCP held back by a delayed acknowledgement each way. It is one write now.</li>
         <li><strong class="text-white">Breaking: removed unused <code>src/ai/</code> subsystem</strong> &mdash; drops the unused agent contribution/marketplace/validation endpoints (<code>/ai/contributions</code>, <code>/ai/tasks</code>, <code>/ai/agents</code>, <code>/ai/marketplace</code>, <code>/ai/learning</code>, <code>/ai/recovery</code>, <code>/_api/ai/validate</code>), the background <code>RecoveryWorker</code>, and Lua <code>solidb.ai</code> bindings. <code>POST /_api/database/{db}/ai/generate</code> is unchanged.</li>
+        <li><strong class="text-white">No longer on crates.io</strong> &mdash; the server is now split into workspace crates that are not published; releases ship as the GitHub release, the binaries and the Docker image. <code>cargo install solidb</code> stays at 3.1.2.</li>
       </ul>
     </div>
   </section>

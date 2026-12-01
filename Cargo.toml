@@ -15,7 +15,7 @@ exclude = ["fuzz", "benchmarks/compare", "faults", "tray"]
 
 [package]
 name = "solidb"
-version = "3.1.2"
+version = "3.2.0"
 edition = "2021"
 # Floor imposed by the dependency tree (rust-rocksdb 0.53 declares 1.91.0).
 # Enforced by the `msrv` CI job, which builds with exactly this toolchain.
@@ -27,16 +27,20 @@ repository = "https://github.com/solisoft/solidb"
 keywords = ["database", "nosql", "json", "rest-api", "rust"]
 categories = ["database", "web-programming::http-server"]
 include = ["src/**/*", "README.md", "LICENCE.md", "Cargo.toml", "docs/**/*"]
+# Not published to crates.io since 3.2.0: it depends on the workspace
+# crates, which are not published either. Releases ship as binaries, the
+# Docker image and the GitHub release.
+publish = false
 
 [dependencies]
 # Internal workspace crates
-solidb-types = { path = "crates/solidb-types", version = "3.1.2", features = ["http"] }
-solidb-kv = { path = "crates/solidb-kv", version = "3.1.2", default-features = false }
-solidb-storage = { path = "crates/solidb-storage", version = "3.1.2", default-features = false }
-solidb-cluster = { path = "crates/solidb-cluster", version = "3.1.2" }
-solidb-sdbql = { path = "crates/solidb-sdbql", version = "3.1.2" }
-solidb-sql = { path = "crates/solidb-sql", version = "3.1.2" }
-solidb-cli = { path = "crates/solidb-cli", version = "3.1.2" }
+solidb-types = { path = "crates/solidb-types", version = "3.2.0", features = ["http"] }
+solidb-kv = { path = "crates/solidb-kv", version = "3.2.0", default-features = false }
+solidb-storage = { path = "crates/solidb-storage", version = "3.2.0", default-features = false }
+solidb-cluster = { path = "crates/solidb-cluster", version = "3.2.0" }
+solidb-sdbql = { path = "crates/solidb-sdbql", version = "3.2.0" }
+solidb-sql = { path = "crates/solidb-sql", version = "3.2.0" }
+solidb-cli = { path = "crates/solidb-cli", version = "3.2.0" }
 
 # Async runtime
 tokio = { version = "1.35", features = ["full"] }

@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.2.0](https://github.com/solisoft/solidb/compare/v3.1.2...v3.2.0) (2026-12-01)
 
 ### ⚠ BREAKING CHANGES
 
@@ -16,6 +16,7 @@
 
 ### Changed
 
+- **No longer published to crates.io.** Since the eight-crate split the server depends on workspace crates that are not published; every crate is now `publish = false`, and the CI `publish` job is gone. A release ships the GitHub release, the binaries and the Docker image; `cargo install solidb` stays at 3.1.2.
 - **Engine split into an eight-crate acyclic Cargo workspace.** Extracted `crates/solidb-types`, `crates/solidb-kv` (encapsulating `solistore` and optional `engine-rocksdb`), `crates/solidb-sql`, `crates/solidb-cli` (isolating nine CLI/TUI-only crates from the server manifest), `crates/solidb-storage`, `crates/solidb-cluster`, and `crates/solidb-sdbql` beneath the root `solidb` crate. Eliminated all 17 cross-layer module dependency cycles while keeping root re-exports intact and hot-path release performance flat.
 - **Centralized SDBQL fast-path guards and `CollectionCaps` bitflags.** All six SDBQL execution shortcuts (`raw_scan`, `index_count`, `index_sort`, `scan_collect`, `scan_remove`, `block_scan`) now share one allowlist (`guards.rs`) so new `FOR` or `Query` modifiers automatically bypass shortcuts unless opted in. Write-side capability checks (`holds_documents_only`, `raw_write_ready`) now read one `CollectionCaps(u32)` mask (`caps.rs`) from the cached `IndexMetaSnapshot`, eliminating repeated KV index scans per batch.
 - **Build dependencies trimmed and integration tests consolidated.** Dropped the unused `sanitizer` dependency (18 transitive crates), gated `image`, `cookie`, and `time` behind `--features lua`, consolidated 145 standalone integration test files into 9 thematic harnesses (active test binaries cut from ~159 to 21), and updated dependencies with patched or unyanked releases.
