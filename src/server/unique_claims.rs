@@ -21,6 +21,7 @@ use once_cell::sync::Lazy;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::cluster::election::Writer;
 use crate::cluster::manager::ClusterManager;
 use crate::error::{DbError, DbResult};
 use crate::server::auth::{Claims, CLUSTER_INTERNAL_SUB};
@@ -76,13 +77,21 @@ impl UniqueClaims {
     }
 
     fn claim(&self, claim: &Claim<'_>) -> DbResult<()> {
-        match self.manager.writer_node() {
+        match self.manager.writer() {
             // Alone: this node's own check is the whole check.
-            None => Ok(()),
-            Some(writer) if writer == self.manager.local_node_id() => {
+            Writer::Alone => Ok(()),
+            // A node of a cluster that knows no writer yet (starting, or the
+            // writer changing) cannot tell whether another holds the value
+            // (card #1079).
+            Writer::Unknown => Err(DbError::Unavailable(
+                "unique values are checked by the writer node, and none is elected right \
+                 now; try again in a few seconds"
+                    .to_string(),
+            )),
+            Writer::Node(writer) if writer == self.manager.local_node_id() => {
                 self.hold(claim.collection, claim.key, &claim.tokens)
             }
-            Some(writer) => self.ask(&writer, claim),
+            Writer::Node(writer) => self.ask(&writer, claim),
         }
     }
 
@@ -166,6 +175,9 @@ impl UniqueClaims {
             .unwrap_or(text);
         if status == reqwest::StatusCode::BAD_REQUEST {
             Err(DbError::InvalidDocument(message))
+        } else if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+            // The writer changed: the next attempt asks the new one.
+            Err(DbError::Unavailable(message))
         } else {
             Err(unreachable(format!("{status}: {message}")))
         }
@@ -193,6 +205,9 @@ pub async fn unique_claim(
             "only a node of the cluster claims unique values".to_string(),
         ));
     }
+    // Only the writer holds values: a node that lost the lease, or has not
+    // caught up since it was elected, would hold them against stale data.
+    crate::server::writer_election::ensure_writer(state.cluster_manager.as_ref())?;
     let collection = state.storage.get_collection(&req.collection).ok();
     // A collection not here yet (created on the asking node, not
     // replicated) has nothing to conflict with, nor an index to read the

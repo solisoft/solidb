@@ -48,6 +48,9 @@
                  <p class="text-gray-400 leading-relaxed">
                    Replication batches are sized by encoded bytes (at most 8&nbsp;MB per batch) rather than by entry count, and an entry too large for one frame is split into chunks, so one big document never stalls the stream. Signed cluster messages carry a timestamp and nonce and are rejected if replayed.
                  </p>
+                 <p class="text-gray-400 leading-relaxed">
+                   Each node keeps in its replication log the writes of the other nodes it applied, and serves them to its peers: a write that reached one survivor reaches all of them, even when the node that took it is lost before the others pulled it. A node whose data directory was lost can be started again empty, under the same node id: it rebuilds from its peers, and what it writes next is replicated as before. What it had acknowledged and not yet sent to anyone is lost, as with any asynchronous replication.
+                 </p>
                </div>
             </div>
 
@@ -141,7 +144,7 @@
               Every node takes writes, and the other nodes apply each one as it was written, without checking it again, because entries can arrive out of order.
             </p>
             <p class="text-gray-300 leading-relaxed">
-              A <strong>unique index</strong> holds across the cluster. A node checks a new value against its own data, then has the <strong>writer node</strong> (the live node with the lowest id, which also runs every <a href="/docs/transactions#distributed-transactions" class="text-indigo-400 hover:text-indigo-300">transaction</a>) check it against its data and hold it for the document for a minute, until the document is replicated there. The same value written to another document through another node in the meantime is refused with 400, as a duplicate on one node is. This costs a round trip to the writer for each write that sets a unique value on another node. A node that cannot reach the writer refuses those writes rather than risk a duplicate. A value held for a write that then failed stays held for that minute.
+              A <strong>unique index</strong> holds across the cluster. A node checks a new value against its own data, then has the <strong>writer node</strong> (the node a majority of the cluster elected, which also runs every <a href="/docs/transactions#distributed-transactions" class="text-indigo-400 hover:text-indigo-300">transaction</a>) check it against its data and hold it for the document for a minute, until the document is replicated there. The same value written to another document through another node in the meantime is refused with 400, as a duplicate on one node is. This costs a round trip to the writer for each write that sets a unique value on another node. A node that cannot reach the writer, or that knows no writer yet (it has just started, or a new one is being elected), refuses those writes with 503 rather than risk a duplicate. A value held for a write that then failed stays held for that minute.
             </p>
             <p class="text-gray-300 leading-relaxed">
               A <strong>foreign key</strong> is checked by the node that takes a write. On one node it always holds; across nodes it holds as long as two nodes do not accept conflicting writes at the same moment. When they do &mdash; a child inserted on one node while its parent is deleted on another &mdash; both writes succeed, and every node ends with the orphan. Nothing repairs it, and two checks find what a constraint let through, here or from before this version:

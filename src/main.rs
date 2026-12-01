@@ -885,8 +885,6 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
     // Cluster State
     let cluster_state = solidb::cluster::state::ClusterState::new(node_id.clone());
 
-    // Cluster Manager
-    // Replication Log (Create BEFORE Manager)
     // Replication Log (Create BEFORE Manager)
     let replication_log = Arc::new(
         solidb::sync::log::SyncLog::new_with_options(
@@ -897,6 +895,16 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
         )
         .map_err(|e| anyhow::anyhow!("Failed to init replication log: {}", e))?,
     );
+    // A new log (first start, or a data directory lost): number it above
+    // any log this node had before, or peers that remember its old log
+    // would skip its entries as already applied (card #1082). A node
+    // started without --peer may still be a cluster's seed.
+    {
+        let start = chrono::Utc::now().timestamp_micros().max(1) as u64;
+        if replication_log.number_from_if_new(start) {
+            tracing::info!("Replication log is new: its entries are numbered from {start}");
+        }
+    }
     if args.no_sync_log {
         tracing::warn!(
             "Sync log is DISABLED via --no-sync-log; do not use this flag on a node participating in replication"
@@ -911,6 +919,7 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
         Some(replication_log.clone()),
         Some(Arc::new(storage.clone())),
     ));
+    cluster_manager.set_configured_peers(args.peers.len());
 
     // 4. Start Background Tasks
 

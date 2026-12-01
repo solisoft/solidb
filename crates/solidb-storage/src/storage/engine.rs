@@ -23,7 +23,7 @@ pub const META_CF: &str = "_meta";
 /// on-disk counts can be trusted and the full recount skipped. Its absence —
 /// a crash, a kill, or a first boot — triggers the recount. Deleting it during
 /// startup is what makes a crash *after* a clean start still recount.
-const CLEAN_SHUTDOWN_KEY: &str = "shutdown:clean";
+pub(crate) const CLEAN_SHUTDOWN_KEY: &str = "shutdown:clean";
 
 pub use solidb_kv::profile::{profile, set_engine_profile, EngineProfile};
 
@@ -337,6 +337,9 @@ impl StorageEngine {
     /// Called on shutdown to ensure counts and the throttled vector-index
     /// persistence window are durable across a graceful restart.
     pub fn flush_all_stats(&self) {
+        // A count that changes from here on clears the marker set below
+        // (card #1084): the server may still be applying writes.
+        super::collection::core::begin_closing(&self.db);
         let databases = self.list_databases();
 
         for db_name in databases {
@@ -360,6 +363,14 @@ impl StorageEngine {
         // them instead of walking every `doc:` key. Written *after* the flush
         // so the marker can never outrank the data it vouches for.
         self.set_clean_shutdown_marker();
+        // A write counted between the flush above and the marker: the
+        // marker would vouch for a count without it.
+        if super::collection::core::changed_while_closing(&self.db) {
+            if let Some(meta_cf) = self.db.cf_handle(META_CF) {
+                let _ = self.db.delete_cf(&meta_cf, CLEAN_SHUTDOWN_KEY.as_bytes());
+            }
+            tracing::info!("Writes landed during the shutdown: the next start recounts");
+        }
 
         tracing::info!("Flushed all collection stats to disk");
     }
@@ -1249,6 +1260,7 @@ impl Drop for StorageEngine {
         if last {
             super::foreign_keys::forget_engine(&self.db);
             super::counters::forget_local(&self.db);
+            super::collection::core::forget_closing(&self.db);
             // The thread that seals column blocks holds collections of this
             // database while it works: joined before the database closes.
             super::blocks::stop_sealer(&self.db);

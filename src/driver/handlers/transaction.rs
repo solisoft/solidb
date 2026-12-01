@@ -34,10 +34,13 @@ pub async fn begin(
     database: String,
     isolation_level: IsolationLevel,
 ) -> Response {
-    if let Some(writer) = super::tx_remote::writer_elsewhere(handler) {
-        return super::tx_remote::begin(handler, writer, database, isolation_level).await;
+    match super::tx_remote::writer_elsewhere(handler) {
+        Err(e) => Response::error(e),
+        Ok(Some(writer)) => {
+            super::tx_remote::begin(handler, writer, database, isolation_level).await
+        }
+        Ok(None) => handle_begin_transaction(handler, database, isolation_level),
     }
-    handle_begin_transaction(handler, database, isolation_level)
 }
 
 /// Roll a transaction back, wherever it lives.
@@ -77,6 +80,9 @@ pub fn handle_commit_transaction(handler: &mut DriverHandler, tx_id: String) -> 
 pub async fn handle_commit(handler: &mut DriverHandler, tx_id: String) -> Response {
     if let Some(remote) = handler.remote_transactions.remove(&tx_id) {
         return super::tx_remote::commit(handler, remote, tx_id).await;
+    }
+    if let Err(e) = super::tx_remote::may_commit_here(handler) {
+        return Response::error(e);
     }
     if !commits_in_groups(handler) {
         return handle_commit_transaction(handler, tx_id);

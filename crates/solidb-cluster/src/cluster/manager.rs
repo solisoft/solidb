@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tracing::{error, info};
 
@@ -36,6 +36,11 @@ pub struct ClusterManager {
         Arc<crate::sync::state::SyncState>,
         tokio::sync::mpsc::Sender<crate::sync::worker::SyncCommand>,
     )>,
+    /// Who the writer is (cards #1079–#1081).
+    election: super::election::Election,
+    /// How many peers the node was started with (`--peer`): it belongs to
+    /// a cluster before it has heard from any of them.
+    configured_peers: std::sync::atomic::AtomicUsize,
 }
 
 impl ClusterManager {
@@ -49,7 +54,11 @@ impl ClusterManager {
         // Add local node to state
         state.add_member(local_node.clone(), NodeStatus::Active);
 
+        let election =
+            super::election::Election::new(local_node.id.clone(), std::time::Instant::now());
         Self {
+            election,
+            configured_peers: std::sync::atomic::AtomicUsize::new(0),
             local_node,
             state,
             transport,
@@ -69,28 +78,137 @@ impl ClusterManager {
         let _ = self.sync.set((state, commands));
     }
 
-    /// The node that takes every transaction of the cluster (card #1074):
-    /// the healthy node with the lowest id, this one included. Transactions
-    /// committed on several nodes were each checked against their own
-    /// node's data only, so two of them could both commit over the same
-    /// document. `None` when this node replicates with nobody.
-    pub fn writer_node(&self) -> Option<String> {
-        let now = chrono::Utc::now().timestamp_millis() as u64;
-        let members = self.state.get_all_members();
-        if members.len() < 2 {
-            return None;
+    /// The node was started with `n` peers: it belongs to a cluster.
+    pub fn set_configured_peers(&self, n: usize) {
+        self.configured_peers
+            .store(n, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// How many nodes the cluster has, as far as this one knows: its
+    /// members, the peers it ever replicated with, the peers it was started
+    /// with. A majority of it elects the writer.
+    pub fn cluster_size(&self) -> usize {
+        let mut ids: HashSet<String> = self
+            .state
+            .get_all_members()
+            .into_iter()
+            .map(|m| m.node.id)
+            .collect();
+        if let Some((sync, _)) = self.sync.get() {
+            ids.extend(sync.get_peers().into_iter().map(|p| p.node_id));
         }
-        members
+        ids.insert(self.local_node.id.clone());
+        ids.len().max(
+            self.configured_peers
+                .load(std::sync::atomic::Ordering::Relaxed)
+                + 1,
+        )
+    }
+
+    /// The node that takes every transaction of the cluster and checks its
+    /// unique values (cards #1074, #1075): the holder of a lease a
+    /// majority granted (`cluster::election`).
+    pub fn writer(&self) -> super::election::Writer {
+        self.election
+            .writer(self.cluster_size(), std::time::Instant::now())
+    }
+
+    /// How many live nodes have an id lower than this one: the order in
+    /// which nodes stand for election.
+    fn election_rank(&self) -> usize {
+        let now = chrono::Utc::now().timestamp_millis() as u64;
+        self.state
+            .get_all_members()
             .into_iter()
             .filter(|m| {
-                m.node.id == self.local_node.id
-                    || (matches!(m.status, NodeStatus::Active | NodeStatus::Syncing)
-                        && now.saturating_sub(m.last_heartbeat) <= 30_000)
+                m.node.id < self.local_node.id
+                    && !matches!(m.status, NodeStatus::Dead | NodeStatus::Leaving)
+                    && now.saturating_sub(m.last_heartbeat) <= 5_000
             })
-            // A node marks itself `Syncing` for every pull it makes: that
-            // must not move the writer. One still joining cannot be it.
-            .map(|m| m.node.id)
-            .min()
+            .count()
+    }
+
+    /// How far this node has applied each origin's log, its own log's head
+    /// under its own id.
+    pub fn applied_positions(&self) -> HashMap<String, u64> {
+        let mut applied: HashMap<String, u64> = self
+            .sync
+            .get()
+            .map(|(sync, _)| sync.origin_sequences().into_iter().collect())
+            .unwrap_or_default();
+        if let Some(log) = &self.replication_log {
+            applied.insert(self.local_node.id.clone(), log.own_sequence());
+        }
+        applied
+    }
+
+    /// Another node asks for this one's vote, or renews its lease.
+    pub fn election_request(
+        &self,
+        req: &super::election::LeaseRequest,
+    ) -> super::election::LeaseAnswer {
+        self.election
+            .on_request(req, std::time::Instant::now(), self.applied_positions())
+    }
+
+    /// One round of the election: renew the lease or stand for it, and,
+    /// newly elected, pull until caught up. Every
+    /// [`super::election::TICK`], from `server::writer_election`.
+    pub async fn election_tick(&self, secret: &str) {
+        let size = self.cluster_size();
+        let now = std::time::Instant::now();
+        if let Some(req) = self.election.plan(size, self.election_rank(), now) {
+            let asked = std::time::Instant::now();
+            let peers: Vec<(String, String)> = self
+                .state
+                .get_all_members()
+                .into_iter()
+                .filter(|m| m.node.id != self.local_node.id && !m.node.api_address.is_empty())
+                .map(|m| (m.node.id, m.node.api_address))
+                .collect();
+            let client = crate::storage::http_client::get_http_client();
+            let asks = peers.iter().map(|(_, address)| {
+                let url = super::http::peer_url(address, "/_api/cluster/writer-lease");
+                let req = &req;
+                let client = client.clone();
+                async move {
+                    let r = client
+                        .post(url)
+                        .header("X-Cluster-Secret", secret)
+                        .header("X-Shard-Direct", "true")
+                        .json(req)
+                        .timeout(super::election::TICK * 2)
+                        .send()
+                        .await
+                        .ok()?;
+                    if !r.status().is_success() {
+                        return None;
+                    }
+                    r.json::<super::election::LeaseAnswer>().await.ok()
+                }
+            });
+            let answers: Vec<super::election::LeaseAnswer> = futures::future::join_all(asks)
+                .await
+                .into_iter()
+                .flatten()
+                .collect();
+            self.election.on_answers(
+                &req,
+                asked,
+                &answers,
+                size,
+                &self.applied_positions(),
+                std::time::Instant::now(),
+            );
+        }
+        let behind = self
+            .election
+            .catch_up(&self.applied_positions(), std::time::Instant::now());
+        if !behind.is_empty() {
+            if let Some((_, commands)) = self.sync.get() {
+                let _ = commands.try_send(crate::sync::worker::SyncCommand::SyncNow);
+            }
+        }
     }
 
     /// Wait until this node has applied `origin`'s log up to `sequence`,
@@ -891,6 +1009,7 @@ impl ClusterManager {
 #[cfg(test)]
 mod writer_tests {
     use super::*;
+    use crate::cluster::election::Writer;
     use crate::cluster::transport::TcpTransport;
 
     fn manager(local: &str) -> ClusterManager {
@@ -904,43 +1023,24 @@ mod writer_tests {
         )
     }
 
-    fn join(m: &ClusterManager, id: &str, status: NodeStatus) {
-        m.state.add_member(
-            Node::new(id.to_string(), String::new(), String::new()),
-            status.clone(),
-        );
-        m.state.update_heartbeat(id, 0, None);
-        m.state.mark_status(id, status);
-    }
-
-    /// Card #1074: one node takes the cluster's transactions, the live one
-    /// with the lowest id. A node pulling from its peers marks itself
-    /// `Syncing` for the pull: that must not move the writer. A node still
-    /// joining, or silent past the heartbeat timeout, cannot be it.
+    /// Card #1079: a node started with peers belongs to a cluster before
+    /// it has heard from any: there is no writer yet, not "itself, alone".
     #[test]
-    fn the_writer_is_the_lowest_live_node() {
-        let m = manager("n2");
-        assert_eq!(m.writer_node(), None, "alone, there is no writer");
-        join(&m, "n3", NodeStatus::Active);
-        assert_eq!(m.writer_node().as_deref(), Some("n2"));
-        join(&m, "n1", NodeStatus::Syncing);
-        assert_eq!(m.writer_node().as_deref(), Some("n1"));
-        m.state.mark_status("n1", NodeStatus::Joining);
-        assert_eq!(m.writer_node().as_deref(), Some("n2"));
-        m.state.mark_status("n1", NodeStatus::Dead);
-        assert_eq!(m.writer_node().as_deref(), Some("n2"));
-        join(&m, "n0", NodeStatus::Active);
-        m.state
-            .members
-            .write()
-            .unwrap()
-            .get_mut("n0")
-            .unwrap()
-            .last_heartbeat = 0;
-        assert_eq!(
-            m.writer_node().as_deref(),
-            Some("n2"),
-            "silent for too long"
+    fn a_node_with_peers_is_never_alone() {
+        let m = manager("n3");
+        assert_eq!(m.writer(), Writer::Alone);
+        m.set_configured_peers(1);
+        assert_eq!(m.cluster_size(), 2);
+        assert_eq!(m.writer(), Writer::Unknown);
+        m.state.add_member(
+            Node::new("n1".into(), String::new(), String::new()),
+            NodeStatus::Active,
         );
+        m.state.add_member(
+            Node::new("n2".into(), String::new(), String::new()),
+            NodeStatus::Active,
+        );
+        assert_eq!(m.cluster_size(), 3);
+        assert_eq!(m.writer(), Writer::Unknown);
     }
 }

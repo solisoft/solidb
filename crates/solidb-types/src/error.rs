@@ -58,6 +58,11 @@ pub enum DbError {
     #[error("Network error: {0}")]
     NetworkError(String),
 
+    /// Retry later: what the request needs is not there for now (in a
+    /// cluster, the writer node while one is elected). HTTP 503.
+    #[error("Unavailable: {0}")]
+    Unavailable(String),
+
     // Transaction errors
     #[error("Transaction '{0}' not found")]
     TransactionNotFound(String),
@@ -124,6 +129,7 @@ impl IntoResponse for DbError {
             DbError::OperationNotSupported(msg) => (StatusCode::NOT_IMPLEMENTED, msg.clone()),
             DbError::TransactionTimeout(_) => (StatusCode::REQUEST_TIMEOUT, self.to_string()),
             DbError::Timeout(_) => (StatusCode::GATEWAY_TIMEOUT, self.to_string()),
+            DbError::Unavailable(msg) => (StatusCode::SERVICE_UNAVAILABLE, msg.clone()),
             DbError::ScriptError { status, message } => (
                 StatusCode::from_u16(*status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
                 message.clone(),

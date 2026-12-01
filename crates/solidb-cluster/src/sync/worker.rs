@@ -123,6 +123,22 @@ pub struct Replayed {
     pub last_timestamp: Option<u64>,
 }
 
+/// One lock per origin, taken while a pulled batch of its entries is
+/// checked, applied and relayed (`apply_pulled_entries`), always in the
+/// origins' order.
+fn origin_lock(origin: &str) -> Arc<tokio::sync::Mutex<()>> {
+    static LOCKS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    > = std::sync::OnceLock::new();
+    LOCKS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(origin.to_string())
+        .or_default()
+        .clone()
+}
+
 pub struct SyncWorker {
     storage: Arc<StorageEngine>,
     state: Arc<SyncState>,
@@ -728,7 +744,36 @@ impl SyncWorker {
             current_sequence
         );
 
-        self.apply_in_batches(&entries).await?;
+        // Peers are pulled at once, and with relayed entries two of them
+        // may carry the same origin's writes: what is already here and the
+        // write of what is not must not interleave between the two, or an
+        // older write of that origin lands over a newer one (card #1083).
+        let mut origins: Vec<&str> = entries
+            .iter()
+            .map(|e| e.origin_node.as_str())
+            .filter(|o| *o != self.local_node_id)
+            .collect();
+        origins.sort_unstable();
+        origins.dedup();
+        let mut held = Vec::with_capacity(origins.len());
+        for origin in origins {
+            held.push(origin_lock(origin).lock_owned().await);
+        }
+        let relay = self.accept_pulled(peer_addr, &entries);
+        let accepted: Vec<SyncEntry> = entries
+            .iter()
+            .zip(&relay)
+            .filter(|(_, r)| r.is_some())
+            .map(|(e, _)| e.clone())
+            .collect();
+        self.apply_in_batches(&accepted).await?;
+        self.relay(
+            accepted
+                .iter()
+                .zip(relay.iter().flatten())
+                .filter(|(_, r)| **r),
+        );
+        drop(held);
 
         // Only update the cursor if we ACTUALLY received entries.
         // We must NOT update to current_sequence if entries are empty, because that implies
@@ -750,6 +795,77 @@ impl SyncWorker {
             .max()
             .unwrap_or(after_seq);
         Ok(current_sequence > latest_we_have)
+    }
+
+    /// Which of the entries pulled from `peer_addr` to apply (card #1083):
+    /// `None` to leave out, `Some(relay)` to apply, `relay` when this node
+    /// did not have it and keeps it in its log for the others.
+    ///
+    /// A peer's log holds its own entries and those of other origins it
+    /// applied, so that a write of a node that is lost still reaches every
+    /// survivor from any one that has it. This node's own entries, back from
+    /// a peer, are left out. Another origin's entry relayed by the peer is
+    /// taken only when it is the next of that origin this node lacks: the
+    /// peer's copy may start after a gap (it joined later), and taking an
+    /// entry past the gap would mark the ones in it as applied. Those then
+    /// come from the origin itself.
+    fn accept_pulled(&self, peer_addr: &str, entries: &[SyncEntry]) -> Vec<Option<bool>> {
+        let peer = self
+            .state
+            .get_peers()
+            .into_iter()
+            .find(|p| p.sync_address == peer_addr)
+            .map(|p| p.node_id);
+        let mut next: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+        entries
+            .iter()
+            .map(|e| {
+                if e.origin_node == self.local_node_id {
+                    return None;
+                }
+                let have = *next.entry(e.origin_node.clone()).or_insert_with(|| {
+                    self.state
+                        .applied_from(&e.origin_node)
+                        .max(self.state.snapshot_floor_of(&e.origin_node))
+                });
+                if e.origin_sequence <= have {
+                    // Already here: the apply path skips it.
+                    return Some(false);
+                }
+                let direct = peer.as_deref().is_none_or(|p| p == e.origin_node);
+                if !direct && e.origin_sequence != have + 1 {
+                    return None;
+                }
+                next.insert(e.origin_node.clone(), e.origin_sequence);
+                Some(true)
+            })
+            .collect()
+    }
+
+    /// Keep the entries of other origins this node just applied in its own
+    /// log, for the peers that pull from it (card #1083).
+    /// `SOLIDB_RELAY_REPLICATION=0` turns it off.
+    fn relay<'a>(&self, entries: impl Iterator<Item = (&'a SyncEntry, &'a bool)>) {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var("SOLIDB_RELAY_REPLICATION").as_deref() != Ok("0")) {
+            return;
+        }
+        let kept: Vec<super::log::LogEntry> = entries
+            .map(|(e, _)| super::log::LogEntry {
+                sequence: 0,
+                node_id: e.origin_node.clone(),
+                database: e.database.clone(),
+                collection: e.collection.clone(),
+                operation: e.operation,
+                key: e.document_key.clone(),
+                data: e.document_data.clone(),
+                timestamp: e.hlc_ts,
+                origin_sequence: Some(e.origin_sequence),
+            })
+            .collect();
+        if !kept.is_empty() {
+            self.sync_log.append_batch(kept);
+        }
     }
 
     /// Apply the writes of one transaction (the entries after its
@@ -1941,7 +2057,7 @@ impl SyncWorker {
         // it, and replaying a write the documents already hold is harmless.
         let mut origins = state.origin_sequences();
         origins.retain(|(origin, _)| origin != sync_log.node_id());
-        origins.push((sync_log.node_id().to_string(), sync_log.current_sequence()));
+        origins.push((sync_log.node_id().to_string(), sync_log.own_sequence()));
 
         // Enumerate databases and collections
         let databases = storage.list_databases();

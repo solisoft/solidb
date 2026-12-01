@@ -178,7 +178,7 @@ impl Collection {
             super::saturating_sub_usize(&self.doc_count, deleted);
         }
         if inserted + deleted > 0 {
-            self.count_dirty.store(true, Ordering::Relaxed);
+            self.count_changed();
         }
         if has_vectors {
             self.persist_vector_indexes_throttled();

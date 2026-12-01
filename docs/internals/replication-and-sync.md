@@ -89,10 +89,39 @@ whose payload is `{"writes": n}`, the `n` document entries right after it
 
 ## The writer node (cards #1074, #1075)
 
-`ClusterManager::writer_node`: the lowest id among the members that are
-`Active` or `Syncing` (a node marks itself `Syncing` for every pull, which
-must not move the writer) and heard from in the last 30 s, this node
-included; `None` alone.
+`ClusterManager::writer()` → `cluster::election::Writer`: `Alone` (a
+cluster of one), `Unknown` (no writer right now: wait, answer 503), or
+`Node(id)`. The writer is elected (cards #1079–#1081, found by
+`faults cluster`):
+
+- **Lease from a majority.** `server::writer_election` runs
+  `ClusterManager::election_tick` every `TICK` (500 ms), over
+  `POST /_api/cluster/writer-lease` (cluster secret only). A voter grants
+  one candidate per term and *promises* (`PROMISE`, 4 s) not to grant
+  another; the leader renews every tick and counts its lease (`LEASE`,
+  2 s) from the moment it *asked*, so it expires before any voter is free.
+  The cluster's size is the members, the persisted sync peers and the
+  `--peer` count (`set_configured_peers`), whichever is larger: a node
+  started with peers is never `Alone`.
+- **Sticky.** A follower campaigns only once its promise has run out and
+  the leader has been silent for `DEAD` (3 s), after `RANK_DELAY` per live
+  node with a lower id. A node grants nothing for `PROMISE` after it
+  starts (it may have promised before it restarted). A returning node with
+  a lower id does not take the place back.
+- **Catch-up.** Votes carry the voter's `applied_positions()` (its
+  `origin_sequences`, and its own log's `own_sequence` under its own id).
+  The new leader is `Unknown` until it has applied that much from every
+  origin (sending `SyncNow` meanwhile), at most `CATCH_UP` (15 s).
+- **Checked at the commit.** `writer_election::ensure_writer` runs in
+  `commit_transaction`, in the driver's local commit, in `unique_claim`,
+  and for a request passed on with `X-Solidb-On-Behalf-Of` (which is
+  never passed on again: a node that is not the writer answers 503).
+  A writer paused past its lease commits nothing when it wakes.
+
+Not covered (card #1086, seen by `faults cluster` `writer-crash`): the
+writer acknowledges a commit before any peer has it. Killed right after,
+it is lost; if the writer returns, its peers apply it in arrival order over
+newer writes (#1078). Writes outside transactions are taken by any node.
 
 - **Transactions** run there. `server::tx_forward::tx_writer_forward` (a
   route layer inside auth and authz) passes any request under
@@ -103,7 +132,8 @@ included; `None` alone.
   it lands, so two nodes that disagree for a moment do not bounce it. The
   driver does the same through `driver::handlers::tx_remote` (the
   connection keeps `remote_transactions`).
-- **Read your writes**: the commit answers `X-Solidb-Log-Sequence`; the
+- **Read your writes**: the commit answers `X-Solidb-Log-Sequence` (the
+  writer's `SyncLog::own_sequence`); the
   node that passed it on waits (`ClusterManager::await_applied`, which
   sends `SyncCommand::SyncNow`) until `SyncState::applied_from(writer)`
   reaches it, up to 5 s.
@@ -117,3 +147,29 @@ included; `None` alone.
   are not arbitrated.
 - Sync frames are one write (`ConnectionPool::write_message`): a separate
   5-byte header made Nagle hold the body for a delayed ACK, 40 ms each way.
+
+## Writes relayed by every node (card #1083)
+
+A node pulled each origin's writes from that origin only: a write that had
+reached one survivor and not another never reached the second once its
+node was lost. Now `SyncWorker::relay` appends every entry of another
+origin it accepts to its own log, with `node_id` = the origin and
+`origin_sequence` = the origin's number (`SOLIDB_RELAY_REPLICATION=0`
+turns it off). A node's own entries are numbered apart (`SyncLog::own`,
+persisted under `_meta:own`, outside the entry prefix), contiguously, so
+that `accept_pulled` can take another origin's entry from a peer only when
+it is the next one this node lacks (`applied_from`, or the snapshot floor,
+plus one): a peer's copy that starts after a gap would otherwise mark the
+gap as applied. Entries from the peer itself are taken as before, and this
+node's own entries coming back are left out. Everything this node's
+commit, election and full sync say about its own log uses `own_sequence`,
+never the log position (`current_sequence`), which pull cursors and
+pruning keep using.
+
+## A new log numbers from the clock (card #1082)
+
+A node started empty under a node id its peers know would number its new
+log from 1, below what they had applied of its old one: they skipped every
+new entry. `main` calls `SyncLog::number_from_if_new(now in µs)`: a log
+that has never held an entry starts its log position and own numbering
+there, above any log the node had before.

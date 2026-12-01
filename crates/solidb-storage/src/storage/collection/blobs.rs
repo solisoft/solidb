@@ -40,7 +40,7 @@ impl Collection {
 
         if !exists {
             self.chunk_count.fetch_add(1, Ordering::Relaxed);
-            self.count_dirty.store(true, Ordering::Relaxed);
+            self.count_changed();
         }
 
         Ok(())
@@ -103,7 +103,7 @@ impl Collection {
             // Saturating: a counter that didn't observe the matching inserts
             // must floor at 0, not wrap to u64::MAX.
             super::saturating_sub_usize(&self.chunk_count, count);
-            self.count_dirty.store(true, Ordering::Relaxed);
+            self.count_changed();
         }
 
         Ok(())
@@ -187,7 +187,7 @@ impl Collection {
 
         self.chunk_count
             .fetch_add(total_chunks as usize, Ordering::Relaxed);
-        self.count_dirty.store(true, Ordering::Relaxed);
+        self.count_changed();
 
         Ok(sizes)
     }

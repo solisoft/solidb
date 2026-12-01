@@ -4,6 +4,7 @@ pub mod http;
 pub mod websocket_client;
 
 // Cluster management
+pub mod election;
 pub mod health;
 pub mod manager;
 pub mod node;

@@ -44,16 +44,27 @@ pub async fn tx_writer_forward(
     req: Request<Body>,
     next: Next,
 ) -> Response {
-    // Passed on already: run here, whoever this node thinks the writer is,
-    // so that two nodes that disagree for a moment never bounce it.
-    if !in_transaction(&req) || req.headers().contains_key(ON_BEHALF_OF_HEADER) {
+    if !in_transaction(&req) {
         return next.run(req).await;
     }
     let Some(manager) = state.cluster_manager.clone() else {
         return next.run(req).await;
     };
-    let Some(writer) = manager.writer_node() else {
-        return next.run(req).await;
+    // Passed on already: never passed on again, so two nodes that disagree
+    // for a moment do not bounce it. It runs here only if this node is the
+    // writer; a writer whose lease has gone answers 503 (card #1081).
+    if req.headers().contains_key(ON_BEHALF_OF_HEADER) {
+        return match super::writer_election::ensure_writer(Some(&manager)) {
+            Ok(()) => next.run(req).await,
+            Err(e) => e.into_response(),
+        };
+    }
+    let writer = match manager.writer() {
+        crate::cluster::election::Writer::Alone => return next.run(req).await,
+        crate::cluster::election::Writer::Unknown => {
+            return super::writer_election::no_writer().into_response()
+        }
+        crate::cluster::election::Writer::Node(writer) => writer,
     };
     if writer == manager.local_node_id() {
         return next.run(req).await;

@@ -385,6 +385,17 @@ impl SyncState {
                 .is_some_and(|floor| *floor >= origin_seq)
     }
 
+    /// Up to which of `origin`'s sequences the full sync this node started
+    /// from held its documents (0: none).
+    pub fn snapshot_floor_of(&self, origin: &str) -> u64 {
+        self.snapshot_floor
+            .read()
+            .unwrap()
+            .get(origin)
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// How far this node has applied `origin`'s own log: the highest of
     /// its sequences applied here.
     pub fn applied_from(&self, origin: &str) -> u64 {

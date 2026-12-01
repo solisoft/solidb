@@ -30,15 +30,28 @@ pub(crate) struct Writer {
     manager: std::sync::Arc<crate::cluster::manager::ClusterManager>,
 }
 
-pub(crate) fn writer_elsewhere(handler: &DriverHandler) -> Option<Writer> {
-    let manager = handler
+/// The writer node when it is another one, `None` to run here; an error
+/// while no writer is elected (cards #1079, #1081).
+pub(crate) fn writer_elsewhere(handler: &DriverHandler) -> Result<Option<Writer>, DriverError> {
+    let Some(manager) = handler
         .shard_coordinator
-        .as_ref()?
-        .cluster_manager()?
-        .clone();
-    let node = manager.writer_node()?;
+        .as_ref()
+        .and_then(|c| c.cluster_manager())
+        .cloned()
+    else {
+        return Ok(None);
+    };
+    let node = match manager.writer() {
+        crate::cluster::election::Writer::Alone => return Ok(None),
+        crate::cluster::election::Writer::Unknown => {
+            return Err(DriverError::TransactionError(
+                crate::server::writer_election::no_writer().to_string(),
+            ))
+        }
+        crate::cluster::election::Writer::Node(node) => node,
+    };
     if node == manager.local_node_id() {
-        return None;
+        return Ok(None);
     }
     let secret = handler
         .storage
@@ -46,15 +59,31 @@ pub(crate) fn writer_elsewhere(handler: &DriverHandler) -> Option<Writer> {
         .and_then(|c| c.keyfile.clone())
         .unwrap_or_default();
     if secret.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let address = manager.get_node_api_address(&node)?;
-    Some(Writer {
+    let Some(address) = manager.get_node_api_address(&node) else {
+        return Err(DriverError::TransactionError(format!(
+            "the writer node {node} has no known address; try again"
+        )));
+    };
+    Ok(Some(Writer {
         node,
         address,
         secret,
         manager,
-    })
+    }))
+}
+
+/// Whether a transaction held here may commit: this node is alone, or the
+/// writer with its lease (card #1081).
+pub(crate) fn may_commit_here(handler: &DriverHandler) -> Result<(), DriverError> {
+    let manager = handler
+        .shard_coordinator
+        .as_ref()
+        .and_then(|c| c.cluster_manager())
+        .cloned();
+    crate::server::writer_election::ensure_writer(manager.as_ref())
+        .map_err(|e| DriverError::TransactionError(e.to_string()))
 }
 
 fn writer_of(handler: &DriverHandler, remote: &RemoteTx) -> Result<Writer, DriverError> {

@@ -24,6 +24,7 @@ pub mod trigger_handlers;
 pub mod tx_forward;
 pub mod unique_claims;
 pub mod upload_session;
+pub mod writer_election;
 
 pub use authorization::{
     AuthorizationService, Permission, PermissionAction, PermissionScope, Role, UserRole,

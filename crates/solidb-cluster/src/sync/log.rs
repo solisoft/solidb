@@ -40,6 +40,11 @@ fn decode_entry(bytes: &[u8]) -> Option<LogEntry> {
     }
 }
 const SEQ_KEY: &[u8] = b"sync_log:_sequence";
+/// The number of this node's own last entry (card #1083): the log also
+/// holds entries of other origins it relays, so its own entries are no
+/// longer numbered by their place in it. Outside `LOG_PREFIX`, like
+/// `ACTIVE_KEY`.
+const OWN_KEY: &[u8] = b"_meta:own";
 /// Present once the log has been activated (see [`SyncLog::defer_until_needed`]).
 /// Outside `LOG_PREFIX`, so no entry scan or prune ever sees it.
 const ACTIVE_KEY: &[u8] = b"_meta:active";
@@ -133,6 +138,9 @@ pub struct SyncLog {
     db: Arc<DB>,
     node_id: String,
     sequence: Arc<RwLock<u64>>,
+    /// The origin sequence of this node's own last entry. Taken under
+    /// `sequence`'s lock.
+    own: Arc<RwLock<u64>>,
     cache: Arc<RwLock<VecDeque<LogEntry>>>,
     max_cache_size: usize,
     /// When true, append/append_batch are no-ops. Used in standalone mode
@@ -173,11 +181,21 @@ impl SyncLog {
             }
             _ => 0,
         };
+        // A log written before entries were relayed held only this node's
+        // own, numbered by their place.
+        let own = match db.get(OWN_KEY) {
+            Ok(Some(bytes)) => {
+                let arr: [u8; 8] = bytes.as_slice().try_into().unwrap_or([0u8; 8]);
+                u64::from_be_bytes(arr)
+            }
+            _ => sequence,
+        };
 
         let log = Self {
             db,
             node_id,
             sequence: Arc::new(RwLock::new(sequence)),
+            own: Arc::new(RwLock::new(own)),
             cache: Arc::new(RwLock::new(VecDeque::with_capacity(max_cache_size))),
             max_cache_size,
             disabled,
@@ -187,6 +205,31 @@ impl SyncLog {
 
         log.load_cache();
         Ok(log)
+    }
+
+    /// Number this log's entries from `start` when it has never held one
+    /// (card #1082). A node whose data directory was lost and that starts
+    /// again under the same node id would number from 1, and its peers,
+    /// which remember having applied its log up to a far higher sequence,
+    /// would take every new entry for one they already had. Started from
+    /// the clock in microseconds, a new log numbers above any log this node
+    /// ever had before. Whether it changed anything.
+    pub fn number_from_if_new(&self, start: u64) -> bool {
+        let mut seq = self.sequence.write().unwrap();
+        if *seq != 0 || self.db.get(SEQ_KEY).ok().flatten().is_some() {
+            return false;
+        }
+        let mut batch = KvBatch::default();
+        let default_cf = self.db.default_cf();
+        batch.put_cf(&default_cf, SEQ_KEY, start.to_be_bytes());
+        batch.put_cf(&default_cf, OWN_KEY, start.to_be_bytes());
+        if let Err(e) = self.db.write(batch) {
+            tracing::error!("SyncLog: could not record its first sequence: {}", e);
+            return false;
+        }
+        *seq = start;
+        *self.own.write().unwrap() = start;
+        true
     }
 
     /// Load recent entries into cache
@@ -228,6 +271,8 @@ impl SyncLog {
         if entry.node_id.is_empty() {
             entry.node_id = self.node_id.clone();
         }
+        let mut own = self.own.write().unwrap();
+        self.number_own(&mut entry, &mut own);
 
         // Use a single KvBatch so the entry and the bumped sequence go
         // through one `db.write` (one fsync) instead of two independent
@@ -240,6 +285,8 @@ impl SyncLog {
         let default_cf = self.db.default_cf();
         batch.put_cf(&default_cf, key.as_bytes(), &value);
         batch.put_cf(&default_cf, SEQ_KEY, seq.to_be_bytes());
+        batch.put_cf(&default_cf, OWN_KEY, own.to_be_bytes());
+        drop(own);
 
         if let Err(e) = self.db.write(batch) {
             tracing::error!("SyncLog: Failed to write entry {}: {}", *seq, e);
@@ -288,6 +335,7 @@ impl SyncLog {
         }
 
         let mut seq = self.sequence.write().unwrap();
+        let mut own = self.own.write().unwrap();
         let mut batch = KvBatch::default();
         let default_cf = self.db.default_cf();
 
@@ -298,6 +346,7 @@ impl SyncLog {
             if entry.node_id.is_empty() {
                 entry.node_id = self.node_id.clone();
             }
+            self.number_own(entry, &mut own);
 
             let key = format!("sync_log:{:020}", *seq);
             let value = encode_entry(entry);
@@ -305,6 +354,8 @@ impl SyncLog {
         }
 
         batch.put_cf(&default_cf, SEQ_KEY, seq.to_be_bytes());
+        batch.put_cf(&default_cf, OWN_KEY, own.to_be_bytes());
+        drop(own);
         if let Err(e) = self.db.write(batch) {
             tracing::error!("SyncLog: Failed to write batch ending at {}: {}", *seq, e);
         }
@@ -319,6 +370,22 @@ impl SyncLog {
         }
 
         *seq
+    }
+
+    /// An entry of this node's own gets the next own number; one relayed
+    /// from another origin keeps its origin's.
+    fn number_own(&self, entry: &mut LogEntry, own: &mut u64) {
+        if entry.origin_sequence.is_none() && entry.node_id == self.node_id {
+            *own += 1;
+            entry.origin_sequence = Some(*own);
+        }
+    }
+
+    /// The origin sequence of this node's own last entry: how far a peer
+    /// must have applied this node's writes to hold all of them
+    /// (`SyncState::applied_from`).
+    pub fn own_sequence(&self) -> u64 {
+        *self.own.read().unwrap()
     }
 
     fn writes(&self) -> bool {
@@ -626,6 +693,7 @@ impl Clone for SyncLog {
             db: self.db.clone(),
             node_id: self.node_id.clone(),
             sequence: self.sequence.clone(),
+            own: self.own.clone(),
             cache: self.cache.clone(),
             max_cache_size: self.max_cache_size,
             disabled: self.disabled,
@@ -703,6 +771,32 @@ mod tests {
 
         assert_eq!(log.node_id(), "node1");
         assert_eq!(log.current_sequence(), 0);
+    }
+
+    /// Card #1082: a new log numbers from where it is told, an old one
+    /// keeps its numbers, across a restart too.
+    #[test]
+    fn a_new_log_numbers_from_the_start_it_is_given() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().to_str().unwrap();
+        {
+            let log = SyncLog::new("n3".to_string(), dir, 100).unwrap();
+            assert!(log.number_from_if_new(1_000_000));
+            assert_eq!(log.append(create_test_entry(0)), 1_000_001);
+            assert!(!log.number_from_if_new(5), "not a new log any more");
+        }
+        let log = SyncLog::new("n3".to_string(), dir, 100).unwrap();
+        assert_eq!(log.current_sequence(), 1_000_001);
+        assert!(!log.number_from_if_new(2_000_000));
+
+        let old = TempDir::new().unwrap();
+        let log = SyncLog::new("n1".to_string(), old.path().to_str().unwrap(), 100).unwrap();
+        log.append(create_test_entry(0));
+        assert!(
+            !log.number_from_if_new(1_000_000),
+            "it already holds an entry"
+        );
+        assert_eq!(log.current_sequence(), 1);
     }
 
     #[test]

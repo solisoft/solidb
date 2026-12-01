@@ -442,6 +442,31 @@ fn test_count_persists_across_reopen() {
     }
 }
 
+/// Card #1084: a server shutting down writes its counts, then may still
+/// apply a write (a replicated batch, a request in flight) before it exits.
+/// The next start must not trust a count without it.
+#[test]
+fn a_write_after_the_shutdown_flush_is_counted_at_the_next_start() {
+    let tmp_dir = TempDir::new().unwrap();
+    let path = tmp_dir.path().to_str().unwrap();
+    {
+        let engine = StorageEngine::new(path).unwrap();
+        engine.create_collection("late".to_string(), None).unwrap();
+        let col = engine.get_collection("late").unwrap();
+        for i in 0..5 {
+            col.insert(json!({"num": i})).unwrap();
+        }
+        engine.flush_all_stats();
+        col.insert(json!({"num": 5})).unwrap();
+        col.insert(json!({"num": 6})).unwrap();
+        engine.flush().unwrap();
+        // The process exits here, without another flush of the counts.
+    }
+    let engine = StorageEngine::new(path).unwrap();
+    let col = engine.get_collection("late").unwrap();
+    assert_eq!(col.count(), 7);
+}
+
 // ============================================================================
 // Edge Cases Tests
 // ============================================================================

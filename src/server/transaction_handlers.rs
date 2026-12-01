@@ -90,6 +90,9 @@ pub async fn commit_transaction(
 
     // Commit transaction. It re-reads every touched document and ends in a
     // synced RocksDB write, so keep it off the async workers.
+    // In a cluster only the writer commits, and only while its lease holds
+    // (card #1081): checked here, as late as the commit allows.
+    crate::server::writer_election::ensure_writer(state.cluster_manager.as_ref())?;
     let storage = state.storage.clone();
     tokio::task::spawn_blocking(move || storage.commit_transaction(tx_id))
         .await
@@ -103,7 +106,7 @@ pub async fn commit_transaction(
     let sequence = state
         .replication_log
         .as_ref()
-        .map(|log| log.current_sequence())
+        .map(|log| log.own_sequence())
         .unwrap_or(0);
     Ok((
         [(

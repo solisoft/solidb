@@ -13,6 +13,39 @@ use std::sync::{Arc, Weak};
 /// (`flush_vector_indexes` via the engine's flush-all).
 const VEC_PERSIST_THROTTLE_SECS: u64 = 5;
 
+/// Whether some store has begun shutting down (card #1084): the fast path
+/// of [`Collection::count_changed`], false for the whole life of a server.
+static CLOSING_ANY: AtomicBool = AtomicBool::new(false);
+/// The stores (by `Arc<DB>` address) whose counts a shutdown is writing,
+/// each with whether a count changed after that began.
+static CLOSING: Lazy<parking_lot::Mutex<std::collections::HashMap<usize, bool>>> =
+    Lazy::new(Default::default);
+
+/// A shutdown of `db` begins: from now on a count that changes in it
+/// clears the clean-shutdown marker, so that the next start recounts.
+pub fn begin_closing(db: &Arc<DB>) {
+    CLOSING.lock().insert(Arc::as_ptr(db) as usize, false);
+    CLOSING_ANY.store(true, Ordering::SeqCst);
+}
+
+/// `db` is closed: its address may be another store's next.
+pub fn forget_closing(db: &Arc<DB>) {
+    let mut closing = CLOSING.lock();
+    closing.remove(&(Arc::as_ptr(db) as usize));
+    if closing.is_empty() {
+        CLOSING_ANY.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Whether a count of `db` changed since [`begin_closing`].
+pub fn changed_while_closing(db: &Arc<DB>) -> bool {
+    CLOSING
+        .lock()
+        .get(&(Arc::as_ptr(db) as usize))
+        .copied()
+        .unwrap_or(false)
+}
+
 fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -243,6 +276,35 @@ impl Collection {
         *self.collection_type.write() = type_.to_string();
 
         Ok(())
+    }
+
+    /// A count changed: flush it later. During a shutdown, after the counts
+    /// were written (card #1084), the clean-shutdown marker no longer holds:
+    /// a write the server was still applying (a replicated batch, a request
+    /// in flight) would be missing from the count the next start trusts.
+    #[inline]
+    pub(crate) fn count_changed(&self) {
+        self.count_dirty.store(true, Ordering::Relaxed);
+        if CLOSING_ANY.load(Ordering::SeqCst) {
+            self.count_changed_while_closing();
+        }
+    }
+
+    #[cold]
+    fn count_changed_while_closing(&self) {
+        let key = Arc::as_ptr(&self.db) as usize;
+        {
+            let mut closing = CLOSING.lock();
+            match closing.get_mut(&key) {
+                Some(late) => *late = true,
+                None => return,
+            }
+        }
+        if let Some(meta) = self.db.cf_handle(crate::storage::engine::META_CF) {
+            let _ = self
+                .db
+                .delete_cf(&meta, crate::storage::engine::CLEAN_SHUTDOWN_KEY.as_bytes());
+        }
     }
 
     /// Flush count to disk if dirty (call periodically or on shutdown)

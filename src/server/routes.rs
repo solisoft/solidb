@@ -195,7 +195,13 @@ pub fn create_router(
             .and_then(|c| c.keyfile.clone())
             .unwrap_or_default();
         if !secret.is_empty() {
-            crate::server::unique_claims::UniqueClaims::install(&storage, manager, secret);
+            crate::server::unique_claims::UniqueClaims::install(
+                &storage,
+                manager.clone(),
+                secret.clone(),
+            );
+            // Which node is the writer (cards #1079–#1081).
+            crate::server::writer_election::spawn(manager, secret);
         }
     }
 
@@ -988,6 +994,10 @@ pub fn create_router(
         .route(
             "/_api/cluster/unique-claim",
             post(crate::server::unique_claims::unique_claim),
+        )
+        .route(
+            "/_api/cluster/writer-lease",
+            post(crate::server::writer_election::writer_lease),
         )
         .route("/_api/sync/push", post(push_changes))
         .route("/_api/sync/ack", post(acknowledge_changes))

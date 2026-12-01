@@ -354,7 +354,7 @@ impl Collection {
 
         let count = docs.len();
         self.doc_count.fetch_add(count, Ordering::Relaxed);
-        self.count_dirty.store(true, Ordering::Relaxed);
+        self.count_changed();
 
         let span = super::crud::key_span(headers.iter().map(|h| h.key.as_str()));
         self.publish_changes(span, true, || {

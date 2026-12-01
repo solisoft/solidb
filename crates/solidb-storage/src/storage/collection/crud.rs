@@ -1205,7 +1205,7 @@ impl Collection {
         // see the inserts wraps to u64::MAX and the UI shows
         // 18446744073709551615 documents.
         super::saturating_sub_usize(&self.doc_count, deleted);
-        self.count_dirty.store(true, Ordering::Relaxed);
+        self.count_changed();
 
         if deleted == 1 {
             // One document: what traversals keep is forgotten for it alone.
@@ -1403,7 +1403,7 @@ impl Collection {
         // Update document count (only for new inserts)
         if insert_count > 0 {
             self.doc_count.fetch_add(insert_count, Ordering::Relaxed);
-            self.count_dirty.store(true, Ordering::Relaxed);
+            self.count_changed();
         }
 
         // Update vector indexes for all upserted documents
@@ -2039,7 +2039,7 @@ impl Collection {
         // Update document count
         let count = inserted_docs.len();
         self.doc_count.fetch_add(count, Ordering::Relaxed);
-        self.count_dirty.store(true, Ordering::Relaxed);
+        self.count_changed();
 
         // Broadcast change events, after one cache invalidation for them all
         let span = key_span(inserted_docs.iter().map(|doc| doc.key.as_str()));
@@ -2570,7 +2570,7 @@ impl Collection {
 
             // Update the cached count to match reality
             self.doc_count.store(actual_count, Ordering::Relaxed);
-            self.count_dirty.store(true, Ordering::Relaxed);
+            self.count_changed();
 
             actual_count
         } else {
@@ -2581,7 +2581,7 @@ impl Collection {
     /// Increment document count (called on insert) - atomic, no disk I/O
     pub fn increment_count(&self) {
         self.doc_count.fetch_add(1, Ordering::Relaxed);
-        self.count_dirty.store(true, Ordering::Relaxed);
+        self.count_changed();
     }
 
     /// Decrement document count (called on delete) - atomic, no disk I/O.
@@ -2589,7 +2589,7 @@ impl Collection {
     /// Collection instance did) must floor at 0, not wrap to u64::MAX.
     pub fn decrement_count(&self) {
         super::saturating_sub_usize(&self.doc_count, 1);
-        self.count_dirty.store(true, Ordering::Relaxed);
+        self.count_changed();
     }
 
     // ==================== Maintenance ====================
@@ -2741,7 +2741,7 @@ impl Collection {
         // without a walk — publish it and mark it resolved.
         self.chunk_count.store(0, Ordering::Relaxed);
         self.chunk_count_ready.store(true, Ordering::Release);
-        self.count_dirty.store(true, Ordering::Relaxed);
+        self.count_changed();
         self.flush_stats();
 
         // Unconditionally: `count` is the maintained counter, and a drifted
@@ -2892,7 +2892,7 @@ impl Collection {
             .map_err(|e| DbError::InternalError(format!("Failed to prune: {}", e)))?;
 
         super::saturating_sub_usize(&self.doc_count, count);
-        self.count_dirty.store(true, Ordering::Relaxed);
+        self.count_changed();
         // What is kept by key range (column blocks) and every cached result
         // goes, once for the range.
         let key_of = |bytes: &[u8]| String::from_utf8_lossy(&bytes[prefix.len()..]).into_owned();

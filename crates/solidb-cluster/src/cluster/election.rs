@@ -1,0 +1,533 @@
+//! Which node is the cluster's writer (cards #1079, #1080, #1081).
+//!
+//! Every transaction runs on one node, the writer, and unique values are
+//! claimed there (cards #1074, #1075). The writer used to be "the live node
+//! with the lowest id": a node that had just started and knew no peer took
+//! itself for alone and ran everything locally; a writer that came back
+//! took the place again before it had the commits made without it; and one
+//! paused for longer than the 30 s window carried on next to the node
+//! elected meanwhile. Two writers, and the data was wrong for good
+//! (`faults cluster`).
+//!
+//! Now the writer holds a **lease granted by a majority** of the cluster:
+//!
+//! - A node grants its vote for one term to one candidate and **promises**
+//!   not to grant another for [`PROMISE`]. The leader renews the promise
+//!   every [`TICK`].
+//! - The leader counts its lease from the moment it *asked*, for [`LEASE`],
+//!   shorter than the promise: the lease is over before any voter is free
+//!   to vote for someone else, whatever happened to the leader in between
+//!   (a pause, a slow network). Its commits check the lease
+//!   ([`Election::writer`]); a paused writer that wakes up no longer has one.
+//! - A follower looks for a new leader only once its promise has run out and
+//!   it has not heard from the leader for [`DEAD`]. A live leader is never
+//!   replaced: a node coming back does not take the place again.
+//! - A new leader first **catches up**: until it has applied, from every
+//!   origin, what the voters that elected it had applied, and each voter's
+//!   own log, it is not the writer yet. The commits the previous writer had
+//!   replicated are then in its data before it checks anything.
+//! - A node that belongs to a cluster (peers configured or known) is never
+//!   alone: until it knows the writer, there is none ([`Writer::Unknown`]),
+//!   and transactions and unique values wait rather than run on it.
+//!
+//! This module is the state machine; `server::writer_election` carries the
+//! requests between nodes.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+/// How often the leader renews its lease, and a follower looks.
+pub const TICK: Duration = Duration::from_millis(500);
+/// How long a lease lasts, counted from the moment the leader asked.
+pub const LEASE: Duration = Duration::from_secs(2);
+/// How long a vote binds a voter. Longer than [`LEASE`] by more than any
+/// clock-rate difference between two nodes.
+pub const PROMISE: Duration = Duration::from_secs(4);
+/// How long a follower goes without word from the leader before it looks
+/// for another, once its promise has run out.
+pub const DEAD: Duration = Duration::from_secs(3);
+/// How long a candidate further down the order waits per node before it.
+pub const RANK_DELAY: Duration = Duration::from_millis(1500);
+/// The most a new leader waits to catch up before it takes the writes
+/// anyway (an origin whose writes no live node can give it).
+pub const CATCH_UP: Duration = Duration::from_secs(15);
+
+/// Who takes the transactions and unique values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Writer {
+    /// Not part of a cluster: this node, with no one to ask.
+    Alone,
+    /// Part of a cluster with no writer known right now: wait.
+    Unknown,
+    /// This node (`== local id`) or another.
+    Node(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaseRequest {
+    pub term: u64,
+    pub candidate: String,
+    /// The candidate already leads this term and renews its lease.
+    pub renew: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeaseAnswer {
+    pub node: String,
+    pub granted: bool,
+    pub term: u64,
+    /// The leader of `term` as far as the voter knows.
+    pub leader: Option<String>,
+    /// How far the voter has applied each origin's log, its own head under
+    /// its own id: what a new leader must have before it writes.
+    pub applied: HashMap<String, u64>,
+}
+
+struct Inner {
+    term: u64,
+    voted_for: Option<String>,
+    promise_to: Option<String>,
+    promise_until: Instant,
+    leader: Option<String>,
+    /// The last sign the leader is there: a request from it, a grant to it.
+    leader_seen: Instant,
+    /// The lease, when `leader` is this node.
+    lease_until: Option<Instant>,
+    ready: bool,
+    catch_up: HashMap<String, u64>,
+    catch_up_since: Instant,
+    /// Since when no leader is known (for the candidate's wait).
+    leaderless_since: Option<Instant>,
+}
+
+pub struct Election {
+    local: String,
+    started: Instant,
+    inner: Mutex<Inner>,
+}
+
+impl Election {
+    pub fn new(local: String, now: Instant) -> Self {
+        Election {
+            local,
+            started: now,
+            inner: Mutex::new(Inner {
+                term: 0,
+                voted_for: None,
+                promise_to: None,
+                promise_until: now,
+                leader: None,
+                leader_seen: now,
+                lease_until: None,
+                ready: false,
+                catch_up: HashMap::new(),
+                catch_up_since: now,
+                leaderless_since: None,
+            }),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A node that may have promised its vote before it restarted keeps
+    /// its word: it grants nothing for a promise's length after starting.
+    fn in_startup(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.started) < PROMISE
+    }
+
+    /// The writer, for a cluster of `size` nodes.
+    pub fn writer(&self, size: usize, now: Instant) -> Writer {
+        if size <= 1 {
+            return Writer::Alone;
+        }
+        let s = self.lock();
+        match &s.leader {
+            Some(l) if *l == self.local => {
+                if s.ready && s.lease_until.is_some_and(|until| now < until) {
+                    Writer::Node(l.clone())
+                } else {
+                    Writer::Unknown
+                }
+            }
+            Some(l) if now.saturating_duration_since(s.leader_seen) < DEAD => {
+                Writer::Node(l.clone())
+            }
+            _ => Writer::Unknown,
+        }
+    }
+
+    pub fn term(&self) -> u64 {
+        self.lock().term
+    }
+
+    /// A candidate or the leader asks for this node's vote.
+    pub fn on_request(
+        &self,
+        req: &LeaseRequest,
+        now: Instant,
+        applied: HashMap<String, u64>,
+    ) -> LeaseAnswer {
+        let mut s = self.lock();
+        let answer = |s: &Inner, granted: bool| LeaseAnswer {
+            node: self.local.clone(),
+            granted,
+            term: s.term,
+            leader: s.leader.clone(),
+            applied: applied.clone(),
+        };
+        if req.term < s.term {
+            return answer(&s, false);
+        }
+        let bound_elsewhere =
+            s.promise_to.as_deref().is_some_and(|p| p != req.candidate) && now < s.promise_until;
+        if req.term > s.term {
+            if bound_elsewhere {
+                return answer(&s, false);
+            }
+            s.term = req.term;
+            s.voted_for = None;
+            if s.leader.as_deref() != Some(req.candidate.as_str()) {
+                s.leader = None;
+                s.lease_until = None;
+            }
+        }
+        // The same term from here.
+        if req.renew {
+            // Only the node a majority elected renews a term.
+            s.leader = Some(req.candidate.clone());
+            s.leader_seen = now;
+            s.leaderless_since = None;
+        }
+        let voted_elsewhere = s.voted_for.as_deref().is_some_and(|v| v != req.candidate);
+        if bound_elsewhere || voted_elsewhere || self.in_startup(now) {
+            return answer(&s, false);
+        }
+        s.voted_for = Some(req.candidate.clone());
+        s.promise_to = Some(req.candidate.clone());
+        s.promise_until = now + PROMISE;
+        if s.leader.as_deref() != Some(req.candidate.as_str()) {
+            s.leader = Some(req.candidate.clone());
+            s.lease_until = None;
+        }
+        s.leader_seen = now;
+        s.leaderless_since = None;
+        answer(&s, true)
+    }
+
+    /// What this node asks the others this tick, if anything: a renewal
+    /// when it leads, a vote for itself when the leader is gone and its
+    /// turn has come (`rank`: how many live nodes have a lower id).
+    pub fn plan(&self, size: usize, rank: usize, now: Instant) -> Option<LeaseRequest> {
+        if size <= 1 {
+            return None;
+        }
+        let mut s = self.lock();
+        if s.leader.as_deref() == Some(self.local.as_str()) {
+            return Some(LeaseRequest {
+                term: s.term,
+                candidate: self.local.clone(),
+                renew: true,
+            });
+        }
+        let leader_heard =
+            s.leader.is_some() && now.saturating_duration_since(s.leader_seen) < DEAD;
+        if leader_heard || now < s.promise_until || self.in_startup(now) {
+            s.leaderless_since = None;
+            return None;
+        }
+        let since = *s.leaderless_since.get_or_insert(now);
+        if now.saturating_duration_since(since) < RANK_DELAY * rank as u32 {
+            return None;
+        }
+        s.term += 1;
+        s.voted_for = Some(self.local.clone());
+        s.promise_to = Some(self.local.clone());
+        s.promise_until = now + PROMISE;
+        s.leader = None;
+        // The next attempt, if this one fails, waits its turn again.
+        s.leaderless_since = Some(now);
+        Some(LeaseRequest {
+            term: s.term,
+            candidate: self.local.clone(),
+            renew: false,
+        })
+    }
+
+    /// The answers to `req`, sent at `asked`. This node's own vote counts.
+    pub fn on_answers(
+        &self,
+        req: &LeaseRequest,
+        asked: Instant,
+        answers: &[LeaseAnswer],
+        size: usize,
+        own_applied: &HashMap<String, u64>,
+        now: Instant,
+    ) {
+        let mut s = self.lock();
+        if s.term != req.term {
+            return;
+        }
+        if let Some(higher) = answers
+            .iter()
+            .filter(|a| a.term > s.term)
+            .max_by_key(|a| a.term)
+        {
+            s.term = higher.term;
+            s.voted_for = None;
+            s.lease_until = None;
+            s.leader = higher.leader.clone().filter(|l| *l != self.local);
+            if s.leader.is_some() {
+                s.leader_seen = now;
+            }
+            return;
+        }
+        let grants = 1 + answers.iter().filter(|a| a.granted).count();
+        if grants > size / 2 {
+            if s.leader.as_deref() != Some(self.local.as_str()) {
+                // Elected: catch up with what the voters have first.
+                s.leader = Some(self.local.clone());
+                s.ready = false;
+                let mut target: HashMap<String, u64> = HashMap::new();
+                for a in answers.iter().filter(|a| a.granted) {
+                    for (origin, seq) in &a.applied {
+                        if *origin == self.local {
+                            continue;
+                        }
+                        let t = target.entry(origin.clone()).or_default();
+                        *t = (*t).max(*seq);
+                    }
+                }
+                target.retain(|origin, seq| own_applied.get(origin).copied().unwrap_or(0) < *seq);
+                s.ready = target.is_empty();
+                tracing::info!(
+                    "writer node: elected for term {} by {} of {} node(s){}",
+                    req.term,
+                    grants,
+                    size,
+                    if s.ready { "" } else { ", catching up first" }
+                );
+                s.catch_up = target;
+                s.catch_up_since = now;
+            }
+            s.lease_until = Some(asked + LEASE);
+            s.leader_seen = now;
+            s.leaderless_since = None;
+            return;
+        }
+        // No majority. A leader that has not renewed within its lease steps
+        // down; a denial that names another leader of this term is heard.
+        if s.leader.as_deref() == Some(self.local.as_str()) {
+            if s.lease_until.is_none_or(|until| now >= until) {
+                s.leader = None;
+                s.lease_until = None;
+            }
+            return;
+        }
+        if let Some(other) = answers
+            .iter()
+            .filter(|a| a.term == s.term)
+            .find_map(|a| a.leader.clone().filter(|l| *l != self.local))
+        {
+            s.leader = Some(other);
+            s.leader_seen = now;
+        }
+    }
+
+    /// For a leader still catching up: whether it now has what it waits
+    /// for, given how far this node has applied each origin. Returns the
+    /// origins still behind, empty once ready.
+    pub fn catch_up(&self, applied: &HashMap<String, u64>, now: Instant) -> Vec<(String, u64)> {
+        let mut s = self.lock();
+        if s.ready || s.leader.as_deref() != Some(self.local.as_str()) {
+            return Vec::new();
+        }
+        s.catch_up
+            .retain(|origin, seq| applied.get(origin).copied().unwrap_or(0) < *seq);
+        if s.catch_up.is_empty() {
+            s.ready = true;
+            tracing::info!(
+                "writer node: caught up after {:?}, taking the writes",
+                now.saturating_duration_since(s.catch_up_since)
+            );
+            return Vec::new();
+        }
+        if now.saturating_duration_since(s.catch_up_since) >= CATCH_UP {
+            tracing::error!(
+                "writer node: took the writes without having caught up with {:?} after {:?}: \
+                 no live node gave those writes",
+                s.catch_up,
+                CATCH_UP
+            );
+            s.catch_up.clear();
+            s.ready = true;
+            return Vec::new();
+        }
+        s.catch_up.iter().map(|(o, q)| (o.clone(), *q)).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(base: Instant, ms: u64) -> Instant {
+        base + Duration::from_millis(ms)
+    }
+
+    fn elect(e: &Election, size: usize, rank: usize, voters: &[&Election], now: Instant) -> bool {
+        let Some(req) = e.plan(size, rank, now) else {
+            return false;
+        };
+        let answers: Vec<LeaseAnswer> = voters
+            .iter()
+            .map(|v| v.on_request(&req, now, HashMap::new()))
+            .collect();
+        e.on_answers(&req, now, &answers, size, &HashMap::new(), now);
+        e.catch_up(&HashMap::new(), now);
+        e.writer(size, now) == Writer::Node(e.local.clone())
+    }
+
+    #[test]
+    fn alone_without_peers_unknown_with_them() {
+        let t = Instant::now();
+        let e = Election::new("n1".into(), t);
+        assert_eq!(e.writer(1, t), Writer::Alone);
+        assert_eq!(
+            e.writer(3, t),
+            Writer::Unknown,
+            "a node of a cluster is never alone"
+        );
+        assert_eq!(
+            e.plan(3, 0, t),
+            None,
+            "no campaign while it may still be bound"
+        );
+    }
+
+    #[test]
+    fn the_lowest_is_elected_and_a_returning_node_does_not_take_over() {
+        let t = Instant::now();
+        let (n1, n2, n3) = (
+            Election::new("n1".into(), t),
+            Election::new("n2".into(), t),
+            Election::new("n3".into(), t),
+        );
+        let after = at(t, 5_000);
+        assert!(elect(&n1, 3, 0, &[&n2, &n3], after));
+        assert_eq!(n2.writer(3, after), Writer::Node("n1".into()));
+
+        // n1 dies; n2 waits for its promise and the leader's silence.
+        let mut now = after;
+        let mut elected = false;
+        for _ in 0..40 {
+            now += TICK;
+            if elect(&n2, 3, 0, &[&n3], now) {
+                elected = true;
+                break;
+            }
+        }
+        assert!(elected, "n2 takes over once n1's promise has run out");
+        assert!(now.saturating_duration_since(after) >= PROMISE);
+
+        // n1 comes back: it hears n2's renewal and does not campaign.
+        let n1 = Election::new("n1".into(), now);
+        let renew = n2.plan(3, 0, now).unwrap();
+        assert!(renew.renew);
+        let a = n1.on_request(&renew, now, HashMap::new());
+        assert!(!a.granted, "a node just started grants nothing");
+        assert_eq!(n1.writer(3, now), Writer::Node("n2".into()));
+        for i in 1..20 {
+            let later = now + TICK * i;
+            let renew = n2.plan(3, 0, later).unwrap();
+            n1.on_request(&renew, later, HashMap::new());
+            assert_eq!(n1.plan(3, 0, later), None);
+        }
+    }
+
+    #[test]
+    fn a_paused_leader_has_no_lease_when_it_wakes() {
+        let t = Instant::now();
+        let (n1, n2, n3) = (
+            Election::new("n1".into(), t),
+            Election::new("n2".into(), t),
+            Election::new("n3".into(), t),
+        );
+        let start = at(t, 5_000);
+        assert!(elect(&n1, 3, 0, &[&n2, &n3], start));
+        // Paused 45 s: n2 is elected meanwhile.
+        let mut now = start;
+        for _ in 0..20 {
+            now += TICK;
+            if elect(&n2, 3, 0, &[&n3], now) {
+                break;
+            }
+        }
+        assert_eq!(n3.writer(3, now), Writer::Node("n2".into()));
+        let woke = at(start, 45_000);
+        assert_eq!(
+            n1.writer(3, woke),
+            Writer::Unknown,
+            "its lease ran out while it slept"
+        );
+        // Its renewal is refused, and it learns the new term and leader.
+        let renew = n1.plan(3, 0, woke).unwrap();
+        let answers = vec![
+            n2.on_request(&renew, woke, HashMap::new()),
+            n3.on_request(&renew, woke, HashMap::new()),
+        ];
+        assert!(answers.iter().all(|a| !a.granted));
+        n1.on_answers(&renew, woke, &answers, 3, &HashMap::new(), woke);
+        assert_eq!(n1.writer(3, woke), Writer::Node("n2".into()));
+    }
+
+    #[test]
+    fn a_voter_bound_to_a_leader_refuses_another() {
+        let t = Instant::now();
+        let (n1, n2, n3) = (
+            Election::new("n1".into(), t),
+            Election::new("n2".into(), t),
+            Election::new("n3".into(), t),
+        );
+        let now = at(t, 5_000);
+        assert!(elect(&n1, 3, 0, &[&n2, &n3], now));
+        // n3 believes n1 dead (a partition between them) and campaigns.
+        let req = LeaseRequest {
+            term: n3.term() + 1,
+            candidate: "n3".into(),
+            renew: false,
+        };
+        let a = n2.on_request(&req, at(now, 1_000), HashMap::new());
+        assert!(!a.granted, "n2 promised n1");
+        assert_eq!(n2.writer(3, at(now, 1_000)), Writer::Node("n1".into()));
+    }
+
+    #[test]
+    fn a_new_leader_writes_only_once_caught_up() {
+        let t = Instant::now();
+        let (n2, n3) = (Election::new("n2".into(), t), Election::new("n3".into(), t));
+        let now = at(t, 5_000);
+        let req = n2.plan(3, 0, now).unwrap();
+        let mut applied = HashMap::new();
+        applied.insert("n1".to_string(), 120);
+        applied.insert("n3".to_string(), 40);
+        let answer = n3.on_request(&req, now, applied);
+        let mut own = HashMap::new();
+        own.insert("n1".to_string(), 100);
+        n2.on_answers(&req, now, &[answer], 3, &own, now);
+        assert_eq!(n2.writer(3, now), Writer::Unknown, "behind on n1 and n3");
+        let mut later = HashMap::new();
+        later.insert("n1".to_string(), 120);
+        later.insert("n3".to_string(), 39);
+        assert_eq!(n2.catch_up(&later, now), vec![("n3".to_string(), 40)]);
+        later.insert("n3".to_string(), 40);
+        assert!(n2.catch_up(&later, now).is_empty());
+        // Its lease is still the one it got when elected.
+        assert_eq!(n2.writer(3, now), Writer::Node("n2".into()));
+        assert_eq!(n2.writer(3, now + LEASE), Writer::Unknown, "until renewed");
+    }
+}
