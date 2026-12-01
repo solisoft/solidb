@@ -11,6 +11,7 @@
 //! `crash.rs`; `probe-client-tx` checks what the Rust client's transaction
 //! calls actually do.
 
+mod cluster;
 mod crash;
 mod isolation;
 mod probe;
@@ -50,7 +51,9 @@ fn usage() -> ! {
          [--tx-isolation read_committed|read_uncommitted|repeatable_read|serializable] [--seed N] \
          [--port N] [--data DIR] [--out FILE]\n  faults probe-client-tx --bin PATH [--port N] [--data DIR]\n  \
          faults isolation --bin PATH [--mode doc|sdbql|cursor] [--isolation LEVEL] [--clients N] [--keys N] \
-         [--max-writes N] [--secs N] [--seed N] [--history FILE] [--port N] [--data DIR]"
+         [--max-writes N] [--secs N] [--seed N] [--history FILE] [--port N] [--data DIR]\n  \
+         faults cluster --bin PATH [--scenarios a,b|all] [--nodes N] [--clients N] [--warmup-secs N] \
+         [--settle-secs N] [--seed N] [--port N] [--data DIR] [--out FILE]"
     );
     std::process::exit(2)
 }
@@ -140,6 +143,34 @@ async fn main() -> Res<()> {
             let history = get("history", "history.json");
             let anomalies = isolation::run(&mut server, opts, &history).await?;
             std::process::exit(if anomalies == 0 { 0 } else { 1 });
+        }
+        "cluster" => {
+            let scenarios = match get("scenarios", "all").as_str() {
+                "all" => cluster::SCENARIOS.iter().map(|s| s.to_string()).collect(),
+                list => list.split(',').map(str::to_string).collect(),
+            };
+            let opts = cluster::Opts {
+                nodes: num("nodes", 3) as usize,
+                base_port: port,
+                seed: num("seed", 1),
+                clients: num("clients", 6) as u32,
+                scenarios,
+                warmup: std::time::Duration::from_secs(num("warmup-secs", 5)),
+                settle: std::time::Duration::from_secs(num("settle-secs", 20)),
+                env: server.env.clone(),
+            };
+            let mut out: Box<dyn std::io::Write> = match opt.get("out") {
+                Some(p) => Box::new(std::fs::File::create(p)?),
+                None => Box::new(std::io::stdout()),
+            };
+            eprintln!(
+                "[faults] cluster: {} nodes, engine {engine}, durability {durability}, scenarios {}",
+                opts.nodes,
+                opts.scenarios.join(",")
+            );
+            let violations = cluster::run(&server.bin, &server.data, &opts, &mut out).await?;
+            eprintln!("[faults] done: {violations} violation(s)");
+            std::process::exit(if violations == 0 { 0 } else { 1 });
         }
         "probe-client-tx" => {
             let findings = probe::run(&mut server).await?;

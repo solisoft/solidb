@@ -17,6 +17,8 @@ pub struct Server {
     pub port: u16,
     pub env: Vec<(String, String)>,
     pub log: PathBuf,
+    /// More arguments for the binary: a cluster node's id, peers, keyfile.
+    pub args: Vec<String>,
     child: Option<Child>,
 }
 
@@ -34,6 +36,7 @@ impl Server {
             port,
             env,
             log,
+            args: Vec::new(),
             child: None,
         }
     }
@@ -60,6 +63,7 @@ impl Server {
             .arg("127.0.0.1")
             .arg("--data-dir")
             .arg(&self.data)
+            .args(&self.args)
             .env("SOLIDB_ADMIN_PASSWORD", PASSWORD)
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
@@ -99,6 +103,45 @@ impl Server {
             child.wait().await?;
         }
         Ok(())
+    }
+
+    /// Send `signal` (`STOP`, `CONT`, `TERM`) to the process.
+    pub async fn signal(&self, signal: &str) -> Res<()> {
+        let pid = self
+            .child
+            .as_ref()
+            .and_then(|c| c.id())
+            .ok_or("signal: the server is not running")?;
+        let status = Command::new("kill")
+            .arg(format!("-{signal}"))
+            .arg(pid.to_string())
+            .status()
+            .await?;
+        if !status.success() {
+            return Err(format!("kill -{signal} {pid} failed").into());
+        }
+        Ok(())
+    }
+
+    /// SIGTERM, then wait for the server to exit on its own (a clean
+    /// shutdown), with a SIGKILL after `grace`.
+    pub async fn stop(&mut self, grace: Duration) -> Res<bool> {
+        if self.child.is_none() {
+            return Ok(true);
+        }
+        self.signal("TERM").await?;
+        let mut child = self.child.take().unwrap();
+        match tokio::time::timeout(grace, child.wait()).await {
+            Ok(status) => {
+                status?;
+                Ok(true)
+            }
+            Err(_) => {
+                child.start_kill()?;
+                child.wait().await?;
+                Ok(false)
+            }
+        }
     }
 }
 

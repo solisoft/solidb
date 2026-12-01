@@ -7,7 +7,8 @@
 #   faults/ci.sh <solidb binary> [<solidb-faults binary>] [<output dir>]
 #
 # FAULTS_CYCLES (4), FAULTS_SECS (5) and FAULTS_SEED (random, printed) set
-# its length and make a failure repeatable. Exit status 1 when a run found a
+# its length and make a failure repeatable; FAULTS_CLUSTER=1 adds the
+# cluster scenarios. Exit status 1 when a run found a
 # violation or an anomaly, or did not complete; the output directory then
 # holds each failed run's report, history and server log.
 set -uo pipefail
@@ -55,6 +56,13 @@ for config in "solistore cursor read_committed" "solistore sdbql read_committed"
   run "$name" isolation --engine "$engine" --mode "$mode" --isolation "$level" \
     --secs "$SECS" --history "$OUT/$name.history.json"
 done
+
+# The cluster scenarios take about ten minutes and do not pass yet (the
+# README's results): run them with FAULTS_CLUSTER=1.
+if [ "${FAULTS_CLUSTER:-0}" = 1 ]; then
+  run "cluster-solistore" cluster --engine solistore --scenarios all \
+    --out "$OUT/cluster-solistore.jsonl"
+fi
 
 if [ "$failed" -ne 0 ]; then
   echo "[faults] at least one run failed; repeat with FAULTS_SEED=$SEED"

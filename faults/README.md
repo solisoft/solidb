@@ -27,7 +27,8 @@ five seconds of the isolation workload on each path (`cursor`, `sdbql` at
 seconds on a workstation. It exits 1 when a run finds a violation or an
 anomaly, or does not complete, and keeps that run's report, history and
 server log. `FAULTS_SEED` repeats a run; `FAULTS_CYCLES` and `FAULTS_SECS`
-lengthen it.
+lengthen it. `FAULTS_CLUSTER=1` adds the cluster scenarios
+(about ten minutes; see `cluster` below).
 
 The `faults` job of `.github/workflows/ci.yml` runs it on every push, on a
 server built from that commit. It does not gate a release yet. The runs of
@@ -209,6 +210,101 @@ Checks what the Rust client's transaction calls do against a real server: a
 write between `begin_transaction` and `rollback`, and `begin_transaction` /
 `commit` on a pool of four connections. Card #793 has what it found on
 2.9.0.
+
+## `cluster`
+
+Failures and recoveries of a three-node cluster under load (`cluster.rs`).
+Each scenario starts a fresh cluster of real processes on one host (ports
+`--port`+1 to +3, every node given the others as `--peer`, one keyfile),
+runs the load, injects the failure, restores the node, lets the load run on
+(`--settle-secs`, 20), then stops it and checks every node.
+
+```bash
+$B cluster --bin /path/to/solidb --engine solistore --scenarios all --out cluster.jsonl
+```
+
+**Load**, sent to every node in turn, as clients behind a load balancer
+that does not know a node is down:
+- **transfers** (`--clients`, 6): a `serializable` transaction reads two
+  of 20 accounts, moves an amount between them and records it in `ledger`;
+- **events**: one writer per node inserts documents with a unique `uid`;
+- **claims**: every 25 ms, each node's client inserts a user with the email
+  of that slot into `users` (unique index on `email`): three nodes race for
+  every value.
+
+**Scenarios:**
+
+| Name | Failure | Recovery |
+|---|---|---|
+| `baseline` | none: the yardstick of the checks | — |
+| `replica-crash` | SIGKILL of n3 | restarted after 10 s |
+| `writer-crash` | SIGKILL of n1, the writer node | restarted after 45 s |
+| `writer-freeze` | SIGSTOP of n1 for 45 s: a paused VM, a stalled disk | SIGCONT |
+| `cluster-crash` | SIGKILL of the three at once | all restarted |
+| `disk-loss` | SIGKILL of n3, its data directory deleted | restarted empty, same node id |
+| `rolling-restart` | each node in turn stopped with SIGTERM | restarted, 5 s apart |
+
+**Checks**, once the load has stopped:
+
+| What | Holds when |
+|---|---|
+| Convergence | Within 120 s every node holds the same documents in the four collections. |
+| No money made or lost | On every node the balances sum to 20,000. |
+| Atomicity, no lost update | Each balance is 1,000 plus what the ledger present moved to it, minus what it moved away. |
+| Durability | Every acknowledged transfer, event and claim is present. In `disk-loss`, writes acknowledged by the lost node that had not reached another one are counted (`lost_with_disk`) instead. |
+| Refusals | Nothing refused is present. An answer that never came allows either. |
+| Unique values | No email is held by two users. |
+| Indexes and counts | `…/index/{c}/check` finds every index consistent, and `COLLECTION_COUNT` equals the documents held. |
+| Recovery | In the last half of the time after the recovery, transfers sent to every node committed, and every node accepted events. |
+
+**Output:** one JSON line per scenario: counts per outcome, refusals
+grouped by message, the longest time without a committed transfer, the time
+to converge, every violation. A failed scenario keeps its data directories
+and server logs under `--data`.
+
+### Results, 2026-12-01
+
+Before: `main` at b3d528c6 (writer = lowest live id), solistore,
+`--seed 1`, workstation; `writer-*` failed n1, the writer then.
+
+| Scenario | Transfers committed | Violations | What broke |
+|---|---|---|---|
+| `baseline` | 22,442 | 0 | — |
+| `replica-crash` | 4,929 | 13 | balances against the ledger; 80 emails held twice; n1 and n3 never converge |
+| `writer-crash` | 28,482 | 9 | balances against the ledger; 79 emails held twice |
+| `writer-freeze` | 6,381 | 14 | two writers: sums of 20,246 / 19,162 / 18,855 on the three nodes, never converge; 801 emails held twice |
+| `cluster-crash` | 22,254 | 12 | balances (sum 19,985); 82 emails held twice |
+| `disk-loss` | 12,009 | 4 | what n3 wrote after its restart never reaches n1 and n2; n1 and n2 disagree on what n3 wrote before |
+| `rolling-restart` | 30,662 | 20 | balances (sum 20,155); 175 emails held twice; `COLLECTION_COUNT` behind the documents on every node |
+
+Cards #1079 (a restarting node believes it is alone), #1080 (the writer
+takes over again before catching up), #1081 (two writers after a freeze),
+#1082 (a node rebuilt after a disk loss is no longer replicated), #1083
+(replication is not transitive), #1084 (`COLLECTION_COUNT` behind after a
+clean restart); #1078 (writes applied in arrival order) shows in
+`replica-crash` and `writer-freeze`.
+
+After: the elected writer (lease from a majority, sticky, catches up
+before it writes), relayed replication, new logs numbered from the clock,
+counts that survive a write during shutdown. `--seed 5`, the scenarios
+failing the writer `begin` names:
+
+| Scenario | Transfers committed | Longest without a commit | Violations |
+|---|---|---|---|
+| `baseline` | 23,118 | 0.0 s | 0 |
+| `replica-crash` | 17,589 | 0.1 s | 0 |
+| `writer-crash` | 28,032 | 11.9 s | **6**: sum 20,691, 2 accounts against the ledger |
+| `writer-freeze` | 17,624 | 15.0 s | 0 |
+| `cluster-crash` | 11,015 | 8.1 s | 0 |
+| `disk-loss` | 17,464 | 0.0 s | 0 (28 writes lost with the disk) |
+| `rolling-restart` | 16,092 | 4.0 s | 0 |
+
+What `writer-crash` still finds: the writer acknowledges a commit as soon
+as it is in its own data, before any peer has it. Killed right after, it
+comes back 45 s later with commits nobody pulled, and the peers apply
+them in arrival order over newer ones (#1078). Closing it takes a commit
+acknowledged once a majority holds it, and the returning writer's
+unacknowledged tail set aside: card #1086.
 
 ## A power loss: `power.sh`
 
