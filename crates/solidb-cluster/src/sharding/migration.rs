@@ -82,7 +82,7 @@ async fn verify_migrated_documents(
     let mut local_keys: Vec<(String, u16)> = Vec::new();
 
     for key in keys {
-        let shard_id = ShardRouter::route(key, config.num_shards);
+        let shard_id = ShardRouter::route_zoned(key, config.num_shards, config.zones.as_ref());
 
         if let Some(assignment) = assignments.get(&shard_id) {
             if assignment.primary_node == my_node_id {
@@ -1145,6 +1145,7 @@ mod tests {
             num_shards: 1, // Initial shard count
             replication_factor: 2,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         main_coll.set_shard_config(&config).unwrap();
 
@@ -1231,6 +1232,7 @@ mod tests {
             num_shards: 1,
             replication_factor: 1,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         coll.set_shard_config(&config).unwrap();
 
@@ -1290,6 +1292,7 @@ mod tests {
             num_shards: 1,
             replication_factor: 2,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         coll.set_shard_config(&config).unwrap();
 
@@ -1406,6 +1409,7 @@ mod tests {
             num_shards: 1,
             replication_factor: 2,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         coll.set_shard_config(&config).unwrap();
 
@@ -1502,6 +1506,7 @@ mod tests {
             num_shards: 1,
             replication_factor: 2,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         coll.set_shard_config(&config).unwrap();
 
@@ -1586,6 +1591,7 @@ mod tests {
             num_shards: 1,
             replication_factor: 2,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         coll.set_shard_config(&config).unwrap();
 
@@ -1688,6 +1694,7 @@ mod tests {
             num_shards: 1,
             replication_factor: 2,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         coll.set_shard_config(&config).unwrap();
 
@@ -1781,6 +1788,7 @@ mod tests {
             num_shards: 1,
             replication_factor: 1,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         coll.set_shard_config(&config).unwrap();
 
@@ -1860,6 +1868,7 @@ mod tests {
             num_shards: 2,
             replication_factor: 2,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         coll.set_shard_config(&config).unwrap();
 
@@ -1950,6 +1959,7 @@ mod tests {
             num_shards: 4,
             replication_factor: 1,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         coll.set_shard_config(&config).unwrap();
 
@@ -2070,6 +2080,7 @@ mod tests {
             num_shards: 4,
             replication_factor: 1,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         coll.set_shard_config(&config).unwrap();
 
@@ -2161,6 +2172,7 @@ mod tests {
             num_shards: 1,
             replication_factor: 1,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         main_coll.set_shard_config(&config).unwrap();
         s.set_shard_config(&config).unwrap();
@@ -2263,6 +2275,7 @@ mod tests {
             num_shards: 1, // Single shard to minimize processing
             replication_factor: 1,
             shard_key: "_key".to_string(),
+            zones: None,
         };
         coll.set_shard_config(&config).unwrap();
 

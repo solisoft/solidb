@@ -19,6 +19,63 @@ use std::collections::HashMap;
 ///
 /// # Returns
 /// A map of ShardID -> Assignment
+/// [`compute_assignments`] for a collection that may be zoned: the shards
+/// of each zone are placed on the nodes of that zone only, as
+/// `compute_assignments` places a collection's on all nodes (card #1130).
+/// Refused when a zone has no node.
+pub fn compute_zoned(
+    nodes: &[String],
+    node_zones: &HashMap<String, String>,
+    num_shards: u16,
+    replication_factor: u16,
+    zones: Option<&solidb_types::shard::ZoneRouting>,
+    previous_assignments: Option<&HashMap<u16, ShardAssignment>>,
+) -> Result<HashMap<u16, ShardAssignment>, String> {
+    let Some(zones) = zones else {
+        return compute_assignments(
+            nodes,
+            num_shards,
+            replication_factor.min(nodes.len() as u16).max(1),
+            previous_assignments,
+        );
+    };
+    let per_zone = zones.shards_per_zone(num_shards);
+    let mut out = HashMap::new();
+    for (index, zone) in zones.names().iter().enumerate() {
+        let in_zone: Vec<String> = nodes
+            .iter()
+            .filter(|n| node_zones.get(*n) == Some(zone))
+            .cloned()
+            .collect();
+        if in_zone.is_empty() {
+            return Err(format!("zone '{zone}' has no node available"));
+        }
+        let first = index as u16 * per_zone;
+        // The zone's shards numbered from 0, as compute_assignments sees them.
+        let previous: Option<HashMap<u16, ShardAssignment>> = previous_assignments.map(|p| {
+            p.iter()
+                .filter(|(s, _)| (first..first + per_zone).contains(s))
+                .map(|(s, a)| {
+                    let mut a = a.clone();
+                    a.shard_id = s - first;
+                    (s - first, a)
+                })
+                .collect()
+        });
+        let placed = compute_assignments(
+            &in_zone,
+            per_zone,
+            replication_factor.min(in_zone.len() as u16).max(1),
+            previous.as_ref(),
+        )?;
+        for (s, mut a) in placed {
+            a.shard_id = s + first;
+            out.insert(s + first, a);
+        }
+    }
+    Ok(out)
+}
+
 pub fn compute_assignments(
     nodes: &[String],
     num_shards: u16,
@@ -1230,5 +1287,49 @@ mod tests {
             a_count >= 1 && b_count >= 1,
             "Should distribute primaries across nodes"
         );
+    }
+
+    /// Card #1130: each zone's shards on that zone's nodes, and a zone
+    /// without a node refused rather than placed elsewhere.
+    #[test]
+    fn a_zoned_collection_is_placed_zone_by_zone() {
+        let zones = solidb_types::shard::ZoneRouting {
+            field: "country".to_string(),
+            map: [("FR", "eu"), ("US", "us")]
+                .into_iter()
+                .map(|(v, z)| (v.to_string(), z.to_string()))
+                .collect(),
+            default: None,
+        };
+        let nodes: Vec<String> = ["n1", "n2", "n3", "n4", "n5"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let node_zones: HashMap<String, String> = [
+            ("n1", "eu"),
+            ("n2", "eu"),
+            ("n3", "us"),
+            ("n4", "us"),
+            ("n5", "witness"),
+        ]
+        .into_iter()
+        .map(|(n, z)| (n.to_string(), z.to_string()))
+        .collect();
+        let placed = compute_zoned(&nodes, &node_zones, 4, 2, Some(&zones), None).unwrap();
+        assert_eq!(placed.len(), 4);
+        for (shard, a) in &placed {
+            assert_eq!(a.shard_id, *shard);
+            let want = if *shard < 2 { "eu" } else { "us" };
+            for n in std::iter::once(&a.primary_node).chain(a.replica_nodes.iter()) {
+                assert_eq!(node_zones[n], want, "shard {shard} on {n}");
+            }
+            assert_eq!(a.replica_nodes.len(), 1);
+        }
+        // Placed again from that placement: unchanged.
+        let again = compute_zoned(&nodes, &node_zones, 4, 2, Some(&zones), Some(&placed)).unwrap();
+        assert_eq!(again, placed);
+        // No node of `us`.
+        let eu_only: Vec<String> = vec!["n1".into(), "n2".into(), "n5".into()];
+        assert!(compute_zoned(&eu_only, &node_zones, 4, 2, Some(&zones), None).is_err());
     }
 }

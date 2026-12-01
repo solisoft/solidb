@@ -28,6 +28,11 @@ pub struct CreateCollectionRequest {
     /// Replication factor (optional, default: 1 = no replicas)
     #[serde(rename = "replicationFactor")]
     pub replication_factor: Option<u16>,
+    /// Keep each document in the zone of one of its values (card #1130):
+    /// `{"field": "country", "map": {"FR": "eu-ovh", "US": "us"},
+    /// "default": "eu-ovh"}`. Needs `numShards`, a multiple of the zones.
+    #[serde(default)]
+    pub zones: Option<solidb_types::shard::ZoneRouting>,
     /// JSON Schema for validation (optional)
     #[serde(rename = "schema")]
     pub schema: Option<serde_json::Value>,
@@ -63,12 +68,62 @@ pub struct CreateCollectionResponse {
 
 // ==================== Handlers ====================
 
+/// Why a zoned collection cannot be created as asked (card #1130): its
+/// routing, its kind, and a node in every zone, with as many as its copies.
+fn check_zones(
+    state: &AppState,
+    req: &CreateCollectionRequest,
+    zones: &solidb_types::shard::ZoneRouting,
+) -> Result<(), DbError> {
+    let Some(num_shards) = req.num_shards.filter(|n| *n > 0) else {
+        return Err(DbError::BadRequest(
+            "zones needs numShards: a zoned collection is sharded".to_string(),
+        ));
+    };
+    if !matches!(
+        req.collection_type.as_deref(),
+        None | Some("document") | Some("edge")
+    ) {
+        return Err(DbError::BadRequest(
+            "zones are for document and edge collections".to_string(),
+        ));
+    }
+    let shard_key = req.shard_key.as_deref().unwrap_or("_key");
+    zones
+        .check(num_shards, shard_key)
+        .map_err(DbError::BadRequest)?;
+    let Some(coordinator) = state.shard_coordinator.as_ref() else {
+        return Err(DbError::BadRequest(
+            "zones need a cluster whose nodes are started with --zone".to_string(),
+        ));
+    };
+    let node_zones = coordinator.node_zones();
+    let copies = req.replication_factor.unwrap_or(1) as usize;
+    for zone in zones.names() {
+        let nodes = node_zones.values().filter(|z| **z == zone).count();
+        if nodes == 0 {
+            return Err(DbError::BadRequest(format!(
+                "no node of zone '{zone}' is known: start its nodes with --zone {zone}"
+            )));
+        }
+        if nodes < copies {
+            return Err(DbError::BadRequest(format!(
+                "replicationFactor {copies} is more than the {nodes} node(s) of zone '{zone}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub async fn create_collection(
     State(state): State<AppState>,
     Path(db_name): Path<String>,
     Json(req): Json<CreateCollectionRequest>,
 ) -> Result<Json<CreateCollectionResponse>, DbError> {
     let database = state.storage.get_database(&db_name)?;
+    if let Some(zones) = &req.zones {
+        check_zones(&state, &req, zones)?;
+    }
     database.create_collection(req.name.clone(), req.collection_type.clone())?;
 
     let collection = database.get_collection(&req.name)?;
@@ -106,6 +161,7 @@ pub async fn create_collection(
             num_shards,
             shard_key: req.shard_key.clone().unwrap_or_else(|| "_key".to_string()),
             replication_factor: req.replication_factor.unwrap_or(1),
+            zones: req.zones.clone(),
         })
     } else if req.collection_type.as_deref() == Some("blob") {
         // Blob collections are NOT auto-sharded by default - users can explicitly shard them if needed
@@ -165,7 +221,8 @@ pub async fn create_collection(
                 Some(serde_json::json!({
                     "num_shards": num_shards,
                     "shard_key": req.shard_key.clone().unwrap_or_else(|| "_key".to_string()),
-                    "replication_factor": req.replication_factor.unwrap_or(1)
+                    "replication_factor": req.replication_factor.unwrap_or(1),
+                    "zones": req.zones,
                 }))
             } else {
                 None::<serde_json::Value>

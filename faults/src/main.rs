@@ -17,6 +17,7 @@ mod isolation;
 mod probe;
 mod server;
 mod shards;
+mod zones;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -56,7 +57,9 @@ fn usage() -> ! {
          faults cluster --bin PATH [--scenarios a,b|all] [--nodes N] [--clients N] [--warmup-secs N] \
          [--settle-secs N] [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
          faults shards --bin PATH [--scenarios a,b|all] [--writers N] [--warmup-secs N] \
-         [--settle-secs N] [--seed N] [--port N] [--data DIR] [--out FILE]"
+         [--settle-secs N] [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
+         faults zones --bin PATH [--scenarios a,b|all] [--writers N] [--warmup-secs N] \
+         [--seed N] [--port N] [--data DIR] [--out FILE]"
     );
     std::process::exit(2)
 }
@@ -198,6 +201,31 @@ async fn main() -> Res<()> {
                 opts.scenarios.join(",")
             );
             let violations = shards::run(&server.bin, &server.data, &opts, &mut out).await?;
+            eprintln!("[faults] done: {violations} violation(s)");
+            std::process::exit(if violations == 0 { 0 } else { 1 });
+        }
+        "zones" => {
+            let scenarios = match get("scenarios", "all").as_str() {
+                "all" => zones::SCENARIOS.iter().map(|s| s.to_string()).collect(),
+                list => list.split(',').map(str::to_string).collect(),
+            };
+            let opts = zones::Opts {
+                base_port: port,
+                seed: num("seed", 1),
+                writers: num("writers", 6) as u32,
+                scenarios,
+                warmup: std::time::Duration::from_secs(num("warmup-secs", 5)),
+                env: server.env.clone(),
+            };
+            let mut out: Box<dyn std::io::Write> = match opt.get("out") {
+                Some(p) => Box::new(std::fs::File::create(p)?),
+                None => Box::new(std::io::stdout()),
+            };
+            eprintln!(
+                "[faults] zones: engine {engine}, durability {durability}, scenarios {}",
+                opts.scenarios.join(",")
+            );
+            let violations = zones::run(&server.bin, &server.data, &opts, &mut out).await?;
             eprintln!("[faults] done: {violations} violation(s)");
             std::process::exit(if violations == 0 { 0 } else { 1 });
         }

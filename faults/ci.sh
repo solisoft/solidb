@@ -8,7 +8,8 @@
 #
 # FAULTS_CYCLES (4), FAULTS_SECS (5) and FAULTS_SEED (random, printed) set
 # its length and make a failure repeatable; FAULTS_CLUSTER=1 adds the
-# cluster scenarios, FAULTS_SHARDS=1 the shard ones. Exit status 1 when a
+# cluster scenarios, FAULTS_SHARDS=1 the shard ones, FAULTS_ZONES=1 the
+# zone ones. Exit status 1 when a
 # run found a violation or an anomaly, or did not complete; the output
 # directory then holds each failed run's report, history and server log.
 set -uo pipefail
@@ -69,6 +70,13 @@ fi
 if [ "${FAULTS_SHARDS:-0}" = 1 ]; then
   run "shards-solistore" shards --engine solistore --scenarios all \
     --out "$OUT/shards-solistore.jsonl"
+fi
+
+# Documents kept in their zone, five processes per scenario (card #1130):
+# FAULTS_ZONES=1.
+if [ "${FAULTS_ZONES:-0}" = 1 ]; then
+  run "zones-solistore" zones --engine solistore --scenarios all \
+    --out "$OUT/zones-solistore.jsonl"
 fi
 
 if [ "$failed" -ne 0 ]; then

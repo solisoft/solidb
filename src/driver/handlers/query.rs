@@ -119,6 +119,15 @@ pub async fn handle_query(
     let storage = handler.storage.clone();
     let replication = handler.replication.clone();
     let try_raw = cache_key.is_none() && !mutates;
+    // A sharded collection is read and written through its shards, as on
+    // the HTTP /cursor, and only on the blocking pool: the coordinator waits
+    // on other nodes. Without it a query here read this node's empty
+    // logical collection, and a write stayed on it and went to every node
+    // through the log, zone or not (card #1130).
+    let coordinator = handler
+        .shard_coordinator
+        .clone()
+        .filter(|_| touches_sharded(handler, &database, query));
 
     // An equality read through an index that names a few documents is a
     // handful of point reads: answered here, as a single-document get is,
@@ -126,7 +135,7 @@ pub async fn handle_query(
     // thread woken, then this task woken back) cost more than the reads.
     // The index is read first, and anything larger goes on to the pool
     // with nothing fetched.
-    if !mutates && long_running {
+    if !mutates && long_running && coordinator.is_none() {
         let executor = if bind_vars.is_empty() {
             QueryExecutor::with_database(&storage, database.clone())
         } else {
@@ -182,7 +191,7 @@ pub async fn handle_query(
     // single-document read, and this handler exists to close a CPU-per-request
     // gap, not to widen it. Everything that scans, loops, or mutates takes the
     // blocking pool under a timeout.
-    if !long_running || is_small_local_scan(query, &storage, &database) {
+    if coordinator.is_none() && (!long_running || is_small_local_scan(query, &storage, &database)) {
         let mut executor = if bind_vars.is_empty() {
             QueryExecutor::with_database(&storage, database)
         } else {
@@ -217,6 +226,9 @@ pub async fn handle_query(
         // Mutating queries must reach the replication log, same as HTTP.
         if let Some(ref log) = replication {
             executor = executor.with_replication(log);
+        }
+        if let Some(coordinator) = coordinator {
+            executor = executor.with_shard_coordinator(coordinator);
         }
         // Measured here, on the thread that runs it: a panic, or a run past
         // the client's timeout, is still recorded once.
@@ -366,6 +378,25 @@ pub async fn handle_explain(
             QUERY_TIMEOUT_SECS
         ))),
     }
+}
+
+/// Whether `query` reads or writes a sharded collection of `database`. A
+/// query whose collections cannot be read off it (a traversal, a collection
+/// in a variable) counts when the database has any.
+fn touches_sharded(handler: &DriverHandler, database: &str, query: &Query) -> bool {
+    let Ok(db) = handler.storage.get_database(database) else {
+        return false;
+    };
+    let sharded = |name: &str| {
+        db.get_collection(name)
+            .is_ok_and(|c| c.get_shard_config().is_some_and(|c| c.num_shards > 0))
+    };
+    let mut names: Vec<String> = mutated_collections(query).into_iter().collect();
+    match query_cache::cacheable_collections(query) {
+        Some(refs) => names.extend(refs.required.into_iter().chain(refs.maybe)),
+        None => return db.list_collections().iter().any(|n| sharded(n)),
+    }
+    names.iter().any(|n| sharded(n))
 }
 
 #[cfg(test)]

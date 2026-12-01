@@ -679,6 +679,7 @@ async fn sharded_collections_are_read_from_their_shards() {
         num_shards: 3,
         shard_key: "_key".to_string(),
         replication_factor: 1,
+        zones: None,
     };
     db.get_collection("s")
         .unwrap()

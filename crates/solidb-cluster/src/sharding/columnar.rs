@@ -129,6 +129,7 @@ pub fn create(
         num_shards,
         shard_key: shard_key.to_string(),
         replication_factor: replication_factor.max(1),
+        zones: None,
     };
     let assignments = match coord {
         Some(coord) => {

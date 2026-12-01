@@ -151,10 +151,10 @@ impl Report {
 
 // ---------------------------------------------------------------- client
 
-struct Client {
-    http: reqwest::Client,
-    urls: Vec<String>,
-    tokens: Mutex<Vec<Option<String>>>,
+pub(crate) struct Client {
+    pub(crate) http: reqwest::Client,
+    pub(crate) urls: Vec<String>,
+    pub(crate) tokens: Mutex<Vec<Option<String>>>,
 }
 
 impl Client {
@@ -175,7 +175,7 @@ impl Client {
         }
     }
 
-    async fn call(
+    pub(crate) async fn call(
         &self,
         node: usize,
         method: &str,
@@ -210,7 +210,7 @@ impl Client {
     }
 
     /// Retried while the node answers 503 (starting, joining).
-    async fn call_ready(
+    pub(crate) async fn call_ready(
         &self,
         node: usize,
         method: &str,
@@ -232,7 +232,7 @@ impl Client {
     }
 
     /// Every row of `query` on `node`, batch after batch.
-    async fn query(&self, node: usize, query: &str) -> Result<Vec<Value>, String> {
+    pub(crate) async fn query(&self, node: usize, query: &str) -> Result<Vec<Value>, String> {
         let (s, mut body) = self
             .call(
                 node,

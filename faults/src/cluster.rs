@@ -1107,7 +1107,12 @@ async fn snapshot(load: &Load, node: usize) -> Result<Snapshot, String> {
         .query(node, "FOR d IN hot RETURN [d._key, d.by, d.n]")
         .await?
         .into_iter()
-        .map(|r| (s(&r[0]), (r[1].as_i64().unwrap_or(-1), r[2].as_i64().unwrap_or(-1))))
+        .map(|r| {
+            (
+                s(&r[0]),
+                (r[1].as_i64().unwrap_or(-1), r[2].as_i64().unwrap_or(-1)),
+            )
+        })
         .collect();
     let counts = load
         .query(

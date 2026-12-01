@@ -68,7 +68,8 @@ pub async fn insert_batch(
                 .to_string()
         };
 
-        let shard_id = ShardRouter::route(&shard_key_value, config.num_shards);
+        let shard_id =
+            ShardRouter::route_zoned(&shard_key_value, config.num_shards, config.zones.as_ref());
         shard_batches.entry(shard_id).or_default().push(doc);
     }
 
@@ -290,7 +291,8 @@ pub async fn upsert_batch_to_shards(
                 .to_string()
         };
 
-        let shard_id = ShardRouter::route(&shard_key_value, config.num_shards);
+        let shard_id =
+            ShardRouter::route_zoned(&shard_key_value, config.num_shards, config.zones.as_ref());
         shard_batches.entry(shard_id).or_default().push((key, doc));
     }
 

@@ -18,6 +18,21 @@ impl ShardRouter {
         (hash % num_shards as u64) as u16
     }
 
+    /// [`Self::route`] for a collection that may be zoned: a zoned
+    /// collection's key goes to one of its zone's shards (card #1130).
+    pub fn route_zoned(
+        key: &str,
+        num_shards: u16,
+        zones: Option<&solidb_types::shard::ZoneRouting>,
+    ) -> u16 {
+        match zones {
+            Some(z) if num_shards > 0 => {
+                z.shard_of_key(key, num_shards, seahash::hash(key.as_bytes()))
+            }
+            _ => Self::route(key, num_shards),
+        }
+    }
+
     /// Check if a node should store a replica of a shard
     pub fn is_shard_replica(
         shard_id: u16,

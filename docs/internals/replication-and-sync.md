@@ -285,3 +285,38 @@ cluster without commits for 30–40 s. Three causes, three fixes:
 
 Measured (seed 5): writer-crash 16.4 → 4.1 s, writer-freeze 40.0 → 8.6 s
 without a commit. The harness fails a scenario past 12 s.
+
+## Zones (card #1130)
+
+A node's zone is `Node.zone` (`--zone`, `SOLIDB_ZONE`), sent with the
+JSON cluster messages (`JoinRequest`, `JoinResponse`) and read with
+`ClusterManager::node_zones`. A collection's `ZoneRouting`
+(`solidb-types/src/shard.rs`) is in its `CollectionShardConfig` (JSON on
+disk, in the `CreateCollection` log entry) and in its `ShardTable`. The
+sync protocol's `ShardConfig` is bincode and does **not** carry it: a full
+sync keeps the zones a node already has, and `adopt_table` writes a
+table's zones into the local config. Do not add the field to the bincode
+message (mixed versions would stop decoding).
+
+- Routing: `ShardRouter::route_zoned` / `ZoneRouting::shard_of_key`. The
+  zone is read off the key's prefix (`FR:…`), so a key alone finds its
+  shard; shards `i*k..(i+1)*k` belong to the i-th zone of `names()`
+  (sorted). Every routing site that has the config or the table must use
+  `route_zoned`; plain `route` is for unzoned collections only.
+- Keys: `ZoneRouting::key_for` on insert (`new_document_key`),
+  `check_change` on update, replace and upsert.
+- Placement: `distribution::compute_zoned` places each zone's shard range
+  on that zone's nodes with `compute_assignments`; `placement_tick` grows
+  replicas only inside the shard's zone, and promotes only among its holders
+  (already in zone). A zone with no live node keeps its shards unassigned
+  (503) rather than move them out.
+- Residency: a shard's document writes are not in the sync log (the
+  coordinator's local update/replace/delete used to log them, and every
+  node stored and relayed those entries), and a full sync sends no shard's
+  documents (sender and receiver both skip `<coll>_s<n>`). The driver
+  refuses document commands on a sharded collection and runs queries that
+  touch one through the coordinator. `faults zones` checks the data files
+  of every node for another zone's marker.
+- Not done: a write sent to a node of another zone transits it in memory;
+  transactions and unique-value claims go to the one cluster-wide writer;
+  queries do not prune by zone.

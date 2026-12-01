@@ -1519,8 +1519,19 @@ impl DriverHandler {
             .storage
             .get_database(database)
             .map_err(|e| DriverError::DatabaseError(e.to_string()))?;
-        db.get_collection_for_write(collection, actor)
-            .map_err(|e| DriverError::DatabaseError(e.to_string()))
+        let coll = db
+            .get_collection_for_write(collection, actor)
+            .map_err(|e| DriverError::DatabaseError(e.to_string()))?;
+        // A document command writes this node's copy of the collection; a
+        // sharded one's documents live in its shards, and the write went to
+        // every node through the log, zone or not (card #1130).
+        if coll.get_shard_config().is_some_and(|c| c.num_shards > 0) {
+            return Err(DriverError::DatabaseError(format!(
+                "'{collection}' is sharded: write it with a query (INSERT, UPDATE, REPLACE, \
+                 REMOVE), which reaches its shards"
+            )));
+        }
+        Ok(coll)
     }
 
     /// Run `work` on a collection's counter fields, off the runtime (a

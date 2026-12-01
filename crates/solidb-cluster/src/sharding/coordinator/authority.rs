@@ -96,6 +96,22 @@ impl ShardCoordinator {
                 );
             }
         }
+        // The sync protocol does not carry a collection's zones: they come
+        // with its table (card #1130).
+        if let Some(zones) = table.zones.as_ref() {
+            if let Ok(coll) = self
+                .storage
+                .get_database(&table.database)
+                .and_then(|db| db.get_collection(&table.collection))
+            {
+                if let Some(mut config) = coll.get_shard_config() {
+                    if config.zones.as_ref() != Some(zones) {
+                        config.zones = Some(zones.clone());
+                        let _ = coll.set_shard_config(&config);
+                    }
+                }
+            }
+        }
         self.ensure_local_shards(&table);
         self.update_shard_table_cache(table);
         true
@@ -299,8 +315,15 @@ impl ShardCoordinator {
         let rf = config.replication_factor.min(nodes.len() as u16).max(1);
         let mut next = frozen.clone();
         next.num_shards = new_shards;
-        next.assignments =
-            crate::sharding::distribution::compute_assignments(&nodes, new_shards, rf, None)?;
+        next.assignments = crate::sharding::distribution::compute_zoned(
+            &nodes,
+            &self.node_zones(),
+            new_shards,
+            rf,
+            config.zones.as_ref(),
+            None,
+        )?;
+        next.zones = config.zones.clone();
         next.syncing.clear();
         let old_shards = frozen.num_shards;
         self.reset_local_shards(&next.database, &next.collection, old_shards.max(new_shards));
@@ -316,7 +339,11 @@ impl ShardCoordinator {
                     .map(str::to_string)
                     .unwrap_or_else(|| key.clone())
             };
-            let shard = crate::sharding::router::ShardRouter::route(&routed, new_shards);
+            let shard = crate::sharding::router::ShardRouter::route_zoned(
+                &routed,
+                new_shards,
+                config.zones.as_ref(),
+            );
             by_shard.entry(shard).or_default().push((key, doc));
         }
         for (shard, rows) in &by_shard {
@@ -735,10 +762,12 @@ impl ShardCoordinator {
                     continue;
                 }
             }
-            let target = crate::sharding::distribution::compute_assignments(
+            let target = crate::sharding::distribution::compute_zoned(
                 &nodes,
+                &self.node_zones(),
                 table.num_shards,
-                table.replication_factor.min(nodes.len() as u16).max(1),
+                table.replication_factor,
+                table.zones.as_ref(),
                 Some(&table.assignments),
             )
             .map_err(crate::error::DbError::InternalError)?;
@@ -843,6 +872,14 @@ impl ShardCoordinator {
             // Copies missing: one more replica per shard, on the least
             // loaded node that does not hold it.
             let want = table.replication_factor.max(1) as usize;
+            // A zoned shard's copies stay in its zone (card #1130).
+            let node_zones = self.node_zones();
+            let in_zone = |shard: u16, node: &String| match table.zones.as_ref() {
+                Some(z) => z
+                    .zone_of_shard(shard, table.num_shards)
+                    .is_some_and(|zone| node_zones.get(node) == Some(&zone)),
+                None => true,
+            };
             let mut grown = target.clone();
             let mut load: HashMap<String, usize> = nodes.iter().map(|n| (n.clone(), 0)).collect();
             for a in grown.values() {
@@ -855,10 +892,15 @@ impl ShardCoordinator {
                 if !nodes.contains(&a.primary_node) {
                     continue;
                 }
-                while 1 + a.replica_nodes.len() < want.min(nodes.len()) {
+                let room = nodes.iter().filter(|n| in_zone(a.shard_id, n)).count();
+                while 1 + a.replica_nodes.len() < want.min(room) {
                     let Some(pick) = nodes
                         .iter()
-                        .filter(|n| **n != a.primary_node && !a.replica_nodes.contains(n))
+                        .filter(|n| {
+                            **n != a.primary_node
+                                && !a.replica_nodes.contains(n)
+                                && in_zone(a.shard_id, n)
+                        })
                         .min_by_key(|n| (load.get(*n).copied().unwrap_or(0), (*n).clone()))
                         .cloned()
                     else {

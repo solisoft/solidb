@@ -1478,6 +1478,9 @@ impl SyncWorker {
                                                 num_shards,
                                                 shard_key,
                                                 replication_factor,
+                                                zones: shard_config_obj.get("zones").and_then(
+                                                    |v| serde_json::from_value(v.clone()).ok(),
+                                                ),
                                             };
 
                                         let _ = coll.set_shard_config(&shard_config);
@@ -1836,11 +1839,16 @@ impl SyncWorker {
                         if let (Some(config), Ok(coll)) =
                             (shard_config, db.system_collection(&name))
                         {
+                            // The sync protocol (bincode) does not carry
+                            // zones: kept from what this node knows, and
+                            // brought by the shard tables (card #1130).
+                            let zones = coll.get_shard_config().and_then(|c| c.zones);
                             let _ = coll.set_shard_config(
                                 &crate::sharding::coordinator::CollectionShardConfig {
                                     num_shards: config.num_shards,
                                     shard_key: config.shard_key,
                                     replication_factor: config.replication_factor,
+                                    zones,
                                 },
                             );
                         }
@@ -1862,6 +1870,13 @@ impl SyncWorker {
                     compressed,
                     doc_count,
                 } => {
+                    // A shard's documents come from its placement, not a
+                    // full sync, even from an older peer that sends them
+                    // (card #1130).
+                    if is_physical_shard(&collection) {
+                        let _ = (database, data, compressed, doc_count);
+                        continue;
+                    }
                     let docs_data = if compressed {
                         super::protocol::decompress_checked(&data)
                             .map_err(TransportError::DecodeError)?
@@ -2359,7 +2374,13 @@ impl SyncWorker {
                         };
                         ConnectionPool::write_message(stream, &message).await?;
                     }
-                    stream_collection_documents(stream, db_name, &coll_name, coll).await?;
+                    // A shard's documents go to the nodes that hold it, by
+                    // the placement's copy (`/_api/cluster/shard-copy`),
+                    // never to every node: a zoned shard would land outside
+                    // its zone (card #1130).
+                    if !is_physical_shard(&coll_name) {
+                        stream_collection_documents(stream, db_name, &coll_name, coll).await?;
+                    }
                 }
             }
         }

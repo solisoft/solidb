@@ -166,6 +166,37 @@
         </div>
       </section>
 
+      <!-- ZONES -->
+      <section id="zones" class="scroll-mt-24">
+        <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="p-8 border-b border-white/5 bg-white/5">
+            <h2 class="text-2xl font-bold text-white">Zones: data kept near its users</h2>
+          </div>
+          <div class="p-8 space-y-4">
+            <p class="text-gray-300 leading-relaxed">
+              A <strong>zoned collection</strong> keeps each document on the nodes of one zone, chosen from one of its values: French users on the servers in Europe, US users on the servers in the US. Start each node with its zone (<code class="text-xs bg-black/40 px-1 rounded">--zone eu</code>, or <code class="text-xs bg-black/40 px-1 rounded">SOLIDB_ZONE</code>), then create the collection with a map of values to zones:
+            </p>
+            <div class="bg-gray-950 rounded-xl border border-white/10 p-6 overflow-x-auto">
+              <pre class="font-mono text-sm text-gray-300 leading-relaxed"><code>POST /_api/database/app/collection
+{"name": "users", "numShards": 4, "replicationFactor": 2,
+ "zones": {"field": "country",
+           "map": {"FR": "eu", "DE": "eu", "US": "us", "CA": "us"},
+           "default": "eu"}}</code></pre>
+            </div>
+            <ul class="list-disc list-inside text-gray-300 space-y-1">
+              <li>The shards are split evenly between the zones, in the order of their names (<code class="text-xs bg-black/40 px-1 rounded">eu</code> holds shards 0 and 1, <code class="text-xs bg-black/40 px-1 rounded">us</code> 2 and 3): <code class="text-xs bg-black/40 px-1 rounded">numShards</code> is a multiple of the zone count. Every zone needs at least <code class="text-xs bg-black/40 px-1 rounded">replicationFactor</code> nodes, or the collection is refused with 400.</li>
+              <li>A document's key starts with its value: <code class="text-xs bg-black/40 px-1 rounded">FR:01a2…</code>. Without a <code class="text-xs bg-black/40 px-1 rounded">_key</code>, one is made that way; a given key must start with the document's value, and a document without the field takes it from its key. A document with neither goes to the <code class="text-xs bg-black/40 px-1 rounded">default</code> zone, and is refused when there is none, as is a value no zone maps.</li>
+              <li>A document stays in its zone. Changing its field to a value of another zone is refused with 400: insert it again under a key of the new zone, then remove the old one.</li>
+              <li>A shard's copies are only ever placed on nodes of its zone, by every placement change: a lost node, a rebalance, <code class="text-xs bg-black/40 px-1 rounded">remove-node</code>, a new shard count. When every node of a zone is down, writes of that zone answer 503 and the other zones carry on.</li>
+              <li>A zoned document is not in the sync log and is not sent by a full sync: only its shard's nodes store it.</li>
+            </ul>
+            <p class="text-gray-300 leading-relaxed">
+              What a zone does not do yet: a document sent to a node of another zone passes through it, in memory, on its way to its shard (route your clients to their zone); a query without a filter on the zone field reads every zone; transactions run on the one writer node of the cluster and do not write sharded collections; and a value of a unique index is checked by the writer node, wherever it is. With two sites, losing one loses the majority the cluster needs to elect a writer: keep a third node elsewhere, started with a zone no value maps to, which votes and holds no zoned document.
+            </p>
+          </div>
+        </div>
+      </section>
+
       <!-- QUICK START -->
       <section id="quick-start" class="scroll-mt-24">
         <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">
@@ -309,6 +340,8 @@ Network & Cluster:
       --replication-port <PORT>     Override replication port (Disable Multiplexing)
       --keyfile <PATH>              Path to auth secret file
                                     (--peer may be repeated, one per peer)
+      --zone <ZONE>                 This node's zone (env SOLIDB_ZONE): a zoned
+                                    collection keeps a document on its zone's nodes
 
 System:
   -d, --daemon                      Run in background (Daemon mode)

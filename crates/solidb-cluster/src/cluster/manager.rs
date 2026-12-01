@@ -526,6 +526,21 @@ impl ClusterManager {
         self.replication_log = Some(log);
     }
 
+    /// The zone of every node this one knows (`--zone`), itself included;
+    /// a node without one is left out (card #1130).
+    pub fn node_zones(&self) -> std::collections::HashMap<String, String> {
+        let mut out: std::collections::HashMap<String, String> = self
+            .state
+            .get_all_members()
+            .into_iter()
+            .filter_map(|m| m.node.zone.map(|z| (m.node.id, z)))
+            .collect();
+        if let Some(z) = &self.local_node.zone {
+            out.insert(self.local_node.id.clone(), z.clone());
+        }
+        out
+    }
+
     pub fn local_node_id(&self) -> String {
         self.local_node.id.clone()
     }
@@ -949,9 +964,10 @@ impl ClusterManager {
                                             let filtered: Vec<(String, serde_json::Value)> = docs
                                                 .into_iter()
                                                 .filter(|(doc_key, _)| {
-                                                    let shard_id = crate::sharding::router::ShardRouter::route(
+                                                    let shard_id = crate::sharding::router::ShardRouter::route_zoned(
                                                         doc_key,
                                                         shard_config.num_shards,
+                                                        shard_config.zones.as_ref(),
                                                     );
                                                     crate::sharding::router::ShardRouter::is_shard_replica(
                                                         shard_id,
@@ -1068,6 +1084,9 @@ impl ClusterManager {
                                                 .and_then(|v| v.as_u64())
                                                 .unwrap_or(1)
                                                 as u16,
+                                            zones: shard_config_val.get("zones").and_then(|v| {
+                                                serde_json::from_value(v.clone()).ok()
+                                            }),
                                         };
                                     let _ = coll.set_shard_config(&config);
                                 }

@@ -236,6 +236,12 @@ struct Args {
     #[arg(long)]
     advertise: Option<String>,
 
+    /// The zone this node is in (a region, a datacenter, a provider:
+    /// `us-east`, `eu-ovh`). A zoned collection keeps each document's
+    /// copies on the nodes of its zone only.
+    #[arg(long, env = "SOLIDB_ZONE")]
+    zone: Option<String>,
+
     /// Peer nodes to replicate with (e.g., --peer 192.168.1.2:6746)
     #[arg(long = "peer")]
     peers: Vec<String>,
@@ -769,14 +775,18 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
     let api_address = with_port(&advertise, args.port);
     let repl_address = with_port(&advertise, replication_port);
 
-    let local_node = solidb::cluster::node::Node::new(
+    let mut local_node = solidb::cluster::node::Node::new(
         node_id.clone(),
         repl_address.clone(),
         api_address.clone(),
     );
+    local_node.zone = args.zone.clone().filter(|z| !z.trim().is_empty());
     tracing::info!("Node ID: {}", local_node.id);
     tracing::info!("Replication Address: {}", local_node.address);
     tracing::info!("API Address: {}", local_node.api_address);
+    if let Some(zone) = &local_node.zone {
+        tracing::info!("Zone: {}", zone);
+    }
 
     // 2. Initialize Storage
     // We construct ClusterConfig just for StorageEngine compatibility if needed,

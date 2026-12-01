@@ -321,12 +321,23 @@ impl ShardCoordinator {
             return Err("No nodes available".to_string());
         }
 
-        let assignments = crate::sharding::distribution::compute_assignments(
-            &nodes,
-            config.num_shards,
-            config.replication_factor,
-            None, // Initial computation has no history
-        )?;
+        let assignments = match config.zones.as_ref() {
+            // Each zone's shards on that zone's nodes (card #1130).
+            Some(zones) => crate::sharding::distribution::compute_zoned(
+                &nodes,
+                &self.node_zones(),
+                config.num_shards,
+                config.replication_factor,
+                Some(zones),
+                None,
+            )?,
+            None => crate::sharding::distribution::compute_assignments(
+                &nodes,
+                config.num_shards,
+                config.replication_factor,
+                None, // Initial computation has no history
+            )?,
+        };
 
         Ok(ShardTable {
             database: database.to_string(),
@@ -338,7 +349,16 @@ impl ShardCoordinator {
             version: 0,
             syncing: Default::default(),
             frozen: false,
+            zones: config.zones.clone(),
         })
+    }
+
+    /// The zone of every node known here (card #1130).
+    pub fn node_zones(&self) -> HashMap<String, String> {
+        self.cluster_manager
+            .as_ref()
+            .map(|m| m.node_zones())
+            .unwrap_or_default()
     }
 
     /// Route a document key to a shard
@@ -659,6 +679,7 @@ impl ShardCoordinator {
                     version: 0,
                     syncing: Default::default(),
                     frozen: false,
+                    zones: None,
                 };
 
                 // Save to storage
@@ -921,9 +942,10 @@ impl ShardCoordinator {
                         let id_str = doc.key.clone();
                         let route_key = doc.key.clone();
 
-                        let target_shard = crate::sharding::router::ShardRouter::route(
+                        let target_shard = crate::sharding::router::ShardRouter::route_zoned(
                             &route_key,
                             config.num_shards,
+                            config.zones.as_ref(),
                         );
 
                         if target_shard != s {
@@ -1730,15 +1752,7 @@ impl ShardCoordinator {
 
         for mut doc in documents {
             // Ensure _key exists
-            let key = if let Some(k) = doc.get("_key").and_then(|v| v.as_str()) {
-                k.to_string()
-            } else {
-                let k = uuid::Uuid::now_v7().to_string();
-                if let Some(obj) = doc.as_object_mut() {
-                    obj.insert("_key".to_string(), serde_json::Value::String(k.clone()));
-                }
-                k
-            };
+            let key = Self::new_document_key(config, &mut doc)?;
 
             // Determine shard
             let shard_key_value = if config.shard_key == "_key" {
@@ -1750,7 +1764,11 @@ impl ShardCoordinator {
                     .to_string()
             };
 
-            let shard_id = ShardRouter::route(&shard_key_value, config.num_shards);
+            let shard_id = ShardRouter::route_zoned(
+                &shard_key_value,
+                config.num_shards,
+                config.zones.as_ref(),
+            );
             shard_batches.entry(shard_id).or_default().push(doc);
         }
 
@@ -1970,6 +1988,19 @@ impl ShardCoordinator {
         let mut shard_batches: HashMap<u16, Vec<(String, serde_json::Value)>> = HashMap::new();
 
         for (key, doc) in documents {
+            if let Some(zones) = &config.zones {
+                // Inserted or updated, the document is in its key's zone
+                // (card #1130).
+                if zones.zone_of_key(&key).is_none() {
+                    return Err(crate::error::DbError::BadRequest(format!(
+                        "the key '{key}' names no zone: start it with a '{}' value and ':'",
+                        zones.field
+                    )));
+                }
+                zones
+                    .check_change(&key, &doc)
+                    .map_err(crate::error::DbError::BadRequest)?;
+            }
             let shard_key_value = if config.shard_key == "_key" {
                 key.clone()
             } else {
@@ -1979,7 +2010,11 @@ impl ShardCoordinator {
                     .to_string()
             };
 
-            let shard_id = ShardRouter::route(&shard_key_value, config.num_shards);
+            let shard_id = ShardRouter::route_zoned(
+                &shard_key_value,
+                config.num_shards,
+                config.zones.as_ref(),
+            );
             shard_batches.entry(shard_id).or_default().push((key, doc));
         }
 
@@ -2368,15 +2403,7 @@ impl ShardCoordinator {
         use crate::sharding::router::ShardRouter;
 
         // 1. Determine Shard Key
-        let key = if let Some(k) = document.get("_key").and_then(|v| v.as_str()) {
-            k.to_string()
-        } else {
-            let k = uuid::Uuid::now_v7().to_string();
-            if let Some(obj) = document.as_object_mut() {
-                obj.insert("_key".to_string(), serde_json::Value::String(k.clone()));
-            }
-            k
-        };
+        let key = Self::new_document_key(config, &mut document)?;
 
         let shard_key_value = if config.shard_key == "_key" {
             key.clone()
@@ -2389,7 +2416,8 @@ impl ShardCoordinator {
         };
 
         // 2. Route to Shard ID
-        let shard_id = ShardRouter::route(&shard_key_value, config.num_shards);
+        let shard_id =
+            ShardRouter::route_zoned(&shard_key_value, config.num_shards, config.zones.as_ref());
 
         // 3. Get Physical Collection Name
         let physical_coll = format!("{}_s{}", collection, shard_id);
@@ -2556,7 +2584,8 @@ impl ShardCoordinator {
         };
 
         // 2. Route to Shard ID
-        let shard_id = ShardRouter::route(&shard_key_value, config.num_shards);
+        let shard_id =
+            ShardRouter::route_zoned(&shard_key_value, config.num_shards, config.zones.as_ref());
 
         // 3. Get Physical Collection Name
         let physical_coll = format!("{}_s{}", collection, shard_id);
@@ -2733,7 +2762,7 @@ impl ShardCoordinator {
         use axum::response::Response;
 
         // 1. Route to Shard ID using the blob key
-        let shard_id = ShardRouter::route(key, config.num_shards);
+        let shard_id = ShardRouter::route_zoned(key, config.num_shards, config.zones.as_ref());
 
         // 2. Get Physical Collection Name
         let physical_coll = format!("{}_s{}", collection, shard_id);
@@ -2920,7 +2949,7 @@ impl ShardCoordinator {
                 .await;
         }
 
-        let shard_id = ShardRouter::route(key, table.num_shards);
+        let shard_id = ShardRouter::route_zoned(key, table.num_shards, table.zones.as_ref());
         let physical_coll = format!("{}_s{}", collection, shard_id);
 
         let assignment = table.assignments.get(&shard_id).ok_or_else(|| {
@@ -3091,7 +3120,7 @@ impl ShardCoordinator {
     /// Get replica nodes for a given key
     pub fn get_replicas(&self, key: &str, config: &CollectionShardConfig) -> Vec<String> {
         use crate::sharding::router::ShardRouter;
-        let _shard_id = ShardRouter::route(key, config.num_shards);
+        let _shard_id = ShardRouter::route_zoned(key, config.num_shards, config.zones.as_ref());
         if let Some(_table) = self.get_shard_table("", "") {
             // Context missing db/coll - this API is flawed
             // Try to look up assignment from cached tables?
@@ -3115,6 +3144,30 @@ impl ShardCoordinator {
     /// document to another shard is not supported. `keep_shard_key` puts the
     /// current value into a body that omits it (a replace), so the replaced
     /// document stays findable.
+    /// The key of a new document of a sharded collection: given, or a
+    /// fresh UUIDv7; in a zoned collection, starting with its zone value
+    /// (card #1130).
+    fn new_document_key(
+        config: &CollectionShardConfig,
+        doc: &mut serde_json::Value,
+    ) -> Result<String, crate::error::DbError> {
+        if let Some(zones) = &config.zones {
+            return zones
+                .key_for(doc, || uuid::Uuid::now_v7().to_string())
+                .map_err(crate::error::DbError::BadRequest);
+        }
+        Ok(match doc.get("_key").and_then(|v| v.as_str()) {
+            Some(k) => k.to_string(),
+            None => {
+                let k = uuid::Uuid::now_v7().to_string();
+                if let Some(obj) = doc.as_object_mut() {
+                    obj.insert("_key".to_string(), serde_json::Value::String(k.clone()));
+                }
+                k
+            }
+        })
+    }
+
     async fn existing_shard_key_value(
         &self,
         database: &str,
@@ -3124,6 +3177,22 @@ impl ShardCoordinator {
         document: &mut serde_json::Value,
         keep_shard_key: bool,
     ) -> Result<String, crate::error::DbError> {
+        if let Some(zones) = &config.zones {
+            // The document stays in its key's zone (card #1130).
+            zones
+                .check_change(key, document)
+                .map_err(crate::error::DbError::BadRequest)?;
+            if keep_shard_key && document.get(&zones.field).is_none() {
+                let value = solidb_types::shard::ZoneRouting::value_of_key(key)
+                    .filter(|v| zones.map.contains_key(*v));
+                if let (Some(obj), Some(v)) = (document.as_object_mut(), value) {
+                    obj.insert(
+                        zones.field.clone(),
+                        serde_json::Value::String(v.to_string()),
+                    );
+                }
+            }
+        }
         if config.shard_key == "_key" {
             return Ok(key.to_string());
         }
@@ -3189,7 +3258,8 @@ impl ShardCoordinator {
             .existing_shard_key_value(database, collection, config, key, &mut document, false)
             .await?;
 
-        let shard_id = ShardRouter::route(&shard_key_value, config.num_shards);
+        let shard_id =
+            ShardRouter::route_zoned(&shard_key_value, config.num_shards, config.zones.as_ref());
         let physical_coll = format!("{}_s{}", collection, shard_id);
 
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
@@ -3227,23 +3297,10 @@ impl ShardCoordinator {
                 None => coll.update(key, document.clone())?.to_value(),
             };
 
-            if let Some(ref log) = self.replication_log {
-                let entry = LogEntry {
-                    sequence: 0,
-                    node_id: "".to_string(),
-                    database: database.to_string(),
-                    collection: physical_coll.clone(),
-                    operation: Operation::Update,
-                    key: key.to_string(),
-                    // The stored document, not the request: replicas apply an
-                    // Update as a full replace, so a merge patch would erase
-                    // every field it does not mention.
-                    data: serde_json::to_vec(&merged).ok(),
-                    timestamp: chrono::Utc::now().timestamp_millis() as u64,
-                    origin_sequence: None,
-                };
-                let _ = log.append(entry);
-            }
+            // Not in the sync log: a shard's copies get the write from
+            // replicate_if_primary below, the peers skip a shard's entries,
+            // and the log holds and relays them on every node, zones
+            // included (card #1130).
             self.replicate_if_primary(
                 database,
                 &physical_coll,
@@ -3327,7 +3384,8 @@ impl ShardCoordinator {
             .existing_shard_key_value(database, collection, config, key, &mut document, true)
             .await?;
 
-        let shard_id = ShardRouter::route(&shard_key_value, config.num_shards);
+        let shard_id =
+            ShardRouter::route_zoned(&shard_key_value, config.num_shards, config.zones.as_ref());
         let physical_coll = format!("{}_s{}", collection, shard_id);
 
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
@@ -3366,23 +3424,10 @@ impl ShardCoordinator {
             }
             let merged = coll.insert_or_replace(body)?.to_value();
 
-            if let Some(ref log) = self.replication_log {
-                let entry = LogEntry {
-                    sequence: 0,
-                    node_id: "".to_string(),
-                    database: database.to_string(),
-                    collection: physical_coll.clone(),
-                    operation: Operation::Update,
-                    key: key.to_string(),
-                    // The stored document, not the request: replicas apply an
-                    // Update as a full replace, so a merge patch would erase
-                    // every field it does not mention.
-                    data: serde_json::to_vec(&merged).ok(),
-                    timestamp: chrono::Utc::now().timestamp_millis() as u64,
-                    origin_sequence: None,
-                };
-                let _ = log.append(entry);
-            }
+            // Not in the sync log: a shard's copies get the write from
+            // replicate_if_primary below, the peers skip a shard's entries,
+            // and the log holds and relays them on every node, zones
+            // included (card #1130).
             self.replicate_if_primary(
                 database,
                 &physical_coll,
@@ -3464,7 +3509,7 @@ impl ShardCoordinator {
     ) -> Result<(), crate::error::DbError> {
         use crate::sharding::router::ShardRouter;
         // Assume _key is shard key
-        let shard_id = ShardRouter::route(key, config.num_shards);
+        let shard_id = ShardRouter::route_zoned(key, config.num_shards, config.zones.as_ref());
         let physical_coll = format!("{}_s{}", collection, shard_id);
 
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
@@ -3492,20 +3537,10 @@ impl ShardCoordinator {
             let coll = db.get_collection(&physical_coll)?;
             coll.delete(key)?;
 
-            if let Some(ref log) = self.replication_log {
-                let entry = LogEntry {
-                    sequence: 0,
-                    node_id: "".to_string(),
-                    database: database.to_string(),
-                    collection: physical_coll.clone(),
-                    operation: Operation::Delete,
-                    key: key.to_string(),
-                    data: None,
-                    timestamp: chrono::Utc::now().timestamp_millis() as u64,
-                    origin_sequence: None,
-                };
-                let _ = log.append(entry);
-            }
+            // Not in the sync log: a shard's copies get the write from
+            // replicate_if_primary below, the peers skip a shard's entries,
+            // and the log holds and relays them on every node, zones
+            // included (card #1130).
 
             self.replicate_if_primary(database, &physical_coll, vec![(key.to_string(), None)])
                 .await?;
@@ -4378,6 +4413,7 @@ mod tests {
             version: 0,
             syncing: Default::default(),
             frozen: false,
+            zones: None,
         };
 
         assert_eq!(table.database, "test_db");
@@ -4420,6 +4456,7 @@ mod tests {
             version: 0,
             syncing: Default::default(),
             frozen: false,
+            zones: None,
         };
 
         coordinator.update_shard_table_cache(table.clone());

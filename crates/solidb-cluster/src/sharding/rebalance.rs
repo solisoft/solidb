@@ -102,8 +102,11 @@ impl<'a> BatchSender for RebalanceBatchSender<'a> {
                     .to_string()
             };
 
-            let shard_id =
-                crate::sharding::router::ShardRouter::route(&shard_key_value, config.num_shards);
+            let shard_id = crate::sharding::router::ShardRouter::route_zoned(
+                &shard_key_value,
+                config.num_shards,
+                config.zones.as_ref(),
+            );
 
             if let Some(assignment) = table.assignments.get(&shard_id) {
                 let primary_node = &assignment.primary_node;
@@ -346,6 +349,7 @@ pub async fn rebalance(
                 version: 0,
                 syncing: Default::default(),
                 frozen: false,
+                zones: None,
             };
 
             // Save to storage

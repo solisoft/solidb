@@ -10,6 +10,10 @@ pub struct Node {
     pub address: String,
     pub api_address: String, // For public API
     pub started_at: u64,
+    /// Where the node is (`--zone`): a zoned collection's shards stay on
+    /// the nodes of their zone (card #1130).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<String>,
 }
 
 impl Node {
@@ -19,6 +23,7 @@ impl Node {
             address,
             api_address,
             started_at: chrono::Utc::now().timestamp_millis() as u64,
+            zone: None,
         }
     }
 }
@@ -69,18 +74,21 @@ mod tests {
             address: "addr1".to_string(),
             api_address: "api1".to_string(),
             started_at: 1000,
+            zone: None,
         };
         let node2 = Node {
             id: "n1".to_string(),
             address: "addr1".to_string(),
             api_address: "api1".to_string(),
             started_at: 1000,
+            zone: None,
         };
         let node3 = Node {
             id: "n2".to_string(),
             address: "addr1".to_string(),
             api_address: "api1".to_string(),
             started_at: 1000,
+            zone: None,
         };
 
         assert_eq!(node1, node2);

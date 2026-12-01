@@ -440,3 +440,35 @@ documents in the cycles that restarted. Lost acknowledged writes are a tail,
 never a hole.
 
 In #792.
+
+## `zones`: documents kept in their zone (card #1130)
+
+```
+faults zones --bin target/release/solidb [--scenarios a,b|all] [--writers N] [--seed N]
+```
+
+Five processes: n1 and n2 in zone `eu`, n3 and n4 in `us`, n5 in
+`witness` (no value maps to it: it votes, never holds a zoned document).
+`people` is zoned by `country` (FR, DE in `eu`; US, CA in `us`), 4 shards,
+2 copies. Six writers insert and replace people through every live node in
+turn, as a load balancer that knows nothing of zones; every document
+carries its country's marker (`RESIDENCY-FR-<seed>`).
+
+| Name | Failure |
+|---|---|
+| `zone-baseline` | none |
+| `zone-node-crash` | SIGKILL of n2 (eu), restarted after 20 s |
+| `zone-loss` | SIGKILL of n3 and n4 (all of `us`), restarted after 30 s |
+
+**Checks**: every node reports one placement, with each shard's copies in
+its zone; each node's physical shards hold only its zone's documents (the
+witness none); the copies of a shard agree; every acknowledged document is
+read through every node at its version; in `zone-loss`, `eu` writes go on
+in the second half of the outage and no `us` write is acknowledged; and no
+node's data files hold another zone's marker (the node's own markers must
+be found, or the note says the search was blind).
+
+The first run found two leaks, both fixed with the feature: the
+coordinator logged a shard's updates in the sync log, which every node
+stored (`sync_log/*.wal` of every node held every country), and a node
+restarting asked a full sync that sent it every shard's documents.

@@ -24,6 +24,7 @@ async fn fixture() -> Fixture {
         num_shards: 3,
         shard_key: "_key".to_string(),
         replication_factor: 1,
+        zones: None,
     };
     db.get_collection("c")
         .unwrap()
@@ -217,6 +218,7 @@ async fn replicas_are_sent_the_stored_document_not_the_patch() {
         num_shards: 2,
         shard_key: "_key".to_string(),
         replication_factor: 1,
+        zones: None,
     };
     db.get_collection("c")
         .unwrap()
@@ -278,6 +280,7 @@ async fn update_and_replace_find_documents_sharded_by_another_field() {
         num_shards: 4,
         shard_key: "tenant".to_string(),
         replication_factor: 1,
+        zones: None,
     };
     db.get_collection("c")
         .unwrap()
@@ -355,6 +358,7 @@ fn two_engines_do_not_share_shard_configs() {
                 num_shards: shards,
                 shard_key: "_key".to_string(),
                 replication_factor: 1,
+                zones: None,
             })
             .unwrap();
         (tmp, engine)
@@ -496,6 +500,7 @@ async fn the_coordinator_refuses_an_update_computed_from_an_old_revision() {
         num_shards: 3,
         shard_key: "_key".to_string(),
         replication_factor: 1,
+        zones: None,
     };
     let current = f.coord.get("d", "c", "k3").await.unwrap();
     let rev = current["_rev"].as_str().unwrap().to_string();
