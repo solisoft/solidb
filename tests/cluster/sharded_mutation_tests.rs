@@ -207,7 +207,7 @@ async fn plain_insert_of_an_existing_key_conflicts() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn replicas_are_sent_the_stored_document_not_the_patch() {
+async fn a_shards_writes_stay_out_of_the_sync_log() {
     use solidb::sync::log::SyncLog;
     let tmp = TempDir::new().unwrap();
     let engine = Arc::new(StorageEngine::new(tmp.path().to_str().unwrap()).unwrap());
@@ -247,26 +247,25 @@ async fn replicas_are_sent_the_stored_document_not_the_patch() {
         .await
         .unwrap();
 
-    let entries: Vec<Value> = log
+    // A shard's writes are not in the sync log (card #1130): every node
+    // stored and relayed those entries, none applied them, and a zoned
+    // document landed outside its zone. Its copies get the stored document
+    // (not the patch) from `replicate_if_primary`.
+    let shard_entries: Vec<String> = log
         .get_entries_after(0, 1000)
         .into_iter()
-        .filter(|e| e.key == "k" && format!("{:?}", e.operation) == "Update")
-        .map(|e| serde_json::from_slice(e.data.as_deref().unwrap()).unwrap())
+        .filter(|e| e.key == "k")
+        .map(|e| format!("{:?} {}", e.operation, e.collection))
         .collect();
-    assert_eq!(entries.len(), 2, "{:?}", entries);
-    assert_eq!(
-        entries[0]["a"], 1,
-        "the update entry lost a field: {}",
-        entries[0]
-    );
-    assert_eq!(entries[0]["b"], 20);
-    assert_eq!(entries[1]["c"], 3);
+    assert!(shard_entries.is_empty(), "{shard_entries:?}");
+    // The update merged, the replace kept no old field.
+    let stored = coord.get("d", "c", "k").await.unwrap();
+    assert_eq!(stored["c"], 3);
     assert!(
-        entries[1].get("a").is_none(),
-        "a replace keeps no old field: {}",
-        entries[1]
+        stored.get("a").is_none(),
+        "a replace keeps no old field: {stored}"
     );
-    assert_eq!(entries[1]["_key"], "k");
+    assert_eq!(stored["_key"], "k");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
