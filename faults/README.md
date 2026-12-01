@@ -29,7 +29,7 @@ anomaly, or does not complete, and keeps that run's report, history and
 server log. `FAULTS_SEED` repeats a run; `FAULTS_CYCLES` and `FAULTS_SECS`
 lengthen it. `FAULTS_CLUSTER=1` adds the cluster scenarios
 (about ten minutes; see `cluster` below), `FAULTS_SHARDS=1` the shard ones
-(about fifteen; see `shards`).
+(about five minutes; see `shards`).
 
 The `faults` job of `.github/workflows/ci.yml` runs it on every push, on a
 server built from that commit. It does not gate a release yet. The runs of
@@ -364,6 +364,24 @@ acknowledged writes, each node promotes its own way), #1094 (remove-node
 gives shards to a node without their data), #1095 (`numShards` 8 becomes
 3 without an error), #1096 (paging a cursor over a sharded collection
 loses rows).
+
+After: a single-document write answered once every copy of its shard has
+it; shard placement decided by the writer node alone, versioned and sent
+to every node; new copies filled before they count; a failed primary
+replaced by a replica; resharding with the collection's writes refused
+meanwhile; every batch of a remote shard's sub-query read. `--seed 5`:
+**0 violations** in all five.
+
+| Scenario | Keys | Writes acknowledged / failed | Settled after |
+|---|---|---|---|
+| `shard-baseline` | 15,421 | 30,874 / 0 | 0.9 s |
+| `shard-scale-out` | 18,311 | 36,570 / 0 | 1.2 s |
+| `shard-primary-crash` | 24,911 | 46,481 / 3,441 | 1.6 s |
+| `shard-scale-in` | 12,329 | 24,576 / 0 | 0.3 s |
+| `shard-reshard` | 10,979 | 21,963 / 21 | 0.6 s |
+
+The writes that fail are refused while a copy is lost and not yet
+dropped (503), or while the collection is resharded (503).
 
 ## A power loss: `power.sh`
 

@@ -64,7 +64,8 @@ if [ "${FAULTS_CLUSTER:-0}" = 1 ]; then
     --out "$OUT/cluster-solistore.jsonl"
 fi
 
-# The shard scenarios: FAULTS_SHARDS=1 (they do not pass yet either).
+# The shard scenarios, about five minutes (they pass since cards
+# #1091–#1096): FAULTS_SHARDS=1.
 if [ "${FAULTS_SHARDS:-0}" = 1 ]; then
   run "shards-solistore" shards --engine solistore --scenarios all \
     --out "$OUT/shards-solistore.jsonl"

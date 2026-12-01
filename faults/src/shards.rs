@@ -500,7 +500,7 @@ async fn scenario(cluster: &mut Cluster, name: &str, opts: &Opts, report: &mut R
         }
         "shard-reshard" => {
             let r = client
-                .call(
+                .call_ready(
                     0,
                     "PUT",
                     &format!("/_api/database/{DB}/collection/{COLL}/properties"),
