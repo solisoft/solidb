@@ -8,9 +8,9 @@
 #
 # FAULTS_CYCLES (4), FAULTS_SECS (5) and FAULTS_SEED (random, printed) set
 # its length and make a failure repeatable; FAULTS_CLUSTER=1 adds the
-# cluster scenarios. Exit status 1 when a run found a
-# violation or an anomaly, or did not complete; the output directory then
-# holds each failed run's report, history and server log.
+# cluster scenarios, FAULTS_SHARDS=1 the shard ones. Exit status 1 when a
+# run found a violation or an anomaly, or did not complete; the output
+# directory then holds each failed run's report, history and server log.
 set -uo pipefail
 
 BIN=${1:?usage: faults/ci.sh <solidb binary> [<solidb-faults binary>] [<output dir>]}
@@ -57,11 +57,17 @@ for config in "solistore cursor read_committed" "solistore sdbql read_committed"
     --secs "$SECS" --history "$OUT/$name.history.json"
 done
 
-# The cluster scenarios take about ten minutes and do not pass yet (the
-# README's results): run them with FAULTS_CLUSTER=1.
+# The cluster scenarios take about ten minutes (they pass since cards
+# #1079–#1086): run them with FAULTS_CLUSTER=1.
 if [ "${FAULTS_CLUSTER:-0}" = 1 ]; then
   run "cluster-solistore" cluster --engine solistore --scenarios all \
     --out "$OUT/cluster-solistore.jsonl"
+fi
+
+# The shard scenarios: FAULTS_SHARDS=1 (they do not pass yet either).
+if [ "${FAULTS_SHARDS:-0}" = 1 ]; then
+  run "shards-solistore" shards --engine solistore --scenarios all \
+    --out "$OUT/shards-solistore.jsonl"
 fi
 
 if [ "$failed" -ne 0 ]; then

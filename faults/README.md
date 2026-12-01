@@ -28,7 +28,8 @@ seconds on a workstation. It exits 1 when a run finds a violation or an
 anomaly, or does not complete, and keeps that run's report, history and
 server log. `FAULTS_SEED` repeats a run; `FAULTS_CYCLES` and `FAULTS_SECS`
 lengthen it. `FAULTS_CLUSTER=1` adds the cluster scenarios
-(about ten minutes; see `cluster` below).
+(about ten minutes; see `cluster` below), `FAULTS_SHARDS=1` the shard ones
+(about fifteen; see `shards`).
 
 The `faults` job of `.github/workflows/ci.yml` runs it on every push, on a
 server built from that commit. It does not gate a release yet. The runs of
@@ -310,6 +311,59 @@ had arrived (an email held twice).
 
 Not yet good: the time without a writer after it is lost (16 s) or paused
 (30–40 s), past the few seconds the lease timings allow.
+
+## `shards`
+
+Shards and their replicas through failures and placement changes
+(`shards.rs`). Each scenario starts n1..n3 (and n4 for `shard-scale-out`),
+creates `items` with 6 shards and 2 copies of each, puts plain writes on
+it through every node (`--writers` 6, each inserting its own keys at
+`v = 1` or replacing one with the next version), changes or breaks
+something, lets the load run on, then gives the cluster up to two minutes
+to settle and checks every node.
+
+```bash
+$B shards --bin /path/to/solidb --engine solistore --scenarios all --out shards.jsonl
+```
+
+| Scenario | What happens |
+|---|---|
+| `shard-baseline` | nothing: the yardstick |
+| `shard-scale-out` | n4 joins, then `POST /_api/cluster/rebalance` on every node |
+| `shard-primary-crash` | SIGKILL of the node holding the most primaries, restarted 40 s later |
+| `shard-scale-in` | `POST /_api/cluster/remove-node` for n3, then n3 is stopped |
+| `shard-reshard` | `PUT …/properties` from 6 to 8 shards |
+
+**Checks:** every acknowledged key is returned once by queries through
+every node, at its last acknowledged version or a later one sent; each
+node's count matches what it returns; every node places the shards alike
+(`…/sharding`); every copy of a shard holds the same keys at the same
+versions, and only keys that route to it (`seahash(key) % shards`);
+writes through every node succeed after the change; paging a cursor over
+the whole collection returns as many rows as `LENGTH` counts. The
+collection is read back in slices that fit one batch, because of that
+last failure.
+
+### Results, 2026-12-01
+
+`main` at 28220400, solistore, `--seed 1`. Every scenario fails, the
+baseline included:
+
+| Scenario | Violations | What broke |
+|---|---|---|
+| `shard-baseline` | 12 | every shard's replica lacks 83–99 keys and holds 66–98 at an older version; each node misses ~170 acknowledged keys and returns ~160 stale ones |
+| `shard-scale-out` | 14 | the nodes place the shards differently; n4 lacks shards it is given (404); up to 5,020 acknowledged keys unreadable |
+| `shard-primary-crash` | 10 | promotions differ between nodes; 2,436–3,025 acknowledged keys unreadable; updates answer 404 |
+| `shard-scale-in` | 10 | the new holder of s2 has none of its 784 documents; up to 3,355 keys unreadable |
+| `shard-reshard` | 8 | 8 shards asked, 3 set (capped to the node count), answered 200; copies diverge |
+
+Bonfire cards from this run: #1091 (a single-document write never
+reaches the replicas), #1092 (adding a node and rebalancing loses data,
+the nodes disagree on placement), #1093 (a primary's crash loses
+acknowledged writes, each node promotes its own way), #1094 (remove-node
+gives shards to a node without their data), #1095 (`numShards` 8 becomes
+3 without an error), #1096 (paging a cursor over a sharded collection
+loses rows).
 
 ## A power loss: `power.sh`
 

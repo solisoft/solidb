@@ -16,6 +16,7 @@ mod crash;
 mod isolation;
 mod probe;
 mod server;
+mod shards;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -53,6 +54,8 @@ fn usage() -> ! {
          faults isolation --bin PATH [--mode doc|sdbql|cursor] [--isolation LEVEL] [--clients N] [--keys N] \
          [--max-writes N] [--secs N] [--seed N] [--history FILE] [--port N] [--data DIR]\n  \
          faults cluster --bin PATH [--scenarios a,b|all] [--nodes N] [--clients N] [--warmup-secs N] \
+         [--settle-secs N] [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
+         faults shards --bin PATH [--scenarios a,b|all] [--writers N] [--warmup-secs N] \
          [--settle-secs N] [--seed N] [--port N] [--data DIR] [--out FILE]"
     );
     std::process::exit(2)
@@ -169,6 +172,32 @@ async fn main() -> Res<()> {
                 opts.scenarios.join(",")
             );
             let violations = cluster::run(&server.bin, &server.data, &opts, &mut out).await?;
+            eprintln!("[faults] done: {violations} violation(s)");
+            std::process::exit(if violations == 0 { 0 } else { 1 });
+        }
+        "shards" => {
+            let scenarios = match get("scenarios", "all").as_str() {
+                "all" => shards::SCENARIOS.iter().map(|s| s.to_string()).collect(),
+                list => list.split(',').map(str::to_string).collect(),
+            };
+            let opts = shards::Opts {
+                base_port: port,
+                seed: num("seed", 1),
+                writers: num("writers", 6) as u32,
+                scenarios,
+                warmup: std::time::Duration::from_secs(num("warmup-secs", 5)),
+                settle: std::time::Duration::from_secs(num("settle-secs", 20)),
+                env: server.env.clone(),
+            };
+            let mut out: Box<dyn std::io::Write> = match opt.get("out") {
+                Some(p) => Box::new(std::fs::File::create(p)?),
+                None => Box::new(std::io::stdout()),
+            };
+            eprintln!(
+                "[faults] shards: engine {engine}, durability {durability}, scenarios {}",
+                opts.scenarios.join(",")
+            );
+            let violations = shards::run(&server.bin, &server.data, &opts, &mut out).await?;
             eprintln!("[faults] done: {violations} violation(s)");
             std::process::exit(if violations == 0 { 0 } else { 1 });
         }

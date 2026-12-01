@@ -155,15 +155,37 @@ pub async fn run(bin: &Path, root: &Path, opts: &Opts, out: &mut dyn std::io::Wr
 
 // ---------------------------------------------------------------- cluster
 
-struct Cluster {
-    nodes: Vec<Server>,
+pub(crate) struct Cluster {
+    pub(crate) nodes: Vec<Server>,
 }
 
 impl Cluster {
     fn new(bin: &Path, dir: &Path, opts: &Opts) -> Res<Self> {
+        Self::with_nodes(
+            bin,
+            dir,
+            opts.nodes,
+            opts.nodes,
+            opts.base_port,
+            opts.seed,
+            &opts.env,
+        )
+    }
+
+    /// `nodes` servers, the first `initial` of which know each other as
+    /// peers; the others are started later and know only those.
+    pub(crate) fn with_nodes(
+        bin: &Path,
+        dir: &Path,
+        nodes: usize,
+        initial: usize,
+        base_port: u16,
+        seed: u64,
+        env: &[(String, String)],
+    ) -> Res<Self> {
         let keyfile = dir.join("keyfile");
         let mut key = [0u8; 48];
-        let mut rng = Rng::new(opts.seed ^ 0x6b65_7966);
+        let mut rng = Rng::new(seed ^ 0x6b65_7966);
         for b in key.iter_mut() {
             *b = rng.next_u64() as u8;
         }
@@ -173,10 +195,8 @@ impl Cluster {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&keyfile, std::fs::Permissions::from_mode(0o600))?;
         }
-        let ports: Vec<u16> = (0..opts.nodes)
-            .map(|i| opts.base_port + 1 + i as u16)
-            .collect();
-        let mut nodes = Vec::new();
+        let ports: Vec<u16> = (0..nodes).map(|i| base_port + 1 + i as u16).collect();
+        let mut servers = Vec::new();
         for (i, port) in ports.iter().enumerate() {
             let data = dir.join(format!("n{}", i + 1));
             std::fs::create_dir_all(&data)?;
@@ -184,7 +204,7 @@ impl Cluster {
                 bin.to_path_buf(),
                 data,
                 *port,
-                opts.env.clone(),
+                env.to_vec(),
                 dir.join(format!("n{}.server.log", i + 1)),
             );
             server.args = vec![
@@ -193,20 +213,20 @@ impl Cluster {
                 "--keyfile".into(),
                 keyfile.display().to_string(),
             ];
-            for other in ports.iter().filter(|p| *p != port) {
+            for other in ports[..initial].iter().filter(|p| *p != port) {
                 server.args.push("--peer".into());
                 server.args.push(format!("127.0.0.1:{other}"));
             }
-            nodes.push(server);
+            servers.push(server);
         }
-        Ok(Cluster { nodes })
+        Ok(Cluster { nodes: servers })
     }
 
-    fn urls(&self) -> Vec<String> {
+    pub(crate) fn urls(&self) -> Vec<String> {
         self.nodes.iter().map(|n| n.url()).collect()
     }
 
-    async fn start(&mut self, i: usize, http: &reqwest::Client) -> Res<()> {
+    pub(crate) async fn start(&mut self, i: usize, http: &reqwest::Client) -> Res<()> {
         self.nodes[i]
             .start(http)
             .await
@@ -214,7 +234,7 @@ impl Cluster {
         Ok(())
     }
 
-    async fn kill_all(&mut self) {
+    pub(crate) async fn kill_all(&mut self) {
         for node in &mut self.nodes {
             // A stopped process cannot die of SIGKILL until it runs again.
             let _ = node.signal("CONT").await;
