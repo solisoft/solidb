@@ -10,6 +10,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 serde_json = "1"
+tempfile = "3"
 
 [dependencies.solidb]
 path = ".."
@@ -38,6 +39,41 @@ bench = false
 [[bin]]
 name = "restore_jsonl_line"
 path = "fuzz_targets/restore_jsonl_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sql_translate"
+path = "fuzz_targets/sql_translate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sdbql_exec"
+path = "fuzz_targets/sdbql_exec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "index_codec"
+path = "fuzz_targets/index_codec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stored_bytes"
+path = "fuzz_targets/stored_bytes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "json_functions"
+path = "fuzz_targets/json_functions.rs"
 test = false
 doc = false
 bench = false

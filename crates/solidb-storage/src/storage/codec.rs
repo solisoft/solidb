@@ -156,13 +156,22 @@ fn decode_at(bytes: &[u8], at: &mut usize) -> Option<Value> {
             if f.abs() >= EXACT_LIMIT {
                 let rest: [u8; 2] = bytes.get(*at..*at + 2)?.try_into().ok()?;
                 *at += 2;
-                let i = f as i128 + i128::from(u16::from_be_bytes(rest));
-                if let Ok(i) = i64::try_from(i) {
-                    Value::from(i)
-                } else if let Ok(u) = u64::try_from(i) {
-                    Value::from(u)
-                } else {
+                let rest = u16::from_be_bytes(rest);
+                // Only an integer of an i64 or a u64 has a remainder; any
+                // other f64 of this range is the value itself (and bytes
+                // no key holds, such as an infinity, are refused).
+                if rest == 0 || f.abs() > 18_446_744_073_709_551_616.0 {
+                    if rest != 0 {
+                        return None;
+                    }
                     serde_json::Number::from_f64(f).map(Value::Number)?
+                } else {
+                    let i = (f as i128).checked_add(i128::from(rest))?;
+                    if let Ok(i) = i64::try_from(i) {
+                        Value::from(i)
+                    } else {
+                        Value::from(u64::try_from(i).ok()?)
+                    }
                 }
             } else {
                 serde_json::Number::from_f64(f).map(Value::Number)?
@@ -379,6 +388,21 @@ mod tests {
         assert!(v1_key_differs(&[0x05, b'[', b']', 0x00]));
         assert!(!v1_key_differs(&encode_key(&json!("plain"))));
         assert!(!v1_key_differs(&encode_key(&json!(12.5))));
+    }
+
+    /// Found by the `index_codec` fuzz target (card #1178): a number key
+    /// whose f64 lies past every integer, with a remainder, overflowed the
+    /// addition. Bytes no key holds decode to nothing.
+    #[test]
+    fn decoding_foreign_bytes_never_panics() {
+        let crash = [
+            0x03, 0xff, 0x00, 0x00, 0x01, 0x00, 0x60, 0xff, 0xd1, 0xd1, 0xd1, 0xd1, 0xd1, 0x00,
+        ];
+        assert_eq!(decode_key(&crash), None);
+        let mut infinity = vec![0x03];
+        infinity.extend_from_slice(&encode_f64(f64::INFINITY));
+        infinity.extend_from_slice(&[0x00, 0x07]);
+        assert_eq!(decode_key(&infinity), None);
     }
 
     #[test]

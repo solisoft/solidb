@@ -199,6 +199,20 @@ jobs:
       - name: Kill -9 cycles and the isolation workload
         run: faults/ci.sh target/ci/solidb faults/target/release/solidb-faults faults-out
 
+      # The Hurl suite (tests/hurl, card #1184), over HTTP against the same
+      # server: the requests a client sends, and the answers it relies on.
+      - name: Install Hurl
+        run: |
+          curl -sSfL https://github.com/Orange-OpenSource/hurl/releases/download/6.1.1/hurl-6.1.1-x86_64-unknown-linux-gnu.tar.gz \
+            | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/hurl-6.1.1-x86_64-unknown-linux-gnu/bin" >> "$GITHUB_PATH"
+
+      # Not blocking until its first run on GitHub is read: the suite was
+      # last run by hand, and could not be run where this step was written.
+      - name: Hurl suite
+        continue-on-error: true
+        run: SOLIDB_BIN=target/ci/solidb tests/hurl/run.sh
+
       # Reports, histories and server logs of the runs that failed.
       - name: Keep what the failed runs left
         if: failure()
@@ -206,6 +220,60 @@ jobs:
         with:
           name: faults-out
           path: faults-out
+          retention-days: 14
+
+  # Every fuzz target for a short while (card #1178): 30 s each, from the
+  # corpus the earlier runs kept (cached). A crash fails the job and its
+  # input is kept as an artifact; add it to the target's regression tests.
+  # The nightly workflow runs them for minutes each.
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          sudo apt-get clean
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config
+
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Install cargo-fuzz
+        run: cargo install cargo-fuzz --locked
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: fuzz
+          workspaces: fuzz -> target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+
+      - name: Fuzz corpus
+        uses: actions/cache@v4
+        with:
+          path: fuzz/corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+
+      - name: Run every target
+        env:
+          FUZZ_SECONDS: "30"
+        run: fuzz/run.sh
+
+      - name: Keep the crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts
           retention-days: 14
 
   # Compile-only gate for Windows. The full test suite is not run here: a cold RocksDB C++
