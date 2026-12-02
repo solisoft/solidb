@@ -1904,6 +1904,21 @@ impl Collection {
 
     /// Insert multiple documents with atomic batched write
     pub fn insert_batch(&self, documents: Vec<Value>) -> DbResult<Vec<Document>> {
+        self.insert_batch_with(documents, false)
+    }
+
+    /// [`Self::insert_batch`], keeping each document's `_created_at` and
+    /// `_updated_at` (RFC 3339) where it has them instead of stamping now:
+    /// what a restore writes back (card #1185).
+    pub fn insert_batch_keeping_times(&self, documents: Vec<Value>) -> DbResult<Vec<Document>> {
+        self.insert_batch_with(documents, true)
+    }
+
+    fn insert_batch_with(
+        &self,
+        documents: Vec<Value>,
+        keep_times: bool,
+    ) -> DbResult<Vec<Document>> {
         if documents.is_empty() {
             return Ok(Vec::new());
         }
@@ -1942,7 +1957,23 @@ impl Collection {
                 )));
             }
 
-            inserted_docs.push(Document::with_key(&self.name, key, data));
+            let time = |field: &str| {
+                data.get(field)
+                    .and_then(|v| v.as_str())
+                    .and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok())
+                    .map(|t| t.to_utc())
+            };
+            let times = keep_times.then(|| (time("_created_at"), time("_updated_at")));
+            let mut doc = Document::with_key(&self.name, key, data);
+            if let Some((created, updated)) = times {
+                if let Some(created) = created {
+                    doc.created_at = created;
+                }
+                if let Some(updated) = updated {
+                    doc.updated_at = updated;
+                }
+            }
+            inserted_docs.push(doc);
         }
 
         // With a counter the documents are numbered first, in batch order,

@@ -27,6 +27,12 @@ pub struct ImportQuery {
     /// orphans (`orphans`). Nothing is taken back. Admin of the database.
     #[serde(default)]
     pub foreign_keys: Option<String>,
+    /// `keep`: a document's `_created_at` and `_updated_at` (RFC 3339) are
+    /// kept instead of set to now, as `solidb-restore` asks (card #1185:
+    /// a restored database had the time of its restore on every document).
+    /// Only on insert; an upsert stamps them as any write does.
+    #[serde(default)]
+    pub timestamps: Option<String>,
     /// `parquet` or `arrow` (card #1004); when absent, the file's first
     /// bytes say (`PAR1`, an Arrow IPC stream or file), else JSON lines.
     #[serde(default)]
@@ -37,11 +43,11 @@ pub struct ImportQuery {
 fn import_doc_batch(
     collection: &crate::storage::Collection,
     batch_docs: Vec<Value>,
-    (upsert, defer): (bool, bool),
+    (upsert, defer, keep_times): (bool, bool, bool),
 ) -> Result<usize, DbError> {
     if defer {
         return crate::storage::foreign_keys::deferring(|| {
-            import_doc_batch(collection, batch_docs, (upsert, false))
+            import_doc_batch(collection, batch_docs, (upsert, false, keep_times))
         });
     }
     let batch_len = batch_docs.len();
@@ -62,6 +68,9 @@ fn import_doc_batch(
             pairs.push((key, doc));
         }
         collection.upsert_batch(pairs)?;
+        Ok(batch_len)
+    } else if keep_times {
+        collection.insert_batch_keeping_times(batch_docs)?;
         Ok(batch_len)
     } else {
         collection.insert_batch(batch_docs)?;
@@ -334,7 +343,11 @@ pub async fn import_collection(
         )
         .await?;
     }
-    let how = (upsert, defer);
+    let keep_times = query
+        .timestamps
+        .as_deref()
+        .is_some_and(|t| t.eq_ignore_ascii_case("keep"));
+    let how = (upsert, defer, keep_times);
 
     let database = state.storage.get_database(&db_name)?;
     // Import is a bulk write: the same tiers as the document API apply, or

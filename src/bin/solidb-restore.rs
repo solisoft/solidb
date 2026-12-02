@@ -1573,8 +1573,12 @@ async fn flush_batch(
         path_seg(db),
         path_seg(coll)
     );
+    // The documents keep their creation and update times (card #1185); a
+    // server before that option ignores it and stamps them now.
     if overwrite {
         url.push_str("?mode=upsert");
+    } else {
+        url.push_str("?timestamps=keep");
     }
 
     let mut jsonl_data = Vec::with_capacity(*batch_size + batch.len());
