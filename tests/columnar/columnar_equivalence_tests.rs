@@ -111,7 +111,7 @@ fn engine(seed: u64) -> (StorageEngine, TempDir) {
     let mut size = 7;
     while at < rows.len() {
         let end = (at + size).min(rows.len());
-        let q = format!("FOR r IN @rows INSERT r INTO cc",);
+        let q = "FOR r IN @rows INSERT r INTO cc";
         QueryExecutor::with_database_and_bind_vars(
             &engine,
             DB.to_string(),
@@ -119,7 +119,7 @@ fn engine(seed: u64) -> (StorageEngine, TempDir) {
                 .into_iter()
                 .collect(),
         )
-        .execute(&parse(&q).unwrap())
+        .execute(&parse(q).unwrap())
         .unwrap();
         at = end;
         size = size * 3 % 97 + 5;
