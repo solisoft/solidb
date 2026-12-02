@@ -69,8 +69,8 @@ pub struct IndexReport {
     pub documents: usize,
     pub consistent: bool,
     pub indexes: Vec<IndexCheck>,
-    /// Indexes of the families this does not read: geo, fulltext, TTL and
-    /// vector.
+    /// Indexes of the families this does not read: geo, fulltext, TTL, and
+    /// the vector indexes that are multivector or generated from text.
     pub not_checked: Vec<String>,
 }
 
@@ -90,7 +90,7 @@ struct Expected {
 
 impl Collection {
     /// Compare every regular index (hash, persistent, trigram, bloom,
-    /// cuckoo) with the documents. Reads the whole collection, twice when
+    /// cuckoo) and every plain vector index with the documents. Reads the whole collection, twice when
     /// an entry is missing, and every index entry: for an operator, not for
     /// a request path. Writes running meanwhile can show up as findings.
     pub fn check_indexes(&self) -> DbResult<IndexReport> {
@@ -223,7 +223,17 @@ impl Collection {
         not_checked.extend(meta.geo.iter().map(|index| index.name.clone()));
         not_checked.extend(meta.fulltext.iter().map(|index| index.name.clone()));
         not_checked.extend(meta.ttl.iter().map(|index| index.name.clone()));
-        not_checked.extend(meta.vector.iter().map(|index| index.name.clone()));
+        // A vector index holds one vector per document whose field is an
+        // array of its dimension (card #1177): the set of documents is
+        // compared. Multivector indexes (several nodes a document) and
+        // those whose vectors are generated from text are not.
+        for config in &meta.vector {
+            if config.multivector || config.embedding_source.is_some() {
+                not_checked.push(config.name.clone());
+                continue;
+            }
+            checks.push(self.check_vector_index(config)?);
+        }
 
         Ok(IndexReport {
             documents,
@@ -231,6 +241,48 @@ impl Collection {
             indexes: checks,
             not_checked,
         })
+    }
+}
+
+impl Collection {
+    /// One vector index against the documents: those whose field holds a
+    /// vector of its dimension must be in it (`missing`), and it must hold
+    /// no other (`stale`, counted from its size).
+    fn check_vector_index(
+        &self,
+        config: &crate::storage::VectorIndexConfig,
+    ) -> DbResult<IndexCheck> {
+        let index = self.get_vector_index(&config.name)?;
+        let mut check = IndexCheck {
+            name: config.name.clone(),
+            index_type: IndexType::Vector,
+            fields: vec![config.field.clone()],
+            unique: false,
+            entries: index.len(),
+            missing: Finding::default(),
+            stale: Finding::default(),
+            duplicates: Finding::default(),
+        };
+        let mut held = 0usize;
+        self.for_each_value(None, |doc| {
+            let Some(doc_key) = doc.get("_key").and_then(Value::as_str) else {
+                return Ok(());
+            };
+            if self
+                .extract_vector(&doc, &config.field, config.dimension)
+                .is_none()
+            {
+                return Ok(());
+            }
+            if index.contains(doc_key) {
+                held += 1;
+            } else {
+                check.missing.add(|| serde_json::json!({"_key": doc_key}));
+            }
+            Ok(())
+        })?;
+        check.stale.count = check.entries.saturating_sub(held);
+        Ok(check)
     }
 }
 

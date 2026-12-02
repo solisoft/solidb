@@ -1099,3 +1099,48 @@ fn test_binary_and_pq_quantization_are_refused() {
         .quantize_vector_index("plain", VectorQuantization::Scalar)
         .unwrap();
 }
+
+/// `check_indexes` compares a vector index with the documents (card #1177):
+/// consistent after writes of every kind, and it names a document missing
+/// from the index and counts a vector no document accounts for.
+#[test]
+fn check_indexes_reads_a_vector_index() {
+    let (engine, _tmp) = create_test_engine();
+    engine.create_collection("v".to_string(), None).unwrap();
+    let coll = engine.get_collection("v").unwrap();
+    coll.create_vector_index(VectorIndexConfig::new(
+        "emb".to_string(),
+        "e".to_string(),
+        3,
+    ))
+    .unwrap();
+    for i in 0..50 {
+        coll.insert(json!({"_key": format!("k{i}"), "e": [i as f64, 1.0, 2.0]}))
+            .unwrap();
+    }
+    // A wrong dimension and a missing field are not the index's.
+    coll.insert(json!({"_key": "short", "e": [1.0]})).unwrap();
+    coll.insert(json!({"_key": "none"})).unwrap();
+    coll.update("k1", json!({"e": [9.0, 9.0, 9.0]})).unwrap();
+    coll.delete("k2").unwrap();
+    let report = coll.check_indexes().unwrap();
+    let emb = report
+        .indexes
+        .iter()
+        .find(|i| i.name == "emb")
+        .expect("the vector index is checked");
+    assert!(report.consistent, "{report:?}");
+    assert_eq!(emb.entries, 49);
+    assert!(!report.not_checked.contains(&"emb".to_string()));
+
+    // A vector gone from the index, and one for no document.
+    let index = coll.get_vector_index("emb").unwrap();
+    index.remove("k3").unwrap();
+    index.insert("ghost", &[0.0, 0.0, 1.0]).unwrap();
+    let report = coll.check_indexes().unwrap();
+    let emb = report.indexes.iter().find(|i| i.name == "emb").unwrap();
+    assert!(!report.consistent);
+    assert_eq!(emb.missing.count, 1);
+    assert_eq!(emb.missing.sample, vec![json!({"_key": "k3"})]);
+    assert_eq!(emb.stale.count, 1);
+}
