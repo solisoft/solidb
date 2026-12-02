@@ -450,6 +450,12 @@ mod tests {
             "64:ff9b::7f00:1",
             "2002:a00:1::",
             "2002:c0a8:101::",
+            // Embedded addresses whose second or third byte decides: a
+            // byte taken from the wrong half of its segment reads public.
+            "64:ff9b::ac10:1",
+            "64:ff9b::c633:6407",
+            "2002:ac10:1::",
+            "2002:c633:6407::",
         ];
         let allowed = [
             "2606:4700:4700::1111",
