@@ -38,7 +38,7 @@ SDBQL queries are composed of high-level clauses that can be chained together.
 | `LET` | Defines a variable | `LET full_name = CONCAT(user.first, " ", user.last)` |
 | `SORT` | Sorts results (stable, index-optimized). A `SORT` written before `QUALIFY` is a parse error | `SORT user.age DESC, user.name ASC` |
 | `LIMIT` | Limits the number of results | `LIMIT 10` |
-| `COLLECT` | Groups results. `ROLLUP` or `CUBE` after the group variables adds subtotals; see [ROLLUP and CUBE](#rollup-and-cube). `ARRAY_AGG` / `COLLECT_LIST` / `STRING_AGG` take `ORDER BY k [DESC], … [LIMIT n]` inside the call (the first n in key order; equal keys keep row order) | `COLLECT country = o.country, status = o.status ROLLUP AGGREGATE total = SUM(o.amount)` |
+| `COLLECT` | Groups results. `ROLLUP` or `CUBE` after the group variables adds subtotals; see [ROLLUP and CUBE](#rollup-and-cube). `ARRAY_AGG` / `COLLECT_LIST` / `STRING_AGG` take `ORDER BY k [DESC], … [LIMIT n]` inside the call (the first n in key order; equal keys keep row order). Aggregates also include `DEC_SUM_IF(x, c)`, `DEC_MIN`/`DEC_MAX`/`DEC_AVG(x, scale?)` (exact decimals), `PERCENTILES(x, [50, 95, 99])` and `OBJECT_AGG(k, v)` | `COLLECT country = o.country, status = o.status ROLLUP AGGREGATE total = SUM(o.amount)` |
 | `QUALIFY` | One predicate after the body and before `SORT`. Windows in `QUALIFY` and `RETURN` are numbered on the pre-filter rows; see [QUALIFY](#qualify) | `FOR e IN emp QUALIFY ROW_NUMBER() OVER (PARTITION BY e.dept ORDER BY e.salary DESC) <= 3 RETURN e` |
 | `EXPLAIN` | Returns one row, the plan. Plan-only does not write. `EXPLAIN ANALYZE` of a write does; see [EXPLAIN](#explain) | `EXPLAIN FOR u IN users FILTER u.email == @e RETURN u` |
 | `WINDOW` | Performs window functions | `WINDOW w AS (PARTITION BY city ORDER BY age)` |
@@ -523,6 +523,8 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `SIMILARITY(s1, s2)` | Trigram similarity (0-1) | `SIMILARITY("foo", "foo")` → `1.0` |
 | `FUZZY_MATCH(str, pat, dist)` | Checks fuzzy match | `FUZZY_MATCH("hello", "hallo", 1)` → `true` |
 | `SOUNDEX(str)` | Phonetic code | `SOUNDEX("Smith")` |
+| `IS_IP(str, version?)` / `IS_IPV6(str)` | IPv4 (no leading zeros) or IPv6 address | `IS_IP("2001:db8::1")` → `true` |
+| `CIDR_CONTAINS(cidr \| [cidrs], ip)` | Address in a network (IPv4, IPv6, mapped forms) | `CIDR_CONTAINS("10.0.0.0/8", "10.1.2.3")` → `true` |
 
 ### Numeric Functions
 
@@ -535,7 +537,7 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `GCD(a, b, …)` / `LCM(a, b, …)` | Greatest common divisor / least common multiple of integers | `GCD(12, 18)` → `6` |
 | `HYPOT(a, b, …)` | √(a² + b² + …) | `HYPOT(3, 4)` → `5` |
 | `CBRT(n)` | Cube root | `CBRT(-27)` → `-3` |
-| `NUMBER_FORMAT(n, dec?, locale?)` | Display text with grouping; `locale` is `en`/`fr`/`de`/… or `{decimal, thousands}` | `NUMBER_FORMAT(1234.5, 2, "de")` → `"1.234,50"` |
+| `NUMBER_FORMAT(n, dec?, locale?)` | Display text with grouping; `locale` is `en`/`fr`/`de`/… or `{decimal, thousands}`; `n` may be a decimal as text, formatted from its digits | `NUMBER_FORMAT(1234.5, 2, "de")` → `"1.234,50"` |
 | `RANDOM()` | Random decimal 0-1 | `RANDOM()` |
 | `RANDOM_INT(min, max)` | Random integer | `RANDOM_INT(1, 10)` |
 | `MOD(a, b)` | Modulo | `MOD(7, 3)` → `1` |
@@ -545,6 +547,11 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `DEC_DIV(a, b, scale, mode?)` / `DEC_ROUND(a, scale, mode?)` | Quotient / rounding to `scale` digits; mode `half_even` by default (also `half_up`, `half_down`, `up`, `down`, `ceil`, `floor`) | `DEC_ROUND("0.125", 2)` → `"0.12"` |
 | `DEC_CMP(a, b)` / `DEC_SUM(array)` | -1/0/1; exact sum, nulls skipped (also a COLLECT aggregate) | `DEC_CMP("2.50", "2.5")` → `0` |
 | `DEC_SPLIT(amount, n \| [weights], scale?)` | Parts of `scale` digits (2) adding up exactly; extra cents to the largest remainders, the last parts on a tie | `DEC_SPLIT("10", 3)` → `["3.33","3.33","3.34"]` |
+| `DEC_ABS(a)` / `DEC_NEG(a)` | Absolute value / opposite, same scale | `DEC_NEG("12.30")` → `"-12.30"` |
+| `DEC_MIN(array)` / `DEC_MAX(array)` | Extreme decimal, returned as written, compared as a decimal (also COLLECT aggregates) | `DEC_MAX(["9.00", "100.00"])` → `"100.00"` |
+| `DEC_AVG(array, scale?, mode?)` | Exact average; rounded to `scale` if given, else never fewer digits than the values (also a COLLECT aggregate) | `DEC_AVG(["10.00", "20.00"])` → `"15.00"` |
+| `DEC_FORMAT(a, decimals?, locale?, mode?)` | Display text from the decimal's digits; 2 decimals, `half_even` by default | `DEC_FORMAT("12345.6")` → `"12,345.60"` |
+| `SAFE_DIV(a, b, fallback?)` | `a / b`, or `fallback` (null) when `b` is 0 or either is not a number (null is not read as 0) | `SAFE_DIV(3, 0, 0)` → `0` |
 | `SQRT(n)` | Square root | `SQRT(16)` → `4` |
 | `POW(base, exp)` | Power | `POW(2, 3)` → `8` |
 | `EXP(x)` | e^x | `EXP(1)` |
@@ -560,6 +567,8 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `VARIANCE(arr)` | Population variance | |
 | `STDDEV(arr)` | Standard deviation | |
 | `PERCENTILE(arr, p [, method])` | p-th percentile (0-100); `method` = `"rank"` (default) or `"interpolation"` | `PERCENTILE([1..100], 95)` → `95` |
+| `PERCENTILES(arr, [p, …] [, method])` | Several percentiles from one sort, in rank order (also a COLLECT aggregate) | `PERCENTILES([1..100], [50, 95])` → `[50, 95]` |
+| `WIDTH_BUCKET(v, low, high, count)` | SQL bucket number: 0 below `low`, `count + 1` from `high` on | `WIDTH_BUCKET(42, 0, 100, 10)` → `5` |
 | `BIT_AND` / `BIT_OR` / `BIT_XOR` | Integer bitwise ops | `BIT_AND(12, 10)` → `8` |
 | `BIT_NEGATE(n)` | Bitwise not | |
 | `BIT_SHIFT_LEFT` / `BIT_SHIFT_RIGHT` | Shifts | `BIT_SHIFT_LEFT(1, 3)` → `8` |
@@ -589,6 +598,10 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `DATE_SUBTRACT(d, n, unit)` | Subtract time | `DATE_SUBTRACT(DATE_NOW(), 1, "day")` |
 | `DATE_DIFF(d1, d2, unit?)` | Units from `d1` to `d2` | `DATE_DIFF(start, end, "days")` |
 | `DURATION(text)` | Milliseconds of `"P1DT2H"` or `"1h30m"` (units w d h m s ms); months/years refused | `DURATION("1h30m")` → `5400000` |
+| `DATE_OVERLAPS(s1, e1, s2, e2, inclusive?)` | Ranges share an instant; half-open, null start/end unbounded | `DATE_OVERLAPS("2026-01-01", "2026-01-05", "2026-01-05", "2026-01-09")` → `false` |
+| `DATE_BUSINESS_DAYS(start, end, holidays?, tz?, weekend?)` | Working days in `[start, end)`; weekend `[0, 6]` by default | `DATE_BUSINESS_DAYS("2026-12-07", "2026-12-14")` → `5` |
+| `DATE_ADD_BUSINESS_DAYS(date, n, holidays?, tz?, weekend?)` | `n` working days later/earlier, same wall-clock time | `DATE_ADD_BUSINESS_DAYS("2026-12-11T15:30:00Z", 1)` → `"2026-12-14T15:30:00.000Z"` |
+| `DATE_AGE(start, at?, tz?)` | `{years, months, days}` to `at` (now) | `DATE_AGE("2024-02-29", "2026-12-02")` → `{years: 2, months: 9, days: 3}` |
 | `DATE_TRUNC(d, unit)` | Truncate (includes `week`) | `DATE_TRUNC(now, "day")` |
 | `DATE_END_OF(d, unit, tz?)` | Last millisecond of the year/quarter/month/week/day… holding `d` | `DATE_END_OF("2024-02-10", "month")` → `"2024-02-29T23:59:59.999Z"` |
 | `DATE_SERIES(start, end, unit, step?, tz?)` | Every date from `start` to `end` inclusive; `FOR d IN DATE_SERIES(...)` fills days with no rows | `DATE_SERIES(@from, @to, "day")` |
@@ -600,6 +613,11 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `RATE(series, interval)` | Δvalue / Δt in the given unit | `RATE(pts, "1s")` |
 | `FILL(series, mode\|value)` | Fill nulls: `"prev"`, `"interp"`, or a constant | `FILL(pts, "prev")` |
 | `RESAMPLE(series, interval)` | Re-bucket (last value + avg) | `RESAMPLE(pts, "5m")` |
+| `MOVING_AVG(series, n \| interval, min_points?)` | Moving average over the last `n` points or interval; shape kept | `MOVING_AVG([1, 2, 3], 2)` → `[1, 1.5, 2.5]` |
+| `EMA(series, alpha \| span)` | Exponential moving average; span `n` is alpha `2/(n+1)` | `EMA([10, 20, 30], 0.5)` → `[10, 15, 22.5]` |
+| `PCT_CHANGE(series, periods?)` | Change in percent from `periods` points before | `PCT_CHANGE([100, 110])` → `[null, 10]` |
+| `CUMULATIVE_SUM(series)` | Running total; decimals as text stay exact text | `CUMULATIVE_SUM([1, 2, 3])` → `[1, 3, 6]` |
+| `HISTOGRAM(values, count \| [edges], low?, high?)` | `[{min, max, count}]` per bucket; last bucket holds its max | `HISTOGRAM(xs, [0, 50, 250])` |
 
 ### Array Functions
 
@@ -634,6 +652,10 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `COUNT_BY(arr, x -> key \| "path"?)` | `{key: count}`; without a key, counts the values | `COUNT_BY(doc.tags)` |
 | `MODE(arr)` | Most frequent value; first seen wins a tie | `MODE([3, 1, 3])` → `3` |
 | `PAIRWISE(arr)` | Consecutive pairs | `PAIRWISE([1, 2, 3])` → `[[1,2],[2,3]]` |
+| `SLIDING_WINDOW(arr, size, step?)` | Whole windows of `size` items, `step` apart | `SLIDING_WINDOW([1, 2, 3, 4], 3)` → `[[1,2,3],[2,3,4]]` |
+| `SUM_BY(arr, x -> expr \| "path")` | SUM of a value of each item, no intermediate array | `SUM_BY(items, i -> i.qty * i.price)` |
+| `PARTITION(arr, x -> pred \| "path")` | `{pass, fail}` in one pass | `PARTITION([1, 5], x -> x > 2)` → `{pass: [5], fail: [1]}` |
+| `SCAN(arr, (acc, x) -> expr, init)` | REDUCE keeping every step | `SCAN([1, 2, 3], (a, x) -> a + x, 0)` → `[1, 3, 6]` |
 | `TRANSPOSE(rows)` | Swap rows and columns; short rows padded with null | `TRANSPOSE([[1,2],[3,4]])` → `[[1,3],[2,4]]` |
 | `SHUFFLE(arr)` | Random order | `SHUFFLE([1, 2, 3])` |
 | `WINDOW_BY(arr, part?, order)` | Partition + `row_number` | `WINDOW_BY(rows, x -> x.k, x -> x.ts)` |
@@ -669,6 +691,8 @@ FOR u IN users RETURN {id: 1, [u._key]: u.age}
 | `SET_PATH(obj, path, value)` | Copy with a nested value set, creating levels | `SET_PATH(doc, "a.b.c", 1)` |
 | `UNSET_PATH(obj, path)` | Copy without a nested value | `UNSET_PATH(doc, "a.b")` |
 | `HAS(obj, key \| "a.b" \| ["a","b"])` | Key or path present (null counts); a dotted top-level key is found first | `HAS(doc, "address.city")` |
+| `COMPACT(arr \| obj, recursive?)` | Without null items / null-valued keys | `COMPACT({a: 1, b: null})` → `{a: 1}` |
+| `FLATTEN_OBJECT(obj, sep?)` / `UNFLATTEN_OBJECT(obj, sep?)` | Nested objects to `"a.b"` keys and back; arrays stay values | `FLATTEN_OBJECT({a: {b: 1}})` → `{"a.b": 1}` |
 | `KEEP(obj, keys...)` | Pick keys | `KEEP(doc, "id", "name")` |
 | `UNSET(obj, keys...)` | Omit keys | `UNSET(doc, "password")` |
 | `ATTRIBUTES(obj)` | Get keys | `ATTRIBUTES({a:1})` → `["a"]` |
@@ -832,6 +856,8 @@ Opt-in via `SEMANTIC_CACHE_ENABLED=1`. The `/ai/generate` endpoint embeds each p
 | `IS_EMAIL(v)`, `IS_URL(v)`, `IS_UUID(v)` | Format checks | |
 | `TO_STRING(v)`, `TO_NUMBER(v)`, `TO_BOOL(v)`, `TO_ARRAY(v)` | Casting | `TO_NUMBER("1")` → `1` |
 | `COALESCE(v1, v2)` | First non-null | `COALESCE(null, 1)` → `1` |
+| `COALESCE_EMPTY(v1, v2, …)` | First value not null, not a blank string, not `[]`/`{}` | `COALESCE_EMPTY("  ", "Ann")` → `"Ann"` |
+| `BLANK_TO_NULL(v)` | Null for an empty or whitespace-only string | `BLANK_TO_NULL(" ")` → `null` |
 | `TRY(expr, fallback?)` | `fallback` (default null) if `expr` raises a value error; permissions, timeout and row limit still fail | `TRY(DATE_PARSE(s, "%d/%m/%Y"))` |
 | `NULLIF(v1, v2)` | Return null if v1==v2 | `NULLIF(1, 1)` → `null` |
 

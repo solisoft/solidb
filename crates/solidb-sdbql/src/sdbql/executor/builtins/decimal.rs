@@ -22,6 +22,12 @@ pub const NAMES: &[&str] = &[
     "DEC_CMP",
     "DEC_SUM",
     "DEC_SPLIT",
+    "DEC_ABS",
+    "DEC_NEG",
+    "DEC_MIN",
+    "DEC_MAX",
+    "DEC_AVG",
+    "DEC_FORMAT",
 ];
 
 /// A decimal from a value: text (`"19.90"`, `"-3"`, `"1.5e3"`) or an
@@ -328,8 +334,162 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 ))),
             }
         }
+        // Credit notes, refunds, reconciliation gaps.
+        "DEC_ABS" | "DEC_NEG" => {
+            if args.len() != 1 {
+                return Err(arity(name, "1 decimal"));
+            }
+            let Some(a) = parse(name, &args[0])? else {
+                return Ok(Some(Value::Null));
+            };
+            Ok(Some(text(if name == "DEC_ABS" { a.abs() } else { -a })))
+        }
+        // The value itself (its text as given: "9.00" stays "9.00"),
+        // compared as a decimal, not as text: "9.00" < "100.00".
+        "DEC_MIN" | "DEC_MAX" => {
+            if args.len() != 1 {
+                return Err(arity(name, "1 array"));
+            }
+            let items = match &args[0] {
+                Value::Null => return Ok(Some(Value::Null)),
+                Value::Array(items) => items,
+                other => {
+                    return Err(DbError::ExecutionError(format!(
+                        "{name}: expects an array, not {other}"
+                    )))
+                }
+            };
+            let mut best: Option<(Decimal, &Value)> = None;
+            for v in items {
+                if let Some(d) = parse(name, v)? {
+                    if best
+                        .as_ref()
+                        .is_none_or(|(b, _)| better(name == "DEC_MAX", d, *b))
+                    {
+                        best = Some((d, v));
+                    }
+                }
+            }
+            Ok(Some(best.map_or(Value::Null, |(_, v)| v.clone())))
+        }
+        // DEC_AVG(array, [scale], [mode])
+        "DEC_AVG" => {
+            if args.is_empty() || args.len() > 3 {
+                return Err(arity(name, "1-3 arguments: array, [scale], [mode]"));
+            }
+            let items = match &args[0] {
+                Value::Null => return Ok(Some(Value::Null)),
+                Value::Array(items) => items,
+                other => {
+                    return Err(DbError::ExecutionError(format!(
+                        "{name}: expects an array, not {other}"
+                    )))
+                }
+            };
+            let rounding = avg_rounding(name, args.get(1), args.get(2))?;
+            let mut sum = Decimal::ZERO;
+            let mut count = 0i64;
+            let mut digits = 0;
+            for v in items {
+                if let Some(d) = parse(name, v)? {
+                    sum = sum.checked_add(d).ok_or_else(|| overflow(name))?;
+                    count += 1;
+                    digits = digits.max(d.scale());
+                }
+            }
+            Ok(Some(average(name, sum, count, digits, rounding)?))
+        }
+        // DEC_FORMAT(x, [decimals], [locale | {decimal, thousands}], [mode]):
+        // rounded as DEC_ROUND rounds, then grouped as NUMBER_FORMAT groups,
+        // from the decimal's own digits.
+        "DEC_FORMAT" => {
+            if args.is_empty() || args.len() > 4 {
+                return Err(arity(
+                    name,
+                    "1-4 arguments: decimal, [decimals], [locale], [mode]",
+                ));
+            }
+            let s = match args.get(1) {
+                None | Some(Value::Null) => 2,
+                v => scale(name, v)?,
+            };
+            let mode = strategy(name, args.get(3))?;
+            let Some(a) = parse(name, &args[0])? else {
+                return Ok(Some(Value::Null));
+            };
+            let mut r = a.round_dp_with_strategy(s, mode);
+            r.rescale(s);
+            let mut format_args = vec![text(r), Value::from(s)];
+            if let Some(locale) = args.get(2) {
+                format_args.push(locale.clone());
+            }
+            super::string::evaluate("NUMBER_FORMAT", &format_args)
+        }
         _ => Ok(None),
     }
+}
+
+/// Whether `candidate` replaces `best` as the extreme: strictly smaller
+/// (or larger), so of equal values the first is kept.
+pub fn better(max: bool, candidate: Decimal, best: Decimal) -> bool {
+    if max {
+        candidate > best
+    } else {
+        candidate < best
+    }
+}
+
+/// `DEC_AVG`'s optional scale and rounding mode.
+pub fn avg_rounding(
+    name: &str,
+    scale_arg: Option<&Value>,
+    mode_arg: Option<&Value>,
+) -> DbResult<Option<(u32, RoundingStrategy)>> {
+    match scale_arg {
+        None | Some(Value::Null) => {
+            if mode_arg.is_some_and(|m| !m.is_null()) {
+                return Err(DbError::ExecutionError(format!(
+                    "{name}: a rounding mode needs a scale"
+                )));
+            }
+            Ok(None)
+        }
+        v => Ok(Some((scale(name, v)?, strategy(name, mode_arg)?))),
+    }
+}
+
+/// The average of `count` decimals adding up to `sum`: null for none, to
+/// `rounding`'s scale when given (`"20"` → `"20.00"`), else with the digits
+/// the division gives (28 significant at most) and never fewer than
+/// `digits`, the most any of the values had: `"10.00"` and `"20.00"`
+/// average to `"15.00"`, `"10"`, `"20"` and `"20"` to `"16.666…67"`.
+pub fn average(
+    name: &str,
+    sum: Decimal,
+    count: i64,
+    digits: u32,
+    rounding: Option<(u32, RoundingStrategy)>,
+) -> DbResult<Value> {
+    if count == 0 {
+        return Ok(Value::Null);
+    }
+    let q = sum
+        .checked_div(Decimal::from(count))
+        .ok_or_else(|| overflow(name))?;
+    Ok(text(match rounding {
+        Some((s, mode)) => {
+            let mut r = q.round_dp_with_strategy(s, mode);
+            r.rescale(s);
+            r
+        }
+        None => {
+            let mut q = q.normalize();
+            if q.scale() < digits {
+                q.rescale(digits);
+            }
+            q
+        }
+    }))
 }
 
 #[cfg(test)]
@@ -484,6 +644,75 @@ mod tests {
         assert!(evaluate("DEC_SPLIT", &[json!("10"), json!(0)]).is_err());
         assert!(evaluate("DEC_SPLIT", &[json!("10"), json!([0, 0])]).is_err());
         assert!(evaluate("DEC_SPLIT", &[json!("10"), json!([1, -1])]).is_err());
+    }
+
+    #[test]
+    fn extremes_averages_signs_and_formats() {
+        // As decimals, not as text: "9.00" < "100.00"; the value as given.
+        let amounts = json!(["9.00", "100.00", null, "-3.5", "100.0"]);
+        assert_eq!(
+            call("DEC_MIN", std::slice::from_ref(&amounts)),
+            json!("-3.5")
+        );
+        assert_eq!(
+            call("DEC_MAX", std::slice::from_ref(&amounts)),
+            json!("100.00")
+        );
+        assert_eq!(call("DEC_MAX", &[json!([])]), Value::Null);
+        assert!(evaluate("DEC_MIN", &[json!(["1", 2.5])]).is_err());
+        // The digits the values had, at least; all of them otherwise.
+        assert_eq!(
+            call("DEC_AVG", &[json!(["10.00", "20.00"])]),
+            json!("15.00")
+        );
+        assert_eq!(
+            call("DEC_AVG", &[json!(["10", "20", "20"])]),
+            json!("16.666666666666666666666666667")
+        );
+        assert_eq!(
+            call("DEC_AVG", &[json!(["10", "20", "20"]), json!(2)]),
+            json!("16.67")
+        );
+        assert_eq!(
+            call(
+                "DEC_AVG",
+                &[json!(["0.125", "0.125"]), json!(2), json!("half_up")]
+            ),
+            json!("0.13")
+        );
+        assert_eq!(call("DEC_AVG", &[json!([null])]), Value::Null);
+        assert!(evaluate("DEC_AVG", &[json!(["1"]), Value::Null, json!("up")]).is_err());
+        assert_eq!(call("DEC_ABS", &[json!("-12.30")]), json!("12.30"));
+        assert_eq!(call("DEC_NEG", &[json!("12.30")]), json!("-12.30"));
+        assert_eq!(call("DEC_NEG", &[json!("-0.5")]), json!("0.5"));
+        assert_eq!(call("DEC_NEG", &[Value::Null]), Value::Null);
+        // Formatted from the decimal's digits, never through a float.
+        assert_eq!(call("DEC_FORMAT", &[json!("12345.6")]), json!("12,345.60"));
+        assert_eq!(
+            call("DEC_FORMAT", &[json!("1234567.125"), json!(2), json!("fr")]),
+            json!("1\u{202F}234\u{202F}567,12")
+        );
+        assert_eq!(
+            call(
+                "DEC_FORMAT",
+                &[
+                    json!("1234567.125"),
+                    json!(2),
+                    json!("de"),
+                    json!("half_up")
+                ]
+            ),
+            json!("1.234.567,13")
+        );
+        assert_eq!(
+            call("DEC_FORMAT", &[json!("-0.001"), json!(2)]),
+            json!("0.00")
+        );
+        assert_eq!(
+            call("DEC_FORMAT", &[json!("99999999999999999.99"), json!(2)]),
+            json!("99,999,999,999,999,999.99")
+        );
+        assert!(evaluate("DEC_FORMAT", &[json!(1.5)]).is_err());
     }
 
     #[test]

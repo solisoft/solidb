@@ -253,6 +253,11 @@ impl Parser {
                 "FILTER",
                 "Unexpected token in expression: Filter",
             ),
+            // `PARTITION(arr, x -> …)`; `PARTITION BY` belongs to OVER.
+            Token::Partition => self.parse_keyword_as_function_no_window(
+                "PARTITION",
+                "Unexpected token in expression: Partition",
+            ),
             Token::Integer(n) => self.parse_integer(*n),
             Token::Float(f) => self.parse_float(*f),
             Token::String(s) => self.parse_string(s.clone()),

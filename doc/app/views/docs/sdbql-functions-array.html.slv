@@ -314,6 +314,12 @@ RETURN REPLACE_NTH(["a"], 3, "z", "-") --["a", "-", "-", "z"]</code></pre>
                   <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">FOR p IN PAIRWISE(SORTED(dates))
   RETURN DATE_DIFF(p[0], p[1], "day")</code></pre>
                 </div>
+                <div id="fn-SLIDING_WINDOW" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5">
+                  <code class="block text-sm font-bold text-white bg-orange-500/20 border-orange-500/30 px-2 py-1 rounded border w-fit mb-3">SLIDING_WINDOW(arr, size, step?)</code>
+                  <p class="text-sm text-gray-400 mb-3">Every run of <code>size</code> consecutive items, the next one starting <code>step</code> items later (1 by default). Only whole windows: an array shorter than <code>size</code> gives <code>[]</code>. <code>PAIRWISE(arr)</code> is <code>SLIDING_WINDOW(arr, 2)</code>; this one is for streaks, n-grams of steps and windows of any width.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN SLIDING_WINDOW([1, 2, 3, 4, 5], 3)     --[[1,2,3],[2,3,4],[3,4,5]]
+RETURN SLIDING_WINDOW([1, 2, 3, 4, 5], 2, 2)  --[[1,2],[3,4]]</code></pre>
+                </div>
                 <div id="fn-TRANSPOSE" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5">
                   <code class="block text-sm font-bold text-white bg-orange-500/20 px-2 py-1 rounded border border-orange-500/30 w-fit mb-3">TRANSPOSE(rows)</code>
                   <p class="text-sm text-gray-400 mb-3">Swaps rows and columns of an array of arrays. Shorter rows are padded with <code>null</code>.</p>
@@ -427,6 +433,24 @@ RETURN MIN_BY(offers, "price")</code></pre>
                   <code class="block text-sm font-bold text-white bg-orange-500/20 px-2 py-1 rounded border border-orange-500/30 w-fit mb-3">MAX_BY(arr, x -&gt; key | "path")</code>
                   <p class="text-sm text-gray-400 mb-3">The element with the largest key; same rules as <code>MIN_BY</code>.</p>
                   <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN MAX_BY(orders, "totals.amount")._key</code></pre>
+                </div>
+                <div id="fn-SUM_BY" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5">
+                  <code class="block text-sm font-bold text-white bg-orange-500/20 border-orange-500/30 px-2 py-1 rounded border w-fit mb-3">SUM_BY(arr, x -&gt; expr | "path")</code>
+                  <p class="text-sm text-gray-400 mb-3">The sum of a value of each item, with <code>SUM</code>&rsquo;s arithmetic (exact and rounded once, integers stay integers, what is not a number is skipped), without the array <code>SUM(MAP(…))</code> builds first. <code>0</code> for an empty array.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN SUM_BY(o.items, i -&gt; i.qty * i.price)
+RETURN SUM_BY(o.items, "qty")</code></pre>
+                </div>
+                <div id="fn-PARTITION" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5">
+                  <code class="block text-sm font-bold text-white bg-orange-500/20 border-orange-500/30 px-2 py-1 rounded border w-fit mb-3">PARTITION(arr, x -&gt; pred | "path")</code>
+                  <p class="text-sm text-gray-400 mb-3"><code>{pass, fail}</code>: the items whose predicate is truthy and the others, each side in order, in one pass instead of two <code>FILTER</code>s. It works in a pipeline too (<code>arr |&gt; PARTITION(x -&gt; …)</code>); <code>PARTITION BY</code> inside <code>OVER (…)</code> is unchanged.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">LET split = PARTITION(o.items, i -&gt; i.in_stock)
+RETURN {ship: split.pass, backorder: split.fail}</code></pre>
+                </div>
+                <div id="fn-SCAN" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5">
+                  <code class="block text-sm font-bold text-white bg-orange-500/20 border-orange-500/30 px-2 py-1 rounded border w-fit mb-3">SCAN(arr, (acc, x) -&gt; expr, init)</code>
+                  <p class="text-sm text-gray-400 mb-3"><code>REDUCE</code> that keeps every step: the accumulator after each item, as an array as long as <code>arr</code> (<code>init</code> is not in it). A running balance, a running maximum, a state machine over events; for a plain running sum, <a href="/docs/timeseries#fn-CUMULATIVE_SUM" class="text-orange-400 hover:underline"><code>CUMULATIVE_SUM</code></a> is shorter.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN SCAN([1, 2, 3, 4], (acc, x) -&gt; acc + x, 0)        --[1, 3, 6, 10]
+RETURN SCAN(prices, (hi, p) -&gt; MAX([hi, p]), 0)  -- running high</code></pre>
                 </div>
                 <div id="fn-WINDOW_BY" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5">
                   <code class="block text-sm font-bold text-white bg-orange-500/20 px-2 py-1 rounded border border-orange-500/30 w-fit mb-3">WINDOW_BY(arr, part?, order)</code>

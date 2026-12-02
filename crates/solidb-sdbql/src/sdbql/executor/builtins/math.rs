@@ -395,6 +395,32 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                     .unwrap_or(Value::Null),
             ))
         }
+        // PERCENTILES(arr, [50, 95, 99], [method]): p50, p95 and p99 from
+        // one sort, in the order of the ranks.
+        "PERCENTILES" => {
+            if args.len() < 2 || args.len() > 3 {
+                return Err(DbError::ExecutionError(
+                    "PERCENTILES requires 2-3 arguments: array, ranks (like [50, 95, 99]), \
+                     [method]"
+                        .to_string(),
+                ));
+            }
+            if args[0].is_null() {
+                return Ok(Some(Value::Null));
+            }
+            if !args[0].is_array() || !args[1].is_array() {
+                return Err(DbError::ExecutionError(
+                    "PERCENTILES: expects an array of numbers and an array of ranks from 0 to 100"
+                        .to_string(),
+                ));
+            }
+            let interpolate = args
+                .get(2)
+                .and_then(Value::as_str)
+                .is_some_and(|m| m.eq_ignore_ascii_case("interpolation"));
+            let mut nums = numbers_of(&args[0]);
+            Ok(Some(percentiles_of(&mut nums, &args[1], interpolate)))
+        }
         "VARIANCE"
         | "VAR_POP"
         | "VARIANCE_POPULATION"
@@ -588,6 +614,73 @@ pub fn median_of(nums: &mut [f64]) -> Option<f64> {
             .fold(f64::NEG_INFINITY, f64::max);
         Some((lower + upper) / 2.0)
     }
+}
+
+/// `SUM`'s arithmetic one value at a time, for `SUM_BY`: exact, rounded
+/// once; integers add to an integer; what is not a number is skipped.
+#[derive(Default)]
+pub struct NumberSum {
+    sum: ExactSum,
+    /// A number other than `-0.0` was added (else the sum is `-0.0`).
+    signed: bool,
+}
+
+impl NumberSum {
+    pub fn push(&mut self, v: &Value) {
+        if let Some(n) = v.as_number() {
+            if let Some(x) = n.as_f64() {
+                self.signed |= !(x == 0.0 && x.is_sign_negative());
+            }
+            self.sum.add_number(n);
+        }
+    }
+
+    pub fn finish(&self) -> Value {
+        self.sum
+            .integer()
+            .unwrap_or_else(|| num(if self.signed { self.sum.value() } else { -0.0 }))
+    }
+}
+
+/// Several percentiles (ranks 0-100) of `nums` from one sort: each what
+/// [`percentile_of`] gives for it, null for a rank that is not a number
+/// from 0 to 100. Reorders `nums`.
+pub fn percentiles_of(nums: &mut [f64], ranks: &Value, interpolate: bool) -> Value {
+    let Some(ranks) = ranks.as_array() else {
+        return Value::Null;
+    };
+    nums.sort_unstable_by(f64::total_cmp);
+    let n = nums.len();
+    let at = |p: f64| -> Option<f64> {
+        if n == 0 {
+            return None;
+        }
+        if interpolate {
+            let pos = (p / 100.0) * (n - 1) as f64;
+            let lower = (pos.floor() as usize).min(n - 1);
+            let frac = pos - lower as f64;
+            let lo = nums[lower];
+            Some(match nums.get(lower + 1) {
+                Some(hi) => lo + frac * (hi - lo),
+                None => lo,
+            })
+        } else {
+            let rank = ((p / 100.0) * n as f64).ceil() as usize;
+            Some(nums[rank.saturating_sub(1).min(n - 1)])
+        }
+    };
+    Value::Array(
+        ranks
+            .iter()
+            .map(|r| {
+                r.as_f64()
+                    .filter(|p| (0.0..=100.0).contains(p))
+                    .and_then(at)
+                    .and_then(serde_json::Number::from_f64)
+                    .map_or(Value::Null, Value::Number)
+            })
+            .collect(),
+    )
 }
 
 /// p-th percentile (0-100) by selection: nearest-rank, or linear
@@ -1144,5 +1237,31 @@ mod tests {
             .variance(false)
             .unwrap()
             .is_nan());
+    }
+
+    #[test]
+    fn percentiles_from_one_sort() {
+        let nums = json!([5, 1, 4, 2, 3, null, "x"]);
+        assert_eq!(
+            call("PERCENTILES", &[nums.clone(), json!([0, 50, 100])]),
+            json!([1.0, 3.0, 5.0])
+        );
+        // Each as PERCENTILE gives it, in both methods; a bad rank is null.
+        for method in ["rank", "interpolation"] {
+            for p in [10, 25, 50, 90, 99] {
+                let one = call("PERCENTILE", &[nums.clone(), json!(p), json!(method)]);
+                let many = call("PERCENTILES", &[nums.clone(), json!([p]), json!(method)]);
+                assert_eq!(many, json!([one]), "{method} {p}");
+            }
+        }
+        assert_eq!(
+            call("PERCENTILES", &[nums, json!([50, 101, "x"])]),
+            json!([3.0, null, null])
+        );
+        assert_eq!(
+            call("PERCENTILES", &[json!([]), json!([50])]),
+            json!([null])
+        );
+        assert!(evaluate("PERCENTILES", &[json!([1]), json!(50)]).is_err());
     }
 }

@@ -522,6 +522,10 @@ impl<'c> CollectFold<'c> {
                     .iter()
                     .map(|option| ex.evaluate_expr_with_context(option, &none))
                     .collect::<DbResult<Vec<Value>>>()
+                    .and_then(|options| {
+                        AggregateAccumulator::check_options(&agg.function, &options)?;
+                        Ok(options)
+                    })
             })
             .collect::<DbResult<_>>()?;
 

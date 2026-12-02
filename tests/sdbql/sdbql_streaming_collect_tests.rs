@@ -1898,3 +1898,100 @@ fn ordered_aggregates_are_parsed_strictly() {
         assert!(err.contains(want), "{q}: {err}");
     }
 }
+
+#[test]
+fn decimal_percentile_and_object_aggregates_on_every_path() {
+    const GROUPS: [&str; 3] = ["a", "b", "c"];
+    let docs: Vec<Value> = (0..600)
+        .map(|i| {
+            json!({
+                "_key": format!("i{i:04}"),
+                "g": GROUPS[i % 3],
+                "amount": format!("{}.{:02}", i % 97, (i * 7) % 100),
+                "paid": i % 4 != 0,
+                "ms": (i * 37) % 250,
+                "code": format!("k{}", i % 7),
+            })
+        })
+        .collect();
+    let (engine, _tmp) = engine_with(docs);
+    let binds = BindVars::new();
+    let folded = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT g = d.g AGGREGATE lo = DEC_MIN(d.amount), hi = DEC_MAX(d.amount), \
+         avg = DEC_AVG(d.amount, 2), raw = DEC_AVG(d.amount), paid = DEC_SUM_IF(d.amount, d.paid), \
+         p = PERCENTILES(d.ms, [50, 95, 99]), med = MEDIAN(d.ms), \
+         by_code = OBJECT_AGG(d.code, d._key) \
+         RETURN {g, lo, hi, avg, raw, paid, p, med, by_code}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    // The same from the rows, with the array functions.
+    let from_rows = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT g = d.g INTO rows = d \
+         RETURN {g, lo: DEC_MIN(rows[*].amount), hi: DEC_MAX(rows[*].amount), \
+         avg: DEC_AVG(rows[*].amount, 2), raw: DEC_AVG(rows[*].amount), \
+         paid: DEC_SUM(FILTER(rows, r -> r.paid)[*].amount), \
+         p: PERCENTILES(rows[*].ms, [50, 95, 99]), med: MEDIAN(rows[*].ms), \
+         by_code: FROM_ENTRIES(MAP(rows, r -> [r.code, r._key]))}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(folded.len(), 3);
+    assert_eq!(folded, from_rows);
+    // MIN on the text is not DEC_MIN: "10.xx" sorts before "9.xx".
+    assert_eq!(folded[0]["lo"], json!("0.00"));
+    assert_eq!(folded[0]["by_code"]["k0"], json!("i0588"));
+
+    // A subtotal is the aggregate over its rows.
+    let rolled = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT g = d.g ROLLUP AGGREGATE hi = DEC_MAX(d.amount), \
+         avg = DEC_AVG(d.amount, 3), s = DEC_SUM_IF(d.amount, d.paid), \
+         p = PERCENTILES(d.ms, [10, 90]), o = OBJECT_AGG(d.code, d.g) RETURN {g, hi, avg, s, p, o}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let whole = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT AGGREGATE hi = DEC_MAX(d.amount), avg = DEC_AVG(d.amount, 3), \
+         s = DEC_SUM_IF(d.amount, d.paid), p = PERCENTILES(d.ms, [10, 90]), \
+         o = OBJECT_AGG(d.code, d.g) RETURN {g: null, hi, avg, s, p, o}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(rolled.len(), 4);
+    assert_eq!(rolled[3], whole[0]);
+}
+
+#[test]
+fn decimal_aggregates_refuse_what_is_not_a_decimal() {
+    let (engine, _tmp) = engine_with(vec![
+        json!({"_key": "a", "x": "1.50"}),
+        json!({"_key": "b", "x": 2.5}),
+    ]);
+    let binds = BindVars::new();
+    for q in [
+        "FOR d IN c COLLECT AGGREGATE m = DEC_MAX(d.x) RETURN m",
+        "FOR d IN c COLLECT AGGREGATE m = DEC_AVG(d.x) RETURN m",
+        "FOR d IN c COLLECT AGGREGATE m = DEC_SUM_IF(d.x, true) RETURN m",
+    ] {
+        let e = same_with(&engine, q, &binds).expect_err(q);
+        assert!(e.contains("float"), "{q}: {e}");
+    }
+    let e = same_with(
+        &engine,
+        "FOR d IN c COLLECT AGGREGATE m = DEC_AVG(d.x, 40) RETURN m",
+        &binds,
+    )
+    .expect_err("scale");
+    assert!(e.contains("scale"), "{e}");
+    let e = same_with(
+        &engine,
+        "FOR d IN c COLLECT AGGREGATE m = PERCENTILES(d.x, 50) RETURN m",
+        &binds,
+    )
+    .expect_err("ranks");
+    assert!(e.contains("ranks"), "{e}");
+}

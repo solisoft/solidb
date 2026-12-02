@@ -1486,12 +1486,22 @@ fn number_format(args: &[Value]) -> DbResult<Value> {
     if args.is_empty() || args.len() > 3 {
         return Err(err_arity(NAME, "1-3: number, [decimals], [locale]"));
     }
-    let n = match &args[0] {
+    // A decimal given as text ("12345.60") is formatted from its own
+    // digits, never through a float.
+    let exact = match &args[0] {
         Value::Null => return Ok(Value::Null),
-        Value::Number(n) => n,
+        Value::Number(_) => None,
+        Value::String(s) => match super::decimal::text_to_decimal(s) {
+            Some(d) => Some(d.to_string()),
+            None => {
+                return Err(DbError::ExecutionError(format!(
+                    "{NAME}: '{s}' is neither a number nor a decimal (like \"19.90\")"
+                )))
+            }
+        },
         _ => {
             return Err(DbError::ExecutionError(format!(
-                "{NAME}: first argument must be a number"
+                "{NAME}: first argument must be a number or a decimal as text"
             )))
         }
     };
@@ -1537,11 +1547,15 @@ fn number_format(args: &[Value]) -> DbResult<Value> {
 
     // Shortest decimal form: integers exactly, floats as Rust's Display
     // prints them (round-trip digits, never an exponent).
-    let text = match (n.as_i64(), n.as_u64(), n.as_f64()) {
-        (Some(i), _, _) => i.to_string(),
-        (_, Some(u), _) => u.to_string(),
-        (_, _, Some(f)) => f.to_string(),
-        _ => n.to_string(),
+    let text = match (&exact, &args[0]) {
+        (Some(text), _) => text.clone(),
+        (None, Value::Number(n)) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
+            (Some(i), _, _) => i.to_string(),
+            (_, Some(u), _) => u.to_string(),
+            (_, _, Some(f)) => f.to_string(),
+            _ => n.to_string(),
+        },
+        _ => unreachable!("checked above"),
     };
     let negative = text.starts_with('-');
     let text = text.trim_start_matches('-');
@@ -1857,7 +1871,15 @@ mod tests {
         assert!(evaluate("NUMBER_FORMAT", &[json!(1), json!(0), json!("xx")]).is_err());
         assert!(evaluate("NUMBER_FORMAT", &[json!(1), json!(21)]).is_err());
         assert!(evaluate("NUMBER_FORMAT", &[json!(1), json!(1.5)]).is_err());
-        assert!(evaluate("NUMBER_FORMAT", &[json!("1")]).is_err());
+        assert!(evaluate("NUMBER_FORMAT", &[json!("abc")]).is_err());
+        assert!(evaluate("NUMBER_FORMAT", &[json!(true)]).is_err());
+        // A decimal as text, from its own digits: no float in between.
+        assert_eq!(f(&[json!("1")]), json!("1"));
+        assert_eq!(
+            f(&[json!("12345678901234567.895"), json!(2)]),
+            json!("12,345,678,901,234,567.90")
+        );
+        assert_eq!(f(&[json!("-2.675"), json!(2), json!("fr")]), json!("-2,68"));
     }
 
     #[test]

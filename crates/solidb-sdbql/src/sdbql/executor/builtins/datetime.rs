@@ -560,6 +560,10 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
         }
         "TIME_BUCKET" => time_bucket(args),
         "HUMAN_TIME" => human_time(args),
+        "DATE_OVERLAPS" => date_overlaps(args),
+        "DATE_BUSINESS_DAYS" => business_days(args),
+        "DATE_ADD_BUSINESS_DAYS" => add_business_days(args),
+        "DATE_AGE" => date_age(args),
         _ => Ok(None),
     }
 }
@@ -1377,6 +1381,245 @@ fn date_parse(args: &[Value]) -> DbResult<Option<Value>> {
     )))
 }
 
+/// `DATE_OVERLAPS(start1, end1, start2, end2, [inclusive])`: whether two
+/// ranges share an instant. Ranges are half-open, `[start, end)`, so a
+/// booking that ends at 10:00 does not overlap one that starts at 10:00;
+/// `inclusive` makes both ends part of them. A null start is the distant
+/// past, a null end the distant future (an open subscription); a range that
+/// ends before it starts holds nothing.
+fn date_overlaps(args: &[Value]) -> DbResult<Option<Value>> {
+    const NAME: &str = "DATE_OVERLAPS";
+    if args.len() < 4 || args.len() > 5 {
+        return Err(arity(NAME, "4-5: start1, end1, start2, end2, [inclusive]"));
+    }
+    let inclusive = opt_bool(NAME, "inclusive", args.get(4))?;
+    let at = |v: &Value, open: i64| -> DbResult<i64> {
+        match v {
+            Value::Null => Ok(open),
+            v => Ok(parse_datetime(v)?.timestamp_millis()),
+        }
+    };
+    let (s1, e1) = (at(&args[0], i64::MIN)?, at(&args[1], i64::MAX)?);
+    let (s2, e2) = (at(&args[2], i64::MIN)?, at(&args[3], i64::MAX)?);
+    let overlaps = if inclusive {
+        s1 <= e1 && s2 <= e2 && s1 <= e2 && s2 <= e1
+    } else {
+        s1 < e1 && s2 < e2 && s1 < e2 && s2 < e1
+    };
+    Ok(Some(Value::Bool(overlaps)))
+}
+
+/// What makes a day a working day for the business-day functions: not a
+/// weekend day (by `DATE_DAYOFWEEK`'s numbers, 0 = Sunday), not a holiday.
+struct Workweek {
+    weekend: [bool; 7],
+    holidays: std::collections::BTreeSet<NaiveDate>,
+}
+
+impl Workweek {
+    /// From the optional `holidays`, `timezone` and `weekend` arguments
+    /// at `at`, `at + 1`, `at + 2`.
+    fn from_args(name: &str, args: &[Value], at: usize) -> DbResult<(Self, Tz)> {
+        let tz = opt_tz(name, args, at + 1)?;
+        let mut weekend = [false; 7];
+        match args.get(at + 2) {
+            None | Some(Value::Null) => {
+                weekend[0] = true;
+                weekend[6] = true;
+            }
+            Some(Value::Array(days)) => {
+                for d in days {
+                    match d.as_u64().filter(|d| *d <= 6) {
+                        Some(d) => weekend[d as usize] = true,
+                        None => {
+                            return Err(DbError::ExecutionError(format!(
+                                "{name}: weekend days are numbers from 0 (Sunday) to 6 \
+                                 (Saturday)"
+                            )))
+                        }
+                    }
+                }
+                if weekend.iter().all(|w| *w) {
+                    return Err(DbError::ExecutionError(format!(
+                        "{name}: a week needs at least one working day"
+                    )));
+                }
+            }
+            Some(_) => {
+                return Err(DbError::ExecutionError(format!(
+                    "{name}: weekend must be an array of day numbers, like [0, 6]"
+                )))
+            }
+        }
+        let mut holidays = std::collections::BTreeSet::new();
+        match args.get(at) {
+            None | Some(Value::Null) => {}
+            Some(Value::Array(days)) => {
+                for d in days {
+                    holidays.insert(local_date(name, d, tz)?);
+                }
+            }
+            Some(_) => {
+                return Err(DbError::ExecutionError(format!(
+                    "{name}: holidays must be an array of dates"
+                )))
+            }
+        }
+        Ok((Self { weekend, holidays }, tz))
+    }
+
+    fn works(&self, d: NaiveDate) -> bool {
+        !self.weekend[d.weekday().num_days_from_sunday() as usize] && !self.holidays.contains(&d)
+    }
+
+    /// Working days in `[from, to)`, for `from <= to`.
+    fn count(&self, from: NaiveDate, to: NaiveDate) -> i64 {
+        let days = (to - from).num_days();
+        let per_week = self.weekend.iter().filter(|w| !**w).count() as i64;
+        let mut n = days / 7 * per_week;
+        let rest_from = from + Duration::days(days / 7 * 7);
+        let mut d = rest_from;
+        while d < to {
+            if !self.weekend[d.weekday().num_days_from_sunday() as usize] {
+                n += 1;
+            }
+            d = d.succ_opt().unwrap_or(to);
+        }
+        let holidays = self
+            .holidays
+            .range(from..to)
+            .filter(|h| !self.weekend[h.weekday().num_days_from_sunday() as usize])
+            .count() as i64;
+        n - holidays
+    }
+}
+
+/// The calendar day of `v` in `tz`; `"2026-12-25"` is that day wherever.
+fn local_date(name: &str, v: &Value, tz: Tz) -> DbResult<NaiveDate> {
+    if let Value::String(s) = v {
+        if s.len() == 10 {
+            if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+                return Ok(d);
+            }
+        }
+    }
+    if v.is_null() {
+        return Err(DbError::ExecutionError(format!("{name}: a date is null")));
+    }
+    Ok(parse_datetime(v)?.with_timezone(&tz).date_naive())
+}
+
+/// `DATE_BUSINESS_DAYS(start, end, [holidays], [timezone], [weekend])`:
+/// the working days from `start` to `end`, `[start, end)` as DATE_DIFF
+/// counts: Monday to the next Monday is 5. Negative when `end` is earlier.
+/// Days are calendar days in `timezone` (UTC by default); holidays are
+/// dates (`"2026-12-25"`); the weekend is Saturday and Sunday unless given
+/// as `DATE_DAYOFWEEK` numbers (`[5, 6]` for Friday and Saturday).
+fn business_days(args: &[Value]) -> DbResult<Option<Value>> {
+    const NAME: &str = "DATE_BUSINESS_DAYS";
+    if args.len() < 2 || args.len() > 5 {
+        return Err(arity(
+            NAME,
+            "2-5: start, end, [holidays], [timezone], [weekend]",
+        ));
+    }
+    if args[0].is_null() || args[1].is_null() {
+        return Ok(Some(Value::Null));
+    }
+    let (week, tz) = Workweek::from_args(NAME, args, 2)?;
+    let a = local_date(NAME, &args[0], tz)?;
+    let b = local_date(NAME, &args[1], tz)?;
+    let n = if a <= b {
+        week.count(a, b)
+    } else {
+        -week.count(b, a)
+    };
+    Ok(Some(Value::from(n)))
+}
+
+/// Most working days DATE_ADD_BUSINESS_DAYS moves by (about 400 years).
+const MAX_BUSINESS_DAYS: i64 = 100_000;
+
+/// `DATE_ADD_BUSINESS_DAYS(date, n, [holidays], [timezone], [weekend])`:
+/// the date `n` working days later (earlier when `n` < 0), at the same
+/// wall-clock time; DATE_BUSINESS_DAYS(date, result) is `n` when `date` is
+/// a working day. `n` = 0 gives the date itself.
+fn add_business_days(args: &[Value]) -> DbResult<Option<Value>> {
+    const NAME: &str = "DATE_ADD_BUSINESS_DAYS";
+    if args.len() < 2 || args.len() > 5 {
+        return Err(arity(
+            NAME,
+            "2-5: date, n, [holidays], [timezone], [weekend]",
+        ));
+    }
+    if args[0].is_null() || args[1].is_null() {
+        return Ok(Some(Value::Null));
+    }
+    let n = args[1]
+        .as_i64()
+        .filter(|n| n.abs() <= MAX_BUSINESS_DAYS)
+        .ok_or_else(|| {
+            DbError::ExecutionError(format!(
+                "{NAME}: n must be an integer from -{MAX_BUSINESS_DAYS} to {MAX_BUSINESS_DAYS}"
+            ))
+        })?;
+    let (week, tz) = Workweek::from_args(NAME, args, 2)?;
+    let dt = parse_datetime(&args[0])?.with_timezone(&tz);
+    let local = dt.naive_local();
+    let mut day = local.date();
+    let step = if n >= 0 { 1 } else { -1 };
+    let mut left = n.abs();
+    while left > 0 {
+        day = day
+            .checked_add_signed(Duration::days(step))
+            .ok_or_else(out_of_range)?;
+        if week.works(day) {
+            left -= 1;
+        }
+    }
+    let moved = resolve_local(tz, day.and_time(local.time()), Some(dt.offset().fix()))?;
+    Ok(Some(rfc3339_ms(moved.with_timezone(&Utc))))
+}
+
+/// `DATE_AGE(start, [at], [timezone])`: how long from `start` (a birth, a
+/// signature) to `at` (now by default), in whole years, months and days:
+/// `{years, months, days}`. A month is complete on the same day of the
+/// month (the 31st, for one begun on January 31, only in months that have
+/// one): born on February 29, one is a year older on March 1 of a common
+/// year. Negative when `at` is earlier.
+fn date_age(args: &[Value]) -> DbResult<Option<Value>> {
+    const NAME: &str = "DATE_AGE";
+    if args.is_empty() || args.len() > 3 {
+        return Err(arity(NAME, "1-3: start, [at], [timezone]"));
+    }
+    if args[0].is_null() {
+        return Ok(Some(Value::Null));
+    }
+    let tz = opt_tz(NAME, args, 2)?;
+    let start = local_date(NAME, &args[0], tz)?;
+    let at = match args.get(1) {
+        None | Some(Value::Null) => Utc::now().with_timezone(&tz).date_naive(),
+        Some(v) => local_date(NAME, v, tz)?,
+    };
+    let (from, to, sign) = if start <= at {
+        (start, at, 1)
+    } else {
+        (at, start, -1)
+    };
+    let mut months =
+        i64::from(to.year() - from.year()) * 12 + i64::from(to.month()) - i64::from(from.month());
+    if to.day() < from.day() {
+        months -= 1;
+    }
+    let anchor = add_months_naive(from.and_time(chrono::NaiveTime::MIN), months)?.date();
+    let days = (to - anchor).num_days();
+    let mut out = serde_json::Map::new();
+    out.insert("years".to_string(), Value::from(sign * (months / 12)));
+    out.insert("months".to_string(), Value::from(sign * (months % 12)));
+    out.insert("days".to_string(), Value::from(sign * days));
+    Ok(Some(Value::Object(out)))
+}
+
 fn arity(name: &str, expected: &str) -> DbError {
     DbError::ExecutionError(format!("{} requires {} argument(s)", name, expected))
 }
@@ -2052,6 +2295,192 @@ mod tests {
                 json!("Europe/Paris")
             ]),
             json!(["2024-10-26T22:00:00.000Z", "2024-10-27T23:00:00.000Z"])
+        );
+    }
+
+    #[test]
+    fn overlaps() {
+        let o = |a: Value, b: Value, c: Value, d: Value| call("DATE_OVERLAPS", &[a, b, c, d]);
+        let t = |s: &str| json!(s);
+        assert_eq!(
+            o(
+                t("2026-01-01T09:00:00Z"),
+                t("2026-01-01T10:00:00Z"),
+                t("2026-01-01T09:30:00Z"),
+                t("2026-01-01T11:00:00Z")
+            ),
+            json!(true)
+        );
+        // Back to back: half-open ranges do not overlap…
+        assert_eq!(
+            o(
+                t("2026-01-01T09:00:00Z"),
+                t("2026-01-01T10:00:00Z"),
+                t("2026-01-01T10:00:00Z"),
+                t("2026-01-01T11:00:00Z")
+            ),
+            json!(false)
+        );
+        // …unless both ends are in them.
+        assert_eq!(
+            call(
+                "DATE_OVERLAPS",
+                &[
+                    t("2026-01-01"),
+                    t("2026-01-05"),
+                    t("2026-01-05"),
+                    t("2026-01-09"),
+                    json!(true)
+                ]
+            ),
+            json!(true)
+        );
+        // An open end runs forever.
+        assert_eq!(
+            o(
+                t("2026-01-01"),
+                Value::Null,
+                t("2030-01-01"),
+                t("2030-02-01")
+            ),
+            json!(true)
+        );
+        assert_eq!(
+            o(t("2026-01-01"), t("2025-01-01"), Value::Null, Value::Null),
+            json!(false)
+        );
+    }
+
+    #[test]
+    fn business_days() {
+        // 2026-12-07 is a Monday.
+        let bd = |a: &str, b: &str| call("DATE_BUSINESS_DAYS", &[json!(a), json!(b)]);
+        assert_eq!(bd("2026-12-07", "2026-12-14"), json!(5));
+        assert_eq!(bd("2026-12-07", "2026-12-07"), json!(0));
+        assert_eq!(bd("2026-12-11", "2026-12-14"), json!(1));
+        assert_eq!(bd("2026-12-14", "2026-12-07"), json!(-5));
+        assert_eq!(bd("2026-01-01", "2027-01-01"), json!(261));
+        assert_eq!(
+            call(
+                "DATE_BUSINESS_DAYS",
+                &[
+                    json!("2026-12-21"),
+                    json!("2027-01-04"),
+                    json!(["2026-12-25", "2027-01-01", "2026-12-26"])
+                ]
+            ),
+            json!(8)
+        );
+        // A Friday-Saturday weekend.
+        assert_eq!(
+            call(
+                "DATE_BUSINESS_DAYS",
+                &[
+                    json!("2026-12-07"),
+                    json!("2026-12-14"),
+                    Value::Null,
+                    Value::Null,
+                    json!([5, 6])
+                ]
+            ),
+            json!(5)
+        );
+        let add = |d: &str, n: i64| call("DATE_ADD_BUSINESS_DAYS", &[json!(d), json!(n)]);
+        assert_eq!(
+            add("2026-12-11T15:30:00Z", 1),
+            json!("2026-12-14T15:30:00.000Z")
+        );
+        assert_eq!(
+            add("2026-12-14T08:00:00Z", -1),
+            json!("2026-12-11T08:00:00.000Z")
+        );
+        assert_eq!(
+            add("2026-12-12T08:00:00Z", 0),
+            json!("2026-12-12T08:00:00.000Z")
+        );
+        assert_eq!(
+            call(
+                "DATE_ADD_BUSINESS_DAYS",
+                &[
+                    json!("2026-12-24T10:00:00Z"),
+                    json!(1),
+                    json!(["2026-12-25"])
+                ]
+            ),
+            json!("2026-12-28T10:00:00.000Z")
+        );
+        // In Paris, 23:30 UTC on Friday is already Saturday: one working day
+        // later is Monday 00:30 there.
+        assert_eq!(
+            call(
+                "DATE_ADD_BUSINESS_DAYS",
+                &[
+                    json!("2026-12-11T23:30:00Z"),
+                    json!(1),
+                    Value::Null,
+                    json!("Europe/Paris")
+                ]
+            ),
+            json!("2026-12-13T23:30:00.000Z")
+        );
+        // Adding n then counting gives n back from a working day.
+        for n in [1, 3, 7, 30, 250] {
+            let end = add("2026-03-02T00:00:00Z", n);
+            assert_eq!(
+                call("DATE_BUSINESS_DAYS", &[json!("2026-03-02"), end]),
+                json!(n)
+            );
+        }
+        assert!(evaluate(
+            "DATE_BUSINESS_DAYS",
+            &[
+                json!("2026-01-01"),
+                json!("2026-02-01"),
+                Value::Null,
+                Value::Null,
+                json!([0, 1, 2, 3, 4, 5, 6])
+            ]
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn age() {
+        let age = |a: &str, b: &str| call("DATE_AGE", &[json!(a), json!(b)]);
+        assert_eq!(
+            age("1990-06-15", "2026-12-02"),
+            json!({"years": 36, "months": 5, "days": 17})
+        );
+        assert_eq!(
+            age("1990-12-02", "2026-12-02"),
+            json!({"years": 36, "months": 0, "days": 0})
+        );
+        assert_eq!(
+            age("1990-12-03", "2026-12-02"),
+            json!({"years": 35, "months": 11, "days": 29})
+        );
+        // Born on February 29.
+        assert_eq!(
+            age("2024-02-29", "2025-02-28"),
+            json!({"years": 0, "months": 11, "days": 30})
+        );
+        assert_eq!(
+            age("2024-02-29", "2025-03-01"),
+            json!({"years": 1, "months": 0, "days": 1})
+        );
+        assert_eq!(
+            age("2024-02-29", "2028-02-29"),
+            json!({"years": 4, "months": 0, "days": 0})
+        );
+        assert_eq!(
+            age("2026-12-02", "2026-11-01"),
+            json!({"years": 0, "months": -1, "days": -1})
+        );
+        assert!(
+            call("DATE_AGE", &[json!("2000-01-01")])["years"]
+                .as_i64()
+                .unwrap()
+                >= 26
         );
     }
 }

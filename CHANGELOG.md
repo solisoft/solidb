@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Thirty-two SDBQL functions for application and analytics queries.** Exact decimals: `DEC_ABS`, `DEC_NEG`, `DEC_MIN` / `DEC_MAX` (the value as written, compared as a decimal: `MIN` on text puts `"100.00"` before `"9.00"`), `DEC_AVG(x, scale?, mode?)`, `DEC_FORMAT(x, decimals?, locale?, mode?)`, and `NUMBER_FORMAT` takes a decimal as text, formatted from its digits. Series (shape kept: numbers give numbers, `{t, v}` objects give the same objects): `MOVING_AVG(series, n | "7d", min_points?)`, `EMA(series, alpha | span)`, `PCT_CHANGE(series, periods?)` in percent, `CUMULATIVE_SUM` (decimals as text stay exact), `HISTOGRAM(values, count | [edges])`, `WIDTH_BUCKET(v, low, high, count)` as SQL defines it, `PERCENTILES(arr, [50, 95, 99])` from one sort. Everyday helpers: `SAFE_DIV(a, b, fallback?)` (unlike `/`, null is not read as 0), `COALESCE_EMPTY` (skips blank strings, `[]`, `{}`), `BLANK_TO_NULL`, `COMPACT(arr | obj, recursive?)`, `FLATTEN_OBJECT` / `UNFLATTEN_OBJECT(obj, sep?)`. Arrays: `SLIDING_WINDOW(arr, size, step?)`, `SUM_BY(arr, x -> expr | "path")`, `PARTITION(arr, x -> pred)` → `{pass, fail}` (`PARTITION BY` in `OVER` is unchanged), `SCAN(arr, (acc, x) -> expr, init)`. Business dates: `DATE_OVERLAPS` (half-open, a null end is open), `DATE_BUSINESS_DAYS` / `DATE_ADD_BUSINESS_DAYS` (holidays, timezone, weekend days), `DATE_AGE` → `{years, months, days}`. Network: `IS_IP(str, version?)`, `IS_IPV6`, `CIDR_CONTAINS(cidr | [cidrs], ip)` (IPv4 networks hold IPv4-mapped IPv6 addresses). New `COLLECT … AGGREGATE` functions: `DEC_SUM_IF(x, cond)`, `DEC_MIN`, `DEC_MAX`, `DEC_AVG(x, scale?, mode?)`, `PERCENTILES(x, [50, 95, 99])` and `OBJECT_AGG(key, value)` (null keys skipped, the latest row wins); all merge exactly in parallel scans and `ROLLUP` / `CUBE`, the `DEC_` ones are sent by shards, and a value that is not a decimal fails the query.
+
 ## [3.2.0](https://github.com/solisoft/solidb/compare/v3.1.2...v3.2.0) (2026-12-01)
 
 ### ⚠ BREAKING CHANGES

@@ -72,17 +72,26 @@ RETURN ROUND(1.005, 2, "half_up") --1.01 (ROUND(1.005, 2) is 1)</code></pre>
                 </div>
                 <div id="fn-NUMBER_FORMAT" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
                   <a href="#fn-NUMBER_FORMAT" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-indigo-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
-                  <code class="block text-sm font-bold text-white bg-indigo-500/20 px-2 py-1 rounded border border-indigo-500/30 w-fit mb-3">NUMBER_FORMAT(num, decimals?, locale?)</code>
-                  <p class="text-sm text-gray-400 mb-3">Formats a number as display text with a fixed number of decimals (0&ndash;20, default 0) and thousands grouping. <code>locale</code> is one of <code>en</code> (default), <code>fr</code>, <code>de</code>, <code>es</code>, <code>it</code>, <code>nl</code>, <code>pt</code>, <code>de-CH</code> (region tags like <code>fr-FR</code> fall back to the language), or an object <code>{decimal, thousands}</code>. French groups with a narrow no-break space (U+202F), like <code>Intl.NumberFormat</code>. Rounds half away from zero on the decimal value you wrote, so <code>2.675</code> gives <code>2.68</code>.</p>
+                  <code class="block text-sm font-bold text-white bg-indigo-500/20 px-2 py-1 rounded border border-indigo-500/30 w-fit mb-3">NUMBER_FORMAT(num | "decimal", decimals?, locale?)</code>
+                  <p class="text-sm text-gray-400 mb-3">Formats a number as display text with a fixed number of decimals (0&ndash;20, default 0) and thousands grouping. <code>locale</code> is one of <code>en</code> (default), <code>fr</code>, <code>de</code>, <code>es</code>, <code>it</code>, <code>nl</code>, <code>pt</code>, <code>de-CH</code> (region tags like <code>fr-FR</code> fall back to the language), or an object <code>{decimal, thousands}</code>. French groups with a narrow no-break space (U+202F), like <code>Intl.NumberFormat</code>. Rounds half away from zero on the decimal value you wrote, so <code>2.675</code> gives <code>2.68</code>. <code>num</code> may also be a decimal written as text (<code>"98765432109876543.21"</code>), formatted from its own digits with no float in between; <a href="#fn-DEC_FORMAT" class="text-indigo-400 hover:text-indigo-300"><code>DEC_FORMAT</code></a> rounds it as the <code>DEC_</code> functions do.</p>
                   <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN NUMBER_FORMAT(1234567.891, 2) --"1,234,567.89"
 RETURN NUMBER_FORMAT(1234.5, 2, "de") --"1.234,50"
-RETURN NUMBER_FORMAT(1234.5, 2, {decimal: ",", thousands: " "}) --"1 234,50"</code></pre>
+RETURN NUMBER_FORMAT(1234.5, 2, {decimal: ",", thousands: " "}) --"1 234,50"
+RETURN NUMBER_FORMAT("98765432109876543.21", 2) --"98,765,432,109,876,543.21"</code></pre>
                 </div>
                 <div id="fn-TRUNC" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
                   <a href="#fn-TRUNC" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-indigo-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
                   <code class="block text-sm font-bold text-white bg-indigo-500/20 px-2 py-1 rounded border border-indigo-500/30 w-fit mb-3">TRUNC(num) / TRUNCATE(num)</code>
                   <p class="text-sm text-gray-400 mb-3">Drops the fractional part (rounds toward zero).</p>
                   <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN TRUNC(-2.7) -- -2</code></pre>
+                </div>
+                <div id="fn-SAFE_DIV" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                  <a href="#fn-SAFE_DIV" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-indigo-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                  <code class="block text-sm font-bold text-white bg-indigo-500/20 border-indigo-500/30 px-2 py-1 rounded border w-fit mb-3">SAFE_DIV(a, b, fallback?)</code>
+                  <p class="text-sm text-gray-400 mb-3"><code>a / b</code>, or <code>fallback</code> (null by default) when <code>b</code> is 0 or either is not a number. The <code>/</code> operator already gives null for a zero divisor, but reads null and text as 0 (<code>null / 4</code> is 0); <code>SAFE_DIV</code> does not, and its fallback replaces the <code>b == 0 ? 0 : a / b</code> of conversion rates, margins and error ratios.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN SAFE_DIV(o.clicks, o.views, 0)  -- click-through rate, 0 without views
+RETURN SAFE_DIV(1, 4)        --0.25
+RETURN SAFE_DIV(null, 4)     --null   (null / 4 is 0)</code></pre>
                 </div>
                 <div id="fn-RANDOM" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
                   <a href="#fn-RANDOM" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-indigo-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
@@ -297,6 +306,25 @@ RETURN MIN(["b", "a", null]) --"a"</code></pre>
                   <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN PERCENTILE([1..100], 95) --95
 RETURN PERCENTILE([1, 2, 3, 4], 50, "interpolation") --2.5</code></pre>
                 </div>
+                <div id="fn-PERCENTILES" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                  <a href="#fn-PERCENTILES" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-blue-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                  <code class="block text-sm font-bold text-white bg-blue-500/20 border-blue-500/30 px-2 py-1 rounded border w-fit mb-3">PERCENTILES(arr, [p1, p2, …] [, method])</code>
+                  <p class="text-sm text-gray-400 mb-3">Several percentiles from one sort, as an array in the order of the ranks: p50, p95 and p99 at once. Ranks and <code>method</code> are those of <code>PERCENTILE</code> (0 to 100; <code>"rank"</code> or <code>"interpolation"</code>); a rank out of range is null in its place. Also a <a href="/docs/sdbql-aggregations#group-aggregate" class="text-indigo-400 hover:text-indigo-300">COLLECT aggregate</a>.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN PERCENTILES([1..100], [50, 95, 99]) --[50, 95, 99]
+FOR r IN requests
+  COLLECT route = r.route AGGREGATE p = PERCENTILES(r.ms, [50, 95, 99])
+  RETURN {route, p50: p[0], p95: p[1], p99: p[2]}</code></pre>
+                </div>
+                <div id="fn-WIDTH_BUCKET" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                  <a href="#fn-WIDTH_BUCKET" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-blue-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                  <code class="block text-sm font-bold text-white bg-blue-500/20 border-blue-500/30 px-2 py-1 rounded border w-fit mb-3">WIDTH_BUCKET(value, low, high, count)</code>
+                  <p class="text-sm text-gray-400 mb-3">The bucket (1 to <code>count</code>) of <code>value</code> among <code>count</code> equal buckets from <code>low</code> to <code>high</code>, as SQL defines it: 0 below <code>low</code>, <code>count + 1</code> from <code>high</code> on; with <code>low</code> above <code>high</code> the buckets count down. Null when an argument is null. To count the values of an array per bucket, see <a href="/docs/timeseries#fn-HISTOGRAM" class="text-indigo-400 hover:text-indigo-300"><code>HISTOGRAM</code></a>.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN WIDTH_BUCKET(42, 0, 100, 10)   --5
+RETURN WIDTH_BUCKET(100, 0, 100, 10)  --11
+FOR r IN requests
+  COLLECT bucket = WIDTH_BUCKET(r.ms, 0, 1000, 20) WITH COUNT INTO n
+  RETURN {bucket, n}</code></pre>
+                </div>
               </div>
             </div>
 
@@ -463,6 +491,36 @@ RETURN DEC_ROUND("0.125", 2, "half_up")  --"0.13"</code></pre>
                 <p class="text-sm text-gray-400 mb-3">Cuts an amount into parts of <code>scale</code> digits (2 by default) that add up to it exactly: equal parts for a count, or in proportion to weights. Each part is rounded down, then the units left (cents) go one each to the parts with the largest remainders, the later part first on a tie, so equal parts put the extra cents last. An amount with more digits than the scale is refused: round it first.</p>
                 <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN DEC_SPLIT("10", 3)             --["3.33", "3.33", "3.34"]
 RETURN DEC_SPLIT("100", [50, 30, 20]) --["50.00", "30.00", "20.00"]</code></pre>
+              </div>
+              <div id="fn-DEC_ABS" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-DEC_ABS" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-emerald-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-emerald-500/20 border-emerald-500/30 px-2 py-1 rounded border w-fit mb-3">DEC_ABS(a) · DEC_NEG(a)</code>
+                <p class="text-sm text-gray-400 mb-3">Absolute value / opposite, at the same scale: credit notes, refunds, reconciliation gaps.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN DEC_ABS("-12.30")  --"12.30"
+RETURN DEC_NEG("12.30")   --"-12.30"</code></pre>
+              </div>
+              <div id="fn-DEC_MIN" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-DEC_MIN" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-emerald-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-emerald-500/20 border-emerald-500/30 px-2 py-1 rounded border w-fit mb-3">DEC_MIN(array) · DEC_MAX(array) · COLLECT … AGGREGATE</code>
+                <p class="text-sm text-gray-400 mb-3">The smallest / largest decimal, returned as it was written (<code>"9.00"</code> stays <code>"9.00"</code>) and compared as a decimal: <code>MIN</code> and <code>MAX</code> compare text, so they put <code>"100.00"</code> before <code>"9.00"</code>. Nulls skipped, the first of equal decimals kept, null for none; a value that is not a decimal is an error. Also aggregates, with the same answer in parallel, in subtotals and across shards.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN DEC_MAX(["9.00", "100.00", null])  --"100.00"   (MAX gives "9.00")
+RETURN DEC_MIN(["9.00", "100.00", "-12.50"]) --"-12.50"</code></pre>
+              </div>
+              <div id="fn-DEC_AVG" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-DEC_AVG" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-emerald-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-emerald-500/20 border-emerald-500/30 px-2 py-1 rounded border w-fit mb-3">DEC_AVG(array, scale?, mode?) · COLLECT … AGGREGATE</code>
+                <p class="text-sm text-gray-400 mb-3">The exact average, nulls skipped, null for none. With a <code>scale</code>, rounded to it as <code>DEC_ROUND</code> rounds (<code>half_even</code> unless a <code>mode</code> is given); without, with the digits the division gives (28 significant at most) and never fewer than the values had: <code>"10.00"</code> and <code>"20.00"</code> average to <code>"15.00"</code>. Also an aggregate: <code>DEC_AVG(l.amount, 2)</code>.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN DEC_AVG(["10.00", "20.00"])      --"15.00"
+RETURN DEC_AVG(["10", "20", "20"])      --"16.666666666666666666666666667"
+RETURN DEC_AVG(["10", "20", "20"], 2)   --"16.67"</code></pre>
+              </div>
+              <div id="fn-DEC_FORMAT" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-DEC_FORMAT" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-emerald-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-emerald-500/20 border-emerald-500/30 px-2 py-1 rounded border w-fit mb-3">DEC_FORMAT(a, decimals?, locale?, mode?)</code>
+                <p class="text-sm text-gray-400 mb-3">A decimal as display text, from its own digits, never through a float: rounded to <code>decimals</code> (2 by default) as <code>DEC_ROUND</code> rounds (<code>half_even</code>, or <code>mode</code>), then grouped as <a href="#fn-NUMBER_FORMAT" class="text-emerald-400 hover:text-emerald-300"><code>NUMBER_FORMAT</code></a> groups, with the same locales or <code>{decimal, thousands}</code>.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN DEC_FORMAT("12345.6")                          --"12,345.60"
+RETURN DEC_FORMAT("1234567.125", 2, "de")             --"1.234.567,12"
+RETURN DEC_FORMAT("1234567.125", 2, "de", "half_up")  --"1.234.567,13"</code></pre>
               </div>
             </div>
           </div>

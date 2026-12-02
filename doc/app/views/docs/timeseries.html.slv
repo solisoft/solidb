@@ -105,7 +105,7 @@
           </div>
           <div class="p-8 space-y-6">
             <p class="text-gray-300">
-              <code>TIME_BUCKET()</code> groups timestamps into fixed intervals (e.g. 5 minutes, 1 hour). Array helpers <code>DELTA</code>, <code>RATE</code>, <code>FILL</code>, and <code>RESAMPLE</code> work on numeric series or <code>[{t|ts|time, v|value}, …]</code>. Align two collections in time with <a href="/docs/sdbql-syntax" class="text-cyan-400 hover:underline">ASOF JOIN</a>.
+              <code>TIME_BUCKET()</code> groups timestamps into fixed intervals (e.g. 5 minutes, 1 hour). Array helpers <code>DELTA</code>, <code>RATE</code>, <code>FILL</code>, <code>RESAMPLE</code>, <code>MOVING_AVG</code>, <code>EMA</code>, <code>PCT_CHANGE</code>, <code>CUMULATIVE_SUM</code> and <code>HISTOGRAM</code> work on numeric series or <code>[{t|ts|time, v|value}, …]</code>. Align two collections in time with <a href="/docs/sdbql-syntax" class="text-cyan-400 hover:underline">ASOF JOIN</a>.
             </p>
 
             <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
@@ -156,6 +156,67 @@ RETURN RATE([{t:0,v:0},{t:1000,v:10}], "1s")
 
 RETURN FILL([{t:0,v:1},{t:1,v:null},{t:2,v:3}], "interp")
 RETURN RESAMPLE(points, "5m")   -- last value + avg per bucket</code></pre>
+            </div>
+
+            <div id="smoothing" class="scroll-mt-24 space-y-4">
+              <h4 class="text-sm font-bold text-white">Smoothing, running totals and histograms</h4>
+              <p class="text-sm text-gray-400">
+                <code>MOVING_AVG</code>, <code>EMA</code>, <code>PCT_CHANGE</code> and <code>CUMULATIVE_SUM</code> keep the series' shape: an array of numbers gives an array of numbers of the same length (null where there is no value), an array of <code>{t, v}</code> objects gives the same objects, in time order, other fields kept, with <code>v</code> (or <code>value</code>) replaced. Integer timestamps are milliseconds.
+              </p>
+              <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
+                <h4 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Example: revenue, 7-day average and week-over-week change</h4>
+                <pre><code class="language-sql text-sm">LET daily = (
+  FOR o IN orders
+    COLLECT day = TIME_BUCKET(o.at, "1d") AGGREGATE total = SUM(o.amount)
+    SORT day
+    RETURN {t: DATE_TIMESTAMP(day), v: total}   -- t in milliseconds
+)
+RETURN {
+  avg7:    MOVING_AVG(daily, "7d"),
+  wow:     PCT_CHANGE(daily, 7),
+  to_date: CUMULATIVE_SUM(daily)
+}</code></pre>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div id="fn-MOVING_AVG" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                  <a href="#fn-MOVING_AVG" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                  <code class="block text-sm font-bold text-white bg-cyan-500/20 border-cyan-500/30 px-2 py-1 rounded border w-fit mb-3">MOVING_AVG(series, window, min_points?)</code>
+                  <p class="text-sm text-gray-400 mb-3">For each point, the average of the values of the window that ends at it: the last <code>window</code> points for a count, the points of the last <code>window</code> of time for an interval (<code>"7d"</code>: after t minus 7 days, up to t). Nulls are skipped; a window with fewer than <code>min_points</code> values (1 by default) gives null, so <code>MOVING_AVG(x, 7, 7)</code> starts at the 7th point.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN MOVING_AVG([100, 120, 90, 150, null, 130], 3)
+--[100, 110, 103.33333333333333, 120, 120, 140]
+RETURN MOVING_AVG(cpu, "5m")  -- {t, v} points</code></pre>
+                </div>
+                <div id="fn-EMA" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                  <a href="#fn-EMA" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                  <code class="block text-sm font-bold text-white bg-cyan-500/20 border-cyan-500/30 px-2 py-1 rounded border w-fit mb-3">EMA(series, alpha | span)</code>
+                  <p class="text-sm text-gray-400 mb-3">Exponential moving average: <code>alpha</code> (above 0, up to 1) is the weight of the newest value, or a whole span <code>n</code> above 1 stands for <code>alpha = 2 / (n + 1)</code>. It starts at the first value; a null point is null and leaves the average where it was.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN EMA([10, 20, 30], 0.5)  --[10, 15, 22.5]
+RETURN EMA(latency, 9)          -- alpha 0.2</code></pre>
+                </div>
+                <div id="fn-PCT_CHANGE" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                  <a href="#fn-PCT_CHANGE" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                  <code class="block text-sm font-bold text-white bg-cyan-500/20 border-cyan-500/30 px-2 py-1 rounded border w-fit mb-3">PCT_CHANGE(series, periods?)</code>
+                  <p class="text-sm text-gray-400 mb-3">The change from the point <code>periods</code> before (1 by default), in percent: 100 then 110 is <code>10</code>. Null for the first points, next to a null, and from a zero. Month over month, week over week, or year over year with <code>12</code> on monthly points.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN PCT_CHANGE([100, 110, 121])   --[null, 10, 10]
+RETURN PCT_CHANGE(monthly_mrr, 12)    -- year over year</code></pre>
+                </div>
+                <div id="fn-CUMULATIVE_SUM" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                  <a href="#fn-CUMULATIVE_SUM" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                  <code class="block text-sm font-bold text-white bg-cyan-500/20 border-cyan-500/30 px-2 py-1 rounded border w-fit mb-3">CUMULATIVE_SUM(series)</code>
+                  <p class="text-sm text-gray-400 mb-3">The running total at each point: a balance line by line, a cumulated MRR, a burn-up. Integers add exactly; decimals written as text add exactly, as <code>DEC_SUM</code> does, and stay text; a null point shows the total so far. For any other running value, <a href="/docs/sdbql-functions-array#fn-SCAN" class="text-cyan-400 hover:underline"><code>SCAN</code></a>.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN CUMULATIVE_SUM([1, 2, null, 3])                --[1, 3, 3, 6]
+RETURN CUMULATIVE_SUM(["100.00", "-30.10", "5.05"])  --["100.00", "69.90", "74.95"]</code></pre>
+                </div>
+                <div id="fn-HISTOGRAM" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                  <a href="#fn-HISTOGRAM" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                  <code class="block text-sm font-bold text-white bg-cyan-500/20 border-cyan-500/30 px-2 py-1 rounded border w-fit mb-3">HISTOGRAM(values, count | [edges], low?, high?)</code>
+                  <p class="text-sm text-gray-400 mb-3">How many numbers fall in each bucket, as <code>[{min, max, count}, …]</code>: <code>count</code> equal buckets from <code>low</code> to <code>high</code> (the smallest and largest value by default), or the edges themselves. A bucket holds its <code>min</code> and not its <code>max</code>, except the last, which holds both; values out of range, nulls and what is not a number are left out. For one value&rsquo;s bucket, <a href="/docs/sdbql-functions-numeric#fn-WIDTH_BUCKET" class="text-cyan-400 hover:underline"><code>WIDTH_BUCKET</code></a>.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN HISTOGRAM([12, 48, 51, 230, 900], [0, 50, 250, 1000])
+--[{min: 0, max: 50, count: 2}, {min: 50, max: 250, count: 2},
+--  {min: 250, max: 1000, count: 1}]
+RETURN HISTOGRAM(latencies, 10)  -- 10 equal buckets, min to max</code></pre>
+                </div>
+              </div>
             </div>
           </div>
         </div>

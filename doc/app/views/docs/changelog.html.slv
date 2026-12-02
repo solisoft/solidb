@@ -9,6 +9,19 @@
     </p>
   </div>
 
+  <!-- Unreleased -->
+  <section id="unreleased" class="mb-16 scroll-mt-24">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
+      <h2 class="text-3xl font-bold text-white">Unreleased</h2>
+      <span class="text-sm font-medium text-gray-400">on <code>main</code></span>
+    </div>
+    <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
+      <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
+        <li><strong class="text-white">Thirty-two SDBQL functions for application and analytics queries</strong> &mdash; decimals: <a href="/docs/sdbql-functions-numeric#fn-DEC_MIN" class="text-cyan-400 hover:underline"><code>DEC_MIN</code> / <code>DEC_MAX</code></a>, <code>DEC_AVG</code>, <code>DEC_ABS</code>, <code>DEC_NEG</code>, <a href="/docs/sdbql-functions-numeric#fn-DEC_FORMAT" class="text-cyan-400 hover:underline"><code>DEC_FORMAT</code></a>; series: <a href="/docs/timeseries#smoothing" class="text-cyan-400 hover:underline"><code>MOVING_AVG</code>, <code>EMA</code>, <code>PCT_CHANGE</code>, <code>CUMULATIVE_SUM</code>, <code>HISTOGRAM</code></a>, <code>WIDTH_BUCKET</code>, <code>PERCENTILES</code>; everyday helpers: <a href="/docs/sdbql-functions-numeric#fn-SAFE_DIV" class="text-cyan-400 hover:underline"><code>SAFE_DIV</code></a>, <a href="/docs/sdbql-functions-misc#fn-COALESCE_EMPTY" class="text-cyan-400 hover:underline"><code>COALESCE_EMPTY</code></a>, <code>BLANK_TO_NULL</code>, <code>COMPACT</code>, <code>FLATTEN_OBJECT</code> / <code>UNFLATTEN_OBJECT</code>; arrays: <a href="/docs/sdbql-functions-array#fn-PARTITION" class="text-cyan-400 hover:underline"><code>PARTITION</code></a>, <code>SUM_BY</code>, <code>SLIDING_WINDOW</code>, <code>SCAN</code>; business dates: <a href="/docs/sdbql-functions-date#fn-DATE_OVERLAPS" class="text-cyan-400 hover:underline"><code>DATE_OVERLAPS</code></a>, <code>DATE_BUSINESS_DAYS</code>, <code>DATE_ADD_BUSINESS_DAYS</code>, <code>DATE_AGE</code>; network: <a href="/docs/sdbql-functions-string#fn-CIDR_CONTAINS" class="text-cyan-400 hover:underline"><code>CIDR_CONTAINS</code></a>, <code>IS_IP</code>, <code>IS_IPV6</code>. In <code>COLLECT</code>: <a href="/docs/sdbql-aggregations#group-aggregate" class="text-cyan-400 hover:underline"><code>DEC_SUM_IF</code>, <code>DEC_MIN</code>, <code>DEC_MAX</code>, <code>DEC_AVG</code>, <code>PERCENTILES</code> and <code>OBJECT_AGG</code></a>.</li>
+      </ul>
+    </div>
+  </section>
+
   <!-- 3.2.0 -->
   <section id="v3-2-0" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">

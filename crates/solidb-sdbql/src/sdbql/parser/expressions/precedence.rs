@@ -120,6 +120,7 @@ impl Parser {
             Token::Left => "LEFT".to_string(),
             Token::Right => "RIGHT".to_string(),
             Token::Join => "JOIN".to_string(),
+            Token::Partition => "PARTITION".to_string(),
             _ => {
                 return Err(DbError::ParseError(format!(
                     "Expected function name after |>, got {:?}",

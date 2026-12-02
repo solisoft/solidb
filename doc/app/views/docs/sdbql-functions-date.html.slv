@@ -486,6 +486,81 @@ RETURN DATE_ADD(o.created_at, DURATION(o.sla), "ms")    -- a delay stored as tex
 FILTER DATE_DIFF(t.opened, t.closed, "ms") &gt; DURATION("P1D")</code></pre>
               </div>
             </div>
+            <div id="fn-DATE_OVERLAPS" class="group relative bg-gray-800/30 rounded-xl border border-white/5 overflow-hidden">
+              <a href="#fn-DATE_OVERLAPS" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity z-10"><i class="fas fa-link text-xs"></i></a>
+              <div class="p-5 border-b border-white/5 bg-white/5">
+                <h3 class="text-lg font-bold text-pink-300 flex items-center">
+                  <span class="bg-pink-500/20 text-pink-400 text-xs font-mono px-2 py-1 rounded mr-3">DATE_OVERLAPS</span>
+                  Do Two Ranges Overlap
+                </h3>
+              </div>
+              <div class="p-5 space-y-4">
+                <p class="text-sm text-gray-400">Whether two ranges of time share an instant: bookings, time slots, subscriptions, plannings. Ranges are half-open, <code>[start, end)</code>, so a meeting that ends at 10:00 does not overlap one that starts at 10:00; <code>inclusive</code> true makes both ends part of them. A null start is the distant past and a null end the distant future (a subscription still running); a range that ends before it starts holds nothing.</p>
+                <div class="bg-gray-950/50 rounded-lg border border-white/5 p-4">
+                  <code class="text-sm text-gray-300">DATE_OVERLAPS(<span class="text-pink-400">start1</span>, <span class="text-pink-400">end1</span>, <span class="text-cyan-400">start2</span>, <span class="text-cyan-400">end2</span>, <span class="text-yellow-400">inclusive?</span>)</code>
+                </div>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-3 rounded border border-white/5 block">DATE_OVERLAPS("2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z",
+              "2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z")   -- false: back to back
+
+FOR b IN bookings
+  FILTER b.room == @room AND DATE_OVERLAPS(b.start, b.end, @start, @end)
+  RETURN b                                                   -- the clashes</code></pre>
+              </div>
+            </div>
+            <div id="fn-DATE_BUSINESS_DAYS" class="group relative bg-gray-800/30 rounded-xl border border-white/5 overflow-hidden">
+              <a href="#fn-DATE_BUSINESS_DAYS" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity z-10"><i class="fas fa-link text-xs"></i></a>
+              <div class="p-5 border-b border-white/5 bg-white/5">
+                <h3 class="text-lg font-bold text-pink-300 flex items-center">
+                  <span class="bg-pink-500/20 text-pink-400 text-xs font-mono px-2 py-1 rounded mr-3">DATE_BUSINESS_DAYS</span>
+                  Working Days Between Two Dates
+                </h3>
+              </div>
+              <div class="p-5 space-y-4">
+                <p class="text-sm text-gray-400">The working days from <code>start</code> to <code>end</code>, counted as <code>DATE_DIFF</code> counts days, <code>[start, end)</code>: Monday to the next Monday is 5. Negative when <code>end</code> is earlier. Days are calendar days in <code>timezone</code> (UTC by default). <code>holidays</code> are dates; <code>"2026-12-25"</code> is that calendar day wherever. The weekend is Saturday and Sunday unless given as <code>DATE_DAYOFWEEK</code> numbers (0 is Sunday): <code>[5, 6]</code> for Friday and Saturday.</p>
+                <div class="bg-gray-950/50 rounded-lg border border-white/5 p-4">
+                  <code class="text-sm text-gray-300">DATE_BUSINESS_DAYS(<span class="text-pink-400">start</span>, <span class="text-cyan-400">end</span>, <span class="text-emerald-400">holidays?</span>, <span class="text-purple-400">timezone?</span>, <span class="text-yellow-400">weekend?</span>)</code>
+                </div>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-3 rounded border border-white/5 block">DATE_BUSINESS_DAYS("2026-12-07", "2026-12-14")        -- 5
+DATE_BUSINESS_DAYS("2026-12-21", "2027-01-04",
+                   ["2026-12-25", "2027-01-01"])     -- 8
+FILTER DATE_BUSINESS_DAYS(t.opened, DATE_NOW(), @holidays) &gt; 2   -- SLA breached</code></pre>
+              </div>
+            </div>
+            <div id="fn-DATE_ADD_BUSINESS_DAYS" class="group relative bg-gray-800/30 rounded-xl border border-white/5 overflow-hidden">
+              <a href="#fn-DATE_ADD_BUSINESS_DAYS" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity z-10"><i class="fas fa-link text-xs"></i></a>
+              <div class="p-5 border-b border-white/5 bg-white/5">
+                <h3 class="text-lg font-bold text-pink-300 flex items-center">
+                  <span class="bg-pink-500/20 text-pink-400 text-xs font-mono px-2 py-1 rounded mr-3">DATE_ADD_BUSINESS_DAYS</span>
+                  Add Working Days
+                </h3>
+              </div>
+              <div class="p-5 space-y-4">
+                <p class="text-sm text-gray-400">The date <code>n</code> working days later (earlier when <code>n</code> is negative), at the same wall-clock time in <code>timezone</code>: delivery dates, invoice due dates, SLA deadlines. <code>n</code> = 0 gives the date itself; <code>|n|</code> is at most 100,000. From a working day, <code>DATE_BUSINESS_DAYS(date, result)</code> is <code>n</code> again. Holidays and weekend as for <code>DATE_BUSINESS_DAYS</code>.</p>
+                <div class="bg-gray-950/50 rounded-lg border border-white/5 p-4">
+                  <code class="text-sm text-gray-300">DATE_ADD_BUSINESS_DAYS(<span class="text-pink-400">date</span>, <span class="text-cyan-400">n</span>, <span class="text-emerald-400">holidays?</span>, <span class="text-purple-400">timezone?</span>, <span class="text-yellow-400">weekend?</span>)</code>
+                </div>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-3 rounded border border-white/5 block">DATE_ADD_BUSINESS_DAYS("2026-12-11T15:30:00Z", 1)               -- "2026-12-14T15:30:00.000Z"
+DATE_ADD_BUSINESS_DAYS("2026-12-24T09:00:00Z", 2, ["2026-12-25"]) -- "2026-12-29T09:00:00.000Z"</code></pre>
+              </div>
+            </div>
+            <div id="fn-DATE_AGE" class="group relative bg-gray-800/30 rounded-xl border border-white/5 overflow-hidden">
+              <a href="#fn-DATE_AGE" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity z-10"><i class="fas fa-link text-xs"></i></a>
+              <div class="p-5 border-b border-white/5 bg-white/5">
+                <h3 class="text-lg font-bold text-pink-300 flex items-center">
+                  <span class="bg-pink-500/20 text-pink-400 text-xs font-mono px-2 py-1 rounded mr-3">DATE_AGE</span>
+                  Age in Years, Months and Days
+                </h3>
+              </div>
+              <div class="p-5 space-y-4">
+                <p class="text-sm text-gray-400">How long from <code>start</code> (a birth, a signature) to <code>at</code> (now by default), as <code>{years, months, days}</code>. A month is complete on the same day of the month, so one born on February 29 is a year older on March 1 of a common year. Days are calendar days in <code>timezone</code> (UTC by default); the parts are negative when <code>at</code> is earlier.</p>
+                <div class="bg-gray-950/50 rounded-lg border border-white/5 p-4">
+                  <code class="text-sm text-gray-300">DATE_AGE(<span class="text-pink-400">start</span>, <span class="text-cyan-400">at?</span>, <span class="text-purple-400">timezone?</span>)</code>
+                </div>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-3 rounded border border-white/5 block">DATE_AGE("2024-02-29", "2026-12-02")    -- {years: 2, months: 9, days: 3}
+DATE_AGE("2024-02-29", "2025-02-28")    -- {years: 0, months: 11, days: 30}
+FILTER DATE_AGE(u.birth_date).years &gt;= 18</code></pre>
+              </div>
+            </div>
             <div id="fn-TIME_BUCKET" class="group relative bg-gray-800/30 rounded-xl border border-white/5 overflow-hidden">
               <a href="#fn-TIME_BUCKET" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity z-10"><i class="fas fa-link text-xs"></i></a>
               <div class="p-5 border-b border-white/5 bg-white/5">

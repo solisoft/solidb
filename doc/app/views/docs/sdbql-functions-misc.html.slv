@@ -243,6 +243,20 @@ RETURN a ? b ? "both" : "a" : "none"</code></pre>
                 <p class="text-sm text-gray-400 mb-3">Returns the first non-null value. Alias: NOT_NULL.</p>
                 <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN COALESCE(null, 0, 5) --0</code></pre>
               </div>
+              <div id="fn-COALESCE_EMPTY" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-COALESCE_EMPTY" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-blue-500/20 border-blue-500/30 px-2 py-1 rounded border w-fit mb-3">COALESCE_EMPTY(val1, val2, ...)</code>
+                <p class="text-sm text-gray-400 mb-3">The first value that holds something: not null, not a string of spaces only, not <code>[]</code> or <code>{}</code>. Form fields and APIs often send <code>""</code> or <code>"  "</code> where they mean nothing, which <code>COALESCE</code> keeps. <code>false</code> and <code>0</code> are values.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN COALESCE_EMPTY(u.nickname, u.name)  --"Ann" when nickname is "  "
+RETURN COALESCE(u.nickname, u.name)        --"  "</code></pre>
+              </div>
+              <div id="fn-BLANK_TO_NULL" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-BLANK_TO_NULL" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-blue-500/20 border-blue-500/30 px-2 py-1 rounded border w-fit mb-3">BLANK_TO_NULL(val)</code>
+                <p class="text-sm text-gray-400 mb-3">Null for a string that is empty or only whitespace; any other value unchanged (not trimmed). Before a <code>COALESCE</code>, an <code>UPDATE</code> or a unique index that should not see <code>""</code>.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN BLANK_TO_NULL("  ")   --null
+RETURN BLANK_TO_NULL(" a ")  --" a "</code></pre>
+              </div>
               <div id="fn-TRY" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
                 <a href="#fn-TRY" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
                 <code class="block text-sm font-bold text-white bg-blue-500/20 px-2 py-1 rounded border border-blue-500/30 w-fit mb-3">TRY(expr, fallback?)</code>
@@ -321,6 +335,22 @@ RETURN SET_PATH(doc, ["meta", "v1.2"], true)</code></pre>
                 <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">FILTER HAS(doc, "email")
 FILTER HAS(doc, "address.city")   -- true for {address: {city: null}}
 FILTER HAS(doc, ["meta", "v1.2"])</code></pre>
+              </div>
+              <div id="fn-COMPACT" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-COMPACT" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-gray-700 border-gray-600 px-2 py-1 rounded border w-fit mb-3">COMPACT(arr | obj, recursive?)</code>
+                <p class="text-sm text-gray-400 mb-3">Without its nulls: the null items of an array, the attributes of an object whose value is null. With <code>recursive</code> true, nested arrays and objects too. Before a <code>RETURN</code> to an API or an <code>UPDATE</code>; null gives null.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN COMPACT([1, null, 2])                        --[1, 2]
+RETURN COMPACT({a: 1, b: null})                     --{a: 1}
+RETURN COMPACT({a: [1, null], b: {c: null}}, true)  --{a: [1], b: {}}</code></pre>
+              </div>
+              <div id="fn-FLATTEN_OBJECT" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-FLATTEN_OBJECT" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-gray-700 border-gray-600 px-2 py-1 rounded border w-fit mb-3">FLATTEN_OBJECT(obj, sep?) · UNFLATTEN_OBJECT(obj, sep?)</code>
+                <p class="text-sm text-gray-400 mb-3">Nested objects to one level of <code>"a.b.c"</code> keys (<code>sep</code>, <code>"."</code> by default), and back: for a CSV export, a diff of two configurations, metadata to index. Arrays, scalars and empty objects are values, so the round trip gives the object back. A key that would be both a value and an object (<code>{"a": 1, "a.b": 2}</code>) is an error.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN FLATTEN_OBJECT({a: {b: 1, c: {d: [1, 2]}}, e: "x"})
+--{"a.b": 1, "a.c.d": [1, 2], "e": "x"}
+RETURN UNFLATTEN_OBJECT({"x.y": 1, "x.z": 2})  --{x: {y: 1, z: 2}}</code></pre>
               </div>
               <div id="fn-EXISTS" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
                 <a href="#fn-EXISTS" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>

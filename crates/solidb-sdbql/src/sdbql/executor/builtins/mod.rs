@@ -11,12 +11,14 @@
 //! - json: JSON_PARSE, JSON_STRINGIFY
 //! - misc: UUID, TYPEOF, COALESCE, etc.
 //! - decimal: DEC_ADD, DEC_MUL, DEC_DIV, DEC_ROUND… on exact decimals
+//! - everyday: SAFE_DIV, COALESCE_EMPTY, COMPACT, FLATTEN_OBJECT, CIDR_CONTAINS…
 
 pub mod approx;
 pub mod array;
 pub mod crypto;
 pub mod datetime;
 pub mod decimal;
+pub mod everyday;
 pub mod geo;
 pub mod json;
 pub mod math;
@@ -56,6 +58,7 @@ pub enum Route {
     Crypto,
     Math,
     Decimal,
+    Everyday,
     Str,
     Array,
     Misc,
@@ -138,6 +141,10 @@ const DATETIME: &[&str] = &[
     "DATE_SUBTRACT",
     "DATE_SUB",
     "DATE_DIFF",
+    "DATE_OVERLAPS",
+    "DATE_BUSINESS_DAYS",
+    "DATE_ADD_BUSINESS_DAYS",
+    "DATE_AGE",
     "TIME_BUCKET",
     "HUMAN_TIME",
 ];
@@ -163,7 +170,18 @@ const TYPE_CHECK: &[&str] = &[
     "IS_SIRET",
     "LUHN",
 ];
-const TIMESERIES: &[&str] = &["DELTA", "RATE", "FILL", "RESAMPLE"];
+const TIMESERIES: &[&str] = &[
+    "DELTA",
+    "RATE",
+    "FILL",
+    "RESAMPLE",
+    "MOVING_AVG",
+    "EMA",
+    "PCT_CHANGE",
+    "CUMULATIVE_SUM",
+    "WIDTH_BUCKET",
+    "HISTOGRAM",
+];
 const APPROX: &[&str] = &[
     "APPROX_COUNT_DISTINCT",
     "APPROX_PERCENTILE",
@@ -320,6 +338,9 @@ const ARRAY: &[&str] = &[
     "MAX_BY",
     "MINUS",
     "DIFFERENCE",
+    "SLIDING_WINDOW",
+    "SUM_BY",
+    "PARTITION",
 ];
 const MATH: &[&str] = &[
     "FLOOR",
@@ -372,6 +393,7 @@ const MATH: &[&str] = &[
     "RAND_INT",
     "MEDIAN",
     "PERCENTILE",
+    "PERCENTILES",
     "QUANTILE",
     "VARIANCE",
     "VAR_POP",
@@ -500,6 +522,7 @@ static ROUTES: Lazy<HashMap<&'static str, Route>> = Lazy::new(|| {
         (JSON_FNS, Route::Json),
         (CRYPTO, Route::Crypto),
         (decimal::NAMES, Route::Decimal),
+        (everyday::NAMES, Route::Everyday),
         // builtins cascade
         (STRING, Route::Str),
         (ARRAY, Route::Array),
@@ -538,6 +561,7 @@ pub fn call_route(route: Route, name: &str, args: &[Value]) -> DbResult<Option<V
         Route::Crypto => crypto::evaluate(name, args),
         Route::Math => math::evaluate(name, args),
         Route::Decimal => decimal::evaluate(name, args),
+        Route::Everyday => everyday::evaluate(name, args),
         Route::Str => string::evaluate(name, args),
         Route::Array => array::evaluate(name, args),
         Route::Misc => misc::evaluate(name, args),

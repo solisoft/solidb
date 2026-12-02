@@ -637,3 +637,154 @@ fn decimals_for_an_invoice() {
         ])
     );
 }
+
+#[test]
+fn decimals_signs_formats_and_extremes() {
+    let (engine, _tmp) = create_test_engine();
+    let row = execute_single(
+        &engine,
+        r#"LET amounts = ["9.00", "100.00", "-12.50", null]
+           RETURN [MIN(amounts), DEC_MIN(amounts), MAX(amounts), DEC_MAX(amounts),
+                   DEC_AVG(amounts, 2), DEC_AVG(amounts, 1), DEC_ABS("-12.50"), DEC_NEG("12.50"),
+                   DEC_FORMAT("12345.6"), DEC_FORMAT("1234.565", 2, "de"),
+                   NUMBER_FORMAT("98765432109876543.21", 2)]"#,
+    );
+    assert_eq!(
+        row,
+        json!([
+            "-12.50",
+            "-12.50",
+            "9.00",
+            "100.00",
+            "32.17",
+            "32.2",
+            "12.50",
+            "-12.50",
+            "12,345.60",
+            "1.234,56",
+            "98,765,432,109,876,543.21"
+        ])
+    );
+}
+
+#[test]
+fn series_smoothing_running_totals_and_histograms() {
+    let (engine, _tmp) = create_test_engine();
+    let row = execute_single(
+        &engine,
+        r#"LET daily = [100, 120, 90, 150, null, 130]
+           RETURN {
+             ma: MOVING_AVG(daily, 3),
+             ema: EMA([10, 20, 30], 0.5),
+             pct: PCT_CHANGE([100, 110, 121]),
+             balance: CUMULATIVE_SUM(["100.00", "-30.10", "5.05"]),
+             running: SCAN([1, 2, 3, 4], (acc, x) -> acc + x, 0),
+             bucket: WIDTH_BUCKET(42, 0, 100, 10),
+             hist: HISTOGRAM([12, 48, 51, 230, 900], [0, 50, 250, 1000])
+           }"#,
+    );
+    assert_eq!(
+        row,
+        json!({
+            "ma": [100.0, 110.0, 103.33333333333333, 120.0, 120.0, 140.0],
+            "ema": [10.0, 15.0, 22.5],
+            "pct": [null, 10.0, 10.0],
+            "balance": ["100.00", "69.90", "74.95"],
+            "running": [1, 3, 6, 10],
+            "bucket": 5,
+            "hist": [
+                {"min": 0, "max": 50, "count": 2},
+                {"min": 50, "max": 250, "count": 2},
+                {"min": 250, "max": 1000, "count": 1}
+            ]
+        })
+    );
+}
+
+#[test]
+fn everyday_helpers() {
+    let (engine, _tmp) = create_test_engine();
+    let row = execute_single(
+        &engine,
+        r#"LET u = {nickname: "  ", name: "Ann", phone: null, meta: {a: {b: 1}}}
+           RETURN [
+             SAFE_DIV(3, 0, 0), SAFE_DIV(null, 4), null / 4, SAFE_DIV(1, 4),
+             COALESCE(u.nickname, u.name), COALESCE_EMPTY(u.nickname, u.name),
+             BLANK_TO_NULL(u.nickname), COMPACT(u), FLATTEN_OBJECT(u.meta),
+             UNFLATTEN_OBJECT({"x.y": 1, "x.z": 2}),
+             IS_IP("2001:db8::1"), IS_IPV6("10.0.0.1"),
+             CIDR_CONTAINS(["10.0.0.0/8", "192.168.0.0/16"], "192.168.4.2")
+           ]"#,
+    );
+    assert_eq!(
+        row,
+        json!([
+            0, null, 0, 0.25, "  ", "Ann", null,
+            {"nickname": "  ", "name": "Ann", "meta": {"a": {"b": 1}}},
+            {"a.b": 1}, {"x": {"y": 1, "z": 2}}, true, false, true
+        ])
+    );
+}
+
+#[test]
+fn arrays_partitions_windows_and_sums() {
+    let (engine, _tmp) = create_test_engine();
+    let row = execute_single(
+        &engine,
+        r#"LET items = [{qty: 2, price: 10}, {qty: 1, price: 5.5}, {qty: 3, price: 1}]
+           RETURN [
+             SUM_BY(items, i -> i.qty * i.price),
+             SUM_BY(items, "qty"),
+             PARTITION(items, i -> i.qty > 1),
+             items |> PARTITION(i -> i.price < 2),
+             SLIDING_WINDOW([1, 2, 3, 4], 3),
+             PERCENTILES([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [50, 90])
+           ]"#,
+    );
+    assert_eq!(
+        row,
+        json!([
+            28.5,
+            6,
+            {"pass": [{"qty": 2, "price": 10}, {"qty": 3, "price": 1}],
+             "fail": [{"qty": 1, "price": 5.5}]},
+            {"pass": [{"qty": 3, "price": 1}],
+             "fail": [{"qty": 2, "price": 10}, {"qty": 1, "price": 5.5}]},
+            [[1, 2, 3], [2, 3, 4]],
+            [5.0, 9.0]
+        ])
+    );
+    // PARTITION BY still belongs to OVER.
+    let ranked = execute_query(
+        &engine,
+        "FOR x IN [{g: 1, v: 3}, {g: 1, v: 1}, {g: 2, v: 2}] \
+         RETURN ROW_NUMBER() OVER (PARTITION BY x.g ORDER BY x.v)",
+    );
+    assert_eq!(ranked.len(), 3);
+}
+
+#[test]
+fn business_dates() {
+    let (engine, _tmp) = create_test_engine();
+    let row = execute_single(
+        &engine,
+        r#"RETURN [
+             DATE_OVERLAPS("2026-12-01T09:00:00Z", "2026-12-01T10:00:00Z",
+                           "2026-12-01T10:00:00Z", "2026-12-01T11:00:00Z"),
+             DATE_OVERLAPS("2026-12-01", null, "2027-06-01", "2027-07-01"),
+             DATE_BUSINESS_DAYS("2026-12-21", "2027-01-04", ["2026-12-25", "2027-01-01"]),
+             DATE_ADD_BUSINESS_DAYS("2026-12-24T09:00:00Z", 2, ["2026-12-25"]),
+             DATE_AGE("2024-02-29", "2026-12-02")
+           ]"#,
+    );
+    assert_eq!(
+        row,
+        json!([
+            false,
+            true,
+            8,
+            "2026-12-29T09:00:00.000Z",
+            {"years": 2, "months": 9, "days": 3}
+        ])
+    );
+}

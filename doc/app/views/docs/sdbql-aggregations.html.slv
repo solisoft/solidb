@@ -157,7 +157,12 @@
                     <tr class="border-t border-white/5"><td class="py-2 pr-4 font-mono text-orange-300">FIRST(expr)<br>LAST(expr)</td><td class="py-2 text-gray-400">The value of the group&rsquo;s first / last row, null included, in the order the rows reach the <code>COLLECT</code>: a collection&rsquo;s key order, which for generated keys is not always the order of insertion. To choose it, group a sorted subquery: <code>FOR o IN (FOR x IN orders SORT x.at RETURN x) COLLECT &hellip;</code></td></tr>
                     <tr class="border-t border-white/5"><td class="py-2 pr-4 font-mono text-orange-300">BOOL_AND(expr) / EVERY(expr)<br>BOOL_OR(expr)</td><td class="py-2 text-gray-400">Whether every / at least one value that is not null is truthy; <code>null</code> when the group has none.</td></tr>
                     <tr class="border-t border-white/5"><td class="py-2 pr-4 font-mono text-orange-300">STRING_AGG(expr[, separator[, distinct]] [ORDER BY k [DESC], &hellip; [LIMIT n]])<br>GROUP_CONCAT(&hellip;)</td><td class="py-2 text-gray-400">The values that are not null as text, joined in row order (or in the order of <code>ORDER BY</code>) by <code>separator</code> (<code>","</code> by default); with <code>distinct</code> true, each text once, at its first place. <code>null</code> for a group without a value. The separator and <code>distinct</code> are constants or bind variables.</td></tr>
-                    <tr class="border-t border-white/5"><td class="py-2 pr-4 font-mono text-orange-300">DEC_SUM(expr)</td><td class="py-2 text-gray-400">The exact sum of decimals written as text (<code>"19.90"</code>) or integers, as text; nulls skipped; a value that is not a decimal (a float among them) fails the query. The same answer in parallel, in subtotals and across shards. See <a href="/docs/sdbql-functions-numeric#decimals" class="text-indigo-400 hover:text-indigo-300">Exact Decimals</a>.</td></tr>
+                    <tr class="border-t border-white/5"><td class="py-2 pr-4 font-mono text-orange-300">DEC_SUM(expr)</td><td class="py-2 text-gray-400">The exact sum of decimals written as text (<code>"19.90"</code>) or integers, as text; nulls skipped; a value that is not a decimal (a float among them) fails the query. The same answer in parallel, in subtotals and across shards, as for <code>DEC_SUM_IF</code>, <code>DEC_MIN</code>, <code>DEC_MAX</code> and <code>DEC_AVG</code> below. See <a href="/docs/sdbql-functions-numeric#decimals" class="text-indigo-400 hover:text-indigo-300">Exact Decimals</a>.</td></tr>
+                    <tr class="border-t border-white/5"><td class="py-2 pr-4 font-mono text-orange-300">DEC_SUM_IF(expr, cond)</td><td class="py-2 text-gray-400"><code>DEC_SUM</code> of the rows where <code>cond</code> is truthy; <code>"0"</code> when none is.</td></tr>
+                    <tr class="border-t border-white/5"><td class="py-2 pr-4 font-mono text-orange-300">DEC_MIN(expr)<br>DEC_MAX(expr)</td><td class="py-2 text-gray-400">The smallest / largest decimal, returned as written (<code>"9.00"</code> stays <code>"9.00"</code>) and compared as a decimal: <code>MIN</code> on the text puts <code>"100.00"</code> before <code>"9.00"</code>. Nulls skipped; of equal decimals, the earliest row&rsquo;s; a value that is not a decimal fails the query.</td></tr>
+                    <tr class="border-t border-white/5"><td class="py-2 pr-4 font-mono text-orange-300">DEC_AVG(expr[, scale[, mode]])</td><td class="py-2 text-gray-400">The exact average of the decimals, <code>null</code> for a group without one. With a <code>scale</code> (0 to 28, any other is an error) it is rounded as <code>DEC_ROUND</code> rounds, <code>half_even</code> unless a <code>mode</code> is given; without, it keeps the digits of the division, never fewer than the values had. The scale and the mode are constants or bind variables.</td></tr>
+                    <tr class="border-t border-white/5"><td class="py-2 pr-4 font-mono text-orange-300">PERCENTILES(expr, [p1, p2, &hellip;])<br>PERCENTILES(expr, [&hellip;], "interpolation")</td><td class="py-2 text-gray-400">Several percentiles of the numeric values from one sort, as an array in the order of the ranks: <code>PERCENTILES(r.ms, [50, 95, 99])</code>. The ranks are an array of constants or a bind variable (anything else is an error); each is read as <code>PERCENTILE</code> reads its rank. <code>MEDIAN</code>, <code>PERCENTILE</code> and <code>PERCENTILES</code> of the same argument keep its numbers once.</td></tr>
+                    <tr class="border-t border-white/5"><td class="py-2 pr-4 font-mono text-orange-300">OBJECT_AGG(key, value)</td><td class="py-2 text-gray-400">The object <code>{[key]: value}</code> over the group&rsquo;s rows, without <code>FROM_ENTRIES(ARRAY_AGG([k, v]))</code>: a key is written as text (<code>2</code> becomes <code>"2"</code>), a null key is skipped, and a key met twice keeps the latest row&rsquo;s value. Both arguments are read on every row.</td></tr>
                   </tbody>
                 </table>
                 <div id="ordered-aggregates" class="scroll-mt-24 space-y-3 pt-4">
@@ -186,9 +191,9 @@
                 </p>
                 <p class="text-xs text-gray-500">
                   Memory: a <code>COLLECT</code> holds one row per group, plus what <code>INTO</code> and
-                  <code>COLLECT_LIST</code>, <code>UNIQUE</code>, <code>SORTED_UNIQUE</code>,
-                  <code>COUNT_DISTINCT</code>, <code>MEDIAN</code> and <code>PERCENTILE</code> keep (the numbers
-                  of the last two count for an eighth of a row each against
+                  <code>COLLECT_LIST</code>, <code>UNIQUE</code>, <code>SORTED_UNIQUE</code>, <code>OBJECT_AGG</code>,
+                  <code>COUNT_DISTINCT</code>, <code>MEDIAN</code>, <code>PERCENTILE</code> and <code>PERCENTILES</code> keep (the numbers
+                  of the last three count for an eighth of a row each against
                   <code>SOLIDB_MAX_INTERMEDIATE_ROWS</code>). When it reads a collection scan
                   directly &mdash; <code>FOR x IN c</code>, then only <code>FILTER</code> and <code>LET</code>
                   clauses, then the <code>COLLECT</code> &mdash; each document is grouped as it is read and
@@ -219,7 +224,8 @@
                   family, <code>MEDIAN</code>, <code>PERCENTILE</code>, <code>APPROX_COUNT_DISTINCT</code> and the
                   <code>BIT_*</code> functions, and <code>ARG_MIN</code>, <code>ARG_MAX</code>, the
                   <code>_IF</code> functions, <code>ANY_VALUE</code>, <code>FIRST</code>, <code>LAST</code>,
-                  <code>BOOL_AND</code>, <code>BOOL_OR</code> and <code>STRING_AGG</code> (lists and
+                  <code>BOOL_AND</code>, <code>BOOL_OR</code>, <code>STRING_AGG</code>, the <code>DEC_</code>
+                  aggregates, <code>PERCENTILES</code> and <code>OBJECT_AGG</code> (lists and
                   <code>UNIQUE</code> stay on one thread). The functions of two arguments
                   (<code>ARG_MAX(v, by)</code>, <code>SUM_IF(x, cond)</code>) decode the fields they read. The answer is the one-thread answer, to the bit: sums are exact, and of equal
                   extremes or equal keys (<code>1</code> and <code>1.0</code>) the first document's is kept. EXPLAIN

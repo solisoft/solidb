@@ -924,8 +924,9 @@ impl Parser {
                 let mut options = Vec::new();
                 while arg.is_some() && matches!(self.current_token(), Token::Comma) {
                     let most = match func.as_str() {
-                        "PERCENTILE" | "QUANTILE" => 2,
+                        "PERCENTILE" | "QUANTILE" | "PERCENTILES" => 2,
                         "STRING_AGG" | "GROUP_CONCAT" => 2,
+                        "DEC_AVG" => 2,
                         _ => 0,
                     };
                     if options.len() == most {
@@ -939,6 +940,16 @@ impl Parser {
                                  separator and whether to keep distinct values only",
                                 func
                             ),
+                            _ if func == "DEC_AVG" => format!(
+                                "The aggregate {} takes an expression, optionally a scale \
+                                 and a rounding mode",
+                                func
+                            ),
+                            _ if func == "PERCENTILES" => format!(
+                                "The aggregate {} takes an expression, the ranks (like \
+                                 [50, 95, 99]) and optionally a method",
+                                func
+                            ),
                             _ => format!(
                                 "The aggregate {} takes an expression, a rank from 0 to 100 \
                                  and optionally a method",
@@ -948,7 +959,12 @@ impl Parser {
                     }
                     self.advance();
                     let option = self.with_in_allowed(|p| p.parse_expression())?;
-                    if !matches!(option, Expression::Literal(_) | Expression::BindVariable(_)) {
+                    let constant = |e: &Expression| {
+                        matches!(e, Expression::Literal(_) | Expression::BindVariable(_))
+                    };
+                    let constant = constant(&option)
+                        || matches!(&option, Expression::Array(items) if items.iter().all(constant));
+                    if !constant {
                         return Err(DbError::ParseError(format!(
                             "The aggregate {} takes a constant or a bind variable after its \
                              first argument",

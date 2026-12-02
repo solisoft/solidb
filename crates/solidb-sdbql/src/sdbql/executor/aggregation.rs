@@ -249,6 +249,22 @@ pub(super) enum AggKind {
     /// `DEC_SUM(expr)`: the exact sum of decimals given as text (card
     /// #1139); a value that is not one fails the query.
     DecSum,
+    /// `DEC_SUM_IF(expr, cond)`: `DEC_SUM` over the rows whose `cond` is
+    /// truthy.
+    DecSumIf,
+    /// `DEC_MIN(expr)` / `DEC_MAX(expr)`: the value (as given) whose decimal
+    /// is the smallest or largest — `"9.00"` is less than `"100.00"`, which
+    /// MIN on the text does not see.
+    DecMin,
+    DecMax,
+    /// `DEC_AVG(expr[, scale[, mode]])`: the exact average of decimals.
+    DecAvg,
+    /// `PERCENTILES(expr, [r1, r2, …][, method])`: several percentiles of
+    /// the group's numbers, from one sort.
+    Percentiles,
+    /// `OBJECT_AGG(key, value)`: `{ [key]: value }` over the group's rows;
+    /// a null key is skipped, a repeated key keeps the latest row's value.
+    ObjectAgg,
 }
 
 impl AggKind {
@@ -294,6 +310,12 @@ impl AggKind {
             "BOOL_OR" => Self::BoolOr,
             "STRING_AGG" | "GROUP_CONCAT" => Self::StringAgg,
             "DEC_SUM" => Self::DecSum,
+            "DEC_SUM_IF" => Self::DecSumIf,
+            "DEC_MIN" => Self::DecMin,
+            "DEC_MAX" => Self::DecMax,
+            "DEC_AVG" => Self::DecAvg,
+            "PERCENTILES" => Self::Percentiles,
+            "OBJECT_AGG" => Self::ObjectAgg,
             _ => return None,
         })
     }
@@ -311,6 +333,7 @@ impl AggKind {
                 | Self::First
                 | Self::Last
                 | Self::StringAgg
+                | Self::ObjectAgg
         )
     }
 }
@@ -520,6 +543,27 @@ pub(super) enum AggregateAccumulator {
         sum: rust_decimal::Decimal,
         bad: Option<String>,
     },
+    /// `DEC_MIN` / `DEC_MAX`: the extreme decimal so far, the value it was
+    /// read from and its row's ordinal (of equal decimals, the earliest
+    /// row's); why a value could not be read, as `DecSum`.
+    DecBest {
+        best: Option<(rust_decimal::Decimal, Value, u64)>,
+        max: bool,
+        bad: Option<String>,
+    },
+    /// `DEC_AVG`: the exact sum, how many values, the most digits after
+    /// the point any of them had (the average keeps at least as many).
+    DecAvg {
+        sum: rust_decimal::Decimal,
+        count: i64,
+        digits: u32,
+        bad: Option<String>,
+    },
+    /// `PERCENTILES`: the numbers, as `Percentile`.
+    Percentiles(Vec<f64>),
+    /// `OBJECT_AGG`: per key, the ordinal of its first row (the key's
+    /// place), and the latest row's ordinal and value.
+    Object(HashMap<String, (u64, u64, Value)>),
 }
 
 /// What a shard sends of an accumulator whose state merges exactly
@@ -557,6 +601,18 @@ pub enum AccState {
         sum: String,
         bad: Option<String>,
     },
+    // Appended (decimals as text, as DecSum).
+    DecBest {
+        best: Option<(String, Value, u64)>,
+        max: bool,
+        bad: Option<String>,
+    },
+    DecAvg {
+        sum: String,
+        count: i64,
+        digits: u32,
+        bad: Option<String>,
+    },
 }
 
 impl AggregateAccumulator {
@@ -584,6 +640,10 @@ impl AggregateAccumulator {
                 | AggKind::BoolAnd
                 | AggKind::BoolOr
                 | AggKind::DecSum
+                | AggKind::DecSumIf
+                | AggKind::DecMin
+                | AggKind::DecMax
+                | AggKind::DecAvg
         )
     }
 
@@ -619,6 +679,24 @@ impl AggregateAccumulator {
                 sum: sum.to_string(),
                 bad: bad.clone(),
             },
+            Self::DecBest { best, max, bad } => AccState::DecBest {
+                best: best
+                    .as_ref()
+                    .map(|(d, v, at)| (d.to_string(), v.clone(), *at)),
+                max: *max,
+                bad: bad.clone(),
+            },
+            Self::DecAvg {
+                sum,
+                count,
+                digits,
+                bad,
+            } => AccState::DecAvg {
+                sum: sum.to_string(),
+                count: *count,
+                digits: *digits,
+                bad: bad.clone(),
+            },
             _ => return None,
         })
     }
@@ -644,6 +722,37 @@ impl AggregateAccumulator {
                 Err(_) => Self::DecSum {
                     sum: rust_decimal::Decimal::ZERO,
                     bad: Some(format!("DEC_SUM: a shard sent '{sum}', not a decimal")),
+                },
+            },
+            AccState::DecBest { best, max, mut bad } => {
+                let best = best.and_then(|(d, v, at)| match d.parse() {
+                    Ok(d) => Some((d, v, at)),
+                    Err(_) => {
+                        bad = Some(format!(
+                            "DEC_MIN/DEC_MAX: a shard sent '{d}', not a decimal"
+                        ));
+                        None
+                    }
+                });
+                Self::DecBest { best, max, bad }
+            }
+            AccState::DecAvg {
+                sum,
+                count,
+                digits,
+                bad,
+            } => match sum.parse() {
+                Ok(sum) => Self::DecAvg {
+                    sum,
+                    count,
+                    digits,
+                    bad,
+                },
+                Err(_) => Self::DecAvg {
+                    sum: rust_decimal::Decimal::ZERO,
+                    count,
+                    digits,
+                    bad: Some(format!("DEC_AVG: a shard sent '{sum}', not a decimal")),
                 },
             },
         }
@@ -770,6 +879,20 @@ impl AggregateAccumulator {
                 all: false,
             },
             AggKind::StringAgg => Self::Strings(Vec::new()),
+            AggKind::DecSumIf => Self::conditional(AggKind::DecSum, false),
+            AggKind::DecMin | AggKind::DecMax => Self::DecBest {
+                best: None,
+                max: kind == AggKind::DecMax,
+                bad: None,
+            },
+            AggKind::DecAvg => Self::DecAvg {
+                sum: rust_decimal::Decimal::ZERO,
+                count: 0,
+                digits: 0,
+                bad: None,
+            },
+            AggKind::Percentiles => Self::Percentiles(Vec::new()),
+            AggKind::ObjectAgg => Self::Object(HashMap::new()),
         }
     }
 
@@ -1003,6 +1126,86 @@ impl AggregateAccumulator {
                 }
                 None => false,
             },
+            Self::DecBest { best, max, bad } => {
+                let name = if *max { "DEC_MAX" } else { "DEC_MIN" };
+                if bad.is_some() {
+                    return false;
+                }
+                let Some(v) = value.filter(|v| !v.is_null()) else {
+                    return false;
+                };
+                let v = v.into_value();
+                match decimal_of(name, &v) {
+                    Ok(Some(d)) => {
+                        if best
+                            .as_ref()
+                            .is_none_or(|(b, _, _)| super::builtins::decimal::better(*max, d, *b))
+                        {
+                            *best = Some((d, v, ordinal));
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(why) => *bad = Some(why),
+                }
+                false
+            }
+            Self::DecAvg {
+                sum,
+                count,
+                digits,
+                bad,
+            } => {
+                if bad.is_some() {
+                    return false;
+                }
+                if let Some(v) = value.filter(|v| !v.is_null()) {
+                    match decimal_of("DEC_AVG", &v.into_value()) {
+                        Ok(Some(d)) => match sum.checked_add(d) {
+                            Some(total) => {
+                                *sum = total;
+                                *count += 1;
+                                *digits = (*digits).max(d.scale());
+                            }
+                            None => *bad = Some(too_many_digits("DEC_AVG")),
+                        },
+                        Ok(None) => {}
+                        Err(why) => *bad = Some(why),
+                    }
+                }
+                false
+            }
+            Self::Percentiles(nums) => match value.as_ref().and_then(Datum::as_f64) {
+                Some(n) => {
+                    nums.push(n);
+                    true
+                }
+                None => false,
+            },
+            Self::Object(entries) => {
+                let Some((key, value)) = value.and_then(pair_of) else {
+                    return false;
+                };
+                if key.is_null() {
+                    return false;
+                }
+                let key = match key {
+                    Value::String(s) => s,
+                    other => super::builtins::string::stringify(&other),
+                };
+                match entries.get_mut(&key) {
+                    Some(entry) => {
+                        if ordinal >= entry.1 {
+                            entry.1 = ordinal;
+                            entry.2 = value;
+                        }
+                        false
+                    }
+                    None => {
+                        entries.insert(key, (ordinal, ordinal, value));
+                        true
+                    }
+                }
+            }
         }
     }
 
@@ -1022,13 +1225,16 @@ impl AggregateAccumulator {
     /// Whether what this aggregate retains is bare numbers (a median, a
     /// percentile), not values.
     pub(super) fn holds_numbers(&self) -> bool {
-        matches!(self, Self::Median(_) | Self::Percentile(_))
+        matches!(
+            self,
+            Self::Median(_) | Self::Percentile(_) | Self::Percentiles(_)
+        )
     }
 
     /// The numbers a median or a percentile holds.
     pub(super) fn numbers_mut(&mut self) -> Option<&mut Vec<f64>> {
         match self {
-            Self::Median(nums) | Self::Percentile(nums) => Some(nums),
+            Self::Median(nums) | Self::Percentile(nums) | Self::Percentiles(nums) => Some(nums),
             _ => None,
         }
     }
@@ -1040,8 +1246,41 @@ impl AggregateAccumulator {
         match self {
             Self::Median(_) => Self::median(nums),
             Self::Percentile(_) => Self::percentile(nums, options),
+            Self::Percentiles(_) => Self::percentiles(nums, options),
             _ => Value::Null,
         }
+    }
+
+    /// `PERCENTILES`: the ranks are the first option, the method the second.
+    fn percentiles(nums: &mut [f64], options: &[Value]) -> Value {
+        let interpolate = options
+            .get(1)
+            .and_then(Value::as_str)
+            .is_some_and(|method| method.eq_ignore_ascii_case("interpolation"));
+        super::builtins::math::percentiles_of(
+            nums,
+            options.first().unwrap_or(&Value::Null),
+            interpolate,
+        )
+    }
+
+    /// Check what follows an aggregate's argument, once per query: a
+    /// `DEC_AVG` scale out of range is an error, not a null average.
+    pub(super) fn check_options(function: &str, options: &[Value]) -> DbResult<()> {
+        match function.to_ascii_uppercase().as_str() {
+            "DEC_AVG" => {
+                super::builtins::decimal::avg_rounding("DEC_AVG", options.first(), options.get(1))?;
+            }
+            "PERCENTILES" if !options.first().is_some_and(Value::is_array) => {
+                return Err(DbError::ExecutionError(
+                    "PERCENTILES: the ranks are an array of numbers from 0 to 100, like \
+                     [50, 95, 99]"
+                        .to_string(),
+                ));
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     fn median(nums: &mut [f64]) -> Value {
@@ -1072,7 +1311,10 @@ impl AggregateAccumulator {
     /// Whether [`Self::push_slice`] folds this kind from the group's
     /// numbers as a [`Slice::Float`], and from nothing else.
     pub(super) fn takes_numbers(kind: AggKind) -> bool {
-        matches!(kind, AggKind::Median | AggKind::Percentile)
+        matches!(
+            kind,
+            AggKind::Median | AggKind::Percentile | AggKind::Percentiles
+        )
     }
 
     /// Whether this kind folds bits ([`Slice::Bits`]).
@@ -1238,7 +1480,7 @@ impl AggregateAccumulator {
                     acc.add(*rows as u64, sum, squares);
                 }
             }
-            Self::Median(nums) | Self::Percentile(nums) => {
+            Self::Median(nums) | Self::Percentile(nums) | Self::Percentiles(nums) => {
                 if let Some(Slice::Float(xs)) = values {
                     nums.extend_from_slice(xs);
                     retained = xs.len();
@@ -1315,6 +1557,24 @@ impl AggregateAccumulator {
                 sum: *sum,
                 bad: bad.clone(),
             },
+            Self::DecBest { best, max, bad } => Self::DecBest {
+                best: best.clone(),
+                max: *max,
+                bad: bad.clone(),
+            },
+            Self::DecAvg {
+                sum,
+                count,
+                digits,
+                bad,
+            } => Self::DecAvg {
+                sum: *sum,
+                count: *count,
+                digits: *digits,
+                bad: bad.clone(),
+            },
+            Self::Percentiles(nums) => Self::Percentiles(nums.clone()),
+            Self::Object(entries) => Self::Object(entries.clone()),
             Self::Ordered {
                 items,
                 desc,
@@ -1377,6 +1637,12 @@ impl AggregateAccumulator {
                 | AggKind::BoolOr
                 | AggKind::StringAgg
                 | AggKind::DecSum
+                | AggKind::DecSumIf
+                | AggKind::DecMin
+                | AggKind::DecMax
+                | AggKind::DecAvg
+                | AggKind::Percentiles
+                | AggKind::ObjectAgg
         )
     }
 
@@ -1557,6 +1823,79 @@ impl AggregateAccumulator {
                 }
                 0
             }
+            (
+                Self::DecBest { best, max, bad },
+                Self::DecBest {
+                    best: other,
+                    bad: other_bad,
+                    ..
+                },
+            ) => {
+                if bad.is_none() {
+                    *bad = other_bad;
+                }
+                if let Some((d, v, at)) = other {
+                    let take = match best {
+                        None => true,
+                        Some((b, _, b_at)) => {
+                            super::builtins::decimal::better(*max, d, *b) || (d == *b && at < *b_at)
+                        }
+                    };
+                    if take {
+                        *best = Some((d, v, at));
+                    }
+                }
+                0
+            }
+            (
+                Self::DecAvg {
+                    sum,
+                    count,
+                    digits,
+                    bad,
+                },
+                Self::DecAvg {
+                    sum: other_sum,
+                    count: other_count,
+                    digits: other_digits,
+                    bad: other_bad,
+                },
+            ) => {
+                if bad.is_none() {
+                    *bad = other_bad;
+                }
+                match sum.checked_add(other_sum) {
+                    Some(total) => *sum = total,
+                    None if bad.is_none() => *bad = Some(too_many_digits("DEC_AVG")),
+                    None => {}
+                }
+                *count += other_count;
+                *digits = (*digits).max(other_digits);
+                0
+            }
+            (Self::Percentiles(a), Self::Percentiles(b)) => {
+                a.extend(b);
+                0
+            }
+            (Self::Object(a), Self::Object(b)) => {
+                let mut dropped = 0;
+                for (key, (first, last, value)) in b {
+                    match a.get_mut(&key) {
+                        Some(entry) => {
+                            dropped += 1;
+                            entry.0 = entry.0.min(first);
+                            if last >= entry.1 {
+                                entry.1 = last;
+                                entry.2 = value;
+                            }
+                        }
+                        None => {
+                            a.insert(key, (first, last, value));
+                        }
+                    }
+                }
+                dropped
+            }
             _ => unreachable!("only mergeable accumulators of one kind are merged"),
         }
     }
@@ -1568,7 +1907,9 @@ impl AggregateAccumulator {
     /// decimal, card #1139).
     pub(super) fn failure(&self) -> Option<&str> {
         match self {
-            Self::DecSum { bad, .. } => bad.as_deref(),
+            Self::DecSum { bad, .. } | Self::DecBest { bad, .. } | Self::DecAvg { bad, .. } => {
+                bad.as_deref()
+            }
             Self::If { inner, .. } => inner.failure(),
             _ => None,
         }
@@ -1633,6 +1974,32 @@ impl AggregateAccumulator {
             Self::Pick { kept, .. } => kept.map_or(Value::Null, |(v, _)| v),
             Self::Bool { acc, .. } => acc.map_or(Value::Null, Value::Bool),
             Self::DecSum { sum, .. } => Value::String(sum.to_string()),
+            Self::DecBest { best, .. } => best.map_or(Value::Null, |(_, v, _)| v),
+            Self::DecAvg {
+                sum, count, digits, ..
+            } => {
+                // The options were checked when the query read them.
+                let rounding = super::builtins::decimal::avg_rounding(
+                    "DEC_AVG",
+                    options.first(),
+                    options.get(1),
+                )
+                .ok()
+                .flatten();
+                super::builtins::decimal::average("DEC_AVG", sum, count, digits, rounding)
+                    .unwrap_or(Value::Null)
+            }
+            Self::Percentiles(mut nums) => Self::percentiles(&mut nums, options),
+            Self::Object(entries) => {
+                let mut entries: Vec<_> = entries.into_iter().collect();
+                entries.sort_by_key(|(_, (first, _, _))| *first);
+                Value::Object(
+                    entries
+                        .into_iter()
+                        .map(|(key, (_, _, value))| (key, value))
+                        .collect(),
+                )
+            }
             Self::Strings(items) if items.is_empty() => Value::Null,
             Self::Strings(mut items) => {
                 items.sort_by_key(|(at, _)| *at);
@@ -1660,6 +2027,20 @@ impl AggregateAccumulator {
             }
         }
     }
+}
+
+/// A decimal of a `DEC_` aggregate, or why the value is not one (the
+/// message alone: the query's error wraps it).
+fn decimal_of(name: &str, v: &Value) -> Result<Option<rust_decimal::Decimal>, String> {
+    match super::builtins::decimal::parse(name, v) {
+        Ok(d) => Ok(d),
+        Err(DbError::ExecutionError(why)) => Err(why),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn too_many_digits(name: &str) -> String {
+    format!("{name}: the sum needs more than 28 significant digits")
 }
 
 /// One step of BIT_AND / BIT_OR / BIT_XOR: associative and commutative, so
@@ -1776,5 +2157,86 @@ mod tests {
         assert_eq!(fold("BIT_XOR", &vals), json!(6));
         assert_eq!(fold("BIT_OR", &[json!(1), json!("x")]), Value::Null);
         assert_eq!(fold("BIT_AND", &[]), Value::Null);
+    }
+
+    fn fold_with(function: &str, values: &[Value], options: &[Value]) -> Value {
+        let mut acc = AggregateAccumulator::new(function, true).unwrap();
+        for (i, v) in values.iter().enumerate() {
+            acc.push(Some(Datum::of(Cow::Borrowed(v))), i as u64);
+        }
+        assert!(acc.failure().is_none(), "{:?}", acc.failure());
+        acc.finish(options)
+    }
+
+    #[test]
+    fn decimal_extremes_and_averages() {
+        let vals = [json!("9.00"), json!("100.00"), json!(null), json!("100.0")];
+        assert_eq!(fold("DEC_MIN", &vals), json!("9.00"));
+        // Of equal decimals, the first row's.
+        assert_eq!(fold("DEC_MAX", &vals), json!("100.00"));
+        // MIN on the text would say "100.00".
+        assert_eq!(fold("MIN", &vals), json!("100.0"));
+        assert_eq!(
+            fold("DEC_AVG", &vals),
+            json!("69.666666666666666666666666667")
+        );
+        assert_eq!(fold_with("DEC_AVG", &vals, &[json!(2)]), json!("69.67"));
+        assert_eq!(
+            fold("DEC_AVG", &[json!("1.50"), json!("2.50")]),
+            json!("2.00")
+        );
+        assert_eq!(fold("DEC_AVG", &[]), Value::Null);
+        // Merged from parts, and from what shards send, the same.
+        let push = |acc: &mut AggregateAccumulator, v: Value, at: u64| {
+            acc.push(Some(Datum::of(Cow::Owned(v))), at);
+        };
+        for function in ["DEC_MIN", "DEC_MAX", "DEC_AVG"] {
+            let mut a = AggregateAccumulator::new(function, true).unwrap();
+            let mut b = AggregateAccumulator::new(function, true).unwrap();
+            push(&mut a, json!("9.00"), 0);
+            push(&mut b, json!("100.00"), 1);
+            push(&mut a, json!("100.0"), 2);
+            a.merge(AggregateAccumulator::from_state(b.to_state().unwrap()));
+            assert_eq!(a.finish(&[]), fold(function, &vals), "{function}");
+        }
+        // A value that is not a decimal fails the query.
+        let mut bad = AggregateAccumulator::new("DEC_MAX", true).unwrap();
+        push(&mut bad, json!(1.5), 0);
+        assert!(bad.failure().is_some_and(|w| w.contains("float")));
+    }
+
+    #[test]
+    fn dec_sum_if_percentiles_and_object_agg() {
+        let pairs = [
+            json!(["10.10", true]),
+            json!(["5", false]),
+            json!(["0.90", 1]),
+        ];
+        assert_eq!(fold("DEC_SUM_IF", &pairs), json!("11.00"));
+        let nums: Vec<Value> = (1..=100).map(|n| json!(n)).collect();
+        assert_eq!(
+            fold_with("PERCENTILES", &nums, &[json!([50, 95, 99])]),
+            json!([50.0, 95.0, 99.0])
+        );
+        let entries = [
+            json!(["fr", 1]),
+            json!([null, 2]),
+            json!(["de", 3]),
+            json!(["fr", 4]),
+            json!([7, "seven"]),
+        ];
+        assert_eq!(
+            fold("OBJECT_AGG", &entries),
+            json!({"fr": 4, "de": 3, "7": "seven"})
+        );
+        // Merged out of order, the latest row still wins.
+        let mut a = AggregateAccumulator::new("OBJECT_AGG", true).unwrap();
+        let mut b = AggregateAccumulator::new("OBJECT_AGG", true).unwrap();
+        a.push(Some(Datum::of(Cow::Owned(json!(["k", "late"])))), 5);
+        b.push(Some(Datum::of(Cow::Owned(json!(["k", "early"])))), 1);
+        a.merge(b);
+        assert_eq!(a.finish(&[]), json!({"k": "late"}));
+        assert!(AggregateAccumulator::check_options("DEC_AVG", &[json!(29)]).is_err());
+        assert!(AggregateAccumulator::check_options("PERCENTILES", &[json!(50)]).is_err());
     }
 }

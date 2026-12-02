@@ -261,6 +261,23 @@ RETURN SUBSTRING_BYTES("café", 4) --null</code></pre>
 RETURN IPV4_FROM_NUMBER(2130706433) --"127.0.0.1"
 RETURN IS_IPV4("1.2.3.04") --false</code></pre>
           </div>
+          <div id="fn-IS_IP" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+            <a href="#fn-IS_IP" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-purple-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+            <code class="block text-sm font-bold text-white bg-purple-500/20 border-purple-500/30 px-2 py-1 rounded border w-fit mb-3">IS_IP(str, version?) / IS_IPV6(str)</code>
+            <p class="text-sm text-gray-400 mb-3">True for an IPv4 address as <code>IS_IPV4</code> reads it (four parts, no leading zeros) or an IPv6 address; <code>version</code> 4 or 6 asks for one of them. Anything that is not a string is false.</p>
+            <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN IS_IP("2001:db8::1")     --true
+RETURN IS_IP("2001:db8::1", 4)  --false
+RETURN IS_IPV6("10.0.0.1")      --false</code></pre>
+          </div>
+          <div id="fn-CIDR_CONTAINS" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+            <a href="#fn-CIDR_CONTAINS" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-purple-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+            <code class="block text-sm font-bold text-white bg-purple-500/20 border-purple-500/30 px-2 py-1 rounded border w-fit mb-3">CIDR_CONTAINS(cidr | [cidr, …], ip)</code>
+            <p class="text-sm text-gray-400 mb-3">Whether an address is in a network, or in one of several: <code>"10.0.0.0/8"</code>, <code>"2001:db8::/32"</code>, or one address (all its bits). An IPv4 network also holds the IPv4-mapped IPv6 form of its addresses (<code>::ffff:10.0.0.1</code>). An address that does not parse is in none (log data is like that); a network that does not parse is an error; null gives null.</p>
+            <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">FOR l IN access_log
+  FILTER CIDR_CONTAINS(["10.0.0.0/8", "192.168.0.0/16"], l.ip)
+  RETURN l
+RETURN CIDR_CONTAINS("10.0.0.0/8", "::ffff:10.1.2.3")  --true</code></pre>
+          </div>
           <div id="fn-JSON_PARSE" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
             <a href="#fn-JSON_PARSE" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-purple-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
             <code class="block text-sm font-bold text-white bg-purple-500/20 px-2 py-1 rounded border border-purple-500/30 w-fit mb-3">JSON_PARSE(text)</code>

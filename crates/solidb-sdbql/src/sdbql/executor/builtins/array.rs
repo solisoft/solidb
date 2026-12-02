@@ -862,6 +862,84 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             }
             Ok(Some(best.map_or(Value::Null, |(v, _)| v.clone())))
         }
+        // SLIDING_WINDOW(arr, size, [step]): every run of `size` items, the
+        // next starting `step` items later (1 by default); only whole
+        // windows. PAIRWISE is SLIDING_WINDOW(arr, 2).
+        "SLIDING_WINDOW" => {
+            if args.len() < 2 || args.len() > 3 {
+                return Err(DbError::ExecutionError(
+                    "SLIDING_WINDOW requires 2-3 arguments: array, size, [step]".to_string(),
+                ));
+            }
+            if args[0].is_null() {
+                return Ok(Some(Value::Null));
+            }
+            let arr = array_arg(name, &args[0], "the first")?;
+            let positive = |v: Option<&Value>, what: &str| -> DbResult<usize> {
+                match v {
+                    None | Some(Value::Null) => Ok(1),
+                    Some(v) => as_int(v)
+                        .filter(|n| *n >= 1)
+                        .map(|n| n as usize)
+                        .ok_or_else(|| {
+                            DbError::ExecutionError(format!(
+                                "SLIDING_WINDOW: {what} must be an integer >= 1"
+                            ))
+                        }),
+                }
+            };
+            let size = positive(args.get(1), "size")?;
+            let step = positive(args.get(2), "step")?;
+            if arr.len() < size {
+                return Ok(Some(Value::Array(Vec::new())));
+            }
+            let windows = (arr.len() - size) / step + 1;
+            if windows.saturating_mul(size) > MAX_WINDOW_ITEMS {
+                return Err(DbError::ExecutionError(format!(
+                    "SLIDING_WINDOW: {windows} windows of {size} would hold more than \
+                     {MAX_WINDOW_ITEMS} items"
+                )));
+            }
+            Ok(Some(Value::Array(
+                (0..windows)
+                    .map(|w| Value::Array(arr[w * step..w * step + size].to_vec()))
+                    .collect(),
+            )))
+        }
+        // Path forms (`SUM_BY(arr, "qty")`, `PARTITION(arr, "active")`);
+        // the lambda forms are evaluated by the executor's lambda dispatch.
+        "SUM_BY" | "PARTITION" => {
+            if args.len() != 2 {
+                return Err(DbError::ExecutionError(format!(
+                    "{name} requires 2 arguments: array, an attribute path or a lambda"
+                )));
+            }
+            if args[0].is_null() {
+                return Ok(Some(Value::Null));
+            }
+            let arr = array_arg(name, &args[0], "the first")?;
+            let path = args[1].as_str().ok_or_else(|| {
+                DbError::ExecutionError(format!(
+                    "{name}: second argument must be an attribute path or a lambda"
+                ))
+            })?;
+            let at = |item: &Value| super::misc::lookup_path(item, path).cloned();
+            if name == "SUM_BY" {
+                let mut sum = super::math::NumberSum::default();
+                for item in arr {
+                    if let Some(v) = super::misc::lookup_path(item, path) {
+                        sum.push(v);
+                    }
+                }
+                return Ok(Some(sum.finish()));
+            }
+            let mut split = Partition::default();
+            for item in arr {
+                let keep = at(item).is_some_and(|v| crate::sdbql::executor::to_bool(&v));
+                split.push(keep, item.clone());
+            }
+            Ok(Some(split.finish()))
+        }
         "PAIRWISE" => {
             check_args(name, args, 1)?;
             if args[0].is_null() {
@@ -955,6 +1033,33 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
 /// One step of `MIN_BY` / `MAX_BY`: replace `best` when `key` orders `want`
 /// relative to it. A null key is skipped, as `MIN`/`MAX` skip nulls, and on a
 /// tie the earlier element is kept.
+/// Most items SLIDING_WINDOW returns across its windows.
+const MAX_WINDOW_ITEMS: usize = 10_000_000;
+
+/// `PARTITION`'s two sides, in order.
+#[derive(Default)]
+pub struct Partition {
+    pass: Vec<Value>,
+    fail: Vec<Value>,
+}
+
+impl Partition {
+    pub fn push(&mut self, pass: bool, item: Value) {
+        if pass {
+            self.pass.push(item);
+        } else {
+            self.fail.push(item);
+        }
+    }
+
+    pub fn finish(self) -> Value {
+        let mut out = serde_json::Map::new();
+        out.insert("pass".to_string(), Value::Array(self.pass));
+        out.insert("fail".to_string(), Value::Array(self.fail));
+        Value::Object(out)
+    }
+}
+
 pub fn keep_extreme<T>(
     best: &mut Option<(Value, T)>,
     key: Value,
@@ -1380,5 +1485,38 @@ mod tests {
             .collect();
         sorted.sort();
         assert_eq!(sorted, vec![1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn windows_sums_and_partitions() {
+        assert_eq!(
+            call("SLIDING_WINDOW", &[json!([1, 2, 3, 4, 5]), json!(3)]),
+            json!([[1, 2, 3], [2, 3, 4], [3, 4, 5]])
+        );
+        assert_eq!(
+            call(
+                "SLIDING_WINDOW",
+                &[json!([1, 2, 3, 4, 5]), json!(2), json!(2)]
+            ),
+            json!([[1, 2], [3, 4]])
+        );
+        assert_eq!(
+            call("SLIDING_WINDOW", &[json!([1, 2, 3]), json!(2)]),
+            call("PAIRWISE", &[json!([1, 2, 3])])
+        );
+        assert_eq!(call("SLIDING_WINDOW", &[json!([1]), json!(2)]), json!([]));
+        assert!(evaluate("SLIDING_WINDOW", &[json!([1]), json!(0)]).is_err());
+        let items = json!([
+            {"qty": 2, "on": true}, {"qty": 3}, {"qty": "x", "on": false}, {"qty": 0.5}
+        ]);
+        assert_eq!(call("SUM_BY", &[items.clone(), json!("qty")]), json!(5.5));
+        assert_eq!(call("SUM_BY", &[json!([]), json!("qty")]), json!(0));
+        assert_eq!(
+            call("PARTITION", &[items, json!("on")]),
+            json!({
+                "pass": [{"qty": 2, "on": true}],
+                "fail": [{"qty": 3}, {"qty": "x", "on": false}, {"qty": 0.5}]
+            })
+        );
     }
 }

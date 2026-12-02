@@ -1039,6 +1039,44 @@ impl<'a> QueryExecutor<'a> {
                 }
                 Ok(Value::Bool(true))
             }
+            "SUM_BY" => {
+                // SUM's exact arithmetic, without the array MAP would build.
+                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut sum = super::builtins::math::NumberSum::default();
+                for item in arr {
+                    sum.push(&scope.eval(self, body, item)?);
+                }
+                Ok(sum.finish())
+            }
+            "PARTITION" => {
+                // `{pass, fail}` in one pass, each side in order.
+                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut split = super::builtins::array::Partition::default();
+                for item in arr {
+                    let (keep, item) = scope.eval_keep(self, body, item)?;
+                    split.push(to_bool(&keep), item);
+                }
+                Ok(split.finish())
+            }
+            "SCAN" => {
+                // REDUCE that keeps every step: SCAN([1, 2, 3], (acc, x) ->
+                // acc + x, 0) is [1, 3, 6] (the initial value is not in it).
+                let mut acc = extra.into_iter().next().unwrap_or(Value::Null);
+                let mut scope = LambdaScope::new(params, body, ctx);
+                if params.len() < 2 {
+                    return Err(DbError::ExecutionError(
+                        "SCAN takes a lambda of two parameters: (acc, item) -> …".to_string(),
+                    ));
+                }
+                let mut out = Vec::with_capacity(arr.len());
+                for item in arr {
+                    scope.bind(0, acc);
+                    scope.bind(1, item);
+                    acc = self.evaluate_expr_with_context(body, &scope.ctx)?;
+                    out.push(acc.clone());
+                }
+                Ok(Value::Array(out))
+            }
             "REDUCE" => {
                 // The initial value is the argument after the lambda (the
                 // first non-lambda argument was the array itself).
