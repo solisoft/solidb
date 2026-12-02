@@ -360,4 +360,159 @@ mod tests {
         assert_eq!(target.host, "2606:4700:4700::1111");
         assert_eq!(target.addr.port(), 80);
     }
+
+    /// Each rule against addresses inside its range and just outside it
+    /// (card #1188): the tests above only tried the inside, so widening a
+    /// range (`&&` made `||`, `==` made `!=`) went unnoticed by them.
+    #[test]
+    fn every_ipv4_range_has_its_edges() {
+        let blocked = [
+            "10.0.0.1",
+            "10.255.255.255",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.0.1",
+            "100.64.0.1",
+            "100.127.255.255",
+            "0.1.2.3",
+            "192.0.0.8",
+            "192.0.2.1",
+            "198.51.100.7",
+            "203.0.113.9",
+            "198.18.0.1",
+            "198.19.255.255",
+            "240.0.0.1",
+            "250.1.1.1",
+            "127.0.0.1",
+            "169.254.1.1",
+            "224.0.0.1",
+            "255.255.255.255",
+        ];
+        let allowed = [
+            "11.0.0.1",
+            "9.255.255.255",
+            "172.15.255.255",
+            "172.32.0.1",
+            "16.172.0.1",
+            "192.169.0.1",
+            "168.192.0.1",
+            "100.63.255.255",
+            "100.128.0.1",
+            "64.100.0.1",
+            "1.0.0.0",
+            "192.0.1.1",
+            "192.1.0.1",
+            "1.192.0.1",
+            "192.0.3.1",
+            "192.1.2.1",
+            "198.51.101.1",
+            "198.52.100.1",
+            "199.51.100.1",
+            "203.0.114.1",
+            "203.1.113.1",
+            "204.0.113.1",
+            "198.17.0.1",
+            "198.20.0.1",
+            "199.18.0.1",
+            "18.198.0.1",
+            "223.255.255.254",
+            "8.8.8.8",
+        ];
+        for ip in blocked {
+            assert!(
+                validate_ip(ip.parse().unwrap()).is_err(),
+                "{ip} must be refused"
+            );
+        }
+        for ip in allowed {
+            assert!(
+                validate_ip(ip.parse().unwrap()).is_ok(),
+                "{ip} must be allowed"
+            );
+        }
+    }
+
+    #[test]
+    fn every_ipv6_range_has_its_edges() {
+        let blocked = [
+            "::1",
+            "::",
+            "ff02::1",
+            "fe80::1",
+            "febf::1",
+            "fc00::1",
+            "fdff::1",
+            "fec0::1",
+            "feff::1",
+            "::ffff:10.0.0.1",
+            "::10.0.0.1",
+            "64:ff9b::a00:1",
+            "64:ff9b::7f00:1",
+            "2002:a00:1::",
+            "2002:c0a8:101::",
+        ];
+        let allowed = [
+            "2606:4700:4700::1111",
+            "fe7f::1",
+            "fbff::1",
+            "fe00::1",
+            "::ffff:8.8.8.8",
+            "64:ff9b::808:808",
+            "65:ff9b::7f00:1",
+            "64:ff9a::7f00:1",
+            "2002:808:808::",
+            "2003:7f00:1::",
+            "2001:db9::1",
+        ];
+        for ip in blocked {
+            assert!(
+                validate_ip(ip.parse().unwrap()).is_err(),
+                "{ip} must be refused"
+            );
+        }
+        for ip in allowed {
+            assert!(
+                validate_ip(ip.parse().unwrap()).is_ok(),
+                "{ip} must be allowed"
+            );
+        }
+    }
+
+    /// The name denylist alone, without the DNS that would also refuse
+    /// most of these.
+    #[test]
+    fn the_name_denylist_and_its_edges() {
+        for h in [
+            "localhost",
+            "a.localhost",
+            "metadata.google.internal",
+            "x.metadata.google.internal",
+            "metadata.internal",
+            "a.b.metadata.internal",
+            "instance-data",
+            "x.instance-data",
+        ] {
+            assert!(check_hostname(h).is_err(), "{h} must be refused");
+        }
+        for h in [
+            "localhost.example.com",
+            "notlocalhost",
+            "metadata.internal.example.com",
+            "xmetadata.internal",
+            "instance-data.example",
+            "example.com",
+        ] {
+            assert!(check_hostname(h).is_ok(), "{h} must be allowed");
+        }
+    }
+
+    /// A name that resolves gives its addresses, with the port asked for.
+    #[test]
+    fn resolve_bounded_answers_with_addresses() {
+        let addrs = resolve_bounded("localhost", 8123).expect("localhost resolves");
+        assert!(!addrs.is_empty());
+        assert!(addrs
+            .iter()
+            .all(|a| a.port() == 8123 && a.ip().is_loopback()));
+    }
 }
