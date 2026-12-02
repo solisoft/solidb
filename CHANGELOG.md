@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- **An equality through a `bloom` or `cuckoo` index finds its documents** (card #1177). `FILTER d.x == v` on a field with a Bloom or Cuckoo index on a document collection answered `[]` for every value written after the index was created (since the atomic write batches of February 2026): the lookup asked the filter whether the value could be there, and only index creation and rebuilds fed it. The filter is no longer consulted to rule a value out; the index answers from its entries, as a hash index does. Found by a seeded random write workload that checks every index against its documents (`tests/storage/index_workload_tests.rs`).
 - **A mistake in a `SORT` fails the query** (card #1191). A function that does not exist (`SORT NOPE(d.x)`) or a bind variable that was not sent sorted every row as null, and the query answered in storage order with success; a mutation fed by such a subquery (`FOR d IN (FOR x IN c SORT NOPE(x.n) RETURN x) UPDATE d …`) wrote every document. It now fails with the error, as in `FILTER` (#794) and `RETURN`, before anything after the sort runs. An error that is a fact about one row still sorts that row as null.
 
 ## [3.3.0](https://github.com/solisoft/solidb/compare/v3.2.0...v3.3.0) (2026-12-02)

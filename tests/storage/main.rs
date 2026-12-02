@@ -17,6 +17,7 @@ mod field_rules_tests;
 mod foreign_key_tests;
 mod id_lookup_tests;
 mod index_tests;
+mod index_workload_tests;
 mod keyspace_isolation_tests;
 mod materialized_views_tests;
 mod patch_document_tests;

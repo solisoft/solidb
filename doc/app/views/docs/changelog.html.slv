@@ -17,6 +17,7 @@
     </div>
     <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
       <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
+        <li><strong class="text-white">An equality through a <code>bloom</code> or <code>cuckoo</code> index finds its documents</strong> &mdash; <code>FILTER d.x == v</code> on a field with a <a href="/docs/indexes#bloom" class="text-cyan-400 hover:underline">bloom or cuckoo index</a> answered <code>[]</code> for every value written after the index was created: the lookup asked the filter first, and the writes never fed it. The filter is no longer consulted; the index answers from its entries, as a <code>hash</code> index does. Found by a random write workload that checks every index against its documents.</li>
         <li><strong class="text-white">A mistake in a <code>SORT</code> fails the query</strong> &mdash; a function that does not exist (<code>SORT NOPE(d.x)</code>) or a bind variable that was not sent sorted every row as <code>null</code>, and the query answered in storage order with success. It now fails with the error, as in <code>FILTER</code> and <code>RETURN</code>, before anything after it runs: <code>FOR d IN (FOR x IN c SORT NOPE(x.n) RETURN x) UPDATE d &hellip;</code> used to update every document. An error that is a fact about one row (a function given a value it cannot take) still sorts that row as <code>null</code>.</li>
       </ul>
     </div>

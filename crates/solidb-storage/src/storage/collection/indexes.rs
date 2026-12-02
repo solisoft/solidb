@@ -1538,16 +1538,14 @@ impl Collection {
         Some(docs)
     }
 
-    /// A Bloom or Cuckoo index whose filter says `value` is definitely
-    /// absent. Null is never checked against the filter: its entries, in a
-    /// non-sparse index, are found by reading the index.
-    fn filter_rules_out(&self, index: &Index, value: &Value) -> bool {
-        !value.is_null()
-            && ((index.index_type == IndexType::Bloom
-                && !self.bloom_check(&index.name, &value.to_string()))
-                || (index.index_type == IndexType::Cuckoo
-                    && !self.cuckoo_check(&index.name, &value.to_string())))
-    }
+    // Bloom and Cuckoo indexes keep the same entries as a hash index, and
+    // lookups read those entries. Their filter is not consulted to rule a
+    // value out: the write path (`compute_index_entries_for_insert`, the
+    // atomic batches) never fed it, only index creation and rebuilds did,
+    // so every value written after the index was created read as absent
+    // and `FILTER d.x == v` answered `[]` (card #1177). Saving one prefix
+    // seek is not worth a filter that has to follow every write, delete,
+    // replication and restart to be right.
 
     /// Lookup documents using index (equality)
     pub fn index_lookup_eq(&self, field: &str, value: &Value) -> Option<Vec<Document>> {
@@ -1557,11 +1555,6 @@ impl Collection {
         // whose indexed field is null. A non-sparse one holds them.
         if value.is_null() && index.sparse {
             return None;
-        }
-
-        // Fast-path: Check Bloom/Cuckoo Filter if available
-        if self.filter_rules_out(&index, value) {
-            return Some(Vec::new());
         }
 
         let value_str = hex::encode(crate::storage::codec::encode_key(value));
@@ -1711,9 +1704,6 @@ impl Collection {
         if value.is_null() && index.sparse {
             return None;
         }
-        if self.filter_rules_out(&index, value) {
-            return Some(Vec::new());
-        }
         let value_str = hex::encode(crate::storage::codec::encode_key(value));
         let db = &self.db;
         let cf = self.ks.handle(&self.db)?;
@@ -1746,9 +1736,6 @@ impl Collection {
         };
         if value.is_null() && index.sparse {
             return EqPrefix::NoIndex;
-        }
-        if self.filter_rules_out(&index, value) {
-            return EqPrefix::Empty;
         }
         let value_str = hex::encode(crate::storage::codec::encode_key(value));
         EqPrefix::Prefix(format!("{}{}:{}:", IDX_PREFIX, index.name, value_str).into_bytes())
@@ -1809,7 +1796,6 @@ impl Collection {
     ) -> DbResult<Option<u64>> {
         let prefix = match self.index_eq_prefix(field, value) {
             EqPrefix::NoIndex => return Ok(None),
-            EqPrefix::Empty => return Ok(Some(0)),
             EqPrefix::Prefix(p) => p,
         };
         let Some(cf) = self.ks.handle(&self.db) else {
@@ -1947,7 +1933,6 @@ impl Collection {
     ) -> DbResult<Option<(Vec<Vec<u8>>, bool)>> {
         let prefix = match self.index_eq_prefix(field, value) {
             EqPrefix::NoIndex => return Ok(None),
-            EqPrefix::Empty => return Ok(Some((Vec::new(), false))),
             EqPrefix::Prefix(p) => p,
         };
         let Some(cf) = self.ks.handle(&self.db) else {
@@ -2370,11 +2355,6 @@ impl Collection {
         let index = self.get_single_field_index_for_field(field)?;
         if value.is_null() && index.sparse {
             return None;
-        }
-
-        // Same Bloom/Cuckoo definite-miss early-exit as `index_lookup_eq`
-        if self.filter_rules_out(&index, value) {
-            return Some(Vec::new());
         }
 
         let value_str = hex::encode(crate::storage::codec::encode_key(value));
@@ -2960,8 +2940,6 @@ fn is_complex(v: &Value) -> bool {
 enum EqPrefix {
     /// No index serves the field (or the value is null): not answerable here.
     NoIndex,
-    /// The index's filter rules the value out.
-    Empty,
     /// The entries of the matching documents share this prefix.
     Prefix(Vec<u8>),
 }

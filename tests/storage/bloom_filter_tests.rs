@@ -135,3 +135,44 @@ async fn test_columnar_bloom_index() {
     let results = col.scan_filtered(&filter, &["email"]).unwrap();
     assert_eq!(results.len(), 2);
 }
+
+/// A Bloom or Cuckoo index answers equality for documents written after it
+/// was created, through every write path (card #1177). The test above calls
+/// `index_documents` by hand, which fed the filter; the write paths did not,
+/// and `FILTER d.x == v` answered `[]` for every value written since.
+#[test]
+fn a_filter_index_finds_what_was_written_after_it() {
+    use solidb::sdbql::{parse, QueryExecutor};
+    let dir = tempdir().unwrap();
+    let storage = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    storage.create_database("d".to_string()).unwrap();
+    let db = storage.get_database("d").unwrap();
+    for (name, kind) in [("bloom", IndexType::Bloom), ("cuckoo", IndexType::Cuckoo)] {
+        db.create_collection(name.to_string(), None).unwrap();
+        let col = db.get_collection(name).unwrap();
+        col.create_index("i".to_string(), vec!["x".to_string()], kind, false)
+            .unwrap();
+        col.insert(json!({"_key": "a", "x": true})).unwrap();
+        col.insert_batch(vec![
+            json!({"_key": "b", "x": "s"}),
+            json!({"_key": "c", "x": 7}),
+        ])
+        .unwrap();
+        col.update("c", json!({"x": 8})).unwrap();
+        let run = |q: &str| {
+            let rows = QueryExecutor::with_database(&storage, "d".to_string())
+                .execute(&parse(q).unwrap())
+                .unwrap();
+            rows
+        };
+        run(&format!("INSERT {{_key: 'e', x: 1.5}} IN {name}"));
+        for (v, key) in [("true", "a"), ("'s'", "b"), ("8", "c"), ("1.5", "e")] {
+            assert_eq!(
+                run(&format!("FOR d IN {name} FILTER d.x == {v} RETURN d._key")),
+                vec![json!(key)],
+                "{name}: x == {v}"
+            );
+        }
+        assert!(run(&format!("FOR d IN {name} FILTER d.x == 7 RETURN d._key")).is_empty());
+    }
+}

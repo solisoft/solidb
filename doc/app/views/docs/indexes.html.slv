@@ -142,6 +142,9 @@
             <p class="text-gray-300 mb-6 leading-relaxed">
               A <strong>Bloom Filter</strong> is a space-efficient probabilistic data structure that is used to test whether an element is a member of a set. It may return false positives, but never false negatives.
             </p>
+              <p class="text-gray-400 text-sm mb-6 leading-relaxed">
+                On a document collection, a <code>bloom</code> or <code>cuckoo</code> index keeps the same entries as a <code>hash</code> index, and <code>FILTER d.x == v</code> reads them: it finds every document, whenever it was written. The filter is not used to rule a value out. Through 3.3.0 it was, and as the writes did not feed it, an equality answered <code>[]</code> for every value written after the index was created.
+              </p>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                  <div class="bg-gray-800/30 rounded-lg p-6 border border-white/5">
