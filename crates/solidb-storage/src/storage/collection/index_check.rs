@@ -39,7 +39,9 @@ impl Finding {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct IndexCheck {
     pub name: String,
-    pub index_type: IndexType,
+    /// The index's kind as its definition names it ("Hash", "Persistent",
+    /// "Vector", "TTL"…), and "Geo" for a geo index.
+    pub index_type: String,
     pub fields: Vec<String>,
     pub unique: bool,
     /// Entries stored for the index.
@@ -69,9 +71,17 @@ pub struct IndexReport {
     pub documents: usize,
     pub consistent: bool,
     pub indexes: Vec<IndexCheck>,
-    /// Indexes of the families this does not read: geo, fulltext, TTL, and
-    /// the vector indexes that are multivector or generated from text.
+    /// Indexes this does not read: fulltext, and the vector indexes that
+    /// are multivector or generated from text.
     pub not_checked: Vec<String>,
+}
+
+/// An index kind as it is written in JSON.
+fn kind_name(kind: &IndexType) -> String {
+    serde_json::to_value(kind)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_else(|| format!("{kind:?}"))
 }
 
 fn hash(bytes: &[u8]) -> u64 {
@@ -90,7 +100,8 @@ struct Expected {
 
 impl Collection {
     /// Compare every regular index (hash, persistent, trigram, bloom,
-    /// cuckoo) and every plain vector index with the documents. Reads the whole collection, twice when
+    /// cuckoo), every geo and TTL index and every plain vector index with
+    /// the documents. Reads the whole collection, twice when
     /// an entry is missing, and every index entry: for an operator, not for
     /// a request path. Writes running meanwhile can show up as findings.
     pub fn check_indexes(&self) -> DbResult<IndexReport> {
@@ -101,7 +112,7 @@ impl Collection {
             .iter()
             .map(|index| IndexCheck {
                 name: index.name.clone(),
-                index_type: index.index_type.clone(),
+                index_type: kind_name(&index.index_type),
                 fields: index.fields.clone(),
                 unique: index.unique,
                 entries: 0,
@@ -220,9 +231,39 @@ impl Collection {
         }
 
         let mut not_checked: Vec<String> = Vec::new();
-        not_checked.extend(meta.geo.iter().map(|index| index.name.clone()));
+        // A geo index holds an entry per document whose field is not null,
+        // a TTL index one per document with a time, at the instant it
+        // expires (card #1177). Fulltext (its n-grams and terms) is not read.
+        for geo in &meta.geo {
+            checks.push(self.check_entry_keys(
+                &geo.name,
+                "Geo".to_string(),
+                &geo.field,
+                Self::geo_entry_key(&geo.name, "").as_slice(),
+                |doc, doc_key| {
+                    (!extract_field_value(doc, &geo.field).is_null())
+                        .then(|| Self::geo_entry_key(&geo.name, doc_key))
+                },
+            )?);
+        }
+        for ttl in &meta.ttl {
+            checks.push(self.check_entry_keys(
+                &ttl.name,
+                kind_name(&IndexType::TTL),
+                &ttl.field,
+                &Self::ttl_expiry_prefix(&ttl.name),
+                |doc, doc_key| {
+                    Self::extract_expiry_time(doc, &ttl.field).map(|at| {
+                        Self::ttl_expiry_key(
+                            &ttl.name,
+                            at.saturating_add(ttl.expire_after_seconds),
+                            doc_key,
+                        )
+                    })
+                },
+            )?);
+        }
         not_checked.extend(meta.fulltext.iter().map(|index| index.name.clone()));
-        not_checked.extend(meta.ttl.iter().map(|index| index.name.clone()));
         // A vector index holds one vector per document whose field is an
         // array of its dimension (card #1177): the set of documents is
         // compared. Multivector indexes (several nodes a document) and
@@ -245,6 +286,64 @@ impl Collection {
 }
 
 impl Collection {
+    /// An index of one entry per document, keyed under `prefix`: the keys
+    /// `entry` calls for (`None`: the document has none) against those
+    /// stored. Missing entries name their document; stale ones the key.
+    fn check_entry_keys(
+        &self,
+        name: &str,
+        index_type: String,
+        field: &str,
+        prefix: &[u8],
+        entry: impl Fn(&Value, &str) -> Option<Vec<u8>>,
+    ) -> DbResult<IndexCheck> {
+        let cf = self.live_cf()?;
+        let mut want: HashMap<u64, String> = HashMap::new();
+        self.for_each_value(None, |doc| {
+            let Some(doc_key) = doc.get("_key").and_then(Value::as_str) else {
+                return Ok(());
+            };
+            if let Some(key) = entry(&doc, doc_key) {
+                want.insert(hash(&key), doc_key.to_string());
+            }
+            Ok(())
+        })?;
+        let mut check = IndexCheck {
+            name: name.to_string(),
+            index_type,
+            fields: vec![field.to_string()],
+            unique: false,
+            entries: 0,
+            missing: Finding::default(),
+            stale: Finding::default(),
+            duplicates: Finding::default(),
+        };
+        let mut upper = prefix.to_vec();
+        *upper.last_mut().expect("a prefix ends in ':'") += 1;
+        let stored = self.db.iterator_ks_bounded(
+            &cf,
+            IterMode::From(prefix, Direction::Forward),
+            None,
+            Some(&upper),
+        );
+        for item in stored {
+            let (key, _) = item.map_err(|e| DbError::InternalError(e.to_string()))?;
+            if !key.starts_with(prefix) {
+                break;
+            }
+            check.entries += 1;
+            if want.remove(&hash(&key)).is_none() {
+                check
+                    .stale
+                    .add(|| serde_json::json!({"key": String::from_utf8_lossy(&key)}));
+            }
+        }
+        for doc_key in want.into_values() {
+            check.missing.add(|| serde_json::json!({"_key": doc_key}));
+        }
+        Ok(check)
+    }
+
     /// One vector index against the documents: those whose field holds a
     /// vector of its dimension must be in it (`missing`), and it must hold
     /// no other (`stale`, counted from its size).
@@ -255,7 +354,7 @@ impl Collection {
         let index = self.get_vector_index(&config.name)?;
         let mut check = IndexCheck {
             name: config.name.clone(),
-            index_type: IndexType::Vector,
+            index_type: kind_name(&IndexType::Vector),
             fields: vec![config.field.clone()],
             unique: false,
             entries: index.len(),

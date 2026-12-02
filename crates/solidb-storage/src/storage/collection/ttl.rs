@@ -216,7 +216,7 @@ impl Collection {
     }
 
     /// Extract expiry timestamp from document field
-    fn extract_expiry_time(doc_value: &Value, field: &str) -> Option<u64> {
+    pub(super) fn extract_expiry_time(doc_value: &Value, field: &str) -> Option<u64> {
         let field_value = extract_field_value(doc_value, field);
 
         if let Some(n) = field_value.as_u64() {

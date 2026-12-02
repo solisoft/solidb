@@ -1144,3 +1144,52 @@ fn check_indexes_reads_a_vector_index() {
     assert_eq!(emb.missing.sample, vec![json!({"_key": "k3"})]);
     assert_eq!(emb.stale.count, 1);
 }
+
+/// Geo and TTL indexes are read by `check_indexes` too (card #1177).
+#[test]
+fn check_indexes_reads_geo_and_ttl_indexes() {
+    let (engine, _tmp) = create_test_engine();
+    engine
+        .create_collection("places".to_string(), None)
+        .unwrap();
+    let coll = engine.get_collection("places").unwrap();
+    coll.create_geo_index("loc".to_string(), "loc".to_string())
+        .unwrap();
+    coll.create_ttl_index("ttl".to_string(), "at".to_string(), 3600)
+        .unwrap();
+    for i in 0..30u64 {
+        let mut d =
+            json!({"_key": format!("p{i}"), "loc": {"lat": 45.0, "lon": 4.0 + i as f64 / 100.0}});
+        if i % 3 != 0 {
+            d["at"] = json!(1_900_000_000u64 + i);
+        }
+        coll.insert(d).unwrap();
+    }
+    coll.update("p1", json!({"at": 1_950_000_000u64})).unwrap();
+    coll.delete("p2").unwrap();
+    coll.insert(json!({"_key": "nowhere"})).unwrap();
+    let report = coll.check_indexes().unwrap();
+    for name in ["loc", "ttl"] {
+        let c = report.indexes.iter().find(|i| i.name == name).expect(name);
+        assert!(c.missing.count == 0 && c.stale.count == 0, "{c:?}");
+    }
+    assert_eq!(
+        report
+            .indexes
+            .iter()
+            .find(|i| i.name == "loc")
+            .unwrap()
+            .entries,
+        29
+    );
+    assert_eq!(
+        report
+            .indexes
+            .iter()
+            .find(|i| i.name == "ttl")
+            .unwrap()
+            .entries,
+        19
+    );
+    assert!(report.consistent, "{report:?}");
+}
