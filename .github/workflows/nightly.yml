@@ -15,6 +15,7 @@ name: Nightly
 # - fuzz-long: every fuzz target for five minutes (#1178).
 # - elle: Elle's cycle search over the isolation histories (#1180).
 # - compat: data written by every 3.x release, opened by this build (#1185).
+# - mutants: cargo-mutants on the critical modules, Saturdays (#1188).
 #
 # A manual run can name one job (`gh workflow run nightly.yml -f only=elle`).
 #
@@ -24,10 +25,12 @@ name: Nightly
 on:
   schedule:
     - cron: "41 2 * * *"
+    # Saturdays also run the mutation pass alone (hours of builds).
+    - cron: "11 5 * * 6"
   workflow_dispatch:
     inputs:
       only:
-        description: "Run this job alone (coverage, faults-long, elle, compat, generated-long, fuzz-long); empty runs them all"
+        description: "Run this job alone (coverage, faults-long, elle, compat, mutants, generated-long, fuzz-long); empty runs them all but mutants"
         required: false
         default: ""
 
@@ -39,7 +42,7 @@ env:
 
 jobs:
   coverage:
-    if: inputs.only == '' || inputs.only == 'coverage'
+    if: (inputs.only == '' && github.event.schedule != '11 5 * * 6') || inputs.only == 'coverage'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -116,7 +119,7 @@ jobs:
           exit 1
 
   faults-long:
-    if: inputs.only == '' || inputs.only == 'faults-long'
+    if: (inputs.only == '' && github.event.schedule != '11 5 * * 6') || inputs.only == 'faults-long'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -173,7 +176,7 @@ jobs:
   # read_committed history that Elle must find invalid as serializable, so a
   # checker that sees nothing cannot pass. faults/elle.sh says which is which.
   elle:
-    if: inputs.only == '' || inputs.only == 'elle'
+    if: (inputs.only == '' && github.event.schedule != '11 5 * * 6') || inputs.only == 'elle'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -243,7 +246,7 @@ jobs:
   # documents, edges, every kind of index, vectors and a columnar collection
   # must read back the same, their indexes consistent.
   compat:
-    if: inputs.only == '' || inputs.only == 'compat'
+    if: (inputs.only == '' && github.event.schedule != '11 5 * * 6') || inputs.only == 'compat'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -279,11 +282,78 @@ jobs:
           path: compat-out
           retention-days: 14
 
+  # cargo-mutants, one module a job (card #1188): the score of each module
+  # (mutants its tests catch, out of caught + missed) goes to the summary
+  # job below and the surviving mutants to an artifact. A measure, not a
+  # gate: a low score does not fail the night, a run that cannot run does.
+  mutants:
+    if: (github.event_name == 'schedule' && github.event.schedule == '11 5 * * 6') || inputs.only == 'mutants'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [codec, index, transaction, constraints, aggregation, guards, sync, ssrf]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --locked --version 27.1.0
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: mutants
+          save-if: ${{ matrix.module == 'codec' }}
+
+      - name: Mutate ${{ matrix.module }}
+        run: scripts/mutants.sh ${{ matrix.module }} mutants-out
+
+      - name: Keep the score and the survivors
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-${{ matrix.module }}
+          path: |
+            mutants-out/${{ matrix.module }}.score
+            mutants-out/${{ matrix.module }}/mutants.out/*.txt
+            mutants-out/${{ matrix.module }}/mutants.out/outcomes.json
+          retention-days: 90
+
+  mutants-scores:
+    needs: mutants
+    if: always() && needs.mutants.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mutants-*
+          path: scores
+      - name: Scores by module
+        run: |
+          {
+            echo "## Mutation scores"
+            echo
+            echo "| Module | Caught | Missed | Timeout | Unviable | Score % |"
+            echo "|---|---|---|---|---|---|"
+            cat scores/*/*.score 2>/dev/null | sort | awk '{ printf "| %s | %s | %s | %s | %s | %s |\n", $1, $2, $3, $4, $5, $6 }'
+            echo
+            echo "The surviving mutants of each module are in its \`mutants-<module>\` artifact (\`missed.txt\`)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # The generated workloads at length: SDBQL queries answered by every
   # execution path (card #1175) and random writes checked against every
   # index (card #1177). A failure names its seed.
   generated-long:
-    if: inputs.only == '' || inputs.only == 'generated-long'
+    if: (inputs.only == '' && github.event.schedule != '11 5 * * 6') || inputs.only == 'generated-long'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -323,7 +393,7 @@ jobs:
   # Every fuzz target for five minutes (card #1178), from and into the
   # corpus the per-push runs share.
   fuzz-long:
-    if: inputs.only == '' || inputs.only == 'fuzz-long'
+    if: (inputs.only == '' && github.event.schedule != '11 5 * * 6') || inputs.only == 'fuzz-long'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:

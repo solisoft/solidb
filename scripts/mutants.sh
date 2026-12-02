@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# cargo-mutants on the modules where a wrong line costs the most (card #1188).
+#
+#   scripts/mutants.sh MODULE OUT_DIR
+#
+# MODULE is one of the names below; each names a package, its files and the
+# tests that guard them (the package's own unit tests: the root crate's
+# integration harnesses would make each mutant a ten-minute build). Writes
+# OUT_DIR/MODULE/ (cargo-mutants' mutants.out) and OUT_DIR/MODULE.score:
+#
+#   module caught missed timeout unviable score
+#
+# score = caught / (caught + missed), in percent: what the tests would
+# notice if the line were wrong. The surviving mutants are in
+# OUT_DIR/MODULE/mutants.out/missed.txt; each needs a test that kills it,
+# or `#[mutants::skip]` with the reason it is equivalent.
+#
+# Env: MUTANTS_TIMEOUT (seconds a test run may take, default 300),
+# MUTANTS_JOBS (parallel builds, default 2).
+set -uo pipefail
+
+MODULE=$1
+OUT=$2
+TIMEOUT=${MUTANTS_TIMEOUT:-300}
+JOBS=${MUTANTS_JOBS:-2}
+
+case "$MODULE" in
+  codec)
+    PKG=solidb-storage
+    FILES=(crates/solidb-storage/src/storage/codec.rs) ;;
+  index)
+    PKG=solidb-storage
+    FILES=(crates/solidb-storage/src/storage/index.rs) ;;
+  transaction)
+    PKG=solidb-storage
+    FILES=(crates/solidb-storage/src/transaction/*.rs) ;;
+  constraints)
+    PKG=solidb-storage
+    FILES=(crates/solidb-storage/src/storage/unique_arbiter.rs
+      crates/solidb-storage/src/storage/foreign_keys.rs
+      crates/solidb-storage/src/storage/counters.rs) ;;
+  aggregation)
+    PKG=solidb-sdbql
+    FILES=(crates/solidb-sdbql/src/sdbql/executor/aggregation.rs) ;;
+  guards)
+    PKG=solidb-sdbql
+    FILES=(crates/solidb-sdbql/src/sdbql/executor/execution/guards.rs
+      crates/solidb-sdbql/src/sdbql/executor/const_fold.rs) ;;
+  sync)
+    PKG=solidb-cluster
+    FILES=(crates/solidb-cluster/src/sync/*.rs) ;;
+  ssrf)
+    PKG=solidb-types
+    FILES=(crates/solidb-types/src/ssrf.rs crates/solidb-types/src/crypto.rs) ;;
+  *)
+    echo "unknown module $MODULE" >&2
+    exit 2 ;;
+esac
+
+mkdir -p "$OUT/$MODULE"
+args=()
+for f in "${FILES[@]}"; do
+  [ -f "$f" ] && args+=(--file "$f")
+done
+if [ ${#args[@]} -eq 0 ]; then
+  echo "$MODULE: none of its files exist" >&2
+  exit 2
+fi
+
+cargo mutants --package "$PKG" "${args[@]}" --output "$OUT/$MODULE" \
+  --timeout "$TIMEOUT" --jobs "$JOBS" --profile ci -- --lib
+code=$?
+
+d="$OUT/$MODULE/mutants.out"
+count() { [ -f "$d/$1.txt" ] && grep -c . "$d/$1.txt" || echo 0; }
+caught=$(count caught)
+missed=$(count missed)
+timeout=$(count timeout)
+unviable=$(count unviable)
+score=$(awk -v c="$caught" -v m="$missed" 'BEGIN { if (c + m == 0) print "n/a"; else printf "%.1f", 100 * c / (c + m) }')
+echo "$MODULE $caught $missed $timeout $unviable $score" | tee "$OUT/$MODULE.score"
+# cargo-mutants exits 2 when mutants were missed, 3 on timeouts: that is
+# the measure, not a failure of the run. 1 or 4 is.
+case $code in 0 | 2 | 3) exit 0 ;; *) exit "$code" ;; esac
