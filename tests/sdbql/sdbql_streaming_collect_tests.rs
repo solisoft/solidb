@@ -1995,3 +1995,73 @@ fn decimal_aggregates_refuse_what_is_not_a_decimal() {
     .expect_err("ranks");
     assert!(e.contains("ranks"), "{e}");
 }
+
+#[test]
+fn approximate_percentiles_from_a_sketch_on_every_path() {
+    // Card #1142.
+    const GROUPS: [&str; 3] = ["a", "b", "c"];
+    let docs: Vec<Value> = (0..3_000)
+        .map(|i| {
+            json!({
+                "_key": format!("k{i:05}"),
+                "g": GROUPS[i % 3],
+                "ms": ((i * 7919) % 5003) as f64 / 3.0 + 1.0,
+            })
+        })
+        .collect();
+    let (engine, _tmp) = engine_with(docs);
+    let binds = BindVars::new();
+    let approx = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT g = d.g AGGREGATE p95 = APPROX_PERCENTILE(d.ms, 95), \
+         ps = APPROX_PERCENTILES(d.ms, [50, 99]) RETURN {g, p95, ps}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    // Against the exact value of the same rank (round(p/100 · (n-1))).
+    let exact = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT g = d.g INTO rows = d.ms \
+         RETURN {g, p95: APPROX_PERCENTILE(rows, 95), \
+                 ps: [APPROX_PERCENTILE(rows, 50), APPROX_PERCENTILE(rows, 99)]}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(approx.len(), 3);
+    let near = |a: &Value, b: &Value| {
+        let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
+        (a - b).abs() <= 0.0101 * b.abs()
+    };
+    for (a, e) in approx.iter().zip(&exact) {
+        assert!(near(&a["p95"], &e["p95"]), "{a} vs {e}");
+        assert!(near(&a["ps"][0], &e["ps"][0]), "{a} vs {e}");
+        assert!(near(&a["ps"][1], &e["ps"][1]), "{a} vs {e}");
+    }
+    // A subtotal is the sketch of all its rows.
+    let rolled = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT g = d.g ROLLUP AGGREGATE p = APPROX_PERCENTILE(d.ms, 90) RETURN p",
+        &binds,
+    )
+    .unwrap();
+    let whole = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT AGGREGATE p = APPROX_PERCENTILE(d.ms, 90) RETURN p",
+        &binds,
+    )
+    .unwrap();
+    assert_eq!(rolled[3], whole[0]);
+    for (q, message) in [
+        (
+            "FOR d IN c COLLECT AGGREGATE p = APPROX_PERCENTILE(d.ms, 101) RETURN p",
+            "0 to 100",
+        ),
+        (
+            "FOR d IN c COLLECT AGGREGATE p = APPROX_PERCENTILES(d.ms, 50) RETURN p",
+            "ranks",
+        ),
+    ] {
+        let e = same_with(&engine, q, &binds).expect_err(q);
+        assert!(e.contains(message), "{q}: {e}");
+    }
+}

@@ -10,7 +10,7 @@
 //! - Array expressions: [elem1, elem2, ...]
 
 use crate::error::{DbError, DbResult};
-use crate::sdbql::ast::{Expression, TemplateStringPart, WindowSpec};
+use crate::sdbql::ast::{Expression, FrameBound, TemplateStringPart, WindowFrame, WindowSpec};
 use crate::sdbql::lexer::{TemplatePart, Token};
 use crate::sdbql::parser::Parser;
 use serde_json::Value;
@@ -181,11 +181,107 @@ impl Parser {
     fn parse_window_spec(&mut self) -> DbResult<WindowSpec> {
         let partition_by = self.parse_partition_by()?;
         let order_by = self.parse_order_by()?;
+        let frame = self.parse_window_frame(&order_by)?;
 
         Ok(WindowSpec {
             partition_by,
             order_by,
+            frame,
         })
+    }
+
+    fn at_word(&self, word: &str) -> bool {
+        matches!(self.current_token(), Token::Identifier(w) if w.eq_ignore_ascii_case(word))
+    }
+
+    fn expect_word(&mut self, word: &str, context: &str) -> DbResult<()> {
+        if self.at_word(word) {
+            self.advance();
+            Ok(())
+        } else {
+            Err(DbError::ParseError(format!("Expected {word} {context}")))
+        }
+    }
+
+    /// `ROWS | RANGE BETWEEN <bound> AND <bound>`, or `ROWS <bound>` for
+    /// `BETWEEN <bound> AND CURRENT ROW` (card #1141).
+    fn parse_window_frame(
+        &mut self,
+        order_by: &[(Expression, bool)],
+    ) -> DbResult<Option<Box<WindowFrame>>> {
+        let range = if self.at_word("ROWS") {
+            false
+        } else if self.at_word("RANGE") {
+            true
+        } else {
+            return Ok(None);
+        };
+        self.advance();
+        let (start, end) = if self.at_word("BETWEEN") {
+            self.advance();
+            let start = self.parse_frame_bound()?;
+            if !matches!(self.current_token(), Token::And) {
+                return Err(DbError::ParseError(
+                    "Expected AND between the two bounds of a window frame".to_string(),
+                ));
+            }
+            self.advance();
+            (start, self.parse_frame_bound()?)
+        } else {
+            (self.parse_frame_bound()?, FrameBound::CurrentRow)
+        };
+        if matches!(start, FrameBound::UnboundedFollowing)
+            || matches!(end, FrameBound::UnboundedPreceding)
+            || start.rank() > end.rank()
+        {
+            return Err(DbError::ParseError(
+                "A window frame must not start after it ends (UNBOUNDED PRECEDING, n \
+                 PRECEDING, CURRENT ROW, n FOLLOWING, UNBOUNDED FOLLOWING)"
+                    .to_string(),
+            ));
+        }
+        if range && order_by.len() != 1 && (start.offset().is_some() || end.offset().is_some()) {
+            return Err(DbError::ParseError(
+                "RANGE with an offset needs exactly one ORDER BY key, a number or a date"
+                    .to_string(),
+            ));
+        }
+        Ok(Some(Box::new(WindowFrame { range, start, end })))
+    }
+
+    fn parse_frame_bound(&mut self) -> DbResult<FrameBound> {
+        if self.at_word("UNBOUNDED") {
+            self.advance();
+            if self.at_word("PRECEDING") {
+                self.advance();
+                return Ok(FrameBound::UnboundedPreceding);
+            }
+            self.expect_word("FOLLOWING", "after UNBOUNDED (PRECEDING or FOLLOWING)")?;
+            return Ok(FrameBound::UnboundedFollowing);
+        }
+        if self.at_word("CURRENT") {
+            self.advance();
+            self.expect_word("ROW", "after CURRENT")?;
+            return Ok(FrameBound::CurrentRow);
+        }
+        let offset = match self.current_token() {
+            Token::Integer(_) | Token::Float(_) | Token::String(_) | Token::BindVar(_) => {
+                self.parse_primary_expression()?
+            }
+            other => {
+                return Err(DbError::ParseError(format!(
+                    "Expected a window frame bound (UNBOUNDED PRECEDING, n PRECEDING, CURRENT \
+                     ROW, n FOLLOWING, UNBOUNDED FOLLOWING), got {other:?}"
+                )))
+            }
+        };
+        if self.at_word("PRECEDING") {
+            self.advance();
+            Ok(FrameBound::Preceding(Box::new(offset)))
+        } else {
+            self.expect_word("FOLLOWING", "or PRECEDING after a frame offset")?;
+            Ok(FrameBound::Following(Box::new(offset)))
+        }
     }
 
     /// Parse PARTITION BY clause in window spec

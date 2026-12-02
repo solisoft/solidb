@@ -28,6 +28,7 @@ pub const NAMES: &[&str] = &[
     "DEC_MAX",
     "DEC_AVG",
     "DEC_FORMAT",
+    "DEC_KEY",
 ];
 
 /// A decimal from a value: text (`"19.90"`, `"-3"`, `"1.5e3"`) or an
@@ -425,7 +426,41 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             }
             super::string::evaluate("NUMBER_FORMAT", &format_args)
         }
+        // A text that sorts as the decimal does (card #1143): SORT
+        // DEC_KEY(l.amount) puts "9.00" before "100.00".
+        "DEC_KEY" => {
+            if args.len() != 1 {
+                return Err(arity(name, "1 decimal"));
+            }
+            Ok(Some(match parse(name, &args[0])? {
+                None => Value::Null,
+                Some(d) => Value::String(sort_key(d)),
+            }))
+        }
         _ => Ok(None),
+    }
+}
+
+/// `d` as text whose byte order is the decimals' order: a sign class (0
+/// negative, 1 zero, 2 positive), the exponent of `0.ddd × 10^e` on three
+/// digits, then the digits. A negative number's exponent and digits are
+/// complemented and closed by `~`, so a larger magnitude sorts first. Equal
+/// decimals ("2.5", "2.50") have one key.
+pub fn sort_key(d: Decimal) -> String {
+    let d = d.normalize();
+    if d.is_zero() {
+        return "1".to_string();
+    }
+    let digits = d.mantissa().unsigned_abs().to_string();
+    let e = digits.len() as i64 - i64::from(d.scale()) + 500;
+    if d.is_sign_positive() {
+        format!("2{e:03}{digits}")
+    } else {
+        let flipped: String = digits
+            .bytes()
+            .map(|b| (b'9' - (b - b'0')) as char)
+            .collect();
+        format!("0{:03}{flipped}~", 999 - e)
     }
 }
 
@@ -722,5 +757,30 @@ mod tests {
         assert_eq!(call("DEC_CMP", &[json!("-1"), json!("0")]), json!(-1));
         let big = "9".repeat(28);
         assert!(evaluate("DEC_MUL", &[json!(big.clone()), json!(big)]).is_err());
+    }
+
+    #[test]
+    fn sort_keys_order_as_decimals() {
+        let values = [
+            "-1000", "-100.5", "-100", "-9.99", "-1.55", "-1.5", "-0.001", "0", "0.001", "0.5",
+            "1.5", "1.55", "9", "9.00001", "10", "100", "100.01", "1e20",
+        ];
+        let keys: Vec<String> = values
+            .iter()
+            .map(|v| call("DEC_KEY", &[json!(v)]).as_str().unwrap().to_string())
+            .collect();
+        for w in keys.windows(2) {
+            assert!(w[0] < w[1], "{} !< {}", w[0], w[1]);
+        }
+        assert_eq!(
+            call("DEC_KEY", &[json!("2.5")]),
+            call("DEC_KEY", &[json!("2.50")])
+        );
+        assert_eq!(
+            call("DEC_KEY", &[json!("-0.00")]),
+            call("DEC_KEY", &[json!(0)])
+        );
+        assert_eq!(call("DEC_KEY", &[Value::Null]), Value::Null);
+        assert!(evaluate("DEC_KEY", &[json!(1.5)]).is_err());
     }
 }

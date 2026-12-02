@@ -56,6 +56,7 @@ ulid = "1.1"
 url = "2.4"
 uuid = { version = "1.6", features = ["v4", "v7", "serde"] }
 uuid7 = "1.0"
+phonenumber = "0.3"
 
 [dev-dependencies]
 solidb-storage = { path = "../solidb-storage", features = ["engine-solistore"] }

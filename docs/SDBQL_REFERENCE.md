@@ -7,6 +7,7 @@ SoliDB Query Language (SDBQL) is a powerful, declarative query language designed
 1.  [Basic Syntax & Clauses](#basic-syntax--clauses)
     *   [EXPLAIN](#explain)
     *   [QUALIFY](#qualify)
+    *   [Window frames](#window-frames)
     *   [SAMPLE](#sample)
     *   [ROLLUP and CUBE](#rollup-and-cube)
 2.  [Operators](#operators)
@@ -38,7 +39,7 @@ SDBQL queries are composed of high-level clauses that can be chained together.
 | `LET` | Defines a variable | `LET full_name = CONCAT(user.first, " ", user.last)` |
 | `SORT` | Sorts results (stable, index-optimized). A `SORT` written before `QUALIFY` is a parse error | `SORT user.age DESC, user.name ASC` |
 | `LIMIT` | Limits the number of results | `LIMIT 10` |
-| `COLLECT` | Groups results. `ROLLUP` or `CUBE` after the group variables adds subtotals; see [ROLLUP and CUBE](#rollup-and-cube). `ARRAY_AGG` / `COLLECT_LIST` / `STRING_AGG` take `ORDER BY k [DESC], … [LIMIT n]` inside the call (the first n in key order; equal keys keep row order). Aggregates also include `DEC_SUM_IF(x, c)`, `DEC_MIN`/`DEC_MAX`/`DEC_AVG(x, scale?)` (exact decimals), `PERCENTILES(x, [50, 95, 99])` and `OBJECT_AGG(k, v)` | `COLLECT country = o.country, status = o.status ROLLUP AGGREGATE total = SUM(o.amount)` |
+| `COLLECT` | Groups results. `ROLLUP` or `CUBE` after the group variables adds subtotals; see [ROLLUP and CUBE](#rollup-and-cube). `ARRAY_AGG` / `COLLECT_LIST` / `STRING_AGG` take `ORDER BY k [DESC], … [LIMIT n]` inside the call (the first n in key order; equal keys keep row order). Aggregates also include `DEC_SUM_IF(x, c)`, `DEC_MIN`/`DEC_MAX`/`DEC_AVG(x, scale?)` (exact decimals), `PERCENTILES(x, [50, 95, 99])`, `APPROX_PERCENTILE(x, p)` / `APPROX_PERCENTILES(x, [p, …])` (a bounded sketch, within 1 %) and `OBJECT_AGG(k, v)` | `COLLECT country = o.country, status = o.status ROLLUP AGGREGATE total = SUM(o.amount)` |
 | `QUALIFY` | One predicate after the body and before `SORT`. Windows in `QUALIFY` and `RETURN` are numbered on the pre-filter rows; see [QUALIFY](#qualify) | `FOR e IN emp QUALIFY ROW_NUMBER() OVER (PARTITION BY e.dept ORDER BY e.salary DESC) <= 3 RETURN e` |
 | `EXPLAIN` | Returns one row, the plan. Plan-only does not write. `EXPLAIN ANALYZE` of a write does; see [EXPLAIN](#explain) | `EXPLAIN FOR u IN users FILTER u.email == @e RETURN u` |
 | `WINDOW` | Performs window functions | `WINDOW w AS (PARTITION BY city ORDER BY age)` |
@@ -122,6 +123,41 @@ produced, then the predicate, then `SORT`, then `LIMIT`, then `RETURN`.
   from an index) step aside.
 
 `QUALIFY` is recognised only in this position. It is not reserved as a name.
+
+### Window frames
+
+After `ORDER BY` inside `OVER (…)`, a frame says which rows an aggregate reads
+for each row:
+
+```sql
+FOR d IN daily_sales SORT d.day RETURN {
+  avg7: AVG(d.revenue) OVER (ORDER BY d.day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW),
+  week: SUM(d.revenue) OVER (ORDER BY d.day RANGE BETWEEN "7d" PRECEDING AND CURRENT ROW)
+}
+```
+
+- `ROWS BETWEEN a AND b` counts rows; `RANGE BETWEEN a AND b` measures a
+  distance on the ORDER BY key. Bounds: `UNBOUNDED PRECEDING`, `n PRECEDING`,
+  `CURRENT ROW`, `n FOLLOWING`, `UNBOUNDED FOLLOWING`; `n` is a literal or a
+  bind variable. `ROWS n PRECEDING` is `ROWS BETWEEN n PRECEDING AND CURRENT
+  ROW`.
+- `RANGE` with an offset needs exactly one ORDER BY key, a number or a date
+  (for a date the offset is an interval such as `"2d"` or `"1h"`, or
+  milliseconds); otherwise it is a parse error, and a key that is neither is
+  an execution error. Null keys are peers of each other only. `DESC` is
+  handled.
+- A frame may not start after it ends (`ROWS BETWEEN CURRENT ROW AND 1
+  PRECEDING` is a parse error). An empty frame gives `null` (`0` for `SUM` and
+  `COUNT`).
+- Frames apply to `SUM`, `AVG`, `COUNT`, `MIN`, `MAX`, `FIRST_VALUE`,
+  `LAST_VALUE` and `NTH_VALUE`; ranking functions, `LAG` and `LEAD` ignore
+  them. Without a frame nothing changes (from the partition start to the
+  current row with an ORDER BY, the whole partition without).
+- One pass per partition: sums slide, `MIN` / `MAX` keep a monotonic queue.
+
+Dates 12-01 (1), 12-02 (2), 12-04 (4), 12-05 (8) and a null date (16), `SUM(d.v)
+OVER (ORDER BY d.at RANGE BETWEEN "2d" PRECEDING AND CURRENT ROW)` gives 16 for
+the null date, then 1, 3, 6, 12.
 
 ### SAMPLE
 
@@ -525,6 +561,10 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `SOUNDEX(str)` | Phonetic code | `SOUNDEX("Smith")` |
 | `IS_IP(str, version?)` / `IS_IPV6(str)` | IPv4 (no leading zeros) or IPv6 address | `IS_IP("2001:db8::1")` → `true` |
 | `CIDR_CONTAINS(cidr \| [cidrs], ip)` | Address in a network (IPv4, IPv6, mapped forms) | `CIDR_CONTAINS("10.0.0.0/8", "10.1.2.3")` → `true` |
+| `NORMALIZE_PHONE(str, country?, format?)` | E.164 by libphonenumber's plans (`format`: `e164`, `international`, `national`, `rfc3966`); null when invalid | `NORMALIZE_PHONE("06 12 34 56 78", "FR")` → `"+33612345678"` |
+| `IS_PHONE(str, country?)` / `PHONE_COUNTRY(str, country?)` | Valid phone number; its ISO country | `PHONE_COUNTRY("+44 20 7946 0958")` → `"GB"` |
+| `SEMVER_COMPARE(a, b)` | -1/0/1 by SemVer 2.0 precedence, build ignored; null if not a full version | `SEMVER_COMPARE("1.10.0", "1.9.0")` → `1` |
+| `SEMVER_SATISFIES(version, range)` | npm range (`^`, `~`, comparators, `x`, hyphen, `\|\|`); bad range is an error | `SEMVER_SATISFIES("1.4.2", "^1.2.0")` → `true` |
 
 ### Numeric Functions
 
@@ -551,6 +591,7 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `DEC_MIN(array)` / `DEC_MAX(array)` | Extreme decimal, returned as written, compared as a decimal (also COLLECT aggregates) | `DEC_MAX(["9.00", "100.00"])` → `"100.00"` |
 | `DEC_AVG(array, scale?, mode?)` | Exact average; rounded to `scale` if given, else never fewer digits than the values (also a COLLECT aggregate) | `DEC_AVG(["10.00", "20.00"])` → `"15.00"` |
 | `DEC_FORMAT(a, decimals?, locale?, mode?)` | Display text from the decimal's digits; 2 decimals, `half_even` by default | `DEC_FORMAT("12345.6")` → `"12,345.60"` |
+| `DEC_KEY(a)` | Text key that sorts as the decimal (for `SORT`); equal decimals share a key | `SORT DEC_KEY(l.amount)` |
 | `SAFE_DIV(a, b, fallback?)` | `a / b`, or `fallback` (null) when `b` is 0 or either is not a number (null is not read as 0) | `SAFE_DIV(3, 0, 0)` → `0` |
 | `SQRT(n)` | Square root | `SQRT(16)` → `4` |
 | `POW(base, exp)` | Power | `POW(2, 3)` → `8` |
@@ -618,6 +659,7 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `PCT_CHANGE(series, periods?)` | Change in percent from `periods` points before | `PCT_CHANGE([100, 110])` → `[null, 10]` |
 | `CUMULATIVE_SUM(series)` | Running total; decimals as text stay exact text | `CUMULATIVE_SUM([1, 2, 3])` → `[1, 3, 6]` |
 | `HISTOGRAM(values, count \| [edges], low?, high?)` | `[{min, max, count}]` per bucket; last bucket holds its max | `HISTOGRAM(xs, [0, 50, 250])` |
+| `SESSIONIZE(events, gap, time_path?)` | Sessions split by inactivity: `[{start, end, duration, count, events}]` | `SESSIONIZE(evs, "30m", "at")` |
 
 ### Array Functions
 
@@ -656,6 +698,7 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `SUM_BY(arr, x -> expr \| "path")` | SUM of a value of each item, no intermediate array | `SUM_BY(items, i -> i.qty * i.price)` |
 | `PARTITION(arr, x -> pred \| "path")` | `{pass, fail}` in one pass | `PARTITION([1, 5], x -> x > 2)` → `{pass: [5], fail: [1]}` |
 | `SCAN(arr, (acc, x) -> expr, init)` | REDUCE keeping every step | `SCAN([1, 2, 3], (a, x) -> a + x, 0)` → `[1, 3, 6]` |
+| `TOP_K(arr, k, key?, order?)` | k largest (`"desc"`, default) or smallest (`"asc"`) by a lambda or path; ties keep input order | `TOP_K([5, 1, 4], 2)` → `[5, 4]` |
 | `TRANSPOSE(rows)` | Swap rows and columns; short rows padded with null | `TRANSPOSE([[1,2],[3,4]])` → `[[1,3],[2,4]]` |
 | `SHUFFLE(arr)` | Random order | `SHUFFLE([1, 2, 3])` |
 | `WINDOW_BY(arr, part?, order)` | Partition + `row_number` | `WINDOW_BY(rows, x -> x.k, x -> x.ts)` |
@@ -693,6 +736,9 @@ FOR u IN users RETURN {id: 1, [u._key]: u.age}
 | `HAS(obj, key \| "a.b" \| ["a","b"])` | Key or path present (null counts); a dotted top-level key is found first | `HAS(doc, "address.city")` |
 | `COMPACT(arr \| obj, recursive?)` | Without null items / null-valued keys | `COMPACT({a: 1, b: null})` → `{a: 1}` |
 | `FLATTEN_OBJECT(obj, sep?)` / `UNFLATTEN_OBJECT(obj, sep?)` | Nested objects to `"a.b"` keys and back; arrays stay values | `FLATTEN_OBJECT({a: {b: 1}})` → `{"a.b": 1}` |
+| `JSON_PATCH(doc, ops)` | RFC 6902 patch, all or nothing; a failed `test` or missing path is an error | `JSON_PATCH({a: 1}, [{op: "add", path: "/b", value: 2}])` → `{a: 1, b: 2}` |
+| `MERGE_PATCH(doc, patch)` | RFC 7386 merge patch; null removes a key | `MERGE_PATCH({a: 1, b: {c: 2}}, {b: {c: null}})` → `{a: 1, b: {}}` |
+| `RENAME_KEYS(obj, {old: "new"})` | Rename top-level keys | `RENAME_KEYS({fname: "Ann"}, {fname: "first_name"})` → `{first_name: "Ann"}` |
 | `KEEP(obj, keys...)` | Pick keys | `KEEP(doc, "id", "name")` |
 | `UNSET(obj, keys...)` | Omit keys | `UNSET(doc, "password")` |
 | `ATTRIBUTES(obj)` | Get keys | `ATTRIBUTES({a:1})` → `["a"]` |
@@ -842,6 +888,7 @@ Opt-in via `SEMANTIC_CACHE_ENABLED=1`. The `/ai/generate` endpoint embeds each p
 | `UUID()` / `UUID_V4()` | Generate UUIDv4 | `UUID()` |
 | `UUIDV7()` | Generate UUIDv7 | `UUIDV7()` |
 | `ULID()` | Generate ULID | `ULID()` |
+| `UUIDV7_TIMESTAMP(uuid)` / `ULID_TIMESTAMP(ulid)` | Creation time in ms; null for anything else | `ULID_TIMESTAMP("01ARZ3NDEKTSV4RRFFQ69G5FAV")` → `1469922850259` |
 | `NANOID(len)` | Generate NanoID | `NANOID(21)` |
 
 ### Type Checking & Casting
@@ -866,7 +913,7 @@ Opt-in via `SEMANTIC_CACHE_ENABLED=1`. The `/ai/generate` endpoint embeds each p
 | Function | Description | Example |
 | :--- | :--- | :--- |
 | `APPROX_COUNT_DISTINCT(arr)` | HyperLogLog; returns a sketch object with `estimate` | `APPROX_COUNT_DISTINCT(ids)` |
-| `APPROX_PERCENTILE(arr, p)` | Approximate p-th percentile (0–100) | `APPROX_PERCENTILE(xs, 95)` |
+| `APPROX_PERCENTILE(arr, p)` | p-th percentile (0–100), exact on an array (value at index round(p/100·(n−1))). As a COLLECT aggregate (also `APPROX_PERCENTILES(x, [p, …])`): from a DDSketch, within 1 %, at most 2 × 2048 counters per group, merges exactly | `APPROX_PERCENTILE(xs, 95)` |
 | `APPROX_TOP_K(arr, k)` | Space-Saving frequent items | `APPROX_TOP_K(tags, 10)` |
 | `SKETCH_MERGE(s1, s2)` | Merge two HLL sketches | `SKETCH_MERGE(a, b)` |
 | `MATCH_SEQ(events, key, steps)` | Ordered event pattern per key | `MATCH_SEQ(ev, "user", [{type:"pay"}])` |

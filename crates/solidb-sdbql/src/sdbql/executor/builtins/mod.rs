@@ -23,6 +23,7 @@ pub mod geo;
 pub mod json;
 pub mod math;
 pub mod misc;
+pub mod semver;
 pub mod string;
 pub mod timeseries;
 pub mod type_check;
@@ -181,6 +182,7 @@ const TIMESERIES: &[&str] = &[
     "CUMULATIVE_SUM",
     "WIDTH_BUCKET",
     "HISTOGRAM",
+    "SESSIONIZE",
 ];
 const APPROX: &[&str] = &[
     "APPROX_COUNT_DISTINCT",
@@ -341,6 +343,7 @@ const ARRAY: &[&str] = &[
     "SLIDING_WINDOW",
     "SUM_BY",
     "PARTITION",
+    "TOP_K",
 ];
 const MATH: &[&str] = &[
     "FLOOR",

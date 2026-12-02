@@ -1,7 +1,10 @@
 //! What queries otherwise write by hand every time: `SAFE_DIV`,
 //! `COALESCE_EMPTY`, `BLANK_TO_NULL`, `COMPACT`, `FLATTEN_OBJECT`,
-//! `UNFLATTEN_OBJECT`, and for network logs `IS_IP`, `IS_IPV6`,
-//! `CIDR_CONTAINS`.
+//! `UNFLATTEN_OBJECT`, for network logs `IS_IP`, `IS_IPV6`,
+//! `CIDR_CONTAINS`; patches `JSON_PATCH` (RFC 6902), `MERGE_PATCH` (RFC
+//! 7386) and `RENAME_KEYS`; `UUIDV7_TIMESTAMP`, `ULID_TIMESTAMP`;
+//! `SEMVER_COMPARE`, `SEMVER_SATISFIES`; phone numbers `NORMALIZE_PHONE`,
+//! `IS_PHONE`, `PHONE_COUNTRY` (libphonenumber's numbering plans).
 
 use crate::error::{DbError, DbResult};
 use crate::sdbql::executor::helpers::evaluate_binary_op;
@@ -20,6 +23,16 @@ pub const NAMES: &[&str] = &[
     "IS_IP",
     "IS_IPV6",
     "CIDR_CONTAINS",
+    "JSON_PATCH",
+    "MERGE_PATCH",
+    "RENAME_KEYS",
+    "UUIDV7_TIMESTAMP",
+    "ULID_TIMESTAMP",
+    "SEMVER_COMPARE",
+    "SEMVER_SATISFIES",
+    "NORMALIZE_PHONE",
+    "IS_PHONE",
+    "PHONE_COUNTRY",
 ];
 
 /// Deepest nesting FLATTEN_OBJECT, UNFLATTEN_OBJECT and COMPACT walk.
@@ -188,8 +201,258 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                     .any(|(net, bits)| in_network(*net, *bits, ip)),
             )
         }
+        // JSON_PATCH(doc, [ops]): RFC 6902, all or nothing; a failed
+        // `test` or a missing path is an error (TRY() turns it into null).
+        "JSON_PATCH" => {
+            if args.len() != 2 {
+                return Err(arity(name, "2 arguments: document, operations"));
+            }
+            if args[0].is_null() {
+                return Ok(Some(Value::Null));
+            }
+            json_patch(&args[0], &args[1])?
+        }
+        // MERGE_PATCH(doc, patch): RFC 7386; a null in the patch removes.
+        "MERGE_PATCH" => {
+            if args.len() != 2 {
+                return Err(arity(name, "2 arguments: document, patch"));
+            }
+            merge_patch(&args[0], &args[1], 0)?
+        }
+        // RENAME_KEYS(obj, {old: "new", …}): top-level keys; a key that is
+        // absent is ignored; a new name already taken is overwritten.
+        "RENAME_KEYS" => {
+            if args.len() != 2 {
+                return Err(arity(name, "2 arguments: object, {old: new}"));
+            }
+            let renames = args[1].as_object().ok_or_else(|| {
+                DbError::ExecutionError(format!(
+                    "{name}: the renames are an object, like {{\"old\": \"new\"}}"
+                ))
+            })?;
+            match &args[0] {
+                Value::Null => Value::Null,
+                Value::Object(o) => {
+                    let mut out = Map::with_capacity(o.len());
+                    for (k, v) in o {
+                        let key = match renames.get(k) {
+                            Some(Value::String(new)) => new.clone(),
+                            Some(Value::Null) | None => k.clone(),
+                            Some(other) => {
+                                return Err(DbError::ExecutionError(format!(
+                                    "{name}: a new name is text, not {other}"
+                                )))
+                            }
+                        };
+                        out.insert(key, v.clone());
+                    }
+                    Value::Object(out)
+                }
+                other => {
+                    return Err(DbError::ExecutionError(format!(
+                        "{name}: expects an object, not {}",
+                        super::misc::type_name(other)
+                    )))
+                }
+            }
+        }
+        // When a UUIDv7 or a ULID was made, in milliseconds; null for text
+        // that is not one (a UUIDv4 has no time).
+        "UUIDV7_TIMESTAMP" | "ULID_TIMESTAMP" => {
+            if args.len() != 1 {
+                return Err(arity(name, "1 argument"));
+            }
+            let Some(text) = args[0].as_str() else {
+                return Ok(Some(Value::Null));
+            };
+            let ms = if name == "ULID_TIMESTAMP" {
+                ulid::Ulid::from_string(text.trim())
+                    .ok()
+                    .map(|u| u.timestamp_ms())
+            } else {
+                uuid::Uuid::parse_str(text.trim())
+                    .ok()
+                    .filter(|u| u.get_version_num() == 7)
+                    .map(|u| (u128::from_be_bytes(*u.as_bytes()) >> 80) as u64)
+            };
+            ms.map_or(Value::Null, Value::from)
+        }
+        // SEMVER_COMPARE(a, b): -1, 0, 1 by SemVer 2.0 precedence; null when
+        // either is not a version.
+        "SEMVER_COMPARE" => {
+            if args.len() != 2 {
+                return Err(arity(name, "2 versions"));
+            }
+            match (
+                args[0].as_str().and_then(super::semver::parse),
+                args[1].as_str().and_then(super::semver::parse),
+            ) {
+                (Some(a), Some(b)) => Value::from(a.cmp(&b) as i64),
+                _ => Value::Null,
+            }
+        }
+        // SEMVER_SATISFIES(version, range): npm ranges. A version that does
+        // not parse satisfies nothing; a range that does not is an error.
+        "SEMVER_SATISFIES" => {
+            if args.len() != 2 {
+                return Err(arity(name, "2 arguments: version, range"));
+            }
+            let range = args[1].as_str().ok_or_else(|| {
+                DbError::ExecutionError(format!("{name}: the range is text, like \"^1.2.0\""))
+            })?;
+            match args[0].as_str().and_then(super::semver::parse) {
+                None if args[0].is_null() => Value::Null,
+                None => Value::Bool(false),
+                Some(v) => Value::Bool(
+                    super::semver::satisfies(&v, range)
+                        .map_err(|e| DbError::ExecutionError(format!("{name}: {e}")))?,
+                ),
+            }
+        }
+        // NORMALIZE_PHONE(text, [country], [format]) (card #1146): the
+        // number in E.164 ("+33612345678") by libphonenumber's plans, or
+        // null when it is not a valid number. `country` (ISO, "FR") reads a
+        // number written without its +code; `format` is "e164" (default),
+        // "international", "national" or "rfc3966".
+        "NORMALIZE_PHONE" | "IS_PHONE" | "PHONE_COUNTRY" => {
+            let most = if name == "NORMALIZE_PHONE" { 3 } else { 2 };
+            if args.is_empty() || args.len() > most {
+                return Err(arity(
+                    name,
+                    if most == 3 {
+                        "1-3 arguments: text, [country like \"FR\"], [format]"
+                    } else {
+                        "1-2 arguments: text, [country like \"FR\"]"
+                    },
+                ));
+            }
+            let country = match args.get(1) {
+                None | Some(Value::Null) => None,
+                Some(Value::String(c)) => Some(
+                    c.trim()
+                        .to_ascii_uppercase()
+                        .parse::<phonenumber::country::Id>()
+                        .map_err(|_| {
+                            DbError::ExecutionError(format!(
+                                "{name}: '{c}' is not a country code (ISO 3166, like \"FR\")"
+                            ))
+                        })?,
+                ),
+                Some(other) => {
+                    return Err(DbError::ExecutionError(format!(
+                        "{name}: the country is an ISO code like \"FR\", not {other}"
+                    )))
+                }
+            };
+            let mode = match args
+                .get(2)
+                .and_then(Value::as_str)
+                .map(str::to_ascii_lowercase)
+            {
+                None => phonenumber::Mode::E164,
+                Some(m) => match m.as_str() {
+                    "e164" => phonenumber::Mode::E164,
+                    "international" => phonenumber::Mode::International,
+                    "national" => phonenumber::Mode::National,
+                    "rfc3966" => phonenumber::Mode::Rfc3966,
+                    _ => {
+                        return Err(DbError::ExecutionError(format!(
+                            "{name}: unknown format '{m}' (e164, international, national, rfc3966)"
+                        )))
+                    }
+                },
+            };
+            let text = match &args[0] {
+                Value::Null => return Ok(Some(Value::Null)),
+                Value::String(t) => t.clone(),
+                Value::Number(n) => n.to_string(),
+                _ => {
+                    return Ok(Some(if name == "IS_PHONE" {
+                        Value::Bool(false)
+                    } else {
+                        Value::Null
+                    }))
+                }
+            };
+            // Bounded: libphonenumber refuses longer input anyway.
+            let number = (text.len() <= 250)
+                .then(|| phonenumber::parse(country, &text).ok())
+                .flatten()
+                .filter(phonenumber::is_valid);
+            match name {
+                "IS_PHONE" => Value::Bool(number.is_some()),
+                "PHONE_COUNTRY" => number
+                    .and_then(|n| n.country().id())
+                    .map_or(Value::Null, |id| Value::String(id.as_ref().to_string())),
+                _ => number.map_or(Value::Null, |n| {
+                    Value::String(n.format().mode(mode).to_string())
+                }),
+            }
+        }
         _ => return Ok(None),
     }))
+}
+
+fn json_patch(doc: &Value, ops: &Value) -> DbResult<Value> {
+    const NAME: &str = "JSON_PATCH";
+    let list = ops.as_array().ok_or_else(|| {
+        DbError::ExecutionError(format!(
+            "{NAME}: the operations are an array, like [{{op: \"replace\", path: \"/a\", value: 1}}]"
+        ))
+    })?;
+    let mut out = doc.clone();
+    for (i, op) in list.iter().enumerate() {
+        let parsed: solidb_types::PatchOperation = serde_json::from_value(op.clone())
+            .map_err(|e| DbError::ExecutionError(format!("{NAME}: operation {i}: {e}")))?;
+        use solidb_types::PatchOperation as Op;
+        let paths: Vec<&str> = match &parsed {
+            Op::Add { path, .. }
+            | Op::Remove { path }
+            | Op::Replace { path, .. }
+            | Op::Test { path, .. } => {
+                vec![path]
+            }
+            Op::Copy { from, path } | Op::Move { from, path } => vec![from, path],
+        };
+        if let Some(bad) = paths.iter().find(|p| !p.is_empty() && !p.starts_with('/')) {
+            return Err(DbError::ExecutionError(format!(
+                "{NAME}: operation {i}: '{bad}' is not a JSON Pointer (it starts with /)"
+            )));
+        }
+        // The whole document, for `add` and `replace` at "".
+        match &parsed {
+            Op::Add { path, value } | Op::Replace { path, value } if path.is_empty() => {
+                out = value.clone();
+                continue;
+            }
+            _ => {}
+        }
+        solidb_types::apply_patch(&mut out, &vec![parsed])
+            .map_err(|e| DbError::ExecutionError(format!("{NAME}: operation {i} ({op}): {e}")))?;
+    }
+    Ok(out)
+}
+
+fn merge_patch(target: &Value, patch: &Value, depth: usize) -> DbResult<Value> {
+    if depth > MAX_DEPTH {
+        return Err(too_deep("MERGE_PATCH"));
+    }
+    let Value::Object(changes) = patch else {
+        return Ok(patch.clone());
+    };
+    let mut out = match target {
+        Value::Object(o) => o.clone(),
+        _ => Map::new(),
+    };
+    for (k, v) in changes {
+        if v.is_null() {
+            out.remove(k);
+        } else {
+            let merged = merge_patch(out.get(k).unwrap_or(&Value::Null), v, depth + 1)?;
+            out.insert(k.clone(), merged);
+        }
+    }
+    Ok(Value::Object(out))
 }
 
 fn is_empty(v: &Value) -> bool {
@@ -479,5 +742,165 @@ mod tests {
         assert_eq!(inside(json!("10.0.0.0/8"), "nope"), json!(false));
         assert!(evaluate("CIDR_CONTAINS", &[json!("10.0.0.0/33"), json!("1.1.1.1")]).is_err());
         assert!(evaluate("CIDR_CONTAINS", &[json!("nope"), json!("1.1.1.1")]).is_err());
+    }
+
+    #[test]
+    fn patches() {
+        let doc = json!({"a": 1, "b": {"c": [1, 2]}, "d": "x"});
+        assert_eq!(
+            call(
+                "JSON_PATCH",
+                &[
+                    doc.clone(),
+                    json!([
+                        {"op": "replace", "path": "/a", "value": 2},
+                        {"op": "add", "path": "/b/c/-", "value": 3},
+                        {"op": "remove", "path": "/d"},
+                        {"op": "copy", "from": "/a", "path": "/e"},
+                        {"op": "test", "path": "/e", "value": 2}
+                    ])
+                ]
+            ),
+            json!({"a": 2, "b": {"c": [1, 2, 3]}, "e": 2})
+        );
+        assert_eq!(
+            call(
+                "JSON_PATCH",
+                &[
+                    doc.clone(),
+                    json!([{"op": "replace", "path": "", "value": 7}])
+                ]
+            ),
+            json!(7)
+        );
+        for bad in [
+            json!([{"op": "test", "path": "/a", "value": 9}]),
+            json!([{"op": "remove", "path": "/zz"}]),
+            json!([{"op": "nope", "path": "/a"}]),
+            json!([{"op": "remove", "path": "a"}]),
+        ] {
+            assert!(
+                evaluate("JSON_PATCH", &[doc.clone(), bad.clone()]).is_err(),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            call(
+                "MERGE_PATCH",
+                &[
+                    json!({"a": "b", "c": {"d": "e", "f": "g"}}),
+                    json!({"a": "z", "c": {"f": null}})
+                ]
+            ),
+            json!({"a": "z", "c": {"d": "e"}})
+        );
+        assert_eq!(
+            call("MERGE_PATCH", &[json!({"a": 1}), json!([1])]),
+            json!([1])
+        );
+        assert_eq!(
+            call("MERGE_PATCH", &[json!(null), json!({"a": {"b": null}})]),
+            json!({"a": {}})
+        );
+        assert_eq!(
+            call(
+                "RENAME_KEYS",
+                &[
+                    json!({"fname": "Ann", "x": 1, "y": 2}),
+                    json!({"fname": "first_name", "x": "y", "zz": "q"})
+                ]
+            ),
+            json!({"first_name": "Ann", "y": 2})
+        );
+    }
+
+    #[test]
+    fn id_times_and_versions() {
+        let u = uuid::Uuid::now_v7();
+        let ms = call("UUIDV7_TIMESTAMP", &[json!(u.to_string())])
+            .as_u64()
+            .unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        assert!(now - ms < 5_000, "{ms} vs {now}");
+        assert_eq!(
+            call(
+                "UUIDV7_TIMESTAMP",
+                &[json!("0190163d-8694-739b-aea5-966c26f8ad91")]
+            ),
+            json!(1_718_360_049_300u64)
+        );
+        assert_eq!(
+            call(
+                "UUIDV7_TIMESTAMP",
+                &[json!(uuid::Uuid::new_v4().to_string())]
+            ),
+            Value::Null
+        );
+        assert_eq!(call("UUIDV7_TIMESTAMP", &[json!("nope")]), Value::Null);
+        assert_eq!(
+            call("ULID_TIMESTAMP", &[json!("01ARZ3NDEKTSV4RRFFQ69G5FAV")]),
+            json!(1_469_922_850_259u64)
+        );
+        assert_eq!(call("ULID_TIMESTAMP", &[json!("x")]), Value::Null);
+        assert_eq!(
+            call("SEMVER_COMPARE", &[json!("1.10.0"), json!("1.9.0")]),
+            json!(1)
+        );
+        assert_eq!(
+            call("SEMVER_COMPARE", &[json!("v1.0.0+b"), json!("1.0.0")]),
+            json!(0)
+        );
+        assert_eq!(
+            call("SEMVER_COMPARE", &[json!("1.0.0-rc.1"), json!("1.0.0")]),
+            json!(-1)
+        );
+        assert_eq!(
+            call("SEMVER_COMPARE", &[json!("1.0"), json!("1.0.0")]),
+            Value::Null
+        );
+        assert_eq!(
+            call("SEMVER_SATISFIES", &[json!("1.4.2"), json!("^1.2.0")]),
+            json!(true)
+        );
+        assert_eq!(
+            call("SEMVER_SATISFIES", &[json!("junk"), json!("^1.2.0")]),
+            json!(false)
+        );
+        assert!(evaluate("SEMVER_SATISFIES", &[json!("1.0.0"), json!("^^")]).is_err());
+    }
+
+    #[test]
+    fn phones() {
+        let n = |args: &[Value]| call("NORMALIZE_PHONE", args);
+        // France drops the trunk 0, Italy keeps it.
+        assert_eq!(
+            n(&[json!("06 12 34 56 78"), json!("FR")]),
+            json!("+33612345678")
+        );
+        assert_eq!(n(&[json!("+33 (0)6 12 34 56 78")]), json!("+33612345678"));
+        assert_eq!(
+            n(&[json!("06 1234 5678"), json!("IT")]),
+            json!("+390612345678")
+        );
+        assert_eq!(
+            n(&[json!("(202) 555-0143"), json!("us")]),
+            json!("+12025550143")
+        );
+        assert_eq!(
+            n(&[json!("0612345678"), json!("FR"), json!("international")]),
+            json!("+33 6 12 34 56 78")
+        );
+        assert_eq!(n(&[json!("12"), json!("FR")]), Value::Null);
+        assert_eq!(n(&[json!("0612345678")]), Value::Null);
+        assert_eq!(call("IS_PHONE", &[json!("+44 20 7946 0958")]), json!(true));
+        assert_eq!(call("IS_PHONE", &[json!("hello")]), json!(false));
+        assert_eq!(
+            call("PHONE_COUNTRY", &[json!("+44 20 7946 0958")]),
+            json!("GB")
+        );
+        assert!(evaluate("NORMALIZE_PHONE", &[json!("1"), json!("XX")]).is_err());
     }
 }

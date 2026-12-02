@@ -5,7 +5,7 @@
 //! - generate_window_key: Generate unique key for window function
 //! - extract_window_functions: Extract window functions from expression
 
-use crate::sdbql::ast::{Expression, TemplateStringPart, WindowSpec};
+use crate::sdbql::ast::{Expression, FrameBound, TemplateStringPart, WindowFrame, WindowSpec};
 use std::collections::HashSet;
 
 /// Check if an expression contains window functions
@@ -282,13 +282,36 @@ impl<'a> QueryExecutor<'a> {
 
         for partition_indices in partitions {
             let sorted = self.sort_partition(rows, &partition_indices, &spec.order_by)?;
-            let partition_values = self.compute_window_in_partition(
-                rows,
-                &sorted,
-                function,
-                arguments,
-                !spec.order_by.is_empty(),
-            )?;
+            let framed = spec.frame.as_deref().filter(|_| {
+                matches!(
+                    function.to_uppercase().as_str(),
+                    "SUM"
+                        | "AVG"
+                        | "COUNT"
+                        | "MIN"
+                        | "MAX"
+                        | "FIRST_VALUE"
+                        | "LAST_VALUE"
+                        | "NTH_VALUE"
+                )
+            });
+            let partition_values = match framed {
+                Some(frame) => self.compute_framed(
+                    rows,
+                    &sorted,
+                    function,
+                    arguments,
+                    frame,
+                    spec.order_by.first().is_none_or(|(_, asc)| *asc),
+                )?,
+                None => self.compute_window_in_partition(
+                    rows,
+                    &sorted,
+                    function,
+                    arguments,
+                    !spec.order_by.is_empty(),
+                )?,
+            };
             for ((original_idx, _), value) in sorted.iter().zip(partition_values) {
                 results[*original_idx] = value;
             }
@@ -622,6 +645,282 @@ impl<'a> QueryExecutor<'a> {
     }
 }
 
+/// A frame offset: a count of rows (`ROWS`) or a distance on the ORDER BY
+/// key (`RANGE`: a number, or an interval like `"7d"` in milliseconds).
+fn frame_offset(range: bool, v: &Value) -> DbResult<f64> {
+    let bad = || {
+        DbError::ExecutionError(if range {
+            format!("RANGE frame offset must be a number >= 0 or an interval like '7d', not {v}")
+        } else {
+            format!("ROWS frame offset must be an integer >= 0, not {v}")
+        })
+    };
+    match v {
+        Value::Number(n) if !range => n.as_u64().map(|n| n as f64).ok_or_else(bad),
+        Value::Number(n) => n.as_f64().filter(|f| *f >= 0.0).ok_or_else(bad),
+        Value::String(s) if range => Ok(super::builtins::timeseries::parse_interval_ms(s)? as f64),
+        _ => Err(bad()),
+    }
+}
+
+/// A RANGE key: a number, or a date as milliseconds; null sorts first, as
+/// its own peers.
+fn range_key(v: &Value) -> DbResult<f64> {
+    match v {
+        Value::Null => Ok(f64::NEG_INFINITY),
+        Value::Number(n) => Ok(n.as_f64().unwrap_or(0.0)),
+        Value::String(_) => Ok(super::utils::parse_datetime(v)
+            .map_err(|_| {
+                DbError::ExecutionError(format!(
+                    "RANGE frame: the ORDER BY key must be a number or a date, not {v}"
+                ))
+            })?
+            .timestamp_millis() as f64),
+        other => Err(DbError::ExecutionError(format!(
+            "RANGE frame: the ORDER BY key must be a number or a date, not {other}"
+        ))),
+    }
+}
+
+/// The running state of a framed SUM / AVG / COUNT: values enter at the
+/// frame's end and leave at its start.
+#[derive(Default)]
+struct Sliding {
+    floats: super::builtins::timeseries::RunningSum,
+    ints: i128,
+    /// Numbers in the frame, and how many of them are not integers.
+    numeric: usize,
+    fractional: usize,
+    non_null: usize,
+}
+
+impl Sliding {
+    fn apply(&mut self, v: &Value, sign: i64) {
+        if v.is_null() {
+            return;
+        }
+        let d = sign as isize;
+        self.non_null = (self.non_null as isize + d) as usize;
+        if let Some(x) = v.as_f64() {
+            self.numeric = (self.numeric as isize + d) as usize;
+            self.floats.add(x * sign as f64);
+            match v.as_i64() {
+                Some(i) => self.ints += i as i128 * sign as i128,
+                None => self.fractional = (self.fractional as isize + d) as usize,
+            }
+        }
+    }
+
+    fn value(&self, agg: &str) -> Value {
+        match agg {
+            "SUM" if self.fractional == 0 => i64::try_from(self.ints)
+                .map(Value::from)
+                .unwrap_or_else(|_| float(self.ints as f64)),
+            "SUM" => float(self.floats.value()),
+            "AVG" if self.numeric == 0 => Value::Null,
+            "AVG" if self.fractional == 0 => float(self.ints as f64 / self.numeric as f64),
+            "AVG" => float(self.floats.value() / self.numeric as f64),
+            _ => Value::Number(self.non_null.into()),
+        }
+    }
+}
+
+impl<'a> QueryExecutor<'a> {
+    /// A window aggregate over an explicit frame (card #1141): for each row,
+    /// the rows `[lo, hi)` of the partition that its frame covers. Both ends
+    /// only move forward, so SUM, AVG and COUNT slide (a value enters once
+    /// and leaves once) and MIN / MAX keep a monotonic queue: O(n) per
+    /// partition whatever the frame's width.
+    pub(super) fn compute_framed(
+        &self,
+        rows: &[Context],
+        sorted: &[(usize, Vec<Value>)],
+        function: &str,
+        arguments: &[Expression],
+        frame: &WindowFrame,
+        ascending: bool,
+    ) -> DbResult<Vec<Value>> {
+        let n = sorted.len();
+        if n == 0 {
+            return Ok(Vec::new());
+        }
+        let first_row = &rows[sorted[0].0];
+        let offset = |bound: &FrameBound| -> DbResult<f64> {
+            match bound.offset() {
+                Some(e) => {
+                    frame_offset(frame.range, &self.evaluate_expr_with_context(e, first_row)?)
+                }
+                None => Ok(0.0),
+            }
+        };
+        let (start_off, end_off) = (offset(&frame.start)?, offset(&frame.end)?);
+
+        // Each row's frame, [lo, hi).
+        let mut lo = vec![0usize; n];
+        let mut hi = vec![n; n];
+        if frame.range {
+            let sign = if ascending { 1.0 } else { -1.0 };
+            let keys: Vec<f64> = sorted
+                .iter()
+                .map(|(_, k)| {
+                    // Descending: negated, so the keys grow along the
+                    // partition (nulls, first ascending, are last).
+                    range_key(k.first().unwrap_or(&Value::Null)).map(|x| x * sign)
+                })
+                .collect::<DbResult<_>>()?;
+            let (mut a, mut b) = (0usize, 0usize);
+            for i in 0..n {
+                let from = match frame.start {
+                    FrameBound::UnboundedPreceding => f64::NEG_INFINITY,
+                    FrameBound::Preceding(_) => keys[i] - start_off,
+                    FrameBound::CurrentRow => keys[i],
+                    FrameBound::Following(_) => keys[i] + start_off,
+                    FrameBound::UnboundedFollowing => f64::INFINITY,
+                };
+                let to = match frame.end {
+                    FrameBound::UnboundedFollowing => f64::INFINITY,
+                    FrameBound::Following(_) => keys[i] + end_off,
+                    FrameBound::CurrentRow => keys[i],
+                    FrameBound::Preceding(_) => keys[i] - end_off,
+                    FrameBound::UnboundedPreceding => f64::NEG_INFINITY,
+                };
+                // Nulls are each other's peers only.
+                let (from, to) = if keys[i].is_infinite() {
+                    let open_start = matches!(frame.start, FrameBound::UnboundedPreceding);
+                    let open_end = matches!(frame.end, FrameBound::UnboundedFollowing);
+                    (
+                        if open_start {
+                            f64::NEG_INFINITY
+                        } else {
+                            keys[i]
+                        },
+                        if open_end { f64::INFINITY } else { keys[i] },
+                    )
+                } else {
+                    (from, to)
+                };
+                while a < n && keys[a] < from {
+                    a += 1;
+                }
+                while b < n && keys[b] <= to {
+                    b += 1;
+                }
+                lo[i] = a;
+                hi[i] = b.max(a);
+            }
+        } else {
+            let (s, e) = (start_off as usize, end_off as usize);
+            for i in 0..n {
+                lo[i] = match frame.start {
+                    FrameBound::UnboundedPreceding => 0,
+                    FrameBound::Preceding(_) => i.saturating_sub(s),
+                    FrameBound::CurrentRow => i,
+                    FrameBound::Following(_) => i.saturating_add(s).min(n),
+                    FrameBound::UnboundedFollowing => n,
+                };
+                hi[i] = match frame.end {
+                    FrameBound::UnboundedFollowing => n,
+                    FrameBound::Following(_) => i.saturating_add(e).saturating_add(1).min(n),
+                    FrameBound::CurrentRow => i + 1,
+                    FrameBound::Preceding(_) => (i + 1).saturating_sub(e),
+                    FrameBound::UnboundedPreceding => 0,
+                }
+                .max(lo[i]);
+            }
+        }
+
+        let func = function.to_uppercase();
+        let mut values = Vec::with_capacity(n);
+        for (pos, (idx, _)) in sorted.iter().enumerate() {
+            if pos % WINDOW_BUDGET_INTERVAL == 0 {
+                self.check_budget(rows.len())?;
+            }
+            values.push(self.window_arg(arguments, 0, &rows[*idx])?);
+        }
+
+        let mut results = Vec::with_capacity(n);
+        match func.as_str() {
+            "FIRST_VALUE" | "LAST_VALUE" | "NTH_VALUE" => {
+                let nth = if func == "NTH_VALUE" {
+                    let k = self.window_int_arg("NTH_VALUE", arguments, 1, first_row, 0)?;
+                    if k < 1 {
+                        return Err(DbError::ExecutionError(
+                            "NTH_VALUE: position must be a positive integer (1-based)".to_string(),
+                        ));
+                    }
+                    (k - 1) as usize
+                } else {
+                    0
+                };
+                for i in 0..n {
+                    let at = match func.as_str() {
+                        "LAST_VALUE" => hi[i].checked_sub(1).filter(|&j| j >= lo[i]),
+                        _ => Some(lo[i] + nth).filter(|&j| j < hi[i]),
+                    };
+                    results.push(at.map_or(Value::Null, |j| values[j].clone()));
+                }
+            }
+            agg @ ("MIN" | "MAX") => {
+                // Indices whose values may still be the extreme, best first.
+                // MIN keeps the first minimum, MAX the last maximum, as the
+                // unframed aggregates do.
+                let mut queue: std::collections::VecDeque<usize> = Default::default();
+                let (mut a, mut b) = (0usize, 0usize);
+                for i in 0..n {
+                    while b < hi[i] {
+                        if b >= lo[i].max(a) && !values[b].is_null() {
+                            while let Some(&last) = queue.back() {
+                                let cmp = compare_values(&values[last], &values[b]);
+                                let drop = if agg == "MIN" {
+                                    cmp == std::cmp::Ordering::Greater
+                                } else {
+                                    cmp != std::cmp::Ordering::Greater
+                                };
+                                if !drop {
+                                    break;
+                                }
+                                queue.pop_back();
+                            }
+                            queue.push_back(b);
+                        }
+                        b += 1;
+                    }
+                    a = a.max(lo[i]);
+                    while queue.front().is_some_and(|&j| j < a) {
+                        queue.pop_front();
+                    }
+                    results.push(
+                        queue
+                            .front()
+                            .filter(|_| lo[i] < hi[i])
+                            .map_or(Value::Null, |&j| values[j].clone()),
+                    );
+                }
+            }
+            agg => {
+                let mut state = Sliding::default();
+                let (mut a, mut b) = (0usize, 0usize);
+                for i in 0..n {
+                    while b < hi[i] {
+                        if b >= a {
+                            state.apply(&values[b], 1);
+                        }
+                        b += 1;
+                    }
+                    while a < lo[i] {
+                        if a < b {
+                            state.apply(&values[a], -1);
+                        }
+                        a += 1;
+                    }
+                    results.push(state.value(agg));
+                }
+            }
+        }
+        Ok(results)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -639,6 +938,7 @@ mod tests {
         let spec = WindowSpec {
             partition_by: vec![],
             order_by: vec![(field("x", "d"), true)],
+            frame: None,
         };
         let ab = generate_window_key("SUM", &[field("x", "ab")], &spec);
         let ba = generate_window_key("SUM", &[field("x", "ba")], &spec);
@@ -647,10 +947,12 @@ mod tests {
         let p_then_o = WindowSpec {
             partition_by: vec![field("x", "a")],
             order_by: vec![(field("x", "b"), true)],
+            frame: None,
         };
         let o_then_p = WindowSpec {
             partition_by: vec![field("x", "b")],
             order_by: vec![(field("x", "a"), true)],
+            frame: None,
         };
         assert_ne!(
             generate_window_key("RANK", &[], &p_then_o),

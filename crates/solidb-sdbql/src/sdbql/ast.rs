@@ -1310,6 +1310,10 @@ impl Expression {
                 arguments.iter().for_each(&mut *f);
                 over_clause.partition_by.iter().for_each(&mut *f);
                 over_clause.order_by.iter().for_each(|(e, _)| f(e));
+                if let Some(frame) = &over_clause.frame {
+                    frame.start.offset().into_iter().for_each(&mut *f);
+                    frame.end.offset().into_iter().for_each(&mut *f);
+                }
             }
             Expression::TemplateString { parts } => {
                 for p in parts {
@@ -1362,6 +1366,54 @@ pub struct WindowSpec {
     /// ORDER BY within the window (optional) - defines row ordering within each partition
     /// Each tuple is (expression, ascending)
     pub order_by: Vec<(Expression, bool)>,
+    /// `ROWS | RANGE BETWEEN … AND …` (card #1141). Without one, an
+    /// aggregate runs from the partition start to the current row when
+    /// there is an ORDER BY, over the whole partition when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<Box<WindowFrame>>,
+}
+
+/// The rows a window aggregate reads for each row (card #1141).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WindowFrame {
+    /// `RANGE`: bounds are distances on the (single) ORDER BY key, a number
+    /// or a date (an interval like `"7d"` for a date); `ROWS`: counts of
+    /// rows.
+    pub range: bool,
+    pub start: FrameBound,
+    pub end: FrameBound,
+}
+
+/// One end of a [`WindowFrame`]. The offsets are constants (a literal or a
+/// bind variable).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum FrameBound {
+    UnboundedPreceding,
+    Preceding(Box<Expression>),
+    CurrentRow,
+    Following(Box<Expression>),
+    UnboundedFollowing,
+}
+
+impl FrameBound {
+    /// Its place in SQL's order of bounds: a frame may not start at a later
+    /// kind of bound than it ends at.
+    pub fn rank(&self) -> u8 {
+        match self {
+            Self::UnboundedPreceding => 0,
+            Self::Preceding(_) => 1,
+            Self::CurrentRow => 2,
+            Self::Following(_) => 3,
+            Self::UnboundedFollowing => 4,
+        }
+    }
+
+    pub fn offset(&self) -> Option<&Expression> {
+        match self {
+            Self::Preceding(e) | Self::Following(e) => Some(e.as_ref()),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

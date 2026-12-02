@@ -899,6 +899,37 @@ LAST_VALUE(doc.amount) OVER (
   }</code></pre>
             </div>
 
+            <div id="window-frames" class="bg-gray-800/30 rounded-lg border border-white/5 p-4 mt-4 scroll-mt-24">
+              <h5 class="text-amber-300 font-bold mb-2 text-sm">Window Frames: ROWS and RANGE</h5>
+              <p class="text-xs text-gray-400 mb-2">
+                After <code>ORDER BY</code>, a frame says which rows an aggregate reads for each row: <code>ROWS BETWEEN &lt;start&gt; AND &lt;end&gt;</code> counts rows, <code>RANGE BETWEEN &lt;start&gt; AND &lt;end&gt;</code> measures a distance on the ORDER BY key. A bound is <code>UNBOUNDED PRECEDING</code>, <code>n PRECEDING</code>, <code>CURRENT ROW</code>, <code>n FOLLOWING</code> or <code>UNBOUNDED FOLLOWING</code>; <code>n</code> is a literal or a bind variable. <code>ROWS 6 PRECEDING</code> is short for <code>ROWS BETWEEN 6 PRECEDING AND CURRENT ROW</code>.
+              </p>
+              <pre><code class="language-sql text-xs">FOR d IN daily_sales
+  SORT d.day
+  RETURN {
+    day: d.day,
+    -- the 7 rows ending at this one
+    avg7:   AVG(d.revenue) OVER (ORDER BY d.day ROWS BETWEEN 6 PRECEDING AND CURRENT ROW),
+    -- the previous, this and the next row
+    around: SUM(d.revenue) OVER (ORDER BY d.day ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING),
+    -- every row with a date within 7 days before this one, gaps included
+    week:   SUM(d.revenue) OVER (ORDER BY d.day RANGE BETWEEN "7d" PRECEDING AND CURRENT ROW),
+    peak1h: MAX(d.revenue) OVER (ORDER BY d.day RANGE BETWEEN "1h" PRECEDING AND CURRENT ROW)
+  }</code></pre>
+              <ul class="text-xs text-gray-400 mt-3 space-y-1 list-disc pl-5">
+                <li>Frames apply to <code>SUM</code>, <code>AVG</code>, <code>COUNT</code>, <code>MIN</code>, <code>MAX</code>, <code>FIRST_VALUE</code>, <code>LAST_VALUE</code> and <code>NTH_VALUE</code>. Ranking functions, <code>LAG</code> and <code>LEAD</code> ignore them.</li>
+                <li><code>RANGE</code> with an offset needs exactly one ORDER BY key, a number or a date. For a date, the offset is an interval (<code>"2d"</code>, <code>"1h"</code>) or a number of milliseconds. A key that is neither is an error. Rows with a null key are peers of each other only. <code>DESC</code> reverses <code>PRECEDING</code> and <code>FOLLOWING</code> along with the order.</li>
+                <li>A frame may not start after it ends (<code>ROWS BETWEEN CURRENT ROW AND 1 PRECEDING</code> is a parse error). A frame that holds no row gives <code>null</code> for <code>AVG</code>, <code>MIN</code>, <code>MAX</code> and the <code>*_VALUE</code> functions, and <code>0</code> for <code>SUM</code> and <code>COUNT</code>.</li>
+                <li>Without a frame nothing changes: with an ORDER BY, an aggregate runs from the partition start to the current row; without one, it covers the whole partition.</li>
+                <li>Each partition is read once, whatever the frame's width: sums slide (a value enters once and leaves once), and <code>MIN</code> / <code>MAX</code> keep a monotonic queue.</li>
+              </ul>
+              <pre><code class="language-sql text-xs">FOR d IN [{at: "2026-12-01", v: 1}, {at: "2026-12-02", v: 2}, {at: "2026-12-04", v: 4},
+          {at: "2026-12-05", v: 8}, {at: null, v: 16}]
+  SORT d.at
+  RETURN SUM(d.v) OVER (ORDER BY d.at RANGE BETWEEN "2d" PRECEDING AND CURRENT ROW)
+-- [16, 1, 3, 6, 12]   (the null date first, alone in its frame)</code></pre>
+            </div>
+
             <div class="bg-gray-800/30 rounded-lg border border-white/5 p-4 mt-4">
               <h5 class="text-amber-300 font-bold mb-2 text-sm">Practical Example: Compare to Previous</h5>
               <pre><code class="language-sql text-xs">-- Calculate day-over-day change
@@ -929,7 +960,7 @@ FOR o IN orders
 
             <p class="text-xs text-gray-500 mt-4">
               <span class="text-amber-400 font-bold">Supported Functions:</span>
-              ROW_NUMBER, RANK, DENSE_RANK, NTILE, PERCENT_RANK, CUME_DIST, LAG, LEAD, FIRST_VALUE, LAST_VALUE, NTH_VALUE, SUM, AVG, COUNT, MIN, MAX
+              ROW_NUMBER, RANK, DENSE_RANK, NTILE, PERCENT_RANK, CUME_DIST, LAG, LEAD, FIRST_VALUE, LAST_VALUE, NTH_VALUE, SUM, AVG, COUNT, MIN, MAX (the last eight with a <a href="#window-frames" class="text-amber-300 hover:text-amber-200">ROWS / RANGE frame</a>)
             </p>
           </div>
         </div>

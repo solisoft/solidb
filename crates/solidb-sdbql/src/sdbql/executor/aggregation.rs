@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
-use super::builtins::approx::Hll;
+use super::builtins::approx::{Hll, QuantileSketch};
 use super::builtins::array::as_int;
 use super::builtins::math::{median_of, percentile_of, Moments};
 use super::datum::Datum;
@@ -265,6 +265,11 @@ pub(super) enum AggKind {
     /// `OBJECT_AGG(key, value)`: `{ [key]: value }` over the group's rows;
     /// a null key is skipped, a repeated key keeps the latest row's value.
     ObjectAgg,
+    /// `APPROX_PERCENTILE(x, p)` / `APPROX_PERCENTILES(x, [p, …])` (card
+    /// #1142): from a bounded sketch, within 1 %, in O(1) memory per group.
+    ApproxPercentile {
+        many: bool,
+    },
 }
 
 impl AggKind {
@@ -316,6 +321,8 @@ impl AggKind {
             "DEC_AVG" => Self::DecAvg,
             "PERCENTILES" => Self::Percentiles,
             "OBJECT_AGG" => Self::ObjectAgg,
+            "APPROX_PERCENTILE" => Self::ApproxPercentile { many: false },
+            "APPROX_PERCENTILES" => Self::ApproxPercentile { many: true },
             _ => return None,
         })
     }
@@ -564,6 +571,11 @@ pub(super) enum AggregateAccumulator {
     /// `OBJECT_AGG`: per key, the ordinal of its first row (the key's
     /// place), and the latest row's ordinal and value.
     Object(HashMap<String, (u64, u64, Value)>),
+    /// `APPROX_PERCENTILE` / `APPROX_PERCENTILES`: the group's sketch.
+    Quantiles {
+        sketch: QuantileSketch,
+        many: bool,
+    },
 }
 
 /// What a shard sends of an accumulator whose state merges exactly
@@ -613,6 +625,11 @@ pub enum AccState {
         digits: u32,
         bad: Option<String>,
     },
+    // Appended (card #1142).
+    Quantiles {
+        sketch: QuantileSketch,
+        many: bool,
+    },
 }
 
 impl AggregateAccumulator {
@@ -644,6 +661,7 @@ impl AggregateAccumulator {
                 | AggKind::DecMin
                 | AggKind::DecMax
                 | AggKind::DecAvg
+                | AggKind::ApproxPercentile { .. }
         )
     }
 
@@ -696,6 +714,10 @@ impl AggregateAccumulator {
                 count: *count,
                 digits: *digits,
                 bad: bad.clone(),
+            },
+            Self::Quantiles { sketch, many } => AccState::Quantiles {
+                sketch: sketch.clone(),
+                many: *many,
             },
             _ => return None,
         })
@@ -755,6 +777,7 @@ impl AggregateAccumulator {
                     bad: Some(format!("DEC_AVG: a shard sent '{sum}', not a decimal")),
                 },
             },
+            AccState::Quantiles { sketch, many } => Self::Quantiles { sketch, many },
         }
     }
 
@@ -893,6 +916,10 @@ impl AggregateAccumulator {
             },
             AggKind::Percentiles => Self::Percentiles(Vec::new()),
             AggKind::ObjectAgg => Self::Object(HashMap::new()),
+            AggKind::ApproxPercentile { many } => Self::Quantiles {
+                sketch: QuantileSketch::default(),
+                many,
+            },
         }
     }
 
@@ -1100,8 +1127,7 @@ impl AggregateAccumulator {
                     return false;
                 }
                 if let Some(v) = value.filter(|v| !v.is_null()) {
-                    let v = v.into_value();
-                    match super::builtins::decimal::parse("DEC_SUM", &v) {
+                    match datum_decimal("DEC_SUM", &v) {
                         Ok(Some(d)) => match sum.checked_add(d) {
                             Some(total) => *sum = total,
                             None => {
@@ -1112,9 +1138,7 @@ impl AggregateAccumulator {
                             }
                         },
                         Ok(None) => {}
-                        // The message alone: the query's error wraps it.
-                        Err(DbError::ExecutionError(why)) => *bad = Some(why),
-                        Err(e) => *bad = Some(e.to_string()),
+                        Err(why) => *bad = Some(why),
                     }
                 }
                 false
@@ -1134,14 +1158,14 @@ impl AggregateAccumulator {
                 let Some(v) = value.filter(|v| !v.is_null()) else {
                     return false;
                 };
-                let v = v.into_value();
-                match decimal_of(name, &v) {
+                match datum_decimal(name, &v) {
                     Ok(Some(d)) => {
+                        // The value is copied only when it is the new best.
                         if best
                             .as_ref()
                             .is_none_or(|(b, _, _)| super::builtins::decimal::better(*max, d, *b))
                         {
-                            *best = Some((d, v, ordinal));
+                            *best = Some((d, v.into_value(), ordinal));
                         }
                     }
                     Ok(None) => {}
@@ -1159,7 +1183,7 @@ impl AggregateAccumulator {
                     return false;
                 }
                 if let Some(v) = value.filter(|v| !v.is_null()) {
-                    match decimal_of("DEC_AVG", &v.into_value()) {
+                    match datum_decimal("DEC_AVG", &v) {
                         Ok(Some(d)) => match sum.checked_add(d) {
                             Some(total) => {
                                 *sum = total;
@@ -1181,6 +1205,12 @@ impl AggregateAccumulator {
                 }
                 None => false,
             },
+            Self::Quantiles { sketch, .. } => {
+                if let Some(n) = value.as_ref().and_then(Datum::as_f64) {
+                    sketch.add(n);
+                }
+                false
+            }
             Self::Object(entries) => {
                 let Some((key, value)) = value.and_then(pair_of) else {
                     return false;
@@ -1271,7 +1301,19 @@ impl AggregateAccumulator {
             "DEC_AVG" => {
                 super::builtins::decimal::avg_rounding("DEC_AVG", options.first(), options.get(1))?;
             }
-            "PERCENTILES" if !options.first().is_some_and(Value::is_array) => {
+            "APPROX_PERCENTILE"
+                if !options
+                    .first()
+                    .and_then(Value::as_f64)
+                    .is_some_and(|p| (0.0..=100.0).contains(&p)) =>
+            {
+                return Err(DbError::ExecutionError(
+                    "APPROX_PERCENTILE: the rank is a number from 0 to 100".to_string(),
+                ));
+            }
+            "PERCENTILES" | "APPROX_PERCENTILES"
+                if !options.first().is_some_and(Value::is_array) =>
+            {
                 return Err(DbError::ExecutionError(
                     "PERCENTILES: the ranks are an array of numbers from 0 to 100, like \
                      [50, 95, 99]"
@@ -1575,6 +1617,10 @@ impl AggregateAccumulator {
             },
             Self::Percentiles(nums) => Self::Percentiles(nums.clone()),
             Self::Object(entries) => Self::Object(entries.clone()),
+            Self::Quantiles { sketch, many } => Self::Quantiles {
+                sketch: sketch.clone(),
+                many: *many,
+            },
             Self::Ordered {
                 items,
                 desc,
@@ -1643,6 +1689,7 @@ impl AggregateAccumulator {
                 | AggKind::DecAvg
                 | AggKind::Percentiles
                 | AggKind::ObjectAgg
+                | AggKind::ApproxPercentile { .. }
         )
     }
 
@@ -1877,6 +1924,10 @@ impl AggregateAccumulator {
                 a.extend(b);
                 0
             }
+            (Self::Quantiles { sketch, .. }, Self::Quantiles { sketch: other, .. }) => {
+                sketch.merge(&other);
+                0
+            }
             (Self::Object(a), Self::Object(b)) => {
                 let mut dropped = 0;
                 for (key, (first, last, value)) in b {
@@ -1990,6 +2041,20 @@ impl AggregateAccumulator {
                     .unwrap_or(Value::Null)
             }
             Self::Percentiles(mut nums) => Self::percentiles(&mut nums, options),
+            Self::Quantiles { sketch, many } => {
+                let at = |p: &Value| {
+                    p.as_f64()
+                        .and_then(|p| sketch.quantile(p))
+                        .map_or(Value::Null, float_value)
+                };
+                match (many, options.first()) {
+                    (true, Some(Value::Array(ranks))) => {
+                        Value::Array(ranks.iter().map(at).collect())
+                    }
+                    (false, Some(p)) => at(p),
+                    _ => Value::Null,
+                }
+            }
             Self::Object(entries) => {
                 let mut entries: Vec<_> = entries.into_iter().collect();
                 entries.sort_by_key(|(_, (first, _, _))| *first);
@@ -2031,8 +2096,33 @@ impl AggregateAccumulator {
 
 /// A decimal of a `DEC_` aggregate, or why the value is not one (the
 /// message alone: the query's error wraps it).
-fn decimal_of(name: &str, v: &Value) -> Result<Option<rust_decimal::Decimal>, String> {
-    match super::builtins::decimal::parse(name, v) {
+fn datum_decimal(name: &str, v: &Datum<'_>) -> Result<Option<rust_decimal::Decimal>, String> {
+    // Text is read where it lies, with no copy (card #1148): the typed
+    // reads hand the stored bytes.
+    let owned;
+    let value: &Value = match v {
+        Datum::Null => return Ok(None),
+        Datum::Str(s) => {
+            if let Some(d) = super::builtins::decimal::text_to_decimal(s) {
+                return Ok(Some(d));
+            }
+            owned = Value::String((*s).to_string());
+            &owned
+        }
+        Datum::Num(n) => {
+            if let Some(i) = n.as_i64() {
+                return Ok(Some(rust_decimal::Decimal::from(i)));
+            }
+            owned = Value::Number(n.clone());
+            &owned
+        }
+        Datum::Bool(b) => {
+            owned = Value::Bool(*b);
+            &owned
+        }
+        Datum::Val(v) => v.as_ref(),
+    };
+    match super::builtins::decimal::parse(name, value) {
         Ok(d) => Ok(d),
         Err(DbError::ExecutionError(why)) => Err(why),
         Err(e) => Err(e.to_string()),

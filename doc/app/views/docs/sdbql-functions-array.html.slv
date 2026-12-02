@@ -452,6 +452,14 @@ RETURN {ship: split.pass, backorder: split.fail}</code></pre>
                   <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN SCAN([1, 2, 3, 4], (acc, x) -&gt; acc + x, 0)        --[1, 3, 6, 10]
 RETURN SCAN(prices, (hi, p) -&gt; MAX([hi, p]), 0)  -- running high</code></pre>
                 </div>
+                <div id="fn-TOP_K" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5">
+                  <code class="block text-sm font-bold text-white bg-orange-500/20 border-orange-500/30 px-2 py-1 rounded border w-fit mb-3">TOP_K(arr, k, key?, order?)</code>
+                  <p class="text-sm text-gray-400 mb-3">The <code>k</code> items with the largest keys, best first (<code>order</code> <code>"desc"</code>, the default), or the smallest (<code>"asc"</code>). The key is a lambda, an attribute path, or nothing (the items themselves); of equal keys the earlier item comes first. Only the <code>k</code> kept are sorted, where <code>TAKE(SORT_BY(arr, f), k)</code> sorts everything. Also in a pipeline: <code>arr |&gt; TOP_K(3, x -&gt; x.score)</code>.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">LET items = [{n: "a", s: 3}, {n: "b", s: 9}, {n: "c", s: 9}, {n: "d", s: 1}]
+RETURN TOP_K(items, 2, i -&gt; i.s)[*].n        --["b", "c"]
+RETURN TOP_K(items, 2, "s", "asc")[*].n      --["d", "a"]
+RETURN TOP_K([5, 1, 4], 2)                   --[5, 4]</code></pre>
+                </div>
                 <div id="fn-WINDOW_BY" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5">
                   <code class="block text-sm font-bold text-white bg-orange-500/20 px-2 py-1 rounded border border-orange-500/30 w-fit mb-3">WINDOW_BY(arr, part?, order)</code>
                   <p class="text-sm text-gray-400 mb-3">Adds <code>row_number</code> per partition. Query analytics stay <code>RANK() OVER (…)</code>.</p>

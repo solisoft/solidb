@@ -927,6 +927,7 @@ impl Parser {
                         "PERCENTILE" | "QUANTILE" | "PERCENTILES" => 2,
                         "STRING_AGG" | "GROUP_CONCAT" => 2,
                         "DEC_AVG" => 2,
+                        "APPROX_PERCENTILE" | "APPROX_PERCENTILES" => 1,
                         _ => 0,
                     };
                     if options.len() == most {

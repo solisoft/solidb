@@ -1058,6 +1058,17 @@ impl<'a> QueryExecutor<'a> {
                 }
                 Ok(split.finish())
             }
+            "TOP_K" => {
+                // TOP_K(arr, k, x -> key, order?): `extra` is [k, order?].
+                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut keyed = Vec::with_capacity(arr.len());
+                for item in arr {
+                    keyed.push(scope.eval_keep(self, body, item)?);
+                }
+                let mut extra = extra.into_iter();
+                let k = extra.next().unwrap_or(Value::Null);
+                super::builtins::array::top_k(keyed, &k, extra.next().as_ref())
+            }
             "SCAN" => {
                 // REDUCE that keeps every step: SCAN([1, 2, 3], (acc, x) ->
                 // acc + x, 0) is [1, 3, 6] (the initial value is not in it).

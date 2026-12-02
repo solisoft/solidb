@@ -352,6 +352,29 @@ RETURN COMPACT({a: [1, null], b: {c: null}}, true)  --{a: [1], b: {}}</code></pr
 --{"a.b": 1, "a.c.d": [1, 2], "e": "x"}
 RETURN UNFLATTEN_OBJECT({"x.y": 1, "x.z": 2})  --{x: {y: 1, z: 2}}</code></pre>
               </div>
+              <div id="fn-JSON_PATCH" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-JSON_PATCH" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-gray-700 border-gray-600 px-2 py-1 rounded border w-fit mb-3">JSON_PATCH(doc, operations)</code>
+                <p class="text-sm text-gray-400 mb-3">The document after an RFC 6902 patch: <code>add</code>, <code>remove</code>, <code>replace</code>, <code>copy</code>, <code>move</code> and <code>test</code> operations, paths as JSON Pointers (<code>/b/c/-</code> appends to an array). All or nothing: a failed <code>test</code>, a missing path, an unknown operation or a path that does not start with <code>/</code> is an error naming the operation (wrap it in <code>TRY()</code> to get null instead). <code>add</code> or <code>replace</code> at <code>""</code> replaces the whole document.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN JSON_PATCH({a: 1, b: {c: [1, 2]}, d: "x"}, [
+  {op: "replace", path: "/a", value: 2},
+  {op: "add", path: "/b/c/-", value: 3},
+  {op: "remove", path: "/d"}
+])                                            --{a: 2, b: {c: [1, 2, 3]}}</code></pre>
+              </div>
+              <div id="fn-MERGE_PATCH" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-MERGE_PATCH" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-gray-700 border-gray-600 px-2 py-1 rounded border w-fit mb-3">MERGE_PATCH(doc, patch)</code>
+                <p class="text-sm text-gray-400 mb-3">The document after an RFC 7386 merge patch: objects merge key by key, a <code>null</code> in the patch removes the key, any other value replaces it (a patch that is not an object replaces the document). Unlike <code>MERGE_RECURSIVE</code>, it can delete.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN MERGE_PATCH({a: "b", c: {d: "e", f: "g"}}, {a: "z", c: {f: null}})
+--{a: "z", c: {d: "e"}}</code></pre>
+              </div>
+              <div id="fn-RENAME_KEYS" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-RENAME_KEYS" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-gray-700 border-gray-600 px-2 py-1 rounded border w-fit mb-3">RENAME_KEYS(obj, {old: "new", …})</code>
+                <p class="text-sm text-gray-400 mb-3">The object with its top-level keys renamed. A key the object lacks is ignored; when the new name is already a key, the renamed value replaces it.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN RENAME_KEYS({fname: "Ann"}, {fname: "first_name"})  --{first_name: "Ann"}</code></pre>
+              </div>
               <div id="fn-EXISTS" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
                 <a href="#fn-EXISTS" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
                 <code class="block text-sm font-bold text-white bg-gray-700 px-2 py-1 rounded border border-gray-600 w-fit mb-3">EXISTS(path, "type"?, typeName?)</code>
@@ -690,6 +713,14 @@ RETURN EMBED(doc.body, { provider: "openai" })</code></pre>
                 <p class="text-sm text-gray-400 mb-3">Generates a Lexicographically Sortable Identifier.</p>
                 <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN ULID()
 --"01ARZ3NDEKTSV4RR..."</code></pre>
+              </div>
+              <div id="fn-UUIDV7_TIMESTAMP" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-UUIDV7_TIMESTAMP" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-indigo-500/20 border-indigo-500/30 px-2 py-1 rounded border w-fit mb-3">UUIDV7_TIMESTAMP(uuid) / ULID_TIMESTAMP(ulid)</code>
+                <p class="text-sm text-gray-400 mb-3">When a UUIDv7 or a ULID was made, in milliseconds since the epoch: the creation time of a document whose key is one, without a field of its own. Null for text that is not one (a UUIDv4 has no time). <code>DATE_ISO8601</code> turns it into a date.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN ULID_TIMESTAMP("01ARZ3NDEKTSV4RRFFQ69G5FAV")   --1469922850259
+RETURN DATE_ISO8601(UUIDV7_TIMESTAMP(doc._key))
+RETURN UUIDV7_TIMESTAMP(UUID())                      --null (a v4)</code></pre>
               </div>
               <div id="fn-NANOID" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
                 <a href="#fn-NANOID" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-gray-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>

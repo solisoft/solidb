@@ -788,3 +788,43 @@ fn business_dates() {
         ])
     );
 }
+
+#[test]
+fn top_k_sessions_patches_versions_and_keys() {
+    let (engine, _tmp) = create_test_engine();
+    let row = execute_single(
+        &engine,
+        r#"LET items = [{n: "a", s: 3}, {n: "b", s: 9}, {n: "c", s: 9}, {n: "d", s: 1}]
+           RETURN [
+             TOP_K(items, 2, i -> i.s)[*].n,
+             TOP_K(items, 2, "s", "asc")[*].n,
+             TOP_K([5, 1, 4], 2),
+             items |> TOP_K(1, i -> i.s),
+             SESSIONIZE([{t: 0}, {t: 1000}, {t: 9000}], "5s")[*].count,
+             JSON_PATCH({a: 1}, [{op: "add", path: "/b", value: 2}]),
+             MERGE_PATCH({a: 1, b: {c: 2}}, {b: {c: null}}),
+             RENAME_KEYS({fname: "Ann"}, {fname: "first_name"}),
+             SEMVER_SATISFIES("1.4.2", "^1.2.0 || >=3"),
+             SEMVER_COMPARE("1.10.0", "1.9.0"),
+             ULID_TIMESTAMP("01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+             (FOR a IN ["100.00", "9.00", "-1", "10.5"] SORT DEC_KEY(a) RETURN a)
+           ]"#,
+    );
+    assert_eq!(
+        row,
+        json!([
+            ["b", "c"],
+            ["d", "a"],
+            [5, 4],
+            [{"n": "b", "s": 9}],
+            [2, 1],
+            {"a": 1, "b": 2},
+            {"a": 1, "b": {}},
+            {"first_name": "Ann"},
+            true,
+            1,
+            1_469_922_850_259u64,
+            ["-1", "9.00", "10.5", "100.00"]
+        ])
+    );
+}

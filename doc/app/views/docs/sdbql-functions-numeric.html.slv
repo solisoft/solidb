@@ -522,6 +522,15 @@ RETURN DEC_AVG(["10", "20", "20"], 2)   --"16.67"</code></pre>
 RETURN DEC_FORMAT("1234567.125", 2, "de")             --"1.234.567,12"
 RETURN DEC_FORMAT("1234567.125", 2, "de", "half_up")  --"1.234.567,13"</code></pre>
               </div>
+              <div id="fn-DEC_KEY" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                <a href="#fn-DEC_KEY" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-emerald-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                <code class="block text-sm font-bold text-white bg-emerald-500/20 border-emerald-500/30 px-2 py-1 rounded border w-fit mb-3">DEC_KEY(a)</code>
+                <p class="text-sm text-gray-400 mb-3">A text key that sorts as the decimal does, for <code>SORT</code> and comparisons: amounts stored as text sort as text (<code>"100.00"</code> before <code>"9.00"</code>), their keys sort as numbers. Equal decimals (<code>"2.5"</code>, <code>"2.50"</code>) have one key; null gives null; a float is refused, as by the other <code>DEC_</code> functions. The key is for ordering only: return the amount itself.</p>
+                <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">FOR a IN ["100.00", "9.00", "-1", "10.5"]
+  SORT DEC_KEY(a)
+  RETURN a                          --["-1", "9.00", "10.5", "100.00"]
+FOR l IN lines SORT DEC_KEY(l.amount) DESC LIMIT 10 RETURN l</code></pre>
+              </div>
             </div>
           </div>
         </div>

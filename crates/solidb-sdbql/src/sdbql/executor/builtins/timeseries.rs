@@ -27,6 +27,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
         "CUMULATIVE_SUM" => Ok(Some(cumulative_sum(args)?)),
         "WIDTH_BUCKET" => Ok(Some(width_bucket(args)?)),
         "HISTOGRAM" => Ok(Some(histogram(args)?)),
+        "SESSIONIZE" => Ok(Some(sessionize(args)?)),
         _ => Ok(None),
     }
 }
@@ -411,13 +412,13 @@ fn float_or_null(f: Option<f64>) -> Value {
 /// sliding window does not drift: the sum of the window `[1, 1, 1]` after
 /// large values is still 3.
 #[derive(Default)]
-struct RunningSum {
+pub struct RunningSum {
     sum: f64,
     c: f64,
 }
 
 impl RunningSum {
-    fn add(&mut self, x: f64) {
+    pub fn add(&mut self, x: f64) {
         let t = self.sum + x;
         if self.sum.abs() >= x.abs() {
             self.c += (self.sum - t) + x;
@@ -426,7 +427,7 @@ impl RunningSum {
         }
         self.sum = t;
     }
-    fn value(&self) -> f64 {
+    pub fn value(&self) -> f64 {
         self.sum + self.c
     }
 }
@@ -698,6 +699,89 @@ fn width_bucket(args: &[Value]) -> DbResult<Value> {
         ((lo - v) / (lo - hi) * n as f64).floor() as u64 + 1
     };
     Ok(Value::from(bucket.min(n + 1)))
+}
+
+/// `SESSIONIZE(events, gap, [time path])` (card #1145): the events cut into
+/// sessions wherever more than `gap` (an interval like `"30m"`, or
+/// milliseconds) passes between two of them, in time order:
+/// `[{start, end, duration, count, events}]`, `start` and `end` the first
+/// and last event's time as stored, `duration` in milliseconds. The time is
+/// read at the path (`t`, `ts`, `time` or `at` by default; a number is
+/// milliseconds, text a date); an event without one is left out.
+fn sessionize(args: &[Value]) -> DbResult<Value> {
+    const NAME: &str = "SESSIONIZE";
+    if args.len() < 2 || args.len() > 3 {
+        return Err(DbError::ExecutionError(format!(
+            "{NAME} requires 2-3 arguments: events, gap (like '30m'), [time path]"
+        )));
+    }
+    let events = match &args[0] {
+        Value::Null => return Ok(Value::Null),
+        Value::Array(a) => a,
+        _ => {
+            return Err(DbError::ExecutionError(format!(
+                "{NAME}: expects an array of events"
+            )))
+        }
+    };
+    let gap = match &args[1] {
+        Value::String(s) => parse_interval_ms(s)?,
+        v => v.as_i64().filter(|g| *g >= 0).ok_or_else(|| {
+            DbError::ExecutionError(format!(
+                "{NAME}: the gap is an interval like '30m' or milliseconds >= 0"
+            ))
+        })?,
+    };
+    let path = match args.get(2) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(p)) => Some(p.as_str()),
+        Some(_) => {
+            return Err(DbError::ExecutionError(format!(
+                "{NAME}: the time path is text, like \"at\""
+            )))
+        }
+    };
+    let mut timed: Vec<(i64, usize, &Value, &Value)> = Vec::with_capacity(events.len());
+    for (i, e) in events.iter().enumerate() {
+        let raw = match path {
+            Some(p) => super::misc::lookup_path(e, p),
+            None => ["t", "ts", "time", "at"].iter().find_map(|k| e.get(*k)),
+        };
+        let Some(raw) = raw.filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let ms = match raw {
+            Value::Number(n) => n.as_f64().map(|f| f.floor() as i64).unwrap_or(0),
+            other => crate::sdbql::executor::utils::parse_datetime(other)
+                .map_err(|_| {
+                    DbError::ExecutionError(format!(
+                        "{NAME}: event {i} has a time that is neither milliseconds nor a date: \
+                         {other}"
+                    ))
+                })?
+                .timestamp_millis(),
+        };
+        timed.push((ms, i, raw, e));
+    }
+    timed.sort_by_key(|(ms, i, _, _)| (*ms, *i));
+    let mut out = Vec::new();
+    let mut start = 0;
+    for i in 1..=timed.len() {
+        if i == timed.len() || timed[i].0 - timed[i - 1].0 > gap {
+            let part = &timed[start..i];
+            if let (Some(first), Some(last)) = (part.first(), part.last()) {
+                out.push(json!({
+                    "start": first.2,
+                    "end": last.2,
+                    "duration": last.0 - first.0,
+                    "count": part.len(),
+                    "events": part.iter().map(|(_, _, _, e)| (*e).clone()).collect::<Vec<_>>(),
+                }));
+            }
+            start = i;
+        }
+    }
+    Ok(Value::Array(out))
 }
 
 /// A bucket edge as a document would hold it: `25`, not `25.0`.
@@ -1013,5 +1097,32 @@ mod tests {
             json!([{"min": 0, "max": 5, "count": 1}, {"min": 5, "max": 10, "count": 1}])
         );
         assert!(evaluate("HISTOGRAM", &[json!([1]), json!([3, 1])]).is_err());
+    }
+
+    #[test]
+    fn sessions() {
+        let events = json!([
+            {"at": "2026-12-01T10:00:00Z", "p": "/"},
+            {"at": "2026-12-01T10:10:00Z", "p": "/a"},
+            {"at": "2026-12-01T11:00:00Z", "p": "/b"},
+            {"at": "2026-12-01T10:05:00Z", "p": "/c"},
+            {"p": "/no-time"}
+        ]);
+        let s = call("SESSIONIZE", &[events, json!("30m"), json!("at")]);
+        assert_eq!(s.as_array().unwrap().len(), 2);
+        assert_eq!(s[0]["start"], json!("2026-12-01T10:00:00Z"));
+        assert_eq!(s[0]["end"], json!("2026-12-01T10:10:00Z"));
+        assert_eq!(s[0]["duration"], json!(600_000));
+        assert_eq!(s[0]["count"], json!(3));
+        assert_eq!(s[0]["events"][1]["p"], json!("/c"));
+        assert_eq!(s[1]["count"], json!(1));
+        // Milliseconds, the default time keys, a gap in ms.
+        let s = call(
+            "SESSIONIZE",
+            &[json!([{"t": 0}, {"t": 100}, {"t": 301}]), json!(200)],
+        );
+        assert_eq!(s.as_array().unwrap().len(), 2);
+        assert_eq!(call("SESSIONIZE", &[json!([]), json!("5m")]), json!([]));
+        assert!(evaluate("SESSIONIZE", &[json!([{"t": "x"}]), json!("5m")]).is_err());
     }
 }

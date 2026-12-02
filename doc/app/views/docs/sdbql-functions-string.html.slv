@@ -278,6 +278,44 @@ RETURN IS_IPV6("10.0.0.1")      --false</code></pre>
   RETURN l
 RETURN CIDR_CONTAINS("10.0.0.0/8", "::ffff:10.1.2.3")  --true</code></pre>
           </div>
+          <div id="fn-NORMALIZE_PHONE" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+            <a href="#fn-NORMALIZE_PHONE" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-purple-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+            <code class="block text-sm font-bold text-white bg-purple-500/20 border-purple-500/30 px-2 py-1 rounded border w-fit mb-3">NORMALIZE_PHONE(str, country?, format?)</code>
+            <p class="text-sm text-gray-400 mb-3">A phone number in E.164 (<code>"+33612345678"</code>), read with libphonenumber&rsquo;s numbering plans, or null when it is not a valid number. <code>country</code> (ISO 3166, <code>"FR"</code>, any case) reads a number written without its <code>+</code> code: the trunk prefix is dropped where the country drops it (France) and kept where it is part of the number (Italy). A number without <code>+</code> and without <code>country</code> is null. <code>format</code> is <code>"e164"</code> (default), <code>"international"</code>, <code>"national"</code> or <code>"rfc3966"</code>. An unknown country code is an error.</p>
+            <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN NORMALIZE_PHONE("06 12 34 56 78", "FR")      --"+33612345678"
+RETURN NORMALIZE_PHONE("06 1234 5678", "IT")        --"+390612345678"
+RETURN NORMALIZE_PHONE("(202) 555-0143", "us")      --"+12025550143"
+RETURN NORMALIZE_PHONE("0612345678", "FR", "international")  --"+33 6 12 34 56 78"
+RETURN NORMALIZE_PHONE("12", "FR")                  --null</code></pre>
+          </div>
+          <div id="fn-IS_PHONE" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+            <a href="#fn-IS_PHONE" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-purple-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+            <code class="block text-sm font-bold text-white bg-purple-500/20 border-purple-500/30 px-2 py-1 rounded border w-fit mb-3">IS_PHONE(str, country?) / PHONE_COUNTRY(str, country?)</code>
+            <p class="text-sm text-gray-400 mb-3">Whether the text is a valid phone number, read as <code>NORMALIZE_PHONE</code> reads it; and the ISO code of the country it belongs to (null when it is not valid).</p>
+            <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN IS_PHONE("+44 20 7946 0958")       --true
+RETURN IS_PHONE("hello")                  --false
+RETURN PHONE_COUNTRY("+44 20 7946 0958")  --"GB"</code></pre>
+          </div>
+          <div id="fn-SEMVER_COMPARE" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+            <a href="#fn-SEMVER_COMPARE" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-purple-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+            <code class="block text-sm font-bold text-white bg-purple-500/20 border-purple-500/30 px-2 py-1 rounded border w-fit mb-3">SEMVER_COMPARE(a, b)</code>
+            <p class="text-sm text-gray-400 mb-3"><code>-1</code>, <code>0</code> or <code>1</code> by SemVer 2.0 precedence: a pre-release is lower than its release, identifiers compared one by one (numbers as numbers); build metadata is ignored; a leading <code>v</code> is allowed. Null when either is not a full <code>MAJOR.MINOR.PATCH</code> version (<code>"1.0"</code> is not).</p>
+            <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN SEMVER_COMPARE("1.10.0", "1.9.0")      --1
+RETURN SEMVER_COMPARE("v1.0.0+b", "1.0.0")    --0
+RETURN SEMVER_COMPARE("1.0.0-rc.1", "1.0.0")  --(-1)
+RETURN SEMVER_COMPARE("1.0", "1.0.0")         --null</code></pre>
+          </div>
+          <div id="fn-SEMVER_SATISFIES" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+            <a href="#fn-SEMVER_SATISFIES" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-purple-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+            <code class="block text-sm font-bold text-white bg-purple-500/20 border-purple-500/30 px-2 py-1 rounded border w-fit mb-3">SEMVER_SATISFIES(version, range)</code>
+            <p class="text-sm text-gray-400 mb-3">Whether a version is in a range written as npm writes it: <code>^1.2.3</code>, <code>~1.2</code>, comparators (<code>&gt;=1.0.0 &lt;2.0.0</code>, spaces after the operator allowed), wildcards and partial versions (<code>1.x</code>, <code>1.4</code>, <code>*</code>; <code>&gt;1.2</code> means <code>&gt;=1.3.0</code>), hyphen ranges (<code>1.2.3 - 2.3</code>) and <code>||</code>. A pre-release matches only a range with a comparator of the same <code>MAJOR.MINOR.PATCH</code> that has one. A version that does not parse satisfies nothing; a range that does not parse is an error.</p>
+            <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">RETURN SEMVER_SATISFIES("1.4.2", "^1.2.0")             --true
+RETURN SEMVER_SATISFIES("1.4.2", "^1.2.0 || >=3")      --true
+RETURN SEMVER_SATISFIES("1.3.0-beta", "^1.2.0")        --false
+FOR d IN devices
+  FILTER !SEMVER_SATISFIES(d.app_version, @supported)
+  RETURN d</code></pre>
+          </div>
           <div id="fn-JSON_PARSE" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
             <a href="#fn-JSON_PARSE" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-purple-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
             <code class="block text-sm font-bold text-white bg-purple-500/20 px-2 py-1 rounded border border-purple-500/30 w-fit mb-3">JSON_PARSE(text)</code>

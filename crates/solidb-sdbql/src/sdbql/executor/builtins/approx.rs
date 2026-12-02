@@ -183,6 +183,121 @@ fn approx_percentile(args: &[Value]) -> DbResult<Value> {
     Ok(Value::Number(number_from_f64(v)))
 }
 
+/// Relative accuracy of [`QuantileSketch`]: a percentile it gives is within
+/// 1 % of a value at that rank.
+const SKETCH_ALPHA: f64 = 0.01;
+/// Buckets kept per sign; past it the smallest magnitudes share one.
+const SKETCH_BUCKETS: usize = 2048;
+
+/// A DDSketch (card #1142): numbers counted in buckets whose bounds grow by
+/// `(1 + α) / (1 − α)`, so any bucket's middle is within α of every number
+/// in it. Two sketches merge by adding counts: the answer is the same in
+/// whatever order or partitioning the numbers came, which is what lets
+/// `APPROX_PERCENTILE` run on several threads, in ROLLUP and on shards. It
+/// holds at most 2 × 2048 buckets whatever the number of values.
+#[derive(Clone, Default, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct QuantileSketch {
+    positive: std::collections::BTreeMap<i32, u64>,
+    negative: std::collections::BTreeMap<i32, u64>,
+    zeros: u64,
+    count: u64,
+}
+
+impl QuantileSketch {
+    fn gamma() -> f64 {
+        (1.0 + SKETCH_ALPHA) / (1.0 - SKETCH_ALPHA)
+    }
+
+    fn key(magnitude: f64) -> i32 {
+        (magnitude.ln() / Self::gamma().ln()).ceil() as i32
+    }
+
+    fn middle(key: i32) -> f64 {
+        let g = Self::gamma();
+        2.0 * g.powi(key) / (g + 1.0)
+    }
+
+    pub fn add(&mut self, x: f64) {
+        if !x.is_finite() {
+            return;
+        }
+        self.count += 1;
+        if x == 0.0 {
+            self.zeros += 1;
+            return;
+        }
+        let store = if x > 0.0 {
+            &mut self.positive
+        } else {
+            &mut self.negative
+        };
+        *store.entry(Self::key(x.abs())).or_default() += 1;
+        Self::collapse(store);
+    }
+
+    /// The smallest magnitudes share the lowest bucket kept, the largest key
+    /// less 2047: that depends only on the largest key, so collapsing before
+    /// or after a merge ends the same.
+    fn collapse(store: &mut std::collections::BTreeMap<i32, u64>) {
+        let (Some(&bottom), Some(&top)) = (store.keys().next(), store.keys().next_back()) else {
+            return;
+        };
+        // Every key below the floor, not only once there are too many: a
+        // bucket collapsed early must end where a later, larger key puts
+        // the floor, as if all the numbers had come at once.
+        let floor = top.saturating_sub(SKETCH_BUCKETS as i32 - 1);
+        if bottom >= floor {
+            return;
+        }
+        let low: Vec<i32> = store.range(..floor).map(|(k, _)| *k).collect();
+        let mut moved = 0;
+        for k in low {
+            moved += store.remove(&k).unwrap_or(0);
+        }
+        *store.entry(floor).or_default() += moved;
+    }
+
+    pub fn merge(&mut self, other: &Self) {
+        for (k, c) in &other.positive {
+            *self.positive.entry(*k).or_default() += c;
+        }
+        for (k, c) in &other.negative {
+            *self.negative.entry(*k).or_default() += c;
+        }
+        Self::collapse(&mut self.positive);
+        Self::collapse(&mut self.negative);
+        self.zeros += other.zeros;
+        self.count += other.count;
+    }
+
+    /// The p-th percentile (0-100): the value of rank `round(p/100 · (n−1))`
+    /// (as the APPROX_PERCENTILE function), within 1 %; null for no number.
+    pub fn quantile(&self, p: f64) -> Option<f64> {
+        if self.count == 0 || !(0.0..=100.0).contains(&p) {
+            return None;
+        }
+        let rank = ((p / 100.0) * (self.count - 1) as f64).round() as u64;
+        let mut seen = 0u64;
+        for (k, c) in self.negative.iter().rev() {
+            seen += c;
+            if seen > rank {
+                return Some(-Self::middle(*k));
+            }
+        }
+        seen += self.zeros;
+        if seen > rank {
+            return Some(0.0);
+        }
+        for (k, c) in &self.positive {
+            seen += c;
+            if seen > rank {
+                return Some(Self::middle(*k));
+            }
+        }
+        None
+    }
+}
+
 /// Misra-Gries heavy hitters over a hashed counter table of 4k entries.
 ///
 /// The old table was a Vec searched linearly for every element (O(n·k)) with
@@ -482,5 +597,54 @@ mod tests {
     fn approx_percentile_selects() {
         let v = approx_percentile(&[json!([5, 1, 4, 2, 3]), json!(50)]).unwrap();
         assert_eq!(v, json!(3.0));
+    }
+
+    #[test]
+    fn quantile_sketch_is_within_one_percent_and_merges_exactly() {
+        let values: Vec<f64> = (0..100_000)
+            .map(|i| ((i * 7919) % 100_003) as f64 / 7.0 - 2_000.0)
+            .collect();
+        let mut whole = QuantileSketch::default();
+        values.iter().for_each(|v| whole.add(*v));
+        let mut sorted = values.clone();
+        sorted.sort_by(f64::total_cmp);
+        for p in [0.0, 1.0, 25.0, 50.0, 90.0, 95.0, 99.0, 99.9, 100.0] {
+            let exact = sorted[((p / 100.0) * (sorted.len() - 1) as f64).round() as usize];
+            let got = whole.quantile(p).unwrap();
+            assert!(
+                (got - exact).abs() <= 0.0101 * exact.abs() + 1e-9,
+                "p{p}: {got} vs {exact}"
+            );
+        }
+        // Split in three, merged in another order: the same sketch.
+        let mut parts = [
+            QuantileSketch::default(),
+            QuantileSketch::default(),
+            QuantileSketch::default(),
+        ];
+        for (i, v) in values.iter().enumerate() {
+            parts[i % 3].add(*v);
+        }
+        let [a, b, c] = parts;
+        let mut merged = c;
+        merged.merge(&a);
+        merged.merge(&b);
+        assert_eq!(merged, whole);
+        assert_eq!(QuantileSketch::default().quantile(50.0), None);
+        // Huge ranges stay bounded and still merge exactly.
+        let mut wide = QuantileSketch::default();
+        let mut halves = (QuantileSketch::default(), QuantileSketch::default());
+        for e in -300..300 {
+            let v = 10f64.powi(e);
+            wide.add(v);
+            if e % 2 == 0 {
+                halves.0.add(v)
+            } else {
+                halves.1.add(v)
+            }
+        }
+        assert!(wide.positive.len() <= SKETCH_BUCKETS);
+        halves.1.merge(&halves.0);
+        assert_eq!(halves.1, wide);
     }
 }

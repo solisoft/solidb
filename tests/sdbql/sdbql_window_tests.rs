@@ -477,3 +477,232 @@ fn test_window_function_no_order_by() {
     assert_eq!(row_nums.iter().min(), Some(&1));
     assert_eq!(row_nums.iter().max(), Some(&5));
 }
+
+// ============================================================================
+// Window frames (card #1141)
+// ============================================================================
+
+/// The rows of the frame of row `i` of a partition ordered by `t`
+/// ascending (indices into `part`), by the frame's definition.
+fn frame_members(
+    part: &[(f64, serde_json::Value)],
+    i: usize,
+    range: bool,
+    start: Option<f64>,
+    end: Option<f64>,
+) -> Vec<usize> {
+    // `start` / `end` are signed offsets from the current row (negative =
+    // PRECEDING); None is unbounded.
+    (0..part.len())
+        .filter(|&j| {
+            if range {
+                let d = part[j].0 - part[i].0;
+                start.is_none_or(|s| d >= s) && end.is_none_or(|e| d <= e)
+            } else {
+                let d = j as f64 - i as f64;
+                start.is_none_or(|s| d >= s) && end.is_none_or(|e| d <= e)
+            }
+        })
+        .collect()
+}
+
+fn brute(function: &str, values: &[serde_json::Value]) -> serde_json::Value {
+    let nums: Vec<&serde_json::Value> = values.iter().filter(|v| v.is_number()).collect();
+    match function {
+        "SUM" => {
+            if nums.iter().all(|v| v.is_i64()) {
+                json!(nums.iter().map(|v| v.as_i64().unwrap()).sum::<i64>())
+            } else {
+                json!(nums.iter().map(|v| v.as_f64().unwrap()).sum::<f64>())
+            }
+        }
+        "AVG" if nums.is_empty() => serde_json::Value::Null,
+        "AVG" => json!(nums.iter().map(|v| v.as_f64().unwrap()).sum::<f64>() / nums.len() as f64),
+        "COUNT" => json!(values.iter().filter(|v| !v.is_null()).count()),
+        "MIN" => nums
+            .iter()
+            .min_by(|a, b| a.as_f64().unwrap().total_cmp(&b.as_f64().unwrap()))
+            .map_or(serde_json::Value::Null, |v| (*v).clone()),
+        "MAX" => nums
+            .iter()
+            .max_by(|a, b| a.as_f64().unwrap().total_cmp(&b.as_f64().unwrap()))
+            .map_or(serde_json::Value::Null, |v| (*v).clone()),
+        "FIRST_VALUE" => values.first().cloned().unwrap_or(serde_json::Value::Null),
+        _ => values.last().cloned().unwrap_or(serde_json::Value::Null),
+    }
+}
+
+fn close(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => (x - y).abs() <= 1e-9 * x.abs().max(1.0),
+        _ => a == b,
+    }
+}
+
+#[test]
+fn window_frames_match_their_definition() {
+    let (engine, _tmp) = create_test_engine();
+    // Distinct `t` per group for ROWS; `r` repeats, for RANGE peers.
+    let rows: Vec<serde_json::Value> = (0..90)
+        .map(|i: i64| {
+            let v = match i % 7 {
+                0 => serde_json::Value::Null,
+                3 => json!((i as f64) / 4.0),
+                _ => json!((i * 37) % 23 - 5),
+            };
+            let g = ["a", "b", "c"][(i % 3) as usize];
+            json!({"g": g, "t": (i * 53) % 97, "r": (i * 11) % 13, "v": v})
+        })
+        .collect();
+    let frames: [(&str, bool, Option<f64>, Option<f64>); 9] = [
+        (
+            "ROWS BETWEEN 2 PRECEDING AND CURRENT ROW",
+            false,
+            Some(-2.0),
+            Some(0.0),
+        ),
+        ("ROWS 4 PRECEDING", false, Some(-4.0), Some(0.0)),
+        (
+            "ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING",
+            false,
+            Some(-1.0),
+            Some(1.0),
+        ),
+        (
+            "ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING",
+            false,
+            Some(0.0),
+            None,
+        ),
+        (
+            "ROWS BETWEEN UNBOUNDED PRECEDING AND 2 FOLLOWING",
+            false,
+            None,
+            Some(2.0),
+        ),
+        (
+            "ROWS BETWEEN 3 PRECEDING AND 1 PRECEDING",
+            false,
+            Some(-3.0),
+            Some(-1.0),
+        ),
+        (
+            "ROWS BETWEEN 2 FOLLOWING AND 4 FOLLOWING",
+            false,
+            Some(2.0),
+            Some(4.0),
+        ),
+        (
+            "RANGE BETWEEN 3 PRECEDING AND CURRENT ROW",
+            true,
+            Some(-3.0),
+            Some(0.0),
+        ),
+        (
+            "RANGE BETWEEN 2 PRECEDING AND 2 FOLLOWING",
+            true,
+            Some(-2.0),
+            Some(2.0),
+        ),
+    ];
+    let mut binds = solidb::BindVars::new();
+    binds.insert("rows".to_string(), json!(rows));
+    for (frame, range, start, end) in frames {
+        let key = if range { "r" } else { "t" };
+        for function in [
+            "SUM",
+            "AVG",
+            "COUNT",
+            "MIN",
+            "MAX",
+            "FIRST_VALUE",
+            "LAST_VALUE",
+        ] {
+            let q = format!(
+                "FOR x IN @rows RETURN {{g: x.g, k: x.{key}, t: x.t, w: {function}(x.v) OVER \
+                 (PARTITION BY x.g ORDER BY x.{key} {frame})}}"
+            );
+            let got = common::execute_with_binds(&engine, &q, binds.clone());
+            for row in &got {
+                // The partition in window order: by key, then input order.
+                let mut part: Vec<(f64, serde_json::Value, i64)> = rows
+                    .iter()
+                    .filter(|r| r["g"] == row["g"])
+                    .map(|r| {
+                        (
+                            r[key].as_f64().unwrap(),
+                            r["v"].clone(),
+                            r["t"].as_i64().unwrap(),
+                        )
+                    })
+                    .collect();
+                part.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let i = part
+                    .iter()
+                    .position(|p| p.2 == row["t"].as_i64().unwrap())
+                    .unwrap();
+                let flat: Vec<(f64, serde_json::Value)> =
+                    part.iter().map(|p| (p.0, p.1.clone())).collect();
+                let members = frame_members(&flat, i, range, start, end);
+                let values: Vec<serde_json::Value> =
+                    members.iter().map(|&j| flat[j].1.clone()).collect();
+                let want = brute(function, &values);
+                assert!(
+                    close(&row["w"], &want),
+                    "{function} {frame} row {row}: got {}, want {want}",
+                    row["w"]
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn window_frames_over_dates_descending_and_errors() {
+    let (engine, _tmp) = create_test_engine();
+    let rows = execute_query(
+        &engine,
+        r#"FOR d IN [{at: "2026-12-01", v: 1}, {at: "2026-12-02", v: 2}, {at: "2026-12-04", v: 4},
+                     {at: "2026-12-05", v: 8}, {at: null, v: 16}]
+           SORT d.at
+           RETURN {v: d.v,
+                   week: SUM(d.v) OVER (ORDER BY d.at RANGE BETWEEN "2d" PRECEDING AND CURRENT ROW),
+                   later: SUM(d.v) OVER (ORDER BY d.at DESC RANGE BETWEEN "1d" PRECEDING AND CURRENT ROW),
+                   avg3: AVG(d.v) OVER (ORDER BY d.at ROWS 2 PRECEDING),
+                   lo: MIN(d.v) OVER (ORDER BY d.at ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING),
+                   nth: NTH_VALUE(d.v, 2) OVER (ORDER BY d.at ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)}"#,
+    );
+    assert_eq!(
+        rows,
+        vec![
+            // A null date is its own peer only.
+            json!({"v": 16, "week": 16, "later": 16, "avg3": 16.0, "lo": 1, "nth": 1}),
+            json!({"v": 1, "week": 1, "later": 3, "avg3": 8.5, "lo": 1, "nth": 1}),
+            json!({"v": 2, "week": 3, "later": 2, "avg3": 6.333333333333333, "lo": 1, "nth": 2}),
+            json!({"v": 4, "week": 6, "later": 12, "avg3": 2.3333333333333335, "lo": 2, "nth": 4}),
+            json!({"v": 8, "week": 12, "later": 8, "avg3": 4.666666666666667, "lo": 4, "nth": 8}),
+        ]
+    );
+    for (q, message) in [
+        (
+            "FOR x IN [1] RETURN SUM(x) OVER (ORDER BY x ROWS BETWEEN CURRENT ROW AND 1 PRECEDING)",
+            "must not start after it ends",
+        ),
+        (
+            "FOR x IN [1] RETURN SUM(x) OVER (ORDER BY x, x RANGE BETWEEN 1 PRECEDING AND CURRENT ROW)",
+            "exactly one ORDER BY key",
+        ),
+        (
+            "FOR x IN [1] RETURN SUM(x) OVER (ORDER BY x ROWS BETWEEN 1 PRECEDING 1 FOLLOWING)",
+            "Expected AND",
+        ),
+    ] {
+        let e = solidb::parse(q).expect_err(q).to_string();
+        assert!(e.contains(message), "{q}: {e}");
+    }
+    let e = common::execute_query_expect_err(
+        &engine,
+        "FOR x IN [{t: 'x'}] RETURN SUM(1) OVER (ORDER BY x.t RANGE BETWEEN 1 PRECEDING AND CURRENT ROW)",
+    );
+    assert!(e.contains("number or a date"), "{e}");
+}

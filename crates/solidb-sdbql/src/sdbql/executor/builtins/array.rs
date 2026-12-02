@@ -940,6 +940,43 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             }
             Ok(Some(split.finish()))
         }
+        // TOP_K(arr, k, [key path | null], ["desc" | "asc"]); the lambda
+        // form `TOP_K(arr, k, x -> key, order?)` is the executor's.
+        "TOP_K" => {
+            if args.len() < 2 || args.len() > 4 {
+                return Err(DbError::ExecutionError(
+                    "TOP_K requires 2-4 arguments: array, k, [key: a path or a lambda], \
+                     [order: \"desc\" (default) or \"asc\"]"
+                        .to_string(),
+                ));
+            }
+            if args[0].is_null() {
+                return Ok(Some(Value::Null));
+            }
+            let arr = array_arg(name, &args[0], "the first")?;
+            let path = match args.get(2) {
+                None | Some(Value::Null) => None,
+                Some(Value::String(p)) => Some(p.as_str()),
+                Some(_) => {
+                    return Err(DbError::ExecutionError(
+                        "TOP_K: the key is an attribute path or a lambda".to_string(),
+                    ))
+                }
+            };
+            let keyed = arr
+                .iter()
+                .map(|item| {
+                    let key = match path {
+                        Some(p) => super::misc::lookup_path(item, p)
+                            .cloned()
+                            .unwrap_or(Value::Null),
+                        None => item.clone(),
+                    };
+                    (key, item.clone())
+                })
+                .collect();
+            Ok(Some(top_k(keyed, &args[1], args.get(3))?))
+        }
         "PAIRWISE" => {
             check_args(name, args, 1)?;
             if args[0].is_null() {
@@ -1033,6 +1070,47 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
 /// One step of `MIN_BY` / `MAX_BY`: replace `best` when `key` orders `want`
 /// relative to it. A null key is skipped, as `MIN`/`MAX` skip nulls, and on a
 /// tie the earlier element is kept.
+/// The `k` items with the largest keys (`order` "desc", the default) or the
+/// smallest ("asc"), best first; of equal keys the earlier item. A
+/// selection then a sort of the `k` (card #1144): O(n + k log k), where
+/// sorting everything is O(n log n).
+pub fn top_k(keyed: Vec<(Value, Value)>, k: &Value, order: Option<&Value>) -> DbResult<Value> {
+    let k = as_int(k)
+        .filter(|k| *k >= 0)
+        .ok_or_else(|| DbError::ExecutionError("TOP_K: k must be an integer >= 0".to_string()))?
+        as usize;
+    let desc = match order {
+        None | Some(Value::Null) => true,
+        Some(Value::String(o)) if o.eq_ignore_ascii_case("desc") => true,
+        Some(Value::String(o)) if o.eq_ignore_ascii_case("asc") => false,
+        Some(other) => {
+            return Err(DbError::ExecutionError(format!(
+                "TOP_K: the order is \"desc\" or \"asc\", not {other}"
+            )))
+        }
+    };
+    let mut items: Vec<(Value, usize, Value)> = keyed
+        .into_iter()
+        .enumerate()
+        .map(|(i, (key, item))| (key, i, item))
+        .collect();
+    let by = |a: &(Value, usize, Value), b: &(Value, usize, Value)| {
+        let o = compare_values(&a.0, &b.0);
+        (if desc { o.reverse() } else { o }).then(a.1.cmp(&b.1))
+    };
+    if k == 0 {
+        return Ok(Value::Array(Vec::new()));
+    }
+    if k < items.len() {
+        items.select_nth_unstable_by(k - 1, by);
+        items.truncate(k);
+    }
+    items.sort_by(by);
+    Ok(Value::Array(
+        items.into_iter().map(|(_, _, item)| item).collect(),
+    ))
+}
+
 /// Most items SLIDING_WINDOW returns across its windows.
 const MAX_WINDOW_ITEMS: usize = 10_000_000;
 

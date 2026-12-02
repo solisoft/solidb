@@ -163,6 +163,9 @@ RETURN RESAMPLE(points, "5m")   -- last value + avg per bucket</code></pre>
               <p class="text-sm text-gray-400">
                 <code>MOVING_AVG</code>, <code>EMA</code>, <code>PCT_CHANGE</code> and <code>CUMULATIVE_SUM</code> keep the series' shape: an array of numbers gives an array of numbers of the same length (null where there is no value), an array of <code>{t, v}</code> objects gives the same objects, in time order, other fields kept, with <code>v</code> (or <code>value</code>) replaced. Integer timestamps are milliseconds.
               </p>
+              <p class="text-sm text-gray-400">
+                These functions work on an array. To smooth the rows of a collection without building one, a window frame computes it as the rows are read: <code>AVG(m.v) OVER (ORDER BY m.t ROWS BETWEEN 6 PRECEDING AND CURRENT ROW)</code>, or <code>RANGE BETWEEN "7d" PRECEDING AND CURRENT ROW</code> by time (see <a href="/docs/sdbql-syntax#window-frames" class="text-cyan-400 hover:underline">window frames</a>).
+              </p>
               <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
                 <h4 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Example: revenue, 7-day average and week-over-week change</h4>
                 <pre><code class="language-sql text-sm">LET daily = (
@@ -215,6 +218,16 @@ RETURN CUMULATIVE_SUM(["100.00", "-30.10", "5.05"])  --["100.00", "69.90", "74.9
 --[{min: 0, max: 50, count: 2}, {min: 50, max: 250, count: 2},
 --  {min: 250, max: 1000, count: 1}]
 RETURN HISTOGRAM(latencies, 10)  -- 10 equal buckets, min to max</code></pre>
+                </div>
+                <div id="fn-SESSIONIZE" class="group relative bg-gray-800/40 border border-white/5 rounded-xl p-5 hover:bg-gray-800/60 transition-colors">
+                  <a href="#fn-SESSIONIZE" class="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-gray-500 hover:text-cyan-400 transition-opacity"><i class="fas fa-link text-xs"></i></a>
+                  <code class="block text-sm font-bold text-white bg-cyan-500/20 border-cyan-500/30 px-2 py-1 rounded border w-fit mb-3">SESSIONIZE(events, gap, time_path?)</code>
+                  <p class="text-sm text-gray-400 mb-3">The events cut into sessions wherever more than <code>gap</code> (an interval like <code>"30m"</code>, or milliseconds) passes between two of them, in time order: <code>[{start, end, duration, count, events}]</code>, with <code>start</code> and <code>end</code> the first and last event's time as stored and <code>duration</code> in milliseconds. The time is read at <code>time_path</code>, or at <code>t</code>, <code>ts</code>, <code>time</code> or <code>at</code>; a number is milliseconds, text a date. An event without a time is left out; a time that is neither is an error.</p>
+                  <pre><code class="language-sql text-xs bg-gray-950/50 p-2 rounded border border-white/5">FOR e IN events
+  COLLECT user = e.user INTO evs = e
+  RETURN {user, sessions: SESSIONIZE(evs, "30m", "at")}
+
+RETURN SESSIONIZE([{t: 0}, {t: 1000}, {t: 9000}], "5s")[*].count  --[2, 1]</code></pre>
                 </div>
               </div>
             </div>
