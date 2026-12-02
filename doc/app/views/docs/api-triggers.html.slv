@@ -79,6 +79,7 @@
           </div>
           <div class="p-8 space-y-6">
             <p class="text-gray-300">Create a new trigger for a collection.</p>
+            <p class="text-gray-400 text-sm">A trigger fires once for every committed write to its collection, by whichever path it came: the document API, SDBQL, the driver, a Lua script, an import, a transaction&rsquo;s commit (through 3.3.0, the document API only). A rolled-back transaction fires nothing; on a cluster the node that takes the write fires, not the nodes it is replicated to. A trigger&rsquo;s script that writes a collection with a trigger, its own included, fires it one level deeper, and a chain stops after 8 levels (the job&rsquo;s <code>params.depth</code> says its level).</p>
 
             <div>
               <h4 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">Request Body</h4>

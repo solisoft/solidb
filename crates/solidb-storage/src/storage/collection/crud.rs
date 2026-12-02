@@ -489,9 +489,19 @@ impl Collection {
     ) {
         self.column_blocks_wrote(keys, seal);
         self.invalidate_cached_queries();
-        if self.change_sender.receiver_count() > 0 {
+        // The events are built for the changefeed's subscribers and for
+        // the server's hook (its triggers, card #1215), only when one wants
+        // them.
+        let hook = crate::storage::change_hook::hook_for(&self.db, &self.name);
+        let listening = self.change_sender.receiver_count() > 0;
+        if listening || hook.is_some() {
             for event in events() {
-                let _ = self.change_sender.send(event);
+                if let Some(hook) = &hook {
+                    hook.changed(&self.name, &event);
+                }
+                if listening {
+                    let _ = self.change_sender.send(event);
+                }
             }
         }
     }
@@ -1265,7 +1275,8 @@ impl Collection {
     /// document was written rather than when it was applied (card #853).
     /// A payload without a `_rev` is stored as `upsert_batch` stores it.
     pub fn upsert_replicated(&self, documents: Vec<(String, Value)>) -> DbResult<usize> {
-        self.upsert_batch_as(documents, true)
+        // Written on another node, which fired its triggers (card #1215).
+        crate::storage::change_hook::quietly(|| self.upsert_batch_as(documents, true))
     }
 
     fn upsert_batch_as(

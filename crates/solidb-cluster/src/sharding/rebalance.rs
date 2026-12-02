@@ -122,8 +122,10 @@ impl<'a> BatchSender for RebalanceBatchSender<'a> {
                         .get_collection(&physical_coll)
                         .map_err(|e| e.to_string())?;
 
-                    coll.upsert_batch(vec![(key.clone(), doc)])
-                        .map_err(|e| e.to_string())?;
+                    crate::storage::change_hook::quietly(|| {
+                        coll.upsert_batch(vec![(key.clone(), doc)])
+                    })
+                    .map_err(|e| e.to_string())?;
 
                     successful_keys.push(key);
                 }

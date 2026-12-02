@@ -773,6 +773,9 @@ impl Collection {
         if !crate::storage::kept::changed(self.ks.state(), &self.name, is_edge, &event) {
             self.ks.state().bump_coarse_generation();
         }
+        if let Some(hook) = crate::storage::change_hook::hook_for(&self.db, &self.name) {
+            hook.changed(&self.name, &event);
+        }
         self.change_sender.send(event)
     }
 }

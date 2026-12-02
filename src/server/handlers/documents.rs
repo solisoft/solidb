@@ -6,7 +6,6 @@ use crate::{
     storage::{http_client::get_http_client, query_cache},
     sync::{LogEntry, Operation},
     transaction::TransactionId,
-    triggers::{fire_collection_triggers, TriggerEvent},
 };
 use axum::{
     extract::{Path, Query, State},
@@ -316,20 +315,6 @@ pub async fn insert_document(
 
     // Invalidate query cache for this collection
     query_cache::get_query_cache().invalidate_collection(&coll_name);
-
-    // Fire triggers for the insert
-    if !coll_name.starts_with('_') {
-        let notifier = state.queue_worker.as_ref().map(|w| w.notifier());
-        let _ = fire_collection_triggers(
-            &state.storage,
-            notifier.as_ref(),
-            &db_name,
-            &coll_name,
-            TriggerEvent::Insert,
-            &doc,
-            None,
-        );
-    }
 
     Ok(Json(doc.to_value()))
 }
@@ -968,11 +953,10 @@ pub async fn update_document(
             coordinator.check_primary(&db_name, &coll_name)?;
         }
     }
-    // Get old document for trigger (before update)
-    let old_doc_value = collection.get(&key).ok().map(|d| d.to_value());
-
     // Try update, or insert if upsert=true and document not found
-    let (doc, was_upsert) = if replace {
+    // Whether the write was an insert: triggers learn it from storage now
+    // (card #1215).
+    let (doc, _upserted) = if replace {
         (
             collection.replace_existing(&key, if_match.as_deref(), data.clone())?,
             false,
@@ -1031,25 +1015,6 @@ pub async fn update_document(
     // Invalidate query cache for this collection
     query_cache::get_query_cache().invalidate_collection(&coll_name);
 
-    // Fire triggers for the update (or insert if upsert)
-    if !coll_name.starts_with('_') {
-        let notifier = state.queue_worker.as_ref().map(|w| w.notifier());
-        let event = if was_upsert {
-            TriggerEvent::Insert
-        } else {
-            TriggerEvent::Update
-        };
-        let _ = fire_collection_triggers(
-            &state.storage,
-            notifier.as_ref(),
-            &db_name,
-            &coll_name,
-            event,
-            &doc,
-            old_doc_value.as_ref(),
-        );
-    }
-
     Ok(update_reply(doc.to_value(), replace))
 }
 
@@ -1099,9 +1064,6 @@ pub async fn delete_document(
         }
     }
 
-    // Get document before deletion (for trigger)
-    let old_doc = collection.get(&key).ok();
-
     if is_physical_shard_collection(&coll_name) {
         if let Some(ref coordinator) = state.shard_coordinator {
             coordinator.check_primary(&db_name, &coll_name)?;
@@ -1148,23 +1110,6 @@ pub async fn delete_document(
                 origin_sequence: None,
             };
             let _ = log.append(entry);
-        }
-    }
-
-    // Fire triggers for the delete
-    if !coll_name.starts_with('_') {
-        if let Some(old_doc) = old_doc {
-            let notifier = state.queue_worker.as_ref().map(|w| w.notifier());
-            let old_doc_value = old_doc.to_value();
-            let _ = fire_collection_triggers(
-                &state.storage,
-                notifier.as_ref(),
-                &db_name,
-                &coll_name,
-                TriggerEvent::Delete,
-                &old_doc,
-                Some(&old_doc_value),
-            );
         }
     }
 

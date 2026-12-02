@@ -1277,7 +1277,9 @@ impl SyncWorker {
                             let _ =
                                 crate::storage::collection::versioning::at_origin(stamps, || {
                                     crate::storage::foreign_keys::unchecked(|| {
-                                        coll.delete_batch(keys_to_delete)
+                                        crate::storage::change_hook::quietly(|| {
+                                            coll.delete_batch(keys_to_delete)
+                                        })
                                     })
                                 });
                         }
@@ -1415,7 +1417,9 @@ impl SyncWorker {
                             Self::origin_stamp(entry),
                             || {
                                 crate::storage::foreign_keys::unchecked(|| {
-                                    coll.delete(&entry.document_key)
+                                    crate::storage::change_hook::quietly(|| {
+                                        coll.delete(&entry.document_key)
+                                    })
                                 })
                             },
                         );

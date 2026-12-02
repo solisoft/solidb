@@ -226,6 +226,49 @@ pub struct TriggerJobParams {
     /// Previous document data (for update/delete)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub old_data: Option<JsonValue>,
+    /// How many triggers led to this job: 1 for a write made by a client,
+    /// one more for a write made by a trigger's script (card #1215).
+    #[serde(default)]
+    pub depth: u32,
+}
+
+/// A trigger whose script writes a collection with a trigger fires again:
+/// past this many in a chain, the write fires none (card #1215).
+pub const MAX_TRIGGER_DEPTH: u32 = 8;
+
+thread_local! {
+    static DEPTH_ON_THREAD: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+tokio::task_local! {
+    static DEPTH_IN_TASK: u32;
+}
+
+/// The trigger depth of the write being made here: that of the trigger job
+/// whose script runs on this thread or task, 0 for a client's write.
+pub fn current_depth() -> u32 {
+    DEPTH_ON_THREAD
+        .with(|d| d.get())
+        .or_else(|| DEPTH_IN_TASK.try_with(|d| *d).ok())
+        .unwrap_or(0)
+}
+
+/// Run `f` on this thread at trigger depth `depth` (a script on a blocking
+/// thread of the Lua pool).
+pub fn at_depth_on_thread<T>(depth: u32, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<u32>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            DEPTH_ON_THREAD.with(|d| d.set(self.0));
+        }
+    }
+    let _restore = Restore(DEPTH_ON_THREAD.with(|d| d.replace(Some(depth))));
+    f()
+}
+
+/// Run `f` at trigger depth `depth` in this task (a trigger job's script).
+pub async fn at_depth<F: std::future::Future>(depth: u32, f: F) -> F::Output {
+    DEPTH_IN_TASK.scope(depth, f).await
 }
 
 /// Upper bound on how long a cached trigger set is trusted, for writers of
@@ -361,6 +404,18 @@ impl TriggerManager {
         if collection_name.starts_with('_') {
             return Ok(Vec::new());
         }
+        // A chain of triggers writing each other's collections, or its own,
+        // stops here instead of running for ever (card #1215).
+        if current_depth() >= MAX_TRIGGER_DEPTH {
+            tracing::warn!(
+                "Triggers of {}/{} not fired: {} triggers led to this write (the most is {})",
+                db_name,
+                collection_name,
+                current_depth(),
+                MAX_TRIGGER_DEPTH
+            );
+            return Ok(Vec::new());
+        }
 
         let triggers = self.get_triggers_for_collection(db_name, collection_name)?;
         let mut job_ids = Vec::new();
@@ -426,6 +481,7 @@ impl TriggerManager {
             .as_secs();
 
         // Build job params
+        let depth = current_depth() + 1;
         let params = TriggerJobParams {
             trigger_name: trigger.name.clone(),
             event: event.as_str().to_string(),
@@ -436,6 +492,7 @@ impl TriggerManager {
                 _ => Some(doc.to_value()),
             },
             old_data: old_doc.cloned(),
+            depth,
         };
 
         let job = Job {
@@ -466,6 +523,74 @@ impl TriggerManager {
         jobs_coll.insert(job_val)?;
 
         Ok(job_id)
+    }
+}
+
+/// Fires the triggers of every write a collection commits, whatever the path
+/// of the write: the document API, SDBQL, the driver, Lua, an import, a
+/// transaction's commit (card #1215; the document handlers alone fired them
+/// before). Set on the engine by the server (`create_router`); writes
+/// applied from another node are not told (`storage::change_hook`).
+pub struct TriggerHook {
+    storage: std::sync::Weak<StorageEngine>,
+    notifier: Option<broadcast::Sender<()>>,
+}
+
+impl TriggerHook {
+    pub fn new(storage: &Arc<StorageEngine>, notifier: Option<broadcast::Sender<()>>) -> Self {
+        Self {
+            storage: Arc::downgrade(storage),
+            notifier,
+        }
+    }
+
+    fn manager(&self) -> Option<TriggerManager> {
+        let storage = self.storage.upgrade()?;
+        let manager = TriggerManager::new(storage);
+        Some(match &self.notifier {
+            Some(n) => manager.with_notifier(n.clone()),
+            None => manager,
+        })
+    }
+}
+
+impl crate::storage::change_hook::ChangeHook for TriggerHook {
+    fn wants(&self, collection: &str) -> bool {
+        let Some((db, coll)) = collection.split_once(':') else {
+            return false;
+        };
+        if coll.starts_with('_') {
+            return false;
+        }
+        self.manager().is_some_and(|m| {
+            m.get_triggers_for_collection(db, coll)
+                .is_ok_and(|t| !t.is_empty())
+        })
+    }
+
+    fn changed(&self, collection: &str, event: &ChangeEvent) {
+        use crate::storage::collection::ChangeType;
+        let Some((db, coll)) = collection.split_once(':') else {
+            return;
+        };
+        let kind = match event.type_ {
+            ChangeType::Insert => TriggerEvent::Insert,
+            ChangeType::Update => TriggerEvent::Update,
+            ChangeType::Delete => TriggerEvent::Delete,
+            ChangeType::Truncate => return,
+        };
+        let Some(manager) = self.manager() else {
+            return;
+        };
+        let doc = event
+            .data
+            .clone()
+            .or_else(|| event.old_data.clone())
+            .and_then(|v| serde_json::from_value::<Document>(v).ok())
+            .unwrap_or_else(|| Document::with_key(coll, event.key.clone(), serde_json::json!({})));
+        if let Err(e) = manager.fire_triggers(db, coll, kind, &doc, event.old_data.as_ref()) {
+            tracing::error!("Triggers of {}/{} on {}: {}", db, coll, event.key, e);
+        }
     }
 }
 

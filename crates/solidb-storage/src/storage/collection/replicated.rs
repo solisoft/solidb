@@ -214,7 +214,8 @@ impl Collection {
                     old_data: Some(old),
                 },
             };
-            let _ = self.emit_change(event);
+            // Applied from another node, which fired its triggers already.
+            let _ = crate::storage::change_hook::quietly(|| self.emit_change(event));
         }
     }
 }

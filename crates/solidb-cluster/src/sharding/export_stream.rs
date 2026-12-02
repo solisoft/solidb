@@ -231,7 +231,9 @@ pub async fn import_export_response(
             return;
         }
         let count = batch_docs.len();
-        if let Err(e) = coll.upsert_batch(std::mem::take(batch_docs)) {
+        if let Err(e) =
+            crate::storage::change_hook::quietly(|| coll.upsert_batch(std::mem::take(batch_docs)))
+        {
             tracing::error!("HEAL: Batch upsert failed: {}", e);
         } else {
             *total += count;

@@ -1172,6 +1172,13 @@ impl StorageEngine {
         super::foreign_keys::observe_cascades(&self.db, Arc::new(observer));
     }
 
+    /// Have `hook` told of every document its collections commit, whatever
+    /// the path of the write (card #1215: the server fires triggers from
+    /// it). Writes applied from another node are not told.
+    pub fn set_change_hook(&self, hook: Arc<dyn super::change_hook::ChangeHook>) {
+        super::change_hook::set(&self.db, hook);
+    }
+
     /// Say when the observer of [`Self::observe_cascades`] wants the writes
     /// of a transaction's commit, which it is told of whole: a commit
     /// copies its documents for it only while `listening` answers yes.

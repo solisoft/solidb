@@ -360,9 +360,14 @@ impl ScriptEngine {
         let db_name = db_name.to_string();
         let context = context.clone();
         let handle = tokio::runtime::Handle::current();
+        // A trigger job's depth follows its script onto the blocking thread
+        // (card #1215).
+        let depth = crate::triggers::current_depth();
         let task = tokio::task::spawn_blocking(move || {
-            pool_guard.with_lua(|lua| {
-                engine.run_pooled(&handle, lua, &script, &db_name, &context, &needs)
+            crate::triggers::at_depth_on_thread(depth, || {
+                pool_guard.with_lua(|lua| {
+                    engine.run_pooled(&handle, lua, &script, &db_name, &context, &needs)
+                })
             })
         });
         match task.await {

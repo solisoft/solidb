@@ -294,6 +294,13 @@ pub fn create_router(
     // Wrap storage in Arc before building the index
     let storage = Arc::new(storage);
 
+    // Triggers fire from every committed write, whatever its path (card
+    // #1215), not from the document handlers alone.
+    storage.set_change_hook(Arc::new(crate::triggers::TriggerHook::new(
+        &storage,
+        queue_worker.as_ref().map(|w| w.notifier()),
+    )));
+
     let (lua_pool, script_cache, script_index, service_cache) = match start_lua(&storage) {
         Some(parts) => parts,
         None => {

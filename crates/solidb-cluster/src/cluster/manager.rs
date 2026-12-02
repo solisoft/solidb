@@ -470,10 +470,12 @@ impl ClusterManager {
                 let written = tokio::task::spawn_blocking(move || {
                     crate::storage::foreign_keys::unchecked(|| match document {
                         Some(d) => collection.upsert_replicated(vec![(key, d)]).map(|_| ()),
-                        None => match collection.delete(&key) {
-                            Err(crate::error::DbError::DocumentNotFound(_)) => Ok(()),
-                            other => other,
-                        },
+                        None => {
+                            match crate::storage::change_hook::quietly(|| collection.delete(&key)) {
+                                Err(crate::error::DbError::DocumentNotFound(_)) => Ok(()),
+                                other => other,
+                            }
+                        }
                     })
                 })
                 .await;
@@ -1126,7 +1128,9 @@ impl ClusterManager {
                     )]);
                     let _ = crate::storage::collection::versioning::at_origin(stamp, || {
                         crate::storage::foreign_keys::unchecked(|| {
-                            collection.delete(&entry.document_key)
+                            crate::storage::change_hook::quietly(|| {
+                                collection.delete(&entry.document_key)
+                            })
                         })
                     });
                 }

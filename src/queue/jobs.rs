@@ -657,7 +657,15 @@ impl QueueWorker {
             },
         };
 
-        let res = engine.execute(&script, db_name, &context).await?;
+        // A trigger's job runs at the depth of its chain: the writes its
+        // script makes fire triggers one deeper, up to a bound (card #1215).
+        let depth = job
+            .params
+            .get("depth")
+            .and_then(|d| d.as_u64())
+            .unwrap_or(0) as u32;
+        let res =
+            crate::triggers::at_depth(depth, engine.execute(&script, db_name, &context)).await?;
 
         if res.status >= 400 {
             return Err(crate::error::DbError::InternalError(format!(

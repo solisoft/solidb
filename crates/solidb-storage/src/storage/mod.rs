@@ -4,6 +4,7 @@ pub mod arrow_export;
 pub mod arrow_import;
 pub mod blocks;
 pub mod cf_ops;
+pub mod change_hook;
 pub mod codec;
 pub mod collection;
 pub mod collection_registry;
