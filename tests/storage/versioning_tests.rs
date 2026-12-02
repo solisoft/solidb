@@ -252,14 +252,18 @@ fn test_restore_as_of_and_undo() {
     coll.enable_versioning().unwrap();
     coll.insert(json!({"_key": "a", "n": 1})).unwrap();
     coll.insert(json!({"_key": "b", "n": 1})).unwrap();
+    // A time strictly between two writes (instants have millisecond grain), not a wait for a condition (card #1174).
     std::thread::sleep(std::time::Duration::from_millis(2));
     let t1 = now_micros();
+    // A time strictly between two writes (instants have millisecond grain), not a wait for a condition (card #1174).
     std::thread::sleep(std::time::Duration::from_millis(2));
     coll.update("a", json!({"_key": "a", "n": 2})).unwrap();
     coll.delete("b").unwrap();
     coll.insert(json!({"_key": "c", "n": 1})).unwrap();
+    // A time strictly between two writes (instants have millisecond grain), not a wait for a condition (card #1174).
     std::thread::sleep(std::time::Duration::from_millis(2));
     let before_restore = now_micros();
+    // A time strictly between two writes (instants have millisecond grain), not a wait for a condition (card #1174).
     std::thread::sleep(std::time::Duration::from_millis(2));
 
     // Only `a`.
@@ -335,8 +339,10 @@ fn test_truncate_keeps_history_of_a_versioned_collection() {
         coll.insert(json!({"_key": format!("k{i}"), "n": i}))
             .unwrap();
     }
+    // A time strictly between two writes (instants have millisecond grain), not a wait for a condition (card #1174).
     std::thread::sleep(std::time::Duration::from_millis(2));
     let before = now_micros();
+    // A time strictly between two writes (instants have millisecond grain), not a wait for a condition (card #1174).
     std::thread::sleep(std::time::Duration::from_millis(2));
     coll.truncate().unwrap();
     assert_eq!(coll.count(), 0);

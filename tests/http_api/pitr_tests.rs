@@ -260,8 +260,10 @@ async fn a_checkpoint_and_its_log_restore_the_data_of_an_instant() {
         json!({"_key": "a", "v": 1}),
     )
     .await;
+    // An instant strictly between two writes (millisecond instants), not a wait for a condition (card #1174).
     tokio::time::sleep(std::time::Duration::from_millis(30)).await;
     let instant = chrono::Utc::now().timestamp_millis() as u64;
+    // An instant strictly between two writes (millisecond instants), not a wait for a condition (card #1174).
     tokio::time::sleep(std::time::Duration::from_millis(30)).await;
     // After it.
     for n in 9..=10 {

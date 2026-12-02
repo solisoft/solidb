@@ -574,6 +574,7 @@ async fn an_update_waits_for_the_lock_and_builds_on_what_was_committed() {
         let (app, second) = (Arc::clone(&app), second.clone());
         tokio::spawn(async move { app.query(&second, bump).await })
     };
+    // Whether a statement is still waiting is an absence: it cannot be waited for, only given time (card #1174).
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     assert!(!waiting.is_finished(), "it did not wait for the lock");
 
@@ -618,6 +619,7 @@ async fn a_row_that_no_longer_passes_its_filter_is_not_written() {
         let (app, second) = (Arc::clone(&app), second.clone());
         tokio::spawn(async move { app.query(&second, take).await })
     };
+    // Whether a statement is still waiting is an absence: it cannot be waited for, only given time (card #1174).
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     assert_eq!(app.commit(&first).await, StatusCode::OK);
     let (status, out) = waiting.await.unwrap();

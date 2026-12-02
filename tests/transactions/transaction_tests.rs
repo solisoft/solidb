@@ -26,6 +26,7 @@ fn test_transaction_id_new() {
 #[test]
 fn test_transaction_id_ordering() {
     let id1 = TransactionId::new();
+    // Two ids made at different instants; the order must not rest on the clock alone (card #1174).
     std::thread::sleep(std::time::Duration::from_nanos(100));
     let id2 = TransactionId::new();
 

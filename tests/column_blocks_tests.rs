@@ -390,7 +390,12 @@ fn documents_that_do_not_fit_columns_are_read() {
     .unwrap();
     coll.insert(json!({"series": "s007", "ts": T0 + 700_000, "v": 12, "n": 2, "host": "b"}))
         .unwrap();
+    // The sealing thread works behind the writes: the explicit seal, and
+    // then the check of the path taken, must not race it (under coverage
+    // the fold was once not taken, a range still pending; card #1174).
+    sealed_behind(&coll);
     coll.seal_column_blocks().unwrap();
+    sealed_behind(&coll);
     let status = coll.column_blocks_status().unwrap();
     // In one block or two, as the seals behind the writes fell.
     assert!(status.opaque_blocks >= 1, "{status:?}");

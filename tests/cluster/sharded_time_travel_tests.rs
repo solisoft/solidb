@@ -132,8 +132,10 @@ async fn a_versioned_sharded_collection_reads_its_past() {
         )
         .await
         .unwrap();
+        // A time strictly between two writes (instants have millisecond grain), not a wait for a condition (card #1174).
         std::thread::sleep(std::time::Duration::from_millis(3));
         let t1 = now_ms();
+        // A time strictly between two writes (instants have millisecond grain), not a wait for a condition (card #1174).
         std::thread::sleep(std::time::Duration::from_millis(3));
         run(&f, r#"UPDATE "k1" WITH {n: 100} IN c"#).await.unwrap();
         run(&f, r#"REMOVE "k2" IN c"#).await.unwrap();

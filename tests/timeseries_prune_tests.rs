@@ -83,8 +83,10 @@ fn scenario(engine_name: &str) {
         .insert(json!({"_key": "0-chosen", "series": "s00", "ts": 1, "v": 0.5}))
         .unwrap();
     blocks.seal_column_blocks().unwrap();
+    // A cut strictly between two writes (millisecond instants), not a wait for a condition (card #1174).
     std::thread::sleep(std::time::Duration::from_millis(20));
     let cut = now_ms();
+    // A cut strictly between two writes (millisecond instants), not a wait for a condition (card #1174).
     std::thread::sleep(std::time::Duration::from_millis(20));
     for c in all {
         c.insert_batch(points(6_000, 9_000)).unwrap();
