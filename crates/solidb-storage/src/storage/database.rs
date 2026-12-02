@@ -1,4 +1,4 @@
-use super::RocksDb as DB;
+use super::kv::Kv as DB;
 use dashmap::DashMap;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -15,7 +15,7 @@ use serde_json::Value;
 pub struct Database {
     /// Database name
     pub name: String,
-    /// RocksDB instance - thread-safe for reads, internal locking for writes
+    /// The engine - thread-safe for reads, internal locking for writes
     db: Arc<DB>,
     /// Lock for column family operations (create/delete)
     cf_lock: Arc<RwLock<()>>,
@@ -313,7 +313,7 @@ impl Database {
         // instance. The reaper drops it if nobody comes back.
         if let Err(e) = self.pending_cf_drops.schedule_one(&self.db, &cf_name) {
             // No `_meta` to persist the marker in — a `Database` built over a
-            // bare RocksDB handle rather than by `StorageEngine`. Deferring
+            // bare engine handle rather than by `StorageEngine`. Deferring
             // without a durable marker would orphan the column family on a
             // crash, with nothing to resume it, so drop it here instead and
             // pay the OPTIONS rewrite.
@@ -360,7 +360,7 @@ impl Database {
         let prefix = format!("{}:", self.name);
 
         // With no `_meta` to hold entries — a `Database` built over a bare
-        // RocksDB handle rather than by `StorageEngine` — fall back to the
+        // engine handle rather than by `StorageEngine` — fall back to the
         // column-family map, which is the underlying truth either way. The
         // registry is an optimisation; it must never be a way for a
         // collection to disappear.
@@ -491,7 +491,7 @@ impl Database {
         format!("{}:{}", self.name, collection_name)
     }
 
-    /// Get the underlying RocksDB Arc for advanced operations
+    /// Get the underlying engine Arc for advanced operations
     pub fn db_arc(&self) -> Arc<DB> {
         self.db.clone()
     }

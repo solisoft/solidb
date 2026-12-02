@@ -6,8 +6,8 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, RwLock};
 
+use crate::storage::kv::Kv as DB;
 use crate::storage::kv::{Direction, IterMode, KvBatch};
-use crate::storage::RocksDb as DB;
 use serde::{Deserialize, Serialize};
 
 use super::protocol::{Operation, SyncEntry};
@@ -23,7 +23,7 @@ const MSGPACK_ENTRY: u8 = 0xB1;
 ///
 /// Entries used to be JSON, where `data` (the document, already JSON) became
 /// an array of decimal byte values — about four times its size — written to a
-/// second RocksDB on every document write, then flushed and compacted. On a
+/// second engine database on every document write, then flushed and compacted. On a
 /// primary-key update that was a large part of the ~35 µs the log costs.
 fn encode_entry(entry: &LogEntry) -> Vec<u8> {
     let mut out = Vec::with_capacity(64 + entry.data.as_ref().map_or(0, Vec::len));
@@ -133,7 +133,7 @@ impl LogEntry {
     }
 }
 
-/// Persistent sync log backed by RocksDB
+/// Persistent sync log in its own solistore database
 pub struct SyncLog {
     db: Arc<DB>,
     node_id: String,
@@ -396,7 +396,7 @@ impl SyncLog {
     /// log was activated before (the marker survives restarts).
     ///
     /// For a node with no configured peer. Every document write appends an
-    /// entry here — a second RocksDB, a second WAL write, under a lock all
+    /// entry here — a second database, a second WAL write, under a lock all
     /// writers share — and on a node nobody replicates from, nothing reads
     /// it: a primary-key update cost ~70 µs of CPU with the log and ~45
     /// without. The readers are peers (sync connections) and offline-sync
@@ -505,7 +505,7 @@ impl SyncLog {
         let end_key = format!("sync_log:{:020}", before_sequence);
 
         // Walk the to-be-pruned range, building a KvBatch of explicit
-        // deletes. This is portable across rocksdb wrappers and gives an
+        // deletes. This is portable across engines and gives an
         // exact removed count for reporting.
         let mut batch = KvBatch::default();
         let default_cf = self.db.default_cf();

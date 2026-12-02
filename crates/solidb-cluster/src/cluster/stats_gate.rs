@@ -36,7 +36,7 @@ struct Entry<T> {
 /// `T` is whatever the caller wants to carry across cycles: the stats
 /// collector stores a hash of the document it last wrote (so an unchanged
 /// document is not rewritten), the heartbeat stores the summed figures (so it
-/// can keep totalling without re-reading RocksDB).
+/// can keep totalling without re-reading the engine).
 pub struct StatsGate<T> {
     entries: Mutex<HashMap<String, Entry<T>>>,
     full_refresh: Duration,

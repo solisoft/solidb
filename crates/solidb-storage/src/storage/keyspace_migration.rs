@@ -30,8 +30,8 @@ use crate::storage::kv::{IterMode, KvBatch, KvWriteOptions as WriteOptions};
 use super::collection_registry::{self, CollectionRecord};
 use super::engine::META_CF;
 use super::keyspace::{KsNum, KsPrefix, SHARED_CF};
+use super::kv::Kv as DB;
 use super::pending_drops::PendingCfDrops;
-use super::RocksDb as DB;
 use crate::error::{DbError, DbResult};
 
 /// `_meta` key: storage format of this instance. Absent on 1.x.
@@ -108,11 +108,7 @@ fn put_record(db: &DB, name: &str, record: &CollectionRecord) -> DbResult<()> {
 
 fn sst_size(db: &DB, cf_name: &str) -> u64 {
     db.cf_handle(cf_name)
-        .and_then(|cf| {
-            db.property_int_value_cf(&cf, "rocksdb.total-sst-files-size")
-                .ok()
-                .flatten()
-        })
+        .map(|cf| db.approximate_size_cf(&cf, b"", &[0xFF; 32]))
         .unwrap_or(0)
 }
 
@@ -201,8 +197,8 @@ fn digest_of(db: &DB, ks: KsNum) -> DbResult<Digest> {
     Ok(digest)
 }
 
-/// Free the old column family's files and range-delete what is left, so its
-/// disk space comes back now rather than when the background drop runs.
+/// Range-delete the old column family's entries, so its disk space comes
+/// back at the next compaction rather than when the background drop runs.
 fn free_legacy(db: &DB, cf_name: &str) {
     let Some(cf) = db.cf_handle(cf_name) else {
         return;
@@ -215,9 +211,6 @@ fn free_legacy(db: &DB, cf_name: &str) {
     let lo = lo.to_vec();
     let mut hi = hi.to_vec();
     hi.push(0);
-    if let Err(e) = db.delete_file_in_range_cf(&cf, &lo, &hi) {
-        tracing::debug!("migration: delete_file_in_range on {}: {}", cf_name, e);
-    }
     let mut batch = KvBatch::default();
     batch.delete_range_cf(&cf, &lo, &hi);
     let _ = db.write(batch);

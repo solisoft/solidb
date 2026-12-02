@@ -18,7 +18,7 @@ use std::time::Duration;
 use super::collection_registry::dead_ranges;
 use super::engine::META_CF;
 use super::keyspace::SHARED_CF;
-use super::RocksDb as DB;
+use super::kv::Kv as DB;
 
 /// Seconds between a drop and the compaction of its range.
 fn delay() -> Duration {
@@ -77,7 +77,7 @@ pub fn run_once(db: &DB) -> usize {
 static STARTED: std::sync::Once = std::sync::Once::new();
 
 /// Start the collector (once per process). Holds only a weak handle, so it
-/// never keeps a dropped engine's RocksDB open; it exits when the handle dies.
+/// never keeps a dropped engine open; it exits when the handle dies.
 pub fn ensure_started(db: &Arc<DB>) {
     let weak: Weak<DB> = Arc::downgrade(db);
     STARTED.call_once(|| {

@@ -1,7 +1,3 @@
-/// The storage engine handle used throughout the codebase. The name predates
-/// [`kv::Kv`]; it no longer means RocksDB is underneath.
-pub type RocksDb = kv::Kv;
-
 #[cfg(feature = "export-arrow")]
 pub mod arrow_export;
 #[cfg(feature = "export-arrow")]

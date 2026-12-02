@@ -30,7 +30,7 @@ use crate::storage::kv::KvBatch;
 use dashmap::DashMap;
 
 use super::engine::META_CF;
-use super::RocksDb as DB;
+use super::kv::Kv as DB;
 use crate::error::{DbError, DbResult};
 
 /// `_meta` key prefix for persisted drop markers.

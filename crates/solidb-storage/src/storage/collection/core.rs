@@ -1,7 +1,7 @@
 use super::*;
 use crate::error::{DbError, DbResult};
 use crate::storage::keyspace::KsId;
-use crate::storage::RocksDb as DB;
+use crate::storage::kv::Kv as DB;
 use dashmap::DashMap;
 use once_cell::sync::Lazy;
 use parking_lot::RwLock;
@@ -82,7 +82,7 @@ fn flush_vector_index_map(
 }
 
 /// A collection whose vector indexes changed since their last persist. Weak
-/// handles only: the registry must never keep a dropped engine's RocksDB
+/// handles only: the registry must never keep a dropped engine
 /// instance open.
 struct DirtyVecEntry {
     db: Weak<DB>,
@@ -464,43 +464,10 @@ impl Collection {
                 memtable_size: 0,
             };
         }
-        // Legacy: the collection is the whole column family.
-        let cf = &cf.cf;
-
-        // Get SST files size
-        let sst_files_size = self
-            .db
-            .property_int_value_cf(cf, "rocksdb.total-sst-files-size")
-            .ok()
-            .flatten()
-            .unwrap_or(0);
-
-        // Get estimated live data size
-        let live_data_size = self
-            .db
-            .property_int_value_cf(cf, "rocksdb.estimate-live-data-size")
-            .ok()
-            .flatten()
-            .unwrap_or(0);
-
-        // Get number of SST files at all levels
-        let mut num_sst_files = 0;
-        for i in 0..7 {
-            num_sst_files += self
-                .db
-                .property_int_value_cf(cf, &format!("rocksdb.num-files-at-level{}", i))
-                .ok()
-                .flatten()
-                .unwrap_or(0);
-        }
-
-        // Get memtable size
-        let memtable_size = self
-            .db
-            .property_int_value_cf(cf, "rocksdb.cur-size-all-mem-tables")
-            .ok()
-            .flatten()
-            .unwrap_or(0);
+        // Legacy: the collection is the whole column family. solistore
+        // keeps no per-family figures: size its whole key range.
+        let size = self.db.approximate_size_cf(&cf.cf, b"", &[0xFF; 32]);
+        let (sst_files_size, live_data_size, num_sst_files, memtable_size) = (size, size, 0, 0);
 
         DiskUsage {
             sst_files_size,

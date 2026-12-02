@@ -243,12 +243,6 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      # See the note in build-binaries: point bindgen at the preinstalled libclang, but
-      # leave CC/CXX alone so the C dependencies are built by cl.exe rather than clang++.
-      - name: Configure libclang
-        shell: pwsh
-        run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
-
       # rust-cache, for the reasons spelled out on the `test` job above.
       - name: Cargo cache
         uses: Swatinem/rust-cache@v2
@@ -464,8 +458,8 @@ jobs:
           sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
 
       # Some dependencies build C/C++, and musl-tools ships musl-gcc but no musl g++. This
-      # toolchain has gcc, g++ and a static libstdc++; build scripts (bindgen,
-      # libclang) still run on the glibc host, only the target objects use it.
+      # toolchain has gcc, g++ and a static libstdc++; build scripts still run
+      # on the glibc host, only the target objects use it.
       # Result: a static-pie binary.
       - name: Install the musl cross toolchain (Linux musl)
         if: matrix.target == 'x86_64-unknown-linux-musl'
@@ -485,16 +479,6 @@ jobs:
             echo "AR_x86_64_unknown_linux_musl=$t-ar"
             echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=$t-gcc"
           } >> "$GITHUB_ENV"
-
-      # Build scripts that run bindgen need libclang. LLVM, MSVC and CMake are all
-      # preinstalled on windows-latest, so this only points bindgen at libclang.dll.
-      # Do NOT export CC/CXX=clang here: the target is *-pc-windows-msvc, so cc-rs emits
-      # MSVC-style flags (-EHsc, -std:c++20) that plain clang++ rejects. The C
-      # dependencies must be compiled by cl.exe.
-      - name: Configure libclang (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
 
       # solistore is a default feature, named here so that a change to the
       # defaults cannot ship a release binary without it. The release has no

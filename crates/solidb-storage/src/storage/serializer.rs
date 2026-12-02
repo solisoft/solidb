@@ -74,7 +74,7 @@ pub const REV_FIELD: &str = "_rev";
 pub const CREATED_AT_FIELD: &str = "_created_at";
 pub const UPDATED_AT_FIELD: &str = "_updated_at";
 
-/// [`DocumentWithVersion`] as stored, borrowed from the RocksDB value. Bincode
+/// [`DocumentWithVersion`] as stored, borrowed from the engine's value. Bincode
 /// is positional, so the fields mirror that struct's order; the timestamps
 /// are the strings chrono's `Serialize` wrote.
 ///

@@ -78,7 +78,7 @@ impl GeoPoint {
     }
 }
 
-/// Geo index metadata stored in RocksDB
+/// Geo index metadata stored in the engine
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeoIndex {
     /// Index name

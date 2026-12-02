@@ -1,6 +1,6 @@
 #[allow(unused_imports)]
 pub use crate::storage::keyspace::{Keyspace, KsBatchExt, KsCf, KsDbExt};
-use crate::storage::RocksDb as DB;
+use crate::storage::kv::Kv as DB;
 use dashmap::DashMap;
 use parking_lot::RwLock;
 use serde_json::Value;

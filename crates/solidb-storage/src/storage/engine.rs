@@ -1,6 +1,6 @@
 use dashmap::DashMap;
 
-use super::RocksDb as DB;
+use super::kv::Kv as DB;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
@@ -27,13 +27,13 @@ pub(crate) const CLEAN_SHUTDOWN_KEY: &str = "shutdown:clean";
 
 pub use solidb_kv::profile::{profile, set_engine_profile, EngineProfile};
 
-/// The main storage engine backed by RocksDB
+/// The main storage engine, over solistore
 ///
-/// Uses lock-free reads - RocksDB's DB type is thread-safe for concurrent reads.
-/// Writes are coordinated via RocksDB's internal MVCC and KvBatch operations.
+/// Uses lock-free reads: the engine's handle is thread-safe for concurrent reads.
+/// Writes are coordinated via the engine's own ordering and KvBatch operations.
 /// Only column family creation/deletion requires explicit locking.
 pub struct StorageEngine {
-    /// RocksDB instance - thread-safe for reads, internal locking for writes
+    /// The engine - thread-safe for reads, internal locking for writes
     db: Arc<DB>,
     /// Lock for column family operations (create/delete)
     cf_lock: Arc<RwLock<()>>,
@@ -162,18 +162,18 @@ impl StorageEngine {
     /// export, which is an order of magnitude larger on disk, far slower to
     /// restore, and offers no point-in-time consistency across collections.
     ///
-    /// Scope is the entire RocksDB instance — every database and collection —
+    /// Scope is the entire engine instance — every database and collection —
     /// because they all share one instance, with a column family per
     /// collection. There is no per-database checkpoint; use `solidb-dump` when
     /// you need a single database or cross-version portability.
     ///
-    /// RocksDB hard-links SST files where the target is on the same
+    /// The engine hard-links table files where the target is on the same
     /// filesystem, so the snapshot is near-instant and initially costs almost
     /// no extra space. It diverges from the live database as compaction
     /// rewrites files, so a checkpoint on the same volume is *not* protection
     /// against losing that volume — copy it off afterwards.
     ///
-    /// `target` must not already exist; RocksDB refuses to write into an
+    /// `target` must not already exist; the engine refuses to write into an
     /// existing directory.
     pub fn create_checkpoint<P: AsRef<Path>>(&self, target: P) -> DbResult<()> {
         let target = target.as_ref();
@@ -420,7 +420,7 @@ impl StorageEngine {
             }
         }
 
-        // Also flush RocksDB
+        // Also flush the engine
         let _ = self.flush();
 
         // Every cached count is now on disk, so the next startup can trust
@@ -459,7 +459,7 @@ impl StorageEngine {
             )));
         }
 
-        // Store database metadata (RocksDB is thread-safe for writes)
+        // Store database metadata (the engine is thread-safe for writes)
         let meta_cf = self.db.cf_handle(META_CF).expect("META_CF should exist");
         let db_key = format!("db:{}", name);
         self.db
@@ -551,7 +551,7 @@ impl StorageEngine {
 
     /// List all databases
     pub fn list_databases(&self) -> Vec<String> {
-        // Lock-free read - RocksDB is thread-safe
+        // Lock-free read - the engine is thread-safe
         let meta_cf = match self.db.cf_handle(META_CF) {
             Some(cf) => cf,
             None => return vec![],
@@ -985,9 +985,9 @@ impl StorageEngine {
         out
     }
 
-    /// Save a collection - no-op with RocksDB (auto-persisted)
+    /// Save a collection - a no-op: every write is persisted
     pub fn save_collection(&self, _name: &str) -> DbResult<()> {
-        // RocksDB automatically persists data, nothing to do
+        // The engine persists every write, nothing to do
         Ok(())
     }
 
@@ -1196,14 +1196,7 @@ impl StorageEngine {
     /// Whether commits can be handed to the group committer: the engine
     /// must be able to write several commits' batches as one.
     pub fn groups_commits(&self) -> bool {
-        #[cfg(feature = "engine-solistore")]
-        {
-            self.db.engine_kind() == super::kv::EngineKind::Solistore
-        }
-        #[cfg(not(feature = "engine-solistore"))]
-        {
-            false
-        }
+        self.db.engine_kind() == super::kv::EngineKind::Solistore
     }
 
     /// [`Self::commit_transaction`] without a thread waiting for the fsync:
@@ -1279,7 +1272,7 @@ impl StorageEngine {
     }
 }
 
-/// Where a SoliDB process's RocksDB memory actually is.
+/// Where a SoliDB process's engine memory actually is.
 ///
 /// One field per consumer that can grow without a ceiling, so a growth event
 /// can be attributed instead of guessed at. See
@@ -1316,7 +1309,7 @@ impl Drop for StorageEngine {
         // scope mid-request would block on the join below.
         let last = Arc::strong_count(&self.liveness) == 1;
 
-        // Clear collections and databases before RocksDB is dropped
+        // Clear collections and databases before the engine is dropped
         // This ensures proper cleanup order and avoids pthread mutex issues
         self.collections.clear();
         self.databases.clear();
@@ -1339,7 +1332,7 @@ impl Drop for StorageEngine {
             self.pending_cf_drops.join_droppers();
         }
 
-        // Flush RocksDB before drop (DB is thread-safe, direct access is safe)
+        // Flush the engine before drop (DB is thread-safe, direct access is safe)
         let _ = self.flush();
     }
 }

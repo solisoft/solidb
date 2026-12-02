@@ -18,7 +18,7 @@ use std::time::Instant;
 
 use crate::storage::kv::{IterMode, KvBatch};
 
-use super::RocksDb as DB;
+use super::kv::Kv as DB;
 use crate::error::{DbError, DbResult};
 
 static CF_OP_COUNT: AtomicU64 = AtomicU64::new(0);

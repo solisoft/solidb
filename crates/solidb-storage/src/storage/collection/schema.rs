@@ -1,8 +1,8 @@
 use super::*;
 use crate::error::{DbError, DbResult};
 use crate::storage::keyspace::KsId;
+use crate::storage::kv::Kv as DB;
 use crate::storage::schema::CollectionSchema;
-use crate::storage::RocksDb as DB;
 use dashmap::DashMap;
 use once_cell::sync::Lazy;
 use seahash::SeaHasher;

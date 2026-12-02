@@ -232,7 +232,7 @@ impl ClusterStatsCollector {
                 let json = serde_json::to_value(&stats)?;
 
                 // Recomputing is cheap; the write is not. A periodic refresh
-                // that lands on identical figures must not touch RocksDB.
+                // that lands on identical figures must not touch the engine.
                 let digest = digest_of(&json);
                 if self.gate.cached(&doc_id) != Some(digest) {
                     // Store in _system/_cluster_informations.

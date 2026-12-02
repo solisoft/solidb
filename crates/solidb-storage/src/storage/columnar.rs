@@ -15,7 +15,7 @@ use crate::storage::kv::KvBatch;
 use fastbloom::BloomFilter;
 use lz4_flex::{compress_prepend_size, decompress_size_prepended};
 
-use super::RocksDb as DB;
+use super::kv::Kv as DB;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;

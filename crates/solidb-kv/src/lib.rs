@@ -3,11 +3,13 @@
 //! Collection code talks to the engine in these types — iteration modes,
 //! read options, errors, pinned reads — instead of the engine's own, so
 //! that the engine underneath can change without touching it. The engine is
-//! solistore (github.com/solisoft/solistore, feature `engine-solistore`, on
-//! by default). RocksDB was the other one until 3.3.0; a directory of it is
-//! refused with the way to convert it (see [`open`]).
+//! solistore (github.com/solisoft/solistore). RocksDB was the other one until
+//! 3.3.0; a directory of it is refused with the way to convert it (see
+//! [`open`]). The feature `engine-solistore` is kept, empty, for the build
+//! lines that name it.
 
 use std::fmt;
+use std::marker::PhantomData;
 use std::ops::Deref;
 
 use solidb_types::DbError;
@@ -16,16 +18,9 @@ pub mod memory_limit;
 pub mod profile;
 
 mod select;
-#[cfg(feature = "engine-solistore")]
 pub mod solistore;
 
 pub use select::{open, open_sync_log, EngineKind};
-
-#[cfg(not(feature = "engine-solistore"))]
-compile_error!(
-    "SoliDB needs its storage engine: keep the default features, or name \
-     `engine-solistore` with --no-default-features"
-);
 
 /// Which way an iterator walks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +42,6 @@ pub enum IterMode<'a> {
 }
 
 impl<'a> IterMode<'a> {
-    #[cfg(feature = "engine-solistore")]
     pub fn to_solistore(self) -> ::solistore::IteratorMode<'a> {
         use ::solistore::{Direction as D, IteratorMode as M};
         match self {
@@ -85,7 +79,6 @@ impl KvReadOptions {
         self.upper = Some(key);
     }
 
-    #[cfg(feature = "engine-solistore")]
     pub fn to_solistore(&self) -> ::solistore::ReadOptions {
         // Readahead does not apply: solistore reads with pread and lets the
         // OS read ahead.
@@ -109,7 +102,6 @@ impl fmt::Display for KvError {
 
 impl std::error::Error for KvError {}
 
-#[cfg(feature = "engine-solistore")]
 impl From<::solistore::Error> for KvError {
     fn from(e: ::solistore::Error) -> Self {
         KvError(e.to_string())
@@ -129,26 +121,13 @@ impl From<KvError> for DbError {
 }
 
 /// A value read without copying it out of the engine's cache.
-pub enum KvPinned<'a> {
-    /// Never built: holds the lifetime that only RocksDB's variant used,
-    /// in a binary without it (card #992).
-    #[doc(hidden)]
-    Unused(std::marker::PhantomData<&'a ()>, std::convert::Infallible),
-
-    #[cfg(feature = "engine-solistore")]
-    Solistore(::solistore::Bytes),
-}
+pub struct KvPinned<'a>(::solistore::Bytes, PhantomData<&'a ()>);
 
 impl Deref for KvPinned<'_> {
     type Target = [u8];
 
     fn deref(&self) -> &[u8] {
-        match self {
-            #[cfg(feature = "engine-solistore")]
-            KvPinned::Solistore(bytes) => bytes,
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        &self.0
     }
 }
 
@@ -176,7 +155,6 @@ impl KvWriteOptions {
         KvWriteOptions { sync: true }
     }
 
-    #[cfg(feature = "engine-solistore")]
     fn to_solistore(self) -> ::solistore::WriteOptions {
         ::solistore::WriteOptions { sync: self.sync }
     }
@@ -200,55 +178,35 @@ pub struct KvMemory {
 }
 
 /// The storage engine: a set of named column families of ordered keys.
-/// Method names follow RocksDB's, so code reads the same whichever engine
-/// is underneath; the types are SoliDB's. Methods without `_cf` act on the
-/// default column family.
+/// Method names follow those of RocksDB, the engine it replaced; the types
+/// are SoliDB's.
+/// Methods without `_cf` act on the default column family.
 pub struct Kv {
-    engine: Engine,
+    db: ::solistore::Db,
 }
 
-enum Engine {
-    #[cfg(feature = "engine-solistore")]
-    Solistore(::solistore::Db),
-}
-
-#[cfg(feature = "engine-solistore")]
 impl From<::solistore::Db> for Kv {
     fn from(db: ::solistore::Db) -> Self {
-        Kv {
-            engine: Engine::Solistore(db),
-        }
+        Kv { db }
     }
 }
 
 impl Kv {
     pub fn engine_kind(&self) -> EngineKind {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(_) => EngineKind::Solistore,
-        }
+        EngineKind::Solistore
     }
 
     pub fn cf_handle(&self, name: &str) -> Option<KvCf<'_>> {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => db.cf_handle(name).map(KvCf::Solistore),
-        }
+        self.db.cf_handle(name).map(KvCf::new)
     }
 
     /// The default column family.
     pub fn default_cf(&self) -> KvCf<'_> {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => KvCf::Solistore(db.default_cf()),
-        }
+        KvCf::new(self.db.default_cf())
     }
 
     pub fn cf_names(&self) -> Vec<String> {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => db.cf_names(),
-        }
+        self.db.cf_names()
     }
 
     // ---- reads
@@ -258,12 +216,7 @@ impl Kv {
     }
 
     pub fn get_cf<K: AsRef<[u8]>>(&self, cf: &KvCf, key: K) -> Result<Option<Vec<u8>>, KvError> {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(h)) => Ok(db.get(h, key)?.map(|v| v.to_vec())),
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        Ok(self.db.get(&cf.0, key)?.map(|v| v.to_vec()))
     }
 
     pub fn get_pinned_cf<K: AsRef<[u8]>>(
@@ -271,39 +224,26 @@ impl Kv {
         cf: &KvCf,
         key: K,
     ) -> Result<Option<KvPinned<'_>>, KvError> {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(h)) => {
-                Ok(db.get(h, key)?.map(KvPinned::Solistore))
-            }
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        Ok(self.db.get(&cf.0, key)?.map(|v| KvPinned(v, PhantomData)))
     }
 
     /// Several keys of one column family at once, read at one point in
-    /// time, without copying the values: RocksDB's batched `MultiGet`
-    /// (one super-version, filters probed per batch) and pinned slices, or
-    /// solistore's shared buffers. In the order of `keys`.
+    /// time, without copying the values (solistore's shared buffers). In
+    /// the order of `keys`.
     pub fn multi_get_pinned_cf<K: AsRef<[u8]>>(
         &self,
         cf: &KvCf,
         keys: &[K],
     ) -> Vec<Result<Option<KvPinned<'_>>, KvError>> {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(h)) => match db.multi_get(h, keys) {
-                Ok(values) => values
-                    .into_iter()
-                    .map(|v| Ok(v.map(KvPinned::Solistore)))
-                    .collect(),
-                Err(e) => {
-                    let e = KvError::from(e);
-                    keys.iter().map(|_| Err(e.clone())).collect()
-                }
-            },
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
+        match self.db.multi_get(&cf.0, keys) {
+            Ok(values) => values
+                .into_iter()
+                .map(|v| Ok(v.map(|v| KvPinned(v, PhantomData))))
+                .collect(),
+            Err(e) => {
+                let e = KvError::from(e);
+                keys.iter().map(|_| Err(e.clone())).collect()
+            }
         }
     }
 
@@ -312,10 +252,7 @@ impl Kv {
         &self,
         keys: impl IntoIterator<Item = (&'c KvCf<'h>, K)>,
     ) -> Vec<Result<Option<Vec<u8>>, KvError>> {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => solistore::multi_get(db, keys),
-        }
+        solistore::multi_get(&self.db, keys)
     }
 
     // ---- writes
@@ -340,16 +277,9 @@ impl Kv {
         value: V,
         opts: &KvWriteOptions,
     ) -> Result<(), KvError> {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(h)) => {
-                let mut batch = ::solistore::WriteBatch::new();
-                batch.put(h, key, value);
-                Ok(db.write_opt(batch, &opts.to_solistore())?)
-            }
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        let mut batch = ::solistore::WriteBatch::new();
+        batch.put(&cf.0, key, value);
+        Ok(self.db.write_opt(batch, &opts.to_solistore())?)
     }
 
     pub fn delete<K: AsRef<[u8]>>(&self, key: K) -> Result<(), KvError> {
@@ -357,12 +287,7 @@ impl Kv {
     }
 
     pub fn delete_cf<K: AsRef<[u8]>>(&self, cf: &KvCf, key: K) -> Result<(), KvError> {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(h)) => Ok(db.delete(h, key)?),
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        Ok(self.db.delete(&cf.0, key)?)
     }
 
     /// Apply a batch atomically.
@@ -371,13 +296,10 @@ impl Kv {
     }
 
     pub fn write_opt(&self, batch: KvBatch, opts: &KvWriteOptions) -> Result<(), KvError> {
-        match (&self.engine, batch) {
-            (_, KvBatch::Empty) => Ok(()),
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvBatch::Solistore(b)) => {
-                Ok(db.write_opt(b, &opts.to_solistore())?)
-            }
+        if batch.is_empty() {
+            return Ok(());
         }
+        Ok(self.db.write_opt(batch.0, &opts.to_solistore())?)
     }
 
     // ---- iterators
@@ -402,59 +324,41 @@ impl Kv {
         opts: KvReadOptions,
         mode: IterMode,
     ) -> KvIter<'a> {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(h)) => {
-                match db.iterator_opt(h, opts.to_solistore(), mode.to_solistore()) {
-                    Ok(it) => KvIter::Solistore(it),
-                    Err(e) => KvIter::Failed(Some(e.into())),
-                }
-            }
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        let inner = match self
+            .db
+            .iterator_opt(&cf.0, opts.to_solistore(), mode.to_solistore())
+        {
+            Ok(it) => IterState::Open(it),
+            Err(e) => IterState::Failed(Some(e.into())),
+        };
+        KvIter(inner, PhantomData)
     }
 
     /// Walk forward from `start` (physical) within the bounds of `opts`,
     /// calling `f` with each key and value until it returns `false`. The
-    /// slices are borrowed from the engine: on RocksDB nothing is copied
-    /// (the iterator item of [`Self::iterator_cf_opt`] copies both); on
-    /// solistore the value is a slice of the cached block, and the key the
-    /// iterator's own copy. For long scans that look at each entry once.
+    /// value is a slice of the cached block and the key the iterator's own
+    /// copy, where the iterator item of [`Self::iterator_cf_opt`] copies
+    /// both. For long scans that look at each entry once.
     ///
     /// With `snapshot`, the walk reads that point in time (see
     /// [`Self::snapshot`]) instead of the moment it starts.
-    #[allow(unused_mut, unused_variables)]
     pub fn for_each_cf_opt(
         &self,
         cf: &KvCf<'_>,
         opts: KvReadOptions,
         start: &[u8],
         snapshot: Option<&KvSnapshot<'_>>,
-        mut f: impl FnMut(&[u8], &[u8]) -> bool,
+        f: impl FnMut(&[u8], &[u8]) -> bool,
     ) -> Result<(), KvError> {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(h)) => {
-                let mut read = opts.to_solistore();
-                read.snapshot = match snapshot {
-                    Some(KvSnapshot::Solistore(s)) => Some(s.clone()),
-                    None => None,
-                    #[allow(unreachable_patterns)]
-                    _ => unreachable!("solistore is the only engine"),
-                };
-                let mode = ::solistore::IteratorMode::From(start, ::solistore::Direction::Forward);
-                // Borrowed entries: no copy and no allocation per entry.
-                Ok(db.for_each(h, read, mode, f)?)
-            }
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        let mut read = opts.to_solistore();
+        read.snapshot = snapshot.map(|s| s.0.clone());
+        let mode = ::solistore::IteratorMode::From(start, ::solistore::Direction::Forward);
+        // Borrowed entries: no copy and no allocation per entry.
+        Ok(self.db.for_each(&cf.0, read, mode, f)?)
     }
 
     /// Seek to `prefix` and walk forward to the end of the column family;
-    /// the caller stops when keys no longer start with it (RocksDB's
-    /// `prefix_iterator_cf` without a prefix extractor).
+    /// the caller stops when keys no longer start with it.
     pub fn prefix_iterator_cf<'a, P: AsRef<[u8]>>(
         &'a self,
         cf: &KvCf<'_>,
@@ -475,79 +379,49 @@ impl Kv {
         start: Option<S>,
         end: Option<E>,
     ) {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(h)) => {
-                let (start, end) = (
-                    start.as_ref().map(|s| s.as_ref()),
-                    end.as_ref().map(|e| e.as_ref()),
-                );
-                if let Err(e) = db.compact_range(h, start, end) {
-                    tracing::warn!("compact_range on {}: {}", h.name(), e);
-                }
-            }
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
+        let (start, end) = (
+            start.as_ref().map(|s| s.as_ref()),
+            end.as_ref().map(|e| e.as_ref()),
+        );
+        if let Err(e) = self.db.compact_range(&cf.0, start, end) {
+            tracing::warn!("compact_range on {}: {}", cf.0.name(), e);
         }
     }
 
     /// Approximate on-disk size of `[start, end)` (flushed data only); 0
     /// when the engine cannot say.
     pub fn approximate_size_cf(&self, cf: &KvCf, start: &[u8], end: &[u8]) -> u64 {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(h)) => {
-                db.approximate_size(h, start, end).unwrap_or(0)
-            }
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        self.db.approximate_size(&cf.0, start, end).unwrap_or(0)
     }
 
-    /// [`Self::approximate_size_cf`] of each `[start, end)` range, unflushed
-    /// writes included where the engine can estimate them; in one call on
-    /// RocksDB. For choosing where to split a scan, not for accounting.
+    /// [`Self::approximate_size_cf`] of each `[start, end)` range. For
+    /// choosing where to split a scan, not for accounting.
     pub fn approximate_sizes_cf(&self, cf: &KvCf, ranges: &[(Vec<u8>, Vec<u8>)]) -> Vec<u64> {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(h)) => ranges
-                .iter()
-                .map(|(s, e)| db.approximate_size(h, s, e).unwrap_or(0))
-                .collect(),
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        ranges
+            .iter()
+            .map(|(s, e)| self.approximate_size_cf(cf, s, e))
+            .collect()
     }
 
     /// Whether [`Self::snapshot`] gives a read view: one point in time that
-    /// several iterators — on several threads — can read together. Both
-    /// engines have it (solistore since 0.3); an engine without one would
-    /// keep its scans on one thread, each iterator reading the moment it is
-    /// created.
+    /// several iterators, on several threads, can read together. solistore
+    /// has had one since 0.3.
     pub fn supports_snapshot(&self) -> bool {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(_) => true,
-        }
+        true
     }
 
     /// A read view of the whole database as it is now, for
-    /// [`Self::for_each_cf_opt`] and [`Self::split_points_cf`]; `None` when
-    /// the engine has none (see [`Self::supports_snapshot`]). Released when
-    /// dropped; while it lives, the engine keeps what it reads (RocksDB the
-    /// old versions, solistore the memtables and table files of the time).
+    /// [`Self::for_each_cf_opt`] and [`Self::split_points_cf`]. Released when
+    /// dropped; while it lives, the engine keeps the memtables and table
+    /// files of the time.
     pub fn snapshot(&self) -> Option<KvSnapshot<'_>> {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => Some(KvSnapshot::Solistore(db.snapshot())),
-        }
+        Some(KvSnapshot(self.db.snapshot(), PhantomData))
     }
 
     /// Keys (physical) that cut `[lo, hi)` of `cf` into about `n` parts of
     /// equal size, as `snapshot` reads it: at most `n - 1`, increasing and
-    /// strictly inside. `None` when the engine cannot say (RocksDB: the
-    /// caller places the cuts from size estimates); an empty list when the
-    /// range is too small to cut.
+    /// strictly inside. `None` when the engine cannot say; an empty list
+    /// when the range is too small to cut.
     pub fn split_points_cf(
         &self,
         cf: &KvCf,
@@ -556,20 +430,11 @@ impl Kv {
         n: usize,
         snapshot: Option<&KvSnapshot<'_>>,
     ) -> Option<Vec<Vec<u8>>> {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(h)) => {
-                let points = match snapshot {
-                    Some(KvSnapshot::Solistore(s)) => s.split_points(h, lo, hi, n),
-                    None => db.split_points(h, lo, hi, n),
-                    #[allow(unreachable_patterns)]
-                    _ => unreachable!("solistore is the only engine"),
-                };
-                points.ok()
-            }
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
+        match snapshot {
+            Some(s) => s.0.split_points(&cf.0, lo, hi, n),
+            None => self.db.split_points(&cf.0, lo, hi, n),
         }
+        .ok()
     }
 
     /// Write a batch and return once it is visible, without waiting for
@@ -579,112 +444,52 @@ impl Kv {
     /// For a write made under a lock that must not be held across an fsync
     /// (a counter's): nothing may acknowledge it before that sync.
     pub fn write_unsynced(&self, batch: KvBatch) -> Result<(), KvError> {
-        match (&self.engine, batch) {
-            (_, KvBatch::Empty) => Ok(()),
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvBatch::Solistore(b)) => Ok(db.write_unsynced(b)?),
+        if batch.is_empty() {
+            return Ok(());
         }
+        Ok(self.db.write_unsynced(batch.0)?)
     }
 
     /// Make every write that has returned durable.
     pub fn sync_wal(&self) -> Result<(), KvError> {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => db.sync_wal().map_err(Into::into),
-        }
+        self.db.sync_wal().map_err(Into::into)
     }
 
     /// Whether every ordinary write is fsynced before it returns
     /// (solistore with `SOLIDB_DURABILITY=full`).
     pub fn syncs_every_write(&self) -> bool {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(_) => solistore::syncs_every_write(),
-        }
+        solistore::syncs_every_write()
     }
 
     pub fn flush(&self) -> Result<(), KvError> {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => Ok(db.flush()?),
-        }
+        Ok(self.db.flush()?)
     }
 
-    pub fn flush_cf(&self, cf: &KvCf) -> Result<(), KvError> {
-        match (&self.engine, cf) {
-            // One LSM for every column family: a flush covers them all.
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(db), KvCf::Solistore(_)) => Ok(db.flush()?),
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+    /// One LSM for every column family: a flush covers them all.
+    pub fn flush_cf(&self, _cf: &KvCf) -> Result<(), KvError> {
+        self.flush()
     }
 
     pub fn drop_cf(&self, name: &str) -> Result<(), KvError> {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => Ok(db.drop_cf(name)?),
-        }
+        Ok(self.db.drop_cf(name)?)
     }
 
     /// Create a column family. Only the 1.x per-collection layout creates
     /// them at run time; this goes with it.
     pub fn create_cf(&self, name: &str) -> Result<(), KvError> {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => db.create_cf(name).map(drop).map_err(Into::into),
-        }
+        self.db.create_cf(name).map(drop).map_err(Into::into)
     }
 
-    /// Drop the table files wholly inside `[from, to)` without compacting.
-    /// Used by the 1.x migration to free space as it goes; solistore never
-    /// holds a 1.x layout.
-    #[allow(unused_mut, unused_variables)]
-    pub fn delete_file_in_range_cf(
-        &self,
-        cf: &KvCf,
-        from: &[u8],
-        to: &[u8],
-    ) -> Result<(), KvError> {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(_), KvCf::Solistore(_)) => Ok(()),
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
-    }
-
-    /// An integer property of one column family (RocksDB's `rocksdb.*`
-    /// names); `Ok(None)` when the engine has no such figure. solistore
-    /// keeps its figures database-wide: see [`Kv::memory`].
-    #[allow(unused_mut, unused_variables)]
-    pub fn property_int_value_cf(&self, cf: &KvCf, name: &str) -> Result<Option<u64>, KvError> {
-        match (&self.engine, cf) {
-            #[cfg(feature = "engine-solistore")]
-            (Engine::Solistore(_), KvCf::Solistore(_)) => Ok(None),
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
-    }
-
-    /// Memory held by the engine. RocksDB's figures are per column family
-    /// and summed over `cfs`; its block cache is shared and read once.
-    #[allow(unused_mut, unused_variables)]
-    pub fn memory(&self, cfs: &[String]) -> KvMemory {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => solistore::memory(db),
-        }
+    /// Memory held by the engine, database-wide (`cfs` is not needed).
+    pub fn memory(&self, _cfs: &[String]) -> KvMemory {
+        solistore::memory(&self.db)
     }
 
     /// Cumulative engine counters, for `/metrics`: name, help, value.
-    /// RocksDB's flush and compaction volumes are read from its per-family
-    /// statistics text, so they are in steps of 0.01 GB.
     pub fn engine_counters(&self) -> Vec<(&'static str, &'static str, u64)> {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => {
-                let s = db.stats();
+        {
+            {
+                let s = self.db.stats();
                 vec![
                     (
                         "wal_bytes",
@@ -739,122 +544,61 @@ impl Kv {
     /// A consistent copy of the whole database at `target` (hard links),
     /// with the `ENGINE` file that says how to open it.
     pub fn checkpoint(&self, target: &std::path::Path) -> Result<(), KvError> {
-        match &self.engine {
-            #[cfg(feature = "engine-solistore")]
-            Engine::Solistore(db) => db.checkpoint(target)?,
-        }
+        self.db.checkpoint(target)?;
         select::record(target, self.engine_kind())
     }
 }
 
 /// One point in time of a [`Kv`], which several scans (and threads) can read
-/// together: see [`Kv::snapshot`].
-pub enum KvSnapshot<'a> {
-    /// Never built: holds the lifetime that only RocksDB's variant used,
-    /// in a binary without it (card #992).
-    #[doc(hidden)]
-    Unused(std::marker::PhantomData<&'a ()>, std::convert::Infallible),
-
-    /// Holds its own `Arc`s: cheap to clone, and not tied to the `Kv`.
-    #[cfg(feature = "engine-solistore")]
-    Solistore(::solistore::Snapshot),
-}
+/// together: see [`Kv::snapshot`]. Holds its own `Arc`s: cheap to clone, and
+/// not tied to the `Kv`.
+pub struct KvSnapshot<'a>(::solistore::Snapshot, PhantomData<&'a ()>);
 
 /// A handle on one column family of a [`Kv`].
-pub enum KvCf<'a> {
-    /// Never built: holds the lifetime that only RocksDB's variant used,
-    /// in a binary without it (card #992).
-    #[doc(hidden)]
-    Unused(std::marker::PhantomData<&'a ()>, std::convert::Infallible),
+pub struct KvCf<'a>(::solistore::ColumnFamily, PhantomData<&'a ()>);
 
-    #[cfg(feature = "engine-solistore")]
-    Solistore(::solistore::ColumnFamily),
+impl KvCf<'_> {
+    fn new(cf: ::solistore::ColumnFamily) -> Self {
+        KvCf(cf, PhantomData)
+    }
+
+    pub(crate) fn solistore(&self) -> &::solistore::ColumnFamily {
+        &self.0
+    }
 }
 
-/// Writes applied together by [`Kv::write`]. A batch takes its engine from
-/// the first column family written to it, so `KvBatch::default()` needs no
-/// database.
-#[derive(Default)]
-pub enum KvBatch {
-    #[default]
-    Empty,
-    #[cfg(feature = "engine-solistore")]
-    Solistore(::solistore::WriteBatch),
+/// Writes applied together by [`Kv::write`].
+pub struct KvBatch(::solistore::WriteBatch);
+
+impl Default for KvBatch {
+    fn default() -> Self {
+        KvBatch(::solistore::WriteBatch::new())
+    }
 }
 
 impl KvBatch {
     /// Add `other`'s operations after this batch's own, to write the two as
-    /// one. `Err(other)` where the engine has no way to (RocksDB), or the
-    /// two are not of one engine.
+    /// one. Always `Ok` with one engine; the `Result` stays for its callers.
     pub fn append(&mut self, other: KvBatch) -> Result<(), KvBatch> {
-        match (&mut *self, other) {
-            (_, KvBatch::Empty) => Ok(()),
-            (KvBatch::Empty, other) => {
-                *self = other;
-                Ok(())
-            }
-            #[cfg(feature = "engine-solistore")]
-            (KvBatch::Solistore(mine), KvBatch::Solistore(other)) => {
-                mine.append(other);
-                Ok(())
-            }
-            #[allow(unreachable_patterns)]
-            (_, other) => Err(other),
-        }
-    }
-
-    fn for_cf(&mut self, cf: &KvCf) -> &mut Self {
-        if let KvBatch::Empty = self {
-            *self = match cf {
-                #[cfg(feature = "engine-solistore")]
-                KvCf::Solistore(_) => KvBatch::Solistore(::solistore::WriteBatch::new()),
-                #[allow(unreachable_patterns)]
-                _ => unreachable!("solistore is the only engine"),
-            };
-        }
-        self
+        self.0.append(other.0);
+        Ok(())
     }
 
     pub fn put_cf<K: AsRef<[u8]>, V: AsRef<[u8]>>(&mut self, cf: &KvCf, key: K, value: V) {
-        match (self.for_cf(cf), cf) {
-            #[cfg(feature = "engine-solistore")]
-            (KvBatch::Solistore(b), KvCf::Solistore(h)) => b.put(h, key, value),
-            #[cfg(not(feature = "engine-solistore"))]
-            (KvBatch::Empty, _) => unreachable!("typed by for_cf"),
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        self.0.put(&cf.0, key, value)
     }
 
     pub fn delete_cf<K: AsRef<[u8]>>(&mut self, cf: &KvCf, key: K) {
-        match (self.for_cf(cf), cf) {
-            #[cfg(feature = "engine-solistore")]
-            (KvBatch::Solistore(b), KvCf::Solistore(h)) => b.delete(h, key),
-            #[cfg(not(feature = "engine-solistore"))]
-            (KvBatch::Empty, _) => unreachable!("typed by for_cf"),
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        self.0.delete(&cf.0, key)
     }
 
     pub fn delete_range_cf<K: AsRef<[u8]>>(&mut self, cf: &KvCf, from: K, to: K) {
-        match (self.for_cf(cf), cf) {
-            #[cfg(feature = "engine-solistore")]
-            (KvBatch::Solistore(b), KvCf::Solistore(h)) => b.delete_range(h, from, to),
-            #[cfg(not(feature = "engine-solistore"))]
-            (KvBatch::Empty, _) => unreachable!("typed by for_cf"),
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
-        }
+        self.0.delete_range(&cf.0, from, to)
     }
 
     /// Number of operations.
     pub fn len(&self) -> usize {
-        match self {
-            KvBatch::Empty => 0,
-            #[cfg(feature = "engine-solistore")]
-            KvBatch::Solistore(b) => b.len() as usize,
-        }
+        self.0.len() as usize
     }
 
     pub fn is_empty(&self) -> bool {
@@ -863,26 +607,17 @@ impl KvBatch {
 
     /// Size of the batch's encoding in bytes.
     pub fn size_in_bytes(&self) -> usize {
-        match self {
-            KvBatch::Empty => 0,
-            #[cfg(feature = "engine-solistore")]
-            KvBatch::Solistore(b) => b.size_in_bytes(),
-        }
+        self.0.size_in_bytes()
     }
 }
 
 /// An iterator over one column family: physical keys and values.
-#[allow(clippy::large_enum_variant)]
-pub enum KvIter<'a> {
-    /// Never built: holds the lifetime that only RocksDB's variant used,
-    /// in a binary without it (card #992).
-    #[doc(hidden)]
-    Unused(std::marker::PhantomData<&'a ()>, std::convert::Infallible),
+pub struct KvIter<'a>(IterState, PhantomData<&'a ()>);
 
-    #[cfg(feature = "engine-solistore")]
-    Solistore(::solistore::DbIterator),
+#[allow(clippy::large_enum_variant)]
+enum IterState {
+    Open(::solistore::DbIterator),
     /// The iterator could not be created; yields the error once.
-    #[cfg(feature = "engine-solistore")]
     Failed(Option<KvError>),
 }
 
@@ -891,13 +626,9 @@ impl Iterator for KvIter<'_> {
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        match self {
-            #[cfg(feature = "engine-solistore")]
-            KvIter::Solistore(it) => it.next().map(|r| r.map_err(KvError::from)),
-            #[cfg(feature = "engine-solistore")]
-            KvIter::Failed(e) => e.take().map(Err),
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("solistore is the only engine"),
+        match &mut self.0 {
+            IterState::Open(it) => it.next().map(|r| r.map_err(KvError::from)),
+            IterState::Failed(e) => e.take().map(Err),
         }
     }
 }

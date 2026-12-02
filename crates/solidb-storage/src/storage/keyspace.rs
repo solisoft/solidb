@@ -26,10 +26,10 @@
 
 use crate::error::{DbError, DbResult};
 use crate::storage::counters::CounterDef;
+use crate::storage::kv::Kv as DB;
 use crate::storage::kv::{
     Direction, IterMode, Kv, KvBatch, KvCf, KvError, KvIter, KvPinned, KvReadOptions, KvSnapshot,
 };
-use crate::storage::RocksDb as DB;
 use dashmap::DashMap;
 use once_cell::sync::Lazy;
 use std::collections::HashMap;

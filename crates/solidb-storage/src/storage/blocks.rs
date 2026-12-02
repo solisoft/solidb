@@ -40,8 +40,8 @@
 
 use super::collection::{Collection, DOC_PREFIX};
 use super::keyspace::{Keyspace, KsBatchExt, KsDbExt, KsState};
+use super::kv::Kv as DB;
 use super::serializer::deserialize_doc_projected;
-use super::RocksDb as DB;
 use crate::error::{DbError, DbResult};
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};

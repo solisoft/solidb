@@ -17,7 +17,7 @@ pub struct EngineProfile {
     /// Max memtables kept in memory per CF before flush.
     pub max_write_buffer_number: i32,
     /// Global cap on total memtable memory across ALL CFs (bytes).
-    /// `None` leaves it unbounded (RocksDB default).
+    /// `None` leaves it unbounded (the engine default).
     pub db_write_buffer_size: Option<usize>,
     /// Background compaction/flush threads.
     pub max_background_jobs: i32,

@@ -687,7 +687,7 @@ impl BlobRebalanceWorker {
         // - Chunk age (prefer moving older chunks)
 
         // For now, return an empty list - actual implementation would query
-        // RocksDB for blob chunks with the BLO_PREFIX
+        // the engine for blob chunks with the BLO_PREFIX
 
         Ok(Vec::new())
     }

@@ -44,8 +44,8 @@ use serde_json::Value;
 use super::collection::Collection;
 use super::database::Database;
 use super::keyspace::{Keyspace, KsDbExt};
+use super::kv::Kv as DB;
 use super::pending_drops::PendingCfDrops;
-use super::RocksDb as DB;
 use crate::error::{DbError, DbResult};
 use crate::transaction::Operation;
 

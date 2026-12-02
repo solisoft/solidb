@@ -12,12 +12,14 @@ repository = "https://github.com/solisoft/solidb"
 
 [features]
 default = ["engine-solistore"]
-engine-solistore = ["dep:solistore"]
+# Empty since solistore is the only engine (RocksDB was removed after 3.3.0);
+# kept for the build lines that name it.
+engine-solistore = []
 
 [dependencies]
 bytes = "1"
 solidb-types = { path = "../solidb-types" }
-solistore = { version = "0.4.2", optional = true }
+solistore = "0.4.2"
 sysinfo = "0.38"
 tracing = "0.1"
 

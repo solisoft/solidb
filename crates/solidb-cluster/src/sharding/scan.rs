@@ -17,7 +17,7 @@ use crate::storage::serializer::deserialize_doc;
 /// Documents per page for bulk shard work.
 pub const DEFAULT_PAGE_SIZE: usize = 1000;
 
-/// Where the next page starts: after this raw RocksDB key, or at the start of
+/// Where the next page starts: after this raw engine key, or at the start of
 /// the `doc:` prefix when empty.
 #[derive(Clone, Debug, Default)]
 pub struct ScanCursor(Option<Vec<u8>>);

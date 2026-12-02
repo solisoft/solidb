@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{DbError, DbResult};
-use crate::storage::RocksDb as DB;
+use crate::storage::kv::Kv as DB;
 
 /// Where a collection keeps its counters' definitions.
 pub const COUNTERS_KEY: &str = "_stats:counters";

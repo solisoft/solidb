@@ -20,7 +20,7 @@ pub enum SchemaValidationMode {
     Lenient,
 }
 
-/// Schema metadata stored in RocksDB
+/// Schema metadata stored in the engine
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CollectionSchema {
     /// Schema name (for future versioning support)

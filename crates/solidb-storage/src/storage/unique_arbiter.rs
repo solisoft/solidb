@@ -8,7 +8,7 @@
 //! refusing a value another document holds there or claimed through
 //! another node and that has not been replicated yet.
 
-use super::RocksDb as DB;
+use super::kv::Kv as DB;
 use crate::error::DbResult;
 use dashmap::DashMap;
 use once_cell::sync::Lazy;

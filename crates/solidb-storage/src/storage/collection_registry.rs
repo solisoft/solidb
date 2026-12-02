@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use super::engine::META_CF;
 use super::keyspace::{self, Keyspace, KsNum, BARE_DB_ID, RESERVED_DB_ID, SHARED_CF};
-use super::RocksDb as DB;
+use super::kv::Kv as DB;
 use crate::error::{DbError, DbResult};
 use std::sync::Arc;
 
@@ -66,7 +66,7 @@ fn now_ms() -> u64 {
 
 /// Whether the registry can be consulted at all.
 ///
-/// False for a `Database` built over a bare RocksDB handle rather than by
+/// False for a `Database` built over a bare engine handle rather than by
 /// `StorageEngine` — there is no `_meta` column family to hold entries. All
 /// callers fall back to the column-family map in that case, so the registry
 /// is an optimisation, never a way for a collection to disappear.
@@ -241,7 +241,7 @@ pub fn catalog_lock() -> parking_lot::MutexGuard<'static, ()> {
 }
 
 /// Whether new collections go into the shared keyspace. Needs `_meta` and the
-/// shared column family (a `Database` over a bare RocksDB handle has
+/// shared column family (a `Database` over a bare engine handle has
 /// neither); `SOLIDB_LEGACY_COLLECTION_CFS=1` forces the 1.x layout.
 pub fn shared_layout_enabled(db: &DB) -> bool {
     if std::env::var("SOLIDB_LEGACY_COLLECTION_CFS").is_ok_and(|v| v == "1" || v == "true") {

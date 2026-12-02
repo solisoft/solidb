@@ -820,7 +820,7 @@ where
     }
 }
 
-/// Index metadata stored in RocksDB
+/// Index metadata stored in the engine
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Index {
     /// Index name
@@ -903,7 +903,7 @@ pub struct IndexStats {
     pub sparse: Option<bool>,
 }
 
-/// TTL index metadata stored in RocksDB
+/// TTL index metadata stored in the engine
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TtlIndex {
     /// Index name

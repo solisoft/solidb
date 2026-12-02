@@ -16,7 +16,7 @@
 //! use) with colliding CF names like `"users"`.
 
 use super::*;
-use crate::storage::RocksDb as DB;
+use crate::storage::kv::Kv as DB;
 use dashmap::DashMap;
 use once_cell::sync::Lazy;
 use std::sync::atomic::{AtomicU64, Ordering};

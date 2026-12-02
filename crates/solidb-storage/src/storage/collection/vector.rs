@@ -650,7 +650,7 @@ impl Collection {
     /// Persist every index in `indexes` into the keyspace `ks` of collection
     /// `name`.
     pub fn persist_vector_index_map(
-        db: &crate::storage::RocksDb,
+        db: &crate::storage::kv::Kv,
         ks: &Keyspace,
         name: &str,
         indexes: &dashmap::DashMap<String, Arc<VectorIndex>>,

@@ -10,7 +10,7 @@ use super::stats_gate::StatsGate;
 use super::transport::{ClusterMessage, Transport};
 
 /// How long a collection whose counters never move may go without a fresh
-/// RocksDB reading in the heartbeat totals.
+/// engine reading in the heartbeat totals.
 const HEARTBEAT_FULL_REFRESH: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// The per-collection figures the heartbeat totals, cached between sweeps.
@@ -655,7 +655,7 @@ impl ClusterManager {
 
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
-            // Per-collection gate so a heartbeat only re-reads RocksDB for
+            // Per-collection gate so a heartbeat only re-reads the engine for
             // collections that actually moved. See `stats_gate`.
             let gate: StatsGate<CollectionUsage> = StatsGate::new(HEARTBEAT_FULL_REFRESH);
             // Kept across ticks: a process's CPU share is the change between
@@ -707,7 +707,7 @@ impl ClusterManager {
                             let counts = (coll.count(), coll.chunk_count());
                             live.insert(key.clone());
 
-                            // `stats()` is 10 RocksDB property lookups; across
+                            // `stats()` was 10 engine property lookups; across
                             // a few thousand collections every 5s that is the
                             // bulk of an idle node's CPU. Reuse the last
                             // reading while the collection is unchanged —
@@ -952,7 +952,7 @@ impl ClusterManager {
                 let my_index = all_nodes.iter().position(|n| n == &my_addr);
                 let num_nodes = all_nodes.len();
 
-                // Spawn blocking task for RocksDB writes
+                // Spawn blocking task for engine writes
                 let result = tokio::task::spawn_blocking(move || {
                     for ((db_name, coll_name), docs) in insert_update_groups {
                         if let Ok(db) = storage.get_database(&db_name) {

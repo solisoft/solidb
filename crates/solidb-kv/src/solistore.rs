@@ -98,11 +98,7 @@ pub(super) fn multi_get<'c, 'h: 'c, K: AsRef<[u8]>>(
 ) -> Vec<Result<Option<Vec<u8>>, KvError>> {
     let keys: Vec<(&::solistore::ColumnFamily, K)> = keys
         .into_iter()
-        .map(|(cf, k)| match cf {
-            KvCf::Solistore(h) => (h, k),
-            #[allow(unreachable_patterns)]
-            _ => unreachable!("built by no path without RocksDB"),
-        })
+        .map(|(cf, k)| (cf.solistore(), k))
         .collect();
     let Some((first, _)) = keys.first() else {
         return Vec::new();
