@@ -1,6 +1,6 @@
 [package]
 name = "solidb-storage"
-version = "3.2.0"
+version = "3.3.0"
 # Part of the solidb workspace, never published on its own: lets cargo-deny
 # accept its path dependencies (`allow-wildcard-paths` holds for unpublished
 # crates only).
