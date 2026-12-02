@@ -437,14 +437,14 @@ jobs:
       - name: The power-loss pass
         env:
           FAULTS_CYCLES: "10"
-        run: faults/power.sh target/ci/solidb "$RUNNER_TEMP/lazy" power-out
+        run: faults/power.sh target/ci/solidb "$RUNNER_TEMP/lazy" power_runs
 
       - name: Keep what the failed runs left
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: power-out
-          path: power-out
+          name: power-runs
+          path: power_runs
           retention-days: 14
 
   # Each client SDK's own suite against a server built from this commit

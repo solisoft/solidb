@@ -23,6 +23,12 @@ HARNESS=$(realpath "$(dirname "$0")/target/release/solidb-faults")
 CYCLES=${FAULTS_CYCLES:-6}
 SEED=${FAULTS_SEED:-$((RANDOM + 1))}
 PORT=${FAULTS_PORT:-6900}
+# LazyFS takes a --config-path containing "-o" (any case) for a FUSE option
+# and falls back to config/default.toml, then aborts: refuse such a path
+# here, where the reason can be said (a directory named power-out did it).
+case "${OUT,,}" in
+  *-o*) echo "[power] the output directory must not contain '-o' (LazyFS misreads it): $OUT"; exit 2 ;;
+esac
 mkdir -p "$OUT"
 echo "[power] seed $SEED, $CYCLES cycles; output in $OUT"
 
