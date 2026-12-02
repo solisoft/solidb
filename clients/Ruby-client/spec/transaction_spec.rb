@@ -70,7 +70,10 @@ RSpec.describe "SoliDB::Client transactions" do
     expect(client.get(db, "docs", "base")["n"]).to eq(1)
     client.update(db, "docs", "base", { "n" => 2 })
     client.delete(db, "docs", "gone")
-    expect(client.query(db, "FOR d IN docs FILTER d._key == 'base' RETURN d.n")).to eq([1])
+    # A query in the transaction reads its own writes (the server since
+    # 2.9.4); others still read the committed value.
+    expect(client.query(db, "FOR d IN docs FILTER d._key == 'base' RETURN d.n")).to eq([2])
+    expect(n(observer, db, "base")).to eq(1)
     expect(n(observer, db, "a")).to be_nil
     client.commit_transaction(tx)
     expect(n(observer, db, "a")).to eq(3)
