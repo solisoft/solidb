@@ -723,3 +723,114 @@ fn aggregates_that_follow_the_row_order_are_read_from_the_documents() {
         assert_eq!(folded(&engine, q), from_blocks, "{q}");
     }
 }
+
+/// Rows as sorted text, or the error.
+fn canon(r: &Result<Vec<Value>, String>) -> Result<Vec<String>, String> {
+    r.clone().map(|rows| {
+        let mut v: Vec<String> = rows.iter().map(|r| r.to_string()).collect();
+        v.sort();
+        v
+    })
+}
+
+/// Generated aggregations within what the blocks fold — time ranges,
+/// strings compared, keys that are fields or time buckets, aggregates of
+/// fields — run both ways on sealed blocks and must agree (card #1182). A
+/// share of them must take the fold, or this tests one path twice.
+#[test]
+fn generated_aggregations_fold_as_the_documents_answer() {
+    let points = BLOCK_ROWS as i64 + 3_000;
+    let (engine, _tmp) = engine_with(points);
+    let coll = points_of(&engine);
+    coll.seal_column_blocks().unwrap();
+    let span = (points / SERIES) * 10_000;
+    let mut x = 0x2545_F491_4F6C_DD1Du64;
+    let mut below = |n: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x % n
+    };
+    let (mut wrong, mut folds) = (Vec::new(), 0);
+    // SOLIDB_BLOCKS_QUERIES widens the run (2,000 found nothing more).
+    let total = std::env::var("SOLIDB_BLOCKS_QUERIES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(150);
+    for _ in 0..total {
+        let mut filters = Vec::new();
+        for _ in 0..below(4) {
+            filters.push(match below(6) {
+                0 => format!("p.series == 's{:03}'", below(SERIES as u64 + 2)),
+                1 => format!("p.host == '{}'", ["a", "b", "c"][below(3) as usize]),
+                2 => format!("p.series != 's{:03}'", below(SERIES as u64)),
+                op => format!(
+                    "p.ts {} {}",
+                    ["<", "<=", ">", ">="][(op as usize + below(2) as usize) % 4],
+                    T0 + (below(span as u64 + 20_000) as i64 - 10_000)
+                ),
+            });
+        }
+        let filter = if filters.is_empty() {
+            String::new()
+        } else {
+            format!(" FILTER {}", filters.join(" AND "))
+        };
+        let (keys, key_names) = match below(4) {
+            0 => (String::new(), vec![]),
+            1 => ("s = p.series".to_string(), vec!["s"]),
+            2 => (
+                format!(
+                    "b = TIME_BUCKET(p.ts, \"{}\")",
+                    ["1m", "5m", "30m", "1h", "1d"][below(5) as usize]
+                ),
+                vec!["b"],
+            ),
+            _ => (
+                "h = p.host, b = TIME_BUCKET(p.ts, \"15m\")".to_string(),
+                vec!["h", "b"],
+            ),
+        };
+        let mut aggs = Vec::new();
+        for i in 0..1 + below(3) {
+            let f = ["SUM", "MIN", "MAX", "AVG", "COUNT", "COUNT_DISTINCT"][below(6) as usize];
+            let of = ["v", "n", "m", "ts", "series"][below(5) as usize];
+            let of = if f == "SUM" || f == "AVG" {
+                ["v", "n", "m"][below(3) as usize]
+            } else {
+                of
+            };
+            aggs.push(format!("a{i} = {f}(p.{of})"));
+        }
+        let names: Vec<String> = key_names
+            .iter()
+            .map(|k| k.to_string())
+            .chain((0..aggs.len()).map(|i| format!("a{i}")))
+            .collect();
+        let q = format!(
+            "FOR p IN points{filter} COLLECT {keys} AGGREGATE {} RETURN [{}]",
+            aggs.join(", "),
+            names.join(", ")
+        );
+        let with = run(&engine, &q, true);
+        let without = run(&engine, &q, false);
+        if canon(&with) != canon(&without) || with.is_err() {
+            let s = |r: &Result<Vec<Value>, String>| {
+                format!("{r:?}").chars().take(250).collect::<String>()
+            };
+            wrong.push(format!(
+                "{q}\n  fold: {}\n  docs: {}",
+                s(&with),
+                s(&without)
+            ));
+        }
+        if folded(&engine, &q) {
+            folds += 1;
+        }
+    }
+    println!("{folds} of {total} generated queries folded from the blocks");
+    assert!(folds * 2 >= total, "only {folds} of {total} folded");
+    let n = wrong.len();
+    wrong.truncate(10);
+    assert!(n == 0, "{n} disagreements:\n{}", wrong.join("\n"));
+}
