@@ -3827,16 +3827,19 @@ impl ShardCoordinator {
         collection: &str,
         auth_header: Option<String>,
     ) -> Result<usize, crate::error::DbError> {
-        let config = self
-            .get_shard_config(database, collection)
-            .ok_or_else(|| crate::error::DbError::CollectionNotFound(collection.to_string()))?;
-
-        if config.num_shards == 0 {
-            // Non-sharded
-            let db = self.storage.get_database(database)?;
-            let coll = db.get_collection(collection)?;
-            return Ok(coll.count());
-        }
+        // A collection with no shard configuration is counted here: a plain
+        // collection, and each physical shard (`items_s4`) a peer asks this
+        // node to count. Taking a missing configuration for a missing
+        // collection made every remote shard count fail, which the count
+        // handler hid by answering this node's own shards (card #1181).
+        let config = match self.get_shard_config(database, collection) {
+            Some(config) if config.num_shards > 0 => config,
+            _ => {
+                let db = self.storage.get_database(database)?;
+                let coll = db.get_collection(collection)?;
+                return Ok(coll.count());
+            }
+        };
 
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard table not found".to_string())
@@ -3887,6 +3890,10 @@ impl ShardCoordinator {
                         );
                         let mut req = client
                             .get(&url)
+                            // Internal: the secret alone does not pass the auth
+                            // middleware, which then wants a token this peer may not
+                            // know; every count and stats call was refused (#1181).
+                            .header("X-Shard-Direct", "true")
                             .header("X-Cluster-Secret", &secret)
                             .timeout(std::time::Duration::from_secs(2));
 
@@ -3920,6 +3927,10 @@ impl ShardCoordinator {
                                 );
                                 let mut req = client
                                     .get(&url)
+                                    // Internal: the secret alone does not pass the auth
+                                    // middleware, which then wants a token this peer may not
+                                    // know; every count and stats call was refused (#1181).
+                                    .header("X-Shard-Direct", "true")
                                     .header("X-Cluster-Secret", &secret)
                                     .timeout(std::time::Duration::from_secs(2));
 
@@ -3968,21 +3979,21 @@ impl ShardCoordinator {
         collection: &str,
         auth_header: Option<String>,
     ) -> Result<(u64, u64, u64), crate::error::DbError> {
-        let config = self
-            .get_shard_config(database, collection)
-            .ok_or_else(|| crate::error::DbError::CollectionNotFound(collection.to_string()))?;
-
-        if config.num_shards == 0 {
-            // Non-sharded or logical base
-            let db = self.storage.get_database(database)?;
-            let coll = db.get_collection(collection)?;
-            let stats = coll.stats();
-            return Ok((
-                stats.document_count as u64,
-                stats.chunk_count as u64,
-                stats.disk_usage.sst_files_size + stats.disk_usage.memtable_size,
-            ));
-        }
+        // No shard configuration: a plain collection or a physical shard a
+        // peer asks about, read here (see `get_total_count`).
+        let config = match self.get_shard_config(database, collection) {
+            Some(config) if config.num_shards > 0 => config,
+            _ => {
+                let db = self.storage.get_database(database)?;
+                let coll = db.get_collection(collection)?;
+                let stats = coll.stats();
+                return Ok((
+                    stats.document_count as u64,
+                    stats.chunk_count as u64,
+                    stats.disk_usage.sst_files_size + stats.disk_usage.memtable_size,
+                ));
+            }
+        };
 
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard table not found".to_string())
@@ -4042,6 +4053,10 @@ impl ShardCoordinator {
                             );
                             let mut req = client
                                 .get(&url)
+                                // Internal: the secret alone does not pass the auth
+                                // middleware, which then wants a token this peer may not
+                                // know; every count and stats call was refused (#1181).
+                                .header("X-Shard-Direct", "true")
                                 .header("X-Cluster-Secret", &secret)
                                 .timeout(std::time::Duration::from_secs(2));
 

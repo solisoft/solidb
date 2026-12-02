@@ -20,6 +20,7 @@ mod sdbql_fuzzy_tests;
 mod sdbql_join_tests;
 mod sdbql_killer_features_tests;
 mod sdbql_language_features_tests;
+mod sdbql_limits_tests;
 mod sdbql_near_tests;
 mod sdbql_new_functions_tests;
 mod sdbql_new_syntax_tests;
