@@ -16,7 +16,8 @@
 //! -0.0, integers beyond 2^53, arrays and NUL in strings are card #1190.
 //!
 //! A failure names its seed: `SOLIDB_WORKLOAD_SEED=<seed>` repeats that one
-//! run, `SOLIDB_WORKLOAD_STEPS` lengthens each run.
+//! run, `SOLIDB_WORKLOAD_SEEDS` runs seeds 1 to n (6), and
+//! `SOLIDB_WORKLOAD_STEPS` lengthens each run (400).
 
 use serde_json::{json, Value};
 use solidb::sdbql::QueryExecutor;
@@ -301,7 +302,11 @@ fn indexes_follow_a_random_mix_of_writes() {
     {
         Some(seed) => workload(seed, steps()),
         None => {
-            for seed in 1..=6 {
+            let seeds = std::env::var("SOLIDB_WORKLOAD_SEEDS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(6);
+            for seed in 1..=seeds {
                 workload(seed, steps());
             }
         }

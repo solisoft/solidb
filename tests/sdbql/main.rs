@@ -10,6 +10,7 @@ mod sdbql_advanced_tests;
 mod sdbql_case_when_tests;
 mod sdbql_datetime_tests;
 mod sdbql_dev_helpers_tests;
+mod sdbql_differential_tests;
 mod sdbql_execution_tests;
 mod sdbql_executor_coverage_tests;
 mod sdbql_explain_qualify_rollup_sample_tests;
