@@ -143,10 +143,10 @@ fn scalar_quantized_recall_stays_above_its_floor() {
 }
 
 /// Stopped without a clean shutdown (a crash, a kill -9), the vector index
-/// is read back as it was last persisted: the deletes and updates since are
-/// not in it, and recall falls to about 0.45. Card #1200.
+/// on disk lacks its last window of writes; the next start rebuilds it from
+/// the documents. Through card #1200 it was read back as it was, and recall
+/// fell to about 0.45.
 #[test]
-#[ignore = "card #1200: a vector index does not recover the writes after its last persist"]
 fn hnsw_recall_survives_a_crash() {
     recall_case(VectorQuantization::None, 0.85, false);
 }

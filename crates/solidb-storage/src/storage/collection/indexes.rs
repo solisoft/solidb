@@ -575,6 +575,56 @@ impl Collection {
         Ok(rebuilt)
     }
 
+    /// Write every vector index again from the documents, and persist it.
+    /// What a start after an unclean shutdown runs (card #1200): a vector
+    /// index is persisted on a throttle, so after a crash the copy on disk
+    /// lacks the inserts, deletes and updates of its last window, and nothing
+    /// else would ever bring them in. Returns how many indexes were rebuilt.
+    pub fn rebuild_vector_indexes(&self) -> usize {
+        let vector_configs = self.get_all_vector_index_configs();
+        if vector_configs.is_empty() {
+            return 0;
+        }
+        let started = std::time::Instant::now();
+        // Load each one first: after a restart none is in memory yet, and
+        // the documents below are written into the loaded ones.
+        for config in &vector_configs {
+            if let Err(e) = self.get_vector_index(&config.name) {
+                tracing::warn!(
+                    collection = %self.name,
+                    index = %config.name,
+                    error = %e,
+                    "vector index could not be loaded for its rebuild"
+                );
+            }
+        }
+        for entry in self.vector_indexes.iter() {
+            entry.clear();
+        }
+        let Some(cf) = self.ks.handle(&self.db) else {
+            return 0;
+        };
+        let prefix = DOC_PREFIX.as_bytes();
+        for (key, value) in self.db.prefix_iterator_ks(&cf, prefix).flatten() {
+            if !key.starts_with(prefix) {
+                break;
+            }
+            if let Ok(doc) = deserialize_doc(&value) {
+                self.update_vector_indexes_on_upsert(&doc.key, &doc.to_value());
+            }
+        }
+        if let Err(e) = self.persist_vector_indexes() {
+            tracing::warn!("Failed to persist rebuilt vector indexes: {}", e);
+        }
+        tracing::info!(
+            collection = %self.name,
+            "vector indexes ({}) rebuilt from the documents in {:?}",
+            vector_configs.len(),
+            started.elapsed()
+        );
+        vector_configs.len()
+    }
+
     /// List all indexes
     pub fn list_indexes(&self) -> Vec<IndexStats> {
         let mut stats: Vec<IndexStats> = self
@@ -838,42 +888,7 @@ impl Collection {
         );
 
         // Rebuild vector indexes
-        let vector_configs = self.get_all_vector_index_configs();
-        if !vector_configs.is_empty() {
-            let vec_start = std::time::Instant::now();
-
-            // Clear all vector indexes
-            for entry in self.vector_indexes.iter() {
-                entry.clear();
-            }
-
-            // Re-index all documents - stream from storage
-            let prefix = DOC_PREFIX.as_bytes();
-            let iter = db.prefix_iterator_ks(&cf, prefix);
-
-            for result in iter.flatten() {
-                let (key, value) = result;
-                if !key.starts_with(prefix) {
-                    break;
-                }
-
-                if let Ok(doc) = deserialize_doc(&value) {
-                    let doc_value = doc.to_value();
-                    self.update_vector_indexes_on_upsert(&doc.key, &doc_value);
-                }
-            }
-
-            // Persist vector indexes
-            if let Err(e) = self.persist_vector_indexes() {
-                tracing::warn!("Failed to persist vector indexes during rebuild: {}", e);
-            }
-
-            tracing::info!(
-                "rebuild_all_indexes: Vector indexes ({}) took {:?}",
-                vector_configs.len(),
-                vec_start.elapsed()
-            );
-        }
+        self.rebuild_vector_indexes();
 
         tracing::info!(
             "rebuild_all_indexes: Total time {:?}",

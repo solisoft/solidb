@@ -247,6 +247,9 @@ impl StorageEngine {
             tracing::info!("Clean shutdown detected — trusting persisted document counts");
         } else {
             self.recalculate_all_counts();
+            // Vector indexes are persisted on a throttle: after a crash the
+            // copy on disk lacks its last window of writes (card #1200).
+            self.rebuild_all_vector_indexes();
         }
 
         // Adopt any column family with no registry entry — created by a
@@ -304,6 +307,29 @@ impl StorageEngine {
             tracing::info!(
                 "{rebuilt} indexes rebuilt for key codec {} in {:?}",
                 super::codec::CODEC_VERSION,
+                started.elapsed()
+            );
+        }
+    }
+
+    /// [`Collection::rebuild_vector_indexes`] on every collection that has a
+    /// vector index.
+    fn rebuild_all_vector_indexes(&self) {
+        let started = std::time::Instant::now();
+        let mut rebuilt = 0;
+        for db_name in self.list_databases() {
+            let Ok(db) = self.get_database(&db_name) else {
+                continue;
+            };
+            for coll_name in db.list_collections() {
+                if let Ok(coll) = db.system_collection(&coll_name) {
+                    rebuilt += coll.rebuild_vector_indexes();
+                }
+            }
+        }
+        if rebuilt > 0 {
+            tracing::info!(
+                "unclean shutdown: {rebuilt} vector indexes rebuilt from the documents in {:?}",
                 started.elapsed()
             );
         }
