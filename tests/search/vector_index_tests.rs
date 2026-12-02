@@ -903,6 +903,10 @@ fn a_filtered_search_over_a_graph_sees_writes() {
     ))
     .unwrap();
     let query: Vec<f32> = point(5_000).iter().map(|x| *x as f32).collect();
+    // What is checked is that writes are seen; the walk must be wide enough
+    // that the exact answer is certain. At 40 it missed a neighbour in 2 of
+    // 20 runs (card #1174): the graph draws its levels at random.
+    const EF: usize = 400;
     let filter = |cat: i64| {
         let mut f = serde_json::Map::new();
         f.insert("cat".to_string(), json!(cat));
@@ -915,7 +919,7 @@ fn a_filtered_search_over_a_graph_sees_writes() {
             .collect()
     };
     let found = coll
-        .vector_search_filtered("emb", &query, 3, 4, Some(40), &filter(3))
+        .vector_search_filtered("emb", &query, 3, 4, Some(EF), &filter(3))
         .unwrap();
     let mut got = keys(&found);
     got.sort();
@@ -927,7 +931,7 @@ fn a_filtered_search_over_a_graph_sees_writes() {
     coll.update("p5003", json!({"cat": 4})).unwrap();
     let mut got = keys(
         &coll
-            .vector_search_filtered("emb", &query, 3, 4, Some(40), &filter(3))
+            .vector_search_filtered("emb", &query, 3, 4, Some(EF), &filter(3))
             .unwrap(),
     );
     got.sort();
@@ -941,7 +945,7 @@ fn a_filtered_search_over_a_graph_sees_writes() {
     .unwrap();
     let mut got = keys(
         &coll
-            .vector_search_filtered("emb", &query, 3, 4, Some(40), &filter(3))
+            .vector_search_filtered("emb", &query, 3, 4, Some(EF), &filter(3))
             .unwrap(),
     );
     got.sort();
@@ -951,7 +955,7 @@ fn a_filtered_search_over_a_graph_sees_writes() {
     coll.delete("p5000").unwrap();
     let mut got = keys(
         &coll
-            .vector_search_filtered("emb", &query, 3, 4, Some(40), &filter(3))
+            .vector_search_filtered("emb", &query, 3, 4, Some(EF), &filter(3))
             .unwrap(),
     );
     got.sort();
@@ -1000,20 +1004,20 @@ fn test_quantized_index_rescored_from_documents() {
         let nb: f32 = b.iter().map(|x| x * x).sum::<f32>().sqrt();
         dot / (na * nb)
     };
-    // The graph's levels are drawn at random, so its recall varies a little
-    // from run to run: a wide search makes "finds itself" a certainty. What
-    // is checked here is the rescoring (card #1114: this failed once in CI
-    // at the default width).
-    for i in [0usize, 17, 4_242, 10_499] {
+    // What is checked here is the rescoring (card #1114: this failed once in
+    // CI at the default width). Whether each vector finds itself first is the graph's recall, which
+    // its random levels make vary (d10499 missed itself once in 20 runs at
+    // a width of 256, card #1174): asked of 40 vectors, 38 at least. The
+    // scores, what this test is about, must be exact for every one.
+    let mut found_itself = 0;
+    for i in (0..40).map(|q| q * 263 % 10_500) {
         let found = collection
             .vector_search("idx", &vectors[i], 5, Some(256))
             .unwrap();
         assert_eq!(found.len(), 5);
-        assert_eq!(
-            found[0].doc_key,
-            format!("d{i}"),
-            "a vector finds itself first"
-        );
+        if found[0].doc_key == format!("d{i}") {
+            found_itself += 1;
+        }
         for r in &found {
             let j: usize = r.doc_key[1..].parse().unwrap();
             let exact = cosine(&vectors[i], &vectors[j]);
@@ -1021,6 +1025,10 @@ fn test_quantized_index_rescored_from_documents() {
         }
         assert!(found.windows(2).all(|w| w[0].score >= w[1].score));
     }
+    assert!(
+        found_itself >= 38,
+        "{found_itself} of 40 vectors found themselves first"
+    );
 
     let mut filter = serde_json::Map::new();
     filter.insert("group".to_string(), json!(1));
