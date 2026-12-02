@@ -227,28 +227,44 @@ impl<'a> QueryExecutor<'a> {
         key
     }
 
+    /// A row's SORT key for `expr`. An error that belongs to the row reads
+    /// as null, as it always has; a mistake of the query (an unknown
+    /// function, a bind variable not sent) fails it (card #1191), before
+    /// any later UPDATE or REMOVE could act on the rows: it used to sort
+    /// every row by null and answer in storage order.
+    fn sort_key(&self, expr: &Expression, ctx: &Context) -> DbResult<Value> {
+        match self.evaluate_expr_with_context(expr, ctx) {
+            Ok(v) => Ok(v),
+            Err(DbError::ExecutionError(message)) if is_query_mistake(&message) => {
+                Err(DbError::ExecutionError(message))
+            }
+            Err(_) => Ok(Value::Null),
+        }
+    }
+
     /// Sort rows by precomputing each row's sort keys once
     /// (decorate-sort-undecorate) instead of re-evaluating the sort
     /// expressions for both sides of every comparison. Evaluation errors read
-    /// as Null, matching the previous comparator's `unwrap_or`; `sort_by` is
-    /// stable, so tie order is unchanged.
-    pub fn sort_rows(&self, rows: Vec<Context>, fields: &[(Expression, bool)]) -> Vec<Context> {
+    /// as Null, a mistake of the query fails it ([`Self::sort_key`]);
+    /// `sort_by` is stable, so tie order is unchanged.
+    pub fn sort_rows(
+        &self,
+        rows: Vec<Context>,
+        fields: &[(Expression, bool)],
+    ) -> DbResult<Vec<Context>> {
         let ascending: Vec<bool> = fields.iter().map(|(_, asc)| *asc).collect();
         let mut decorated: Vec<(Vec<Value>, Context)> = rows
             .into_iter()
             .map(|ctx| {
                 let keys = fields
                     .iter()
-                    .map(|(expr, _)| {
-                        self.evaluate_expr_with_context(expr, &ctx)
-                            .unwrap_or(Value::Null)
-                    })
-                    .collect();
-                (keys, ctx)
+                    .map(|(expr, _)| self.sort_key(expr, &ctx))
+                    .collect::<DbResult<Vec<_>>>()?;
+                Ok((keys, ctx))
             })
-            .collect();
+            .collect::<DbResult<_>>()?;
         decorated.sort_by(|a, b| compare_key_rows(&a.0, &b.0, &ascending));
-        decorated.into_iter().map(|(_, ctx)| ctx).collect()
+        Ok(decorated.into_iter().map(|(_, ctx)| ctx).collect())
     }
 
     /// Keep only the first `k` rows of the sorted order, for SORT immediately
@@ -261,9 +277,9 @@ impl<'a> QueryExecutor<'a> {
         rows: Vec<Context>,
         fields: &[(Expression, bool)],
         k: usize,
-    ) -> Vec<Context> {
+    ) -> DbResult<Vec<Context>> {
         if k == 0 {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let ascending: Vec<bool> = fields.iter().map(|(_, asc)| *asc).collect();
         let mut decorated: Vec<(Vec<Value>, usize, Context)> = rows
@@ -272,14 +288,11 @@ impl<'a> QueryExecutor<'a> {
             .map(|(index, ctx)| {
                 let keys = fields
                     .iter()
-                    .map(|(expr, _)| {
-                        self.evaluate_expr_with_context(expr, &ctx)
-                            .unwrap_or(Value::Null)
-                    })
-                    .collect();
-                (keys, index, ctx)
+                    .map(|(expr, _)| self.sort_key(expr, &ctx))
+                    .collect::<DbResult<Vec<_>>>()?;
+                Ok((keys, index, ctx))
             })
-            .collect();
+            .collect::<DbResult<_>>()?;
         let cmp = |a: &(Vec<Value>, usize, Context), b: &(Vec<Value>, usize, Context)| {
             compare_key_rows(&a.0, &b.0, &ascending).then(a.1.cmp(&b.1))
         };
@@ -288,7 +301,7 @@ impl<'a> QueryExecutor<'a> {
             decorated.truncate(k);
         }
         decorated.sort_by(cmp);
-        decorated.into_iter().map(|(_, _, ctx)| ctx).collect()
+        Ok(decorated.into_iter().map(|(_, _, ctx)| ctx).collect())
     }
 
     /// Evaluate a filter expression with full context. The result is cast

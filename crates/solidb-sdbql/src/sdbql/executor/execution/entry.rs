@@ -738,8 +738,8 @@ impl<'a> QueryExecutor<'a> {
                 (k.saturating_mul(4) < rows.len()).then_some(k)
             });
             rows = match top_k {
-                Some(k) => self.sort_rows_top_k(rows, &sort.fields, k),
-                None => self.sort_rows(rows, &sort.fields),
+                Some(k) => self.sort_rows_top_k(rows, &sort.fields, k)?,
+                None => self.sort_rows(rows, &sort.fields)?,
             };
         }
 

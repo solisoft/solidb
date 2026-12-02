@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **A mistake in a `SORT` fails the query** (card #1191). A function that does not exist (`SORT NOPE(d.x)`) or a bind variable that was not sent sorted every row as null, and the query answered in storage order with success; a mutation fed by such a subquery (`FOR d IN (FOR x IN c SORT NOPE(x.n) RETURN x) UPDATE d …`) wrote every document. It now fails with the error, as in `FILTER` (#794) and `RETURN`, before anything after the sort runs. An error that is a fact about one row still sorts that row as null.
+
 ## [3.3.0](https://github.com/solisoft/solidb/compare/v3.2.0...v3.3.0) (2026-12-02)
 
 ### Added

@@ -818,6 +818,76 @@ fn a_mistake_in_a_filter_fails_the_query() {
     );
 }
 
+/// The same mistakes in a SORT fail the query too (card #1191). They used
+/// to sort every row by null: `SORT NOPE(u.n)` answered in storage order,
+/// and an UPDATE after it wrote every row. An error that is a fact about
+/// one row still sorts that row as null.
+#[test]
+fn a_mistake_in_a_sort_fails_the_query() {
+    let (engine, _tmp) = engine();
+    engine.create_collection("users".to_string(), None).unwrap();
+    let users = engine.get_collection("users").unwrap();
+    for (k, n) in [("a", 2), ("b", 1), ("c", 3), ("d", 0), ("e", 5)] {
+        users.insert(json!({"_key": k, "n": n})).unwrap();
+    }
+
+    for q in [
+        "FOR u IN users SORT NOPE(u.n) RETURN u._key",
+        // SORT then a small LIMIT: the top-k path.
+        "FOR u IN users SORT NOPE(u.n) LIMIT 1 RETURN u._key",
+        "FOR u IN users SORT u.n, NOPE(u.n) DESC RETURN u._key",
+        "RETURN (FOR u IN users SORT NOPE(u.n) RETURN u._key)",
+    ] {
+        let err = run_err(&engine, q);
+        assert!(err.contains("Unknown function: NOPE"), "{q}: {err}");
+    }
+    let unbound = run_err(&engine, "FOR u IN users SORT u.n * @k RETURN u._key");
+    assert!(unbound.contains("Bind variable '@k'"), "{unbound}");
+
+    // Nothing is written behind the mistake.
+    let refused = run_err(
+        &engine,
+        "FOR u IN (FOR x IN users SORT NOPE(x.n) RETURN x) UPDATE u WITH {n: 99} IN users",
+    );
+    assert!(refused.contains("Unknown function"), "{refused}");
+    assert_eq!(
+        run(&engine, "FOR u IN users SORT u._key RETURN u.n"),
+        vec![json!(2), json!(1), json!(3), json!(0), json!(5)]
+    );
+
+    // A function that exists but cannot take this row's value: the row
+    // sorts as null, first in ascending order, as before.
+    users
+        .insert(json!({"_key": "f", "n": "not a number"}))
+        .unwrap();
+    assert!(run_err(&engine, r#"RETURN DEC_ADD("not a number", "1")"#).contains("decimal"));
+    assert_eq!(
+        run(
+            &engine,
+            r#"FOR u IN users SORT DEC_ADD(u.n, "1") RETURN u._key"#
+        ),
+        vec![
+            json!("f"),
+            json!("d"),
+            json!("b"),
+            json!("a"),
+            json!("c"),
+            json!("e")
+        ]
+    );
+    assert_eq!(
+        run(&engine, "FOR u IN users SORT u.n RETURN u._key"),
+        vec![
+            json!("d"),
+            json!("b"),
+            json!("a"),
+            json!("c"),
+            json!("e"),
+            json!("f")
+        ]
+    );
+}
+
 // ---------------------------------------------------------------- keywords
 
 /// A keyword is a field name as it was written, in an object and after a

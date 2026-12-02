@@ -9,6 +9,19 @@
     </p>
   </div>
 
+  <!-- Unreleased -->
+  <section id="unreleased" class="mb-16 scroll-mt-24">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
+      <h2 class="text-3xl font-bold text-white">Unreleased</h2>
+      <span class="text-sm font-medium text-gray-400">on <code>main</code></span>
+    </div>
+    <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
+      <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
+        <li><strong class="text-white">A mistake in a <code>SORT</code> fails the query</strong> &mdash; a function that does not exist (<code>SORT NOPE(d.x)</code>) or a bind variable that was not sent sorted every row as <code>null</code>, and the query answered in storage order with success. It now fails with the error, as in <code>FILTER</code> and <code>RETURN</code>, before anything after it runs: <code>FOR d IN (FOR x IN c SORT NOPE(x.n) RETURN x) UPDATE d &hellip;</code> used to update every document. An error that is a fact about one row (a function given a value it cannot take) still sorts that row as <code>null</code>.</li>
+      </ul>
+    </div>
+  </section>
+
   <!-- 3.3.0 -->
   <section id="v3-3-0" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">

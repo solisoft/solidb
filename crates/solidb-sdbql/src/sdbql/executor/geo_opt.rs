@@ -520,7 +520,7 @@ impl<'a> QueryExecutor<'a> {
                 ctx
             })
             .collect();
-        let mut rows = self.sort_rows(rows, &sort.fields);
+        let mut rows = self.sort_rows(rows, &sort.fields)?;
         let (offset, count) = self.eval_limit(limit, initial_bindings);
         let start = offset.min(rows.len());
         rows.drain(0..start);

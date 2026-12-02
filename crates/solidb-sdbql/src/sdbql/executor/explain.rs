@@ -1117,7 +1117,7 @@ impl<'a> QueryExecutor<'a> {
         // Apply SORT, unless the rows were read in its order.
         if let Some(sort) = query.sort_clause.as_ref().filter(|_| !read_in_sort_order) {
             let sort_start = Instant::now();
-            rows = self.sort_rows(rows, &sort.fields);
+            rows = self.sort_rows(rows, &sort.fields)?;
             sort_us = sort_start.elapsed().as_micros() as u64;
         }
 
