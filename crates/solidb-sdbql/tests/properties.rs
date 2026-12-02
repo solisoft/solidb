@@ -335,3 +335,31 @@ proptest! {
         prop_assert_eq!(sliced.value(), want);
     }
 }
+
+fn call_date(name: &str, args: &[Value]) -> Value {
+    solidb_sdbql::sdbql::executor::builtins::datetime::evaluate(name, args)
+        .expect("no error")
+        .expect("a date function")
+}
+
+proptest! {
+    /// DATE_ADD of n units then DATE_DIFF in the same unit gives n back, for
+    /// the units of fixed length; adding then subtracting returns the start
+    /// (card #1176).
+    #[test]
+    fn date_add_then_diff_gives_the_amount_back(
+        ms in 0i64..4_102_444_800_000,
+        n in -100_000i64..100_000,
+        unit in prop::sample::select(vec!["milliseconds", "seconds", "minutes", "hours", "days", "weeks"]),
+    ) {
+        let start = call_date("DATE_ISO8601", &[json!(ms)]);
+        let later = call_date("DATE_ADD", &[start.clone(), json!(n), json!(unit)]);
+        let diff = call_date("DATE_DIFF", &[start.clone(), later.clone(), json!(unit)]);
+        prop_assert_eq!(diff.as_f64().map(|d| d.round() as i64), Some(n), "{} + {} {}", start, n, unit);
+        let back = call_date("DATE_SUBTRACT", &[later, json!(n), json!(unit)]);
+        prop_assert_eq!(
+            call_date("DATE_TIMESTAMP", &[back]),
+            call_date("DATE_TIMESTAMP", &[start])
+        );
+    }
+}
