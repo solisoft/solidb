@@ -107,8 +107,9 @@ jobs:
   # and durability mode; then a few seconds of concurrent transactions on
   # each path, checked for lost appends, aborted reads and duplicates. It
   # found #793, #796 and #802 when it was run by hand only. Under a minute
-  # of run once built. Not among `release`'s needs: it drives a real server
-  # by the clock on a shared runner, so let it prove stable first.
+  # of run once built. Among `release`'s needs since card #1179: over the
+  # 25 runs before it, its only failures were the Hurl install, never the
+  # harness.
   faults:
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -397,9 +398,11 @@ jobs:
     # verified is a lie. (Nothing is published to crates.io since 3.2.0.)
     # `docs-sync` gates it because a release whose changelog page does not
     # mention it is how the site fell three versions behind.
+    # `faults` gates it (card #1179): a release must survive being killed
+    # while it writes, and keep its isolation.
     # `audit` deliberately does not gate: an unfixable transitive advisory
     # should raise a flag, not block a release.
-    needs: [test, clippy, fmt, msrv, docs-sync]
+    needs: [test, clippy, fmt, msrv, docs-sync, faults]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

@@ -16,6 +16,7 @@ name: Nightly
 # - elle: Elle's cycle search over the isolation histories (#1180).
 # - compat: data written by every 3.x release, opened by this build (#1185).
 # - clients: each client SDK's suite against this commit's server (#1187).
+# - power: the crash test on LazyFS, a power loss rather than a kill (#1179).
 # - mutants: cargo-mutants on the critical modules, Saturdays (#1188).
 #
 # A manual run can name one job (`gh workflow run nightly.yml -f only=elle`).
@@ -31,7 +32,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Run this job alone (coverage, faults-long, elle, compat, clients, mutants, generated-long, fuzz-long); empty runs them all but mutants"
+        description: "Run this job alone (coverage, faults-long, elle, compat, clients, power, mutants, generated-long, fuzz-long); empty runs them all but mutants"
         required: false
         default: ""
 
@@ -350,6 +351,67 @@ jobs:
             echo "The surviving mutants of each module are in its \`mutants-<module>\` artifact (\`missed.txt\`)."
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # The crash test under a power loss (faults/power.sh, card #1179): the
+  # data directory on LazyFS, whose cache of unsynced writes is dropped
+  # after each kill. LazyFS is built from a pinned commit.
+  power:
+    if: (inputs.only == '' && github.event.schedule != '11 5 * * 6') || inputs.only == 'power'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config g++ cmake libfuse3-dev fuse3
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: faults
+          workspaces: |
+            . -> target
+            faults -> target
+          save-if: false
+
+      - name: Build the server
+        run: cargo build --profile ci --features engine-solistore --bin solidb
+
+      - name: Build the harness
+        run: cargo build --release --manifest-path faults/Cargo.toml
+
+      # dsrhaslab/lazyfs at the commit read on 2026-12-02.
+      - name: Build LazyFS
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git clone --quiet https://github.com/dsrhaslab/lazyfs.git
+          cd lazyfs
+          git checkout --quiet 3edad01aa936b81fed9bd64e47e725fc5ef6c977
+          (cd libs/libpcache && ./build.sh)
+          (cd lazyfs && ./build.sh)
+          mkdir -p "$RUNNER_TEMP/lazy"
+          cp lazyfs/build/lazyfs "$RUNNER_TEMP/lazy/"
+          find libs/libpcache -name 'libpcache*.so*' -exec cp {} "$RUNNER_TEMP/lazy/" \;
+          ls -la "$RUNNER_TEMP/lazy"
+
+      - name: The power-loss pass
+        env:
+          FAULTS_CYCLES: "10"
+        run: faults/power.sh target/ci/solidb "$RUNNER_TEMP/lazy" power-out
+
+      - name: Keep what the failed runs left
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: power-out
+          path: power-out
+          retention-days: 14
+
   # Each client SDK's own suite against a server built from this commit
   # (card #1187): an API change that breaks a client shows here, not in a
   # user's app. Each client's run_tests.sh builds and starts the server.
@@ -509,7 +571,7 @@ jobs:
           retention-days: 14
 
   report:
-    needs: [coverage, faults-long, elle, compat, clients, generated-long, fuzz-long]
+    needs: [coverage, faults-long, elle, compat, clients, power, generated-long, fuzz-long]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:

@@ -70,7 +70,6 @@ run solistore-full                solistore full     read_committed   0 0
 run solistore-eventual            solistore eventual read_committed   1 0
 #   neither is fsynced before its answer
 run solistore-eventual-unsynced   solistore eventual read_uncommitted 1 1
-run rocksdb-eventual              rocksdb   eventual read_committed   1 0
 
 [ $failed -eq 0 ] && echo "[power] every run passed"
 exit $failed

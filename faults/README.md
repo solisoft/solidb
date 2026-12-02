@@ -414,7 +414,9 @@ what a power loss loses. LazyFS is external code and is not in this
 repository: build it (its README; `cmake` and `libfuse3`) and give the
 directory holding `lazyfs` and the libraries it loads.
 
-Four configurations. Where the mode acknowledges before its fsync, the
+Three configurations (RocksDB's was dropped with the engine, after 3.3.0).
+Every night (`.github/workflows/nightly.yml`, job `power`; card #1179)
+LazyFS is built from a pinned commit and the pass runs. Where the mode acknowledges before its fsync, the
 acknowledged writes found missing are counted (`transactions_lost`,
 `singles_lost` in each cycle's stats) instead of being violations; what is
 left must still be a prefix of what was sent, and every other check holds.
@@ -424,7 +426,6 @@ left must still be a prefix of what was sent, and every other check holds.
 | solistore, `SOLIDB_DURABILITY=full` | transactions and single inserts |
 | solistore, `eventual` | transactions (their commit is fsynced) |
 | solistore, `eventual`, transactions at `read_uncommitted` | nothing |
-| RocksDB, `eventual` | transactions |
 
 ### Results, 2026-11-18
 
