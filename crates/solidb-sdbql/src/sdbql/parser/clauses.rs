@@ -1232,6 +1232,18 @@ impl Parser {
         vertex_var: String,
         edge_var: Option<String>,
     ) -> DbResult<ShortestPathClause> {
+        self.parse_shortest_path_clause_with(vertex_var, edge_var, None)
+    }
+
+    /// [`Self::parse_shortest_path_clause`], the direction possibly given
+    /// before the keyword (`OUTBOUND SHORTEST_PATH a TO b edges`, as AQL
+    /// writes it): it is then not written again after `TO`.
+    pub fn parse_shortest_path_clause_with(
+        &mut self,
+        vertex_var: String,
+        edge_var: Option<String>,
+        leading: Option<EdgeDirection>,
+    ) -> DbResult<ShortestPathClause> {
         let mode = if matches!(self.current_token(), Token::ShortestPath) {
             self.advance();
             PathFindMode::Shortest
@@ -1258,21 +1270,28 @@ impl Parser {
         // Parse end vertex
         let end_vertex = self.parse_expression()?;
 
-        // Parse direction (OUTBOUND, INBOUND, ANY)
-        let direction = match self.current_token() {
-            Token::Outbound => {
+        // Parse direction (OUTBOUND, INBOUND, ANY), unless written first.
+        let direction = match (leading, self.current_token()) {
+            (Some(_), Token::Outbound | Token::Inbound | Token::Any) => {
+                return Err(DbError::ParseError(
+                    "The direction is written once: before SHORTEST_PATH or after the target vertex"
+                        .to_string(),
+                ));
+            }
+            (Some(direction), _) => direction,
+            (None, Token::Outbound) => {
                 self.advance();
                 EdgeDirection::Outbound
             }
-            Token::Inbound => {
+            (None, Token::Inbound) => {
                 self.advance();
                 EdgeDirection::Inbound
             }
-            Token::Any => {
+            (None, Token::Any) => {
                 self.advance();
                 EdgeDirection::Any
             }
-            _ => {
+            (None, _) => {
                 return Err(DbError::ParseError(
                     "Expected OUTBOUND, INBOUND, or ANY after target vertex".to_string(),
                 ));

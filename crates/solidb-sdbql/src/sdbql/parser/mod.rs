@@ -886,6 +886,32 @@ impl Parser {
 
         self.expect(Token::In)?;
 
+        // AQL writes the direction first: `FOR v IN OUTBOUND SHORTEST_PATH
+        // a TO b edges` (card #1201). Taken as the same clause as
+        // `SHORTEST_PATH a TO b OUTBOUND edges`.
+        let path_keyword = |p: &Self, at: usize| {
+            matches!(p.peek_token(at), Token::ShortestPath)
+                || matches!(p.peek_token(at), Token::Identifier(name)
+                    if ["ALL_SHORTEST_PATHS", "K_SHORTEST_PATHS", "K_PATHS"]
+                        .contains(&name.to_ascii_uppercase().as_str()))
+        };
+        if matches!(
+            self.current_token(),
+            Token::Outbound | Token::Inbound | Token::Any
+        ) && path_keyword(self, 1)
+        {
+            let leading = match self.current_token() {
+                Token::Outbound => EdgeDirection::Outbound,
+                Token::Inbound => EdgeDirection::Inbound,
+                _ => EdgeDirection::Any,
+            };
+            self.advance();
+            let mut sp_clause =
+                self.parse_shortest_path_clause_with(first_var, second_var, Some(leading))?;
+            sp_clause.path_var = path_var;
+            return Ok(ForOrGraph::ShortestPath(sp_clause));
+        }
+
         // Now detect what type of FOR this is
         // If we see SHORTEST_PATH, it's a shortest path query
         if matches!(self.current_token(), Token::ShortestPath)

@@ -5,6 +5,7 @@
 ### Added
 
 - **A mutation after `SORT` / `LIMIT`** (card #1193). `FOR l IN logs SORT l.at LIMIT 1000 REMOVE l IN logs` acts on the rows left, in sorted order (`RETURN` follows it); `INSERT`, `UPDATE`, `REPLACE` and `UPSERT` too, with the loop's `LET`s and those after `LIMIT` in reach. It did not parse (`Unexpected token: Update. Expected …, UPDATE, or REMOVE`). The parser writes it as a loop over the sorted rows; a loop with `COLLECT`, a join or a graph traversal before the mutation is refused with the subquery form to use.
+- **`FOR v IN OUTBOUND SHORTEST_PATH a TO b edges`**, the direction before the keyword as AQL writes it (card #1201), beside `SHORTEST_PATH a TO b OUTBOUND edges`; also for `ALL_SHORTEST_PATHS`, `K_SHORTEST_PATHS` and `K_PATHS`. The docs' own example used that order and did not parse. The docs now say what a row is: one per path, `v` the target, the path in `p` (`p.vertices` the ids, `p.edges` the edge documents), not one per vertex as in AQL.
 
 ### Removed
 
