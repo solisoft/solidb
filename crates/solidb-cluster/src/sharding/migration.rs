@@ -493,7 +493,8 @@ pub async fn reshard_collection_with_journal<S: BatchSender>(
                                     s,
                                     ShardRouter::route(key, new_shards),
                                 );
-                                journal.record_migration(entry);
+                                journal
+                                    .record_migration(entry.with_status(MigrationStatus::Failed));
                             }
                         }
                     } else {
@@ -508,7 +509,8 @@ pub async fn reshard_collection_with_journal<S: BatchSender>(
                                     s,
                                     ShardRouter::route(key, new_shards),
                                 );
-                                journal.record_migration(entry);
+                                journal
+                                    .record_migration(entry.with_status(MigrationStatus::Migrated));
                             }
                         }
 
@@ -577,7 +579,9 @@ pub async fn reshard_collection_with_journal<S: BatchSender>(
                                             s,
                                             ShardRouter::route(key, new_shards),
                                         );
-                                        journal.record_migration(entry);
+                                        journal.record_migration(
+                                            entry.with_status(MigrationStatus::Failed),
+                                        );
                                     }
                                 }
                             }
@@ -595,7 +599,9 @@ pub async fn reshard_collection_with_journal<S: BatchSender>(
                                         s,
                                         ShardRouter::route(key, new_shards),
                                     );
-                                    journal.record_migration(entry);
+                                    journal.record_migration(
+                                        entry.with_status(MigrationStatus::Failed),
+                                    );
                                 }
                             }
                         }
@@ -620,6 +626,10 @@ pub async fn reshard_collection_with_journal<S: BatchSender>(
             tracing::info!("RESHARD: Completed moving {}/{} docs from {} ({} failed) in {:.2}s ({:.1} docs/sec)",
                     moved_count, candidates, physical_name, failed_count,
                     shard_duration.as_secs_f64(), throughput);
+
+            if let Some(journal) = journal {
+                journal.shard_done(s, moved_count as u64, failed_count, aborted);
+            }
 
             // Return error if too many documents failed to migrate
             let failure_rate = failed_count as f64 / candidates as f64;
@@ -721,6 +731,12 @@ impl MigrationJournalEntry {
                 .as_secs(),
             status: MigrationStatus::Pending,
         }
+    }
+
+    /// This entry with `status`: what became of the document.
+    pub fn with_status(mut self, status: MigrationStatus) -> Self {
+        self.status = status;
+        self
     }
 }
 
@@ -1004,7 +1020,23 @@ impl MigrationCoordinator {
         )
     }
 
-    /// Record a successful migration in the journal
+    /// What a shard's pass moved and failed to move: the counts
+    /// [`Self::get_migration_stats`] and [`Self::get_status`] give.
+    fn shard_done(&self, shard: u16, moved: u64, failed: usize, aborted: bool) {
+        let mut state = self.migration_state.lock().unwrap();
+        state.total_migrated += moved;
+        if let Some(progress) = state.shard_progress.get_mut(&shard) {
+            progress.documents_migrated += moved;
+        }
+        if aborted || failed > 0 {
+            state.errors.push(format!(
+                "shard {shard}: {failed} documents not moved{}",
+                if aborted { ", pass aborted" } else { "" }
+            ));
+        }
+    }
+
+    /// Record what became of a document in the journal
     pub fn record_migration(&self, entry: MigrationJournalEntry) {
         let mut journal = self.journal.lock().unwrap();
         let key = format!(
@@ -1276,7 +1308,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore] // Test has issues with retry logic - basic functionality works
     async fn test_reshard_collection_sender_failure() {
         let temp_dir = tempdir().unwrap();
         let storage = Arc::new(StorageEngine::new(temp_dir.path()).unwrap());
@@ -1296,10 +1327,13 @@ mod tests {
         };
         coll.set_shard_config(&config).unwrap();
 
-        // Insert test documents
-        for i in 0..5 {
+        // Documents in the physical shard, where a reshard reads them.
+        db.create_collection("test_coll_s0".to_string(), None)
+            .unwrap();
+        let s0 = db.get_collection("test_coll_s0").unwrap();
+        for i in 0..40 {
             let doc = serde_json::json!({ "_key": format!("doc_{}", i), "value": i });
-            coll.insert(doc).unwrap();
+            s0.insert(doc).unwrap();
         }
 
         let sender = MockBatchSender {
@@ -1308,7 +1342,6 @@ mod tests {
             _processed_keys: Vec::new(),
         };
 
-        let old_assignments = HashMap::new();
         let mut current_assignments = HashMap::new();
 
         current_assignments.insert(
@@ -1329,27 +1362,23 @@ mod tests {
             1,
             2,
             "test_node",
-            &old_assignments,
+            // The same nodes before and after: the reshard changes
+            // only the shard count, and this node is shard 0's primary.
+            &current_assignments,
             &current_assignments,
         )
         .await;
 
-        // Should still succeed (just logs errors and continues)
-        if let Err(e) = &result {
-            println!("Sender failure test failed with: {}", e);
-        }
-        assert!(
-            result.is_ok(),
-            "Resharding should handle sender failures gracefully"
-        );
-
-        // Check that batches were attempted
+        // Every send fails: the reshard says so, and keeps every document
+        // where it was, the only copy known to exist.
+        let err = result.expect_err("a reshard whose every send failed reports it");
+        assert!(err.contains("failed"), "{err}");
         let sent_batches = sender.sent_batches.lock().unwrap();
-        println!("Sent batches count: {}", sent_batches.len());
         assert!(
             !sent_batches.is_empty(),
-            "Batches should have been attempted even with failures"
+            "batches are attempted before the reshard gives up"
         );
+        assert_eq!(s0.count(), 40, "no document is lost");
     }
 
     #[test]
@@ -1418,8 +1447,8 @@ mod tests {
         db.create_collection(s0_name.clone(), None).unwrap();
         let s0 = db.get_collection(&s0_name).unwrap();
 
-        // Insert test documents
-        for i in 0..10 {
+        // Enough documents that some route to the new shard.
+        for i in 0..40 {
             let doc = serde_json::json!({ "_key": format!("doc_{}", i), "value": i });
             s0.insert(doc).unwrap();
         }
@@ -1491,7 +1520,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore] // Complex test with setup issues - core functionality tested separately
     async fn test_migration_failure_recovery() {
         let temp_dir = tempdir().unwrap();
         let storage = Arc::new(StorageEngine::new(temp_dir.path()).unwrap());
@@ -1515,8 +1543,8 @@ mod tests {
         db.create_collection(s0_name.clone(), None).unwrap();
         let s0 = db.get_collection(&s0_name).unwrap();
 
-        // Insert test documents
-        for i in 0..10 {
+        // Enough documents that some route to the new shard.
+        for i in 0..40 {
             let doc = serde_json::json!({ "_key": format!("doc_{}", i), "value": i });
             s0.insert(doc).unwrap();
         }
@@ -1529,7 +1557,6 @@ mod tests {
 
         let coordinator = MigrationCoordinator::new(storage.clone());
 
-        let old_assignments = HashMap::new();
         let mut current_assignments = HashMap::new();
         current_assignments.insert(
             0,
@@ -1549,7 +1576,9 @@ mod tests {
                 1,
                 2,
                 "test_node",
-                &old_assignments,
+                // The same nodes before and after: the reshard changes
+                // only the shard count, and this node is shard 0's primary.
+                &current_assignments,
                 &current_assignments,
             )
             .await;
@@ -1576,7 +1605,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore] // Complex test with setup issues - core functionality tested separately
     async fn test_migration_coordinator_full_workflow() {
         let temp_dir = tempdir().unwrap();
         let storage = Arc::new(StorageEngine::new(temp_dir.path()).unwrap());
@@ -1601,12 +1629,10 @@ mod tests {
         db.create_collection(s0_name.clone(), None).unwrap();
         let s0 = db.get_collection(&s0_name).unwrap();
 
-        // Insert test documents - use keys that will route differently
-        let docs_to_insert = vec![
-            "doc_0", "doc_2", "doc_3", "doc_6", "doc_9", "doc_18", "doc_19",
-        ];
-        for doc_key in docs_to_insert {
-            let doc = serde_json::json!({ "_key": doc_key, "value": 42 });
+        // Enough keys that some route to the new shard (ShardRouter hashes
+        // with seahash; a hand-picked list assumed an older hash).
+        for i in 0..40 {
+            let doc = serde_json::json!({ "_key": format!("doc_{i}"), "value": 42 });
             s0.insert(doc).unwrap();
         }
 
@@ -1618,7 +1644,6 @@ mod tests {
 
         let coordinator = MigrationCoordinator::new(storage.clone());
 
-        let old_assignments = HashMap::new();
         let mut current_assignments = HashMap::new();
         current_assignments.insert(
             0,
@@ -1642,7 +1667,9 @@ mod tests {
                 1,
                 2,
                 "test_node",
-                &old_assignments,
+                // The same nodes before and after: the reshard changes
+                // only the shard count, and this node is shard 0's primary.
+                &current_assignments,
                 &current_assignments,
             )
             .await;
@@ -1679,7 +1706,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore] // Complex test with setup issues - core functionality tested separately
     async fn test_migration_partial_failure_handling() {
         let temp_dir = tempdir().unwrap();
         let storage = Arc::new(StorageEngine::new(temp_dir.path()).unwrap());
@@ -1703,8 +1729,8 @@ mod tests {
         db.create_collection(s0_name.clone(), None).unwrap();
         let s0 = db.get_collection(&s0_name).unwrap();
 
-        // Insert test documents
-        for i in 0..10 {
+        // Enough documents that some route to the new shard.
+        for i in 0..40 {
             let doc = serde_json::json!({ "_key": format!("doc_{}", i), "value": i });
             s0.insert(doc).unwrap();
         }
@@ -1717,7 +1743,6 @@ mod tests {
 
         let coordinator = MigrationCoordinator::new(storage.clone());
 
-        let old_assignments = HashMap::new();
         let mut current_assignments = HashMap::new();
         current_assignments.insert(
             0,
@@ -1736,7 +1761,9 @@ mod tests {
                 1,
                 2,
                 "test_node",
-                &old_assignments,
+                // The same nodes before and after: the reshard changes
+                // only the shard count, and this node is shard 0's primary.
+                &current_assignments,
                 &current_assignments,
             )
             .await;
@@ -1853,7 +1880,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore] // Complex test with setup issues - core functionality tested separately
     async fn test_migration_multiple_shards() {
         let temp_dir = tempdir().unwrap();
         let storage = Arc::new(StorageEngine::new(temp_dir.path()).unwrap());
@@ -1894,7 +1920,6 @@ mod tests {
 
         let coordinator = MigrationCoordinator::new(storage.clone());
 
-        let old_assignments = HashMap::new();
         let mut current_assignments = HashMap::new();
 
         // Set up assignments for both shards
@@ -1918,7 +1943,9 @@ mod tests {
                 2,
                 4,
                 "test_node",
-                &old_assignments,
+                // The same nodes before and after: the reshard changes
+                // only the shard count, and this node is shard 0's primary.
+                &current_assignments,
                 &current_assignments,
             )
             .await;
