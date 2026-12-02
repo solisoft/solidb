@@ -133,6 +133,15 @@ transaction's own writes.
 
 ### Elle
 
+Every night (`.github/workflows/nightly.yml`, job `elle`; card #1180),
+`faults/elle.sh` records a history for each path and level that promises
+serializability — `sdbql` at `serializable` and `repeatable_read`, `doc` at
+`serializable`, `cursor` — and has elle-cli 0.1.11 check it with
+`-c serializable`; a `read_committed` history checked the same way is the
+control, which Elle must find invalid. A failed check keeps its history and
+Elle's output in the `elle-out` artifact, and the night opens an issue. By
+hand: `faults/elle.sh BIN HARNESS JAR OUT` (`ELLE_SECS`, `ELLE_HEAP`).
+
 The same histories through Elle's list-append checker (elle-cli 0.1.11,
 `-c serializable`, run on 2026-11-10 in an `eclipse-temurin:21-jdk`
 container; the JRE image lacks the `jdk.random` module and graphviz is absent,

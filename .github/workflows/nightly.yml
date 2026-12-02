@@ -13,6 +13,9 @@ name: Nightly
 # - generated-long: the SDBQL query generator (#1175) and the random index
 #   workload (#1177) at length.
 # - fuzz-long: every fuzz target for five minutes (#1178).
+# - elle: Elle's cycle search over the isolation histories (#1180).
+#
+# A manual run can name one job (`gh workflow run nightly.yml -f only=elle`).
 #
 # A scheduled run that fails opens an issue, or comments on the open one,
 # like audit.yml, so a red night does not live only in an email.
@@ -21,6 +24,11 @@ on:
   schedule:
     - cron: "41 2 * * *"
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Run this job alone (coverage, faults-long, elle, generated-long, fuzz-long); empty runs them all"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -30,6 +38,7 @@ env:
 
 jobs:
   coverage:
+    if: inputs.only == '' || inputs.only == 'coverage'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -106,6 +115,7 @@ jobs:
           exit 1
 
   faults-long:
+    if: inputs.only == '' || inputs.only == 'faults-long'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -157,10 +167,78 @@ jobs:
           path: faults-out
           retention-days: 14
 
+  # Elle's cycle search over the isolation harness's histories (card #1180):
+  # each transaction path and level against the model it promises, and a
+  # read_committed history that Elle must find invalid as serializable, so a
+  # checker that sees nothing cannot pass. faults/elle.sh says which is which.
+  elle:
+    if: inputs.only == '' || inputs.only == 'elle'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: faults
+          workspaces: |
+            . -> target
+            faults -> target
+          save-if: false
+
+      - name: Build the server
+        run: cargo build --profile ci --features engine-solistore --bin solidb
+
+      - name: Build the harness
+        run: cargo build --release --manifest-path faults/Cargo.toml
+
+      # elle-cli 0.1.11, the version faults/README.md's hand runs used,
+      # checked against the digest of the archive read on 2026-12-02.
+      - name: Install elle-cli
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o elle.zip \
+            https://github.com/ligurio/elle-cli/releases/download/0.1.11/elle-cli-bin-0.1.11.zip
+          echo "9d3c72eaf3ccc4d0c7dc1da710264dee01f03af58c9fa177fec3f78ff5af1779  elle.zip" | sha256sum -c -
+          unzip -q elle.zip
+          echo "ELLE_JAR=$RUNNER_TEMP/target/elle-cli-0.1.11-standalone.jar" >> "$GITHUB_ENV"
+
+      - name: Histories through Elle
+        run: faults/elle.sh target/ci/solidb faults/target/release/solidb-faults "$ELLE_JAR" elle-out
+
+      - name: Verdicts
+        if: always()
+        run: cat elle-out/summary.txt >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Keep the failed histories
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: elle-out
+          path: elle-out
+          retention-days: 14
+
   # The generated workloads at length: SDBQL queries answered by every
   # execution path (card #1175) and random writes checked against every
   # index (card #1177). A failure names its seed.
   generated-long:
+    if: inputs.only == '' || inputs.only == 'generated-long'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -200,6 +278,7 @@ jobs:
   # Every fuzz target for five minutes (card #1178), from and into the
   # corpus the per-push runs share.
   fuzz-long:
+    if: inputs.only == '' || inputs.only == 'fuzz-long'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -249,7 +328,7 @@ jobs:
           retention-days: 14
 
   report:
-    needs: [coverage, faults-long, generated-long, fuzz-long]
+    needs: [coverage, faults-long, elle, generated-long, fuzz-long]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
@@ -273,7 +352,8 @@ jobs:
             echo "$failed"
             echo
             echo "Coverage figures are in the run summary; the fault harness keeps each failed run's"
-            echo "report, history and server log in the \`faults-long-out\` artifact."
+            echo "report, history and server log in the \`faults-long-out\` artifact; Elle's failed"
+            echo "checks keep their history and verdict in \`elle-out\`."
           } > body.md
           number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
           if [ -n "$number" ]; then
