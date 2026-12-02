@@ -11,7 +11,7 @@ name: Nightly
 # - faults-long: the fault harness at several times its per-push length,
 #   cluster and shard scenarios included (about fifteen minutes of them).
 # - generated-long: the SDBQL query generator (#1175) and the random index
-#   workload (#1177) at length, on solistore and RocksDB.
+#   workload (#1177) at length.
 # - fuzz-long: every fuzz target for five minutes (#1178).
 #
 # A scheduled run that fails opens an issue, or comments on the open one,
@@ -134,7 +134,7 @@ jobs:
           save-if: false
 
       - name: Build the server
-        run: cargo build --profile ci --features engine-solistore,engine-rocksdb --bin solidb
+        run: cargo build --profile ci --features engine-solistore --bin solidb
 
       - name: Build the harness
         run: cargo build --release --manifest-path faults/Cargo.toml
@@ -159,16 +159,10 @@ jobs:
 
   # The generated workloads at length: SDBQL queries answered by every
   # execution path (card #1175) and random writes checked against every
-  # index (card #1177), on both engines. A failure names its seed.
+  # index (card #1177). A failure names its seed.
   generated-long:
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [solistore, rocksdb]
-    env:
-      SOLIDB_ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@v5
 
@@ -188,20 +182,20 @@ jobs:
       - name: Cargo cache
         uses: Swatinem/rust-cache@v2
         with:
-          key: test-rocksdb
+          key: test
           save-if: false
 
       - name: Generated queries on every path
         env:
           SOLIDB_DIFF_SEEDS: "60"
           SOLIDB_DIFF_QUERIES: "1000"
-        run: cargo test --profile ci --features engine-rocksdb --test sdbql generated_queries
+        run: cargo test --profile ci --test sdbql generated_queries
 
       - name: Random writes against every index
         env:
           SOLIDB_WORKLOAD_SEEDS: "40"
           SOLIDB_WORKLOAD_STEPS: "5000"
-        run: cargo test --profile ci --features engine-rocksdb --test storage index_workload
+        run: cargo test --profile ci --test storage index_workload
 
   # Every fuzz target for five minutes (card #1178), from and into the
   # corpus the per-push runs share.

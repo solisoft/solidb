@@ -58,47 +58,35 @@ size of its key range (flushed data only; memtable and SST count read 0).
 `solidb_keyspace_drops_total` and `solidb_keyspace_gc_compactions_total`;
 `solidb_cf_ops_total` now counts only legacy column-family drops.
 
-## Storage engines: `storage::kv` (solistore; RocksDB only behind `engine-rocksdb` from 3.0)
+## Storage engine: `storage::kv` (solistore; RocksDB removed after 3.3.0)
 
 All storage goes through `storage::kv::Kv` (aliased `RocksDb` for
 history): RocksDB's method names, SoliDB's own types (`KvCf`, `KvBatch`,
-`KvIter`, `KvError`). `rust_rocksdb` is named only under `storage/kv/` and
-in tests that build a 1.x directory by hand — keep it that way. A second
-engine, solistore (github.com/solisoft/solistore, pure Rust), is the Cargo
-feature `engine-solistore`, on by default; the plan is
-`solistore/docs/solidb-integration.md` in that repository. It is the engine
-of a new data directory (`EngineKind::default_for_new`; through 2.13.0 that
-was RocksDB). Nothing converts a directory that holds data: a RocksDB one is
-opened as RocksDB until `solidb-migrate-engine` is run on it, server
-stopped.
+`KvIter`, `KvError`). The engine is solistore (github.com/solisoft/solistore,
+pure Rust), the Cargo feature `engine-solistore`, on by default; a build
+without it stops at a `compile_error!`. Each engine method still matches on
+`Engine`, which has the one variant: the `_ => unreachable!` arms and the
+never-built `Unused` variants that carry a lifetime are what is left of the
+second engine, and can go with a later cleanup.
 
-From 3.0, RocksDB is the feature `engine-rocksdb`, off by default, and the
-release binaries have none. Every RocksDB item of `storage::kv` carries
-that feature, as every solistore one carries `engine-solistore`; a build
-with neither stops at a `compile_error!`. A binary without RocksDB refuses a
-RocksDB directory with the way to migrate and changes nothing in it
-(`select.rs`). `solidb-migrate-engine`, `keyspace_migration_tests` and the
-RocksDB unit tests need both engines, so the 3.0 archives do not ship the
-tool: a 2.x directory is converted with the 2.16 one. The 1.x
+RocksDB, the engine of 2.x directories, was an optional feature from 3.0
+and was removed after 3.3.0, with `rust-rocksdb`, `solidb-migrate-engine`,
+the `test-rocksdb` CI job and the RocksDB fault runs. `select.rs` still
+recognises a RocksDB directory (marked `rocksdb` in its `ENGINE` file, or
+unmarked with RocksDB's `OPTIONS-*` files) and refuses it with the way to
+convert it, changing nothing: the `solidb-migrate-engine` of 3.3 or earlier,
+built with `--features engine-solistore,engine-rocksdb`. The 1.x
 column-family code (`pending_drops`, `cf_ops`, the keyspace migration) is
 still compiled.
 
-A data directory is opened with the engine recorded in its `ENGINE` file. An
-unmarked directory with RocksDB `OPTIONS-*` files is RocksDB's; anything
-else ambiguous is refused. A `KvBatch` takes its engine from the first
-column family written to it.
+A data directory is opened only if its `ENGINE` file says `solistore`, or if
+it is new; anything else is refused rather than guessed at.
 
 | Variable | Default | Effect |
 |---|---|---|
-| `SOLIDB_ENGINE` | `solistore` | Engine for a *new* data directory (`solistore` or `rocksdb`). Ignored for an existing one. |
-| `SOLIDB_DURABILITY` | eventual | solistore only. `full` fsyncs every commit (concurrent commits share it); eventual fsyncs in the background. `sync` writes (transaction commits) always wait. |
-| `SOLIDB_DURABILITY_INTERVAL_MS` | 100 | solistore only: the eventual mode's fsync interval, i.e. what a power loss can lose. |
-
-Tests run on solistore, as a server's new directory does. To run them on
-RocksDB build with `--features engine-rocksdb` and set
-`SOLIDB_ENGINE=rocksdb`, which is what the `test-rocksdb` CI job does (rbuild does not forward the environment: build with
-`rbuild cargo db-kv test --no-run`, then run the binaries over ssh). A
-storage change has to hold on both.
+| `SOLIDB_ENGINE` | `solistore` | Only `solistore` (or unset) is accepted; `rocksdb` is refused with why. |
+| `SOLIDB_DURABILITY` | eventual | `full` fsyncs every commit (concurrent commits share it); eventual fsyncs in the background. `sync` writes (transaction commits) always wait. |
+| `SOLIDB_DURABILITY_INTERVAL_MS` | 100 | The eventual mode's fsync interval, i.e. what a power loss can lose. |
 
 ## Backups & Exports
 

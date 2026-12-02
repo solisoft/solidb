@@ -33,7 +33,7 @@ cargo fmt -- --check
 cargo clippy -- -D warnings
 ```
 
-- **Do not run the full suite locally**: `cargo test --profile ci` without a filter compiles and runs ~96+ binaries and can exhaust RAM/swap. Run targeted tests and let CI (`test`, `test-rocksdb`) run the full suite.
+- **Do not run the full suite locally**: `cargo test --profile ci` without a filter compiles and runs ~96+ binaries and can exhaust RAM/swap. Run targeted tests and let CI (`test`) run the full suite.
 - **Fault harness**: after touching the commit path, WAL, locks, or transaction isolation, run `faults/ci.sh <solidb binary>` (build harness with `cargo build --release --manifest-path faults/Cargo.toml`).
 
 ## Architecture
@@ -41,7 +41,7 @@ cargo clippy -- -D warnings
 ### Workspace Crates & Core Modules
 
 - **`crates/solidb-types/`** — Shared leaf types (`DbError`/`DbResult`, `ExactSum`, RFC 6902 `JsonPatch`, `CollectionShardConfig`/`ShardTable`, `ClusterConfig`, date/text helpers, SSRF guard, `constant_time_eq`, blob chunk layout).
-- **`crates/solidb-kv/`** — Storage KV engine abstraction (`solistore` and optional `engine-rocksdb`, `EngineProfile`, `memory_limit`).
+- **`crates/solidb-kv/`** — Storage KV engine abstraction (solistore, the only engine since RocksDB was removed after 3.3.0; `EngineProfile`, `memory_limit`).
 - **`crates/solidb-storage/`** — Document, columnar, time-series, vector/HNSW storage engine (`storage/`), single-node ACID transactions (`transaction/`), and trace propagation (`observability/`). All collections share one keyspace (`__keyspaces__`, 8-byte prefix); see `docs/storage-format.md`. Unified write capabilities live in `collection/caps.rs`.
 - **`crates/solidb-cluster/`** — Multi-node HLC coordination (`cluster/`), replication worker & deferred sync log (`sync/`), and horizontal sharding (`sharding/`). Always build inter-node URLs with `cluster::http::peer_url`.
 - **`crates/solidb-sdbql/`** — SDBQL query language (`sdbql/`: lexer, parser, AST, executor, builtins, AST-aware `query_cache`; shared fast-path guards in `executor/execution/guards.rs`) and graph analytics (`graph/`).
@@ -58,7 +58,6 @@ cargo clippy -- -D warnings
 - `src/bin/solidb-dump.rs` / `src/bin/solidb-restore.rs` — Logical per-database export/restore
 - `src/bin/solidb-repl.rs` — Interactive SDBQL shell
 - `src/bin/solidb-fuse.rs` — FUSE mount (`--features fuse`)
-- `src/bin/solidb-migrate-engine.rs` — RocksDB → solistore converter (`--features engine-solistore,engine-rocksdb`)
 - `tray/` — Windows tray icon (`solidb-tray.exe`), service (`solidb-service.exe`), and Inno Setup installer (see `docs/internals/development.md`)
 
 ### Key Patterns
@@ -74,7 +73,7 @@ Read the relevant guide **before** editing a subsystem — each documents non-ob
 | Document | Read when working on… |
 |---|---|
 | [`docs/internals/development.md`](docs/internals/development.md) | `rbuild` caveats, `--profile ci`, test strategy, known local failures, releasing details, Windows `tray/`, Client SDKs (`clients/`), `admin/` & `doc/` Soli apps |
-| [`docs/internals/storage-engines.md`](docs/internals/storage-engines.md) | Keyspaces (`KsCf`/`KsDbExt`), `storage::kv` (`solistore` vs `engine-rocksdb`), runtime/tuning env vars, backups & log replay, Arrow/Parquet export, `holds_documents_only` batch updates |
+| [`docs/internals/storage-engines.md`](docs/internals/storage-engines.md) | Keyspaces (`KsCf`/`KsDbExt`), `storage::kv` (solistore; a RocksDB directory is refused), runtime/tuning env vars, backups & log replay, Arrow/Parquet export, `holds_documents_only` batch updates |
 | [`docs/internals/transactions.md`](docs/internals/transactions.md) | `repeatable_read`/`serializable` read tracking & validation, staged write overlays, group commits (`solidb-commit`) |
 | [`docs/internals/query-execution.md`](docs/internals/query-execution.md) | SDBQL, parse cache, index counts, raw rows (zero-decode reads), raw writes (zero-decode writes), pipeline shortcuts & parallel scans, graph traversals & `storage/kept.rs` |
 | [`docs/internals/constraints-and-counters.md`](docs/internals/constraints-and-counters.md) | Field rules, foreign keys (gates, cascades, replication, deferred loads), gapless counter fields (`WalSync::settle`, node ownership/handover) |

@@ -48,7 +48,7 @@ impl Rng {
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  faults crash --bin PATH [--engine rocksdb|solistore] [--durability eventual|full] \
+        "usage:\n  faults crash --bin PATH [--engine solistore] [--durability eventual|full] \
          [--cycles N] [--tx-writers N] [--single-writers N] [--single-rate N] [--min-ms N] [--max-ms N] \
          [--tx-isolation read_committed|read_uncommitted|repeatable_read|serializable] [--seed N] \
          [--port N] [--data DIR] [--out FILE]\n  faults probe-client-tx --bin PATH [--port N] [--data DIR]\n  \
@@ -87,7 +87,7 @@ async fn main() -> Res<()> {
     };
 
     let bin = PathBuf::from(opt.get("bin").cloned().unwrap_or_else(|| usage()));
-    let engine = get("engine", "rocksdb");
+    let engine = get("engine", "solistore");
     let durability = get("durability", "eventual");
     let port = num("port", 6900) as u16;
     let data = PathBuf::from(get(

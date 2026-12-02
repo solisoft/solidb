@@ -101,55 +101,6 @@ jobs:
           -p solidb-types -p solidb-kv -p solidb-storage -p solidb-cluster
           -p solidb-sdbql -p solidb-sql -p solidb-cli
 
-  # The same suite on RocksDB. The `test` job above runs on solistore, the
-  # engine a new data directory gets; here every directory a test creates is
-  # opened as RocksDB (SOLIDB_ENGINE). RocksDB is off by default from 3.0
-  # but still a feature (`engine-rocksdb`) for 2.x directories not yet
-  # migrated, so a storage change has to hold on both engines. Tests that
-  # build a 1.x RocksDB directory by hand mark it as RocksDB's and run on it
-  # in either job.
-  test-rocksdb:
-    runs-on: ubuntu-latest
-    timeout-minutes: 150
-    env:
-      SOLIDB_ENGINE: rocksdb
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
-          sudo apt-get clean
-
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      # rust-cache, for the reasons spelled out on the `test` job above.
-      - name: Cargo cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: test-rocksdb
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
-
-      - name: Run tests on RocksDB
-        run: cargo test --profile ci --features lua,engine-rocksdb --lib --bins --tests
-
-      # The crates' storage tests open their directories through the same
-      # SOLIDB_ENGINE switch, so they run on RocksDB here too; the feature
-      # puts the engine in their build, which the root's feature did not.
-      - name: Run the workspace crates' tests on RocksDB
-        run: >-
-          cargo test --profile ci --lib --tests
-          --features solidb-storage/engine-rocksdb
-          -p solidb-types -p solidb-kv -p solidb-storage -p solidb-cluster
-          -p solidb-sdbql -p solidb-sql -p solidb-cli
-
   # A short pass of the fault harness (faults/, card #864): the server is
   # killed with SIGKILL while transactions and single inserts are written,
   # restarted, and everything acknowledged so far is checked, on each engine
@@ -189,9 +140,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
 
-      # Both engines in the binary, whatever the default features are.
       - name: Build the server
-        run: cargo build --profile ci --features engine-solistore,engine-rocksdb --bin solidb
+        run: cargo build --profile ci --features engine-solistore --bin solidb
 
       - name: Build the harness
         run: cargo build --release --manifest-path faults/Cargo.toml
@@ -276,9 +226,9 @@ jobs:
           path: fuzz/artifacts
           retention-days: 14
 
-  # Compile-only gate for Windows. The full test suite is not run here: a cold RocksDB C++
-  # build on windows-latest is slow enough to dominate CI, and the value of this job is
-  # catching portability breakage on the PR rather than at tag time in build-binaries.
+  # Compile-only gate for Windows. The full test suite is not run here: the value of this
+  # job is catching portability breakage on the PR rather than at tag time in
+  # build-binaries.
   windows-check:
     runs-on: windows-latest
     steps:
@@ -288,7 +238,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       # See the note in build-binaries: point bindgen at the preinstalled libclang, but
-      # leave CC/CXX alone so RocksDB is built by cl.exe rather than clang++.
+      # leave CC/CXX alone so the C dependencies are built by cl.exe rather than clang++.
       - name: Configure libclang
         shell: pwsh
         run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
@@ -449,7 +399,7 @@ jobs:
     # mention it is how the site fell three versions behind.
     # `audit` deliberately does not gate: an unfixable transitive advisory
     # should raise a flag, not block a release.
-    needs: [test, test-rocksdb, clippy, fmt, msrv, docs-sync]
+    needs: [test, clippy, fmt, msrv, docs-sync]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -507,7 +457,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
 
-      # RocksDB is C++, and musl-tools ships musl-gcc but no musl g++. This
+      # Some dependencies build C/C++, and musl-tools ships musl-gcc but no musl g++. This
       # toolchain has gcc, g++ and a static libstdc++; build scripts (bindgen,
       # libclang) still run on the glibc host, only the target objects use it.
       # Result: a static-pie binary.
@@ -530,21 +480,21 @@ jobs:
             echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=$t-gcc"
           } >> "$GITHUB_ENV"
 
-      # librocksdb-sys runs bindgen, which needs libclang. LLVM, MSVC and CMake are all
+      # Build scripts that run bindgen need libclang. LLVM, MSVC and CMake are all
       # preinstalled on windows-latest, so this only points bindgen at libclang.dll.
       # Do NOT export CC/CXX=clang here: the target is *-pc-windows-msvc, so cc-rs emits
-      # MSVC-style flags (-EHsc, -std:c++20) that plain clang++ rejects. RocksDB must be
-      # compiled by cl.exe.
+      # MSVC-style flags (-EHsc, -std:c++20) that plain clang++ rejects. The C
+      # dependencies must be compiled by cl.exe.
       - name: Configure libclang (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
 
       # solistore is a default feature, named here so that a change to the
-      # defaults cannot ship a release binary without it. From 3.0 the release
-      # has no RocksDB and no Lua (features `engine-rocksdb`, `lua`), and so
-      # no solidb-migrate-engine: a 2.x RocksDB directory is converted with
-      # the 2.16 tool before the upgrade.
+      # defaults cannot ship a release binary without it. The release has no
+      # Lua (feature `lua`). RocksDB is gone after 3.3.0: a 2.x RocksDB
+      # directory is converted with the solidb-migrate-engine of 3.3 or
+      # earlier before the upgrade.
       - name: Build
         run: cargo build --release --target ${{ matrix.target }} --features engine-solistore
 

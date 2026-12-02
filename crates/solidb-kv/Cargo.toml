@@ -6,18 +6,16 @@ version = "3.3.0"
 # crates only).
 publish = false
 edition = "2021"
-description = "KV storage engine abstraction (solistore and optional RocksDB) for SoliDB"
+description = "KV storage engine abstraction (solistore) for SoliDB"
 license-file = "../../LICENCE.md"
 repository = "https://github.com/solisoft/solidb"
 
 [features]
 default = ["engine-solistore"]
 engine-solistore = ["dep:solistore"]
-engine-rocksdb = ["dep:rust-rocksdb"]
 
 [dependencies]
 bytes = "1"
-rust-rocksdb = { version = "0.53", optional = true }
 solidb-types = { path = "../solidb-types" }
 solistore = { version = "0.4.2", optional = true }
 sysinfo = "0.38"

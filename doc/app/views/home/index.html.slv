@@ -872,7 +872,7 @@ $ solidb --port 6745 --data-dir ./data</pre>
       </div>
       <div class="foot-col">
         <p class="foot-col-title">Engine</p>
-        <a href="/docs/storage-engine">solistore &amp; RocksDB</a>
+        <a href="/docs/storage-engine">Storage engine</a>
         <a href="/docs/cluster">Clustering</a>
         <a href="/docs/sharding">Sharding</a>
         <a href="/docs/transactions">Transactions</a>

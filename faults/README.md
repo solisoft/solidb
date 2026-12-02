@@ -21,9 +21,10 @@ Its output is appended to `DIR.server.log`.
 ## The short pass, and CI
 
 `faults/ci.sh <solidb> [<solidb-faults>] [<output dir>]` runs four kill
-cycles on RocksDB, on solistore `eventual` and on solistore `full`, then
+cycles on solistore `eventual` and on solistore `full`, then
 five seconds of the isolation workload on each path (`cursor`, `sdbql` at
-`read_committed` and `serializable`, `doc`, and `sdbql` on RocksDB): 45
+`read_committed` and `serializable`, and `doc`; RocksDB's runs went with
+the engine after 3.3.0): 45
 seconds on a workstation. It exits 1 when a run finds a violation or an
 anomaly, or does not complete, and keeps that run's report, history and
 server log. `FAULTS_SEED` repeats a run; `FAULTS_CYCLES` and `FAULTS_SECS`

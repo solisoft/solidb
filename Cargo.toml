@@ -17,8 +17,9 @@ exclude = ["fuzz", "benchmarks/compare", "faults", "tray"]
 name = "solidb"
 version = "3.3.0"
 edition = "2021"
-# Floor imposed by the dependency tree (rust-rocksdb 0.53 declares 1.91.0).
-# Enforced by the `msrv` CI job, which builds with exactly this toolchain.
+# The oldest toolchain the workspace builds with (it was rust-rocksdb 0.53's
+# floor until RocksDB was removed after 3.3.0). Enforced by the `msrv` CI
+# job, which builds with exactly this toolchain.
 rust-version = "1.91"
 default-run = "solidb"
 description = "A lightweight, high-performance structured database server written in Rust."
@@ -108,11 +109,6 @@ ulid = "1.1"
 nanoid = "0.4"
 regex = "1.10"
 seahash = "4.1"  # Uniform hash distribution for sharding
-
-# Storage
-# RocksDB, only behind `engine-rocksdb` from 3.0 (card #992): a 2.x RocksDB
-# directory is converted with 2.15's `solidb-migrate-engine`.
-rust-rocksdb = { version = "0.53", optional = true }
 
 # Authentication
 argon2 = "0.5"
@@ -372,13 +368,9 @@ aws-lc-rs = { version = "1", features = ["prebuilt-nasm"] }
 
 [features]
 default = ["engine-solistore", "export-arrow"]
-# RocksDB as an engine, off from 3.0: what opens a 2.x RocksDB directory
-# (and `solidb-migrate-engine`, which converts one).
-engine-rocksdb = ["solidb-kv/engine-rocksdb", "solidb-storage/engine-rocksdb", "dep:rust-rocksdb"]
 fuse = ["dep:fuser"]
-# solistore, the engine of a new data directory (`SOLIDB_ENGINE=rocksdb`
-# picks RocksDB for one in a binary that has both). On by default. A build
-# needs at least one of the two engines.
+# solistore, the storage engine (the only one after 3.3.0, which still
+# had RocksDB). On by default; a build needs it.
 engine-solistore = ["solidb-kv/engine-solistore", "solidb-storage/engine-solistore"]
 # `?format=parquet|arrow` on the collection and columnar exports.
 export-arrow = ["solidb-storage/export-arrow", "dep:arrow-array", "dep:arrow-schema", "dep:arrow-ipc", "dep:parquet", "dep:arrow-json"]
@@ -438,11 +430,6 @@ path = "src/bin/solidb-fuse.rs"
 required-features = ["fuse"]
 
 [[bin]]
-name = "solidb-migrate-engine"
-path = "src/bin/solidb-migrate-engine.rs"
-required-features = ["engine-solistore", "engine-rocksdb"]
-
-[[bin]]
 name = "solidb-repl"
 path = "src/bin/solidb-repl.rs"
 
@@ -457,7 +444,3 @@ tag-name = "v{{version}}"
 pre-release-replacements = []
 publish = false
 
-# Measures RocksDB column-family operations: only with RocksDB.
-[[example]]
-name = "cf_perf_probe"
-required-features = ["engine-rocksdb"]

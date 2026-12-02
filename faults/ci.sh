@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The short pass of the fault harness: a few kill -9 cycles on each engine
-# and durability mode, then a few seconds of the isolation workload on each
+# The short pass of the fault harness: a few kill -9 cycles on each
+# durability mode, then a few seconds of the isolation workload on each
 # path. What the `faults` CI job runs (card #864); the long runs of the
 # README are still made by hand.
 #
@@ -44,14 +44,14 @@ run() { # name, then the harness's arguments
   fi
 }
 
-for config in "rocksdb eventual" "solistore eventual" "solistore full"; do
+for config in "solistore eventual" "solistore full"; do
   read -r engine durability <<<"$config"
   run "crash-$engine-$durability" crash --engine "$engine" --durability "$durability" \
     --cycles "$CYCLES" --min-ms 500 --max-ms 1500 --out "$OUT/crash-$engine-$durability.jsonl"
 done
 
 for config in "solistore cursor read_committed" "solistore sdbql read_committed" \
-  "solistore sdbql serializable" "solistore doc serializable" "rocksdb sdbql read_committed"; do
+  "solistore sdbql serializable" "solistore doc serializable"; do
   read -r engine mode level <<<"$config"
   name="isolation-$engine-$mode-$level"
   run "$name" isolation --engine "$engine" --mode "$mode" --isolation "$level" \

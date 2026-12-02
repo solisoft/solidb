@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Removed
+
+- **RocksDB.** The engine of 2.x data directories, an optional feature since 3.0 (`engine-rocksdb`, absent from the release binaries), is gone from the source: `rust-rocksdb`, `crates/solidb-kv/src/rocks.rs`, the `solidb-migrate-engine` tool, the `test-rocksdb` CI job and the RocksDB fault-harness runs. solistore is the only engine. A RocksDB directory (marked so in its `ENGINE` file, or holding RocksDB's `OPTIONS-*` files) is refused at startup with the way to convert it, and nothing in it is changed: run the `solidb-migrate-engine` of SoliDB 3.3 or earlier (built with `--features engine-solistore,engine-rocksdb`; the 2.16 archives include it) before upgrading. `SOLIDB_ENGINE=rocksdb` is refused. A `solidb-dump` made by a RocksDB server still restores.
+
 ### Fixed
 
 - **The count of a sharded collection is the whole collection, or an error** (card #1181). `GET /_api/database/{db}/collection/{name}/count` skipped, with a warning in the log, every shard whose count no node returned in time, and when the sum failed fell back to this node's own shards: a wrong count answered with 200. The nightly fault pass found every node answering about two thirds of the collection. A shard no node can count now makes the request fail with `503`.

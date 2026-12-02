@@ -80,7 +80,7 @@ class DocsController < Controller
             "documents": "Documents Storage",
             "timeseries": "Time Series",
             "columnar": "Columnar Storage",
-            "storage-engine": "RocksDB & solistore",
+            "storage-engine": "Storage engine",
             "clients": "Official Clients",
             "clients-nodejs": "Node.js / Bun Client",
             "comparison": "Database Comparison",
