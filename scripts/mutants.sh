@@ -16,7 +16,9 @@
 # or `#[mutants::skip]` with the reason it is equivalent.
 #
 # Env: MUTANTS_TIMEOUT (seconds a test run may take, default 300),
-# MUTANTS_JOBS (parallel builds, default 2).
+# MUTANTS_JOBS (parallel builds, default 2), MUTANTS_SHARD (`k/n`: this run
+# tests the k-th of n parts of the module's mutants; the score file is then
+# MODULE.k.score, and the summary adds the parts up).
 set -uo pipefail
 
 MODULE=$1
@@ -57,7 +59,13 @@ case "$MODULE" in
     exit 2 ;;
 esac
 
-mkdir -p "$OUT/$MODULE"
+NAME=$MODULE
+shard=()
+if [ -n "${MUTANTS_SHARD:-}" ]; then
+  NAME="$MODULE.${MUTANTS_SHARD%/*}"
+  shard=(--shard "$MUTANTS_SHARD")
+fi
+mkdir -p "$OUT/$NAME"
 args=()
 for f in "${FILES[@]}"; do
   [ -f "$f" ] && args+=(--file "$f")
@@ -67,18 +75,18 @@ if [ ${#args[@]} -eq 0 ]; then
   exit 2
 fi
 
-cargo mutants --package "$PKG" "${args[@]}" --output "$OUT/$MODULE" \
+cargo mutants --package "$PKG" "${args[@]}" "${shard[@]}" --output "$OUT/$NAME" \
   --timeout "$TIMEOUT" --jobs "$JOBS" --profile ci -- --lib
 code=$?
 
-d="$OUT/$MODULE/mutants.out"
+d="$OUT/$NAME/mutants.out"
 count() { if [ -f "$d/$1.txt" ]; then grep -c . "$d/$1.txt" || true; else echo 0; fi; }
 caught=$(count caught)
 missed=$(count missed)
 timeout=$(count timeout)
 unviable=$(count unviable)
 score=$(awk -v c="$caught" -v m="$missed" 'BEGIN { if (c + m == 0) print "n/a"; else printf "%.1f", 100 * c / (c + m) }')
-echo "$MODULE $caught $missed $timeout $unviable $score" | tee "$OUT/$MODULE.score"
+echo "$MODULE $caught $missed $timeout $unviable $score" | tee "$OUT/$NAME.score"
 # cargo-mutants exits 2 when mutants were missed, 3 on timeouts: that is
 # the measure, not a failure of the run. 1 or 4 is.
 case $code in 0 | 2 | 3) exit 0 ;; *) exit "$code" ;; esac
