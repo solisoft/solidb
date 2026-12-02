@@ -21,8 +21,8 @@
 //! `FILTER NOT (p)` and the rows where `p` fails (`TRY`) must count the
 //! whole collection between them, on every path.
 //!
-//! The data leaves out what card #1190 is about (-0.0, integers beyond
-//! 2^53, arrays and NUL in indexed fields); widen `value()` with its fix.
+//! The data holds what the index codec got wrong before version 2 (card
+//! #1190): -0.0, integers beyond 2^53, arrays, objects, NUL in a string.
 //!
 //! `SOLIDB_DIFF_SEED=<n>` repeats one seed, `SOLIDB_DIFF_SEEDS` runs seeds
 //! 1 to n (4 by default), `SOLIDB_DIFF_QUERIES` sets the number of queries
@@ -63,12 +63,25 @@ const WORDS: &[&str] = &["", "a", "ab", "abc", "b", "B", "zz", "é", "a b", "10"
 
 /// A scalar of any type an indexed field may hold.
 fn value(rng: &mut Rng) -> Value {
-    match rng.below(10) {
+    match rng.below(14) {
         0 => Value::Null,
         1 => json!(rng.chance(50)),
         2..=4 => json!(rng.below(11) as i64 - 5),
         5 => json!((rng.below(9) as f64 - 4.0) / 4.0 + 0.5),
-        6 => json!(1.0),
+        6 => json!(*rng.pick(&[1.0, -0.0, 0.0])),
+        // Around 2^53, where an f64 stops holding every integer.
+        7 => json!((1i64 << 53) + rng.below(5) as i64 - 2),
+        8 => rng
+            .pick(&[json!([9]), json!([10]), json!([1, 2]), json!([])])
+            .clone(),
+        9 => rng
+            .pick(&[
+                json!({"a": 1}),
+                json!({"a": 1.0, "b": null}),
+                json!({"b": 0}),
+            ])
+            .clone(),
+        10 => json!(*rng.pick(&["a\u{0}b", "a\u{1}", "a\u{0}"])),
         _ => json!(*rng.pick(WORDS)),
     }
 }

@@ -221,6 +221,10 @@ impl StorageEngine {
             }
         }
 
+        // Indexes written by an older key codec (card #1190): rebuilt where
+        // one of their values has a new key, before anything reads them.
+        self.upgrade_index_codecs();
+
         // Check if _system database exists
         let databases = self.list_databases();
         if !databases.contains(&"_system".to_string()) {
@@ -269,6 +273,40 @@ impl StorageEngine {
         }
 
         Ok(())
+    }
+
+    /// [`Collection::upgrade_index_codec`] on every collection. A collection
+    /// that fails is logged and left as it was: its indexes still answer as
+    /// they did, and the next start tries again.
+    fn upgrade_index_codecs(&self) {
+        let started = std::time::Instant::now();
+        let mut rebuilt = 0;
+        for db_name in self.list_databases() {
+            let Ok(db) = self.get_database(&db_name) else {
+                continue;
+            };
+            for coll_name in db.list_collections() {
+                let Ok(coll) = db.get_collection(&coll_name) else {
+                    continue;
+                };
+                match coll.upgrade_index_codec() {
+                    Ok(n) => rebuilt += n,
+                    Err(e) => tracing::warn!(
+                        database = %db_name,
+                        collection = %coll_name,
+                        error = %e,
+                        "could not bring the indexes to the current key codec; retried at the next start"
+                    ),
+                }
+            }
+        }
+        if rebuilt > 0 {
+            tracing::info!(
+                "{rebuilt} indexes rebuilt for key codec {} in {:?}",
+                super::codec::CODEC_VERSION,
+                started.elapsed()
+            );
+        }
     }
 
     /// Read and clear the clean-shutdown marker.

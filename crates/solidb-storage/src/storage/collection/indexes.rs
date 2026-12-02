@@ -490,6 +490,91 @@ impl Collection {
         Ok(())
     }
 
+    /// Bring every regular index to the current key codec
+    /// (`codec::CODEC_VERSION`, card #1190). An index whose entries all have
+    /// the same key under both versions only has its version raised; one
+    /// holding a value whose key changed (`codec::v1_key_differs`) has its
+    /// entries written again. Returns how many indexes were rebuilt.
+    ///
+    /// Meant for startup, before any query or write reaches the collection.
+    pub fn upgrade_index_codec(&self) -> DbResult<usize> {
+        use crate::storage::codec::{v1_key_differs, CODEC_VERSION};
+        let stale: Vec<Index> = self
+            .get_all_indexes()
+            .into_iter()
+            .filter(|index| index.codec < CODEC_VERSION)
+            .collect();
+        if stale.is_empty() {
+            return Ok(0);
+        }
+        let _invalidate = self.invalidate_cached_queries_on_exit();
+        let cf = self
+            .ks
+            .handle(&self.db)
+            .ok_or_else(|| DbError::CollectionNotFound(self.name.clone()))?;
+        let mut rebuilt = 0;
+        for index in stale {
+            let keyed = matches!(
+                index.index_type,
+                IndexType::Hash | IndexType::Persistent | IndexType::Bloom | IndexType::Cuckoo
+            );
+            let prefix = format!("{}{}:", IDX_PREFIX, index.name).into_bytes();
+            // Whether one entry holds a value whose key changed.
+            let differs = keyed
+                && self
+                    .db
+                    .prefix_iterator_ks(&cf, &prefix)
+                    .flatten()
+                    .take_while(|(key, _)| key.starts_with(&prefix))
+                    .any(|(key, _)| {
+                        let rest = &key[prefix.len()..];
+                        let values =
+                            &rest[..rest.iter().position(|b| *b == b':').unwrap_or(rest.len())];
+                        values.split(|b| *b == b'_').any(|hex_value| {
+                            hex::decode(hex_value).map_or(true, |bytes| v1_key_differs(&bytes))
+                        })
+                    });
+            let mut upgraded = index.clone();
+            upgraded.codec = CODEC_VERSION;
+            if differs {
+                // Every entry goes, then the documents write them again.
+                let mut batch = KvBatch::default();
+                for (key, _) in self
+                    .db
+                    .prefix_iterator_ks(&cf, &prefix)
+                    .flatten()
+                    .take_while(|(key, _)| key.starts_with(&prefix))
+                {
+                    batch.delete_ks(&cf, &key);
+                    if batch.len() >= 10_000 {
+                        self.db
+                            .write(std::mem::take(&mut batch))
+                            .map_err(|e| DbError::InternalError(e.to_string()))?;
+                    }
+                }
+                self.db
+                    .write(batch)
+                    .map_err(|e| DbError::InternalError(e.to_string()))?;
+                self.backfill_index(&upgraded)?;
+                rebuilt += 1;
+                tracing::info!(
+                    collection = %self.name,
+                    index = %index.name,
+                    "index entries written again with key codec {CODEC_VERSION}"
+                );
+            }
+            self.db
+                .put_ks(
+                    &cf,
+                    Self::idx_meta_key(&index.name),
+                    serde_json::to_vec(&upgraded)?,
+                )
+                .map_err(|e| DbError::InternalError(e.to_string()))?;
+        }
+        self.invalidate_index_meta();
+        Ok(rebuilt)
+    }
+
     /// List all indexes
     pub fn list_indexes(&self) -> Vec<IndexStats> {
         let mut stats: Vec<IndexStats> = self
@@ -1673,19 +1758,16 @@ impl Collection {
             let Some(end) = rest.iter().position(|b| *b == b':') else {
                 continue;
             };
-            // A string is `04 <utf-8> 00` (`codec::encode_key`).
             let Ok(encoded) = hex::decode(&rest[..end]) else {
                 continue;
             };
-            let [0x04, text @ .., 0x00] = encoded.as_slice() else {
+            let (Some(Value::String(second)), Ok(doc_key)) = (
+                crate::storage::codec::decode_key(&encoded),
+                std::str::from_utf8(&doc_key),
+            ) else {
                 continue;
             };
-            let (Ok(second), Ok(doc_key)) =
-                (std::str::from_utf8(text), std::str::from_utf8(&doc_key))
-            else {
-                continue;
-            };
-            pairs.push((second.to_string(), doc_key.to_string()));
+            pairs.push((second, doc_key.to_string()));
         }
         Some(pairs)
     }

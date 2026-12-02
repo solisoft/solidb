@@ -12,8 +12,8 @@
 //! At the end the engine is closed and opened again and everything is
 //! checked once more.
 //!
-//! The values stay where the index codec is known to agree with SDBQL;
-//! -0.0, integers beyond 2^53, arrays and NUL in strings are card #1190.
+//! The values include what the index codec got wrong before version 2
+//! (card #1190): -0.0, integers beyond 2^53, arrays, NUL in a string.
 //!
 //! A failure names its seed: `SOLIDB_WORKLOAD_SEED=<seed>` repeats that one
 //! run, `SOLIDB_WORKLOAD_SEEDS` runs seeds 1 to n (6), and
@@ -49,11 +49,16 @@ impl Rng {
 /// A value an index may hold: small integers, floats, short strings
 /// (prefixes of each other included), booleans, null.
 fn value(rng: &mut Rng) -> Value {
-    match rng.below(9) {
+    match rng.below(13) {
         0 => Value::Null,
         1 => json!(rng.chance(50)),
         2..=4 => json!(rng.below(7) as i64 - 3),
         5 => json!((rng.below(9) as f64 - 4.0) / 2.0 + 0.25),
+        6 => json!([-0.0, 0.0, 1.0][rng.below(3) as usize]),
+        7 => json!((1i64 << 53) + rng.below(5) as i64 - 2),
+        8 => [json!([9]), json!([10]), json!([1, "a"]), json!({"k": 1})][rng.below(4) as usize]
+            .clone(),
+        9 => json!(["a\u{0}b", "a\u{1}", "a\u{0}"][rng.below(3) as usize]),
         _ => json!(["", "a", "ab", "abc", "b", "ba", "zz é"][rng.below(7) as usize]),
     }
 }

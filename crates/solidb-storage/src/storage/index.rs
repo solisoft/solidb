@@ -839,6 +839,16 @@ pub struct Index {
     /// and `!=` be read from it.
     #[serde(default = "sparse_default")]
     pub sparse: bool,
+    /// The version of the key codec its entries were written with
+    /// (`codec::CODEC_VERSION`). Absent from an index written before the
+    /// field existed, which is version 1; `index_codec_migration` brings
+    /// those to the current one at startup.
+    #[serde(default = "codec_v1")]
+    pub codec: u8,
+}
+
+fn codec_v1() -> u8 {
+    1
 }
 
 /// Indexes are sparse unless created with `sparse: false`.
@@ -855,6 +865,7 @@ impl Index {
             index_type,
             unique,
             sparse: true,
+            codec: crate::storage::codec::CODEC_VERSION,
         }
     }
 

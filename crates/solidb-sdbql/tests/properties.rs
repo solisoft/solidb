@@ -105,26 +105,6 @@ fn index_key(values: &[Value]) -> Vec<u8> {
     Collection::idx_entry_key("i", values, "")
 }
 
-/// Values the index codec does not yet encode in SDBQL's order (card
-/// #1190): -0.0, integers beyond 2^53, arrays and objects, NUL in a string.
-/// The properties below exclude them; the ignored one keeps them, and is
-/// to be switched on with #1190's fix.
-fn codec_handles(v: &Value) -> bool {
-    match v {
-        Value::Number(n) => {
-            let exact_integer = match (n.as_i64(), n.as_u64()) {
-                (Some(i), _) => i.unsigned_abs() <= 1 << 53,
-                (_, Some(u)) => u <= 1 << 53,
-                _ => true,
-            };
-            exact_integer && !(n.as_f64() == Some(0.0) && n.to_string().starts_with('-'))
-        }
-        Value::String(s) => !s.contains('\0'),
-        Value::Array(_) | Value::Object(_) => false,
-        _ => true,
-    }
-}
-
 fn index_order_law(a: &[Value], b: &[Value]) -> Result<(), TestCaseError> {
     let want = a
         .iter()
@@ -143,15 +123,15 @@ proptest! {
     /// SDBQL calls different, and accepts one it calls the same).
     #[test]
     fn index_keys_sort_as_sdbql_compares(
-        a in prop::collection::vec(scalar().prop_filter("#1190", codec_handles), 1..3),
-        b in prop::collection::vec(scalar().prop_filter("#1190", codec_handles), 1..3),
+        a in prop::collection::vec(scalar(), 1..3),
+        b in prop::collection::vec(scalar(), 1..3),
     ) {
         let n = a.len().min(b.len());
         index_order_law(&a[..n], &b[..n])?;
     }
 
     #[test]
-    fn index_keys_decode_to_their_value(v in scalar().prop_filter("#1190", codec_handles)) {
+    fn index_keys_decode_to_their_value(v in value()) {
         let back = decode_key(&encode_key(&v)).expect("decodes");
         prop_assert!(values_equal(&back, &v), "{:?} came back as {:?}", v, back);
     }
@@ -159,9 +139,9 @@ proptest! {
 
 proptest! {
     #![proptest_config(ProptestConfig { failure_persistence: None, ..ProptestConfig::default() })]
-    /// The same law on every value. Fails today: card #1190.
+    /// The same law on every value: -0.0, integers beyond 2^53, arrays,
+    /// objects and NUL included (card #1190, codec version 2).
     #[test]
-    #[ignore = "card #1190: -0.0, integers beyond 2^53, arrays and NUL break the index order"]
     fn index_keys_sort_as_sdbql_compares_on_every_value(
         a in prop::collection::vec(value(), 1..3),
         b in prop::collection::vec(value(), 1..3),

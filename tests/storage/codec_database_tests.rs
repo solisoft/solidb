@@ -81,13 +81,15 @@ fn test_encode_empty_string() {
 #[test]
 fn test_encode_array() {
     let encoded = encode_key(&json!([1, 2, 3]));
-    assert_eq!(encoded[0], 0x05); // Complex type marker
+    assert_eq!(encoded[0], 0x05); // Array marker
 }
 
 #[test]
 fn test_encode_object() {
     let encoded = encode_key(&json!({"a": 1}));
-    assert_eq!(encoded[0], 0x05); // Complex type marker
+    // Objects have their own marker since codec version 2 (card #1190),
+    // after arrays, as SDBQL ranks them.
+    assert_eq!(encoded[0], 0x06);
 }
 
 // ============================================================================

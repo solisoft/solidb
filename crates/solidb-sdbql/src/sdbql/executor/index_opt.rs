@@ -135,12 +135,17 @@ fn in_list_is_indexable(value: &Value) -> bool {
 }
 
 /// `value` as an index lookup takes it: a float that is a whole number
-/// (`30.0`) as the integer, which is how the data holds it.
+/// below 2^53 (`30.0`) as the integer. An integer stays as it is: through
+/// an f64, `9007199254740993` became `9007199254740992` and the lookup
+/// missed it (card #1190). The key codec gives `30` and `30.0` one key.
 fn normalized_index_value(value: &Value) -> Value {
-    match value.as_f64() {
-        Some(f) if value.is_number() && f.fract() == 0.0 && f.is_finite() => {
-            Value::Number(serde_json::Number::from(f as i64))
-        }
+    match value {
+        Value::Number(n) if n.is_f64() => match n.as_f64() {
+            Some(f) if f.fract() == 0.0 && f.abs() < 9_007_199_254_740_992.0 => {
+                Value::Number(serde_json::Number::from(f as i64))
+            }
+            _ => value.clone(),
+        },
         _ => value.clone(),
     }
 }
