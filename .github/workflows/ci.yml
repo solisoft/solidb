@@ -152,12 +152,16 @@ jobs:
       # The Hurl suite (tests/hurl, card #1184), over HTTP against the same
       # server: the requests a client sends, and the answers it relies on.
       # The .deb, so apt brings what it links (libxml2): the bare archive
-      # did not start on the runner.
+      # did not start on the runner. The package lists first: without them
+      # apt found no libxml2 to install. Not blocking, like the suite.
       - name: Install Hurl
+        continue-on-error: true
         run: |
           curl -sSfL -o "$RUNNER_TEMP/hurl.deb" \
             https://github.com/Orange-OpenSource/hurl/releases/download/6.1.1/hurl_6.1.1_amd64.deb
+          sudo apt-get update -qq
           sudo apt-get install -y "$RUNNER_TEMP/hurl.deb"
+          hurl --version
 
       # Not blocking until its first run on GitHub is read: the suite was
       # last run by hand, and could not be run where this step was written.
