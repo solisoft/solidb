@@ -33,99 +33,9 @@
 <!-- ============================ HERO ============================ -->
 <section class="hero">
   <div class="hero-bg" aria-hidden="true" data-hero-bg>
-    <svg viewBox="0 0 1440 760" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-      <!-- 1. GRAPH: nodes and animated traversal edges (top-left) -->
-      <g class="hm-group hm-graphs">
-        <path class="hm-stroke" d="M88,124 L216,74 L334,142 L248,228 L126,214 Z"/>
-        <path class="hm-accent hm-flow" d="M88,124 L216,74 L334,142"/>
-        <path class="hm-data hm-flow-slow" d="M216,74 L248,228 L126,214"/>
-        <circle class="hm-fill" cx="88" cy="124" r="6"/>
-        <circle class="hm-dot hm-pulse" cx="216" cy="74" r="4.5"/>
-        <circle class="hm-fill" cx="334" cy="142" r="5.5"/>
-        <circle class="hm-dot-d hm-pulse-2" cx="248" cy="228" r="4.5"/>
-        <circle class="hm-fill" cx="126" cy="214" r="5"/>
-      </g>
-
-      <!-- 2. GEO: geodesic arcs and proximity ping (top-center) -->
-      <g class="hm-group hm-geo">
-        <ellipse class="hm-stroke" cx="720" cy="128" rx="132" ry="44" transform="rotate(-10 720 128)"/>
-        <ellipse class="hm-stroke" cx="720" cy="128" rx="76" ry="118" transform="rotate(22 720 128)"/>
-        <path class="hm-data hm-flow-slow" d="M602,150 Q720,66 838,108"/>
-        <circle class="hm-accent hm-ring" cx="748" cy="102" r="18"/>
-        <circle class="hm-dot" cx="748" cy="102" r="3.5"/>
-        <circle class="hm-dot-m" cx="656" cy="144" r="3"/>
-      </g>
-
-      <!-- 3. DOCUMENTS: floating JSON document cards (top-right) -->
-      <g class="hm-group hm-documents">
-        <g class="hm-float">
-          <rect class="hm-fill" x="1152" y="64" width="144" height="92" rx="7"/>
-          <line class="hm-accent" x1="1168" y1="88" x2="1222" y2="88"/>
-          <line class="hm-stroke" x1="1168" y1="106" x2="1272" y2="106"/>
-          <line class="hm-data" x1="1182" y1="122" x2="1248" y2="122"/>
-          <line class="hm-stroke" x1="1168" y1="138" x2="1232" y2="138"/>
-        </g>
-        <g class="hm-float-alt">
-          <rect class="hm-fill" x="1256" y="132" width="124" height="78" rx="7"/>
-          <line class="hm-data" x1="1272" y1="154" x2="1320" y2="154"/>
-          <line class="hm-stroke" x1="1272" y1="170" x2="1358" y2="170"/>
-          <line class="hm-accent" x1="1284" y1="186" x2="1342" y2="186"/>
-        </g>
-      </g>
-
-      <!-- 4. FULL-TEXT SEARCH: token bars & BM25 match links (mid-left) -->
-      <g class="hm-group hm-search">
-        <rect class="hm-fill hm-bar" x="58" y="346" width="54" height="10" rx="3"/>
-        <rect class="hm-fill" x="120" y="346" width="32" height="10" rx="3"/>
-        <rect class="hm-fill hm-bar-2" x="160" y="346" width="46" height="10" rx="3"/>
-        <rect class="hm-fill" x="58" y="366" width="38" height="10" rx="3"/>
-        <rect class="hm-accent hm-bar-3" x="104" y="366" width="64" height="10" rx="3"/>
-        <rect class="hm-fill" x="58" y="386" width="76" height="10" rx="3"/>
-        <path class="hm-accent hm-flow" d="M85,356 C96,368 118,360 136,366"/>
-      </g>
-
-      <!-- 5. COLUMNAR: compressed typed column blocks (bottom-left) -->
-      <g class="hm-group hm-columnar">
-        <rect class="hm-fill hm-bar" x="76" y="556" width="24" height="126" rx="4"/>
-        <line class="hm-stroke" x1="76" y1="598" x2="100" y2="598"/>
-        <line class="hm-stroke" x1="76" y1="640" x2="100" y2="640"/>
-
-        <rect class="hm-fill hm-bar-2" x="110" y="520" width="24" height="162" rx="4"/>
-        <line class="hm-accent" x1="110" y1="566" x2="134" y2="566"/>
-        <line class="hm-stroke" x1="110" y1="620" x2="134" y2="620"/>
-
-        <rect class="hm-fill hm-bar-3" x="144" y="582" width="24" height="100" rx="4"/>
-        <line class="hm-data" x1="144" y1="632" x2="168" y2="632"/>
-
-        <rect class="hm-fill hm-bar" x="178" y="540" width="24" height="142" rx="4"/>
-        <line class="hm-stroke" x1="178" y1="588" x2="202" y2="588"/>
-        <line class="hm-accent" x1="178" y1="636" x2="202" y2="636"/>
-      </g>
-
-      <!-- 6. TIME SERIES: continuous metric waveform & bucket ticks (bottom-center) -->
-      <g class="hm-group hm-timeseries">
-        <line class="hm-stroke" x1="360" y1="684" x2="1060" y2="684"/>
-        <path class="hm-stroke" d="M360,656 L420,644 L476,662 L534,608 L592,626 L654,578 L712,616 L776,562 L836,596 L902,554 L966,612 L1060,586"/>
-        <path class="hm-accent hm-wave" d="M360,656 L420,644 L476,662 L534,608 L592,626 L654,578 L712,616 L776,562 L836,596 L902,554 L966,612 L1060,586"/>
-        <circle class="hm-dot hm-pulse" cx="654" cy="578" r="3.5"/>
-        <circle class="hm-dot-d hm-pulse-2" cx="776" cy="562" r="3.5"/>
-        <circle class="hm-dot hm-pulse" cx="902" cy="554" r="3.5"/>
-      </g>
-
-      <!-- 7. VECTORS: HNSW embedding cluster & nearest-neighbor radius (bottom-right) -->
-      <g class="hm-group hm-vectors">
-        <circle class="hm-data hm-ring-2" cx="1264" cy="576" r="54"/>
-        <circle class="hm-stroke" cx="1264" cy="576" r="88" stroke-dasharray="3 5"/>
-        <path class="hm-data hm-flow" d="M1264,576 L1212,534 M1264,576 L1324,548 M1264,576 L1292,638"/>
-        <circle class="hm-dot" cx="1264" cy="576" r="5"/>
-        <circle class="hm-dot-d hm-pulse" cx="1212" cy="534" r="3.5"/>
-        <circle class="hm-dot-d hm-pulse-2" cx="1324" cy="548" r="3.5"/>
-        <circle class="hm-dot-d hm-pulse" cx="1292" cy="638" r="3.5"/>
-        <circle class="hm-dot-m" cx="1182" cy="614" r="2.8"/>
-        <circle class="hm-dot-m" cx="1352" cy="608" r="2.8"/>
-        <circle class="hm-dot-m" cx="1248" cy="494" r="2.8"/>
-      </g>
-    </svg>
+    <div class="hero-bg-aurora"></div>
+    <canvas class="hero-canvas" data-hero-canvas></canvas>
+    <div class="hero-bg-vignette"></div>
   </div>
   <div class="wrap hero-grid">
     <div>
@@ -166,7 +76,6 @@
     <section class="capture slideshow" aria-roledescription="carousel" aria-label="Captured from real servers" data-slideshow>
       <div class="capture-top">
         <span class="capture-label"><span class="capture-dots" aria-hidden="true"><i></i><i></i><i></i></span>captured-session.sdbql</span>
-        <span class="capture-label">real server output</span>
       </div>
       <div class="slide-tabs" role="tablist" aria-label="Features">
         <button type="button" role="tab" id="st-tx" aria-controls="sl-tx" aria-selected="true">Transactions</button>
@@ -984,17 +893,54 @@ $ solidb --port 6745 --data-dir ./data</pre>
   </div>
 </footer>
 
+<script src="<%= public_path("js/hero-immersive.js") %>"></script>
 <script>
   (function () {
     var bg = document.querySelector("[data-hero-bg]");
     var list = document.querySelector("[data-models-list]");
     if (!bg || !list) return;
+    list.classList.add("has-pill");
+    var pillVisible = false;
+
+    function focusModel(model) {
+      if (window.__solidbHero && window.__solidbHero.setFocus) {
+        window.__solidbHero.setFocus(model);
+      } else if (model) {
+        bg.setAttribute("data-focus", model);
+      } else {
+        bg.removeAttribute("data-focus");
+      }
+    }
+    function movePill(link) {
+      var listRect = list.getBoundingClientRect();
+      var linkRect = link.getBoundingClientRect();
+      var y = linkRect.top - listRect.top;
+      var h = linkRect.height;
+      if (!pillVisible) {
+        list.style.setProperty("--pill-y", y.toFixed(1) + "px");
+        list.style.setProperty("--pill-h", h.toFixed(1) + "px");
+        void list.offsetHeight;
+        pillVisible = true;
+      } else {
+        list.style.setProperty("--pill-y", y.toFixed(1) + "px");
+        list.style.setProperty("--pill-h", h.toFixed(1) + "px");
+      }
+      list.style.setProperty("--pill-a", "1");
+    }
+    function clearHover() {
+      pillVisible = false;
+      list.style.setProperty("--pill-a", "0");
+      focusModel(null);
+    }
+
     list.querySelectorAll("[data-model]").forEach(function (link) {
       var model = link.getAttribute("data-model");
-      link.addEventListener("mouseenter", function () { bg.setAttribute("data-focus", model); });
-      link.addEventListener("focus", function () { bg.setAttribute("data-focus", model); });
-      link.addEventListener("mouseleave", function () { bg.removeAttribute("data-focus"); });
-      link.addEventListener("blur", function () { bg.removeAttribute("data-focus"); });
+      link.addEventListener("mouseenter", function () { movePill(link); focusModel(model); });
+      link.addEventListener("focus", function () { movePill(link); focusModel(model); });
+    });
+    list.addEventListener("mouseleave", clearHover);
+    list.addEventListener("focusout", function (e) {
+      if (!list.contains(e.relatedTarget)) clearHover();
     });
   })();
 </script>
@@ -1066,6 +1012,15 @@ $ solidb --port 6745 --data-dir ./data</pre>
     var current = 0, timer = null, paused = reduceMotion, held = false;
     var DELAY = 8000;
 
+    var SLIDE_HINTS = {
+      "sl-tx": "documents",
+      "sl-col": "columnar",
+      "sl-ts": "timeseries",
+      "sl-roles": "documents",
+      "sl-sec": "search",
+      "sl-repl": "graphs"
+    };
+
     function show(i, focusTab) {
       current = (i + slides.length) % slides.length;
       slides.forEach(function (slide, n) {
@@ -1076,6 +1031,9 @@ $ solidb --port 6745 --data-dir ./data</pre>
         tabs[n].tabIndex = on ? 0 : -1;
       });
       indexLabel.textContent = current + 1;
+      if (window.__solidbHero && window.__solidbHero.setSlideHint) {
+        window.__solidbHero.setSlideHint(SLIDE_HINTS[slides[current].id] || null);
+      }
       if (focusTab) tabs[current].focus();
       restart();
     }
