@@ -14,6 +14,7 @@ name: Nightly
 #   workload (#1177) at length.
 # - fuzz-long: every fuzz target for five minutes (#1178).
 # - elle: Elle's cycle search over the isolation histories (#1180).
+# - compat: data written by every 3.x release, opened by this build (#1185).
 #
 # A manual run can name one job (`gh workflow run nightly.yml -f only=elle`).
 #
@@ -26,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Run this job alone (coverage, faults-long, elle, generated-long, fuzz-long); empty runs them all"
+        description: "Run this job alone (coverage, faults-long, elle, compat, generated-long, fuzz-long); empty runs them all"
         required: false
         default: ""
 
@@ -219,7 +220,11 @@ jobs:
           unzip -q elle.zip
           echo "ELLE_JAR=$RUNNER_TEMP/target/elle-cli-0.1.11-standalone.jar" >> "$GITHUB_ENV"
 
+      # 15 s of load a history: the first run (2026-12-02, 5 s) took about
+      # ten seconds a check, four valid and the control found invalid.
       - name: Histories through Elle
+        env:
+          ELLE_SECS: "15"
         run: faults/elle.sh target/ci/solidb faults/target/release/solidb-faults "$ELLE_JAR" elle-out
 
       - name: Verdicts
@@ -232,6 +237,46 @@ jobs:
         with:
           name: elle-out
           path: elle-out
+          retention-days: 14
+
+  # Data written by every 3.x release, opened by this build (card #1185):
+  # documents, edges, every kind of index, vectors and a columnar collection
+  # must read back the same, their indexes consistent.
+  compat:
+    if: inputs.only == '' || inputs.only == 'compat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config jq
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: faults
+          save-if: false
+
+      - name: Build the server
+        run: cargo build --profile ci --features engine-solistore --bin solidb
+
+      - name: Open every release's data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/compat_check.sh target/ci/solidb compat-out
+
+      - name: Keep the directories
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compat-out
+          path: compat-out
           retention-days: 14
 
   # The generated workloads at length: SDBQL queries answered by every
@@ -328,7 +373,7 @@ jobs:
           retention-days: 14
 
   report:
-    needs: [coverage, faults-long, elle, generated-long, fuzz-long]
+    needs: [coverage, faults-long, elle, compat, generated-long, fuzz-long]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
