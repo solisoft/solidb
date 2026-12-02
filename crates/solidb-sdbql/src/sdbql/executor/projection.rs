@@ -238,9 +238,16 @@ pub(super) fn collect(expr: &Expression, var: &str, out: &mut Vec<String>) -> Op
         E::ArraySpreadAccess(base, _) => collect(base, var, out),
         E::UnaryOp { operand, .. } => collect(operand, var, out),
         E::Object(pairs) => pairs.iter().try_for_each(|(_, e)| collect(e, var, out)),
-        E::Array(items) | E::FunctionCall { args: items, .. } => {
-            items.iter().try_for_each(|e| collect(e, var, out))
+        E::FunctionCall { name, args } => {
+            let before = out.len();
+            args.iter().try_for_each(|e| collect(e, var, out))?;
+            // BM25 finds its corpus through the document's `_id` (card #1199).
+            if name.eq_ignore_ascii_case("BM25") && out.len() > before {
+                out.push("_id".to_string());
+            }
+            Some(())
         }
+        E::Array(items) => items.iter().try_for_each(|e| collect(e, var, out)),
         E::Ternary {
             condition,
             true_expr,

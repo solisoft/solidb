@@ -127,6 +127,7 @@ FOR n IN notes
                       <li><strong>Inverse document frequency (IDF)</strong> - How rare the term is across all documents</li>
                       <li><strong>Document length</strong> - Normalizes for shorter vs longer documents</li>
                     </ul>
+                    <p class="text-sm text-gray-400 mt-2">When the field is read from a stored document (<code>BM25(doc.body, q)</code> inside <code>FOR doc IN c</code>), the corpus is that document&rsquo;s collection: how many of its documents hold the field as a string, their mean length, and in how many each query word is. They are counted once per query, on a scan of the collection, so prefer <code>SEARCH_INDEX</code> on a large one. Given a string from elsewhere (a <code>LET</code>, a literal), the corpus is unknown and every word weighs the same.</p>
                   </div>
                 </div>
 

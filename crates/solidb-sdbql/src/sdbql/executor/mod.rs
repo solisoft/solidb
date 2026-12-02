@@ -138,6 +138,14 @@ type ScanProjection = (String, std::sync::Arc<[String]>);
 
 /// Memo tables that live as long as one executor (one query).
 ///
+/// What BM25 needs from the corpus: how many documents have the field as a
+/// string, their mean length in terms, and in how many each query term is.
+pub(super) struct Bm25Corpus {
+    pub(super) total: usize,
+    pub(super) avg_len: f64,
+    pub(super) doc_freq: HashMap<String, usize>,
+}
+
 /// Mutex rather than RefCell so the executor stays `Sync`; every lock is
 /// uncontended in practice (a query runs on one thread).
 #[derive(Default)]
@@ -167,6 +175,9 @@ struct ExecCaches {
     /// Last BM25 query string and its tokens: BM25 runs once per row with
     /// the same query.
     bm25_query: parking_lot::Mutex<Option<(String, std::sync::Arc<Vec<String>>)>>,
+    /// BM25 corpus statistics by (collection, field path, query): read once
+    /// per query from the collection the scored document comes from.
+    bm25_corpus: parking_lot::Mutex<HashMap<(String, String, String), std::sync::Arc<Bm25Corpus>>>,
     /// Fields a plain collection scan needs to decode, keyed by the address
     /// of its `FOR` clause (see [`projection`]). The collection name is kept
     /// and compared on lookup, so another AST reusing the address cannot
@@ -258,6 +269,7 @@ impl ExecCaches {
         self.window_keys.lock().clear();
         self.graph_results.lock().clear();
         *self.bm25_query.lock() = None;
+        self.bm25_corpus.lock().clear();
         self.scan_projections.lock().clear();
         self.columnar.lock().clear();
         self.columnar_tags.lock().clear();

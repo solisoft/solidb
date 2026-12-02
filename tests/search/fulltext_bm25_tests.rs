@@ -139,3 +139,82 @@ fn short_words_get_fewer_edits() {
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0]["matched"], json!(["cluster"]), "{hits:?}");
 }
+
+/// `BM25(doc.field, q)` reads its corpus from the document's collection
+/// (card #1199): a term in one document weighs more than a term in all of
+/// them, and every score matches BM25 over statistics counted here.
+#[test]
+fn bm25_function_weighs_terms_by_the_collection() {
+    use solidb::storage::{bm25_score, tokenize};
+    use std::collections::HashMap;
+    let tmp = TempDir::new().unwrap();
+    let engine = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+    engine.create_database("bm".into()).unwrap();
+    let db = engine.get_database("bm").unwrap();
+    db.create_collection("docs".into(), None).unwrap();
+    let coll = db.get_collection("docs").unwrap();
+    // "common" in every document, "rare" in one; same lengths.
+    let mut texts = vec![
+        ("a".to_string(), "common filler words here".to_string()),
+        ("b".to_string(), "rare filler words here".to_string()),
+    ];
+    let vocab = ["alpha", "beta", "gamma", "delta", "common", "omega"];
+    let mut x = 7u64;
+    for i in 0..200 {
+        let mut words = vec!["common".to_string()];
+        for _ in 0..(1 + i % 7) {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            words.push(vocab[(x % vocab.len() as u64) as usize].to_string());
+        }
+        texts.push((format!("n{i}"), words.join(" ")));
+    }
+    for (k, t) in &texts {
+        coll.insert(json!({"_key": k, "body": {"text": t}}))
+            .unwrap();
+    }
+    // A document without the field and one with a number: not in the corpus.
+    coll.insert(json!({"_key": "none"})).unwrap();
+    coll.insert(json!({"_key": "num", "body": {"text": 3}}))
+        .unwrap();
+
+    let query = "common rare gamma";
+    let terms = tokenize(query);
+    let docs: Vec<Vec<String>> = texts.iter().map(|(_, t)| tokenize(t)).collect();
+    let avg = docs.iter().map(Vec::len).sum::<usize>() as f64 / docs.len() as f64;
+    let mut df: HashMap<String, usize> = HashMap::new();
+    for t in &terms {
+        df.insert(t.clone(), docs.iter().filter(|d| d.contains(t)).count());
+    }
+
+    let rows = QueryExecutor::with_database(&engine, "bm".to_string())
+        .execute(
+            &parse(&format!(
+                "FOR d IN docs FILTER IS_STRING(d.body.text) \
+                 RETURN {{k: d._key, s: BM25(d.body.text, '{query}')}}"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+    let got: HashMap<String, f64> = rows
+        .iter()
+        .map(|r| {
+            (
+                r["k"].as_str().unwrap().to_string(),
+                r["s"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(got.len(), texts.len());
+    for ((k, _), d) in texts.iter().zip(&docs) {
+        let want = bm25_score(&terms, d, d.len(), avg, docs.len(), &df);
+        assert!((got[k] - want).abs() < 1e-9, "{k}: {} vs {want}", got[k]);
+    }
+    assert!(
+        got["b"] > 2.0 * got["a"],
+        "rare {} vs common {}",
+        got["b"],
+        got["a"]
+    );
+}

@@ -12,6 +12,7 @@ use super::utils::number_from_f64;
 use super::{compare_values, get_field_ref, to_bool, QueryExecutor};
 use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::Expression;
+use std::collections::HashMap;
 
 /// Ceiling on a search's result count (`VECTOR_SEARCH` k and ef,
 /// `HYBRID_SEARCH` limit). These size allocations downstream (audit A2).
@@ -85,6 +86,16 @@ impl<'a> QueryExecutor<'a> {
         // pass the group's value and lose the name.
         if name == "GROUPING" {
             return self.grouping(args, ctx);
+        }
+        // BM25 needs the corpus of the field: read where the document came
+        // from, which the evaluated arguments no longer say (card #1199).
+        if name == "BM25" && args.len() == 2 {
+            let source = bm25_source(&args[0], ctx);
+            let evaluated = args
+                .iter()
+                .map(|a| self.evaluate_expr_with_context(a, ctx))
+                .collect::<DbResult<Vec<_>>>()?;
+            return self.bm25(evaluated, source);
         }
         if args.iter().any(|a| matches!(a, Expression::Lambda { .. })) {
             let mut evaluated_args = Vec::with_capacity(args.len());
@@ -921,69 +932,9 @@ impl<'a> QueryExecutor<'a> {
             // BM25(field, query) - BM25-style relevance score for one field.
             // Usage: SORT BM25(doc.content, "search query") DESC
             //
-            // Approximate: BM25 needs corpus statistics (document count,
-            // average length, per-term document frequency) and this function
-            // sees one string, so it scores against fixed estimates (1000
-            // documents, average length 100, each term in 10% of documents).
-            // Scores rank documents consistently within one query but are not
-            // comparable to a real BM25 index. The fulltext index does not
-            // expose those statistics yet.
-            "BM25" => {
-                if evaluated_args.len() != 2 {
-                    return Err(DbError::ExecutionError(
-                        "BM25 requires 2 arguments: field, query".to_string(),
-                    ));
-                }
-                // A missing field scores 0 rather than failing the query.
-                let field_text = match &evaluated_args[0] {
-                    Value::String(s) => s.as_str(),
-                    Value::Null => return Ok(json!(0)),
-                    _ => {
-                        return Err(DbError::ExecutionError(
-                            "BM25: field must be a string".to_string(),
-                        ))
-                    }
-                };
-                let query = evaluated_args[1].as_str().ok_or_else(|| {
-                    DbError::ExecutionError("BM25: query must be a string".to_string())
-                })?;
-
-                use crate::storage::{bm25_score, tokenize};
-                // The query is the same on every row: tokenise it once.
-                let query_terms = {
-                    let mut cached = self.caches.bm25_query.lock();
-                    match cached.as_ref() {
-                        Some((q, terms)) if q == query => terms.clone(),
-                        _ => {
-                            let terms = std::sync::Arc::new(tokenize(query));
-                            *cached = Some((query.to_string(), terms.clone()));
-                            terms
-                        }
-                    }
-                };
-                let doc_terms = tokenize(field_text);
-                let doc_length = doc_terms.len();
-
-                const AVG_DOC_LENGTH: f64 = 100.0;
-                const TOTAL_DOCS: usize = 1000;
-                let term_doc_freq: std::collections::HashMap<String, usize> = query_terms
-                    .iter()
-                    .map(|t| (t.clone(), TOTAL_DOCS / 10))
-                    .collect();
-
-                let score = bm25_score(
-                    &query_terms,
-                    &doc_terms,
-                    doc_length,
-                    AVG_DOC_LENGTH,
-                    TOTAL_DOCS,
-                    &term_doc_freq,
-                );
-
-                Ok(Value::Number(
-                    serde_json::Number::from_f64(score).unwrap_or(serde_json::Number::from(0)),
-                ))
-            }
+            // Called on values alone (a pipeline, APPLY): no corpus, see
+            // `Self::bm25`.
+            "BM25" => self.bm25(evaluated_args, None),
 
             // MERGE(obj1, obj2, ...) - merge multiple objects (later objects override earlier ones)
             "MERGE" => {
@@ -1385,7 +1336,6 @@ impl<'a> QueryExecutor<'a> {
                         .unwrap_or("")
                         .to_string()
                 };
-                use std::collections::HashMap;
                 let mut am: HashMap<String, Value> = HashMap::new();
                 for d in a {
                     am.insert(key_of(&d), d);
@@ -1943,5 +1893,178 @@ fn kind_of(value: &Value) -> &'static str {
         Value::String(_) => "string",
         Value::Array(_) => "array",
         Value::Object(_) => "object",
+    }
+}
+
+/// `doc.a.b` with `doc` a stored document: its collection (from `_id`) and
+/// the field path `a.b`, where BM25 reads its corpus statistics.
+fn bm25_source(field: &Expression, ctx: &Context) -> Option<(String, String)> {
+    let mut path = Vec::new();
+    let mut at = field;
+    let var = loop {
+        match at {
+            Expression::FieldAccess(base, name) | Expression::OptionalFieldAccess(base, name) => {
+                path.push(name.as_str());
+                at = base;
+            }
+            Expression::Variable(var) => break var,
+            _ => return None,
+        }
+    };
+    if path.is_empty() {
+        return None;
+    }
+    path.reverse();
+    let id = ctx.get(var)?.get("_id")?.as_str()?;
+    let id = id.split_once(':').map_or(id, |(_, rest)| rest);
+    let (collection, _) = id.split_once('/')?;
+    Some((collection.to_string(), path.join(".")))
+}
+
+impl<'a> QueryExecutor<'a> {
+    /// BM25(field, query): the relevance of one field's text to the query.
+    ///
+    /// When the field is read from a stored document (`BM25(doc.body, q)`),
+    /// the corpus is that document's collection: how many of its documents
+    /// have the field as a string, their mean length, and in how many each
+    /// query term is, read once per query (card #1199). Otherwise (a string
+    /// not from a document, a call on values alone) the corpus is unknown
+    /// and fixed estimates stand in: 1000 documents of 100 terms, each term
+    /// in a tenth of them, so every term weighs the same.
+    pub(super) fn bm25(
+        &self,
+        args: Vec<Value>,
+        source: Option<(String, String)>,
+    ) -> DbResult<Value> {
+        if args.len() != 2 {
+            return Err(DbError::ExecutionError(
+                "BM25 requires 2 arguments: field, query".to_string(),
+            ));
+        }
+        // A missing field scores 0 rather than failing the query.
+        let field_text = match &args[0] {
+            Value::String(s) => s.as_str(),
+            Value::Null => return Ok(json!(0)),
+            _ => {
+                return Err(DbError::ExecutionError(
+                    "BM25: field must be a string".to_string(),
+                ))
+            }
+        };
+        let query = args[1]
+            .as_str()
+            .ok_or_else(|| DbError::ExecutionError("BM25: query must be a string".to_string()))?;
+
+        use crate::storage::{bm25_score, tokenize};
+        // The query is the same on every row: tokenise it once.
+        let query_terms = {
+            let mut cached = self.caches.bm25_query.lock();
+            match cached.as_ref() {
+                Some((q, terms)) if q == query => terms.clone(),
+                _ => {
+                    let terms = std::sync::Arc::new(tokenize(query));
+                    *cached = Some((query.to_string(), terms.clone()));
+                    terms
+                }
+            }
+        };
+        let doc_terms = tokenize(field_text);
+        let corpus = match source {
+            Some((collection, path)) => self.bm25_corpus(collection, path, query, &query_terms)?,
+            None => None,
+        };
+        let score = match corpus.as_deref() {
+            Some(c) => bm25_score(
+                &query_terms,
+                &doc_terms,
+                doc_terms.len(),
+                c.avg_len,
+                c.total,
+                &c.doc_freq,
+            ),
+            None => {
+                const TOTAL_DOCS: usize = 1000;
+                let doc_freq = query_terms
+                    .iter()
+                    .map(|t| (t.clone(), TOTAL_DOCS / 10))
+                    .collect();
+                bm25_score(
+                    &query_terms,
+                    &doc_terms,
+                    doc_terms.len(),
+                    100.0,
+                    TOTAL_DOCS,
+                    &doc_freq,
+                )
+            }
+        };
+        Ok(Value::Number(
+            serde_json::Number::from_f64(score).unwrap_or(serde_json::Number::from(0)),
+        ))
+    }
+
+    /// The corpus statistics of `collection`'s field `path` for `query`,
+    /// read on the first row and kept for the query. `None` when the
+    /// collection cannot be read here (another database, dropped).
+    fn bm25_corpus(
+        &self,
+        collection: String,
+        path: String,
+        query: &str,
+        query_terms: &[String],
+    ) -> DbResult<Option<std::sync::Arc<super::Bm25Corpus>>> {
+        let key = (collection, path, query.to_string());
+        if let Some(found) = self.caches.bm25_corpus.lock().get(&key) {
+            return Ok(Some(found.clone()));
+        }
+        let Ok(coll) = self.get_collection(&key.0) else {
+            return Ok(None);
+        };
+        let segments: Vec<&str> = key.1.split('.').collect();
+        let top = vec![segments[0].to_string()];
+        let wanted: std::collections::HashSet<&str> =
+            query_terms.iter().map(String::as_str).collect();
+        let (mut total, mut terms) = (0usize, 0usize);
+        let mut doc_freq: HashMap<String, usize> = HashMap::new();
+        let mut read = 0usize;
+        coll.for_each_doc_bytes(|bytes| {
+            read += 1;
+            if read.is_multiple_of(1024) {
+                self.check_budget(0)?;
+            }
+            let doc = crate::storage::serializer::deserialize_doc_projected(bytes, &top)?;
+            let mut at = &doc;
+            for seg in &segments {
+                match at.get(seg) {
+                    Some(v) => at = v,
+                    None => return Ok(true),
+                }
+            }
+            if let Value::String(text) = at {
+                let tokens = crate::storage::tokenize(text);
+                total += 1;
+                terms += tokens.len();
+                let seen: std::collections::HashSet<&str> = tokens
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|t| wanted.contains(t))
+                    .collect();
+                for t in seen {
+                    *doc_freq.entry(t.to_string()).or_insert(0) += 1;
+                }
+            }
+            Ok(true)
+        })?;
+        let corpus = std::sync::Arc::new(super::Bm25Corpus {
+            total,
+            avg_len: if total == 0 {
+                1.0
+            } else {
+                (terms as f64 / total as f64).max(1.0)
+            },
+            doc_freq,
+        });
+        self.caches.bm25_corpus.lock().insert(key, corpus.clone());
+        Ok(Some(corpus))
     }
 }
