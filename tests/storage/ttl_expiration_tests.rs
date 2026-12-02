@@ -177,3 +177,81 @@ fn test_ttl_takes_a_float_timestamp() {
     assert_eq!(col.cleanup_all_expired_documents().unwrap(), 1);
     assert!(col.get("fresh").is_err());
 }
+
+/// Under writes, and after the engine is dropped without a clean shutdown,
+/// a sweep removes exactly the documents whose time is past, and keeps the
+/// others and every write made meanwhile (card #1186).
+#[test]
+fn a_sweep_under_writes_and_after_a_reopen_removes_exactly_the_expired() {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().to_str().unwrap().to_string();
+    let now = current_ts();
+    {
+        let engine = StorageEngine::new(&path).unwrap();
+        engine
+            .create_collection("events".to_string(), None)
+            .unwrap();
+        let col = engine.get_collection("events").unwrap();
+        col.create_ttl_index("ttl".to_string(), "ts".to_string(), 60)
+            .unwrap();
+        // Before the sweep: old ones (expired) and fresh ones.
+        for i in 0..400u64 {
+            let ts = if i % 2 == 0 { now - 3600 } else { now + 3600 };
+            col.insert(json!({"_key": format!("a{i}"), "ts": ts}))
+                .unwrap();
+        }
+        // A sweep while two writers add more of both kinds and move some
+        // fresh documents into the past and back.
+        std::thread::scope(|s| {
+            for w in 0..2u64 {
+                let col = &col;
+                s.spawn(move || {
+                    for i in 0..300u64 {
+                        let ts = if i % 3 == 0 { now - 7200 } else { now + 7200 };
+                        col.insert(json!({"_key": format!("w{w}_{i}"), "ts": ts}))
+                            .unwrap();
+                        if i % 10 == 1 {
+                            // a1, a11, ...: fresh, made old, then fresh again.
+                            let key = format!("a{}", (i * 2 + 1 + w * 200) % 400);
+                            col.update(&key, json!({"ts": now - 10})).unwrap();
+                            col.update(&key, json!({"ts": now + 10_000})).unwrap();
+                        }
+                    }
+                });
+            }
+            s.spawn(|| {
+                for _ in 0..5 {
+                    col.cleanup_all_expired_documents().unwrap();
+                }
+            });
+        });
+        col.cleanup_all_expired_documents().unwrap();
+        let want_fresh = |key: &str, ts: u64| ts + 60 > now || key.is_empty();
+        for doc in col.scan(None) {
+            let v = doc.to_value();
+            let ts = v["ts"].as_u64().unwrap();
+            assert!(
+                want_fresh(&doc.key, ts),
+                "{} expired at {ts} and is still there",
+                doc.key
+            );
+        }
+        // Every fresh one is there.
+        let mut fresh = 200;
+        fresh += 2 * (300 - 100);
+        assert_eq!(col.count(), fresh, "documents left after the sweep");
+
+        // Old documents written now, then the engine dropped before any
+        // sweep, as a crash would.
+        for i in 0..50u64 {
+            col.insert(json!({"_key": format!("late{i}"), "ts": now - 600}))
+                .unwrap();
+        }
+    }
+    let engine = StorageEngine::new(&path).unwrap();
+    engine.initialize().unwrap();
+    let col = engine.get_collection("events").unwrap();
+    assert_eq!(col.cleanup_all_expired_documents().unwrap(), 50);
+    assert_eq!(col.count(), 600);
+    assert!(col.get("late0").is_err());
+}
