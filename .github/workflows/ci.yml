@@ -92,6 +92,15 @@ jobs:
       - name: Run the client and sdbql-core tests
         run: cargo test --profile ci -p solidb-client -p sdbql-core
 
+      # The workspace crates' own unit tests (about a thousand), which the
+      # root command above does not build: none of them ran in CI before
+      # card #1192, and solidb-cluster's did not even compile on their own.
+      - name: Run the workspace crates' tests
+        run: >-
+          cargo test --profile ci --lib --tests
+          -p solidb-types -p solidb-kv -p solidb-storage -p solidb-cluster
+          -p solidb-sdbql -p solidb-sql -p solidb-cli
+
   # The same suite on RocksDB. The `test` job above runs on solistore, the
   # engine a new data directory gets; here every directory a test creates is
   # opened as RocksDB (SOLIDB_ENGINE). RocksDB is off by default from 3.0
@@ -130,6 +139,16 @@ jobs:
 
       - name: Run tests on RocksDB
         run: cargo test --profile ci --features lua,engine-rocksdb --lib --bins --tests
+
+      # The crates' storage tests open their directories through the same
+      # SOLIDB_ENGINE switch, so they run on RocksDB here too; the feature
+      # puts the engine in their build, which the root's feature did not.
+      - name: Run the workspace crates' tests on RocksDB
+        run: >-
+          cargo test --profile ci --lib --tests
+          --features solidb-storage/engine-rocksdb
+          -p solidb-types -p solidb-kv -p solidb-storage -p solidb-cluster
+          -p solidb-sdbql -p solidb-sql -p solidb-cli
 
   # A short pass of the fault harness (faults/, card #864): the server is
   # killed with SIGKILL while transactions and single inserts are written,

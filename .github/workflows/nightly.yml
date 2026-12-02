@@ -1,0 +1,189 @@
+name: Nightly
+
+# The long passes that do not fit the per-push CI (card #1173, under the
+# testing effort #1171). Each job is one kind of pass; the cards of that
+# effort add theirs here (fuzzing, Elle, mutants, client SDKs...).
+#
+# - coverage: every test of the workspace under cargo-llvm-cov, the report
+#   by part (scripts/coverage_summary.py) in the run summary, the HTML
+#   report as an artifact, and the floors of scripts/coverage_floors.txt
+#   checked (card #1172).
+# - faults-long: the fault harness at several times its per-push length,
+#   cluster and shard scenarios included (about fifteen minutes of them).
+#
+# A scheduled run that fails opens an issue, or comments on the open one,
+# like audit.yml, so a red night does not live only in an email.
+
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          sudo apt-get clean
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - name: Install cargo-llvm-cov
+        run: cargo install cargo-llvm-cov --locked
+
+      # Instrumented objects are fingerprinted apart from ci.yml's, so this
+      # job keeps a cache of its own.
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: coverage
+          cache-on-failure: true
+
+      # Two passes into one profile: the workspace crates' own tests (which
+      # the root `cargo test` of ci.yml does not run), then the `solidb`
+      # package's harnesses exactly as ci.yml runs them. A failing test fails
+      # the job at the end, after the report, so a red test does not also
+      # hide the figures.
+      - name: Run every test under coverage
+        id: tests
+        run: |
+          status=0
+          cargo llvm-cov --no-report --profile ci --no-fail-fast \
+            -p solidb-types -p solidb-kv -p solidb-storage -p solidb-cluster \
+            -p solidb-sdbql -p solidb-sql -p solidb-cli -p solidb-client -p sdbql-core \
+            --lib --tests || status=1
+          cargo llvm-cov --no-report --profile ci --no-fail-fast \
+            --features lua --lib --bins --tests || status=1
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Report
+        run: |
+          # --workspace: without it the report keeps the root package's
+          # files only, and the crates vanish from the figures.
+          cargo llvm-cov report --workspace --profile ci --json --summary-only --output-path cov.json
+          cargo llvm-cov report --workspace --profile ci --html --output-dir coverage-html
+          python3 scripts/coverage_summary.py cov.json > coverage.md
+          cat coverage.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            coverage-html
+            coverage.md
+            cov.json
+          retention-days: 30
+
+      - name: Check the floors
+        run: python3 scripts/coverage_summary.py cov.json --check > /dev/null
+
+      - name: Fail on the tests that failed
+        if: steps.tests.outputs.status != '0'
+        run: |
+          echo "::error title=tests::some tests failed under coverage, see the 'Run every test under coverage' step"
+          exit 1
+
+  faults-long:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache
+          sudo apt-get clean
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: faults
+          workspaces: |
+            . -> target
+            faults -> target
+          save-if: false
+
+      - name: Build the server
+        run: cargo build --profile ci --features engine-solistore,engine-rocksdb --bin solidb
+
+      - name: Build the harness
+        run: cargo build --release --manifest-path faults/Cargo.toml
+
+      # Five times the per-push cycles and isolation time, plus the cluster
+      # and shard scenarios that ci.yml leaves to the hand runs.
+      - name: The long fault pass
+        env:
+          FAULTS_CYCLES: "20"
+          FAULTS_SECS: "30"
+          FAULTS_CLUSTER: "1"
+          FAULTS_SHARDS: "1"
+        run: faults/ci.sh target/ci/solidb faults/target/release/solidb-faults faults-out
+
+      - name: Keep what the failed runs left
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: faults-long-out
+          path: faults-out
+          retention-days: 14
+
+  report:
+    needs: [coverage, faults-long]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - name: Open or update the nightly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Nightly: a long test pass failed"
+          failed=$(gh run view "$RUN_ID" --json jobs \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | "- `" + .name + "` (" + .conclusion + ")"')
+          {
+            echo "The nightly run failed on $(date -u +%Y-%m-%d) ([run]($RUN_URL))."
+            echo
+            echo "$failed"
+            echo
+            echo "Coverage figures are in the run summary; the fault harness keeps each failed run's"
+            echo "report, history and server log in the \`faults-long-out\` artifact."
+          } > body.md
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file body.md
+          else
+            gh issue create --title "$title" --body-file body.md
+          fi

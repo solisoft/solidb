@@ -59,5 +59,7 @@ uuid7 = "1.0"
 phonenumber = "0.3"
 
 [dev-dependencies]
+# Generated inputs for the laws of tests/properties.rs (card #1176).
+proptest = "1"
 solidb-storage = { path = "../solidb-storage", features = ["engine-solistore"] }
 tempfile = "3.10"

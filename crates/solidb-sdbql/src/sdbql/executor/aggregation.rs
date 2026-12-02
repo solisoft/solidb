@@ -2329,4 +2329,214 @@ mod tests {
         assert!(AggregateAccumulator::check_options("DEC_AVG", &[json!(29)]).is_err());
         assert!(AggregateAccumulator::check_options("PERCENTILES", &[json!(50)]).is_err());
     }
+
+    /// Card #1176: a group folded in parts and merged, in any order and
+    /// through the state a shard sends, gives what one pass gives. The
+    /// parallel scans, the column paths and the sharded COLLECT all rely on
+    /// it, for every aggregate `mergeable` names.
+    mod merge_laws {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Each function with the rows it is fed: plain values, `[v, by]`
+        /// or `[v, cond]` pairs, decimals as text, and its options.
+        fn cases() -> Vec<(&'static str, &'static str, Vec<Value>)> {
+            let p = |v: Value| vec![v];
+            vec![
+                ("COUNT", "any", vec![]),
+                ("SUM", "num", vec![]),
+                ("AVG", "num", vec![]),
+                ("MIN", "any", vec![]),
+                ("MAX", "any", vec![]),
+                ("COUNT_DISTINCT", "any", vec![]),
+                ("VARIANCE", "num", vec![]),
+                ("VARIANCE_SAMPLE", "num", vec![]),
+                ("STDDEV", "num", vec![]),
+                ("MEDIAN", "num", vec![]),
+                ("PERCENTILE", "num", p(json!(90))),
+                ("PERCENTILES", "num", p(json!([10, 50, 99]))),
+                ("APPROX_COUNT_DISTINCT", "any", vec![]),
+                ("APPROX_PERCENTILE", "num", p(json!(50))),
+                ("APPROX_PERCENTILES", "num", p(json!([5, 50, 95]))),
+                ("BIT_AND", "int", vec![]),
+                ("BIT_OR", "int", vec![]),
+                ("BIT_XOR", "int", vec![]),
+                ("ARG_MIN", "pair", vec![]),
+                ("ARG_MAX", "pair", vec![]),
+                ("COUNT_IF", "any", vec![]),
+                ("SUM_IF", "pair", vec![]),
+                ("AVG_IF", "pair", vec![]),
+                ("MIN_IF", "pair", vec![]),
+                ("MAX_IF", "pair", vec![]),
+                ("COUNT_DISTINCT_IF", "pair", vec![]),
+                ("ANY_VALUE", "any", vec![]),
+                ("FIRST", "any", vec![]),
+                ("LAST", "any", vec![]),
+                ("BOOL_AND", "any", vec![]),
+                ("BOOL_OR", "any", vec![]),
+                ("STRING_AGG", "any", vec![]),
+                ("DEC_SUM", "dec", vec![]),
+                ("DEC_SUM_IF", "decpair", vec![]),
+                ("DEC_MIN", "dec", vec![]),
+                ("DEC_MAX", "dec", vec![]),
+                ("DEC_AVG", "dec", vec![]),
+                ("OBJECT_AGG", "entry", vec![]),
+            ]
+        }
+
+        fn scalar() -> impl Strategy<Value = Value> {
+            prop_oneof![
+                Just(Value::Null),
+                any::<bool>().prop_map(Value::Bool),
+                (-50i64..50).prop_map(Value::from),
+                (-1e3f64..1e3).prop_map(|f| json!(f)),
+                "[a-d]{0,2}".prop_map(Value::String),
+            ]
+        }
+
+        fn number() -> impl Strategy<Value = Value> {
+            prop_oneof![
+                1 => Just(Value::Null),
+                4 => (-50i64..50).prop_map(Value::from),
+                4 => (-1e3f64..1e3).prop_map(|f| json!(f)),
+            ]
+        }
+
+        fn decimal() -> impl Strategy<Value = Value> {
+            prop_oneof![
+                1 => Just(Value::Null),
+                6 => (-100_000i64..100_000, 0u32..4)
+                    .prop_map(|(m, s)| json!(rust_decimal::Decimal::new(m, s).to_string())),
+            ]
+        }
+
+        fn row(shape: &'static str) -> BoxedStrategy<Value> {
+            match shape {
+                "any" => scalar().boxed(),
+                "num" => number().boxed(),
+                "int" => prop_oneof![Just(Value::Null), (0i64..64).prop_map(Value::from)].boxed(),
+                "pair" => (number(), scalar())
+                    .prop_map(|(a, b)| json!([a, b]))
+                    .boxed(),
+                "dec" => decimal().boxed(),
+                "decpair" => (decimal(), scalar())
+                    .prop_map(|(a, b)| json!([a, b]))
+                    .boxed(),
+                "entry" => ("[a-c]{1}", scalar())
+                    .prop_map(|(k, v)| json!([k, v]))
+                    .boxed(),
+                _ => unreachable!(),
+            }
+        }
+
+        fn fresh(function: &str) -> AggregateAccumulator {
+            AggregateAccumulator::new(function, true).unwrap()
+        }
+
+        fn fold_part(function: &str, rows: &[Value], first: u64) -> AggregateAccumulator {
+            let mut acc = fresh(function);
+            for (i, v) in rows.iter().enumerate() {
+                acc.push(Some(Datum::of(Cow::Borrowed(v))), first + i as u64);
+            }
+            acc
+        }
+
+        /// What a shard does with its part: the state, MessagePack as on
+        /// the wire, read back.
+        fn through_the_wire(acc: AggregateAccumulator, kind: AggKind) -> AggregateAccumulator {
+            if !AggregateAccumulator::sent_by_shards(kind) {
+                return acc;
+            }
+            let state = acc.to_state().expect("a state for a kind shards send");
+            let bytes = rmp_serde::to_vec(&state).unwrap();
+            AggregateAccumulator::from_state(rmp_serde::from_slice(&bytes).unwrap())
+        }
+
+        /// Equal, or for floats equal to the last few bits: VARIANCE and
+        /// STDDEV combine their moments in another order when merged.
+        fn same(a: &Value, b: &Value) -> bool {
+            match (a, b) {
+                (Value::Number(x), Value::Number(y)) => match (x.as_f64(), y.as_f64()) {
+                    (Some(x), Some(y)) => x == y || (x - y).abs() <= 1e-9 * x.abs().max(y.abs()),
+                    _ => x == y,
+                },
+                (Value::Array(x), Value::Array(y)) => {
+                    x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same(p, q))
+                }
+                _ => a == b,
+            }
+        }
+
+        fn law(
+            function: &str,
+            options: &[Value],
+            rows: &[Value],
+            cuts: &[prop::sample::Index],
+            reversed: bool,
+        ) -> Result<(), TestCaseError> {
+            let kind = AggKind::resolve(function, true).unwrap();
+            prop_assume!(AggregateAccumulator::mergeable(kind));
+            let one = fold_part(function, rows, 0);
+            let one_failure = one.failure().map(str::to_string);
+
+            let mut at: Vec<usize> = cuts.iter().map(|c| c.index(rows.len() + 1)).collect();
+            at.push(0);
+            at.push(rows.len());
+            at.sort_unstable();
+            let mut parts: Vec<AggregateAccumulator> = at
+                .windows(2)
+                .map(|w| {
+                    through_the_wire(fold_part(function, &rows[w[0]..w[1]], w[0] as u64), kind)
+                })
+                .collect();
+            if reversed {
+                parts.reverse();
+            }
+            let mut merged = parts.remove(0);
+            for p in parts {
+                merged.merge(p);
+            }
+            prop_assert_eq!(
+                merged.failure().map(str::to_string),
+                one_failure.clone(),
+                "{} failure",
+                function
+            );
+            if one_failure.is_none() {
+                let (want, got) = (one.finish(options), merged.finish(options));
+                prop_assert!(
+                    same(&want, &got),
+                    "{}: one pass {} but merged {} (rows {:?}, cuts at {:?}, reversed {})",
+                    function,
+                    want,
+                    got,
+                    rows,
+                    at,
+                    reversed
+                );
+            }
+            Ok(())
+        }
+
+        fn case() -> impl Strategy<Value = (usize, Vec<Value>, Vec<prop::sample::Index>, bool)> {
+            (0..cases().len()).prop_flat_map(|i| {
+                let shape = cases()[i].1;
+                (
+                    Just(i),
+                    prop::collection::vec(row(shape), 0..40),
+                    prop::collection::vec(any::<prop::sample::Index>(), 0..4),
+                    any::<bool>(),
+                )
+            })
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(2048))]
+            #[test]
+            fn merged_parts_give_what_one_pass_gives((i, rows, cuts, reversed) in case()) {
+                let (function, _, options) = &cases()[i];
+                law(function, options, &rows, &cuts, reversed)?;
+            }
+        }
+    }
 }

@@ -1,0 +1,20 @@
+# Line-coverage floors per part, checked by scripts/coverage_summary.py --check
+# in the nightly workflow. Written at the measured figure minus one point.
+clients/rust-client 59.3
+crates/solidb-cli 9.4
+crates/solidb-cluster 51.8
+crates/solidb-kv 85.1
+crates/solidb-sdbql 84.6
+crates/solidb-sql 75.7
+crates/solidb-storage 83.5
+crates/solidb-types 84.7
+sdbql-core 73.5
+src (root files) 19.4
+src/bin 20.0
+src/driver 58.5
+src/queue 64.8
+src/scripting 59.5
+src/server 56.9
+src/stream 58.3
+src/triggers 77.1
+src/ttl 75.9

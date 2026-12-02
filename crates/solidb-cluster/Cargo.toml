@@ -53,3 +53,8 @@ uuid = { version = "1.6", features = ["v4", "v7", "serde"] }
 [dev-dependencies]
 solidb-storage = { path = "../solidb-storage", features = ["engine-solistore"] }
 tempfile = "3.10"
+# The coordinator's tests stand up a peer with `axum::serve` and
+# `axum::Json`, which the library's `default-features = false` leaves out:
+# without these the crate's own tests did not compile when built alone
+# (`cargo test -p solidb-cluster`), only inside the root package's build.
+axum = { version = "0.8.7", default-features = false, features = ["json", "tokio", "http1"] }
