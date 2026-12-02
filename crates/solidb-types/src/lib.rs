@@ -12,6 +12,7 @@ pub mod datetime;
 pub mod delta;
 pub mod error;
 pub mod exact_sum;
+pub mod golden;
 pub mod shard;
 pub mod ssrf;
 pub mod text;

@@ -1156,4 +1156,28 @@ mod tests {
         assert!(StoredDocRef::parse(&[DOC_FORMAT_VERSION, 2, 0xff, 0xff]).is_none());
         assert!(StoredDocRef::parse(b"{}").is_none());
     }
+
+    /// The stored form of a document against golden bytes (card #1185):
+    /// every directory written by an earlier version holds it.
+    #[test]
+    fn a_stored_document_keeps_its_bytes() {
+        let at = |t: &str| chrono::DateTime::parse_from_rfc3339(t).unwrap().to_utc();
+        let doc = Document {
+            key: "k1".to_string(),
+            id: "c/k1".to_string(),
+            rev: "01a2378c-0000-7000-8000-000000000001".to_string(),
+            created_at: at("2026-12-02T10:00:00.123456789Z"),
+            updated_at: at("2026-12-02T11:30:00Z"),
+            data: json!({
+                "s": "été", "i": -7, "big": 9007199254740993u64, "f": 1.5,
+                "t": true, "n": null, "a": [1, "two", [3.25], {"x": null}],
+                "o": {"deep": {"er": [false]}}, "empty": {}, "none": []
+            }),
+        };
+        let bytes = serialize_doc(&doc).unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        let golden = solidb_types::golden::check(&dir, "stored_document", &bytes);
+        let read = deserialize_doc(&golden).unwrap();
+        assert_eq!(read.to_value(), doc.to_value());
+    }
 }

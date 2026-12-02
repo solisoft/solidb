@@ -1348,4 +1348,65 @@ mod decode_command_tests {
         rmp::encode::write_map_len(&mut late_tag, 0).unwrap();
         assert!(parse_raw_write(&late_tag).is_none());
     }
+
+    /// Driver messages against golden bytes (card #1185): clients of every
+    /// version speak this protocol to the server.
+    #[test]
+    fn driver_messages_keep_their_bytes() {
+        let commands: Vec<Command> = [
+            json!({"cmd": "auth", "database": "db", "username": "u", "password": "p"}),
+            json!({"cmd": "ping"}),
+            json!({"cmd": "query", "database": "db", "sdbql": "FOR d IN c FILTER d.x == @x RETURN d",
+                   "bind_vars": {"x": 1}, "cache": false}),
+            json!({"cmd": "insert", "database": "db", "collection": "c", "key": "k",
+                   "document": {"a": 1, "b": [true, null, "s"], "f": 1.5}}),
+            json!({"cmd": "begin_transaction", "database": "db"}),
+            json!({"cmd": "commit_transaction", "tx_id": "t1"}),
+        ]
+        .into_iter()
+        .map(|c| serde_json::from_value(c).expect("a command"))
+        .collect();
+        let responses = vec![
+            Response::Ok {
+                data: Some(json!([{"a": 1}, "x"])),
+                count: Some(2),
+                tx_id: None,
+            },
+            Response::Ok {
+                data: None,
+                count: None,
+                tx_id: Some("t1".to_string()),
+            },
+            Response::Error {
+                error: DriverError::DatabaseError("no such collection".to_string()),
+            },
+            Response::Pong {
+                timestamp: 1_796_200_000_000,
+            },
+        ];
+        let mut bytes = Vec::new();
+        for c in &commands {
+            bytes.extend(encode_command(c).unwrap());
+        }
+        for r in &responses {
+            bytes.extend(encode_response(r).unwrap());
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        let golden = solidb_types::golden::check(&dir, "driver_messages", &bytes);
+        // The golden frames still decode to what is encoded now.
+        let mut at = 0;
+        for c in &commands {
+            let len = u32::from_be_bytes(golden[at..at + 4].try_into().unwrap()) as usize;
+            let read: Command = rmp_serde::from_slice(&golden[at + 4..at + 4 + len]).unwrap();
+            assert_eq!(encode_command(&read).unwrap(), encode_command(c).unwrap());
+            at += 4 + len;
+        }
+        for r in &responses {
+            let len = u32::from_be_bytes(golden[at..at + 4].try_into().unwrap()) as usize;
+            let read: Response = rmp_serde::from_slice(&golden[at + 4..at + 4 + len]).unwrap();
+            assert_eq!(encode_response(&read).unwrap(), encode_response(r).unwrap());
+            at += 4 + len;
+        }
+        assert_eq!(at, golden.len());
+    }
 }

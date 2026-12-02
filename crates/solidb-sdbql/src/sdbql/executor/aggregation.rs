@@ -2540,3 +2540,95 @@ mod tests {
         }
     }
 }
+
+/// What a shard sends of each aggregate ([`AccState`], MessagePack as on
+/// the wire) against golden bytes (card #1185): the variants are told
+/// apart by position, so a variant added in the middle would make every
+/// node of the previous version read the wrong aggregate.
+#[cfg(test)]
+mod golden {
+    use super::*;
+    use serde_json::json;
+
+    /// Every aggregate whose state shards send, with the values it folds.
+    fn states() -> Vec<(&'static str, AccState)> {
+        let plain = [json!(3), json!(-1.5), json!(null), json!(7)];
+        let pairs = [json!([3, "a"]), json!([9, "b"]), json!([null, "c"])];
+        let conds = [json!([true, 3]), json!([false, 9]), json!([true, 4])];
+        let bools = [json!(true), json!(false), json!(null)];
+        let decs = [json!("1.10"), json!("-0.05"), json!("2")];
+        let cases: Vec<(&str, &[Value])> = vec![
+            ("COUNT", &plain),
+            ("LENGTH", &plain),
+            ("SUM", &plain),
+            ("AVG", &plain),
+            ("MIN", &plain),
+            ("MAX", &plain),
+            ("ARG_MAX", &pairs),
+            ("MIN_BY", &pairs),
+            ("SUM_IF", &conds),
+            ("COUNT_IF", &conds),
+            ("FIRST", &plain),
+            ("LAST", &plain),
+            ("ANY_VALUE", &plain),
+            ("BOOL_AND", &bools),
+            ("BOOL_OR", &bools),
+            ("DEC_SUM", &decs),
+            ("DEC_MAX", &decs),
+            ("DEC_AVG", &decs),
+            ("APPROX_PERCENTILE", &plain),
+        ];
+        let mut out = Vec::new();
+        for (name, values) in cases {
+            let Ok(mut acc) = AggregateAccumulator::new(name, true) else {
+                continue;
+            };
+            for (i, v) in values.iter().enumerate() {
+                acc.push(Some(Datum::of(Cow::Borrowed(v))), i as u64);
+            }
+            if let Some(state) = acc.to_state() {
+                out.push((name, state));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn shard_aggregate_states_keep_their_bytes() {
+        let states = states();
+        // Each variant at least once, or a new one has no golden bytes.
+        let names: std::collections::HashSet<&str> = states
+            .iter()
+            .map(|(_, s)| match s {
+                AccState::CountRows(_) => "CountRows",
+                AccState::CountNonNull(_) => "CountNonNull",
+                AccState::Sum(_) => "Sum",
+                AccState::Avg { .. } => "Avg",
+                AccState::Min(_) => "Min",
+                AccState::Max(_) => "Max",
+                AccState::ArgBest { .. } => "ArgBest",
+                AccState::If { .. } => "If",
+                AccState::Pick { .. } => "Pick",
+                AccState::Bool { .. } => "Bool",
+                AccState::DecSum { .. } => "DecSum",
+                AccState::DecBest { .. } => "DecBest",
+                AccState::DecAvg { .. } => "DecAvg",
+                AccState::Quantiles { .. } => "Quantiles",
+            })
+            .collect();
+        assert_eq!(names.len(), 14, "a variant has no case: {names:?}");
+
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        let encoded: Vec<(&str, Vec<u8>)> = states
+            .iter()
+            .map(|(name, s)| (*name, rmp_serde::to_vec(s).unwrap()))
+            .collect();
+        let all = rmp_serde::to_vec(&states.iter().map(|(_, s)| s).collect::<Vec<_>>()).unwrap();
+        let golden = solidb_types::golden::check(&dir, "shard_aggregate_states", &all);
+        // The golden bytes still decode, to the states encoded now.
+        let read: Vec<AccState> = rmp_serde::from_slice(&golden).unwrap();
+        for ((name, now), old) in encoded.iter().zip(&read) {
+            assert_eq!(&rmp_serde::to_vec(old).unwrap(), now, "{name}");
+        }
+    }
+}

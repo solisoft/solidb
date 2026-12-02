@@ -1120,4 +1120,26 @@ mod tests {
         std::fs::write(&file, &bytes[..bytes.len() - 2]).unwrap();
         assert!(SyncLog::read_archive(&file).is_err());
     }
+
+    /// A sync log entry as stored and shipped, against golden bytes (card
+    /// #1185): a peer of the previous version reads what this one writes.
+    #[test]
+    fn a_log_entry_keeps_its_bytes() {
+        let entry = LogEntry {
+            sequence: 42,
+            node_id: "node-a".to_string(),
+            database: "app".to_string(),
+            collection: "users".to_string(),
+            operation: Operation::Update,
+            key: "k1".to_string(),
+            data: Some(br#"{"name":"Ana","n":3}"#.to_vec()),
+            timestamp: 1_796_200_000_000,
+            origin_sequence: Some(7),
+        };
+        let bytes = encode_entry(&entry);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        let golden = solidb_types::golden::check(&dir, "sync_log_entry", &bytes);
+        let read = decode_entry(&golden).expect("the golden entry decodes");
+        assert_eq!(format!("{read:?}"), format!("{entry:?}"));
+    }
 }
