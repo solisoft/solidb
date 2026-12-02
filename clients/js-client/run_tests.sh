@@ -32,8 +32,11 @@ cargo build --manifest-path "$PROJECT_ROOT/Cargo.toml" --quiet
 # 3. Start the server
 SERVER_BIN="$PROJECT_ROOT/target/debug/solidb"
 echo "Starting SoliDB on port $PORT..."
-ENV_VARS="SOLIDB_PORT=$PORT SOLIDB_DATA_DIR=$DATA_DIR SOLIDB_ADMIN_PASSWORD=$ADMIN_PASSWORD RUST_LOG=info"
-eval "$ENV_VARS $SERVER_BIN" > /dev/null 2>&1 &
+# The port and the data directory are flags: the server reads no
+# SOLIDB_PORT / SOLIDB_DATA_DIR, so with them it started on 6745 and this
+# script waited on $PORT in vain.
+SOLIDB_ADMIN_PASSWORD=$ADMIN_PASSWORD RUST_LOG=info "$SERVER_BIN" --port "$PORT" \
+    --data-dir "$DATA_DIR" > "$DATA_DIR.server.log" 2>&1 &
 SERVER_PID=$!
 
 cleanup() {
@@ -46,7 +49,9 @@ trap cleanup EXIT
 
 # Wait for server
 echo "Waiting for server to start (PID: $SERVER_PID)..."
-for i in {1..30}; do
+# Up to 30 s: a debug build on a cold runner takes more than the 3 s this
+# loop used to wait.
+for i in {1..300}; do
     if nc -z localhost $PORT 2>/dev/null; then
         echo "Server is ready on port $PORT!"
         break
