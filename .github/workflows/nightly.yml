@@ -15,6 +15,7 @@ name: Nightly
 # - fuzz-long: every fuzz target for five minutes (#1178).
 # - elle: Elle's cycle search over the isolation histories (#1180).
 # - compat: data written by every 3.x release, opened by this build (#1185).
+# - clients: each client SDK's suite against this commit's server (#1187).
 # - mutants: cargo-mutants on the critical modules, Saturdays (#1188).
 #
 # A manual run can name one job (`gh workflow run nightly.yml -f only=elle`).
@@ -30,7 +31,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Run this job alone (coverage, faults-long, elle, compat, mutants, generated-long, fuzz-long); empty runs them all but mutants"
+        description: "Run this job alone (coverage, faults-long, elle, compat, clients, mutants, generated-long, fuzz-long); empty runs them all but mutants"
         required: false
         default: ""
 
@@ -349,6 +350,71 @@ jobs:
             echo "The surviving mutants of each module are in its \`mutants-<module>\` artifact (\`missed.txt\`)."
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # Each client SDK's own suite against a server built from this commit
+  # (card #1187): an API change that breaks a client shows here, not in a
+  # user's app. Each client's run_tests.sh builds and starts the server.
+  clients:
+    if: (inputs.only == '' && github.event.schedule != '11 5 * * 6') || inputs.only == 'clients'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        client: [js-client, go-client, PHP-client, PYTHON-client, Ruby-client]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config netcat-openbsd
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: clients
+          save-if: ${{ matrix.client == 'js-client' }}
+
+      - name: Node
+        if: matrix.client == 'js-client'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Go
+        if: matrix.client == 'go-client'
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: PHP
+        if: matrix.client == 'PHP-client'
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer
+
+      - name: Python
+        if: matrix.client == 'PYTHON-client'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Ruby
+        if: matrix.client == 'Ruby-client'
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+
+      - name: Build the server
+        run: cargo build --bin solidb
+
+      - name: The ${{ matrix.client }} suite
+        run: clients/${{ matrix.client }}/run_tests.sh
+
   # The generated workloads at length: SDBQL queries answered by every
   # execution path (card #1175) and random writes checked against every
   # index (card #1177). A failure names its seed.
@@ -443,7 +509,7 @@ jobs:
           retention-days: 14
 
   report:
-    needs: [coverage, faults-long, elle, compat, generated-long, fuzz-long]
+    needs: [coverage, faults-long, elle, compat, clients, generated-long, fuzz-long]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
