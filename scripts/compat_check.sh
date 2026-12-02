@@ -70,7 +70,7 @@ write_data() {
      ok: i % 2 == 0, none: null, tags: i % 2 == 0 ? ['a', 'b'] : [], bio: CONCAT('likes ', i % 4 == 0 ? 'rust' : 'tea'),
      addr: {city: i % 5 == 0 ? null : 'Lyon', zip: i}} INTO people" >/dev/null
   q "FOR i IN 0..199 INSERT {_from: CONCAT('people/p', i), _to: CONCAT('people/p', (i * 7) % 300), since: 2000 + i % 20} INTO knows" >/dev/null
-  q "FOR i IN 0..49 INSERT {_key: CONCAT('g', i), loc: [45 + i / 100, 4 + i / 100]} INTO places" >/dev/null
+  q "FOR i IN 0..49 INSERT {_key: CONCAT('g', i), loc: {lat: 45 + i / 100, lon: 4 + i / 100}} INTO places" >/dev/null
   q "FOR i IN 0..59 INSERT {_key: CONCAT('e', i), v: [i % 7, i % 5, i % 3, 1]} INTO emb" >/dev/null
   api POST /_api/database/app/index/people '{"name":"by_email","fields":["email"],"unique":true}' >/dev/null
   api POST /_api/database/app/index/people '{"name":"by_age","fields":["age","name"]}' >/dev/null
@@ -90,13 +90,13 @@ write_data() {
 # What the data reads as: compared between the release and this build.
 read_data() {
   echo "people $(q 'FOR p IN people SORT p._key RETURN UNSET(p, "_rev")' | sha256sum | cut -c1-16)"
-  echo "count $(q 'RETURN LENGTH(people)')"
+  echo "count $(q 'RETURN COLLECTION_COUNT("people")')"
   echo "knows $(q 'FOR e IN knows SORT e._from, e._to, e.since RETURN [e._from, e._to, e.since]' | sha256sum | cut -c1-16)"
   echo "by_email $(q 'FOR p IN people FILTER p.email == "u42@x.org" RETURN p._key')"
   echo "by_age $(q 'FOR p IN people FILTER p.age == 71 SORT p._key RETURN p._key' | sha256sum | cut -c1-16)"
   echo "by_name $(q 'FOR p IN people FILTER p.name == "Zoë" COLLECT WITH COUNT INTO n RETURN n')"
   echo "fulltext $(q 'FOR p IN FULLTEXT(people, "bio", "rust") SORT p._key RETURN p._key' | sha256sum | cut -c1-16)"
-  echo "geo $(q 'FOR g IN NEAR(places, 45, 4, 3) RETURN g._key')"
+  echo "geo $(q 'FOR g IN NEAR("places", {lat: 45, lon: 4}, 5000, "loc") RETURN g._key')"
   echo "vector $(api POST /_api/database/app/vector/emb/emb_v/search '{"vector":[3,2,1,1],"limit":3}' | jq -c '[.results[].doc_key]')"
   echo "columnar $(q 'FOR m IN metrics COLLECT h = m.host AGGREGATE s = SUM(m.cpu), c = COUNT(m.n) SORT h RETURN [h, s, c]')"
 }
