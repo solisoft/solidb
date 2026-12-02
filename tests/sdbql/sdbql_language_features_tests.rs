@@ -1462,3 +1462,60 @@ fn concurrent_custom_merges_by_key_lose_nothing() {
         json!(WRITERS * ROUNDS)
     );
 }
+
+/// A mutation after SORT / LIMIT acts on the rows left, in sorted order
+/// (card #1193). It used not to parse ("Unexpected token: Update. Expected
+/// …, UPDATE, or REMOVE"): only a subquery could do it.
+#[test]
+fn a_mutation_after_sort_and_limit_acts_on_the_rows_left() {
+    let (engine, _tmp) = engine();
+    engine.create_collection("jobs".to_string(), None).unwrap();
+    let jobs = engine.get_collection("jobs").unwrap();
+    for (k, at) in [("a", 5), ("b", 1), ("c", 4), ("d", 2), ("e", 3)] {
+        jobs.insert(json!({"_key": k, "at": at})).unwrap();
+    }
+
+    // The two oldest, flagged, returned in sorted order.
+    assert_eq!(
+        run(
+            &engine,
+            "FOR j IN jobs SORT j.at LIMIT 2 UPDATE j WITH {old: true} IN jobs RETURN NEW._key"
+        ),
+        vec![json!("b"), json!("d")]
+    );
+    // A LET of the loop, and one after LIMIT, reach the mutation.
+    assert_eq!(
+        run(
+            &engine,
+            "FOR j IN jobs FILTER j.old != true LET twice = j.at * 2 SORT j.at DESC LIMIT 1 \
+             LET label = CONCAT('job-', j._key) \
+             UPDATE j WITH {twice, label} IN jobs RETURN [NEW._key, NEW.twice, NEW.label]"
+        ),
+        vec![json!(["a", 10, "job-a"])]
+    );
+    // REMOVE the oldest one left; OFFSET skips as LIMIT says.
+    assert_eq!(
+        run(
+            &engine,
+            "FOR j IN jobs FILTER j.old != true SORT j.at LIMIT 1, 1 REMOVE j IN jobs RETURN OLD._key"
+        ),
+        vec![json!("c")]
+    );
+    assert_eq!(
+        run(
+            &engine,
+            "FOR j IN jobs SORT j._key RETURN [j._key, j.old == true]"
+        ),
+        vec![
+            json!(["a", false]),
+            json!(["b", true]),
+            json!(["d", true]),
+            json!(["e", false])
+        ]
+    );
+    // What the rewrite cannot carry is refused with the way around it.
+    let refused = parse("FOR j IN jobs COLLECT a = j.at SORT a LIMIT 1 REMOVE {_key: 'x'} IN jobs")
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("not COLLECT"), "{refused}");
+}

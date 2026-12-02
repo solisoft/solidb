@@ -362,6 +362,160 @@ impl Parser {
             post_limit_lets.extend(self.parse_let_clause()?);
         }
 
+        // A mutation after SORT / LIMIT (card #1193): `FOR d IN c SORT d.at
+        // LIMIT 1000 REMOVE d IN c` acts on the rows that are left, in sorted
+        // order. It is rewritten as a loop over those rows, read by a
+        // subquery that returns the variables the mutation may use: the
+        // executor's paths keep their single shape (body, SORT, LIMIT,
+        // RETURN), and the subquery is the workaround this used to need.
+        if (sort_clause.is_some() || limit_clause.is_some())
+            && matches!(
+                self.current_token(),
+                Token::Insert | Token::Update | Token::Replace | Token::Remove | Token::Upsert
+            )
+        {
+            if let Some(clause) = body_clauses.iter().find(|c| {
+                !matches!(
+                    c,
+                    BodyClause::For(_) | BodyClause::Let(_) | BodyClause::Filter(_)
+                )
+            }) {
+                let what = match clause {
+                    BodyClause::Collect(_) => "COLLECT",
+                    BodyClause::Insert(_)
+                    | BodyClause::Update(_)
+                    | BodyClause::Remove(_)
+                    | BodyClause::Upsert(_) => "another mutation",
+                    BodyClause::Join(_) => "JOIN",
+                    _ => "a graph traversal, WINDOW or SEARCH",
+                };
+                return Err(DbError::ParseError(format!(
+                    "a mutation after SORT/LIMIT is accepted when the loop before it holds only \
+                     FOR, FILTER and LET, not {what}: put the sorted rows in a subquery, \
+                     FOR d IN (FOR x IN … SORT … LIMIT … RETURN x) UPDATE d … IN …"
+                )));
+            }
+            let mut bound: Vec<String> = Vec::new();
+            for clause in &body_clauses {
+                let name = match clause {
+                    BodyClause::For(f) => &f.variable,
+                    BodyClause::Let(l) => &l.variable,
+                    _ => continue,
+                };
+                if !bound.contains(name) {
+                    bound.push(name.clone());
+                }
+            }
+            for l in &post_limit_lets {
+                if !bound.contains(&l.variable) {
+                    bound.push(l.variable.clone());
+                }
+            }
+            let row = "__sorted_row".to_string();
+            let inner = Query {
+                with_clause: None,
+                create_stream_clause: None,
+                create_materialized_view_clause: None,
+                refresh_materialized_view_clause: None,
+                let_clauses: Vec::new(),
+                for_clauses,
+                join_clauses: Vec::new(),
+                filter_clauses,
+                sort_clause,
+                limit_clause,
+                return_clause: Some(ReturnClause {
+                    expression: Expression::Object(
+                        bound
+                            .iter()
+                            .map(|v| (v.clone(), Expression::Variable(v.clone())))
+                            .collect(),
+                    ),
+                    distinct: false,
+                }),
+                window_clause: None,
+                post_limit_lets,
+                body_clauses,
+                set_operations: Vec::new(),
+                explain: None,
+                qualify,
+            };
+            let outer_for = ForClause {
+                variable: row.clone(),
+                collection: String::new(),
+                source_variable: None,
+                source_expression: Some(Expression::Subquery(Box::new(inner))),
+                system_time: None,
+                valid_time: None,
+                options: None,
+                sample: None,
+            };
+            let mut outer_body = vec![BodyClause::For(outer_for.clone())];
+            for v in &bound {
+                outer_body.push(BodyClause::Let(LetClause {
+                    variable: v.clone(),
+                    expression: Expression::FieldAccess(
+                        Box::new(Expression::Variable(row.clone())),
+                        v.clone(),
+                    ),
+                }));
+            }
+            loop {
+                match self.current_token() {
+                    Token::Insert => {
+                        outer_body.push(BodyClause::Insert(self.parse_insert_clause()?))
+                    }
+                    Token::Update | Token::Replace => {
+                        outer_body.push(BodyClause::Update(self.parse_update_clause()?))
+                    }
+                    Token::Remove => {
+                        outer_body.push(BodyClause::Remove(self.parse_remove_clause()?))
+                    }
+                    Token::Upsert => {
+                        outer_body.push(BodyClause::Upsert(self.parse_upsert_clause()?))
+                    }
+                    Token::Let => {
+                        for l in self.parse_let_clause()? {
+                            outer_body.push(BodyClause::Let(l));
+                        }
+                    }
+                    _ => break,
+                }
+            }
+            let return_clause = if matches!(self.current_token(), Token::Return) {
+                Some(self.parse_return_clause()?)
+            } else {
+                None
+            };
+            if check_trailing && !matches!(self.current_token(), Token::Eof) {
+                return Err(DbError::ParseError(format!(
+                    "Unexpected token after query: {:?}",
+                    self.current_token()
+                )));
+            }
+            let mut query = Query {
+                with_clause,
+                create_stream_clause,
+                create_materialized_view_clause: create_mv_clause,
+                refresh_materialized_view_clause: refresh_mv_clause,
+                let_clauses,
+                for_clauses: vec![outer_for],
+                join_clauses: Vec::new(),
+                filter_clauses: Vec::new(),
+                sort_clause: None,
+                limit_clause: None,
+                return_clause,
+                window_clause: None,
+                post_limit_lets: Vec::new(),
+                body_clauses: outer_body,
+                set_operations: Vec::new(),
+                explain: None,
+                qualify: None,
+            };
+            self.stamp_explain(&mut query, explain)?;
+            mark_mutation_bindings(&mut query);
+            return Ok(query);
+        }
+
         // RETURN clause is optional - mutations (INSERT/UPDATE/REMOVE) don't require it
         let return_clause = if matches!(self.current_token(), Token::Return) {
             Some(self.parse_return_clause()?)

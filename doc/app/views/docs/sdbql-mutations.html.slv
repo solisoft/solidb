@@ -39,6 +39,18 @@
               SDBQL supports data modification operations for inserting and updating documents directly within queries.
             </p>
 
+            <div id="after-sort-limit" class="bg-gray-800/30 rounded-xl border border-white/5 p-5 space-y-3 scroll-mt-24">
+              <h3 class="text-lg font-bold text-emerald-300">The first or last N rows</h3>
+              <p class="text-sm text-gray-400">An <code>INSERT</code>, <code>UPDATE</code>, <code>REPLACE</code>, <code>REMOVE</code> or <code>UPSERT</code> written after <code>SORT</code> / <code>LIMIT</code> acts on the rows left, in sorted order, and its <code>RETURN</code> follows that order. The loop before it may hold <code>FOR</code>, <code>FILTER</code> and <code>LET</code> (and <code>LET</code>s after <code>LIMIT</code>); with a <code>COLLECT</code>, a join or a graph traversal, put the sorted rows in a subquery instead: <code>FOR d IN (FOR x IN &hellip; SORT &hellip; LIMIT &hellip; RETURN x) UPDATE d &hellip;</code>. Through 3.3.0 only the subquery form parsed.</p>
+              <pre><code class="language-sql text-sm">// archive the 1,000 oldest entries
+FOR l IN logs SORT l.at LIMIT 1000
+  REMOVE l IN logs RETURN OLD._key
+
+// flag the newest unprocessed job
+FOR j IN jobs FILTER j.done != true SORT j.at DESC LIMIT 1
+  UPDATE j WITH {picked: true} IN jobs RETURN NEW</code></pre>
+            </div>
+
             <!-- INSERT -->
             <div class="bg-gray-800/30 rounded-xl border border-white/5 overflow-hidden">
               <div class="p-5 border-b border-white/5 bg-white/5">

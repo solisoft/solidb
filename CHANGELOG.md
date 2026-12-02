@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **A mutation after `SORT` / `LIMIT`** (card #1193). `FOR l IN logs SORT l.at LIMIT 1000 REMOVE l IN logs` acts on the rows left, in sorted order (`RETURN` follows it); `INSERT`, `UPDATE`, `REPLACE` and `UPSERT` too, with the loop's `LET`s and those after `LIMIT` in reach. It did not parse (`Unexpected token: Update. Expected …, UPDATE, or REMOVE`). The parser writes it as a loop over the sorted rows; a loop with `COLLECT`, a join or a graph traversal before the mutation is refused with the subquery form to use.
+
 ### Removed
 
 - **RocksDB.** The engine of 2.x data directories, an optional feature since 3.0 (`engine-rocksdb`, absent from the release binaries), is gone from the source: `rust-rocksdb`, `crates/solidb-kv/src/rocks.rs`, the `solidb-migrate-engine` tool, the `test-rocksdb` CI job and the RocksDB fault-harness runs. solistore is the only engine. A RocksDB directory (marked so in its `ENGINE` file, or holding RocksDB's `OPTIONS-*` files) is refused at startup with the way to convert it, and nothing in it is changed: run the `solidb-migrate-engine` of SoliDB 3.3 or earlier (built with `--features engine-solistore,engine-rocksdb`; the 2.16 archives include it) before upgrading. `SOLIDB_ENGINE=rocksdb` is refused. A `solidb-dump` made by a RocksDB server still restores.
