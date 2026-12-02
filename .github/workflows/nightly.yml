@@ -384,8 +384,12 @@ jobs:
       - name: Build the harness
         run: cargo build --release --manifest-path faults/Cargo.toml
 
-      # dsrhaslab/lazyfs at the commit read on 2026-12-02.
+      # dsrhaslab/lazyfs at the commit read on 2026-12-02. Its toml
+      # dependency asks for a CMake older than 3.5, which CMake 4 refuses
+      # unless told the policy version to assume.
       - name: Build LazyFS
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
