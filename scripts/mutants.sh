@@ -72,7 +72,7 @@ cargo mutants --package "$PKG" "${args[@]}" --output "$OUT/$MODULE" \
 code=$?
 
 d="$OUT/$MODULE/mutants.out"
-count() { [ -f "$d/$1.txt" ] && grep -c . "$d/$1.txt" || echo 0; }
+count() { if [ -f "$d/$1.txt" ]; then grep -c . "$d/$1.txt" || true; else echo 0; fi; }
 caught=$(count caught)
 missed=$(count missed)
 timeout=$(count timeout)
