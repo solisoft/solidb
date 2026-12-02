@@ -3947,15 +3947,15 @@ impl ShardCoordinator {
                 }
             }
 
-            if found {
-                total_count += shard_count;
-            } else {
-                tracing::warn!(
-                    "Could not get count for shard {} of {} from any node",
-                    shard_id,
-                    collection
-                );
+            if !found {
+                // A shard left out would make the sum a wrong count answered
+                // as the right one (the fault harness found every node
+                // answering about two thirds of the collection, card #1181).
+                return Err(crate::error::DbError::Unavailable(format!(
+                    "the count of shard {shard_id} of {collection} could not be read from any of its nodes"
+                )));
             }
+            total_count += shard_count;
         }
 
         Ok(total_count)

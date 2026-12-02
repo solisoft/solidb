@@ -300,18 +300,11 @@ pub async fn get_collection_count(
         .map(|s| s.to_string());
 
     let count = if let Some(ref coordinator) = state.shard_coordinator {
-        match coordinator
+        // An error is answered as one: the local count it used to fall back
+        // to is this node's shards only, a wrong total (card #1181).
+        coordinator
             .get_total_count(&db_name, &coll_name, auth_header)
-            .await
-        {
-            Ok(c) => c,
-            Err(_) => {
-                // Fallback to local count if cluster aggregation fails
-                let database = state.storage.get_database(&db_name)?;
-                let collection = database.get_collection(&coll_name)?;
-                collection.count()
-            }
-        }
+            .await?
     } else {
         let database = state.storage.get_database(&db_name)?;
         let collection = database.get_collection(&coll_name)?;

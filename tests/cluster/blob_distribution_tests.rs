@@ -270,7 +270,7 @@ async fn test_blob_distribution_endpoint_not_in_cluster_mode() {
         .await
         .unwrap();
 
-    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -292,7 +292,7 @@ async fn test_blob_rebalance_endpoint_not_in_cluster_mode() {
         .await
         .unwrap();
 
-    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -407,8 +407,8 @@ async fn test_blob_rebalance_check_without_force() {
         .await
         .unwrap();
 
-    // Should get internal server error because blob rebalance worker is not available
-    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    // A node without a cluster: the caller's mistake (400), card #1184.
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
