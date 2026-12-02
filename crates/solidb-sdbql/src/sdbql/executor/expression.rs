@@ -136,6 +136,7 @@ impl<'a> QueryExecutor<'a> {
                 Some(rows) => ctx.insert_shared(variable, rows),
                 None => {
                     let rows = self.execute_with_parent_context(q, ctx)?;
+                    self.hold_subquery_rows(rows.len())?;
                     ctx.insert(variable, Value::Array(rows))
                 }
             };
@@ -629,6 +630,7 @@ impl<'a> QueryExecutor<'a> {
                 // lookup (see `memoized_subquery`). The parent context enables
                 // correlated subqueries.
                 let results = self.execute_with_parent_context(subquery, ctx)?;
+                self.hold_subquery_rows(results.len())?;
                 Ok(Value::Array(results))
             }
 

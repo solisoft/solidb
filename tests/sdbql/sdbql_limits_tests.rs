@@ -120,15 +120,30 @@ fn a_query_too_big_for_its_bounds_fails_soon_and_cleanly() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Each subquery stays under the row ceiling, so nothing stops what the
-/// query keeps: 9 million arrays, answered in about 0.6 s past a 300 ms
-/// deadline. Card #1198.
+/// Each subquery stays under the row ceiling, but what they return is summed
+/// over the query and bounded at ten times the ceiling: 3,000 subqueries of
+/// 3,000 rows answered 9 million arrays, 0.6 s past a 300 ms deadline,
+/// through card #1198.
 #[test]
-#[ignore = "card #1198: rows kept across nested subqueries are not bounded"]
 fn nested_subqueries_that_keep_rows_squared_are_bounded() {
     let (engine, _tmp) = engine();
-    let q = "FOR a IN 1..3000 LET inner = (FOR b IN 1..3000 RETURN [a, b]) RETURN inner";
-    assert!(run(&engine, q).is_err(), "{q} answered");
+    for q in [
+        "FOR a IN 1..3000 LET inner = (FOR b IN 1..3000 RETURN [a, b]) RETURN inner",
+        "FOR a IN 1..3000 RETURN (FOR b IN 1..3000 RETURN [a, b])",
+        "FOR a IN 1..200 LET x = (FOR b IN 1..200 LET y = (FOR c IN 1..200 RETURN [a, b, c]) RETURN y) RETURN x",
+    ] {
+        let started = Instant::now();
+        let e = run(&engine, q).expect_err(q);
+        assert!(e.contains("row limit") || e.contains("time limit"), "{q}: {e}");
+        assert!(started.elapsed() < Duration::from_secs(2), "{q}: {:?}", started.elapsed());
+    }
+    // Under ten times the ceiling together, they answer.
+    let rows = run(
+        &engine,
+        "FOR a IN 1..900 LET inner = (FOR b IN 1..100 RETURN [a, b]) RETURN LENGTH(inner)",
+    )
+    .unwrap();
+    assert_eq!(rows.len(), 900);
 }
 
 /// Within its bounds the same shapes answer: the bounds do not cut a query

@@ -54,6 +54,10 @@ pub use window::{contains_window_functions, extract_window_functions, generate_w
 /// Override with `SOLIDB_MAX_INTERMEDIATE_ROWS`.
 pub const DEFAULT_MAX_INTERMEDIATE_ROWS: usize = 5_000_000;
 
+/// The rows all of a query's subqueries return together are bounded at this
+/// many times the intermediate row ceiling (card #1198).
+pub const SUBQUERY_ROWS_FACTOR: usize = 10;
+
 fn default_max_intermediate_rows() -> usize {
     static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *LIMIT.get_or_init(|| {
@@ -178,6 +182,11 @@ struct ExecCaches {
     /// BM25 corpus statistics by (collection, field path, query): read once
     /// per query from the collection the scored document comes from.
     bm25_corpus: parking_lot::Mutex<HashMap<(String, String, String), std::sync::Arc<Bm25Corpus>>>,
+    /// Rows the query's subqueries have produced and handed to their rows
+    /// (a `LET x = (…)`, a subquery expression), summed over the query: each
+    /// subquery stays under the row ceiling, but 3,000 of 3,000 rows each
+    /// kept 9 million (card #1198).
+    subquery_rows: std::sync::atomic::AtomicUsize,
     /// Fields a plain collection scan needs to decode, keyed by the address
     /// of its `FOR` clause (see [`projection`]). The collection name is kept
     /// and compared on lookup, so another AST reusing the address cannot
@@ -270,6 +279,8 @@ impl ExecCaches {
         self.graph_results.lock().clear();
         *self.bm25_query.lock() = None;
         self.bm25_corpus.lock().clear();
+        self.subquery_rows
+            .store(0, std::sync::atomic::Ordering::Relaxed);
         self.scan_projections.lock().clear();
         self.columnar.lock().clear();
         self.columnar_tags.lock().clear();
@@ -603,6 +614,32 @@ impl<'a> QueryExecutor<'a> {
     /// Called at each pipeline stage boundary — the points where the row set
     /// is replaced — which is where both a runaway cartesian product and a
     /// long scan become visible.
+    /// Count `rows` more rows handed out by a subquery, and stop the query
+    /// past its deadline or once they pass [`SUBQUERY_ROWS_FACTOR`] times
+    /// the row ceiling (card #1198). Each subquery stays under the ceiling
+    /// itself; this bounds what all of them hand to the query's rows, which
+    /// is several times what one stage holds in an ordinary query (a list of
+    /// comments per card), hence the factor.
+    pub(super) fn hold_subquery_rows(&self, rows: usize) -> DbResult<()> {
+        let held = self
+            .caches
+            .subquery_rows
+            .fetch_add(rows, std::sync::atomic::Ordering::Relaxed)
+            + rows;
+        let limit = self
+            .max_intermediate_rows
+            .saturating_mul(SUBQUERY_ROWS_FACTOR);
+        if held > limit {
+            return Err(DbError::ExecutionError(format!(
+                "Query exceeded the intermediate row limit: its subqueries returned {} rows \
+                 in all (> {} = {} x {}). Add a FILTER or LIMIT inside them, or raise \
+                 SOLIDB_MAX_INTERMEDIATE_ROWS.",
+                held, limit, SUBQUERY_ROWS_FACTOR, self.max_intermediate_rows
+            )));
+        }
+        self.check_budget(0)
+    }
+
     pub fn check_budget(&self, rows: usize) -> DbResult<()> {
         if rows > self.max_intermediate_rows {
             return Err(DbError::ExecutionError(format!(
