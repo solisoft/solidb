@@ -19,6 +19,7 @@ mod queue_maintenance_tests;
 mod rbac_admin_endpoints_tests;
 mod request_limits_tests;
 mod role_handlers_tests;
+mod route_auth_matrix_tests;
 mod scoped_role_tests;
 mod script_handlers_tests;
 mod websocket_handlers_tests;

@@ -1,4 +1,9 @@
 use super::system::{get_dir_size, AppState};
+
+/// What a cluster-only endpoint answers on a node started without a
+/// cluster: the caller's mistake (400), not the server's (it was a 500
+/// until card #1184's malformed-input sweep).
+pub const NOT_A_CLUSTER: &str = "this node is not in cluster mode";
 use crate::server::auth::Claims;
 use crate::server::authorization::PermissionAction;
 use crate::{error::DbError, sync::NodeStats};
@@ -419,9 +424,10 @@ pub async fn cluster_remove_node(
     let node_addr = req.node_address;
 
     // Get the shard coordinator
-    let coordinator = state.shard_coordinator.as_ref().ok_or_else(|| {
-        DbError::InternalError("Shard coordinator not available - not in cluster mode".to_string())
-    })?;
+    let coordinator = state
+        .shard_coordinator
+        .as_ref()
+        .ok_or_else(|| DbError::BadRequest(NOT_A_CLUSTER.to_string()))?;
 
     // The placement authority (the writer node) moves the node's shards to
     // the others before it drops them from the placement (card #1094);
@@ -525,9 +531,10 @@ pub async fn cluster_rebalance(
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<RebalanceResponse>, DbError> {
     require_cluster_admin(&claims, &state).await?;
-    let coordinator = state.shard_coordinator.as_ref().ok_or_else(|| {
-        DbError::InternalError("Shard coordinator not available - not in cluster mode".to_string())
-    })?;
+    let coordinator = state
+        .shard_coordinator
+        .as_ref()
+        .ok_or_else(|| DbError::BadRequest(NOT_A_CLUSTER.to_string()))?;
 
     coordinator.rebalance().await?;
 
@@ -563,7 +570,7 @@ pub async fn cluster_cleanup(
     let coordinator = state
         .shard_coordinator
         .as_ref()
-        .ok_or_else(|| DbError::InternalError("Shard coordinator not available".to_string()))?;
+        .ok_or_else(|| DbError::BadRequest(NOT_A_CLUSTER.to_string()))?;
 
     // Update shard tables if provided
     if let Some(Json(tables)) = body {
@@ -619,7 +626,7 @@ pub async fn cluster_reshard(
     let coordinator = state
         .shard_coordinator
         .as_ref()
-        .ok_or_else(|| DbError::InternalError("Shard coordinator not available".to_string()))?;
+        .ok_or_else(|| DbError::BadRequest(NOT_A_CLUSTER.to_string()))?;
 
     tracing::info!(
         "RESHARD: Processing migration request for removed shard {}_s{} ({} -> {} shards)",
@@ -791,11 +798,10 @@ pub async fn blob_distribution(
     Extension(claims): Extension<Claims>,
 ) -> Result<Json<BlobDistributionResponse>, DbError> {
     require_cluster_admin(&claims, &state).await?;
-    let worker = state.blob_rebalance_worker.as_ref().ok_or_else(|| {
-        DbError::InternalError(
-            "Blob rebalance worker not available - not in cluster mode".to_string(),
-        )
-    })?;
+    let worker = state
+        .blob_rebalance_worker
+        .as_ref()
+        .ok_or_else(|| DbError::BadRequest(NOT_A_CLUSTER.to_string()))?;
 
     let config = worker.config();
     let all_stats = worker
@@ -875,11 +881,10 @@ pub async fn blob_rebalance(
     Json(request): Json<BlobRebalanceRequest>,
 ) -> Result<Json<serde_json::Value>, DbError> {
     require_cluster_admin(&claims, &state).await?;
-    let worker = state.blob_rebalance_worker.as_ref().ok_or_else(|| {
-        DbError::InternalError(
-            "Blob rebalance worker not available - not in cluster mode".to_string(),
-        )
-    })?;
+    let worker = state
+        .blob_rebalance_worker
+        .as_ref()
+        .ok_or_else(|| DbError::BadRequest(NOT_A_CLUSTER.to_string()))?;
 
     if request.force {
         worker

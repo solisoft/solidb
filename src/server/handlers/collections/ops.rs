@@ -193,8 +193,8 @@ pub async fn repair_collection(
             "report": report
         })))
     } else {
-        Err(DbError::InternalError(
-            "Shard coordinator not available".to_string(),
+        Err(DbError::BadRequest(
+            crate::server::handlers::cluster::NOT_A_CLUSTER.to_string(),
         ))
     }
 }

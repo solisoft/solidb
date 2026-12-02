@@ -11,12 +11,14 @@ echo "=== SDBQL Hurl Test Runner ==="
 
 ADMIN_PASSWORD="admin123"
 
-# Check for debug binary, build if needed
-if [ ! -f "./target/debug/solidb" ]; then
+# The server to test: SOLIDB_BIN (CI passes the one it built), else the
+# debug binary, built if missing.
+SOLIDB_BIN=${SOLIDB_BIN:-./target/debug/solidb}
+if [ ! -f "$SOLIDB_BIN" ]; then
     echo "Building debug binary..."
     cargo build
 else
-    echo "Using existing debug binary."
+    echo "Using $SOLIDB_BIN."
 fi
 
 # Create temp data directory
@@ -41,7 +43,7 @@ trap cleanup EXIT
 # Start server with admin password
 echo "Starting solidb on port $PORT..."
 export SOLIDB_ADMIN_PASSWORD="$ADMIN_PASSWORD"
-./target/debug/solidb --port "$PORT" --data-dir "$TEMP_DIR" > /tmp/solidb.log 2>&1 &
+"$SOLIDB_BIN" --host 127.0.0.1 --port "$PORT" --data-dir "$TEMP_DIR" --dev > "$TEMP_DIR.log" 2>&1 &
 SERVER_PID=$!
 
 # Wait for server to be ready
@@ -49,7 +51,7 @@ echo "Waiting for server to be ready..."
 MAX_WAIT=30
 WAITED=0
 while [ $WAITED -lt $MAX_WAIT ]; do
-    if curl -s "http://localhost:$PORT/" > /dev/null 2>&1; then
+    if curl -s "http://localhost:$PORT/_api/health" > /dev/null 2>&1; then
         echo "Server is ready!"
         break
     fi
@@ -59,7 +61,7 @@ done
 
 if [ $WAITED -ge $MAX_WAIT ]; then
     echo "ERROR: Server failed to start within $MAX_WAIT seconds"
-    cat /tmp/solidb.log
+    cat "$TEMP_DIR.log"
     exit 1
 fi
 

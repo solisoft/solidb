@@ -122,6 +122,25 @@ async fn get_slow_queries(app: &axum::Router, token: &str, db_name: &str) -> Vec
     json["result"].as_array().cloned().unwrap_or_default()
 }
 
+/// The slow-query log of `db_name` once it holds an entry `wanted` accepts,
+/// or what it holds after five seconds: the log is written by a background
+/// task, which a fixed pause outran on a loaded machine (card #1174).
+async fn wait_for_slow_queries(
+    app: &axum::Router,
+    token: &str,
+    db_name: &str,
+    wanted: impl Fn(&Value) -> bool,
+) -> Vec<Value> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let found = get_slow_queries(app, token, db_name).await;
+        if found.iter().any(&wanted) || std::time::Instant::now() >= deadline {
+            return found;
+        }
+        tokio::time::sleep(tokio::time::Duration::from_millis(20)).await;
+    }
+}
+
 // ============================================================================
 // Slow Query Logging Tests
 // ============================================================================
@@ -136,7 +155,8 @@ async fn test_fast_query_not_logged() {
     let result = execute_query(&app, &token, "fastdb", "RETURN 1 + 1").await;
     assert_eq!(result["result"][0], 2.0);
 
-    // Wait for async logging to complete
+    // An absence cannot be waited for: give the background logger the time
+    // it takes for a slow query, then check nothing came.
     tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
 
     // Check _slow_queries - should be empty or not exist
@@ -165,12 +185,9 @@ async fn test_slow_query_logged() {
     let exec_time = result["executionTimeMs"].as_f64().unwrap_or(0.0);
     println!("Insert query execution time: {}ms", exec_time);
 
-    // Wait for async logging to complete
-    tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-
     // Only check for slow query log if the query actually took > 100ms
     if exec_time >= 100.0 {
-        let slow_queries = get_slow_queries(&app, &token, "slowdb").await;
+        let slow_queries = wait_for_slow_queries(&app, &token, "slowdb", |_| true).await;
         assert!(
             !slow_queries.is_empty(),
             "Slow query ({}ms) should be logged to _slow_queries",
@@ -224,11 +241,13 @@ async fn test_slow_query_document_structure() {
     let exec_time = result["executionTimeMs"].as_f64().unwrap_or(0.0);
     println!("Scan query execution time: {}ms", exec_time);
 
-    // Wait for async logging
-    tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-
     if exec_time >= 100.0 {
-        let slow_queries = get_slow_queries(&app, &token, "structdb").await;
+        let slow_queries = wait_for_slow_queries(&app, &token, "structdb", |sq| {
+            sq["query"]
+                .as_str()
+                .is_some_and(|q| q.contains("FILTER item.payload"))
+        })
+        .await;
 
         // Find the scan query in slow_queries
         let scan_log = slow_queries.iter().find(|sq| {
@@ -276,11 +295,14 @@ async fn test_slow_queries_collection_created_automatically() {
     let exec_time = result["executionTimeMs"].as_f64().unwrap_or(0.0);
     println!("Insert query execution time: {}ms", exec_time);
 
-    // Wait for potential async logging
-    tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-
-    // Try to query the _slow_queries collection
-    let slow_queries = get_slow_queries(&app, &token, "autodb").await;
+    // Try to query the _slow_queries collection; a slow query's entry is
+    // waited for, a fast one's absence only given the logger's time.
+    let slow_queries = if exec_time >= 100.0 {
+        wait_for_slow_queries(&app, &token, "autodb", |_| true).await
+    } else {
+        tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+        get_slow_queries(&app, &token, "autodb").await
+    };
 
     // If query was slow (>= 100ms), collection should exist and have entries
     // If query was fast (< 100ms), collection might not exist (empty result)
@@ -367,7 +389,8 @@ async fn test_queries_reading_slow_log_are_never_logged() {
     let exec_time = result["executionTimeMs"].as_f64().unwrap_or(0.0);
     println!("Self-referencing query execution time: {}ms", exec_time);
 
-    // Wait for any (incorrect) async logging to land before asserting.
+    // An absence cannot be waited for: give any (incorrect) async logging
+    // the time it takes, then check nothing came.
     tokio::time::sleep(tokio::time::Duration::from_millis(300)).await;
 
     let slow_queries = get_slow_queries(&app, &token, "selfrefdb").await;
