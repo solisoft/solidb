@@ -800,6 +800,27 @@ impl Column {
         }
     }
 
+    /// Add the row at `at` to `sum` as the number it holds: an integer as
+    /// an integer, so that a SUM of integers stays one. Returns whether it
+    /// held a number.
+    pub fn add_to_sum(&self, at: usize, sum: &mut solidb_types::ExactSum) -> bool {
+        if self.nulls.as_ref().is_some_and(|nulls| nulls[at]) {
+            return false;
+        }
+        match &self.data {
+            ColData::Int(values) => sum.add_i64(values[at]),
+            ColData::Float(values) => sum.add(values[at]),
+            ColData::Mixed { values, ints } if ints[at] => sum.add_i64(values[at] as i64),
+            ColData::Mixed { values, .. } => sum.add(values[at]),
+            ColData::Json(values) => match serde_json::from_str::<Value>(&values[at]) {
+                Ok(Value::Number(n)) => sum.add_number(&n),
+                _ => return false,
+            },
+            ColData::Str { .. } | ColData::Bool(_) => return false,
+        }
+        true
+    }
+
     /// The value of the row at `at` as a float, as `Value::as_f64` gives it:
     /// `None` for anything but a number.
     pub fn number(&self, at: usize) -> Option<f64> {

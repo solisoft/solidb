@@ -352,6 +352,16 @@ fn an_index_survives_the_removal_of_the_oldest_rows() {
 }
 
 /// `op` of `value` over `rows`, as the collection reports it.
+fn exact(rows: &[&Value]) -> solidb_types::ExactSum {
+    let mut sum = solidb_types::ExactSum::default();
+    for row in rows {
+        if let Value::Number(n) = &row["value"] {
+            sum.add_number(n);
+        }
+    }
+    sum
+}
+
 fn aggregate_of(rows: &[&Value], op: AggregateOp) -> Value {
     let numbers: Vec<f64> = rows
         .iter()
@@ -359,9 +369,13 @@ fn aggregate_of(rows: &[&Value], op: AggregateOp) -> Value {
         .collect();
     match op {
         AggregateOp::Count => json!(rows.len()),
-        AggregateOp::Sum => json!(numbers.iter().sum::<f64>()),
+        // Exactly, an integer total staying one: what the row path's SUM and
+        // AVG give (card #1229).
+        AggregateOp::Sum => exact(rows)
+            .integer()
+            .unwrap_or_else(|| json!(exact(rows).value())),
         AggregateOp::Avg if numbers.is_empty() => Value::Null,
-        AggregateOp::Avg => json!(numbers.iter().sum::<f64>() / numbers.len() as f64),
+        AggregateOp::Avg => json!(exact(rows).value() / numbers.len() as f64),
         AggregateOp::Min => numbers
             .iter()
             .copied()

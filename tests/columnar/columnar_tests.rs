@@ -466,7 +466,8 @@ fn test_aggregate_sum() {
     .unwrap();
 
     let sum = col.aggregate("age", AggregateOp::Sum).unwrap();
-    assert_eq!(sum, json!(60.0));
+    // A SUM of integers is an integer (card #1229).
+    assert_eq!(sum, json!(60));
 
     let sum_score = col.aggregate("score", AggregateOp::Sum).unwrap();
     assert_eq!(sum_score, json!(60.0));
@@ -874,7 +875,7 @@ fn test_empty_aggregation() {
     assert_eq!(count, json!(0));
 
     let sum = col.aggregate("age", AggregateOp::Sum).unwrap();
-    assert_eq!(sum, json!(0.0));
+    assert_eq!(sum, json!(0));
 }
 
 #[test]
@@ -973,7 +974,7 @@ fn rows_are_deleted_in_bulk_across_blocks_and_tail() {
         assert_eq!(ages, left.iter().map(|at| *at as i64).collect::<Vec<_>>());
         assert_eq!(
             col.aggregate("age", AggregateOp::Sum).unwrap(),
-            json!(left.iter().sum::<usize>() as f64)
+            json!(left.iter().sum::<usize>())
         );
     };
     check(&col);

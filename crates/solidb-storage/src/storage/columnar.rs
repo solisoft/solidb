@@ -3712,6 +3712,18 @@ impl Cell<'_> {
         }
     }
 
+    /// Add the value to `sum` as the number it is; whether it was one.
+    fn add_to_sum(&self, sum: &mut solidb_types::ExactSum) -> bool {
+        match self {
+            Cell::In(column, row) => column.add_to_sum(*row, sum),
+            Cell::Is(Value::Number(n)) => {
+                sum.add_number(n);
+                true
+            }
+            Cell::Is(_) | Cell::Null => false,
+        }
+    }
+
     /// As `Value::as_f64` of the value.
     fn number(&self) -> Option<f64> {
         match self {
@@ -3762,9 +3774,11 @@ impl KeyPart {
 struct Folded {
     /// Rows, nulls included.
     rows: u64,
-    /// Rows holding a number, and their sum in the order of the rows.
+    /// Rows holding a number, and their exact sum: an integer while every
+    /// one was, as the row path's SUM (card #1229: a plain float sum gave
+    /// `446.0` for integers and could differ from it in its last bits).
     numbers: u64,
-    sum: f64,
+    sum: solidb_types::ExactSum,
     min: Option<f64>,
     max: Option<f64>,
     /// The JSON text of each value seen, for COUNT_DISTINCT only.
@@ -3782,7 +3796,7 @@ impl Folded {
             _ => {
                 if let Some(number) = cell.number() {
                     self.numbers += 1;
-                    self.sum += number;
+                    cell.add_to_sum(&mut self.sum);
                     self.min = Some(self.min.map_or(number, |min| min.min(number)));
                     self.max = Some(self.max.map_or(number, |max| max.max(number)));
                 }
@@ -3793,7 +3807,7 @@ impl Folded {
     fn merge(&mut self, other: Folded) {
         self.rows += other.rows;
         self.numbers += other.numbers;
-        self.sum += other.sum;
+        self.sum.merge(&other.sum);
         self.min = match (self.min, other.min) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
@@ -3808,9 +3822,12 @@ impl Folded {
     fn result(&self, op: AggregateOp) -> Value {
         match op {
             AggregateOp::Count => Value::Number(self.rows.into()),
-            AggregateOp::Sum => json_number(self.sum),
+            AggregateOp::Sum => self
+                .sum
+                .integer()
+                .unwrap_or_else(|| json_number(self.sum.value())),
             AggregateOp::Avg if self.numbers == 0 => Value::Null,
-            AggregateOp::Avg => json_number(self.sum / self.numbers as f64),
+            AggregateOp::Avg => json_number(self.sum.value() / self.numbers as f64),
             AggregateOp::Min => self.min.map_or(Value::Null, json_number),
             AggregateOp::Max => self.max.map_or(Value::Null, json_number),
             AggregateOp::CountDistinct => Value::Number(self.distinct.len().into()),

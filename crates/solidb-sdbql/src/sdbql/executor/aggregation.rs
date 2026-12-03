@@ -145,11 +145,10 @@ impl<'a> QueryExecutor<'a> {
                 // Storage counts stored cells; with no nulls that is the
                 // non-null count.
                 (AggKind::CountNonNull, Some(_), Some(c)) if !c.nullable => AggregateOp::Count,
-                // SUM and AVG stay with the rows: storage adds the numbers
-                // as plain floats, where the row path keeps an exact sum
-                // and an integer total stays an integer (`446`, not
-                // `446.0`), so the column store's answer could differ in
-                // type or in its last bits (card #1188).
+                // Storage sums exactly, an integer total staying one, as the
+                // row path does (card #1229).
+                (AggKind::Sum, Some(_), _) => AggregateOp::Sum,
+                (AggKind::Avg, Some(_), _) => AggregateOp::Avg,
                 // Storage compares as f64 and returns a float: identical only
                 // for a float column.
                 (AggKind::Min, Some(_), Some(c)) if c.data_type == ColumnType::Float64 => {
@@ -2783,6 +2782,8 @@ mod column_store {
                 json!({"name": "f", "data_type": "float64", "nullable": true}),
                 json!({"name": "k", "data_type": "string", "nullable": false}),
                 json!({"name": "n", "data_type": "int64", "nullable": false}),
+                // Tenths: a float sum rounds them, an exact one does not.
+                json!({"name": "x", "data_type": "float64", "nullable": false}),
             ],
         )
         .unwrap();
@@ -2795,6 +2796,7 @@ mod column_store {
                     "f": if n % 13 == 0 { Value::Null } else { json!((n as f64) * 0.75 - 40.0) },
                     "k": format!("k{}", n % 9),
                     "n": n % 17,
+                    "x": (n as f64) * 0.1,
                 })
             })
             .collect();
@@ -2835,6 +2837,8 @@ mod column_store {
             "COUNT_DISTINCT(c.k)",
             "COUNT_DISTINCT(c.n)",
             "SUM(c.n)",
+            "SUM(c.x)",
+            "AVG(c.x)",
         ];
         let mut asked = 0;
         for agg in aggregates {
@@ -2861,10 +2865,11 @@ mod column_store {
                 "{agg}: rows {want:?}, column store {got:?}"
             );
         }
-        // COUNT(), COUNT and COUNT_DISTINCT of the columns without nulls,
-        // MIN and MAX of the float one; the rest is the row path's.
+        // SUM and AVG of every numeric column, COUNT(), COUNT and
+        // COUNT_DISTINCT of the columns without nulls, MIN and MAX of the
+        // float one; the rest is the row path's.
         assert_eq!(
-            asked, 6,
+            asked, 13,
             "the column store answered {asked} of the aggregates"
         );
     }

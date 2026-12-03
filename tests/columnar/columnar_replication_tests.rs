@@ -176,7 +176,8 @@ async fn http_create_insert_and_drop_reach_a_peer() {
     assert_eq!(on_b.count(), 10);
     assert_eq!(
         on_b.aggregate("value", AggregateOp::Sum).unwrap(),
-        json!(45.0)
+        json!(45),
+        "a SUM of integers is an integer (card #1229)"
     );
     assert_eq!(on_b.list_row_uuids().unwrap(), ids);
 
@@ -564,7 +565,7 @@ async fn http_deletes_and_truncate_reach_a_peer() {
             .unwrap()
             .aggregate("value", AggregateOp::Sum)
             .unwrap(),
-        json!(expected.iter().sum::<i64>() as f64)
+        json!(expected.iter().sum::<i64>())
     );
 
     let (status, body) = call(
