@@ -1259,4 +1259,82 @@ mod id_tests {
         assert_eq!(block.find("nope"), None);
         assert_eq!(block.find(&uuid::Uuid::from_u128(1).to_string()), None);
     }
+
+    mod properties {
+        use super::*;
+        use proptest::prelude::*;
+        use serde_json::json;
+
+        /// A cell: every kind a column holds, mixed within a column, or
+        /// absent (`None`).
+        fn cell() -> impl Strategy<Value = Option<Value>> {
+            let leaf = prop_oneof![
+                Just(Value::Null),
+                any::<bool>().prop_map(Value::Bool),
+                any::<i64>().prop_map(|n| json!(n)),
+                (0u64..u64::MAX).prop_map(|n| json!(n)),
+                prop_oneof![
+                    any::<f64>().prop_filter("finite", |f| f.is_finite()),
+                    Just(-0.0f64),
+                    Just(9_007_199_254_740_993.0f64),
+                ]
+                .prop_map(|f| json!(f)),
+                "\\PC{0,10}".prop_map(Value::String),
+            ];
+            let value = leaf.prop_recursive(2, 8, 3, |inner| {
+                prop_oneof![
+                    prop::collection::vec(inner.clone(), 0..3).prop_map(Value::Array),
+                    prop::collection::btree_map("[a-z]{1,3}", inner, 0..3)
+                        .prop_map(|m| Value::Object(m.into_iter().collect())),
+                ]
+            });
+            prop::option::weighted(0.9, value)
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(256))]
+
+            /// What is sealed is what a block reads back, and so is the
+            /// block stored and read again, compressed or not (card #1176).
+            #[test]
+            fn a_sealed_block_reads_back_its_rows(
+                table in prop::collection::vec(prop::collection::vec(cell(), 4), 1..60),
+                uuid_ids in any::<bool>(),
+                packed in any::<bool>(),
+            ) {
+                let names: Vec<String> = ["a", "b", "c", "d"].map(str::to_string).to_vec();
+                let rows: Vec<(String, Map<String, Value>)> = table
+                    .iter()
+                    .enumerate()
+                    .map(|(i, cells)| {
+                        let id = if uuid_ids {
+                            format!("0193a5b0-0000-7000-8000-{i:012x}")
+                        } else {
+                            format!("k{i:05}")
+                        };
+                        let row = names
+                            .iter()
+                            .zip(cells)
+                            .filter_map(|(n, c)| c.clone().map(|v| (n.clone(), v)))
+                            .collect();
+                        (id, row)
+                    })
+                    .collect();
+                let want = |at: usize| -> Map<String, Value> {
+                    names
+                        .iter()
+                        .map(|n| (n.clone(), rows[at].1.get(n).cloned().unwrap_or(Value::Null)))
+                        .collect()
+                };
+                let sealed = ColBlock::seal(&names, &rows);
+                let read = ColBlock::decode(sealed.encode(packed).unwrap()).unwrap();
+                prop_assert_eq!(read.len(), rows.len());
+                for (at, (id, _)) in rows.iter().enumerate() {
+                    prop_assert_eq!(&sealed.row(at), &want(at), "sealed, row {}", at);
+                    prop_assert_eq!(&read.row(at), &want(at), "read back, row {}", at);
+                    prop_assert_eq!(&read.uuids().text(at), id);
+                }
+            }
+        }
+    }
 }

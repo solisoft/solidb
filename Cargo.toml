@@ -70,7 +70,10 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 # JSON serialization
 serde = { version = "1.0", features = ["derive"] }
 serde_urlencoded = "0.7"
-serde_json = "1.0"
+# float_roundtrip: a float in a JSON body (HTTP API) or in a columnar
+# block's JSON text is read back to the last bit. Without it 1.6433118438340684e215
+# was stored as …686e215 (card #1176).
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 # Hasher for SDBQL row contexts (per-row map, SipHash showed up at ~5%).
 foldhash = "0.2"
 serde_bytes = "0.11"

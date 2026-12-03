@@ -996,3 +996,66 @@ async fn test_fulltext_index_options_api() {
     assert_eq!(idx["fold_accents"], json!(true), "{listing}");
     assert_eq!(idx["min_length"], json!(4), "{listing}");
 }
+
+/// A float sent in a JSON body is stored to the last bit (card #1176):
+/// without serde_json's float_roundtrip, 1.6433118438340684e215 came back
+/// as 1.6433118438340686e215.
+#[tokio::test]
+async fn a_float_in_a_json_body_is_kept_to_the_last_bit() {
+    let (app, _tmp, token) = create_test_app();
+    let send = |method: &str, uri: &str, body: String| {
+        Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("Content-Type", "application/json")
+            .header("Authorization", auth_header(&token))
+            .body(Body::from(body))
+            .unwrap()
+    };
+    let base = "/_api/database/_system";
+    let response = app
+        .clone()
+        .oneshot(send(
+            "POST",
+            &format!("{base}/collection"),
+            r#"{"name":"floats"}"#.to_string(),
+        ))
+        .await
+        .unwrap();
+    assert!(response.status().is_success());
+    let sent = [
+        "1.6433118438340684e+215",
+        "2.2250738585072014e-308",
+        "0.1",
+        "9007199254740993.0",
+        "5e-324",
+    ];
+    let body = format!(r#"{{"_key":"x","v":[{}]}}"#, sent.join(","));
+    let response = app
+        .clone()
+        .oneshot(send("POST", &format!("{base}/document/floats"), body))
+        .await
+        .unwrap();
+    assert!(response.status().is_success());
+    let response = app
+        .clone()
+        .oneshot(send(
+            "GET",
+            &format!("{base}/document/floats/x"),
+            String::new(),
+        ))
+        .await
+        .unwrap();
+    let doc = response_json(response).await;
+    let got: Vec<u64> = doc["v"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_f64().unwrap().to_bits())
+        .collect();
+    let want: Vec<u64> = sent
+        .iter()
+        .map(|s| s.parse::<f64>().unwrap().to_bits())
+        .collect();
+    assert_eq!(got, want);
+}

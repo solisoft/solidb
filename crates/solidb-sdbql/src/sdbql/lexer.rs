@@ -205,6 +205,27 @@ impl Lexer {
                 has_dot = true;
                 num_str.push(ch);
                 self.advance();
+            } else if (ch == 'e' || ch == 'E') && !num_str.is_empty() {
+                // An exponent (`1e3`, `2.5E-4`, `6e+2`), as JSON and AQL
+                // write one: only with a digit after the `e` and its sign,
+                // so nothing that read before reads differently. Through
+                // 3.3 `1e3` was refused (card #1176).
+                let at = |k: usize| self.input.get(self.position + k).copied();
+                let signed = matches!(at(1), Some('+') | Some('-'));
+                let digit_at = if signed { 2 } else { 1 };
+                if !at(digit_at).is_some_and(|c| c.is_ascii_digit()) {
+                    break;
+                }
+                for _ in 0..digit_at {
+                    num_str.push(self.current_char.unwrap_or('e'));
+                    self.advance();
+                }
+                while let Some(d) = self.current_char.filter(char::is_ascii_digit) {
+                    num_str.push(d);
+                    self.advance();
+                }
+                has_dot = true;
+                break;
             } else {
                 break;
             }
@@ -838,6 +859,27 @@ mod tests {
         assert_eq!(tokenize("3.125")[0], Token::Float(3.125));
         assert_eq!(tokenize("0.5")[0], Token::Float(0.5));
         assert_eq!(tokenize("100.0")[0], Token::Float(100.0));
+    }
+
+    /// Exponents, as JSON and AQL write them (card #1176), to the last bit;
+    /// an `e` with no digit after it is left to what follows.
+    #[test]
+    fn test_exponents() {
+        assert_eq!(tokenize("1e3")[0], Token::Float(1000.0));
+        assert_eq!(tokenize("1.5E-3")[0], Token::Float(0.0015));
+        assert_eq!(tokenize("2e+2")[0], Token::Float(200.0));
+        assert_eq!(
+            tokenize("1.6433118438340684e215")[0],
+            Token::Float(1.6433118438340684e215)
+        );
+        assert_eq!(
+            tokenize("2.2250738585072014e-308")[0],
+            Token::Float(f64::MIN_POSITIVE)
+        );
+        // No digit after the `e`: the number ends before it.
+        assert_eq!(tokenize("3e")[0], Token::Integer(3));
+        assert_eq!(tokenize("3e-x")[0], Token::Integer(3));
+        assert_eq!(tokenize("1..2e1")[0], Token::Integer(1));
     }
 
     #[test]
