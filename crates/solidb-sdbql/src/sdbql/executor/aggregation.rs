@@ -1791,6 +1791,8 @@ impl AggregateAccumulator {
             // A subtotal's list is its detail groups' lists one after the
             // other, in the order of the groups, not the order the rows
             // arrived in: rows A1, B1, A2 give A1, A2, B1.
+            // Not `mergeable` (no shard or parallel COLLECT merges them),
+            // but ROLLUP folds its finer groups into the coarser ones.
             (Self::List(a), Self::List(b)) => {
                 a.extend(b);
                 0
@@ -2491,6 +2493,9 @@ mod tests {
             reversed: bool,
         ) -> Result<(), TestCaseError> {
             let kind = AggKind::resolve(function, true).unwrap();
+            // Only kinds a fold of this COLLECT may be merged with: a
+            // parallel COLLECT (`CollectFold::mergeable`) and the shards
+            // (`through_the_wire`) merge no other.
             prop_assume!(AggregateAccumulator::mergeable(kind));
             let one = fold_part(function, rows, 0);
             let one_failure = one.failure().map(str::to_string);

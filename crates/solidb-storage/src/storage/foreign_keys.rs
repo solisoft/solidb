@@ -990,4 +990,168 @@ mod tests {
             assert_eq!(max_cascade(), 100_000);
         }
     }
+
+    struct Shop {
+        engine: crate::storage::StorageEngine,
+        _tmp: tempfile::TempDir,
+    }
+
+    fn shop(on_delete: OnDelete) -> Shop {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let engine = crate::storage::StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+        engine.initialize().unwrap();
+        engine.create_database("app".to_string()).unwrap();
+        let db = engine.get_database("app").unwrap();
+        db.create_collection("customers".to_string(), None).unwrap();
+        db.create_collection("orders".to_string(), None).unwrap();
+        db.create_collection("notes".to_string(), None).unwrap();
+        let customers = db.get_collection("customers").unwrap();
+        let orders = db.get_collection("orders").unwrap();
+        customers.insert(json!({"_key": "alice"})).unwrap();
+        customers.insert(json!({"_key": "bob"})).unwrap();
+        orders
+            .add_foreign_key(crate::storage::collection::references::ForeignKeySpec::new(
+                "customer",
+                "customers",
+                on_delete,
+            ))
+            .unwrap();
+        orders
+            .insert(json!({"_key": "o1", "customer": "alice"}))
+            .unwrap();
+        Shop { engine, _tmp: tmp }
+    }
+
+    fn insert(collection: &str, key: &str, data: Value) -> Operation {
+        Operation::Insert {
+            database: "app".into(),
+            collection: collection.into(),
+            key: key.into(),
+            data,
+        }
+    }
+
+    fn delete(collection: &str, key: &str) -> Operation {
+        Operation::Delete {
+            database: "app".into(),
+            collection: collection.into(),
+            key: key.into(),
+            old_data: json!({}),
+        }
+    }
+
+    /// What a check leaves: the operations, where the cascaded ones start,
+    /// how many gates were held. The `Checked` is dropped here: it holds
+    /// the database's gates while it lives, and a second check would wait
+    /// on them.
+    struct Seen {
+        operations: Vec<Operation>,
+        cascaded_from: usize,
+        gates: usize,
+    }
+
+    fn check(shop: &Shop, ops: Vec<Operation>) -> DbResult<Seen> {
+        let db = shop.engine.get_database("app").unwrap();
+        let kv = db.get_collection("orders").unwrap().db.clone();
+        let checked = check_operations(&kv, ops, &|name: &str| db.get_collection(split(name).1))?;
+        Ok(Seen {
+            gates: checked.gates.len(),
+            cascaded_from: checked.cascaded_from,
+            operations: checked.operations,
+        })
+    }
+
+    fn refused(result: DbResult<Seen>) -> bool {
+        matches!(result, Err(DbError::ConflictError(m)) if m.starts_with("Foreign key violation"))
+    }
+
+    /// One write checked as a whole (card #1188: `check_operations` had 21
+    /// survivors of the mutation pass): a parent it inserts exists, one it
+    /// deletes does not, and a delete is refused, cascaded or nulled.
+    #[test]
+    fn a_write_is_checked_as_a_whole() {
+        let restrict = shop(OnDelete::Restrict);
+        // A child of a missing parent; of one inserted by the same write.
+        assert!(refused(check(
+            &restrict,
+            vec![insert("orders", "o2", json!({"customer": "carol"}))]
+        )));
+        let both = check(
+            &restrict,
+            vec![
+                insert("customers", "carol", json!({})),
+                insert("orders", "o2", json!({"customer": "carol"})),
+            ],
+        )
+        .unwrap();
+        assert_eq!((both.operations.len(), both.cascaded_from), (2, 2));
+        assert!(check(
+            &restrict,
+            vec![insert("orders", "o3", json!({"customer": "bob"}))]
+        )
+        .is_ok());
+        // A parent still referred to; deleted with its child; deleted and
+        // inserted again by the same write; one nobody refers to.
+        assert!(refused(check(
+            &restrict,
+            vec![delete("customers", "alice")]
+        )));
+        assert!(check(
+            &restrict,
+            vec![delete("customers", "alice"), delete("orders", "o1")]
+        )
+        .is_ok());
+        assert!(check(
+            &restrict,
+            vec![
+                delete("customers", "alice"),
+                insert("customers", "alice", json!({}))
+            ]
+        )
+        .is_ok());
+        assert!(check(&restrict, vec![delete("customers", "bob")]).is_ok());
+        // A child left pointing at a parent the same write deletes.
+        assert!(refused(check(
+            &restrict,
+            vec![
+                delete("customers", "bob"),
+                insert("orders", "o4", json!({"customer": "bob"}))
+            ]
+        )));
+        // Collections with no constraint: untouched, no gate taken.
+        let free = check(
+            &restrict,
+            vec![insert("notes", "n1", json!({"customer": "nobody"}))],
+        )
+        .unwrap();
+        assert_eq!(
+            (free.operations.len(), free.cascaded_from, free.gates),
+            (1, 1, 0)
+        );
+
+        // CASCADE: the child's delete follows the parent's.
+        let cascade = shop(OnDelete::Cascade);
+        let done = check(&cascade, vec![delete("customers", "alice")]).unwrap();
+        assert_eq!((done.operations.len(), done.cascaded_from), (2, 1));
+        assert!(
+            matches!(&done.operations[1], Operation::Delete { collection, key, .. } if collection == "orders" && key == "o1")
+        );
+
+        // SET NULL: the child is updated with the field null.
+        let set_null = shop(OnDelete::SetNull);
+        let done = check(&set_null, vec![delete("customers", "alice")]).unwrap();
+        assert_eq!(done.cascaded_from, 1);
+        match &done.operations[1] {
+            Operation::Update {
+                collection,
+                key,
+                new_data,
+                ..
+            } => {
+                assert_eq!((collection.as_str(), key.as_str()), ("orders", "o1"));
+                assert_eq!(new_data["customer"], Value::Null);
+            }
+            other => panic!("expected the child's update, got {other:?}"),
+        }
+    }
 }
