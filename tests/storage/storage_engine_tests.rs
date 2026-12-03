@@ -888,3 +888,49 @@ fn test_engine_level_delete_deregisters() {
     engine.delete_collection("_system:direct").unwrap();
     assert!(!db.list_collections().contains(&"direct".to_string()));
 }
+
+/// Documents awaiting an embedding when the process stopped are embedded
+/// after it starts again (card #1186): their markers are on disk, and the
+/// worker's in-memory "any work?" gauge, which a new process starts at
+/// zero, counts them at startup. Clearing a marker an earlier process left
+/// does not wrap the gauge below zero.
+#[test]
+fn embeddings_left_pending_are_counted_again_at_startup() {
+    use solidb::storage::collection::vector::{pending_embed_count, release_pending_embed};
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = tmp.path().to_str().unwrap().to_string();
+    {
+        let engine = StorageEngine::new(&path).unwrap();
+        engine.initialize().unwrap();
+        let db = engine.get_database("_system").unwrap();
+        db.create_collection("docs".to_string(), None).unwrap();
+        let docs = db.get_collection("docs").unwrap();
+        docs.mark_embed_pending("idx", "a");
+        docs.mark_embed_pending("idx", "b");
+        assert_eq!(docs.count_embed_pending(), 2);
+        // Stopped without a clean shutdown, as a kill would.
+    }
+    // A new process: its gauge starts at zero.
+    release_pending_embed(pending_embed_count());
+    let engine = StorageEngine::new(&path).unwrap();
+    engine.initialize().unwrap();
+    assert!(
+        pending_embed_count() >= 2,
+        "the markers on disk are counted: {}",
+        pending_embed_count()
+    );
+    // Cleared once the gauge no longer counts them: it stays at zero.
+    release_pending_embed(pending_embed_count());
+    let docs = engine
+        .get_database("_system")
+        .unwrap()
+        .get_collection("docs")
+        .unwrap();
+    docs.clear_embed_pending("idx", "a");
+    assert!(
+        pending_embed_count() < 1 << 32,
+        "wrapped: {}",
+        pending_embed_count()
+    );
+    assert_eq!(docs.count_embed_pending(), 1);
+}

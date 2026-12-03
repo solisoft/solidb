@@ -252,6 +252,13 @@ impl StorageEngine {
             self.rebuild_all_vector_indexes();
         }
 
+        // Documents still awaiting an embedding: their markers are on disk,
+        // the worker's "any work?" gauge is in memory. Started at zero, it
+        // kept the worker on its fast path, so what a restart (clean or
+        // not) left pending was embedded only once some later write marked
+        // a document (card #1186).
+        self.count_pending_embeds();
+
         // Adopt any column family with no registry entry — created by a
         // pre-registry binary, or by a run that crashed between `create_cf`
         // and the entry write. This is what lets listing trust the registry.
@@ -314,6 +321,26 @@ impl StorageEngine {
 
     /// [`Collection::rebuild_vector_indexes`] on every collection that has a
     /// vector index.
+    /// Add the embedding markers on disk to the process-wide gauge: one
+    /// prefix seek per collection.
+    fn count_pending_embeds(&self) {
+        let mut found = 0u64;
+        for db_name in self.list_databases() {
+            let Ok(db) = self.get_database(&db_name) else {
+                continue;
+            };
+            for coll_name in db.list_collections() {
+                if let Ok(coll) = db.system_collection(&coll_name) {
+                    found += coll.count_embed_pending() as u64;
+                }
+            }
+        }
+        if found > 0 {
+            super::collection::vector::note_pending_embeds(found);
+            tracing::info!("{found} documents still await an embedding");
+        }
+    }
+
     fn rebuild_all_vector_indexes(&self) {
         let started = std::time::Instant::now();
         let mut rebuilt = 0;

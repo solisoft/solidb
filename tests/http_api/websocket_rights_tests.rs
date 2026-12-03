@@ -220,3 +220,93 @@ async fn a_subscriber_leaving_mid_stream_leaves_nothing_behind() {
     let want: Vec<String> = (0..20).map(|i| format!("burst{i}")).collect();
     assert_eq!(seen, want);
 }
+
+/// Resident memory of this process, in bytes (Linux).
+fn rss() -> u64 {
+    let statm = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+    let pages: u64 = statm
+        .split_whitespace()
+        .nth(1)
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(0);
+    pages * 4096
+}
+
+/// Many subscribers that never read cost a bounded amount of memory, do
+/// not hold the writers back, and do not keep a reading subscriber from
+/// the stream (card #1186): each stage between a collection and a socket
+/// is a bounded channel (broadcast 100, subscription 1,000, connection
+/// 1,000), and a subscriber that falls behind loses events, told how many.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn slow_subscribers_cost_bounded_memory() {
+    let app = spawn().await;
+    let token = common::seed_user_token(&app.engine, "slow", &["viewer"]);
+    let notes = app
+        .engine
+        .get_database("_system")
+        .unwrap()
+        .get_collection("notes")
+        .unwrap();
+    let subscribe = json!({"type": "subscribe", "collection": "notes", "database": "_system"});
+    let mut slow = Vec::new();
+    for _ in 0..40 {
+        let mut ws = connect(&app, &token).await;
+        assert_eq!(ask(&mut ws, subscribe.clone()).await["type"], "subscribed");
+        slow.push(ws);
+    }
+    let mut fast = connect(&app, &token).await;
+    assert_eq!(
+        ask(&mut fast, subscribe.clone()).await["type"],
+        "subscribed"
+    );
+    let reader = tokio::spawn(async move {
+        loop {
+            let event = next_json(&mut fast).await;
+            if event["key"] == "last" {
+                return;
+            }
+        }
+    });
+
+    let before = rss();
+    let started = std::time::Instant::now();
+    let writer = notes.clone();
+    tokio::task::spawn_blocking(move || {
+        for i in 0..60_000 {
+            writer
+                .insert(json!({"_key": format!("n{i}"), "text": "a few words of a note"}))
+                .unwrap();
+        }
+        writer.insert(json!({"_key": "last"})).unwrap();
+    })
+    .await
+    .unwrap();
+    let took = started.elapsed();
+    let grew = rss().saturating_sub(before);
+    // Unbounded, 40 subscribers x 60,000 events would hold well over a
+    // gigabyte; bounded, a few thousand events each.
+    assert!(
+        grew < 400 << 20,
+        "resident memory grew by {} MB",
+        grew >> 20
+    );
+    assert!(
+        took < Duration::from_secs(60),
+        "60,000 writes took {took:?}"
+    );
+    tokio::time::timeout(Duration::from_secs(20), reader)
+        .await
+        .expect("the reading subscriber gets the last write")
+        .unwrap();
+    // A slow subscriber that reads at last is told it fell behind.
+    let mut lagged = false;
+    for _ in 0..3_000 {
+        let event = next_json(&mut slow[0]).await;
+        if event.get("missed").is_some() || event["type"] == "lagged" {
+            lagged = true;
+            break;
+        }
+    }
+    assert!(lagged, "a subscriber that fell behind is told so");
+    drop(slow);
+}

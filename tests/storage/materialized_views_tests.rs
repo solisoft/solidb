@@ -198,3 +198,65 @@ fn test_create_view_does_not_overwrite_materialized_view() {
     run(r#"RETURN CREATE_VIEW("people", {collection: "users"})"#).unwrap();
     run(r#"RETURN CREATE_VIEW("people", {collection: "users", fields: ["name"]})"#).unwrap();
 }
+
+/// A refresh cut short by a kill is redone once the server is back (card
+/// #1186): the schedule is kept in `_views`, and the worker's next-due map,
+/// in memory, starts empty, so a view an hour from its next refresh is
+/// refreshed on the worker's first pass after a restart, not an hour later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scheduled_view_cut_short_is_refreshed_after_a_restart() {
+    use solidb::queue::QueueWorker;
+    use solidb::scripting::ScriptStats;
+    let dir = tempdir().unwrap();
+    let count = |engine: &StorageEngine| -> Value {
+        let executor = QueryExecutor::with_database(engine, "_system".to_string());
+        let mut parser = Parser::new("FOR v IN hourly COLLECT WITH COUNT INTO n RETURN n").unwrap();
+        executor.execute(&parser.parse().unwrap()).unwrap()[0].clone()
+    };
+    {
+        let engine = StorageEngine::new(dir.path()).unwrap();
+        engine.initialize().unwrap();
+        let db = engine.get_database("_system").unwrap();
+        db.create_collection("readings".to_string(), None).unwrap();
+        let readings = db.get_collection("readings").unwrap();
+        for i in 0..10 {
+            readings.insert(json!({"n": i})).unwrap();
+        }
+        let executor = QueryExecutor::with_database(&engine, "_system".to_string());
+        let mut parser = Parser::new(
+            "CREATE MATERIALIZED VIEW hourly REFRESH \"1h\" AS FOR r IN readings RETURN r",
+        )
+        .unwrap();
+        executor.execute(&parser.parse().unwrap()).unwrap();
+        assert_eq!(count(&engine), json!(10));
+        // More rows, then a refresh killed after it emptied the view.
+        for i in 10..25 {
+            readings.insert(json!({"n": i})).unwrap();
+        }
+        db.get_collection("hourly").unwrap().truncate().unwrap();
+        assert_eq!(count(&engine), json!(0));
+        // No clean shutdown: the process is gone.
+    }
+    let engine = Arc::new(StorageEngine::new(dir.path()).unwrap());
+    engine.initialize().unwrap();
+    let worker = Arc::new(QueueWorker::new(
+        engine.clone(),
+        Arc::new(ScriptStats::default()),
+    ));
+    let notify = worker.notifier();
+    let running = tokio::spawn(worker.clone().start());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let _ = notify.send(());
+        if count(&engine) == json!(25) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the view holds {} rows 20 s after the restart, not 25",
+            count(&engine)
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    running.abort();
+}

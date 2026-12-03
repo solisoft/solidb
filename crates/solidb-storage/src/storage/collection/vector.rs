@@ -988,7 +988,11 @@ impl Collection {
         if matches!(self.db.get_ks(&cf, key.as_bytes()), Ok(Some(_)))
             && self.db.delete_ks(&cf, key.as_bytes()).is_ok()
         {
-            PENDING_EMBED_COUNT.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+            // Saturating: a marker left by an earlier process is not in the
+            // gauge until startup counts it, and a plain `fetch_sub` from 0
+            // wrapped to u64::MAX, after which every worker tick swept every
+            // collection (card #1186).
+            super::saturating_sub_u64(&PENDING_EMBED_COUNT, 1);
         }
     }
 
@@ -1042,6 +1046,13 @@ static PENDING_EMBED_COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::At
 /// Number of documents currently awaiting auto-embedding, process-wide (approximate).
 pub fn pending_embed_count() -> u64 {
     PENDING_EMBED_COUNT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Add `n` markers found on disk to the process-wide gauge (startup).
+pub fn note_pending_embeds(n: u64) {
+    if n > 0 {
+        PENDING_EMBED_COUNT.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// Retire `n` from the process-wide pending gauge, saturating at zero.
