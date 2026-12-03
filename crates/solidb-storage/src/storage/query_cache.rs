@@ -416,3 +416,61 @@ pub fn invalidate_database(db_name: &str) {
 pub fn invalidate_all() {
     get_query_cache().invalidate_all();
 }
+
+/// The cache's bounds (card #1189): however many distinct queries come, it
+/// holds at most `max_entries` results and an index entry per collection it
+/// still holds a result for; an entry past its TTL is not served; an
+/// invalidation leaves nothing of the collection, in the entries or the
+/// index.
+#[cfg(test)]
+mod bounds_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn key(db: &str, colls: &str, n: usize) -> String {
+        format!("{db}/{colls}:{n:016x}")
+    }
+
+    #[test]
+    fn distinct_queries_never_grow_it_past_its_bound() {
+        let cache = QueryCache::new(64, 60);
+        for n in 0..10_000 {
+            let coll = format!("c{}", n % 300);
+            cache.put(key("db", &coll, n), vec![json!(n)]);
+            let stats = cache.stats();
+            assert!(stats.entries <= 64, "{} entries at {n}", stats.entries);
+            assert!(
+                cache.index_len() <= 64,
+                "{} index sets at {n}",
+                cache.index_len()
+            );
+        }
+    }
+
+    #[test]
+    fn an_entry_past_its_ttl_is_not_served() {
+        let cache = QueryCache::new(16, 0);
+        cache.put(key("db", "c", 1), vec![json!(1)]);
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(cache.get(&key("db", "c", 1)).is_none());
+    }
+
+    #[test]
+    fn an_invalidation_leaves_nothing_of_its_collection() {
+        let cache = QueryCache::new(1_000, 60);
+        for n in 0..200 {
+            cache.put(
+                key("db", if n % 2 == 0 { "a" } else { "a,b" }, n),
+                vec![json!(n)],
+            );
+        }
+        cache.invalidate_collection("a");
+        assert_eq!(cache.stats().entries, 0);
+        assert_eq!(cache.index_len(), 0, "an index set outlived its entries");
+        cache.put(key("db", "b", 1), vec![json!(1)]);
+        cache.put(key("other", "b", 2), vec![json!(2)]);
+        cache.invalidate_database("db");
+        assert!(cache.get(&key("db", "b", 1)).is_none());
+        assert!(cache.get(&key("other", "b", 2)).is_some());
+    }
+}
