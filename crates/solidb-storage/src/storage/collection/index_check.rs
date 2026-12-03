@@ -464,8 +464,9 @@ mod tests {
         assert!(report.consistent, "{report:?}");
         assert_eq!(report.documents, 51);
         assert_eq!(check(&report, "by_email").entries, 50);
-        // The TTL index is not one this reads.
-        assert_eq!(report.not_checked, ["ttl"]);
+        // The TTL index is read too (card #1177): nothing is left unchecked.
+        assert!(report.not_checked.is_empty(), "{:?}", report.not_checked);
+        assert!(check(&report, "ttl").is_consistent());
     }
 
     #[test]
