@@ -5059,6 +5059,7 @@ dependencies = [
  "opentelemetry",
  "parking_lot",
  "parquet",
+ "proptest",
  "rand 0.8.7",
  "rayon",
  "reqwest 0.13.2",
