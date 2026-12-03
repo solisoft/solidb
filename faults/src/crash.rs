@@ -18,7 +18,8 @@
 //! - **Indexes** agree with the documents: the keys a persistent index finds
 //!   for a writer are exactly those its key range holds, a unique index finds
 //!   its one document and refuses a duplicate, and the collection count
-//!   equals the documents present.
+//!   equals the documents present. The index checker (`check_indexes`)
+//!   must find every index of both collections consistent.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -647,6 +648,30 @@ async fn check(
             v.push(format!(
                 "{coll}: COLLECT WITH COUNT says {counted}, the writers' key ranges hold {want}"
             ));
+        }
+    }
+    // The index checker agrees (card #1177): after the kill and the
+    // restart, every index of both collections holds exactly what the
+    // documents call for, with no unique value held twice.
+    for coll in ["txdocs", "singles"] {
+        let report = c.check_indexes(DB, coll).await?;
+        if report["consistent"] != json!(true) {
+            for index in report["indexes"].as_array().into_iter().flatten() {
+                let n = |what: &str| index[what]["count"].as_u64().unwrap_or(0);
+                if n("missing") + n("stale") + n("duplicates") > 0 {
+                    v.push(format!(
+                        "{coll}: /check finds index {} inconsistent: {} missing, {} stale, {} duplicated (e.g. {})",
+                        index["name"],
+                        n("missing"),
+                        n("stale"),
+                        n("duplicates"),
+                        index["missing"]["sample"]
+                            .get(0)
+                            .or(index["stale"]["sample"].get(0))
+                            .unwrap_or(&Value::Null)
+                    ));
+                }
+            }
         }
     }
     stats["singles_present"] = json!(singles_present);
