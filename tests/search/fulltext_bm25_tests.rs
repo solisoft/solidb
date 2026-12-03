@@ -218,3 +218,112 @@ fn bm25_function_weighs_terms_by_the_collection() {
         got["a"]
     );
 }
+
+/// BM25 by hand: Lucene's idf, k1 = 1.5, b = 0.75, and each field's length
+/// over the average length of that field across the collection (card
+/// #1222: it was the average of the candidates scored, so a two-word query
+/// mixed a word of short documents and a word of long ones otherwise).
+fn bm25_by_hand(corpus: &[(&str, &str)], terms: &[&str], key: &str) -> f64 {
+    let words = |t: &str| t.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+    let n = corpus.len() as f64;
+    let avg = corpus.iter().map(|(_, t)| words(t).len()).sum::<usize>() as f64 / n;
+    let doc = words(corpus.iter().find(|(k, _)| *k == key).unwrap().1);
+    terms
+        .iter()
+        .map(|term| {
+            let df = corpus
+                .iter()
+                .filter(|(_, t)| words(t).iter().any(|w| w == term))
+                .count() as f64;
+            let tf = doc.iter().filter(|w| w == term).count() as f64;
+            if tf == 0.0 {
+                return 0.0;
+            }
+            let idf = (1.0 + (n - df + 0.5) / (df + 0.5)).ln();
+            let norm = 1.5 * (1.0 - 0.75 + 0.75 * doc.len() as f64 / avg);
+            idf * tf * 2.5 / (tf + norm)
+        })
+        .sum()
+}
+
+#[test]
+fn scores_are_bm25_over_the_collection() {
+    let mut corpus: Vec<(String, String)> = vec![
+        ("a1".into(), "alpha beta".into()),
+        ("a2".into(), "alpha alpha gamma".into()),
+        (
+            "o1".into(),
+            "omega delta delta delta delta delta delta delta delta delta delta delta".into(),
+        ),
+        (
+            "o2".into(),
+            "omega omega epsilon epsilon epsilon epsilon epsilon epsilon epsilon epsilon epsilon"
+                .into(),
+        ),
+        ("ao".into(), "alpha omega theta theta theta".into()),
+    ];
+    for i in 0..20 {
+        corpus.push((
+            format!("f{i}"),
+            "filler words that hold neither term of the query here".into(),
+        ));
+    }
+    let corpus: Vec<(&str, &str)> = corpus
+        .iter()
+        .map(|(k, t)| (k.as_str(), t.as_str()))
+        .collect();
+    let (_engine, chunks, _tmp) = engine_with(&corpus);
+    for (query, terms) in [
+        ("alpha omega", vec!["alpha", "omega"]),
+        ("alpha", vec!["alpha"]),
+        ("omega", vec!["omega"]),
+    ] {
+        let hits = chunks.fulltext_search(query, None, 10).unwrap();
+        assert!(!hits.is_empty(), "{query}");
+        for hit in &hits {
+            let want = bm25_by_hand(&corpus, &terms, &hit.doc_key);
+            assert!(
+                (hit.score - want).abs() <= 1e-9 * want.abs().max(1.0),
+                "{query}: {} scored {}, BM25 gives {want}",
+                hit.doc_key,
+                hit.score
+            );
+        }
+    }
+    // A document's score for a word does not depend on the other words
+    // asked with it.
+    let alone = chunks.fulltext_search("alpha", None, 10).unwrap();
+    let mixed = chunks.fulltext_search("alpha omega", None, 10).unwrap();
+    let a1 = |hits: &[solidb::storage::FulltextMatch]| {
+        hits.iter().find(|h| h.doc_key == "a1").unwrap().score
+    };
+    assert!((a1(&alone) - a1(&mixed)).abs() < 1e-12);
+}
+
+/// The average follows the writes.
+#[test]
+fn the_average_length_follows_the_writes() {
+    let (_engine, chunks, _tmp) = engine_with(&[("a", "alpha beta"), ("b", "gamma delta")]);
+    let before = chunks.fulltext_search("alpha", None, 10).unwrap()[0].score;
+    chunks
+        .insert(json!({"_key": "long", "text": "zeta zeta zeta zeta zeta zeta zeta zeta zeta zeta zeta zeta"}))
+        .unwrap();
+    let after = chunks.fulltext_search("alpha", None, 10).unwrap()[0].score;
+    let corpus = [
+        ("a", "alpha beta"),
+        ("b", "gamma delta"),
+        (
+            "long",
+            "zeta zeta zeta zeta zeta zeta zeta zeta zeta zeta zeta zeta",
+        ),
+    ];
+    let want = bm25_by_hand(&corpus, &["alpha"], "a");
+    assert!(
+        (after - want).abs() <= 1e-9 * want,
+        "{after} against {want}"
+    );
+    assert!(
+        after > before,
+        "a short document weighs more beside a long one"
+    );
+}

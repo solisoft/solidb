@@ -212,9 +212,12 @@ impl Collection {
 /// that races a write is stored under a generation the write then moves
 /// past, and is recomputed on the next read instead of being trusted.
 #[derive(Default)]
-struct Completeness {
-    generation: std::sync::atomic::AtomicU64,
+pub(super) struct Completeness {
+    pub(super) generation: std::sync::atomic::AtomicU64,
     answers: DashMap<String, (u64, bool)>,
+    /// The average field lengths of each fulltext index, by index name
+    /// (see `Collection::fulltext_avg_lengths`).
+    pub(super) ft_lengths: DashMap<String, super::fulltext::FieldLengths>,
 }
 
 struct CompletenessEntry {
@@ -229,7 +232,7 @@ static COMPLETENESS: Lazy<DashMap<CacheKey, CompletenessEntry>> = Lazy::new(Dash
 /// The live completeness state of a collection, created when absent or when
 /// the stored one belongs to a DB that died (its address reused) or to a
 /// column family whose name hashed the same.
-fn completeness(db: &Arc<DB>, cf_name: &str) -> Arc<Completeness> {
+pub(super) fn completeness(db: &Arc<DB>, cf_name: &str) -> Arc<Completeness> {
     let key = cache_key(db, cf_name);
     if let Some(entry) = COMPLETENESS.get(&key) {
         if entry.cf_name == cf_name

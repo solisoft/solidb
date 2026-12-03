@@ -17,7 +17,84 @@ const MAX_POSTINGS_PER_TERM: usize = 50_000;
 const MIN_SCORED_CANDIDATES: usize = 100;
 const MAX_SCORED_CANDIDATES: usize = 5_000;
 
+/// Documents read for the average field lengths BM25 normalises by: the
+/// whole collection up to this many, the first this many by key beyond.
+const LENGTH_SAMPLE: usize = 4_096;
+/// How long the lengths of a sampled collection serve after a write.
+const SAMPLED_LENGTHS_LIFE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The average length, in terms, of each field of a fulltext index over
+/// the collection, as read at a write generation.
+#[derive(Clone)]
+pub(crate) struct FieldLengths {
+    generation: u64,
+    read_at: std::time::Instant,
+    /// Whether every document was read: the averages are then exact.
+    whole: bool,
+    averages: Arc<HashMap<String, f64>>,
+}
+
 impl Collection {
+    /// The average length of each field of `index` over the collection,
+    /// which BM25 normalises a field's length by (card #1222: it was the
+    /// average of the candidates scored, so it moved with the query). Exact
+    /// up to [`LENGTH_SAMPLE`] documents, read again after each write;
+    /// beyond, the first documents by key, read again after a write once
+    /// [`SAMPLED_LENGTHS_LIFE`] passed.
+    pub(crate) fn fulltext_avg_lengths(
+        &self,
+        index: &FulltextIndex,
+    ) -> DbResult<Arc<HashMap<String, f64>>> {
+        let state = super::index_meta::completeness(&self.db, &self.name);
+        let generation = state.generation.load(std::sync::atomic::Ordering::Acquire);
+        if let Some(known) = state.ft_lengths.get(&index.name) {
+            if known.generation == generation
+                || (!known.whole && known.read_at.elapsed() < SAMPLED_LENGTHS_LIFE)
+            {
+                return Ok(known.averages.clone());
+            }
+        }
+        let top: Vec<String> = index
+            .fields
+            .iter()
+            .map(|f| f.split('.').next().unwrap_or(f).to_string())
+            .collect();
+        let mut sums: HashMap<&str, (usize, usize)> = HashMap::new();
+        let mut read = 0usize;
+        let mut whole = true;
+        self.for_each_doc_bytes(|bytes| {
+            if read == LENGTH_SAMPLE {
+                whole = false;
+                return Ok(false);
+            }
+            read += 1;
+            let doc = crate::storage::serializer::deserialize_doc_projected(bytes, &top)?;
+            for field in &index.fields {
+                if let Some(text) = extract_field_value(&doc, field).as_str() {
+                    let entry = sums.entry(field.as_str()).or_default();
+                    entry.0 += 1;
+                    entry.1 += tokenize_folded(text, index.fold_accents).len();
+                }
+            }
+            Ok(true)
+        })?;
+        let averages: HashMap<String, f64> = sums
+            .into_iter()
+            .map(|(field, (n, terms))| (field.to_string(), (terms as f64 / n as f64).max(1.0)))
+            .collect();
+        let averages = Arc::new(averages);
+        state.ft_lengths.insert(
+            index.name.clone(),
+            FieldLengths {
+                generation,
+                read_at: std::time::Instant::now(),
+                whole,
+                averages: averages.clone(),
+            },
+        );
+        Ok(averages)
+    }
+
     // ==================== Fulltext Index Operations ====================
 
     /// Get all fulltext indexes
@@ -492,12 +569,14 @@ impl Collection {
         ranked.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
         // 5. First pass: per candidate field, its length and how often each
-        // query term occurs in it. BM25 needs the average length before any
-        // score can be computed. Term strings come from `tokenize_folded`;
+        // query term occurs in it; BM25 divides it by the field's average
+        // length over the collection. Term strings come from `tokenize_folded`;
         // the span walk only supplies offsets, and only when it emits the
         // same terms, so a snippet cannot move a score. A field that fails
-        // the phrase is left out of this average.
+        // the phrase is left out.
         struct FieldStats {
+            /// The index, among `indexes`, and the field.
+            index: usize,
             name: String,
             len: usize,
             /// (index position, query term position, exact tf, fuzzy tf)
@@ -505,7 +584,6 @@ impl Collection {
             spans: Vec<(usize, usize)>,
         }
         let mut stats: Vec<(String, Vec<FieldStats>)> = Vec::with_capacity(ranked.len());
-        let (mut len_sum, mut len_count) = (0usize, 0usize);
         let mut scored = 0usize;
         for (doc_key, _) in ranked {
             if scored >= max_scored {
@@ -534,8 +612,7 @@ impl Collection {
                             .all(|(span, term)| span.term == *term);
                     // `None` means the phrase is off or vacuous (one word):
                     // spans stay every match. `Some` is the chosen occurrence.
-                    // A field that fails is skipped, so it cannot win and it
-                    // does not move the average length.
+                    // A field that fails is skipped, so it cannot win.
                     let phrase_tokens = if let Some(slop) = phrase_slop {
                         let seq = &phrase_terms[ix];
                         if seq.len() >= 2 {
@@ -549,8 +626,6 @@ impl Collection {
                     } else {
                         None
                     };
-                    len_sum += doc_terms.len();
-                    len_count += 1;
                     let mut hits = Vec::new();
                     let mut spans = Vec::new();
                     for (qx, q_term) in index_terms.iter().enumerate() {
@@ -590,6 +665,7 @@ impl Collection {
                     spans.sort_unstable();
                     spans.dedup();
                     fields_stats.push(FieldStats {
+                        index: ix,
                         name: field.clone(),
                         len: doc_terms.len(),
                         hits,
@@ -602,11 +678,10 @@ impl Collection {
             }
             stats.push((doc_key, fields_stats));
         }
-        let avg_len = if len_count > 0 {
-            (len_sum as f64 / len_count as f64).max(1.0)
-        } else {
-            1.0
-        };
+        let avg_lens = indexes
+            .iter()
+            .map(|index| self.fulltext_avg_lengths(index))
+            .collect::<DbResult<Vec<_>>>()?;
 
         // 6. Second pass: BM25 of each field, best field wins. An equal
         // score keeps the first field, as it did before spans existed.
@@ -620,6 +695,10 @@ impl Collection {
         for (doc_key, fields_stats) in stats {
             let mut best: Option<BestField> = None;
             for field in fields_stats {
+                let avg_len = avg_lens[field.index]
+                    .get(&field.name)
+                    .copied()
+                    .unwrap_or(1.0);
                 let norm = BM25_K1 * (1.0 - BM25_B + BM25_B * field.len as f64 / avg_len);
                 let mut score = 0.0;
                 let mut matched = Vec::new();
