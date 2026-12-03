@@ -45,9 +45,19 @@ impl<'a> QueryExecutor<'a> {
         }
 
         // First clause must be FOR on a collection
+        // The parser writes `FOR c IN cols` with `source_variable` set to
+        // `cols` too (a bare name may be a variable): it is the collection
+        // unless a variable of that name is bound. Requiring no
+        // `source_variable` at all left this path unreachable from any query
+        // (card #1188): every columnar COLLECT AGGREGATE read the rows.
         let for_clause = match &query.body_clauses[0] {
             BodyClause::For(fc)
-                if fc.source_expression.is_none() && fc.source_variable.is_none() =>
+                if fc.source_expression.is_none()
+                    && fc
+                        .source_variable
+                        .as_ref()
+                        .is_none_or(|v| v == &fc.collection)
+                    && !_initial_bindings.contains_key(&fc.collection) =>
             {
                 fc
             }
@@ -135,9 +145,11 @@ impl<'a> QueryExecutor<'a> {
                 // Storage counts stored cells; with no nulls that is the
                 // non-null count.
                 (AggKind::CountNonNull, Some(_), Some(c)) if !c.nullable => AggregateOp::Count,
-                // Numeric-only in both paths.
-                (AggKind::Sum, Some(_), _) => AggregateOp::Sum,
-                (AggKind::Avg, Some(_), _) => AggregateOp::Avg,
+                // SUM and AVG stay with the rows: storage adds the numbers
+                // as plain floats, where the row path keeps an exact sum
+                // and an integer total stays an integer (`446`, not
+                // `446.0`), so the column store's answer could differ in
+                // type or in its last bits (card #1188).
                 // Storage compares as f64 and returns a float: identical only
                 // for a float column.
                 (AggKind::Min, Some(_), Some(c)) if c.data_type == ColumnType::Float64 => {
@@ -2729,5 +2741,122 @@ mod golden {
                 check(&values, &Slice::Mixed(&floats, &ints))?;
             }
         }
+    }
+}
+
+/// The column store answers an ungrouped `COLLECT AGGREGATE` with what the
+/// rows answer (card #1188: 37 survivors of the mutation pass were in
+/// `try_columnar_aggregation`, reached by the integration harnesses only).
+#[cfg(test)]
+mod column_store {
+    use super::*;
+    use serde_json::json;
+
+    /// The same JSON: an integer is not a float of the same value, and a
+    /// float must agree to the last bit (the fast path is only worth its
+    /// keep if no query can tell it was taken).
+    fn close(a: &Value, b: &Value) -> bool {
+        a == b
+    }
+
+    #[test]
+    fn the_column_store_answers_what_the_rows_answer() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let engine = crate::storage::StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+        engine.initialize().unwrap();
+        engine.create_database("d".to_string()).unwrap();
+        let db = engine.get_database("d").unwrap();
+        db.create_columnar(
+            "cols".to_string(),
+            vec![
+                json!({"name": "g", "data_type": "string", "nullable": true}),
+                json!({"name": "i", "data_type": "int64", "nullable": true}),
+                json!({"name": "f", "data_type": "float64", "nullable": true}),
+                json!({"name": "k", "data_type": "string", "nullable": false}),
+                json!({"name": "n", "data_type": "int64", "nullable": false}),
+            ],
+        )
+        .unwrap();
+        db.create_collection("rows".to_string(), None).unwrap();
+        let rows: Vec<Value> = (0..200i64)
+            .map(|n| {
+                json!({
+                    "g": if n % 7 == 0 { Value::Null } else { json!(format!("g{}", n % 5)) },
+                    "i": if n % 11 == 0 { Value::Null } else { json!((n * 37) % 101 - 50) },
+                    "f": if n % 13 == 0 { Value::Null } else { json!((n as f64) * 0.75 - 40.0) },
+                    "k": format!("k{}", n % 9),
+                    "n": n % 17,
+                })
+            })
+            .collect();
+        let run = |q: &str, vars: Option<Value>| -> Vec<Value> {
+            let mut vars_map = std::collections::HashMap::new();
+            if let Some(v) = vars {
+                vars_map.insert("rows".to_string(), v);
+            }
+            let executor =
+                QueryExecutor::with_database_and_bind_vars(&engine, "d".to_string(), vars_map);
+            executor
+                .execute(&crate::sdbql::parser::parse(q).unwrap())
+                .unwrap()
+        };
+        run("FOR r IN @rows INSERT r INTO cols", Some(json!(rows)));
+        run("FOR r IN @rows INSERT r INTO rows", Some(json!(rows)));
+
+        let aggregates = [
+            "SUM(c.i)",
+            "SUM(c.f)",
+            "AVG(c.i)",
+            "AVG(c.f)",
+            "MIN(c.i)",
+            "MAX(c.i)",
+            "MIN(c.f)",
+            "MAX(c.f)",
+            "MIN(c.g)",
+            "MAX(c.g)",
+            "COUNT(c.i)",
+            "COUNT(c.g)",
+            "COUNT()",
+            "COUNT_DISTINCT(c.g)",
+            "VARIANCE(c.f)",
+            "STDDEV(c.i)",
+            "MEDIAN(c.f)",
+            "PERCENTILE(c.i, 90)",
+            "COUNT(c.k)",
+            "COUNT_DISTINCT(c.k)",
+            "COUNT_DISTINCT(c.n)",
+            "SUM(c.n)",
+        ];
+        let mut asked = 0;
+        for agg in aggregates {
+            let q = |coll: &str| format!("FOR c IN {coll} COLLECT AGGREGATE v = {agg} RETURN v");
+            let want = run(&q("rows"), None);
+            let executor = QueryExecutor::with_database(&engine, "d".to_string());
+            let query = crate::sdbql::parser::parse(&q("cols")).unwrap();
+            let Some(got) = executor
+                .try_columnar_aggregation(&query, &Context::default())
+                .unwrap()
+            else {
+                // Left to the row path: it must still agree.
+                let got = run(&q("cols"), None);
+                assert!(
+                    close(&got[0], &want[0]),
+                    "{agg}: rows {want:?}, columns {got:?}"
+                );
+                continue;
+            };
+            asked += 1;
+            assert_eq!(got.len(), 1, "{agg}");
+            assert!(
+                close(&got[0], &want[0]),
+                "{agg}: rows {want:?}, column store {got:?}"
+            );
+        }
+        // COUNT(), COUNT and COUNT_DISTINCT of the columns without nulls,
+        // MIN and MAX of the float one; the rest is the row path's.
+        assert_eq!(
+            asked, 6,
+            "the column store answered {asked} of the aggregates"
+        );
     }
 }
