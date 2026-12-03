@@ -89,6 +89,10 @@ pub struct QueryExecutor<'a> {
     /// Enough of them (512 by default) and no further query — HTTP or driver
     /// — can be served at all. The executor has to check a deadline itself.
     pub(super) deadline: Option<std::time::Instant>,
+    /// Raised when whoever asked for the query is gone (an HTTP client
+    /// that disconnected): the query stops at its next check, as at its
+    /// deadline (card #1189).
+    pub(super) cancelled: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Ceiling on rows held in the intermediate pipeline.
     pub(super) max_intermediate_rows: usize,
     /// Whether a read-only query may reuse work inside itself: a subquery's
@@ -305,6 +309,7 @@ impl<'a> QueryExecutor<'a> {
             tx_writer: None,
             principal: None,
             deadline: None,
+            cancelled: None,
             max_intermediate_rows: default_max_intermediate_rows(),
             reuse_within_query: true,
             stream_collect: true,
@@ -325,6 +330,7 @@ impl<'a> QueryExecutor<'a> {
             tx_writer: None,
             principal: None,
             deadline: None,
+            cancelled: None,
             max_intermediate_rows: default_max_intermediate_rows(),
             reuse_within_query: true,
             stream_collect: true,
@@ -345,6 +351,7 @@ impl<'a> QueryExecutor<'a> {
             tx_writer: None,
             principal: None,
             deadline: None,
+            cancelled: None,
             max_intermediate_rows: default_max_intermediate_rows(),
             reuse_within_query: true,
             stream_collect: true,
@@ -369,6 +376,7 @@ impl<'a> QueryExecutor<'a> {
             tx_writer: None,
             principal: None,
             deadline: None,
+            cancelled: None,
             max_intermediate_rows: default_max_intermediate_rows(),
             reuse_within_query: true,
             stream_collect: true,
@@ -410,6 +418,12 @@ impl<'a> QueryExecutor<'a> {
     /// work actually stops when the client is told it timed out.
     pub fn with_timeout(mut self, timeout: std::time::Duration) -> Self {
         self.deadline = Some(std::time::Instant::now() + timeout);
+        self
+    }
+
+    /// Stop the query, at its next check, once `flag` is raised.
+    pub fn with_cancel(mut self, flag: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Self {
+        self.cancelled = Some(flag);
         self
     }
 
@@ -654,6 +668,15 @@ impl<'a> QueryExecutor<'a> {
                     "Query exceeded its time limit".to_string(),
                 ));
             }
+        }
+        if self
+            .cancelled
+            .as_ref()
+            .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
+        {
+            return Err(DbError::ExecutionError(
+                "Query cancelled: its client went away".to_string(),
+            ));
         }
         Ok(())
     }

@@ -10,6 +10,10 @@
 //! - Graph traversal and shortest path
 //! - Stream clauses
 
+/// Rows a stage evaluates between two checks of the deadline and of
+/// cancellation (card #1189).
+pub(super) const ROWS_BETWEEN_CHECKS: usize = 4096;
+
 use super::super::to_bool;
 use serde_json::{json, Value};
 
@@ -594,8 +598,28 @@ impl<'a> QueryExecutor<'a> {
                     self.bind_let_rows(let_clause, &mut rows)?;
                 }
                 BodyClause::Filter(filter_clause) => {
-                    // Filter out rows that don't match
-                    rows.retain(|ctx| self.filter_row(&filter_clause.expression, ctx));
+                    // Filter out rows that don't match. The deadline and
+                    // cancellation are checked every few thousand rows: a
+                    // filter over millions of rows checked only at its end
+                    // ran seconds past both (card #1189).
+                    let mut seen = 0usize;
+                    let mut stopped = None;
+                    rows.retain(|ctx| {
+                        if stopped.is_some() {
+                            return false;
+                        }
+                        seen += 1;
+                        if seen.is_multiple_of(ROWS_BETWEEN_CHECKS) {
+                            if let Err(e) = self.check_budget(0) {
+                                stopped = Some(e);
+                                return false;
+                            }
+                        }
+                        self.filter_row(&filter_clause.expression, ctx)
+                    });
+                    if let Some(e) = stopped {
+                        return Err(e);
+                    }
                 }
                 BodyClause::Search(filter_clause) => {
                     let mut kept = Vec::new();

@@ -21,6 +21,7 @@ mod jobs_collection_authz_tests;
 mod lua_off_tests;
 mod pitr_tests;
 mod protected_collections_matrix_tests;
+mod query_cancel_tests;
 mod queue_maintenance_tests;
 mod rbac_admin_endpoints_tests;
 mod request_limits_tests;

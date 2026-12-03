@@ -153,9 +153,14 @@ impl QueryExecutor<'_> {
             let size = rows.len().div_ceil(helpers.count() + 1);
             let slices: Vec<&mut [Context]> = rows.chunks_mut(size).collect();
             let done = self.on_slices(slices, helpers, |slice, stop| {
-                for ctx in slice {
+                for (n, ctx) in slice.iter_mut().enumerate() {
                     if stop.load(Ordering::Relaxed) {
                         break;
+                    }
+                    if n % super::clauses::ROWS_BETWEEN_CHECKS
+                        == super::clauses::ROWS_BETWEEN_CHECKS - 1
+                    {
+                        self.check_budget(0)?;
                     }
                     self.bind_let(let_clause, ctx)?;
                 }
@@ -166,7 +171,10 @@ impl QueryExecutor<'_> {
                 return results.into_iter().collect();
             }
         }
-        for ctx in rows {
+        for (n, ctx) in rows.iter_mut().enumerate() {
+            if n % super::clauses::ROWS_BETWEEN_CHECKS == super::clauses::ROWS_BETWEEN_CHECKS - 1 {
+                self.check_budget(0)?;
+            }
             self.bind_let(let_clause, ctx)?;
         }
         Ok(())

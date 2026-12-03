@@ -24,6 +24,16 @@ use std::sync::Arc;
 /// Default query execution timeout (30 seconds)
 const QUERY_TIMEOUT_SECS: u64 = 30;
 
+/// Raises its flag when dropped: held by a request handler, it tells the
+/// query running for that request that nobody is waiting for it any more.
+struct CancelOnDrop(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Maximum batch size to prevent memory exhaustion
 const MAX_BATCH_SIZE: usize = 10_000;
 
@@ -946,6 +956,16 @@ pub async fn execute_query(
                 Vec::new()
             };
 
+            // A read stops when its client goes away: dropping this
+            // handler's future (hyper does when the connection closes)
+            // drops the guard, which raises the flag the executor checks
+            // with its deadline. Through 3.3 the blocking task ran on to its
+            // 30 s timeout for nobody (card #1189). A write runs to its end,
+            // as it does past the timeout.
+            let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let _cancel_on_drop = CancelOnDrop(cancelled.clone());
+            let cancel = (!mutates).then_some(cancelled);
+
             // Apply timeout to prevent DoS from long-running queries
             let mut task = tokio::task::spawn_blocking(move || {
                 let mut executor = if bind_vars.is_empty() {
@@ -955,6 +975,9 @@ pub async fn execute_query(
                 }
                 .with_principal(principal)
                 .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
+                if let Some(flag) = cancel {
+                    executor = executor.with_cancel(flag);
+                }
 
                 // Add replication service for mutation logging
                 if let Some(ref log) = replication_log {

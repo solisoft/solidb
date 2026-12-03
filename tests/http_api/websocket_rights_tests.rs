@@ -272,7 +272,7 @@ async fn slow_subscribers_cost_bounded_memory() {
     let started = std::time::Instant::now();
     let writer = notes.clone();
     tokio::task::spawn_blocking(move || {
-        for i in 0..60_000 {
+        for i in 0..200_000 {
             writer
                 .insert(json!({"_key": format!("n{i}"), "text": "a few words of a note"}))
                 .unwrap();
@@ -283,16 +283,13 @@ async fn slow_subscribers_cost_bounded_memory() {
     .unwrap();
     let took = started.elapsed();
     let grew = rss().saturating_sub(before);
-    // Unbounded, 40 subscribers x 60,000 events would hold well over a
-    // gigabyte; bounded, a few thousand events each.
-    assert!(
-        grew < 400 << 20,
-        "resident memory grew by {} MB",
-        grew >> 20
-    );
+    // Unbounded, 40 subscribers x 200,000 events would hold about 4 GB;
+    // bounded, a few thousand events each. The process is shared with the
+    // other tests of the harness, hence the margin.
+    assert!(grew < 1 << 30, "resident memory grew by {} MB", grew >> 20);
     assert!(
         took < Duration::from_secs(60),
-        "60,000 writes took {took:?}"
+        "200,000 writes took {took:?}"
     );
     tokio::time::timeout(Duration::from_secs(20), reader)
         .await
