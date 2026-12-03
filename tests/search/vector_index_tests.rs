@@ -1193,3 +1193,77 @@ fn check_indexes_reads_geo_and_ttl_indexes() {
     );
     assert!(report.consistent, "{report:?}");
 }
+
+/// A filter that keeps few documents (card #1183): the walk widens until it
+/// has k of them, every one kept by the filter, and they are the nearest
+/// the filter keeps for 90% at least across 15 queries at 1 in 200, 1 in 50
+/// and 1 in 10 of 12,000 (an approximate walk: one of the five was missed
+/// in about a third of runs, measured 2026-12-03).
+#[test]
+fn a_selective_filter_finds_the_exact_nearest_it_keeps() {
+    let (engine, _tmp) = create_test_engine();
+    engine.create_collection("sel".to_string(), None).unwrap();
+    let coll = engine.get_collection("sel").unwrap();
+    let dim = 8;
+    let vector = |i: usize| -> Vec<f64> {
+        let mut x = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        (0..dim)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x % 10_000) as f64 / 10_000.0 - 0.5
+            })
+            .collect()
+    };
+    let n = 12_000;
+    let docs: Vec<_> = (0..n)
+        .map(|i| json!({"_key": format!("d{i}"), "v": vector(i), "m200": i % 200, "m50": i % 50, "m10": i % 10}))
+        .collect();
+    coll.insert_batch(docs).unwrap();
+    coll.create_vector_index(VectorIndexConfig::new(
+        "v".to_string(),
+        "v".to_string(),
+        dim,
+    ))
+    .unwrap();
+    let cosine = |a: &[f64], b: &[f64]| {
+        let dot: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+        let na: f64 = a.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let nb: f64 = b.iter().map(|x| x * x).sum::<f64>().sqrt();
+        dot / (na * nb)
+    };
+    let mut wrong = Vec::new();
+    let (mut hits, mut asked) = (0usize, 0usize);
+    for (field, modulo) in [("m200", 200usize), ("m50", 50), ("m10", 10)] {
+        for q in 0..5 {
+            let query = vector(100_000 + q);
+            let mut exact: Vec<(f64, usize)> = (0..n)
+                .filter(|i| i % modulo == 7)
+                .map(|i| (cosine(&query, &vector(i)), i))
+                .collect();
+            exact.sort_by(|a, b| b.0.total_cmp(&a.0));
+            let want: Vec<String> = exact.iter().take(5).map(|(_, i)| format!("d{i}")).collect();
+            let mut filter = serde_json::Map::new();
+            filter.insert(field.to_string(), json!(7));
+            let q32: Vec<f32> = query.iter().map(|x| *x as f32).collect();
+            let found = coll
+                .vector_search_filtered("v", &q32, 5, 4, Some(200), &filter)
+                .unwrap();
+            let got: Vec<String> = found
+                .iter()
+                .map(|(d, _)| d["_key"].as_str().unwrap().to_string())
+                .collect();
+            if got.len() != 5 || found.iter().any(|(d, _)| d[field] != json!(7)) {
+                wrong.push(format!("{field} q{q}: {got:?}"));
+                continue;
+            }
+            asked += 5;
+            hits += got.iter().filter(|k| want.contains(k)).count();
+        }
+    }
+    let recall = hits as f64 / asked as f64;
+    println!("filtered recall@5: {recall:.3}");
+    assert!(recall >= 0.9, "recall {recall:.3} over {asked}");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
