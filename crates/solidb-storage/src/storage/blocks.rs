@@ -1892,4 +1892,39 @@ mod tests {
             false,
         );
     }
+
+    mod key_time {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            /// A generated key gives back the millisecond it was made in,
+            /// and keys of a later millisecond sort after it, whatever their
+            /// random bits (card #1176): the frontier and the seals rely on
+            /// both. A version 4 UUID is not taken for one.
+            #[test]
+            fn a_generated_key_holds_its_millisecond(
+                a in 0u64..(1 << 48),
+                gap in 1u64..1_000_000,
+                bits_a in any::<u128>(),
+                bits_b in any::<u128>(),
+            ) {
+                let b = (a + gap).min((1 << 48) - 1);
+                let key = |ms: u64, bits: u128| {
+                    let random = bits.to_be_bytes();
+                    uuid::Builder::from_unix_timestamp_millis(ms, random[..10].try_into().unwrap())
+                        .into_uuid()
+                        .to_string()
+                };
+                let (ka, kb) = (key(a, bits_a), key(b, bits_b));
+                prop_assert_eq!(key_ms(&ka), Some(a));
+                prop_assert_eq!(key_ms(&kb), Some(b));
+                if b > a {
+                    prop_assert!(ka < kb, "{} !< {}", ka, kb);
+                }
+                let v4 = uuid::Builder::from_random_bytes(bits_a.to_be_bytes()).into_uuid();
+                prop_assert_eq!(key_ms(&v4.to_string()), None);
+            }
+        }
+    }
 }

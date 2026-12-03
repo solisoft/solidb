@@ -1180,4 +1180,88 @@ mod tests {
         let read = deserialize_doc(&golden).unwrap();
         assert_eq!(read.to_value(), doc.to_value());
     }
+
+    mod properties {
+        use super::*;
+        use proptest::prelude::*;
+        use serde_json::Value;
+
+        fn leaf() -> impl Strategy<Value = Value> {
+            prop_oneof![
+                Just(Value::Null),
+                any::<bool>().prop_map(Value::Bool),
+                any::<i64>().prop_map(|n| json!(n)),
+                any::<u64>().prop_map(|n| json!(n)),
+                any::<f64>()
+                    .prop_filter("JSON numbers are finite", |f| f.is_finite())
+                    .prop_map(|f| json!(f)),
+                "\\PC{0,12}".prop_map(Value::String),
+            ]
+        }
+
+        fn value() -> impl Strategy<Value = Value> {
+            leaf().prop_recursive(3, 24, 5, |inner| {
+                prop_oneof![
+                    prop::collection::vec(inner.clone(), 0..5).prop_map(Value::Array),
+                    prop::collection::btree_map("[a-z\\PC]{0,6}", inner, 0..5)
+                        .prop_map(|m| Value::Object(m.into_iter().collect())),
+                ]
+            })
+        }
+
+        /// A document's own fields: names that are not system fields.
+        fn data() -> impl Strategy<Value = serde_json::Map<String, Value>> {
+            prop::collection::btree_map("[a-zA-Z][a-zA-Z0-9.é]{0,7}", value(), 0..8)
+                .prop_map(|m| m.into_iter().collect())
+        }
+
+        const SYSTEM: [&str; 5] = ["_key", "_id", "_rev", "_created_at", "_updated_at"];
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(512))]
+
+            /// Every way of reading stored bytes reads the document that was
+            /// written (card #1176): the full decode, the decode to a value,
+            /// and a projection on any fields (data, system, absent), which
+            /// has a fast path, a borrowed path and a fallback.
+            #[test]
+            fn every_read_of_a_stored_document_reads_what_was_written(
+                data in data(),
+                key in "[a-zA-Z0-9_-]{1,12}",
+                pick in prop::collection::vec(any::<prop::sample::Index>(), 0..4),
+                system in prop::collection::vec(0usize..5, 0..3),
+                absent in any::<bool>(),
+            ) {
+                let doc = Document::with_key("c", key, Value::Object(data.clone()));
+                let want = doc.to_value();
+                let bytes = serialize_doc(&doc).unwrap();
+                prop_assert_eq!(&deserialize_doc(&bytes).unwrap().to_value(), &want);
+                prop_assert_eq!(&deserialize_doc_as_value(&bytes).unwrap(), &want);
+
+                let names: Vec<&String> = data.keys().collect();
+                let mut fields: Vec<String> = Vec::new();
+                if !names.is_empty() {
+                    fields.extend(pick.iter().map(|i| i.get(&names).to_string()));
+                }
+                fields.extend(system.iter().map(|&i| SYSTEM[i].to_string()));
+                if absent {
+                    fields.push("not_there".to_string());
+                }
+                let projected = deserialize_doc_projected(&bytes, &fields).unwrap();
+                let mut expected = want.as_object().unwrap().clone();
+                expected.retain(|k, _| fields.iter().any(|f| f == k));
+                prop_assert_eq!(projected, Value::Object(expected));
+            }
+
+            /// The MessagePack written by hand for the driver decodes, as
+            /// MessagePack, to the value it was written from (card #1176).
+            #[test]
+            fn hand_written_msgpack_decodes_to_its_value(v in value()) {
+                let mut out = Vec::new();
+                write_msgpack(&mut out, &v);
+                let back: Value = rmp_serde::from_slice(&out).unwrap();
+                prop_assert_eq!(back, v);
+            }
+        }
+    }
 }
