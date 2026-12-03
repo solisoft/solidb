@@ -537,3 +537,86 @@ async fn a_fresh_answer_and_its_cached_copy_are_the_same_rows() {
         assert!(body["id"].is_string(), "{body}");
     }
 }
+
+/// No stale answer under concurrent writes (card #1189): readers repeat a
+/// count that the cache keeps while a writer inserts one document after
+/// another; a read that starts after an insert was acknowledged always
+/// sees it, whether it is computed or comes from the cache, and the
+/// readers do get cached answers along the way.
+// More threads than readers, and readers that yield: a request through
+// the router can complete without ever suspending, and four readers looping
+// on it held every thread of a four-thread runtime, the writer never ran.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn a_cached_count_never_lags_an_acknowledged_write() {
+    let (app, _tmp, token) = create_test_app();
+    let (db, coll) = ("cache_race_db", "cache_race_coll");
+    create_database(&app, &token, db).await;
+    create_layouts(&app, &token, db, coll).await;
+
+    let acked = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut readers = Vec::new();
+    for _ in 0..4 {
+        let (app, token, acked, done) = (app.clone(), token.clone(), acked.clone(), done.clone());
+        readers.push(tokio::spawn(async move {
+            let (mut stale, mut cached, mut reads) = (Vec::new(), 0u64, 0u64);
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                // What was acknowledged before this read started.
+                let floor = acked.load(std::sync::atomic::Ordering::SeqCst);
+                let (status, body) = call(
+                    &app,
+                    &token,
+                    "POST",
+                    &format!("/_api/database/{db}/cursor"),
+                    Some(json!({ "query": format!("FOR d IN {coll} COLLECT WITH COUNT INTO n RETURN n") })),
+                )
+                .await;
+                assert_eq!(status, StatusCode::OK, "{body}");
+                reads += 1;
+                tokio::task::yield_now().await;
+                if body["cached"] == json!(true) {
+                    cached += 1;
+                }
+                let n = body["result"][0].as_u64().unwrap_or(0);
+                if n < floor {
+                    stale.push(format!("{n} rows after {floor} were acknowledged (cached: {})", body["cached"]));
+                }
+            }
+            (stale, cached, reads)
+        }));
+    }
+    for i in 0..300u64 {
+        let (status, body) = call(
+            &app,
+            &token,
+            "POST",
+            &format!("/_api/database/{db}/document/{coll}"),
+            Some(json!({ "_key": format!("k{i}") })),
+        )
+        .await;
+        assert!(status.is_success(), "insert: {status} {body}");
+        acked.store(i + 1, std::sync::atomic::Ordering::SeqCst);
+        if i % 3 == 0 {
+            // Room for the readers to cache an answer between writes.
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+    }
+    done.store(true, std::sync::atomic::Ordering::Relaxed);
+    let (mut stale, mut cached, mut reads) = (Vec::new(), 0, 0);
+    for r in readers {
+        let (s, c, n) = r.await.unwrap();
+        stale.extend(s);
+        cached += c;
+        reads += n;
+    }
+    assert!(
+        stale.is_empty(),
+        "{} stale answers of {reads}: {:?}",
+        stale.len(),
+        &stale[..stale.len().min(5)]
+    );
+    assert!(
+        cached > 0,
+        "no answer of {reads} came from the cache: the test proves nothing"
+    );
+}
