@@ -2872,6 +2872,51 @@ mod column_store {
             asked, 13,
             "the column store answered {asked} of the aggregates"
         );
+
+        // Shapes the column store must leave to the rows: each is a
+        // condition of `try_columnar_aggregation` (card #1188).
+        let declined = [
+            "FOR c IN cols COLLECT g = c.g AGGREGATE v = SUM(c.i) RETURN [g, v]",
+            "FOR c IN cols COLLECT AGGREGATE v = SUM(c.i) INTO members RETURN v",
+            "FOR c IN cols COLLECT WITH COUNT INTO n RETURN n",
+            "FOR c IN cols COLLECT AGGREGATE v = SUM(c) RETURN v",
+            "FOR c IN cols FOR d IN cols COLLECT AGGREGATE v = SUM(d.i) RETURN v",
+            "FOR c IN [1, 2] COLLECT AGGREGATE v = SUM(c) RETURN v",
+            "FOR c IN cols FILTER c.i > 0 COLLECT AGGREGATE v = SUM(c.i) RETURN v",
+            "FOR c IN rows COLLECT AGGREGATE v = SUM(c.i) RETURN v",
+            "FOR c IN cols COLLECT AGGREGATE v = NO_SUCH_AGGREGATE(c.i) RETURN v",
+            "FOR c IN cols COLLECT AGGREGATE v = MIN(c.i) RETURN v",
+            "FOR c IN cols COLLECT AGGREGATE v = COUNT(c.i) RETURN v",
+            "FOR c IN cols COLLECT AGGREGATE v = SUM(c.nope) RETURN v",
+        ];
+        for q in declined {
+            let executor = QueryExecutor::with_database(&engine, "d".to_string());
+            let Ok(query) = crate::sdbql::parser::parse(q) else {
+                continue;
+            };
+            assert!(
+                executor
+                    .try_columnar_aggregation(&query, &Context::default())
+                    .unwrap_or(None)
+                    .is_none(),
+                "the column store answered {q}"
+            );
+        }
+        // A variable bound under the collection's name is not the collection.
+        let executor = QueryExecutor::with_database(&engine, "d".to_string());
+        let query =
+            crate::sdbql::parser::parse("FOR c IN cols COLLECT AGGREGATE v = COUNT() RETURN v")
+                .unwrap();
+        let mut bound = Context::default();
+        bound.insert("cols".to_string(), json!([1, 2, 3]));
+        assert!(executor
+            .try_columnar_aggregation(&query, &bound)
+            .unwrap()
+            .is_none());
+        assert!(executor
+            .try_columnar_aggregation(&query, &Context::default())
+            .unwrap()
+            .is_some());
     }
 }
 
@@ -3023,5 +3068,140 @@ mod finishes {
         let many = many.as_array().unwrap();
         assert_eq!(many.len(), 2);
         assert!(many[0].as_f64().unwrap() < many[1].as_f64().unwrap());
+    }
+}
+
+/// Each kind of slice a column store hands an aggregate folds to what the
+/// rows pushed one at a time give (card #1188: the push_slice arms the
+/// first slice laws did not reach).
+#[cfg(test)]
+mod slice_kinds {
+    use super::*;
+    use serde_json::json;
+
+    fn pushed(function: &str, values: &[Value], options: &[Value]) -> Value {
+        let mut acc = AggregateAccumulator::new(function, true).unwrap();
+        for (i, v) in values.iter().enumerate() {
+            acc.push(Some(Datum::of(Cow::Borrowed(v))), i as u64);
+        }
+        acc.finish(options)
+    }
+
+    fn sliced(function: &str, rows: usize, slice: &Slice<'_>, options: &[Value]) -> (Value, usize) {
+        let mut acc = AggregateAccumulator::new(function, true).unwrap();
+        let retained = acc.push_slice(rows, Some(slice), 0);
+        (acc.finish(options), retained)
+    }
+
+    #[test]
+    fn totals_of_some_rows() {
+        let numbers = [json!(4), json!(10), json!(-3)];
+        let mut sum = ExactSum::default();
+        [4i64, 10, -3].iter().for_each(|n| sum.add_i64(*n));
+        let total = Slice::TotalOf {
+            rows: 3,
+            sum: &sum,
+            min: Some((-3).into()),
+            max: Some(10.into()),
+        };
+        // Seven rows pushed, three of them numbers.
+        assert_eq!(sliced("COUNT", 7, &total, &[]).0, json!(3));
+        assert_eq!(
+            sliced("SUM", 7, &total, &[]).0,
+            pushed("SUM", &numbers, &[])
+        );
+        assert_eq!(
+            sliced("AVG", 7, &total, &[]).0,
+            pushed("AVG", &numbers, &[])
+        );
+        assert_eq!(sliced("COUNT", 9, &Slice::OtherOf(5), &[]).0, json!(5));
+        assert_eq!(sliced("COUNT", 9, &Slice::Other, &[]).0, json!(9));
+    }
+
+    #[test]
+    fn distinct_values_counted_or_each() {
+        let distinct = [json!("a"), json!(1), Value::Null, json!(2.5)];
+        let (got, retained) = sliced("COUNT_DISTINCT", 9, &Slice::Each(&distinct), &[]);
+        assert_eq!(got, pushed("COUNT_DISTINCT", &distinct, &[]));
+        assert_eq!(retained, 4);
+        assert_eq!(
+            sliced("COUNT_DISTINCT", 9, &Slice::Counted(6), &[]).0,
+            json!(6)
+        );
+        // Counted twice adds up.
+        let mut acc = AggregateAccumulator::new("COUNT_DISTINCT", true).unwrap();
+        acc.push_slice(3, Some(&Slice::Counted(2)), 0);
+        acc.push_slice(3, Some(&Slice::Counted(3)), 3);
+        assert_eq!(acc.finish(&[]), json!(5));
+    }
+
+    #[test]
+    fn moments_numbers_sketches_and_bits() {
+        let xs = [1.5f64, -2.0, 8.25, 3.0, 3.0];
+        let values: Vec<Value> = xs.iter().map(|x| json!(x)).collect();
+        let (mut sum, mut squares) = (ExactSum::default(), ExactSum::default());
+        for x in xs {
+            sum.add(x);
+            squares.add_square(x);
+        }
+        let moments = Slice::Moments {
+            rows: xs.len(),
+            sum: &sum,
+            squares: &squares,
+        };
+        for f in ["VARIANCE", "VARIANCE_SAMPLE", "STDDEV", "STDDEV_SAMPLE"] {
+            assert_eq!(
+                sliced(f, 7, &moments, &[]).0,
+                pushed(f, &values, &[]),
+                "{f}"
+            );
+        }
+        for (f, options) in [
+            ("MEDIAN", vec![]),
+            ("PERCENTILE", vec![json!(75)]),
+            ("PERCENTILES", vec![json!([25, 90])]),
+        ] {
+            let (got, retained) = sliced(f, 5, &Slice::Float(&xs), &options);
+            assert_eq!(got, pushed(f, &values, &options), "{f}");
+            assert_eq!(retained, xs.len(), "{f} keeps its numbers");
+        }
+
+        let words = [json!("a"), json!("b"), json!(3), json!("a")];
+        let mut fed = AggregateAccumulator::new("APPROX_COUNT_DISTINCT", true).unwrap();
+        for (i, v) in words.iter().enumerate() {
+            fed.push(Some(Datum::of(Cow::Borrowed(v))), i as u64);
+        }
+        let AggregateAccumulator::ApproxDistinct(sketch) = &fed else {
+            panic!("an approximate distinct count holds a sketch");
+        };
+        let sketch = sketch.clone();
+        assert_eq!(
+            sliced("APPROX_COUNT_DISTINCT", 4, &Slice::Sketch(&sketch), &[]).0,
+            pushed("APPROX_COUNT_DISTINCT", &words, &[])
+        );
+
+        let ints = [json!(12), json!(10), json!(14)];
+        for (f, kind) in [
+            ("BIT_AND", AggKind::BitAnd),
+            ("BIT_OR", AggKind::BitOr),
+            ("BIT_XOR", AggKind::BitXor),
+        ] {
+            let acc = [12i64, 10, 14]
+                .iter()
+                .fold(None, |acc, n| Some(bit_combine(kind, acc, *n)));
+            let bits = Slice::Bits {
+                acc,
+                invalid: false,
+            };
+            assert_eq!(sliced(f, 3, &bits, &[]).0, pushed(f, &ints, &[]), "{f}");
+            let bad = Slice::Bits { acc, invalid: true };
+            let mut with_float = ints.to_vec();
+            with_float.push(json!(1.5));
+            assert_eq!(
+                sliced(f, 4, &bad, &[]).0,
+                pushed(f, &with_float, &[]),
+                "{f} with a float"
+            );
+        }
     }
 }
