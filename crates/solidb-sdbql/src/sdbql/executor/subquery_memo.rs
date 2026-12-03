@@ -166,18 +166,22 @@ pub(super) fn is_nondeterministic(e: &Expression) -> bool {
 /// operands, CTE bodies and nested subqueries. SAMPLE is a clause, not a
 /// call, so the test on expressions alone does not see it.
 fn samples(query: &Query) -> bool {
-    query
-        .body_clauses
-        .iter()
-        .any(|c| matches!(c, BodyClause::For(f) if f.sample.is_some()))
-        || query.set_operations.iter().any(|op| samples(&op.query))
-        || query
-            .with_clause
-            .as_ref()
-            .is_some_and(|with| with.ctes.iter().any(|cte| samples(&cte.query)))
+    fn here(q: &Query) -> bool {
+        q.body_clauses
+            .iter()
+            .any(|c| matches!(c, BodyClause::For(f) if f.sample.is_some()))
+            || q.set_operations.iter().any(|op| here(&op.query))
+            || q.with_clause
+                .as_ref()
+                .is_some_and(|with| with.ctes.iter().any(|cte| here(&cte.query)))
+    }
+    // `query_any_expression` reaches every nested subquery once: the
+    // predicate looks at the one it is given, never walks below it again
+    // (that doubled the work at each level of nesting, card #1178).
+    here(query)
         || query_any_expression(
             query,
-            &mut |e| matches!(e, Expression::Subquery(q) if samples(q)),
+            &mut |e| matches!(e, Expression::Subquery(q) if here(q)),
         )
 }
 
@@ -186,20 +190,20 @@ fn samples(query: &Query) -> bool {
 /// subqueries (`query_any_expression` reaches their expressions, not their
 /// clauses, so the predicate recurses).
 fn has_bare_into(query: &Query) -> bool {
-    query.body_clauses.iter().any(|c| {
-        matches!(c, BodyClause::Collect(c)
-            if c.into_var.is_some() && c.keep_vars.is_empty() && c.into_expr.is_none())
-    }) || query
-        .set_operations
-        .iter()
-        .any(|op| has_bare_into(&op.query))
-        || query
-            .with_clause
-            .as_ref()
-            .is_some_and(|with| with.ctes.iter().any(|cte| has_bare_into(&cte.query)))
+    fn here(q: &Query) -> bool {
+        q.body_clauses.iter().any(|c| {
+            matches!(c, BodyClause::Collect(c)
+                if c.into_var.is_some() && c.keep_vars.is_empty() && c.into_expr.is_none())
+        }) || q.set_operations.iter().any(|op| here(&op.query))
+            || q.with_clause
+                .as_ref()
+                .is_some_and(|with| with.ctes.iter().any(|cte| here(&cte.query)))
+    }
+    // Each nested subquery once, as in `samples`.
+    here(query)
         || query_any_expression(
             query,
-            &mut |e| matches!(e, Expression::Subquery(q) if has_bare_into(q)),
+            &mut |e| matches!(e, Expression::Subquery(q) if here(q)),
         )
 }
 

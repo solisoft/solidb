@@ -1043,22 +1043,36 @@ impl Parser {
 /// An `EXPLAIN` in a block nested in `query`: a set-operation operand, a
 /// CTE body or a subquery, at any depth.
 fn explains_inside(query: &Query) -> bool {
-    fn any(query: &Query) -> bool {
-        query.explain.is_some() || explains_inside(query)
+    /// `q` or a query it is made of without an expression between them (a
+    /// set-operation operand, a CTE, a materialized view's query) explains.
+    fn explains(q: &Query) -> bool {
+        q.explain.is_some()
+            || q.set_operations.iter().any(|op| explains(&op.query))
+            || q.with_clause
+                .as_ref()
+                .is_some_and(|with| with.ctes.iter().any(|cte| explains(&cte.query)))
+            || q.create_materialized_view_clause
+                .as_ref()
+                .is_some_and(|c| explains(&c.query))
     }
-    query.set_operations.iter().any(|op| any(&op.query))
+    // Every subquery once: `query_any_expression` descends into each by
+    // itself, so the predicate only looks at the one it is given. It used to
+    // walk the subquery again from there, twice the work at each level of
+    // nesting: a 4 KB query of nested subqueries took 5 s to parse (a
+    // fuzzer timeout, card #1178).
+    query.set_operations.iter().any(|op| explains(&op.query))
         || query
             .with_clause
             .as_ref()
-            .is_some_and(|with| with.ctes.iter().any(|cte| any(&cte.query)))
-        || crate::sdbql::ast::query_any_expression(
-            query,
-            &mut |e| matches!(e, Expression::Subquery(q) if any(q)),
-        )
+            .is_some_and(|with| with.ctes.iter().any(|cte| explains(&cte.query)))
         || query
             .create_materialized_view_clause
             .as_ref()
-            .is_some_and(|c| any(&c.query))
+            .is_some_and(|c| explains(&c.query))
+        || crate::sdbql::ast::query_any_expression(
+            query,
+            &mut |e| matches!(e, Expression::Subquery(q) if explains(q)),
+        )
 }
 
 pub fn parse(input: &str) -> DbResult<Query> {
