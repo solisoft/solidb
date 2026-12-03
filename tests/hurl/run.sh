@@ -68,6 +68,7 @@ fi
 # Run hurl tests
 echo "Running hurl tests..."
 cd "$HURL_DIR"
-hurl --test --variable port="$PORT" sdbql_tests.hurl
+# Every failing assertion reported, not the first one only.
+hurl --test --continue-on-error --variable port="$PORT" sdbql_tests.hurl
 
 echo "=== Tests completed ==="

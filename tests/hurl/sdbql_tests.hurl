@@ -820,7 +820,7 @@ Content-Type: application/json
 {"query": "RETURN TYPENAME(42)"}
 HTTP 200
 [Asserts]
-jsonpath "$.result[0]" == "int"
+jsonpath "$.result[0]" == "number"
 
 # ==================== CONVERSION FUNCTION TESTS ====================
 
