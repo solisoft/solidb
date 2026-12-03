@@ -1184,6 +1184,24 @@ async fn handle_live_query_request(
                     dependencies.insert(clause.collection.clone());
                 }
 
+                // A credential collection is refused here, as `subscribe`
+                // refuses it: through 3.3 the live query was registered and
+                // announced `subscribed`, and only its runs failed (card
+                // #1184).
+                if let Some(name) = dependencies
+                    .iter()
+                    .find(|name| crate::storage::is_protected_collection(name))
+                {
+                    let mut response = serde_json::json!({
+                        "error": crate::storage::protected_collection_error(name).to_string()
+                    });
+                    if let Some(req_id) = &req.id {
+                        response["id"] = serde_json::Value::String(req_id.clone());
+                    }
+                    let _ = tx.send(Message::Text(response.to_string().into())).await;
+                    return;
+                }
+
                 if dependencies.is_empty() {
                     let _ = tx
                         .send(Message::Text(

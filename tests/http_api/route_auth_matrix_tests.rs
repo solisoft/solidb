@@ -301,3 +301,491 @@ async fn malformed_input_is_answered_4xx_not_5xx() {
         server_errors.join("\n")
     );
 }
+
+/// The least a principal needs to be served by a route: the viewer,
+/// editor or admin role, or nothing a user can hold (cluster-internal).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Level {
+    Read,
+    Write,
+    Admin,
+    Cluster,
+}
+
+/// Routes outside `/_api/database/{db}`: each handler checks its own
+/// rights, so each is listed, with a body it reads (an incomplete one
+/// is refused by the JSON extractor before any check of rights).
+const GLOBAL: &[(&str, &str, Level, &str)] = &[
+    ("GET", "/_api/auth/api-keys", Level::Admin, r#"{}"#),
+    (
+        "POST",
+        "/_api/auth/api-keys",
+        Level::Admin,
+        r#"{"name":"k"}"#,
+    ),
+    (
+        "DELETE",
+        "/_api/auth/api-keys/{key_id}",
+        Level::Admin,
+        r#"{}"#,
+    ),
+    ("GET", "/_api/auth/me", Level::Read, r#"{}"#),
+    ("GET", "/_api/auth/me/permissions", Level::Read, r#"{}"#),
+    (
+        "PUT",
+        "/_api/auth/password",
+        Level::Read,
+        r#"{"current_password":"a","new_password":"bbbbbbbbbbbb"}"#,
+    ),
+    ("GET", "/_api/auth/roles", Level::Admin, r#"{}"#),
+    (
+        "POST",
+        "/_api/auth/roles",
+        Level::Admin,
+        r#"{"name":"r","permissions":[]}"#,
+    ),
+    ("DELETE", "/_api/auth/roles/{name}", Level::Admin, r#"{}"#),
+    ("GET", "/_api/auth/roles/{name}", Level::Admin, r#"{}"#),
+    ("PUT", "/_api/auth/roles/{name}", Level::Admin, r#"{}"#),
+    ("GET", "/_api/auth/users", Level::Admin, r#"{}"#),
+    (
+        "POST",
+        "/_api/auth/users",
+        Level::Admin,
+        r#"{"username":"u2","password":"pppppppppppp"}"#,
+    ),
+    (
+        "DELETE",
+        "/_api/auth/users/{username}",
+        Level::Admin,
+        r#"{}"#,
+    ),
+    (
+        "PUT",
+        "/_api/auth/users/{username}/password",
+        Level::Admin,
+        r#"{"password":"pppppppppppp"}"#,
+    ),
+    (
+        "GET",
+        "/_api/auth/users/{username}/roles",
+        Level::Admin,
+        r#"{}"#,
+    ),
+    (
+        "POST",
+        "/_api/auth/users/{username}/roles",
+        Level::Admin,
+        r#"{"role":"admin"}"#,
+    ),
+    (
+        "DELETE",
+        "/_api/auth/users/{username}/roles/{role}",
+        Level::Admin,
+        r#"{}"#,
+    ),
+    (
+        "POST",
+        "/_api/backup",
+        Level::Admin,
+        r#"{"path":"/nonexistent/solidb-backup"}"#,
+    ),
+    (
+        "POST",
+        "/_api/backup/log",
+        Level::Admin,
+        r#"{"path":"/nonexistent/solidb-log"}"#,
+    ),
+    (
+        "POST",
+        "/_api/blob/{db}/{collection}",
+        Level::Write,
+        r#"{}"#,
+    ),
+    (
+        "POST",
+        "/_api/blob/{db}/{collection}/upload",
+        Level::Write,
+        r#"{}"#,
+    ),
+    (
+        "DELETE",
+        "/_api/blob/{db}/{collection}/upload/{upload_id}/abort",
+        Level::Write,
+        r#"{}"#,
+    ),
+    (
+        "POST",
+        "/_api/blob/{db}/{collection}/upload/{upload_id}/complete",
+        Level::Write,
+        r#"{}"#,
+    ),
+    (
+        "GET",
+        "/_api/blob/{db}/{collection}/upload/{upload_id}/status",
+        Level::Read,
+        r#"{}"#,
+    ),
+    (
+        "POST",
+        "/_api/blob/{db}/{collection}/upload/{upload_id}/{chunk_index}",
+        Level::Write,
+        r#"{}"#,
+    ),
+    (
+        "GET",
+        "/_api/blob/{db}/{collection}/{key}",
+        Level::Read,
+        r#"{}"#,
+    ),
+    (
+        "GET",
+        "/_api/cluster/blob-distribution",
+        Level::Admin,
+        r#"{}"#,
+    ),
+    (
+        "POST",
+        "/_api/cluster/blob-rebalance",
+        Level::Admin,
+        r#"{}"#,
+    ),
+    ("GET", "/_api/cluster/info", Level::Admin, r#"{}"#),
+    ("POST", "/_api/cluster/rebalance", Level::Admin, r#"{}"#),
+    (
+        "POST",
+        "/_api/cluster/remove-node",
+        Level::Admin,
+        r#"{"node_address":"x:1"}"#,
+    ),
+    (
+        "POST",
+        "/_api/cluster/shard-copy",
+        Level::Cluster,
+        r#"{"database":"_system","collection":"c","shard":0,"target":"x:1","source":"x:2"}"#,
+    ),
+    ("GET", "/_api/cluster/shard-tables", Level::Cluster, r#"{}"#),
+    (
+        "POST",
+        "/_api/cluster/shard-tables",
+        Level::Cluster,
+        r#"[]"#,
+    ),
+    ("GET", "/_api/cluster/status", Level::Admin, r#"{}"#),
+    (
+        "POST",
+        "/_api/cluster/sync-log/prune",
+        Level::Admin,
+        r#"{"before_sequence":1}"#,
+    ),
+    ("GET", "/_api/cluster/sync-log/stats", Level::Admin, r#"{}"#),
+    ("POST", "/_api/cluster/sync-now", Level::Cluster, r#"{}"#),
+    (
+        "POST",
+        "/_api/cluster/unique-claim",
+        Level::Cluster,
+        r#"{"collection":"c","database":"_system","index":"i","value":"x","key":"k","term":1,"document":"k"}"#,
+    ),
+    (
+        "POST",
+        "/_api/cluster/writer-lease",
+        Level::Cluster,
+        r#"{"term":1,"node":"n","candidate":"n","renew":false}"#,
+    ),
+    ("DELETE", "/_api/cursor/{id}", Level::Read, r#"{}"#),
+    ("PUT", "/_api/cursor/{id}", Level::Read, r#"{}"#),
+    ("POST", "/_api/database", Level::Admin, r#"{"name":"zz"}"#),
+    ("DELETE", "/_api/database/{name}", Level::Admin, r#"{}"#),
+    ("GET", "/_api/databases", Level::Read, r#"{}"#),
+    ("GET", "/_api/livequery/token", Level::Read, r#"{}"#),
+    ("GET", "/_api/scripts/stats", Level::Admin, r#"{}"#),
+    (
+        "POST",
+        "/_api/sql/translate",
+        Level::Read,
+        r#"{"query":"SELECT * FROM c"}"#,
+    ),
+    // The offline sync protocol: any principal reaches it, then the
+    // session's API key decides (`api_key is required`).
+    ("POST", "/_api/sync/ack", Level::Read, r#"{}"#),
+    ("GET", "/_api/sync/conflicts", Level::Read, r#"{}"#),
+    ("POST", "/_api/sync/pull", Level::Read, r#"{}"#),
+    ("POST", "/_api/sync/push", Level::Read, r#"{}"#),
+    ("POST", "/_api/sync/resolve", Level::Read, r#"{}"#),
+    ("POST", "/_api/sync/session", Level::Read, r#"{}"#),
+];
+
+/// Routes of a database whose right is not the default (GET: Read,
+/// anything else: Write), as `authz_middleware::required_action` and
+/// the handlers decide it.
+const DB_EXCEPTIONS: &[(&str, &str, Level)] = &[
+    (
+        "DELETE",
+        "/_api/database/{db}/collection/{name}",
+        Level::Admin,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/collection/{name}/counters",
+        Level::Admin,
+    ),
+    (
+        "DELETE",
+        "/_api/database/{db}/collection/{name}/counters/{field}",
+        Level::Admin,
+    ),
+    (
+        "PUT",
+        "/_api/database/{db}/collection/{name}/counters/{field}/next",
+        Level::Admin,
+    ),
+    (
+        "PUT",
+        "/_api/database/{db}/collection/{name}/counters/{field}/node",
+        Level::Admin,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/collection/{name}/foreign-keys/check",
+        Level::Read,
+    ),
+    (
+        "PUT",
+        "/_api/database/{db}/collection/{name}/truncate",
+        Level::Admin,
+    ),
+    (
+        "DELETE",
+        "/_api/database/{db}/columnar/{collection}",
+        Level::Admin,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/columnar/{collection}/aggregate",
+        Level::Read,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/columnar/{collection}/columns",
+        Level::Admin,
+    ),
+    (
+        "DELETE",
+        "/_api/database/{db}/columnar/{collection}/columns/{column}",
+        Level::Admin,
+    ),
+    (
+        "PUT",
+        "/_api/database/{db}/columnar/{collection}/columns/{column}",
+        Level::Admin,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/columnar/{collection}/fold",
+        Level::Read,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/columnar/{collection}/query",
+        Level::Read,
+    ),
+    (
+        "PUT",
+        "/_api/database/{db}/columnar/{collection}/retention",
+        Level::Admin,
+    ),
+    (
+        "DELETE",
+        "/_api/database/{db}/columnar/{collection}/tags/{tag}",
+        Level::Admin,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/columnar/{collection}/tags/{tag}/restore",
+        Level::Admin,
+    ),
+    (
+        "PUT",
+        "/_api/database/{db}/columnar/{collection}/truncate",
+        Level::Admin,
+    ),
+    ("POST", "/_api/database/{db}/cursor", Level::Read),
+    (
+        "POST",
+        "/_api/database/{db}/document/{collection}/_verify",
+        Level::Cluster,
+    ),
+    ("GET", "/_api/database/{db}/env", Level::Admin),
+    ("DELETE", "/_api/database/{db}/env/{key}", Level::Admin),
+    ("POST", "/_api/database/{db}/explain", Level::Read),
+    (
+        "POST",
+        "/_api/database/{db}/geo/{collection}/{field}/near",
+        Level::Read,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/geo/{collection}/{field}/within",
+        Level::Read,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/graph/community/search",
+        Level::Read,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/hybrid/{collection}/search",
+        Level::Read,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/index/{collection}/check",
+        Level::Read,
+    ),
+    ("POST", "/_api/database/{db}/nl", Level::Read),
+    ("POST", "/_api/database/{db}/repl", Level::Admin),
+    ("POST", "/_api/database/{db}/scripts", Level::Admin),
+    (
+        "DELETE",
+        "/_api/database/{db}/scripts/{script_id}",
+        Level::Admin,
+    ),
+    (
+        "PUT",
+        "/_api/database/{db}/scripts/{script_id}",
+        Level::Admin,
+    ),
+    ("POST", "/_api/database/{db}/services", Level::Admin),
+    ("DELETE", "/_api/database/{db}/services/{key}", Level::Admin),
+    ("PUT", "/_api/database/{db}/services/{key}", Level::Admin),
+    ("POST", "/_api/database/{db}/sql", Level::Read),
+    (
+        "POST",
+        "/_api/database/{db}/transaction/{tx_id}/query",
+        Level::Read,
+    ),
+    (
+        "POST",
+        "/_api/database/{db}/vector/{collection}/{index}/search",
+        Level::Read,
+    ),
+];
+
+/// Every authenticated route serves the role its table says, and no less
+/// (card #1184): a viewer is refused what needs Write, an editor what needs
+/// Admin, and a route no user may call refuses even an admin. An editor
+/// whose token is scoped to another database is refused every route of
+/// this one. A route of a database follows the default (GET: Read,
+/// anything else: Write) unless `DB_EXCEPTIONS` names it; every other
+/// route must be in `GLOBAL`, so a new one fails here until its right is
+/// reviewed. WebSocket routes are left to their own tests.
+#[tokio::test]
+async fn every_route_serves_the_role_its_table_says() {
+    let tmp = TempDir::new().unwrap();
+    let engine = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+    engine.initialize().unwrap();
+    let app = create_router(
+        engine.clone(),
+        None,
+        None,
+        None,
+        None,
+        Arc::new(ScriptStats::default()),
+        None,
+        None,
+        0,
+    );
+    let viewer = crate::common::seed_user_token(&engine, "v", &["viewer"]);
+    let editor = crate::common::seed_user_token(&engine, "e", &["editor"]);
+    let admin = crate::common::seed_user_token(&engine, "a", &["admin"]);
+    crate::common::seed_user_token(&engine, "elsewhere", &["editor"]);
+    let elsewhere = solidb::server::auth::AuthService::create_jwt_with_roles(
+        "elsewhere",
+        Some(vec!["editor".to_string()]),
+        Some(vec!["other".to_string()]),
+    )
+    .unwrap();
+
+    let (protected, _) = sections();
+    let routes = routes_in(protected);
+    let mut wrong = Vec::new();
+    for (path, method) in &routes {
+        if path.contains("/ws") {
+            continue;
+        }
+        let in_db = path.starts_with("/_api/database/{db}");
+        let (want, body) = if in_db {
+            let listed = DB_EXCEPTIONS
+                .iter()
+                .find(|(m, p, _)| m == method && p == path)
+                .map(|(_, _, level)| *level);
+            let default = if method == "GET" {
+                Level::Read
+            } else {
+                Level::Write
+            };
+            (listed.unwrap_or(default), "{}")
+        } else {
+            match GLOBAL.iter().find(|(m, p, _, _)| m == method && p == path) {
+                Some((_, _, level, body)) => (*level, *body),
+                None => {
+                    wrong.push(format!(
+                        "{method} {path}: not in GLOBAL, its right not reviewed"
+                    ));
+                    continue;
+                }
+            }
+        };
+        let uri = concrete(path);
+        let send = |token: String| {
+            let app = app.clone();
+            let request = Request::builder()
+                .method(method.as_str())
+                .uri(&uri)
+                .header("Authorization", format!("Bearer {token}"))
+                .header("Content-Type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            async move { app.oneshot(request).await.unwrap().status() }
+        };
+        let mut got = Level::Cluster;
+        for (level, token) in [
+            (Level::Read, &viewer),
+            (Level::Write, &editor),
+            (Level::Admin, &admin),
+        ] {
+            if send(token.clone()).await != StatusCode::FORBIDDEN {
+                got = level;
+                break;
+            }
+        }
+        if got != want {
+            wrong.push(format!(
+                "{method} {path}: served from {got:?}, the table says {want:?}"
+            ));
+        }
+        if in_db && send(elsewhere.clone()).await != StatusCode::FORBIDDEN {
+            wrong.push(format!(
+                "{method} {path}: served to an editor of another database"
+            ));
+        }
+    }
+    // No entry for a route that is gone.
+    for (m, p, _) in DB_EXCEPTIONS {
+        if !routes.iter().any(|(path, method)| path == p && method == m) {
+            wrong.push(format!("DB_EXCEPTIONS names {m} {p}, which is not a route"));
+        }
+    }
+    for (m, p, _, _) in GLOBAL {
+        if !routes.iter().any(|(path, method)| path == p && method == m) {
+            wrong.push(format!("GLOBAL names {m} {p}, which is not a route"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} route(s):\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
