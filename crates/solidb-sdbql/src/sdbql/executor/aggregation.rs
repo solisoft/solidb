@@ -3205,3 +3205,199 @@ mod slice_kinds {
         }
     }
 }
+
+/// Merging two partial results keeps what one fold over the rows keeps,
+/// down to the representation (`1` is not `1.0`) and the failure, in
+/// either order; and says how many held values it dropped (card #1188:
+/// the merge arms and tie-breaks the merge laws, comparing numbers as
+/// floats and only mergeable kinds, let through).
+#[cfg(test)]
+mod merges {
+    use super::*;
+    use serde_json::json;
+
+    fn fold(function: &str, rows: &[Value], first: u64) -> AggregateAccumulator {
+        let mut acc = AggregateAccumulator::new(function, true).unwrap();
+        for (i, v) in rows.iter().enumerate() {
+            acc.push(Some(Datum::of(Cow::Borrowed(v))), first + i as u64);
+        }
+        acc
+    }
+
+    /// What a fold gives: its failure, or else its value (a failed query
+    /// gives no value).
+    fn outcome(acc: AggregateAccumulator) -> Result<Value, String> {
+        match acc.failure() {
+            Some(why) => Err(why.to_string()),
+            None => Ok(acc.finish(&[])),
+        }
+    }
+
+    /// The rows cut at `cut`, merged in the rows' order and, for the
+    /// kinds a parallel COLLECT or the shards merge, in the reverse one
+    /// too (ROLLUP merges its groups in their order); returns what the
+    /// first merge dropped.
+    fn same_as_one_fold(function: &str, rows: &[Value], cut: usize) -> usize {
+        let want = outcome(fold(function, rows, 0));
+        let (head, tail) = rows.split_at(cut);
+        let mut forward = fold(function, head, 0);
+        let dropped = forward.merge(fold(function, tail, cut as u64));
+        assert_eq!(
+            outcome(forward),
+            want,
+            "{function} merged in the rows' order"
+        );
+        if AggregateAccumulator::mergeable(AggKind::resolve(function, true).unwrap()) {
+            let mut backward = fold(function, tail, cut as u64);
+            backward.merge(fold(function, head, 0));
+            assert_eq!(
+                outcome(backward),
+                want,
+                "{function} merged in the reverse order"
+            );
+        }
+        dropped
+    }
+
+    #[test]
+    fn equal_values_keep_the_earlier_row() {
+        // 1.0 and 1 compare equal; the first row's is the answer.
+        same_as_one_fold("MIN", &[json!(1.0), json!(1)], 1);
+        same_as_one_fold("MAX", &[json!(2.0), json!(2)], 1);
+        same_as_one_fold("ARG_MIN", &[json!([1.0, 1.0]), json!([1, 1])], 1);
+        same_as_one_fold("ARG_MAX", &[json!([1.0, 1.0]), json!([1, 1])], 1);
+        same_as_one_fold("DEC_MIN", &[json!("1.0"), json!("1.00")], 1);
+        same_as_one_fold("DEC_MAX", &[json!("1.0"), json!("1.00")], 1);
+        same_as_one_fold("FIRST", &[json!("a"), json!("b")], 1);
+        same_as_one_fold("LAST", &[json!("a"), json!("b")], 1);
+        same_as_one_fold("ANY_VALUE", &[json!("a"), json!("b")], 1);
+        // One side empty.
+        same_as_one_fold("MIN", &[json!(3)], 0);
+        same_as_one_fold("ARG_MAX", &[json!([3, 1])], 1);
+        same_as_one_fold("FIRST", &[json!(3)], 0);
+        same_as_one_fold("BOOL_AND", &[json!(true), json!(false)], 1);
+        same_as_one_fold("BOOL_OR", &[json!(false), json!(true)], 1);
+        same_as_one_fold("BOOL_AND", &[json!(true)], 0);
+    }
+
+    #[test]
+    fn what_a_part_found_wrong_stays_found() {
+        // BIT_AND over a float is refused, whichever part held it.
+        for f in ["BIT_AND", "BIT_OR", "BIT_XOR"] {
+            same_as_one_fold(f, &[json!(12), json!(1.5), json!(10)], 2);
+            same_as_one_fold(f, &[json!(12), json!(1.5), json!(10)], 1);
+        }
+        // A decimal sum too large in one part fails the whole.
+        let big = json!("79228162514264337593543950335");
+        for f in ["DEC_SUM", "DEC_AVG"] {
+            same_as_one_fold(f, &[big.clone(), json!("1"), json!("2")], 2);
+            same_as_one_fold(f, &[json!("2"), big.clone(), json!("1")], 1);
+            same_as_one_fold(f, &[big.clone(), big.clone()], 1);
+        }
+        same_as_one_fold("DEC_SUM", &[json!("x"), json!("1")], 1);
+        same_as_one_fold("DEC_MIN", &[json!("1"), json!("x")], 1);
+        same_as_one_fold("DEC_AVG", &[json!("1.5"), json!("2.25"), json!("3")], 1);
+    }
+
+    #[test]
+    fn held_values_merge_and_say_what_they_drop() {
+        let rows = [json!(1), json!(2), json!(2), json!(3), json!(1.0)];
+        assert_eq!(same_as_one_fold("COUNT_DISTINCT", &rows, 2), 2);
+        assert_eq!(same_as_one_fold("UNIQUE", &rows, 2), 2);
+        assert_eq!(same_as_one_fold("SORTED_UNIQUE", &rows, 2), 2);
+        assert_eq!(same_as_one_fold("COLLECT_LIST", &rows, 2), 0);
+        let entries = [json!(["a", 1]), json!(["b", 2]), json!(["a", 3])];
+        assert_eq!(same_as_one_fold("OBJECT_AGG", &entries, 2), 1);
+        assert_eq!(same_as_one_fold("OBJECT_AGG", &entries, 1), 1);
+
+        // Distinct values counted without being held add up.
+        let mut a = AggregateAccumulator::new("COUNT_DISTINCT", true).unwrap();
+        a.push_slice(3, Some(&Slice::Counted(2)), 0);
+        let mut b = AggregateAccumulator::new("COUNT_DISTINCT", true).unwrap();
+        b.push_slice(3, Some(&Slice::Counted(3)), 3);
+        assert_eq!(a.merge(b), 0);
+        assert_eq!(a.finish(&[]), json!(5));
+
+        // A copy holds what the original holds.
+        let original = fold("UNIQUE", &rows, 0);
+        let AggregateAccumulator::Unique { values, .. } = &original else {
+            panic!("UNIQUE holds its values");
+        };
+        let copy = values.duplicate();
+        assert_eq!(copy.items, values.items);
+        assert_eq!(copy.counted, values.counted);
+        assert_eq!(copy.index.len(), values.index.len());
+    }
+
+    #[test]
+    fn pairs_and_who_sends_its_state() {
+        assert_eq!(
+            pair_of(Datum::of(Cow::Owned(json!([1, "x"])))),
+            Some((json!(1), json!("x")))
+        );
+        assert_eq!(pair_of(Datum::of(Cow::Owned(json!([1, 2, 3])))), None);
+        assert_eq!(pair_of(Datum::of(Cow::Owned(json!([1])))), None);
+        assert_eq!(pair_of(Datum::of(Cow::Owned(json!(1)))), None);
+        for f in ["COUNT", "SUM", "AVG", "MIN", "MAX"] {
+            let kind = AggKind::resolve(f, true).unwrap();
+            assert!(AggregateAccumulator::sent_by_shards(kind), "{f}");
+        }
+    }
+
+    #[test]
+    fn rollup_merges_ordered_aggregates() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let engine = crate::storage::StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+        let executor = QueryExecutor::new(&engine);
+        let q = r#"FOR r IN [{n: 3, g: "b"}, {n: 1, g: "a"}, {n: 2, g: "b"}, {n: 5, g: "a"}, {n: 4, g: "c"}]
+                   COLLECT g = r.g ROLLUP AGGREGATE v = ARRAY_AGG(r.n ORDER BY r.n DESC LIMIT 2)
+                   RETURN [g, v]"#;
+        let rows = executor
+            .execute(&crate::sdbql::parser::parse(q).unwrap())
+            .unwrap();
+        assert!(rows.contains(&json!([null, [5, 4]])), "{rows:?}");
+        assert!(rows.contains(&json!(["b", [3, 2]])), "{rows:?}");
+    }
+
+    /// Rows may come out of order (a parallel scan): FIRST keeps the
+    /// earliest, LAST the latest, ANY_VALUE the earliest that is not null.
+    #[test]
+    fn picks_go_by_the_rows_order_not_the_arrival() {
+        let pushed = |f: &str, rows: &[(Value, u64)]| {
+            let mut acc = AggregateAccumulator::new(f, true).unwrap();
+            for (v, at) in rows {
+                acc.push(Some(Datum::of(Cow::Borrowed(v))), *at);
+            }
+            acc.finish(&[])
+        };
+        let rows = [(json!("late"), 5), (json!("early"), 2), (json!("mid"), 3)];
+        assert_eq!(pushed("FIRST", &rows), json!("early"));
+        assert_eq!(pushed("ANY_VALUE", &rows), json!("early"));
+        assert_eq!(pushed("LAST", &rows), json!("late"));
+        let with_null = [(json!("x"), 4), (Value::Null, 1)];
+        assert_eq!(pushed("ANY_VALUE", &with_null), json!("x"));
+        assert_eq!(pushed("FIRST", &with_null), Value::Null);
+    }
+
+    /// The kinds that keep a state of their own when a column store hands
+    /// them a slice.
+    #[test]
+    fn which_kinds_take_their_own_slice() {
+        for (f, own) in [
+            ("VARIANCE", true),
+            ("STDDEV_SAMPLE", true),
+            ("MEDIAN", true),
+            ("PERCENTILES", true),
+            ("BIT_XOR", true),
+            ("COUNT_DISTINCT", true),
+            ("APPROX_COUNT_DISTINCT", true),
+            ("SUM", false),
+            ("COUNT", false),
+            ("MIN", false),
+            ("COLLECT_LIST", false),
+        ] {
+            let kind = AggKind::resolve(f, true).unwrap();
+            assert_eq!(AggregateAccumulator::takes_its_own(kind), own, "{f}");
+        }
+    }
+}
