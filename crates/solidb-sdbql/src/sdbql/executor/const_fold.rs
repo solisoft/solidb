@@ -187,14 +187,23 @@ impl Folder<'_, '_> {
         for l in &mut q.let_clauses {
             self.expr(&mut l.expression);
         }
-        for f in &mut q.for_clauses {
-            self.for_clause(f);
+        // `for_clauses` and `filter_clauses` repeat the body's FORs and
+        // FILTERs: fold the body, then copy them over again (cheap, the
+        // subqueries are shared), rather than fold each twice, which doubled
+        // the work at every level of nesting (card #1178).
+        let legacy = q.body_clauses.is_empty();
+        if legacy {
+            for f in &mut q.for_clauses {
+                self.for_clause(f);
+            }
         }
         for j in &mut q.join_clauses {
             self.join(j);
         }
-        for f in &mut q.filter_clauses {
-            self.expr(&mut f.expression);
+        if legacy {
+            for f in &mut q.filter_clauses {
+                self.expr(&mut f.expression);
+            }
         }
         if let Some(s) = &mut q.sort_clause {
             for (e, _) in &mut s.fields {
@@ -218,6 +227,24 @@ impl Folder<'_, '_> {
         }
         for clause in &mut q.body_clauses {
             self.body_clause(clause);
+        }
+        if !legacy {
+            q.for_clauses = q
+                .body_clauses
+                .iter()
+                .filter_map(|c| match c {
+                    BodyClause::For(f) => Some(f.clone()),
+                    _ => None,
+                })
+                .collect();
+            q.filter_clauses = q
+                .body_clauses
+                .iter()
+                .filter_map(|c| match c {
+                    BodyClause::Filter(f) => Some(f.clone()),
+                    _ => None,
+                })
+                .collect();
         }
         for op in &mut q.set_operations {
             self.query(&mut op.query);
@@ -444,7 +471,9 @@ impl Folder<'_, '_> {
                 false
             }
             Expression::Subquery(q) => {
-                self.query(q);
+                // Shared with the parser's copy of its clause: folded in a
+                // copy of its own when another holder remains.
+                self.query(std::sync::Arc::make_mut(q));
                 false
             }
             // Window calls (and any variant added later) are left as written.

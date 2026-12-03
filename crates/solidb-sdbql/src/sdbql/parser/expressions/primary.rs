@@ -387,7 +387,7 @@ impl Parser {
             if matches!(p.current_token(), Token::For | Token::Let) {
                 let subquery = p.parse_query(false)?;
                 p.expect(Token::RightParen)?;
-                Ok(Expression::Subquery(Box::new(subquery)))
+                Ok(Expression::Subquery(std::sync::Arc::new(subquery)))
             } else {
                 let expr = p.parse_expression()?;
                 p.expect(Token::RightParen)?;
@@ -399,6 +399,6 @@ impl Parser {
     /// Parse unparenthesized subquery (FOR ... or LET ...)
     fn parse_unparenthesized_subquery(&mut self) -> DbResult<Expression> {
         let subquery = self.parse_query(false)?;
-        Ok(Expression::Subquery(Box::new(subquery)))
+        Ok(Expression::Subquery(std::sync::Arc::new(subquery)))
     }
 }

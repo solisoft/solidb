@@ -201,18 +201,32 @@ impl Query {
             .iter()
             .chain(self.post_limit_lets.iter())
             .map(|l| &l.expression);
-        let for_exprs = self.for_clauses.iter().flat_map(|f| {
-            f.source_expression
-                .iter()
-                .chain(f.system_time.iter())
-                .chain(sample_expression(&f.sample))
-        });
+        // `for_clauses` and `filter_clauses` repeat the FORs and FILTERs of
+        // `body_clauses`, which the parser fills too: read them only for a
+        // query built without a body. Read twice, each level of nested
+        // subqueries doubled every walk (card #1178).
+        let legacy = self.body_clauses.is_empty();
+        let for_exprs = self
+            .for_clauses
+            .iter()
+            .filter(move |_| legacy)
+            .flat_map(|f| {
+                f.source_expression
+                    .iter()
+                    .chain(f.system_time.iter())
+                    .chain(sample_expression(&f.sample))
+            });
         let qualify = self.qualify.iter();
         let valid_time = self
             .for_clauses
             .iter()
+            .filter(move |_| legacy)
             .filter_map(|f| f.valid_time.as_ref());
-        let filter_exprs = self.filter_clauses.iter().map(|f| &f.expression);
+        let filter_exprs = self
+            .filter_clauses
+            .iter()
+            .filter(move |_| legacy)
+            .map(|f| &f.expression);
         let sort_exprs = self
             .sort_clause
             .iter()
@@ -1154,8 +1168,12 @@ pub enum Expression {
     /// Function call (e.g., DISTANCE(lat1, lon1, lat2, lon2))
     FunctionCall { name: String, args: Vec<Expression> },
 
-    /// Subquery (FOR ... RETURN ...) wrapped in parentheses
-    Subquery(Box<Query>),
+    /// Subquery (FOR ... RETURN ...) wrapped in parentheses. Shared, not
+    /// boxed: the parser keeps each FOR and FILTER twice (`for_clauses`,
+    /// `filter_clauses` beside `body_clauses`), and a deep copy of a
+    /// subquery at every level of nesting doubled the tree each time: a
+    /// 1.2 KB query took 4 GB to parse (a fuzzer find, card #1178).
+    Subquery(std::sync::Arc<Query>),
 
     /// Ternary conditional (condition ? true_expr : false_expr)
     Ternary {

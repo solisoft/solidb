@@ -41,3 +41,24 @@ fn a_query_the_fuzzer_found_slow_runs_soon() {
     let took = started.elapsed();
     assert!(took < Duration::from_secs(1), "running it took {took:?}");
 }
+
+/// A 1.2 KB query of nested `FOR … IN FOR … IN` that took the sdbql_parse
+/// target past 4 GB (CI, 2026-12-03): each FOR was kept twice with a deep
+/// copy of its source subquery, doubling the tree at every level.
+#[test]
+fn a_query_the_fuzzer_found_hungry_parses_small() {
+    let text = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/fuzz_sdbql_parse_oom_9cdbee46.sdbql"
+    ))
+    .unwrap();
+    let text = String::from_utf8_lossy(&text);
+    let started = Instant::now();
+    let parsed = solidb_sdbql::sdbql::parse(&text);
+    let took = started.elapsed();
+    println!(
+        "parse: {} in {took:?}",
+        if parsed.is_ok() { "ok" } else { "error" }
+    );
+    assert!(took < Duration::from_secs(1), "parsing took {took:?}");
+}

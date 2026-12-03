@@ -443,7 +443,7 @@ impl Parser {
                 variable: row.clone(),
                 collection: String::new(),
                 source_variable: None,
-                source_expression: Some(Expression::Subquery(Box::new(inner))),
+                source_expression: Some(Expression::Subquery(std::sync::Arc::new(inner))),
                 system_time: None,
                 valid_time: None,
                 options: None,
