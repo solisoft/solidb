@@ -156,7 +156,6 @@ jobs:
       # libxml2 package, which the Ubuntu 26.04 runner no longer has (it
       # failed to install there, and the suite then found no hurl).
       - name: Install Hurl
-        continue-on-error: true
         run: |
           set -euo pipefail
           docker pull -q ghcr.io/orange-opensource/hurl:6.1.1
@@ -168,10 +167,9 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/bin/hurl" --version
 
-      # Not blocking until its first run on GitHub is read: the suite was
-      # last run by hand, and could not be run where this step was written.
+      # Blocking since its first green run on GitHub (2026-12-03, 215
+      # requests; card #1184).
       - name: Hurl suite
-        continue-on-error: true
         run: SOLIDB_BIN=target/ci/solidb tests/hurl/run.sh
 
       # Reports, histories and server logs of the runs that failed.
