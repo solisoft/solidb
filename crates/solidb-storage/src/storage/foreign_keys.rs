@@ -886,3 +886,108 @@ pub fn check_operations(
         gates,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn key(by: ReferenceBy, also: &[&str]) -> ForeignKey {
+        ForeignKey {
+            name: "fk".into(),
+            field: "customer".into(),
+            by,
+            references: "customers".into(),
+            on_delete: OnDelete::Restrict,
+            index: "by_customer".into(),
+            also: also.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    /// What a child's field names (card #1188: `reference` had 10 survivors
+    /// of the mutation pass, the foreign keys being tested only through the
+    /// integration harness).
+    #[test]
+    fn a_reference_names_the_parent_key_or_is_refused() {
+        let child = "shop:orders";
+        let by_key = key(ReferenceBy::Key, &[]);
+        let doc = |v: Value| json!({ "customer": v });
+        assert_eq!(
+            reference(&by_key, child, &doc(json!("ann"))).unwrap(),
+            Some("ann")
+        );
+        assert_eq!(reference(&by_key, child, &doc(Value::Null)).unwrap(), None);
+        assert_eq!(reference(&by_key, child, &json!({})).unwrap(), None);
+        let wrong = reference(&by_key, child, &doc(json!(7)))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            wrong.contains("_key") && wrong.contains("orders"),
+            "{wrong}"
+        );
+
+        let by_id = key(ReferenceBy::Id, &["vendors"]);
+        assert_eq!(
+            reference(&by_id, child, &doc(json!("customers/ann"))).unwrap(),
+            Some("ann")
+        );
+        assert_eq!(
+            reference(&by_id, child, &doc(json!("shop:customers/ann"))).unwrap(),
+            Some("ann")
+        );
+        // Another collection the field may name is its own key's to check.
+        assert_eq!(
+            reference(&by_id, child, &doc(json!("vendors/v1"))).unwrap(),
+            None
+        );
+        for refused in ["other:customers/ann", "suppliers/s1", "ann", "customers"] {
+            let err = reference(&by_id, child, &doc(json!(refused)))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("_id") && err.contains(refused),
+                "{refused}: {err}"
+            );
+        }
+        let wrong = reference(&by_id, child, &doc(json!(true)))
+            .unwrap_err()
+            .to_string();
+        assert!(wrong.contains("_id"), "{wrong}");
+        assert!(ReferenceBy::Key.is_key() && !ReferenceBy::Id.is_key());
+    }
+
+    /// What an operation leaves its document with, the collection it names,
+    /// and the cascade bound (card #1188).
+    #[test]
+    fn an_operation_says_what_it_leaves() {
+        let data = json!({"a": 1});
+        let insert = Operation::Insert {
+            database: "shop".into(),
+            collection: "orders".into(),
+            key: "o1".into(),
+            data: data.clone(),
+        };
+        let update = Operation::Update {
+            database: "shop".into(),
+            collection: "orders".into(),
+            key: "o1".into(),
+            old_data: json!({}),
+            new_data: data.clone(),
+        };
+        let delete = Operation::Delete {
+            database: "shop".into(),
+            collection: "orders".into(),
+            key: "o1".into(),
+            old_data: data.clone(),
+        };
+        assert_eq!(outcome(&insert), Some(Some(&data)));
+        assert_eq!(outcome(&update), Some(Some(&data)));
+        assert_eq!(outcome(&delete), Some(None));
+        assert_eq!(full_name(&insert), "shop:orders");
+        assert_eq!(split("shop:orders"), ("shop", "orders"));
+        assert_eq!(split("orders"), ("", "orders"));
+        if std::env::var_os("SOLIDB_FK_MAX_CASCADE").is_none() {
+            assert_eq!(max_cascade(), 100_000);
+        }
+    }
+}

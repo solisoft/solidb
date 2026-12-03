@@ -748,4 +748,76 @@ mod tests {
         let back: CounterRecord = serde_json::from_value(json).unwrap();
         assert_eq!(back, record);
     }
+
+    /// Every refusal of a counter definition, at its boundary, and what
+    /// each reset needs in its prefix or suffix (card #1188: `check` had 10
+    /// survivors of the mutation pass).
+    #[test]
+    fn a_definition_is_refused_at_each_bound() {
+        let ok = |d: &CounterDef| d.check().is_ok();
+        let base = def(None, "");
+        assert!(ok(&base));
+        for field in ["", "a.b", "_n"] {
+            let mut d = base.clone();
+            d.field = field.into();
+            assert!(!ok(&d), "field {field:?}");
+        }
+        let mut d = base.clone();
+        d.start = 0;
+        assert!(!ok(&d));
+        d.start = 1;
+        assert!(ok(&d));
+        d.padding = 33;
+        assert!(!ok(&d));
+        d.padding = 32;
+        assert!(ok(&d));
+        let mut d = base.clone();
+        d.timezone = "Not/AZone".into();
+        assert!(!ok(&d));
+        let mut d = base.clone();
+        d.prefix = "INV-{X}-".into();
+        assert!(!ok(&d), "unknown placeholder");
+        d.prefix = "INV-{".into();
+        assert!(!ok(&d), "a lone brace");
+        d.prefix = "INV-{YYYY}{YY}{MM}{DD}{WW}-".into();
+        assert!(ok(&d));
+        d.prefix = String::new();
+        d.suffix = "-{Z}".into();
+        assert!(!ok(&d), "an unknown placeholder in the suffix");
+
+        // Each reset, with the period named in the prefix or the suffix.
+        let cases: [(Reset, &[&str], &[&str]); 4] = [
+            (Reset::Year, &["{YYYY}", "{YY}"], &["", "{MM}"]),
+            (
+                Reset::Month,
+                &["{YYYY}{MM}", "{YY}-{MM}"],
+                &["{YYYY}", "{MM}"],
+            ),
+            (
+                Reset::Week,
+                &["{YYYY}{WW}", "{YY}{WW}"],
+                &["{YYYY}", "{WW}", "{YYYY}{MM}"],
+            ),
+            (
+                Reset::Day,
+                &["{YYYY}{MM}{DD}", "{YY}{MM}{DD}"],
+                &["{YYYY}{MM}", "{YYYY}{DD}", "{MM}{DD}"],
+            ),
+        ];
+        for (reset, named, unnamed) in cases {
+            for text in named {
+                assert!(ok(&def(Some(reset), text)), "{reset:?} with {text}");
+                let mut in_suffix = def(Some(reset), "");
+                in_suffix.suffix = text.to_string();
+                assert!(ok(&in_suffix), "{reset:?} with {text} as suffix");
+            }
+            for text in unnamed {
+                let refused = def(Some(reset), text).check().unwrap_err().to_string();
+                assert!(
+                    refused.contains("restarts"),
+                    "{reset:?} with {text}: {refused}"
+                );
+            }
+        }
+    }
 }
