@@ -108,13 +108,24 @@ impl LogEntry {
         }
     }
 
-    /// Convert to SyncEntry for replication
+    /// Convert to SyncEntry for replication. Its time is the write's own
+    /// (`timestamp`, kept by every node that relays it), so a replica
+    /// versions it at the instant the origin made it (card #998). Through
+    /// 3.3 it was `hlc`, taken when the batch was sent: every entry of a
+    /// batch had one time, a replica caught up hours later dated writes by
+    /// their arrival, and two versions of one document in a batch took the
+    /// same version key, the first lost (card #1176). `hlc` stands in for
+    /// an entry with no time.
     pub fn to_sync_entry(&self, hlc: &HybridLogicalClock) -> SyncEntry {
         SyncEntry {
             sequence: self.sequence,
             origin_node: self.node_id.clone(),
             origin_sequence: self.origin_sequence.unwrap_or(self.sequence),
-            hlc_ts: hlc.physical_time,
+            hlc_ts: if self.timestamp > 0 {
+                self.timestamp
+            } else {
+                hlc.physical_time
+            },
             hlc_count: hlc.logical_counter,
             database: self.database.clone(),
             collection: self.collection.clone(),
@@ -746,9 +757,32 @@ mod tests {
         let sync_entry = entry.to_sync_entry(&hlc);
 
         assert_eq!(sync_entry.sequence, 5);
+        // The write's own time, not the HLC of the batch (card #1176).
+        assert_eq!(sync_entry.hlc_ts, entry.timestamp);
         assert_eq!(sync_entry.origin_node, "test_node");
         assert_eq!(sync_entry.database, "test_db");
         assert_eq!(sync_entry.document_key, "key_5");
+    }
+
+    /// Entries sent in one batch keep their own times: an hour-old write
+    /// is not dated by the batch that carries it, and two writes a second
+    /// apart stay a second apart (card #1176).
+    #[test]
+    fn a_batch_keeps_each_write_at_its_own_time() {
+        let mut old = create_test_entry(1);
+        old.timestamp = 1_700_000_000_000;
+        let mut later = create_test_entry(2);
+        later.timestamp = 1_700_000_001_000;
+        let mut untimed = create_test_entry(3);
+        untimed.timestamp = 0;
+        let sent = HybridLogicalClock::new(1_700_003_600_000, 0, "node1".to_string());
+        let batch: Vec<SyncEntry> = [&old, &later, &untimed]
+            .iter()
+            .map(|e| e.to_sync_entry(&sent))
+            .collect();
+        assert_eq!(batch[0].hlc_ts, 1_700_000_000_000);
+        assert_eq!(batch[1].hlc_ts, 1_700_000_001_000);
+        assert_eq!(batch[2].hlc_ts, sent.physical_time);
     }
 
     #[test]

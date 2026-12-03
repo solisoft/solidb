@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Maximum allowed clock skew between nodes (60 seconds in ms)
@@ -151,88 +150,63 @@ impl PartialOrd for HybridLogicalClock {
     }
 }
 
-/// Thread-safe HLC generator for a single node
+/// Thread-safe HLC generator for a single node. The physical time and the
+/// counter move together under one lock: kept in two atomics, two threads
+/// in the same millisecond could both read `(p, l)`, both swap `p` for `p`
+/// and both return `(p, l + 1)`, one timestamp twice (card #1176).
 pub struct HlcGenerator {
     node_id: String,
-    last_physical: AtomicU64,
-    last_logical: AtomicU64,
+    /// The last (physical milliseconds, logical counter) handed out.
+    last: parking_lot::Mutex<(u64, u64)>,
 }
 
 impl HlcGenerator {
     pub fn new(node_id: String) -> Self {
         Self {
             node_id,
-            last_physical: AtomicU64::new(0),
-            last_logical: AtomicU64::new(0),
+            last: parking_lot::Mutex::new((0, 0)),
+        }
+    }
+
+    fn stamp(&self, (physical, logical): (u64, u64)) -> HybridLogicalClock {
+        HybridLogicalClock {
+            physical_time: physical,
+            logical_counter: logical as u32,
+            node_id: self.node_id.clone(),
         }
     }
 
     /// Generate a new unique HLC timestamp
     pub fn now(&self) -> HybridLogicalClock {
         let now = current_time_ms();
-
-        loop {
-            let last_phys = self.last_physical.load(Ordering::SeqCst);
-            let last_log = self.last_logical.load(Ordering::SeqCst);
-
-            let (new_phys, new_log) = if now > last_phys {
-                (now, 0)
-            } else {
-                (last_phys, last_log + 1)
-            };
-
-            // Try to update atomically
-            if self
-                .last_physical
-                .compare_exchange(last_phys, new_phys, Ordering::SeqCst, Ordering::SeqCst)
-                .is_ok()
-            {
-                self.last_logical.store(new_log, Ordering::SeqCst);
-                return HybridLogicalClock {
-                    physical_time: new_phys,
-                    logical_counter: new_log as u32,
-                    node_id: self.node_id.clone(),
-                };
-            }
-            // CAS failed, retry
-        }
+        let mut last = self.last.lock();
+        *last = if now > last.0 {
+            (now, 0)
+        } else {
+            (last.0, last.1 + 1)
+        };
+        self.stamp(*last)
     }
 
     /// Update after receiving a remote HLC
     pub fn receive(&self, remote: &HybridLogicalClock) -> HybridLogicalClock {
         let now = current_time_ms();
-
-        loop {
-            let last_phys = self.last_physical.load(Ordering::SeqCst);
-            let last_log = self.last_logical.load(Ordering::SeqCst);
-
-            let (new_phys, new_log) = if now > last_phys && now > remote.physical_time {
+        let mut last = self.last.lock();
+        let (last_phys, last_log) = *last;
+        *last = if now > last_phys && now > remote.physical_time {
+            (now, 0)
+        } else if last_phys > remote.physical_time {
+            if now >= last_phys {
                 (now, 0)
-            } else if last_phys > remote.physical_time {
-                if now >= last_phys {
-                    (now, 0)
-                } else {
-                    (last_phys, last_log + 1)
-                }
-            } else if remote.physical_time > last_phys {
-                (remote.physical_time, remote.logical_counter as u64 + 1)
             } else {
-                (last_phys, last_log.max(remote.logical_counter as u64) + 1)
-            };
-
-            if self
-                .last_physical
-                .compare_exchange(last_phys, new_phys, Ordering::SeqCst, Ordering::SeqCst)
-                .is_ok()
-            {
-                self.last_logical.store(new_log, Ordering::SeqCst);
-                return HybridLogicalClock {
-                    physical_time: new_phys,
-                    logical_counter: new_log as u32,
-                    node_id: self.node_id.clone(),
-                };
+                (last_phys, last_log + 1)
             }
-        }
+        } else if remote.physical_time > last_phys {
+            (remote.physical_time, remote.logical_counter as u64 + 1)
+        } else {
+            (last_phys, last_log.max(remote.logical_counter as u64) + 1)
+        };
+        self.stamp(*last)
     }
 
     pub fn node_id(&self) -> &str {
@@ -281,5 +255,34 @@ mod tests {
             assert!(current.is_newer_than(&last));
             last = current;
         }
+    }
+
+    /// Eight threads asking at once never get one timestamp twice, and
+    /// each sees its own strictly increase (card #1176).
+    #[test]
+    fn concurrent_timestamps_are_unique() {
+        let gen = std::sync::Arc::new(HlcGenerator::new("n".to_string()));
+        let per_thread: Vec<Vec<(u64, u32)>> = (0..8)
+            .map(|_| {
+                let gen = gen.clone();
+                std::thread::spawn(move || {
+                    (0..20_000)
+                        .map(|_| {
+                            let t = gen.now();
+                            (t.physical_time, t.logical_counter)
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|h| h.join().unwrap())
+            .collect();
+        for stamps in &per_thread {
+            assert!(stamps.windows(2).all(|w| w[0] < w[1]));
+        }
+        let all: std::collections::HashSet<(u64, u32)> =
+            per_thread.iter().flatten().copied().collect();
+        assert_eq!(all.len(), 8 * 20_000, "a timestamp was handed out twice");
     }
 }
