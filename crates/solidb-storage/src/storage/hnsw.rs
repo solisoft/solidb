@@ -1558,7 +1558,111 @@ impl Graph {
         g.links = locks.into_iter().map(|l| l.into_inner()).collect();
         g.entry = Some(e);
         g.max_level = top;
+        g.relink_orphans();
         g
+    }
+
+    /// Make every node reachable from the entry, on each of its levels.
+    /// Built on several threads, a node's back-links can all be pruned away
+    /// by nodes linked at the same time that never saw it, and a few nodes
+    /// can end up pointing only at each other: no walk reaches them again,
+    /// and their documents are never found. On 12,000 points on a circle,
+    /// 8 threads left 22 to 30 nodes that no link pointed at (card #1220).
+    /// Each node not reached is linked from the nearest node that is (found
+    /// by a walk from the entry), in a free place or in place of that
+    /// node's furthest link whose target another link also points at.
+    fn relink_orphans(&mut self) {
+        let Some(entry) = self.entry else {
+            return;
+        };
+        let n = self.links.len();
+        for l in 0..=self.max_level {
+            let cap = if l == 0 { self.m0 } else { self.m };
+            for _pass in 0..4 {
+                let mut incoming = vec![0u32; n];
+                for ls in &self.links {
+                    if let Some(at) = ls.get(l) {
+                        for &x in at {
+                            incoming[x as usize] += 1;
+                        }
+                    }
+                }
+                let mut reached = vec![false; n];
+                let mark = |links: &Vec<Vec<Vec<u32>>>, reached: &mut Vec<bool>, from: u32| {
+                    let mut stack = vec![from];
+                    reached[from as usize] = true;
+                    while let Some(x) = stack.pop() {
+                        if let Some(at) = links[x as usize].get(l) {
+                            for &y in at {
+                                if !reached[y as usize] {
+                                    reached[y as usize] = true;
+                                    stack.push(y);
+                                }
+                            }
+                        }
+                    }
+                };
+                mark(&self.links, &mut reached, entry);
+                let mut fixed = 0usize;
+                let mut left = 0usize;
+                for id in 0..n as u32 {
+                    let i = id as usize;
+                    if reached[i] || self.removed[i] || self.links[i].len() <= l {
+                        continue;
+                    }
+                    left += 1;
+                    // The nearest reached nodes: a walk from the entry only
+                    // goes through those.
+                    let q = self.vector(id).into_owned();
+                    let near = {
+                        let links = &self.links;
+                        let read = |x: u32, lv: usize, out: &mut Vec<u32>| {
+                            out.clear();
+                            if let Some(ls) = links[x as usize].get(lv) {
+                                out.extend_from_slice(ls);
+                            }
+                        };
+                        let mut ep = vec![entry];
+                        for lv in (l + 1..=self.max_level).rev() {
+                            if let Some(best) = self.search_layer(&q, &ep, 1, lv, &read).first() {
+                                ep = vec![best.id];
+                            }
+                        }
+                        self.search_layer(&q, &ep, self.ef_construction, l, &read)
+                    };
+                    for cand in near {
+                        let c = cand.id as usize;
+                        if c == i || !reached[c] || self.removed[c] {
+                            continue;
+                        }
+                        let list = &self.links[c][l];
+                        if list.len() < cap {
+                            self.links[c][l].push(id);
+                        } else {
+                            let base = self.vector(cand.id);
+                            let furthest = list
+                                .iter()
+                                .enumerate()
+                                .filter(|&(_, &x)| incoming[x as usize] > 1)
+                                .map(|(at, &x)| (at, x, self.dist_to(&base, x)))
+                                .max_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(Ordering::Equal));
+                            let Some((at, x, _)) = furthest else {
+                                continue;
+                            };
+                            self.links[c][l][at] = id;
+                            incoming[x as usize] -= 1;
+                        }
+                        incoming[i] += 1;
+                        mark(&self.links, &mut reached, id);
+                        fixed += 1;
+                        break;
+                    }
+                }
+                if left == 0 || fixed == 0 {
+                    break;
+                }
+            }
+        }
     }
 
     /// After a load: the keys' numbers and the vectors, from the index's
@@ -1764,5 +1868,65 @@ mod tests {
         back.restore(&vectors);
         assert_eq!(back.len(), 499);
         assert_eq!(back.search(&vectors["d9"], 1, 50)[0].0, "d9");
+    }
+
+    /// Nodes no walk from the entry reaches, at level 0.
+    fn unreachable(g: &Graph) -> usize {
+        let Some(entry) = g.entry else {
+            return 0;
+        };
+        let mut reached = vec![false; g.links.len()];
+        let mut stack = vec![entry];
+        reached[entry as usize] = true;
+        while let Some(x) = stack.pop() {
+            for &y in &g.links[x as usize][0] {
+                if !reached[y as usize] {
+                    reached[y as usize] = true;
+                    stack.push(y);
+                }
+            }
+        }
+        reached.iter().filter(|r| !**r).count()
+    }
+
+    /// A parallel build leaves no node out of reach (card #1220): on
+    /// 12,000 points on a circle, 8 threads left 22 to 30 nodes that no
+    /// link pointed at, and a search for one of them found its neighbour.
+    #[test]
+    fn a_parallel_build_leaves_no_node_out_of_reach() {
+        let n = 12_000usize;
+        let vectors: HashMap<String, Vec<f32>> = (0..n)
+            .map(|i| {
+                let a = i as f64 / n as f64 * std::f64::consts::TAU;
+                (format!("p{i}"), vec![a.cos() as f32, a.sin() as f32, 0.5])
+            })
+            .collect();
+        for _ in 0..3 {
+            let g = Graph::build(3, VectorMetric::Cosine, 16, 200, &vectors, 8);
+            assert_eq!(unreachable(&g), 0);
+            assert!(g.links.iter().all(|ls| ls
+                .iter()
+                .enumerate()
+                .all(|(l, at)| at.len() <= if l == 0 { g.m0 } else { g.m })));
+            // The walk stays approximate: what is asserted is reach, and
+            // probes only that recall holds. A neighbour as near as the
+            // point itself in float32 (1 step is ~1e-7, within rounding)
+            // is not a miss.
+            let probes: Vec<usize> = (0..n).step_by(13).collect();
+            let missed = probes
+                .iter()
+                .filter(|&&t| {
+                    let q = &vectors[&format!("p{t}")];
+                    let got = g.search(q, 1, 400);
+                    let own = g.dist_to(&prepared(q, g.metric), g.ids[&format!("p{t}")]);
+                    got[0].1 > own
+                })
+                .count();
+            assert!(
+                missed * 100 <= probes.len(),
+                "{missed} of {} missed",
+                probes.len()
+            );
+        }
     }
 }

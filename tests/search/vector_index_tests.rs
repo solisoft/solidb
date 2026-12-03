@@ -905,8 +905,12 @@ fn a_filtered_search_over_a_graph_sees_writes() {
     let query: Vec<f32> = point(5_000).iter().map(|x| *x as f32).collect();
     // What is checked is that writes are seen; the walk must be wide enough
     // that the exact answer is certain. At 40 it missed a neighbour in 2 of
-    // 20 runs (card #1174): the graph draws its levels at random.
-    const EF: usize = 400;
+    // 20 runs (card #1174): the graph draws its levels at random. At 400 it
+    // still missed in 16 runs of 300, 2 once the parallel build left no
+    // node out of reach (#1220): points on a circle, a few 1e-7 apart, are
+    // the hardest data a graph walks. 1,200 that pass is every point near
+    // the query.
+    const EF: usize = 1_200;
     let filter = |cat: i64| {
         let mut f = serde_json::Map::new();
         f.insert("cat".to_string(), json!(cat));
@@ -1266,4 +1270,79 @@ fn a_selective_filter_finds_the_exact_nearest_it_keeps() {
     println!("filtered recall@5: {recall:.3}");
     assert!(recall >= 0.9, "recall {recall:.3} over {asked}");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Updates leave what the graph finds as it was (card #1220): a write to a
+/// field beside the vector changes nothing, and a vector changed and
+/// changed back is found again.
+#[test]
+fn updated_documents_still_find_themselves() {
+    let (engine, _tmp) = create_test_engine();
+    engine.create_collection("up".to_string(), None).unwrap();
+    let coll = engine.get_collection("up").unwrap();
+    let dim = 8;
+    let vector = |i: usize| -> Vec<f64> {
+        let mut x = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        (0..dim)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x % 10_000) as f64 / 10_000.0 - 0.5
+            })
+            .collect()
+    };
+    let n = 12_000;
+    coll.insert_batch(
+        (0..n)
+            .map(|i| json!({"_key": format!("d{i}"), "v": vector(i), "cat": i % 10}))
+            .collect(),
+    )
+    .unwrap();
+    coll.create_vector_index(VectorIndexConfig::new(
+        "v".to_string(),
+        "v".to_string(),
+        dim,
+    ))
+    .unwrap();
+    let missing = |coll: &solidb::storage::Collection, keys: &[usize]| -> Vec<usize> {
+        keys.iter()
+            .copied()
+            .filter(|&i| {
+                let q: Vec<f32> = vector(i).iter().map(|x| *x as f32).collect();
+                let found = coll.vector_search("v", &q, 1, Some(64)).unwrap();
+                found.first().map(|r| r.doc_key.as_str()) != Some(format!("d{i}").as_str())
+            })
+            .collect()
+    };
+    let touched: Vec<usize> = (0..2_000).map(|i| i * 6).collect();
+    // Before any update: the graph's own misses (its levels are random).
+    let before = missing(&coll, &touched);
+    println!("missed before updates: {}", before.len());
+    // A field beside the vector: the graph must not change at all.
+    for &i in &touched {
+        coll.update(&format!("d{i}"), json!({"cat": 99})).unwrap();
+    }
+    let lost = missing(&coll, &touched);
+    println!("missed after updating another field: {}", lost.len());
+    assert_eq!(
+        lost, before,
+        "an update of another field changed what the graph finds"
+    );
+    // The vector itself, changed and changed back.
+    for &i in &touched {
+        coll.update(&format!("d{i}"), json!({"v": vector(i + 50_000)}))
+            .unwrap();
+        coll.update(&format!("d{i}"), json!({"v": vector(i)}))
+            .unwrap();
+    }
+    let lost = missing(&coll, &touched);
+    println!("missed after changing the vectors and back: {}", lost.len());
+    assert!(
+        lost.len() <= before.len() + 20,
+        "{} of 2000 no longer find themselves ({} before): {:?}",
+        lost.len(),
+        before.len(),
+        &lost[..lost.len().min(10)]
+    );
 }
