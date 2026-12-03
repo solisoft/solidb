@@ -2869,3 +2869,154 @@ mod column_store {
         );
     }
 }
+
+/// Ordered aggregates, STRING_AGG's options, the checks of an aggregate's
+/// options and medians over another aggregate's numbers, run through SDBQL
+/// on literal rows (card #1188: survivors of the mutation pass, tested
+/// only through the integration harnesses).
+#[cfg(test)]
+mod finishes {
+    use super::*;
+    use serde_json::json;
+
+    fn query(q: &str) -> DbResult<Value> {
+        let dir = tempfile::TempDir::new().unwrap();
+        let engine = crate::storage::StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+        let executor = QueryExecutor::new(&engine);
+        let parsed = crate::sdbql::parser::parse(q)?;
+        executor.execute(&parsed).map(|mut rows| rows.remove(0))
+    }
+
+    #[test]
+    fn ordered_aggregates_sort_and_cut() {
+        let rows =
+            r#"[{n: 3, g: "b"}, {n: 1, g: "a"}, {n: 2, g: "b"}, {n: 5, g: "a"}, {n: 4, g: null}]"#;
+        let agg = |a: &str| {
+            query(&format!(
+                "FOR r IN {rows} COLLECT AGGREGATE v = {a} RETURN v"
+            ))
+            .unwrap()
+        };
+        assert_eq!(agg("ARRAY_AGG(r.n ORDER BY r.n)"), json!([1, 2, 3, 4, 5]));
+        assert_eq!(
+            agg("ARRAY_AGG(r.n ORDER BY r.n DESC)"),
+            json!([5, 4, 3, 2, 1])
+        );
+        assert_eq!(
+            agg("ARRAY_AGG(r.n ORDER BY r.n DESC LIMIT 2)"),
+            json!([5, 4])
+        );
+        assert_eq!(
+            agg("ARRAY_AGG(r.n ORDER BY r.g, r.n DESC)"),
+            json!([4, 5, 1, 3, 2])
+        );
+        // Equal keys keep the rows' order.
+        assert_eq!(agg("ARRAY_AGG(r.n ORDER BY r.g)"), json!([4, 1, 5, 3, 2]));
+        // STRING_AGG skips nulls; an empty one is null.
+        assert_eq!(
+            agg("STRING_AGG(r.g, '-' ORDER BY r.n DESC)"),
+            json!("a-b-b-a")
+        );
+        assert_eq!(
+            query("FOR r IN [] COLLECT AGGREGATE v = ARRAY_AGG(r ORDER BY r) RETURN v").unwrap(),
+            json!([])
+        );
+        assert_eq!(
+            query("FOR r IN [null] COLLECT AGGREGATE v = STRING_AGG(r, ',' ORDER BY r) RETURN v")
+                .unwrap(),
+            Value::Null
+        );
+        // Enough rows that the list is cut while it is filled (2 x 3 + 64).
+        assert_eq!(
+            query("FOR i IN 1..500 COLLECT AGGREGATE v = ARRAY_AGG(i ORDER BY i DESC LIMIT 3) RETURN v")
+                .unwrap(),
+            json!([500, 499, 498])
+        );
+        assert_eq!(
+            query("FOR i IN 1..500 COLLECT AGGREGATE v = ARRAY_AGG(i ORDER BY i LIMIT 3) RETURN v")
+                .unwrap(),
+            json!([1, 2, 3])
+        );
+    }
+
+    #[test]
+    fn string_agg_options() {
+        let agg = |a: &str| {
+            query(&format!(
+                r#"FOR r IN ["x", "y", "x", null, "z"] COLLECT AGGREGATE v = {a} RETURN v"#
+            ))
+            .unwrap()
+        };
+        assert_eq!(agg("STRING_AGG(r)"), json!("x,y,x,z"));
+        assert_eq!(agg("STRING_AGG(r, null)"), json!("x,y,x,z"));
+        assert_eq!(agg("STRING_AGG(r, ' / ')"), json!("x / y / x / z"));
+        assert_eq!(agg("STRING_AGG(r, '-', true)"), json!("x-y-z"));
+        assert_eq!(agg("STRING_AGG(r, '-', false)"), json!("x-y-x-z"));
+        assert_eq!(
+            query("FOR r IN [null] COLLECT AGGREGATE v = STRING_AGG(r) RETURN v").unwrap(),
+            Value::Null
+        );
+    }
+
+    #[test]
+    fn options_are_checked_once() {
+        for ok in [
+            "APPROX_PERCENTILE(r, 0)",
+            "APPROX_PERCENTILE(r, 100)",
+            "APPROX_PERCENTILES(r, [5, 95])",
+            "PERCENTILES(r, [50])",
+        ] {
+            assert!(
+                query(&format!(
+                    "FOR r IN [1, 2, 3] COLLECT AGGREGATE v = {ok} RETURN v"
+                ))
+                .is_ok(),
+                "{ok}"
+            );
+        }
+        for bad in [
+            "APPROX_PERCENTILE(r, 101)",
+            "APPROX_PERCENTILE(r, -1)",
+            "APPROX_PERCENTILE(r, 'x')",
+            "PERCENTILES(r, 50)",
+            "APPROX_PERCENTILES(r, 50)",
+        ] {
+            let err = query(&format!(
+                "FOR r IN [1, 2, 3] COLLECT AGGREGATE v = {bad} RETURN v"
+            ))
+            .unwrap_err()
+            .to_string();
+            assert!(err.contains("PERCENTILE"), "{bad}: {err}");
+        }
+        assert!(AggregateAccumulator::check_options("SUM", &[]).is_ok());
+    }
+
+    #[test]
+    fn a_median_over_numbers_held_elsewhere() {
+        let acc = |f: &str| AggregateAccumulator::new(f, true).unwrap();
+        let nums = || vec![3.0, 1.0, 4.0, 2.0];
+        assert_eq!(acc("MEDIAN").finish_over(&mut nums(), &[]), json!(2.5));
+        assert_eq!(
+            acc("PERCENTILE").finish_over(&mut nums(), &[json!(100)]),
+            json!(4.0)
+        );
+        assert_eq!(
+            acc("PERCENTILES").finish_over(&mut nums(), &[json!([0, 100])]),
+            json!([1.0, 4.0])
+        );
+        assert_eq!(acc("SUM").finish_over(&mut nums(), &[]), Value::Null);
+        // Approximate quantiles: one rank, or an array of them.
+        let approx = |f: &str, options: Value| {
+            query(&format!(
+                "FOR r IN 1..101 COLLECT AGGREGATE v = {f}(r, {options}) RETURN v"
+            ))
+            .unwrap()
+        };
+        let one = approx("APPROX_PERCENTILE", json!(50));
+        assert!((one.as_f64().unwrap() - 51.0).abs() <= 2.0, "{one}");
+        let many = approx("APPROX_PERCENTILES", json!([10, 90]));
+        let many = many.as_array().unwrap();
+        assert_eq!(many.len(), 2);
+        assert!(many[0].as_f64().unwrap() < many[1].as_f64().unwrap());
+    }
+}
