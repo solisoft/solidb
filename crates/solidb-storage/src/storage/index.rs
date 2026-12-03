@@ -1346,4 +1346,100 @@ mod tests {
         let score = bm25_score(&query_terms, &doc_terms, 0, 1.0, 1, &term_doc_freq);
         assert!((score - 0.0).abs() < 1e-10);
     }
+
+    /// BM25 against the formula written out here, on terms that differ in
+    /// frequency, rarity and document length (card #1188: the mutation pass
+    /// left 28 changes to `bm25_score` and 3 to `calculate_idf` unnoticed).
+    #[test]
+    fn bm25_is_the_formula() {
+        let terms = |s: &str| -> Vec<String> { s.split(' ').map(str::to_string).collect() };
+        let df: std::collections::HashMap<String, usize> = [
+            ("rare".to_string(), 2),
+            ("common".to_string(), 90),
+            ("absent".to_string(), 0),
+        ]
+        .into_iter()
+        .collect();
+        let idf = |n: f64, d: f64| (1.0 + (n - d + 0.5) / (d + 0.5)).ln();
+        let part = |tf: f64, len: f64, avg: f64, n: f64, d: f64| {
+            idf(n, d) * tf * (BM25_K1 + 1.0) / (tf + BM25_K1 * (1.0 - BM25_B + BM25_B * len / avg))
+        };
+        let cases = [
+            // (query, document, average length, documents)
+            ("rare", "rare rare common x y", 4.0, 100usize),
+            ("rare common", "rare common common x", 10.0, 100),
+            (
+                "common rare absent",
+                "common x x x x x x x x rare",
+                3.0,
+                100,
+            ),
+            ("rare", "rare", 1.0, 3),
+        ];
+        for (q, d, avg, n) in cases {
+            let (q, d) = (terms(q), terms(d));
+            let mut want = 0.0;
+            for t in &q {
+                let tf = d.iter().filter(|x| *x == t).count() as f64;
+                let df_t = *df.get(t).unwrap_or(&0) as f64;
+                if tf > 0.0 && df_t > 0.0 {
+                    want += part(tf, d.len() as f64, avg, (n as f64).max(df_t), df_t);
+                }
+            }
+            let got = bm25_score(&q, &d, d.len(), avg, n, &df);
+            assert!(
+                (got - want).abs() < 1e-12,
+                "{q:?} in {d:?}: {got} against {want}"
+            );
+            assert!(got > 0.0, "{q:?} in {d:?} scores");
+        }
+        // Rarer and more frequent weigh more; a longer document less.
+        let one =
+            |q: &str, d: &str| bm25_score(&terms(q), &terms(d), terms(d).len(), 5.0, 100, &df);
+        assert!(one("rare", "rare a b") > one("common", "common a b"));
+        assert!(one("rare", "rare rare a") > one("rare", "rare a b"));
+        assert!(one("rare", "rare a b") > one("rare", "rare a b c d e f g"));
+        // Nothing to score.
+        assert_eq!(bm25_score(&[], &terms("rare"), 1, 1.0, 10, &df), 0.0);
+        assert_eq!(bm25_score(&terms("rare"), &[], 0, 1.0, 10, &df), 0.0);
+        assert_eq!(
+            bm25_score(&terms("rare"), &terms("rare"), 1, 1.0, 0, &df),
+            0.0
+        );
+        // IDF: the Lucene form, zero without documents or occurrences, and
+        // N raised to the frequency when a count ran ahead of it.
+        assert!((calculate_idf(100, 2) - idf(100.0, 2.0)).abs() < 1e-12);
+        assert!((calculate_idf(100, 90) - idf(100.0, 90.0)).abs() < 1e-12);
+        assert_eq!(calculate_idf(0, 3), 0.0);
+        assert_eq!(calculate_idf(10, 0), 0.0);
+        assert!((calculate_idf(3, 5) - idf(5.0, 5.0)).abs() < 1e-12);
+        assert!(calculate_idf(100, 2) > calculate_idf(100, 90));
+    }
+
+    /// What the replication log keys an index by, the bits a quantization
+    /// keeps, and the trigram fold (card #1188: survivors of the mutation
+    /// pass, read nowhere else in the package's tests).
+    #[test]
+    fn small_accessors_say_what_they_hold() {
+        let geo = IndexSpec::Geo {
+            name: "near".to_string(),
+            field: "at".to_string(),
+        };
+        let ttl = IndexSpec::Ttl {
+            name: "expiry".to_string(),
+            field: "at".to_string(),
+            expire_after_seconds: 60,
+        };
+        assert_eq!(geo.name(), "near");
+        assert_eq!(ttl.name(), "expiry");
+
+        assert_eq!(VectorQuantization::None.bits(), None);
+        assert_eq!(VectorQuantization::Scalar.bits(), Some(8));
+        assert_eq!(VectorQuantization::Binary.bits(), Some(1));
+        assert_eq!(VectorQuantization::Pq.bits(), None);
+
+        assert_eq!(trigram_fold("aBc"), vec!['A', 'B', 'C']);
+        assert_eq!(trigram_fold("ß"), vec!['S', 'S']);
+        assert_eq!(trigram_fold(""), Vec::<char>::new());
+    }
 }
