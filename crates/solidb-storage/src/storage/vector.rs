@@ -1942,6 +1942,106 @@ mod tests {
         }
     }
 
+    /// A saved graph index, in each of its four forms (f32, scalar, binary
+    /// and PQ codes), still loads and answers: the bytes of each are kept in
+    /// `tests/golden/vector_graph_*.hex`, written by the version that made
+    /// them (card #1183). Through the public API a graph takes 10,000
+    /// vectors, megabytes of golden bytes: here it is built on 120. The
+    /// graph's levels are random, so the bytes are not compared, only read:
+    /// a change to the format that cannot read them fails here.
+    #[test]
+    fn a_saved_graph_index_still_loads_in_each_form() {
+        const N: usize = 120;
+        const DIM: usize = 8;
+        let vector = |i: usize| -> Vec<f32> {
+            let mut x = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+            (0..DIM)
+                .map(|_| {
+                    x ^= x << 13;
+                    x ^= x >> 7;
+                    x ^= x << 17;
+                    (x % 10_000) as f32 / 10_000.0 - 0.5
+                })
+                .collect()
+        };
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        for (name, kind) in [
+            ("vector_graph_f32", VectorQuantization::None),
+            ("vector_graph_scalar", VectorQuantization::Scalar),
+            ("vector_graph_binary", VectorQuantization::Binary),
+            ("vector_graph_pq", VectorQuantization::Pq),
+        ] {
+            let path = dir.join(format!("{name}.hex"));
+            if std::env::var_os("SOLIDB_UPDATE_GOLDEN").is_some() || !path.exists() {
+                let mut config = VectorIndexConfig::new("idx".to_string(), "emb".to_string(), DIM);
+                config.metric = VectorMetric::Euclidean;
+                let index = VectorIndex::new(config).unwrap();
+                let vectors: HashMap<String, Vec<f32>> =
+                    (0..N).map(|i| (format!("d{i}"), vector(i))).collect();
+                *index.hnsw_graph.write().unwrap() = Some(Graph::build(
+                    DIM,
+                    VectorMetric::Euclidean,
+                    8,
+                    64,
+                    &vectors,
+                    1,
+                ));
+                index.quantize_as(kind).unwrap();
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(
+                    &path,
+                    solidb_types::golden::to_hex(&index.serialize().unwrap()),
+                )
+                .unwrap();
+            }
+            let bytes = solidb_types::golden::from_hex(&std::fs::read_to_string(&path).unwrap());
+            let index = VectorIndex::deserialize(&bytes)
+                .unwrap_or_else(|e| panic!("{name} no longer loads: {e}"));
+            assert_eq!(index.len(), N, "{name}");
+            assert!(
+                index.hnsw_graph.read().unwrap().is_some(),
+                "{name}: the graph"
+            );
+            assert_eq!(
+                index.graph_is_quantized(),
+                kind != VectorQuantization::None,
+                "{name}: its codes"
+            );
+            // The exact nearest of each query, by a scan of the vectors.
+            let mut found = 0;
+            for q in 0..30 {
+                let query = vector(q * 7 + 1_000);
+                let best = (0..N)
+                    .min_by(|&a, &b| {
+                        let d = |i: usize| -> f32 {
+                            vector(i)
+                                .iter()
+                                .zip(&query)
+                                .map(|(x, y)| (x - y) * (x - y))
+                                .sum()
+                        };
+                        d(a).partial_cmp(&d(b)).unwrap()
+                    })
+                    .unwrap();
+                let hits = index.search(&query, 1, 64).unwrap();
+                if hits.first().map(|h| h.doc_key.as_str()) == Some(format!("d{best}").as_str()) {
+                    found += 1;
+                }
+            }
+            // Scalar codes are walked and scored as they are; binary and PQ
+            // are re-scored against the exact vectors.
+            let floor = if kind == VectorQuantization::Scalar {
+                24
+            } else {
+                28
+            };
+            assert!(
+                found >= floor,
+                "{name}: the nearest found for {found} of 30 queries"
+            );
+        }
+    }
+
     /// An index quantized before 2.16 saved its codes beside an f32 graph
     /// (V5): loading it moves the codes into the graph.
     #[test]
