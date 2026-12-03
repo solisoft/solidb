@@ -95,7 +95,14 @@ impl Collection {
             )
             .unwrap_or_default();
 
-        // Step 3: Normalize vector scores to 0-1 range
+        // Step 3: Normalize vector scores to 0-1 range, 1 for the nearest.
+        // A Euclidean index scores by distance, smaller nearer: through
+        // 3.x its furthest candidate got the whole vector weight and the
+        // weighted order came out reversed (card #1183).
+        let smaller_is_nearer = matches!(
+            self.get_vector_index(vector_index)?.config().metric,
+            crate::storage::VectorMetric::Euclidean
+        );
         let mut vector_scores: HashMap<String, f32> = HashMap::new();
         if !vector_results.is_empty() {
             let max_vec = vector_results
@@ -108,10 +115,12 @@ impl Collection {
                 .fold(f32::INFINITY, f32::min);
             let range = max_vec - min_vec;
             for result in &vector_results {
-                let normalized = if range > 0.0 {
-                    (result.score - min_vec) / range
-                } else {
+                let normalized = if range <= 0.0 {
                     1.0
+                } else if smaller_is_nearer {
+                    (max_vec - result.score) / range
+                } else {
+                    (result.score - min_vec) / range
                 };
                 vector_scores.insert(result.doc_key.clone(), normalized);
             }

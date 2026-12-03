@@ -500,3 +500,90 @@ fn test_hybrid_search_fulltext_candidates_not_starved() {
         fulltext_matches
     );
 }
+
+/// On a Euclidean index the vector leg's score is a distance (smaller is
+/// nearer): weighted fusion must still give its weight to the nearest
+/// vector, not to the furthest (card #1183).
+#[test]
+fn weighted_fusion_favours_the_nearest_vector_on_a_euclidean_index() {
+    let (engine, _tmp) = create_test_engine();
+    engine.create_collection("e".to_string(), None).unwrap();
+    let coll = engine.get_collection("e").unwrap();
+    coll.create_vector_index(
+        VectorIndexConfig::new("v".to_string(), "emb".to_string(), 2)
+            .with_metric(VectorMetric::Euclidean),
+    )
+    .unwrap();
+    coll.create_fulltext_index("ft".to_string(), vec!["text".to_string()], Some(3))
+        .unwrap();
+    for (key, emb) in [
+        ("near", [0.1, 0.0]),
+        ("mid", [2.0, 0.0]),
+        ("far", [9.0, 0.0]),
+    ] {
+        coll.insert(json!({"_key": key, "emb": emb, "text": "nothing relevant"}))
+            .unwrap();
+    }
+    let keys = |fusion: &str| -> Vec<String> {
+        execute_query(
+            &engine,
+            &format!(
+                r#"FOR r IN HYBRID_SEARCH("e", "v", "text", [0.0, 0.0], "zebra", {{ fusion: "{fusion}", limit: 3 }})
+                   RETURN r.doc._key"#
+            ),
+        )
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect()
+    };
+    assert_eq!(keys("rrf"), vec!["near", "mid", "far"]);
+    assert_eq!(keys("weighted"), vec!["near", "mid", "far"]);
+}
+
+/// RRF, recomputed from the two legs on their own: each document scores
+/// the sum of 1 / (60 + rank) over the legs it is found by (card #1183).
+#[test]
+fn rrf_fusion_is_the_sum_of_reciprocal_ranks_of_the_two_legs() {
+    let (engine, _tmp) = create_test_engine();
+    setup_hybrid_collection(&engine);
+    let coll = engine.get_collection("articles").unwrap();
+    let q = [1.0f32, 0.0, 0.0, 0.0];
+    let vector: Vec<String> = coll
+        .vector_search("embedding_idx", &q, 15, None)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.doc_key)
+        .collect();
+    let text: Vec<String> = coll
+        .fulltext_search("machine learning", Some(vec!["content".to_string()]), 15)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.doc_key)
+        .collect();
+    assert!(!vector.is_empty() && !text.is_empty());
+    let mut want: std::collections::HashMap<String, f64> = Default::default();
+    for leg in [&vector, &text] {
+        for (rank, key) in leg.iter().enumerate() {
+            *want.entry(key.clone()).or_default() += 1.0 / (60.0 + rank as f64 + 1.0);
+        }
+    }
+    let got = execute_query(
+        &engine,
+        r#"FOR r IN HYBRID_SEARCH("articles", "embedding_idx", "content", [1.0, 0.0, 0.0, 0.0],
+               "machine learning", { fusion: "rrf", limit: 5 })
+           RETURN { key: r.doc._key, score: r.score }"#,
+    );
+    assert_eq!(got.len(), want.len().min(5));
+    let mut last = f64::MAX;
+    for row in &got {
+        let key = row["key"].as_str().unwrap();
+        let score = row["score"].as_f64().unwrap();
+        assert!(
+            (score - want[key]).abs() < 1e-6,
+            "{key}: {score} against {}",
+            want[key]
+        );
+        assert!(score <= last + 1e-9, "sorted by score");
+        last = score;
+    }
+}
