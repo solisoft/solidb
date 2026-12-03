@@ -17,6 +17,7 @@ mod isolation;
 mod probe;
 mod server;
 mod shards;
+mod soak;
 mod zones;
 
 use std::collections::HashMap;
@@ -59,6 +60,8 @@ fn usage() -> ! {
          faults shards --bin PATH [--scenarios a,b|all] [--writers N] [--warmup-secs N] \
          [--settle-secs N] [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
          faults zones --bin PATH [--scenarios a,b|all] [--writers N] [--warmup-secs N] \
+         [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
+         faults soak --bin PATH [--secs N] [--warmup-secs N] [--sample-secs N] [--clients N] \
          [--seed N] [--port N] [--data DIR] [--out FILE]"
     );
     std::process::exit(2)
@@ -107,6 +110,30 @@ async fn main() -> Res<()> {
     let mut server = server::Server::new(bin, data, port, env, log);
 
     match cmd.as_str() {
+        "soak" => {
+            // A bounded cache, so its warming is not taken for a leak.
+            server
+                .env
+                .push(("SOLIDB_BLOCK_CACHE".to_string(), "128MB".to_string()));
+            let opts = soak::Opts {
+                secs: num("secs", 3600),
+                warmup_secs: num("warmup-secs", 300),
+                sample_secs: num("sample-secs", 30),
+                clients: num("clients", 8) as u32,
+                seed: num("seed", 1),
+            };
+            let mut out: Box<dyn std::io::Write> = match opt.get("out") {
+                Some(p) => Box::new(std::fs::File::create(p)?),
+                None => Box::new(std::io::stdout()),
+            };
+            eprintln!(
+                "[faults] soak: {} s, {} clients, engine {engine}, durability {durability}",
+                opts.secs, opts.clients
+            );
+            let violations = soak::run(&mut server, opts, &mut out).await?;
+            eprintln!("[faults] done: {violations} violation(s)");
+            std::process::exit(if violations == 0 { 0 } else { 1 });
+        }
         "crash" => {
             let opts = crash::Opts {
                 cycles: num("cycles", 10) as u32,

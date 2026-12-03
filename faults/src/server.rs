@@ -96,6 +96,11 @@ impl Server {
         }
     }
 
+    /// The process id, while it runs.
+    pub fn pid(&self) -> Option<u32> {
+        self.child.as_ref().and_then(|c| c.id())
+    }
+
     /// SIGKILL: no shutdown path runs, nothing is flushed by the server.
     pub async fn kill(&mut self) -> Res<()> {
         if let Some(mut child) = self.child.take() {

@@ -32,7 +32,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Run this job alone (coverage, faults-long, elle, compat, clients, power, mutants, generated-long, fuzz-long); empty runs them all but mutants"
+        description: "Run this job alone (coverage, faults-long, soak, elle, compat, clients, power, mutants, generated-long, fuzz-long); empty runs them all but mutants"
         required: false
         default: ""
 
@@ -171,6 +171,57 @@ jobs:
         with:
           name: faults-long-out
           path: faults-out
+          retention-days: 14
+
+  # An hour of mixed load on one server (card #1189): reads by key,
+  # queries through an index, upserts and removes over a bounded key
+  # space, an index built and dropped each minute. faults/src/soak.rs fails
+  # the run when resident memory, open descriptors, threads or the p99 have
+  # grown past their bounds since the warmup, or 1% of requests failed.
+  soak:
+    if: (inputs.only == '' && github.event.schedule != '11 5 * * 6') || inputs.only == 'soak'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: faults
+          workspaces: |
+            . -> target
+            faults -> target
+          save-if: false
+
+      - name: Build the server
+        run: cargo build --release --bin solidb
+
+      - name: Build the harness
+        run: cargo build --release --manifest-path faults/Cargo.toml
+
+      - name: An hour of load
+        run: |
+          faults/target/release/solidb-faults soak --bin target/release/solidb \
+            --secs 3600 --warmup-secs 300 --sample-secs 30 --clients 8 \
+            --data /tmp/soak --out soak.jsonl
+
+      - name: Keep the samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soak-samples
+          path: |
+            soak.jsonl
+            /tmp/soak.server.log
           retention-days: 14
 
   # Elle's cycle search over the isolation harness's histories (card #1180):
@@ -606,7 +657,7 @@ jobs:
           retention-days: 14
 
   report:
-    needs: [coverage, faults-long, elle, compat, clients, power, generated-long, fuzz-long]
+    needs: [coverage, faults-long, soak, elle, compat, clients, power, generated-long, fuzz-long]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
