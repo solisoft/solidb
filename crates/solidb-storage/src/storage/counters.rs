@@ -820,4 +820,81 @@ mod tests {
             }
         }
     }
+
+    /// The defaults a stored definition takes, what each reset says it
+    /// needs, and which node an instance is (card #1188: survivors of the
+    /// mutation pass).
+    #[test]
+    fn defaults_messages_and_the_local_node() {
+        assert_eq!(state_key("n"), "_stats:counter:n");
+        let stored: CounterDef = serde_json::from_value(serde_json::json!({"field": "n"})).unwrap();
+        assert_eq!(
+            (stored.start, stored.timezone.as_str(), stored.durable),
+            (1, "UTC", true)
+        );
+
+        let needs = |reset: Reset| def(Some(reset), "").check().unwrap_err().to_string();
+        assert!(
+            needs(Reset::Year).contains("({YYYY})"),
+            "{}",
+            needs(Reset::Year)
+        );
+        assert!(needs(Reset::Month).contains("({YYYY} and {MM})"));
+        assert!(needs(Reset::Week).contains("({YYYY} and {WW})"));
+        assert!(needs(Reset::Day).contains("({YYYY}, {MM} and {DD})"));
+
+        // A later epoch than the previous one.
+        let far = u64::MAX / 4;
+        assert_eq!(next_epoch(far), far + 1);
+        assert!(next_epoch(0) > 1);
+
+        let sync = WalSync::default();
+        assert_eq!((sync.wrote(), sync.wrote(), sync.wrote()), (1, 2, 3));
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let engine = crate::storage::StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+        engine.create_collection("c".to_string(), None).unwrap();
+        let db = engine.get_collection("c").unwrap().db.clone();
+        let dir2 = tempfile::TempDir::new().unwrap();
+        let engine2 = crate::storage::StorageEngine::new(dir2.path().to_str().unwrap()).unwrap();
+        engine2.create_collection("c".to_string(), None).unwrap();
+        let other = engine2.get_collection("c").unwrap().db.clone();
+
+        assert!(Arc::ptr_eq(&wal_sync(&db), &wal_sync(&db)));
+        assert!(!Arc::ptr_eq(&wal_sync(&db), &wal_sync(&other)));
+
+        let mut owned = def(None, "");
+        assert!(
+            check_owner(&db, "c", &owned).is_ok(),
+            "no owner: any node numbers"
+        );
+        owned.node = Some("n1".to_string());
+        assert!(
+            check_owner(&db, "c", &owned).is_err(),
+            "an instance with no node id"
+        );
+        set_local(
+            &db,
+            Local {
+                node: Some("n1".to_string()),
+                peers: true,
+            },
+        );
+        assert_eq!(local(&db).node.as_deref(), Some("n1"));
+        assert!(local(&db).peers);
+        assert!(
+            local(&other).node.is_none(),
+            "another instance is not this one"
+        );
+        assert!(check_owner(&db, "c", &owned).is_ok());
+        assert!(check_owner(&other, "c", &owned).is_err());
+        owned.node = Some("n2".to_string());
+        let refused = check_owner(&db, "c", &owned).unwrap_err().to_string();
+        assert!(
+            refused.contains("'n2'") && refused.contains("'c'"),
+            "{refused}"
+        );
+        forget_local(&db);
+        assert!(local(&db).node.is_none());
+    }
 }

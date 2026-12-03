@@ -1154,4 +1154,105 @@ mod tests {
             other => panic!("expected the child's update, got {other:?}"),
         }
     }
+
+    fn kv(shop: &Shop) -> Arc<DB> {
+        shop.engine
+            .get_database("app")
+            .unwrap()
+            .get_collection("orders")
+            .unwrap()
+            .db
+            .clone()
+    }
+
+    /// A gate taken twice on one thread is held once; the exclusive one is
+    /// refused under a shared hold; two gates are told apart; and a hold
+    /// lets the gate go when dropped (card #1188: survivors of the mutation
+    /// pass in Gate and HeldGate).
+    #[test]
+    fn a_gate_is_held_once_per_thread_and_released() {
+        let gate = Arc::new(Gate::default());
+        let other = Arc::new(Gate::default());
+        assert_eq!(gate.held_here(), None);
+        let shared = gate.enter(false).unwrap().expect("first shared hold");
+        assert_eq!(gate.held_here(), Some(false));
+        assert!(gate.enter(false).unwrap().is_none(), "held already");
+        assert!(
+            gate.enter(true).is_err(),
+            "no exclusive hold inside a shared one"
+        );
+        // Another gate is not held by this one.
+        let theirs = other.enter(true).unwrap().expect("another gate");
+        assert_eq!(other.held_here(), Some(true));
+        drop(theirs);
+        assert!(other.0.try_write().is_some(), "released when dropped");
+        drop(shared);
+        assert_eq!(gate.held_here(), None);
+        assert!(gate.0.try_write().is_some(), "the shared hold is released");
+
+        let exclusive = gate.enter(true).unwrap().expect("exclusive hold");
+        assert_eq!(gate.held_here(), Some(true));
+        assert!(gate.enter(true).unwrap().is_none());
+        assert!(gate.enter(false).unwrap().is_none());
+        drop(exclusive);
+        assert!(
+            gate.0.try_write().is_some(),
+            "the exclusive hold is released"
+        );
+
+        // A hold not scoped to the thread is not counted as held here.
+        let held = gate.hold(false).unwrap().expect("a hold");
+        assert_eq!(gate.held_here(), None);
+        assert!(gate.0.try_write().is_none(), "the hold is taken");
+        drop(held);
+        assert!(gate.0.try_write().is_some());
+    }
+
+    /// The thread switches nest and end with their call (card #1188).
+    #[test]
+    fn unchecked_and_deferring_last_their_call() {
+        assert!(!is_unchecked() && !is_deferring());
+        let inside = unchecked(|| (is_unchecked(), unchecked(is_unchecked), is_deferring()));
+        assert_eq!(inside, (true, true, false));
+        assert!(!is_unchecked());
+        let inside = deferring(|| (is_deferring(), deferring(is_deferring), is_unchecked()));
+        assert_eq!(inside, (true, true, false));
+        assert!(!is_deferring());
+    }
+
+    /// One gate per database, kept; what replication listens to; and a
+    /// database forgotten moves the epoch when it held a constraint (card
+    /// #1188).
+    #[test]
+    fn gates_observers_and_forgetting() {
+        let shop = shop(OnDelete::Restrict);
+        let db = kv(&shop);
+        assert!(Arc::ptr_eq(&gate_of(&db, "app"), &gate_of(&db, "app")));
+        assert!(!Arc::ptr_eq(&gate_of(&db, "app"), &gate_of(&db, "other")));
+
+        assert!(resolve(&db, "app:orders").is_ok());
+        assert!(links_of(&db, "app:orders").is_some());
+        assert!(links_of(&db, "app:customers").is_some());
+        assert!(links_of(&db, "app:notes").is_none());
+        assert!(unchecked(|| links_of(&db, "app:orders")).is_none());
+        let before = epoch();
+        forget_database(&db, "app");
+        assert!(
+            epoch() > before,
+            "forgetting a database with a constraint moves the epoch"
+        );
+
+        assert!(!wants_commits(&db));
+        assert!(cascade_observer(&db).is_none());
+        observe_cascades(&db, Arc::new(|_: Vec<Cascaded>| {}));
+        assert!(wants_commits(&db));
+        assert!(cascade_observer(&db).is_some());
+        listen_when(&db, Arc::new(|| false));
+        assert!(!wants_commits(&db));
+        listen_when(&db, Arc::new(|| true));
+        assert!(wants_commits(&db));
+        forget_engine(&db);
+        assert!(!wants_commits(&db));
+        assert!(cascade_observer(&db).is_none());
+    }
 }
