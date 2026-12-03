@@ -2631,4 +2631,103 @@ mod golden {
             assert_eq!(&rmp_serde::to_vec(old).unwrap(), now, "{name}");
         }
     }
+
+    /// A slice of column values folds to what pushing its values one at a
+    /// time does: integers, floats, both mixed, or known by their exact sum
+    /// and extremes (card #1188: 45 survivors of the mutation pass were in
+    /// `push_slice`, which only the columnar paths reach).
+    mod slice_laws {
+        use super::*;
+        use proptest::prelude::*;
+
+        const KINDS: [(&str, bool); 6] = [
+            ("COUNT", false),
+            ("COUNT", true),
+            ("SUM", true),
+            ("AVG", true),
+            ("MIN", true),
+            ("MAX", true),
+        ];
+
+        fn one_by_one(function: &str, with_argument: bool, values: &[Value]) -> (Value, usize) {
+            let mut acc = AggregateAccumulator::new(function, with_argument).unwrap();
+            let mut retained = 0;
+            for (i, v) in values.iter().enumerate() {
+                if acc.push(Some(Datum::of(Cow::Borrowed(v))), i as u64) {
+                    retained += 1;
+                }
+            }
+            (acc.finish(&[]), retained)
+        }
+
+        fn sliced(
+            function: &str,
+            with_argument: bool,
+            rows: usize,
+            slice: &Slice<'_>,
+        ) -> (Value, usize) {
+            let mut acc = AggregateAccumulator::new(function, with_argument).unwrap();
+            let kind = AggKind::resolve(function, with_argument).unwrap();
+            assert!(AggregateAccumulator::takes_slices(kind), "{function}");
+            let retained = acc.push_slice(rows, Some(slice), 0);
+            (acc.finish(&[]), retained)
+        }
+
+        fn check(values: &[Value], slice: &Slice<'_>) -> Result<(), TestCaseError> {
+            for (function, with_argument) in KINDS {
+                let want = one_by_one(function, with_argument, values);
+                let got = sliced(function, with_argument, values.len(), slice);
+                prop_assert_eq!(
+                    &got.0,
+                    &want.0,
+                    "{}({}) over {:?}",
+                    function,
+                    with_argument,
+                    values
+                );
+                prop_assert_eq!(got.1, want.1, "{} retained", function);
+            }
+            Ok(())
+        }
+
+        proptest! {
+            #![proptest_config(ProptestConfig::with_cases(512))]
+
+            #[test]
+            fn an_integer_slice_folds_as_its_values(xs in prop::collection::vec(-1_000_000i64..1_000_000, 0..30)) {
+                let values: Vec<Value> = xs.iter().map(|x| json!(x)).collect();
+                check(&values, &Slice::Int(&xs))?;
+                // The same numbers known by their exact sum and extremes.
+                let mut sum = ExactSum::default();
+                xs.iter().for_each(|x| sum.add_i64(*x));
+                let min = xs.iter().min().map(|x| serde_json::Number::from(*x));
+                let max = xs.iter().max().map(|x| serde_json::Number::from(*x));
+                check(&values, &Slice::Total { sum: &sum, min, max })?;
+            }
+
+            #[test]
+            fn a_float_slice_folds_as_its_values(xs in prop::collection::vec(-1e6f64..1e6, 0..30)) {
+                let values: Vec<Value> = xs.iter().map(|x| json!(x)).collect();
+                check(&values, &Slice::Float(&xs))?;
+            }
+
+            #[test]
+            fn a_mixed_slice_folds_as_its_values(
+                xs in prop::collection::vec((-1000i64..1000, any::<bool>(), 0u8..10), 0..30)
+            ) {
+                // An integer, or a float with a fraction.
+                let floats: Vec<f64> = xs
+                    .iter()
+                    .map(|(i, int, f)| if *int { *i as f64 } else { *i as f64 + f64::from(*f) / 10.0 + 0.05 })
+                    .collect();
+                let ints: Vec<bool> = xs.iter().map(|(_, int, _)| *int).collect();
+                let values: Vec<Value> = floats
+                    .iter()
+                    .zip(&ints)
+                    .map(|(x, int)| if *int { json!(*x as i64) } else { json!(x) })
+                    .collect();
+                check(&values, &Slice::Mixed(&floats, &ints))?;
+            }
+        }
+    }
 }
