@@ -207,3 +207,37 @@ async fn repl_busy_loop_is_stopped() {
     assert!(result.is_err());
     assert!(started.elapsed() < std::time::Duration::from_secs(10));
 }
+
+/// A script that never yields is stopped at the execution time limit, and
+/// the pooled state it ran on serves the next script (card #1186). The
+/// limit is read once per process (`SOLIDB_LUA_TIMEOUT_SECS`, 30 s by
+/// default): set low here, it holds unless another test read it first.
+#[tokio::test]
+async fn a_script_that_never_yields_is_stopped_and_its_state_serves_again() {
+    std::env::set_var("SOLIDB_LUA_TIMEOUT_SECS", "2");
+    let (engine, _tmp) = setup();
+    let started = std::time::Instant::now();
+    let stuck = engine
+        .execute(
+            &script("tenant_a", "spin", "while true do end"),
+            "tenant_a",
+            &ctx(),
+        )
+        .await;
+    let err = stuck
+        .err()
+        .expect("a script that never yields is stopped")
+        .to_string();
+    assert!(err.contains("time limit"), "{err}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(45));
+    // One state in the pool: the next script runs on the one just stopped.
+    let next = engine
+        .execute(
+            &script("tenant_b", "ok", "return 41 + 1"),
+            "tenant_b",
+            &ctx(),
+        )
+        .await
+        .expect("the state serves again");
+    assert_eq!(next.body, json!(42));
+}
