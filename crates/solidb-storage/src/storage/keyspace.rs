@@ -1017,4 +1017,42 @@ mod tests {
         assert!(KsPrefix::LEGACY.upper().is_none());
         assert_eq!(KsPrefix::LEGACY.key(b"doc:a"), b"doc:a".to_vec());
     }
+
+    mod properties {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn ks() -> impl Strategy<Value = KsNum> {
+            (0..RESERVED_DB_ID, any::<u32>()).prop_map(|(db, coll)| ks_num(db, coll))
+        }
+
+        proptest! {
+            /// A shared keyspace's physical keys (card #1176): each gives
+            /// back its logical key, keeps its order, stays below the
+            /// keyspace's upper bound, and every key of a keyspace sorts
+            /// before every key of the next one.
+            #[test]
+            fn keyspace_prefixes_keep_keys_apart_and_in_order(
+                a in ks(),
+                b in ks(),
+                x in prop::collection::vec(any::<u8>(), 0..24),
+                y in prop::collection::vec(any::<u8>(), 0..24),
+            ) {
+                let pa = KsPrefix::shared(a);
+                let kx = pa.key(&x);
+                let ky = pa.key(&y);
+                prop_assert!(kx.starts_with(pa.as_bytes()));
+                prop_assert_eq!(&pa.strip(bytes::Bytes::from(kx.clone()))[..], &x[..]);
+                prop_assert_eq!(kx.cmp(&ky), x.cmp(&y));
+                let upper = pa.upper().unwrap();
+                prop_assert!(kx.as_slice() >= pa.as_bytes() && kx < upper);
+                let pb = KsPrefix::shared(b);
+                let other = pb.key(&y);
+                if a != b {
+                    prop_assert_eq!(kx.cmp(&other), a.cmp(&b));
+                }
+                prop_assert_eq!(&KsPrefix::LEGACY.key(&x), &x);
+            }
+        }
+    }
 }

@@ -1125,4 +1125,37 @@ mod tests {
         assert_eq!(call("SESSIONIZE", &[json!([]), json!("5m")]), json!([]));
         assert!(evaluate("SESSIONIZE", &[json!([{"t": "x"}]), json!("5m")]).is_err());
     }
+
+    mod running_sum {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            /// A sliding window summed by adding each value and taking out
+            /// the one that leaves (card #1176): once the large values have
+            /// left the window, the sum of the small ones is exact, however
+            /// large the others were (up to 1e18, past what a float holds
+            /// to the unit).
+            #[test]
+            fn a_sliding_sum_does_not_drift(
+                big in prop::collection::vec(-1_000_000_000_000_000_000i64..1_000_000_000_000_000_000, 1..30),
+                small in prop::collection::vec(-1000i64..1000, 1..40),
+                window in 1usize..10,
+            ) {
+                let values: Vec<i64> = big.iter().chain(&small).copied().collect();
+                let mut sum = RunningSum::default();
+                for (i, &v) in values.iter().enumerate() {
+                    sum.add(v as f64);
+                    if i >= window {
+                        sum.add(-(values[i - window] as f64));
+                    }
+                    let start = (i + 1).saturating_sub(window);
+                    if start >= big.len() {
+                        let exact: i64 = values[start..=i].iter().sum();
+                        prop_assert_eq!(sum.value(), exact as f64, "window ending at {}", i);
+                    }
+                }
+            }
+        }
+    }
 }
