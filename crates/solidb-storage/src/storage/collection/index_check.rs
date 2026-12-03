@@ -71,8 +71,8 @@ pub struct IndexReport {
     pub documents: usize,
     pub consistent: bool,
     pub indexes: Vec<IndexCheck>,
-    /// Indexes this does not read: fulltext, and the vector indexes that
-    /// are multivector or generated from text.
+    /// Indexes this does not read: the vector indexes that are
+    /// multivector or generated from text.
     pub not_checked: Vec<String>,
 }
 
@@ -100,8 +100,8 @@ struct Expected {
 
 impl Collection {
     /// Compare every regular index (hash, persistent, trigram, bloom,
-    /// cuckoo), every geo and TTL index and every plain vector index with
-    /// the documents. Reads the whole collection, twice when
+    /// cuckoo), every geo, TTL and fulltext index and every plain vector
+    /// index with the documents. Reads the whole collection, twice when
     /// an entry is missing, and every index entry: for an operator, not for
     /// a request path. Writes running meanwhile can show up as findings.
     pub fn check_indexes(&self) -> DbResult<IndexReport> {
@@ -233,12 +233,12 @@ impl Collection {
         let mut not_checked: Vec<String> = Vec::new();
         // A geo index holds an entry per document whose field is not null,
         // a TTL index one per document with a time, at the instant it
-        // expires (card #1177). Fulltext (its n-grams and terms) is not read.
+        // expires (card #1177).
         for geo in &meta.geo {
             checks.push(self.check_entry_keys(
                 &geo.name,
                 "Geo".to_string(),
-                &geo.field,
+                vec![geo.field.clone()],
                 Self::geo_entry_key(&geo.name, "").as_slice(),
                 |doc, doc_key| {
                     (!extract_field_value(doc, &geo.field).is_null())
@@ -250,7 +250,7 @@ impl Collection {
             checks.push(self.check_entry_keys(
                 &ttl.name,
                 kind_name(&IndexType::TTL),
-                &ttl.field,
+                vec![ttl.field.clone()],
                 &Self::ttl_expiry_prefix(&ttl.name),
                 |doc, doc_key| {
                     Self::extract_expiry_time(doc, &ttl.field).map(|at| {
@@ -263,7 +263,31 @@ impl Collection {
                 },
             )?);
         }
-        not_checked.extend(meta.fulltext.iter().map(|index| index.name.clone()));
+        // A fulltext index holds one `ft_term:` entry a word of each of its
+        // fields, as the writes compute them (`ft_terms`: folding and
+        // minimum length). The `ft:` n-grams of documents indexed before
+        // P5 are left out.
+        for index in &meta.fulltext {
+            let prefix = format!("{}{}:", FT_TERM_PREFIX, index.name).into_bytes();
+            checks.push(self.check_entry_keys(
+                &index.name,
+                kind_name(&IndexType::Fulltext),
+                index.fields.clone(),
+                &prefix,
+                |doc, doc_key| {
+                    let mut words = std::collections::BTreeSet::new();
+                    for field in &index.fields {
+                        if let Some(text) = extract_field_value(doc, field).as_str() {
+                            words.extend(Self::ft_terms(index, text));
+                        }
+                    }
+                    words
+                        .into_iter()
+                        .map(|word| Self::ft_term_key(&index.name, &word, doc_key))
+                        .collect::<Vec<_>>()
+                },
+            )?);
+        }
         // A vector index holds one vector per document whose field is an
         // array of its dimension (card #1177): the set of documents is
         // compared. Multivector indexes (several nodes a document) and
@@ -286,32 +310,41 @@ impl Collection {
 }
 
 impl Collection {
-    /// An index of one entry per document, keyed under `prefix`: the keys
-    /// `entry` calls for (`None`: the document has none) against those
-    /// stored. Missing entries name their document; stale ones the key.
-    fn check_entry_keys(
+    /// An index whose entries are keyed under `prefix`: the keys `entries`
+    /// calls for, for each document (none, one, or one a word), against
+    /// those stored. Missing entries name their document; stale ones the
+    /// key.
+    fn check_entry_keys<I: IntoIterator<Item = Vec<u8>>>(
         &self,
         name: &str,
         index_type: String,
-        field: &str,
+        fields: Vec<String>,
         prefix: &[u8],
-        entry: impl Fn(&Value, &str) -> Option<Vec<u8>>,
+        entries: impl Fn(&Value, &str) -> I,
     ) -> DbResult<IndexCheck> {
         let cf = self.live_cf()?;
-        let mut want: HashMap<u64, String> = HashMap::new();
+        // Entry hash -> the document calling for it (by number: a fulltext
+        // index has an entry a word, and the key is not kept for each).
+        let mut want: HashMap<u64, u32> = HashMap::new();
+        let mut keys: Vec<String> = Vec::new();
         self.for_each_value(None, |doc| {
             let Some(doc_key) = doc.get("_key").and_then(Value::as_str) else {
                 return Ok(());
             };
-            if let Some(key) = entry(&doc, doc_key) {
-                want.insert(hash(&key), doc_key.to_string());
+            let mut numbered = None;
+            for key in entries(&doc, doc_key) {
+                let n = *numbered.get_or_insert_with(|| {
+                    keys.push(doc_key.to_string());
+                    (keys.len() - 1) as u32
+                });
+                want.insert(hash(&key), n);
             }
             Ok(())
         })?;
         let mut check = IndexCheck {
             name: name.to_string(),
             index_type,
-            fields: vec![field.to_string()],
+            fields,
             unique: false,
             entries: 0,
             missing: Finding::default(),
@@ -338,8 +371,16 @@ impl Collection {
                     .add(|| serde_json::json!({"key": String::from_utf8_lossy(&key)}));
             }
         }
-        for doc_key in want.into_values() {
-            check.missing.add(|| serde_json::json!({"_key": doc_key}));
+        check.missing.count = want.len();
+        // One sample a document, in document order.
+        let mut absent: Vec<u32> = want.into_values().collect();
+        absent.sort_unstable();
+        absent.dedup();
+        for n in absent.into_iter().take(SAMPLE) {
+            check
+                .missing
+                .sample
+                .push(serde_json::json!({"_key": keys[n as usize]}));
         }
         Ok(check)
     }
@@ -427,6 +468,9 @@ mod tests {
         users
             .create_ttl_index("ttl".to_string(), "expires".to_string(), 60)
             .unwrap();
+        users
+            .create_fulltext_index("words".to_string(), vec!["name".to_string()], Some(3))
+            .unwrap();
         for i in 0..50 {
             users
                 .insert(json!({
@@ -464,9 +508,41 @@ mod tests {
         assert!(report.consistent, "{report:?}");
         assert_eq!(report.documents, 51);
         assert_eq!(check(&report, "by_email").entries, 50);
-        // The TTL index is read too (card #1177): nothing is left unchecked.
+        // The TTL and fulltext indexes are read too (card #1177): nothing is
+        // left unchecked.
         assert!(report.not_checked.is_empty(), "{:?}", report.not_checked);
         assert!(check(&report, "ttl").is_consistent());
+        let words = check(&report, "words");
+        assert!(words.is_consistent(), "{words:?}");
+        // "user", "number" and the number itself when it is three digits
+        // long or more (none here) for 49 users, "Batch" for b1 ("x" is
+        // too short): 49 * 2 + 1.
+        assert_eq!(words.entries, 99);
+    }
+
+    /// A fulltext index is checked word by word (card #1177): a word its
+    /// document no longer holds is stale, a word it holds with no entry is
+    /// missing, and the document is named once however many words it lacks.
+    #[test]
+    fn a_fulltext_index_is_checked_word_by_word() {
+        let (_tmp, users) = collection();
+        let cf = users.live_cf().unwrap();
+        let mut batch = KvBatch::default();
+        batch.put_ks(&cf, Collection::ft_term_key("words", "ghost", "u1"), b"u1");
+        batch.delete_ks(&cf, Collection::ft_term_key("words", "user", "u7"));
+        batch.delete_ks(&cf, Collection::ft_term_key("words", "number", "u7"));
+        users.db.write(batch).unwrap();
+
+        let report = users.check_indexes().unwrap();
+        let words = check(&report, "words");
+        assert_eq!(words.stale.count, 1);
+        assert_eq!(
+            words.stale.sample[0]["key"],
+            json!("ft_term:words:ghost:u1")
+        );
+        assert_eq!(words.missing.count, 2);
+        assert_eq!(words.missing.sample, [json!({"_key": "u7"})]);
+        assert!(!report.consistent);
     }
 
     #[test]
