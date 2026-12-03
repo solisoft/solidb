@@ -5,25 +5,31 @@
 <title>SoliDB — Open Graph card</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400..600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
-  /* Same tokens as the site's light theme (app/assets/css/application.css).
-     The card is always light: a share card cannot follow the reader's theme,
-     and the ink band along the bottom keeps its edge from dissolving into a
-     white timeline. Like the landing page, it shows real SDBQL rather than an
-     imitation terminal: the home card pairs each data model with the syntax
-     that reaches it (every function named there exists in src/sdbql). */
+  /* The landing page's dark theme (app/assets/css/application.css, LANDING),
+     frozen: a share card cannot follow the reader's theme, and the dark one
+     is the hero people meet first (doc/public/js/hero-immersive.js). The
+     copper and blue glows stand in for its aurora, the dots and lines for
+     its graph constellation. Like the hero, the home card lists the seven
+     data models with the SDBQL that reads each (the same rows as
+     app/views/home/index.html.slv: keep them in step). */
   :root {
-    --bg: #e9e3d6;
-    --sunken: #ded7c8;
-    --text: #1a1915;
-    --text-2: #433f36;
-    --text-3: #5e5849;
-    --rule: #cfc6b3;
-    --accent: #a02d0a;
-    --font-sans: "IBM Plex Sans", system-ui, sans-serif;
-    --font-display: "Newsreader", Georgia, serif;
-    --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+    --bg: #0a0b0e;
+    --surface: #11141a;
+    --surface-2: #181c24;
+    --text: #f2f4f8;
+    --text-2: #b4bbc8;
+    --text-3: #7c8596;
+    --rule: rgba(255, 255, 255, 0.08);
+    --accent: #ea7b3b;
+    --accent-text: #f4965b;
+    --accent-wash: rgba(234, 123, 59, 0.12);
+    --accent-border: rgba(234, 123, 59, 0.34);
+    --blue: #4f8cff;
+    --font-sans: "Inter", system-ui, sans-serif;
+    --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
   }
 
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -31,132 +37,185 @@
 
   /* Exactly the Open Graph canvas: 1200x630 (1.91:1). */
   .card {
+    position: relative;
     width: 1200px;
     height: 630px;
     overflow: hidden;
-    display: flex;
-    flex-direction: column;
     background: var(--bg);
     color: var(--text);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
 
-  .inner {
-    flex: 1;
-    padding: 64px 64px 0;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 560px;
-    gap: 56px;
-    align-items: center;
+  /* The aurora: a copper glow behind the title, a blue one low on the right. */
+  .aurora {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(620px 420px at 14% 18%, rgba(234, 123, 59, 0.20), transparent 70%),
+      radial-gradient(700px 460px at 92% 104%, rgba(79, 140, 255, 0.18), transparent 70%),
+      radial-gradient(500px 300px at 70% 10%, rgba(234, 123, 59, 0.06), transparent 70%);
   }
+  .constellation { position: absolute; inset: 0; }
+  .constellation line { stroke: rgba(180, 190, 210, 0.14); stroke-width: 1; }
+  .constellation .node { fill: var(--bg); stroke: rgba(180, 190, 210, 0.35); stroke-width: 1.2; }
+  .constellation .hot { fill: var(--accent); stroke: rgba(234, 123, 59, 0.45); stroke-width: 6; }
+  .constellation .cool { fill: var(--blue); stroke: rgba(79, 140, 255, 0.35); stroke-width: 6; }
+  .vignette {
+    position: absolute; inset: 0;
+    background: radial-gradient(120% 90% at 40% 40%, transparent 55%, rgba(0, 0, 0, 0.55));
+  }
+
+  .inner {
+    position: relative;
+    height: 100%;
+    padding: 56px 64px 48px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 470px;
+    grid-template-rows: 1fr auto;
+    column-gap: 48px;
+  }
+  .lead { display: flex; flex-direction: column; justify-content: center; gap: 26px; }
+
+  .badge {
+    align-self: flex-start;
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 7px 14px;
+    border: 1px solid var(--rule);
+    border-radius: 999px;
+    background: rgba(17, 20, 26, 0.7);
+    font-family: var(--font-mono); font-size: 16px; color: var(--text-2);
+  }
+  .badge i { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); }
 
   h1 {
     font-family: var(--font-display);
-    font-weight: 400;
-    font-size: 60px;
-    line-height: 1.05;
-    letter-spacing: -0.015em;
+    font-weight: 700;
+    font-size: 72px;
+    line-height: 1.02;
+    letter-spacing: -0.025em;
     text-wrap: balance;
   }
-  html[data-variant="home"] h1 { font-size: 50px; }
-  .lede {
-    margin-top: 26px;
-    font-size: 23px;
-    line-height: 1.5;
-    color: var(--text-2);
-  }
+  html[data-variant="docs"] h1 { font-size: 60px; }
+  .lede { font-size: 22px; line-height: 1.45; color: var(--text-2); max-width: 30ch; }
 
-  /* ---------- right column ---------- */
-  .source { margin-top: 22px; font-family: var(--font-mono); font-size: 16px; color: var(--text-3); line-height: 1.5; }
-
-  .well {
-    border-top: 2px solid var(--text);
-    padding-top: 22px;
+  /* ---------- right column: the models, as on the hero ---------- */
+  .models {
+    align-self: center;
+    display: grid; gap: 8px;
   }
-  .well pre {
-    background: var(--sunken);
+  .model {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+    padding: 12px 18px;
     border: 1px solid var(--rule);
-    border-radius: 4px;
+    border-radius: 10px;
+    background: rgba(17, 20, 26, 0.72);
+  }
+  .model b { font-weight: 600; font-size: 19px; color: var(--text); white-space: nowrap; }
+  .model code { font-family: var(--font-mono); font-size: 15.5px; color: var(--accent-text); white-space: nowrap; }
+
+  /* docs: a query in a window, as the hero's captured sessions are shown */
+  .window {
+    align-self: center;
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    background: rgba(17, 20, 26, 0.85);
+    overflow: hidden;
+  }
+  .window .bar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 12px 16px; border-bottom: 1px solid var(--rule);
+    font-family: var(--font-mono); font-size: 14px; color: var(--text-3);
+  }
+  .window .bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--surface-2); }
+  .window pre {
     padding: 22px 24px;
-    font-family: var(--font-mono);
-    font-size: 17px;
-    line-height: 1.7;
+    font-family: var(--font-mono); font-size: 18px; line-height: 1.7; color: var(--text-2);
     white-space: pre;
   }
-  .well b { font-weight: 500; color: var(--accent); }
+  .window pre b { font-weight: 600; color: var(--accent-text); }
+  .window pre s { text-decoration: none; color: #9ecb8f; }
+  .window .source { padding: 0 24px 20px; font-family: var(--font-mono); font-size: 14px; color: var(--text-3); }
 
-  /* home: each data model beside the SDBQL that reaches it */
-  .models { border-top: 2px solid var(--text); }
-  .model {
-    display: grid; grid-template-columns: 138px minmax(0, 1fr); gap: 16px;
-    align-items: baseline; padding: 11px 0; border-bottom: 1px solid var(--rule);
+  /* ---------- the foot: brand mark, name, address ---------- */
+  .foot {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: 22px; border-top: 1px solid var(--rule);
   }
-  .model .name { font-size: 19px; font-weight: 500; }
-  .model code { font-family: var(--font-mono); font-size: 16.5px; color: var(--text-2); white-space: nowrap; }
-  .model code b { font-weight: 500; color: var(--accent); }
-  .model code i { font-style: normal; color: var(--text); font-weight: 500; }
-
-  /* ---------- the ink band ---------- */
-  .band {
-    height: 88px;
-    margin-top: 48px;
-    padding: 0 64px;
-    background: var(--text);
-    color: var(--bg);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .band .word { font-family: var(--font-display); font-size: 34px; font-weight: 500; letter-spacing: -0.01em; }
-  .band .word span { font-family: var(--font-sans); font-size: 22px; font-weight: 400; opacity: 0.7; margin-left: 14px; }
-  .band .url { font-family: var(--font-mono); font-size: 20px; opacity: 0.8; }
+  .brand { display: flex; align-items: center; gap: 12px; font-family: var(--font-display); font-weight: 700; font-size: 30px; }
+  .brand svg { width: 36px; height: 36px; color: var(--text); }
+  .brand .sub { font-family: var(--font-sans); font-weight: 400; font-size: 20px; color: var(--text-3); margin-left: 6px; }
+  .url { font-family: var(--font-mono); font-size: 19px; color: var(--text-2); }
 
   /* ---------- variant copy switching ---------- */
-  html[data-variant="home"] .v-docs { display: none; }
-  html[data-variant="docs"] .v-home { display: none; }
+  html[data-variant="home"] .v-docs { display: none !important; }
+  html[data-variant="docs"] .v-home { display: none !important; }
 </style>
 </head>
 <body>
 <div class="card">
+  <div class="aurora"></div>
+  <svg class="constellation" viewBox="0 0 1200 630" aria-hidden="true">
+    <!-- Kept to the margins and the gutter between the columns, clear of the text. -->
+    <line x1="24" y1="44" x2="230" y2="26"/>
+    <line x1="230" y1="26" x2="470" y2="58"/>
+    <line x1="470" y1="58" x2="598" y2="40"/>
+    <line x1="598" y1="40" x2="612" y2="250"/>
+    <line x1="612" y1="250" x2="596" y2="470"/>
+    <line x1="598" y1="40" x2="830" y2="22"/>
+    <line x1="830" y1="22" x2="1176" y2="48"/>
+    <line x1="1176" y1="48" x2="1186" y2="300"/>
+    <line x1="1186" y1="300" x2="1170" y2="500"/>
+    <line x1="24" y1="610" x2="420" y2="604"/>
+    <line x1="420" y1="604" x2="780" y2="612"/>
+    <circle class="node" cx="24" cy="44" r="3.5"/>
+    <circle class="node" cx="230" cy="26" r="4"/>
+    <circle class="node" cx="470" cy="58" r="3.5"/>
+    <circle class="hot" cx="598" cy="40" r="5"/>
+    <circle class="node" cx="612" cy="250" r="4"/>
+    <circle class="hot" cx="596" cy="470" r="5"/>
+    <circle class="node" cx="830" cy="22" r="3.5"/>
+    <circle class="node" cx="1176" cy="48" r="3.5"/>
+    <circle class="cool" cx="1186" cy="300" r="4.5"/>
+    <circle class="node" cx="1170" cy="500" r="3.5"/>
+    <circle class="node" cx="420" cy="604" r="3.5"/>
+    <circle class="cool" cx="780" cy="612" r="4"/>
+  </svg>
+  <div class="vignette"></div>
+
   <div class="inner">
-    <div>
-      <h1 class="v-home">Documents, graphs, vectors and time-series in one database.</h1>
+    <div class="lead">
+      <span class="badge"><i></i>Rust · solistore · Multi-model engine</span>
+      <h1 class="v-home">Seven data models in one server.</h1>
       <h1 class="v-docs">Guides, the HTTP API and every SDBQL function.</h1>
-
-      <p class="lede v-home">
-        One RocksDB store and one query language, SDBQL.
-      </p>
-      <p class="lede v-docs">
-        Documents, graphs, vectors, time-series, live queries, replication and
-        sharding, with examples in every official client.
-      </p>
+      <p class="lede v-home">One store and one query language, SDBQL.</p>
+      <p class="lede v-docs">With examples in every official client.</p>
     </div>
 
-    <div class="v-home">
-      <div class="models">
-        <div class="model"><span class="name">Documents</span><code><b>FOR</b> o <b>IN</b> orders <b>FILTER</b> o.total &gt; 100</code></div>
-        <div class="model"><span class="name">Graph</span><code><b>IN</b> 1..2 <b>OUTBOUND</b> 'people/alice' follows</code></div>
-        <div class="model"><span class="name">Vector</span><code><i>VECTOR_SIMILARITY</i>(d.embedding, @vec)</code></div>
-        <div class="model"><span class="name">Full-text</span><code><i>FULLTEXT</i>("articles", "title", "rust")</code></div>
-        <div class="model"><span class="name">Geo</span><code><i>GEO_DISTANCE</i>(s.location, @here)</code></div>
-        <div class="model"><span class="name">Time-series</span><code><i>TIME_BUCKET</i>(e.ts, '1h')</code></div>
-      </div>
+    <div class="models v-home">
+      <div class="model"><b>Documents</b><code>FOR … FILTER … RETURN</code></div>
+      <div class="model"><b>Graphs</b><code>1..3 OUTBOUND</code></div>
+      <div class="model"><b>Vectors</b><code>VECTOR_SIMILARITY</code></div>
+      <div class="model"><b>Full-text search</b><code>FULLTEXT · BM25</code></div>
+      <div class="model"><b>Time series</b><code>TIME_BUCKET</code></div>
+      <div class="model"><b>Columnar tables</b><code>COLLECT … AGGREGATE</code></div>
+      <div class="model"><b>Geo</b><code>GEO_DISTANCE</code></div>
     </div>
 
-    <div class="well v-docs">
+    <div class="window v-docs">
+      <div class="bar"><i></i><i></i><i></i>query.sdbql</div>
 <pre><b>FOR</b> v, e <b>IN</b> 1..2 <b>OUTBOUND</b>
-    'people/alice' follows
+    <s>'people/alice'</s> follows
   <b>FILTER</b> e.since &gt; 2020
   <b>RETURN</b> { person: v.name,
            since: e.since }</pre>
-      <p class="source">175 SDBQL functions, searchable by name</p>
+      <p class="source">Every SDBQL function, searchable by name</p>
     </div>
-  </div>
 
-  <div class="band">
-    <span class="word">SoliDB<span class="v-docs">Documentation</span></span>
-    <span class="url">solidb.solisoft.net</span>
+    <div class="foot">
+      <span class="brand"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M14 2.5L24.5 8.5L14 14.5L3.5 8.5L14 2.5Z" fill="#ea7b3b"/><path d="M3.5 14L14 20L24.5 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5 19.5L14 25.5L24.5 19.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.55"/></svg>SoliDB<span class="sub v-docs">Documentation</span></span>
+      <span class="url">solidb.solisoft.net</span>
+    </div>
   </div>
 </div>
 

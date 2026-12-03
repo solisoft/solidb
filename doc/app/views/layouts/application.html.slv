@@ -23,11 +23,12 @@
     <meta property="og:image:type" content="image/png">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="SoliDB: documents, graphs, vectors and time-series in one database. Beside it, each data model with the SDBQL that queries it: FOR … FILTER, OUTBOUND, VECTOR_SIMILARITY, FULLTEXT, GEO_DISTANCE and TIME_BUCKET.">
+    <meta property="og:image:alt" content="SoliDB: seven data models in one server, on a dark background with a graph constellation. Beside it, each model with the SDBQL that reads it: documents (FOR … FILTER … RETURN), graphs (1..3 OUTBOUND), vectors (VECTOR_SIMILARITY), full-text search (FULLTEXT, BM25), time series (TIME_BUCKET), columnar tables (COLLECT … AGGREGATE) and geo (GEO_DISTANCE).">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="<%= share_title %>">
     <meta name="twitter:description" content="<%= description %>">
     <meta name="twitter:image" content="<%= share_image %>">
+    <meta name="twitter:image:alt" content="SoliDB: seven data models in one server, on a dark background with a graph constellation. Beside it, each model with the SDBQL that reads it: documents (FOR … FILTER … RETURN), graphs (1..3 OUTBOUND), vectors (VECTOR_SIMILARITY), full-text search (FULLTEXT, BM25), time series (TIME_BUCKET), columnar tables (COLLECT … AGGREGATE) and geo (GEO_DISTANCE).">
     <%- partial("shared/theme_head", {}) %>
     <!-- Tailwind CSS (compiled): npm run build:css -->
     <link rel="stylesheet" href="<%= public_path("css/application.css") %>">
