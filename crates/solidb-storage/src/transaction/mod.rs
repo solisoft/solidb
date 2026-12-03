@@ -517,4 +517,43 @@ mod tests {
         let deserialized: Transaction = serde_json::from_str(&json).unwrap();
         assert_eq!(deserialized.id.as_u64(), tx.id.as_u64());
     }
+
+    /// Which levels check their reads at commit and which keep a WAL
+    /// (card #1188: survivors of the mutation pass).
+    #[test]
+    fn each_level_says_what_it_keeps() {
+        use IsolationLevel::*;
+        let levels = [ReadUncommitted, ReadCommitted, RepeatableRead, Serializable];
+        let tracks: Vec<bool> = levels.iter().map(|l| l.tracks_reads()).collect();
+        let wal: Vec<bool> = levels.iter().map(|l| l.requires_wal()).collect();
+        assert_eq!(tracks, [false, false, true, true]);
+        assert_eq!(wal, [false, true, true, true]);
+    }
+
+    /// A read set records each collection read, and names a document read
+    /// at two revisions (card #1188).
+    #[test]
+    fn a_read_set_names_a_document_read_at_two_revisions() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let engine = crate::storage::StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+        engine.create_collection("docs".to_string(), None).unwrap();
+        let docs = engine.get_collection("docs").unwrap();
+        docs.insert(serde_json::json!({"_key": "k", "n": 1}))
+            .unwrap();
+
+        let reads = ReadSet::default();
+        assert!(reads.is_empty());
+        assert!(reads.trackers().is_empty());
+        let tracked = reads.track(&docs);
+        assert!(!reads.is_empty());
+        let names: Vec<String> = reads.trackers().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, std::slice::from_ref(&docs.name));
+
+        tracked.get("k").unwrap();
+        assert_eq!(reads.conflict(), None, "one read is no conflict");
+        docs.update("k", serde_json::json!({"n": 2})).unwrap();
+        tracked.get("k").unwrap();
+        let conflict = reads.conflict().expect("read at two revisions");
+        assert!(conflict.contains('k'), "{conflict}");
+    }
 }

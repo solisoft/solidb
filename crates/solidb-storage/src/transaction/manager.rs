@@ -486,4 +486,86 @@ mod tests {
         }
         assert_eq!(std::fs::metadata(&wal_path).unwrap().len(), 0);
     }
+
+    /// The active ids, expiry past the timeout, and the lock manager the
+    /// transactions use (card #1188: survivors of the mutation pass).
+    #[test]
+    fn active_ids_expiry_and_locks() {
+        let dir = tempdir().unwrap();
+        let mut manager = TransactionManager::new(dir.path().join("t.wal")).unwrap();
+        let a = manager.begin(IsolationLevel::ReadCommitted).unwrap();
+        let b = manager.begin(IsolationLevel::Serializable).unwrap();
+        let mut ids = manager.active_transaction_ids();
+        ids.sort();
+        let mut want = vec![a, b];
+        want.sort();
+        assert_eq!(ids, want);
+
+        manager
+            .lock_manager()
+            .acquire_exclusive(a, "db", "c", "k")
+            .unwrap();
+        assert_eq!(
+            manager.lock_manager().get_locked_keys(a),
+            vec![("db".to_string(), "c".to_string(), "k".to_string())]
+        );
+        assert!(manager.lock_manager().get_locked_keys(b).is_empty());
+
+        // Within the default timeout nothing expires.
+        assert_eq!(manager.cleanup_expired(), 0);
+        assert_eq!(manager.transaction_count(), 2);
+        // Past a short one, both do, and their locks go with them.
+        manager.set_timeout(Duration::from_millis(1));
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(manager.cleanup_expired(), 2);
+        assert_eq!(manager.transaction_count(), 0);
+        assert!(manager.active_transaction_ids().is_empty());
+        assert!(manager.lock_manager().get_locked_keys(a).is_empty());
+    }
+
+    /// Validation refuses two inserts of one key and an update after a
+    /// delete, and accepts the rest (card #1188).
+    #[test]
+    fn validation_refuses_what_cannot_be_applied() {
+        let dir = tempdir().unwrap();
+        let manager = TransactionManager::new(dir.path().join("v.wal")).unwrap();
+        let op_insert = |key: &str| Operation::Insert {
+            database: "db".into(),
+            collection: "c".into(),
+            key: key.into(),
+            data: serde_json::json!({}),
+        };
+        let op_update = |key: &str| Operation::Update {
+            database: "db".into(),
+            collection: "c".into(),
+            key: key.into(),
+            old_data: serde_json::json!({}),
+            new_data: serde_json::json!({"n": 1}),
+        };
+        let op_delete = |key: &str| Operation::Delete {
+            database: "db".into(),
+            collection: "c".into(),
+            key: key.into(),
+            old_data: serde_json::json!({}),
+        };
+        let run = |ops: Vec<Operation>| {
+            let tx = manager.begin(IsolationLevel::ReadCommitted).unwrap();
+            for op in ops {
+                manager.get(tx).unwrap().write().unwrap().add_operation(op);
+            }
+            manager.validate(tx).map_err(|e| e.to_string())
+        };
+        assert!(run(vec![op_insert("a"), op_insert("b"), op_update("a")]).is_ok());
+        assert!(run(vec![op_update("a"), op_delete("a")]).is_ok());
+        let twice = run(vec![op_insert("a"), op_insert("a")]).unwrap_err();
+        assert!(
+            twice.contains("Duplicate insert") && twice.contains("db:c:a"),
+            "{twice}"
+        );
+        let after = run(vec![op_delete("a"), op_update("a")]).unwrap_err();
+        assert!(
+            after.contains("Cannot update deleted") && after.contains("db:c:a"),
+            "{after}"
+        );
+    }
 }

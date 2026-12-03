@@ -297,12 +297,6 @@ impl WalWriter {
     pub fn path(&self) -> &Path {
         &self.path
     }
-
-    /// Set batch size (0 disables batching)
-    pub fn set_batch_size(&self, size: usize) {
-        // Can't change batch size at runtime safely, this is just for config
-        let _ = size;
-    }
 }
 
 /// WAL reader for recovery
@@ -596,5 +590,46 @@ mod tests {
         let text = std::fs::read_to_string(&wal_path).unwrap();
         assert!(text.starts_with('{'), "{text:?}");
         assert_eq!(WalReader::new(&wal_path).read_all().unwrap().len(), 2);
+    }
+
+    /// An entry names its transaction, a checkpoint none; and writes reach
+    /// the file a batch at a time (card #1188: survivors of the mutation
+    /// pass).
+    #[test]
+    fn entries_name_their_transaction_and_writes_flush_by_batch() {
+        let tx = TransactionId::from_u64(42);
+        let entries = [
+            WalEntry::Begin {
+                tx_id: tx,
+                timestamp: 1,
+            },
+            WalEntry::Commit {
+                tx_id: tx,
+                timestamp: 2,
+            },
+            WalEntry::Abort {
+                tx_id: tx,
+                timestamp: 3,
+            },
+        ];
+        for entry in &entries {
+            assert_eq!(entry.tx_id(), Some(tx));
+        }
+        assert_eq!(WalEntry::Checkpoint { timestamp: 4 }.tx_id(), None);
+
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("batch.wal");
+        let writer = WalWriter::with_batch_size(&path, 3).unwrap();
+        let on_disk = || {
+            WalReader::new(&path)
+                .read_all()
+                .map(|e| e.len())
+                .unwrap_or(0)
+        };
+        writer.write(&entries[0]).unwrap();
+        writer.write(&entries[1]).unwrap();
+        assert_eq!(on_disk(), 0, "two of a batch of three stay buffered");
+        writer.write(&entries[2]).unwrap();
+        assert_eq!(on_disk(), 3, "the third flushes the batch");
     }
 }
