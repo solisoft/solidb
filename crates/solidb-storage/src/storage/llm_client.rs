@@ -27,7 +27,7 @@ async fn upstream_error(provider: &str, response: reqwest::Response) -> DbError 
         status,
         body.chars().take(2000).collect::<String>()
     );
-    DbError::ExecutionError(format!(
+    DbError::Unavailable(format!(
         "{} API request failed with status {}",
         provider, status
     ))
@@ -529,12 +529,12 @@ impl LLMClient {
         let text = text.to_owned();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().map_err(|e| {
-                DbError::ExecutionError(format!("Failed to create runtime for embedding: {}", e))
+                DbError::InternalError(format!("Failed to create runtime for embedding: {}", e))
             })?;
             rt.block_on(this.embed(&text))
         })
         .join()
-        .map_err(|_| DbError::ExecutionError("embedding thread panicked".to_string()))?
+        .map_err(|_| DbError::InternalError("embedding thread panicked".to_string()))?
     }
 
     /// Blocking chat completion — spawns a dedicated OS thread + fresh runtime so
@@ -544,12 +544,12 @@ impl LLMClient {
         let this = self.clone();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().map_err(|e| {
-                DbError::ExecutionError(format!("Failed to create runtime for chat: {}", e))
+                DbError::InternalError(format!("Failed to create runtime for chat: {}", e))
             })?;
             rt.block_on(this.chat(messages))
         })
         .join()
-        .map_err(|_| DbError::ExecutionError("chat thread panicked".to_string()))?
+        .map_err(|_| DbError::InternalError("chat thread panicked".to_string()))?
     }
 
     /// Batch embedding for efficiency during index builds on large collections.
@@ -577,7 +577,7 @@ impl LLMClient {
         let texts: Vec<String> = texts.iter().map(|s| s.to_string()).collect();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().map_err(|e| {
-                DbError::ExecutionError(format!(
+                DbError::InternalError(format!(
                     "Failed to create runtime for batch embedding: {}",
                     e
                 ))
@@ -586,7 +586,7 @@ impl LLMClient {
             rt.block_on(this.embed_batch(&refs))
         })
         .join()
-        .map_err(|_| DbError::ExecutionError("batch embedding thread panicked".to_string()))?
+        .map_err(|_| DbError::InternalError("batch embedding thread panicked".to_string()))?
     }
 
     async fn chat_openai(&self, messages: Vec<Message>) -> Result<String, DbError> {
@@ -626,21 +626,22 @@ impl LLMClient {
             .json(&request)
             .send()
             .await
-            .map_err(|e| DbError::ExecutionError(format!("OpenAI API request failed: {}", e)))?;
+            .map_err(|e| DbError::Unavailable(format!("OpenAI API request failed: {}", e)))?;
 
         if !response.status().is_success() {
             return Err(upstream_error("OpenAI", response).await);
         }
 
-        let result: OpenAIResponse = response.json().await.map_err(|e| {
-            DbError::ExecutionError(format!("Failed to parse OpenAI response: {}", e))
-        })?;
+        let result: OpenAIResponse = response
+            .json()
+            .await
+            .map_err(|e| DbError::Unavailable(format!("Failed to parse OpenAI response: {}", e)))?;
 
         result
             .choices
             .first()
             .map(|c| c.message.content.trim().to_string())
-            .ok_or_else(|| DbError::ExecutionError("No response from OpenAI".to_string()))
+            .ok_or_else(|| DbError::Unavailable("No response from OpenAI".to_string()))
     }
 
     async fn chat_anthropic(&self, messages: Vec<Message>) -> Result<String, DbError> {
@@ -699,21 +700,21 @@ impl LLMClient {
             .json(&request)
             .send()
             .await
-            .map_err(|e| DbError::ExecutionError(format!("Anthropic API request failed: {}", e)))?;
+            .map_err(|e| DbError::Unavailable(format!("Anthropic API request failed: {}", e)))?;
 
         if !response.status().is_success() {
             return Err(upstream_error("Anthropic", response).await);
         }
 
         let result: AnthropicResponse = response.json().await.map_err(|e| {
-            DbError::ExecutionError(format!("Failed to parse Anthropic response: {}", e))
+            DbError::Unavailable(format!("Failed to parse Anthropic response: {}", e))
         })?;
 
         result
             .content
             .first()
             .map(|c| c.text.trim().to_string())
-            .ok_or_else(|| DbError::ExecutionError("No response from Anthropic".to_string()))
+            .ok_or_else(|| DbError::Unavailable("No response from Anthropic".to_string()))
     }
 
     async fn chat_ollama(&self, messages: Vec<Message>) -> Result<String, DbError> {
@@ -758,9 +759,10 @@ impl LLMClient {
             return Err(upstream_error("Ollama", response).await);
         }
 
-        let result: OllamaResponse = response.json().await.map_err(|e| {
-            DbError::ExecutionError(format!("Failed to parse Ollama response: {}", e))
-        })?;
+        let result: OllamaResponse = response
+            .json()
+            .await
+            .map_err(|e| DbError::Unavailable(format!("Failed to parse Ollama response: {}", e)))?;
 
         Ok(result.message.content.trim().to_string())
     }
@@ -860,15 +862,16 @@ impl LLMClient {
             .json(&request)
             .send()
             .await
-            .map_err(|e| DbError::ExecutionError(format!("Gemini API request failed: {}", e)))?;
+            .map_err(|e| DbError::Unavailable(format!("Gemini API request failed: {}", e)))?;
 
         if !response.status().is_success() {
             return Err(upstream_error("Gemini", response).await);
         }
 
-        let result: GeminiResponse = response.json().await.map_err(|e| {
-            DbError::ExecutionError(format!("Failed to parse Gemini response: {}", e))
-        })?;
+        let result: GeminiResponse = response
+            .json()
+            .await
+            .map_err(|e| DbError::Unavailable(format!("Failed to parse Gemini response: {}", e)))?;
 
         result
             .candidates
@@ -878,7 +881,7 @@ impl LLMClient {
             .and_then(|p| p.into_iter().next())
             .and_then(|p| p.text)
             .map(|t| t.trim().to_string())
-            .ok_or_else(|| DbError::ExecutionError("No response content from Gemini".to_string()))
+            .ok_or_else(|| DbError::Unavailable("No response content from Gemini".to_string()))
     }
 
     // ==================== Embedding implementations ====================
@@ -927,7 +930,7 @@ impl LLMClient {
             .send()
             .await
             .map_err(|e| {
-                DbError::ExecutionError(format!("OpenAI embeddings request failed: {}", e))
+                DbError::Unavailable(format!("OpenAI embeddings request failed: {}", e))
             })?;
 
         if !response.status().is_success() {
@@ -940,14 +943,14 @@ impl LLMClient {
         }
 
         let result: EmbedResponse = response.json().await.map_err(|e| {
-            DbError::ExecutionError(format!("Failed to parse OpenAI embeddings response: {}", e))
+            DbError::Unavailable(format!("Failed to parse OpenAI embeddings response: {}", e))
         })?;
 
         result
             .data
             .first()
             .map(|d| d.embedding.clone())
-            .ok_or_else(|| DbError::ExecutionError("No embedding returned from OpenAI".to_string()))
+            .ok_or_else(|| DbError::Unavailable("No embedding returned from OpenAI".to_string()))
     }
 
     async fn embed_batch_openai(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, DbError> {
@@ -996,7 +999,7 @@ impl LLMClient {
             .send()
             .await
             .map_err(|e| {
-                DbError::ExecutionError(format!("OpenAI batch embeddings request failed: {}", e))
+                DbError::Unavailable(format!("OpenAI batch embeddings request failed: {}", e))
             })?;
 
         if !response.status().is_success() {
@@ -1009,7 +1012,7 @@ impl LLMClient {
         }
 
         let result: EmbedBatchResponse = response.json().await.map_err(|e| {
-            DbError::ExecutionError(format!(
+            DbError::Unavailable(format!(
                 "Failed to parse OpenAI batch embeddings response: {}",
                 e
             ))
@@ -1047,7 +1050,7 @@ impl LLMClient {
             .send()
             .await
             .map_err(|e| {
-                DbError::ExecutionError(format!("Ollama embeddings request failed: {}", e))
+                DbError::Unavailable(format!("Ollama embeddings request failed: {}", e))
             })?;
 
         if !response.status().is_success() {
@@ -1060,7 +1063,7 @@ impl LLMClient {
         }
 
         let result: OllamaEmbedResponse = response.json().await.map_err(|e| {
-            DbError::ExecutionError(format!("Failed to parse Ollama embeddings: {}", e))
+            DbError::Unavailable(format!("Failed to parse Ollama embeddings: {}", e))
         })?;
 
         Ok(result.embedding)
@@ -1113,7 +1116,7 @@ impl LLMClient {
             .send()
             .await
             .map_err(|e| {
-                DbError::ExecutionError(format!("Gemini embeddings request failed: {}", e))
+                DbError::Unavailable(format!("Gemini embeddings request failed: {}", e))
             })?;
 
         if !response.status().is_success() {
@@ -1126,13 +1129,13 @@ impl LLMClient {
         }
 
         let result: GeminiEmbedResponse = response.json().await.map_err(|e| {
-            DbError::ExecutionError(format!("Failed to parse Gemini embeddings: {}", e))
+            DbError::Unavailable(format!("Failed to parse Gemini embeddings: {}", e))
         })?;
 
         result
             .embedding
             .map(|e| e.values)
-            .ok_or_else(|| DbError::ExecutionError("No embedding returned from Gemini".to_string()))
+            .ok_or_else(|| DbError::Unavailable("No embedding returned from Gemini".to_string()))
     }
 }
 

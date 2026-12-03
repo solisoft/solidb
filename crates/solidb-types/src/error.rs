@@ -123,6 +123,12 @@ impl IntoResponse for DbError {
             | DbError::ParseError(msg)
             | DbError::BadRequest(msg)
             | DbError::SchemaValidationError(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
+            // What a query asked that cannot be done: a wrong argument or
+            // type, a bound passed (rows, range size, time). The client's to
+            // change; through 3.3 it answered 500, read as the server failing
+            // (card #1225). Failures of the server itself are InternalError,
+            // and of a provider it calls, Unavailable.
+            DbError::ExecutionError(_) => (StatusCode::BAD_REQUEST, self.to_string()),
             DbError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, msg.clone()),
             DbError::Forbidden(msg) => (StatusCode::FORBIDDEN, msg.clone()),
             DbError::RateLimited(msg, _) => (StatusCode::TOO_MANY_REQUESTS, msg.clone()),
@@ -228,5 +234,26 @@ mod tests {
 
         let err_result: DbResult<i32> = Err(DbError::InternalError("test".to_string()));
         assert!(err_result.is_err());
+    }
+
+    /// What a query asked that cannot be done is the client's (400); a
+    /// provider the server calls failing is 503, the server failing 500
+    /// (card #1225).
+    #[cfg(feature = "http")]
+    #[test]
+    fn a_query_error_is_the_clients_not_the_servers() {
+        let status = |e: DbError| e.into_response().status().as_u16();
+        assert_eq!(
+            status(DbError::ExecutionError("Range size 2 exceeds 1".into())),
+            400
+        );
+        assert_eq!(
+            status(DbError::Unavailable("OpenAI API request failed".into())),
+            503
+        );
+        assert_eq!(
+            status(DbError::InternalError("thread panicked".into())),
+            500
+        );
     }
 }

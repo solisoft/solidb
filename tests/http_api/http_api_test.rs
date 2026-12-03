@@ -1059,3 +1059,34 @@ async fn a_float_in_a_json_body_is_kept_to_the_last_bit() {
         .collect();
     assert_eq!(got, want);
 }
+
+/// A query that asks what cannot be done is the client's mistake (card
+/// #1225): a range past its bound, an unknown function or a missing bind
+/// variable answers 400, where it answered 500, the server failing.
+#[tokio::test]
+async fn a_query_the_server_cannot_do_answers_400() {
+    let (app, _tmp, token) = create_test_app();
+    for query in [
+        "FOR i IN 1..2000000000 RETURN i",
+        "RETURN NO_SUCH_FUNCTION(1)",
+        "RETURN @missing",
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/_api/database/_system/cursor")
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", auth_header(&token))
+                    .body(Body::from(json!({ "query": query }).to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = response_json(response).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}: {body}");
+        assert_eq!(body["code"], json!(400), "{query}: {body}");
+    }
+}
