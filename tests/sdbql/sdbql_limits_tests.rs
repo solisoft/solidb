@@ -65,6 +65,12 @@ fn a_query_too_big_for_its_bounds_fails_soon_and_cleanly() {
     let shapes = [
         ("a huge range", "FOR i IN 1..100000000 RETURN i"),
         (
+            // Found by the sdbql_exec fuzz target: the array was built, then
+            // its text compared, past the deadline.
+            "a range as a value",
+            "LET r = 0..8367640 RETURN r ~ 0",
+        ),
+        (
             "a cartesian join",
             "FOR a IN c FOR b IN c RETURN [a._key, b._key]",
         ),

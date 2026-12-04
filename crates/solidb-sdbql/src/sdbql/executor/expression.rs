@@ -622,6 +622,13 @@ impl<'a> QueryExecutor<'a> {
                         range_size, MAX_RANGE_SIZE
                     )));
                 }
+                // An array built here is an intermediate result like any
+                // other: held to the query's row ceiling and its deadline
+                // before it is built. `FOR i IN a..b` does not come here (it
+                // streams). Found by the sdbql_exec fuzz target: `0..8367640
+                // ~ 0` built 8 million values, then compared their text,
+                // past a 200 ms deadline.
+                self.check_budget(usize::try_from(range_size).unwrap_or(usize::MAX))?;
 
                 // Generate array from start to end (inclusive)
                 let arr: Vec<Value> = (start..=end)
