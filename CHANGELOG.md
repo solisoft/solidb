@@ -1,6 +1,13 @@
 # Changelog
 
-## [Unreleased]
+## [3.4.0](https://github.com/solisoft/solidb/compare/v3.3.0...v3.4.0) (2026-12-04)
+
+### Upgrading from 3.3
+
+- **The first start may take longer**: an index holding a value whose key changed with key codec version 2 (`-0.0`, an integer beyond 2^53, an array or object, a string with a NUL) is rebuilt; every other index is only marked current. Nothing else to do.
+- **RocksDB data directories are refused**, and `SOLIDB_ENGINE=rocksdb` too: convert a 2.x directory with the `solidb-migrate-engine` of 3.3 or earlier before upgrading.
+- **Results that change because they were wrong**: a columnar `SUM` of integers is an integer (`45`, not `45.0`), `FULLTEXT` and `BM25` scores are computed over the collection, the count of a sharded collection is the whole collection.
+- **The JS client** returns an integer beyond 2^53 as a `BigInt` (it was a rounded Number).
 
 ### Added
 
@@ -15,6 +22,7 @@
 
 ### Fixed
 
+- **A range used as a value is held to the query's bounds**. `LET r = 0..8000000` built its array (up to the 10 million cap) before the query's row ceiling or deadline were looked at: with an operator on it (`r ~ 0` compared its text) it ran for seconds past a 200 ms deadline. Such an array now counts against `SOLIDB_MAX_INTERMEDIATE_ROWS` (5 million by default) and checks the deadline before it is built; `FOR i IN a..b` streams and is unchanged. Found by the `sdbql_exec` fuzz target.
 - **`/check` reads geo, TTL, fulltext and vector indexes** (card #1177). `POST …/index/{c}/check` listed them under `not_checked`; it now compares each with the documents: a geo index holds an entry per document whose field is set, a TTL index one per document with a time (at its expiry), a plain vector index the documents whose field holds a vector of its dimension. Fulltext indexes are read too, word by word: an entry per indexed word of each document (folded and of the index's minimum length, as writes compute them). Multivector and text-generated vector indexes stay unchecked.
 - **Triggers fire on every write path** (card #1215). Only the HTTP document handlers fired them: an `INSERT` in SDBQL, a driver write, a Lua script's write, an import or a transaction's commit created no job. Every committed write now announces itself to a hook set by the server (`storage::change_hook`), which fires the collection's triggers once per document; a rolled-back transaction fires nothing, and a write applied from another node (replication, resharding) fires nothing there. A trigger's script that writes a collection with a trigger fires it one level deeper (`params.depth` of the job), and a chain stops after 8 levels.
 - **`solidb-restore` keeps the documents' times** (card #1185). A restored database had the time of its restore as every document's `_created_at` and `_updated_at`: the import endpoint stamped them now. `POST …/collection/{c}/import?timestamps=keep` keeps the times a document carries, and `solidb-restore` asks for it (a server without the option ignores it). Found by a dump → restore round trip between two servers, which now compares documents, edges, indexes, a vector index and a columnar collection.

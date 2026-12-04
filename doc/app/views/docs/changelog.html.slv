@@ -9,11 +9,19 @@
     </p>
   </div>
 
-  <!-- Unreleased -->
-  <section id="unreleased" class="mb-16 scroll-mt-24">
+  <!-- 3.4.0 -->
+  <section id="v3-4-0" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
-      <h2 class="text-3xl font-bold text-white">Unreleased</h2>
-      <span class="text-sm font-medium text-gray-400">on <code>main</code></span>
+      <h2 class="text-3xl font-bold text-white">v3.4.0</h2>
+      <span class="text-sm font-medium text-gray-400">December 4, 2026</span>
+    </div>
+    <div class="rounded-xl bg-amber-400/10 border border-amber-400/30 p-5 mb-6">
+      <p class="text-white text-sm font-semibold mb-2">Upgrading from 3.3</p>
+      <ul class="space-y-2 text-gray-300 text-sm leading-relaxed list-disc pl-5">
+        <li>The first start may take longer: an index holding <code>-0.0</code>, an integer beyond 2<sup>53</sup>, an array or object, or a string with a NUL is rebuilt with the new key codec. Nothing else to do.</li>
+        <li>A RocksDB data directory is refused, and <code>SOLIDB_ENGINE=rocksdb</code> too: convert a 2.x directory with the <code>solidb-migrate-engine</code> of 3.3 or earlier first.</li>
+        <li>Results that change because they were wrong: a columnar <code>SUM</code> of integers is an integer, <code>FULLTEXT</code> and <code>BM25</code> scores are computed over the collection, a sharded collection&rsquo;s count is the whole collection. The JS client returns an integer beyond 2<sup>53</sup> as a <code>BigInt</code>.</li>
+      </ul>
     </div>
     <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
       <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
@@ -56,6 +64,7 @@
         <li><strong class="text-white"><code>FULLTEXT</code> scores are BM25 over the collection</strong> &mdash; the average field length was that of the candidates scored, so scores and ranking moved with the query; it is now each field's average over the collection, kept until the next write.</li>
         <li><strong class="text-white">A columnar SUM of integers is an integer</strong> &mdash; the columnar <code>/aggregate</code> summed as plain floats (<code>45.0</code> for integers, last bits off for floats); it sums exactly now, as the rows do, and an ungrouped <code>COLLECT AGGREGATE</code> over a columnar collection is answered from the column store again.</li>
         <li><strong class="text-white">A mistake in a <code>SORT</code> fails the query</strong> &mdash; a function that does not exist (<code>SORT NOPE(d.x)</code>) or a bind variable that was not sent sorted every row as <code>null</code>, and the query answered in storage order with success. It now fails with the error, as in <code>FILTER</code> and <code>RETURN</code>, before anything after it runs: <code>FOR d IN (FOR x IN c SORT NOPE(x.n) RETURN x) UPDATE d &hellip;</code> used to update every document. An error that is a fact about one row (a function given a value it cannot take) still sorts that row as <code>null</code>.</li>
+        <li><strong class="text-white">A range used as a value is held to the query&rsquo;s bounds</strong> &mdash; <code>LET r = 0..8000000</code> built its array before the row ceiling or the deadline were looked at; it now counts against <code>SOLIDB_MAX_INTERMEDIATE_ROWS</code> (5 million by default). <code>FOR i IN a..b</code> streams and is unchanged.</li>
       </ul>
     </div>
   </section>
