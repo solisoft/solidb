@@ -659,6 +659,76 @@ mod tests {
         assert!(tree.to_string().contains("Range"), "{tree}");
     }
 
+    /// A node with one part that is not constant stays as written, its
+    /// constant parts folded; and the arms the first tests left: CASE, a
+    /// template, a lambda's body, a LET inside the body, a JOIN (card
+    /// #1188).
+    #[test]
+    fn a_partly_constant_node_folds_only_its_constant_parts() {
+        use serde_json::json;
+        let none = json!({});
+        for (q, n) in [
+            ("FOR d IN c RETURN {a: d.x, b: 1 + 1}", 1),
+            ("FOR d IN c RETURN [d.x, 1 + 1]", 1),
+            ("FOR d IN c RETURN CONCAT(d.x, UPPER(\"a\"))", 1),
+            ("FOR d IN c RETURN d.x |> CONCAT(UPPER(\"a\"))", 1),
+            ("FOR d IN c RETURN \"a\" |> CONCAT(d.x)", 0),
+            ("FOR d IN c RETURN d.x ? 1 + 1 : 2", 1),
+            ("FOR d IN c RETURN 1 == 1 ? d.x : 2", 1),
+            ("FOR d IN c RETURN 1 == 1 ? 2 : d.x", 1),
+            ("FOR d IN c RETURN CASE WHEN d.x THEN 1 + 1 ELSE 2 END", 1),
+            ("FOR d IN c RETURN CASE WHEN 1 == 1 THEN d.x ELSE 2 END", 1),
+            ("FOR d IN c RETURN CASE WHEN 1 == 1 THEN 2 ELSE d.x END", 1),
+            ("FOR d IN c RETURN CASE d.x WHEN 1 THEN 2 ELSE 3 END", 0),
+            ("FOR d IN c RETURN $\"x${d.x}y${1 + 1}\"", 1),
+            ("FOR d IN c RETURN {a: d.x}[\"a\"]", 0),
+        ] {
+            let (got, tree) = folded(q, none.clone());
+            assert_eq!(got, n, "{q}: {tree}");
+        }
+        for (q, n, want) in [
+            (
+                "RETURN CASE WHEN 1 == 1 THEN \"y\" ELSE \"n\" END",
+                2,
+                json!("y"),
+            ),
+            (
+                "RETURN CASE 2 WHEN 1 THEN \"a\" WHEN 2 THEN \"b\" END",
+                1,
+                json!("b"),
+            ),
+            ("RETURN $\"x${1 + 1}\"", 2, json!("x2")),
+            ("FOR d IN c LET x = UPPER(\"a\") RETURN x", 1, json!("A")),
+            (
+                "FOR u IN users JOIN orders ON u._key == CONCAT(\"o\", \"1\") RETURN u",
+                2,
+                json!("o1"),
+            ),
+        ] {
+            let (got, tree) = folded(q, none.clone());
+            assert_eq!(got, n, "{q}: {tree}");
+            assert!(holds(&tree, &want), "{q}: no {want} in {tree}");
+        }
+        // (The JOIN is held twice, in the body and among the joins: each
+        // copy folds.)
+        // A lambda's body folds; the lambda stays one.
+        let (got, tree) = folded("RETURN MAP([1, 2], x -> x * (1 + 1))", none.clone());
+        assert!(got >= 1, "{tree}");
+        assert!(tree.to_string().contains("Lambda"), "{tree}");
+        assert!(holds(&tree, &json!(2)), "{tree}");
+        // The FORs and FILTERs the query lists apart are the folded ones.
+        let (_, tree) = folded(
+            "FOR d IN SORTED([2, 1]) FILTER d == 1 + 1 RETURN d",
+            none.clone(),
+        );
+        assert!(holds(&tree["for_clauses"], &json!([1, 2])), "{tree}");
+        assert!(holds(&tree["filter_clauses"], &json!(2)), "{tree}");
+        // A result past the budget is not inlined.
+        let commas = ",".repeat(MAX_FOLDED_NODES);
+        let (got, _) = folded("RETURN SPLIT(@s, \",\")", json!({"s": commas}));
+        assert_eq!(got, 0, "a result of more than the budget was inlined");
+    }
+
     /// What must not fold: variables, impure or unknown functions, an
     /// unbound bind variable, a range too long (card #1188).
     #[test]
