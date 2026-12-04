@@ -3400,4 +3400,64 @@ mod merges {
             assert_eq!(AggregateAccumulator::takes_its_own(kind), own, "{f}");
         }
     }
+
+    /// The small questions the scan paths ask of a kind or an accumulator
+    /// (card #1188: each answered wrong survived the mutation pass).
+    #[test]
+    fn what_each_kind_says_of_itself() {
+        let kind = |f: &str| AggKind::resolve(f, true).unwrap();
+        for f in ["FIRST", "LAST", "ANY_VALUE", "ARG_MIN", "ARG_MAX"] {
+            assert!(kind(f).follows_row_order(), "{f}");
+        }
+        for f in ["SUM", "MIN", "MAX", "COUNT", "MEDIAN"] {
+            assert!(!kind(f).follows_row_order(), "{f}");
+        }
+        for f in [
+            "MEDIAN",
+            "COUNT_DISTINCT",
+            "VARIANCE",
+            "FIRST",
+            "COLLECT_LIST",
+        ] {
+            assert!(!AggregateAccumulator::takes_slices(kind(f)), "{f}");
+        }
+        // Without an argument, only the kinds that need none resolve.
+        assert!(AggKind::resolve("SUM", false).is_some());
+        assert!(AggKind::resolve("ARG_MIN", false).is_none());
+        assert!(AggKind::resolve("COUNT_IF", false).is_none());
+
+        let mut median = fold("MEDIAN", &[json!(3), json!(1.5)], 0);
+        assert!(median.holds_numbers());
+        assert_eq!(
+            median.numbers_mut().map(|n| n.clone()),
+            Some(vec![3.0, 1.5])
+        );
+        for f in ["PERCENTILE", "PERCENTILES"] {
+            let mut acc = fold(f, &[json!(2)], 0);
+            assert!(acc.holds_numbers(), "{f}");
+            assert_eq!(acc.numbers_mut().map(|n| n.len()), Some(1), "{f}");
+        }
+        let mut sum = fold("SUM", &[json!(3)], 0);
+        assert!(!sum.holds_numbers());
+        assert!(sum.numbers_mut().is_none());
+
+        assert_eq!(AggregateAccumulator::bits(AggKind::BitAnd, Some(12), 10), 8);
+        assert_eq!(AggregateAccumulator::bits(AggKind::BitOr, None, 5), 5);
+        assert_eq!(AggregateAccumulator::bits(AggKind::BitXor, Some(6), 3), 5);
+
+        assert_eq!(
+            too_many_digits("DEC_AVG"),
+            "DEC_AVG: the sum needs more than 28 significant digits"
+        );
+        // A conditional aggregate fails with what it wraps.
+        let bad = fold("DEC_SUM_IF", &[json!(["not a decimal", true])], 0);
+        assert!(
+            bad.failure().is_some_and(|why| why.contains("DEC_SUM")),
+            "{:?}",
+            bad.failure()
+        );
+        assert!(fold("DEC_SUM_IF", &[json!(["1.5", true])], 0)
+            .failure()
+            .is_none());
+    }
 }
