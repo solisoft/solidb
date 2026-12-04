@@ -1,0 +1,16 @@
+# cargo-mutants configuration (scripts/mutants.sh, card #1188).
+#
+# Mutants excluded here are equivalent: no test can tell them from the code,
+# because the result does not change. Each needs its reason.
+
+exclude_re = [
+    # const_fold.rs, Folder::expr: `all &= self.expr(x)` and `a && b` say
+    # whether every part of a node is constant. Turned into `|=` / `||`, a
+    # node holding a variable is taken for constant, and the folder then
+    # evaluates it against an empty context: the variable is not there, the
+    # evaluation fails, and the node is left as written, exactly as when it
+    # is not taken for constant. Only the cost of a failed evaluation
+    # differs.
+    "replace &= with \\|= in Folder<'_, '_>::expr",
+    "replace && with \\|\\| in Folder<'_, '_>::expr",
+]

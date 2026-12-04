@@ -723,6 +723,11 @@ mod tests {
         );
         assert!(holds(&tree["for_clauses"], &json!([1, 2])), "{tree}");
         assert!(holds(&tree["filter_clauses"], &json!(2)), "{tree}");
+        // A piped call counts the piped value among its arguments: a DATE_
+        // function given its timestamp that way folds.
+        let (got, tree) = folded("RETURN \"2024-03-01\" |> DATE_YEAR()", none.clone());
+        assert_eq!(got, 1, "{tree}");
+        assert!(holds(&tree, &json!(2024)), "{tree}");
         // A result past the budget is not inlined.
         let commas = ",".repeat(MAX_FOLDED_NODES);
         let (got, _) = folded("RETURN SPLIT(@s, \",\")", json!({"s": commas}));

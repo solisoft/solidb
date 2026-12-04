@@ -178,4 +178,19 @@ mod tests {
         assert!(!exec.collection_allows_fast_path("users", Some(&ctx)));
         assert!(exec.collection_allows_fast_path("orders", Some(&ctx)));
     }
+
+    /// A FOR with no collection name is no plain loop, whatever else it
+    /// lacks (card #1188).
+    #[test]
+    fn a_loop_without_a_collection_is_not_plain() {
+        let q = parse("FOR d IN users RETURN d").unwrap();
+        let Some(crate::sdbql::ast::BodyClause::For(fc)) = q.body_clauses.first() else {
+            panic!("expected a FOR");
+        };
+        assert!(is_plain_collection_loop(fc, ForLoopAllow::PLAIN));
+        let mut unnamed = fc.clone();
+        unnamed.collection = String::new();
+        unnamed.source_variable = None;
+        assert!(!is_plain_collection_loop(&unnamed, ForLoopAllow::PLAIN));
+    }
 }
