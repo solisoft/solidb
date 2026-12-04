@@ -547,3 +547,131 @@ async fn a_commit_is_announced_and_a_peer_applies_it_whole() {
     );
     assert_eq!(doc(&partial, "ledger", "t1"), None);
 }
+
+/// A reader on a peer never sees half a transaction (card #1180): the
+/// origin moves money between two accounts in 50 transactions, the peer
+/// applies the log a transaction at a time while a thread sums the
+/// balances, again and again, in one query. Every sum is the total.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_reader_on_a_peer_never_sees_half_a_transaction() {
+    use solidb::sync::{create_command_channel, ConnectionPool, SyncConfig, SyncState, SyncWorker};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let app = App::new();
+    app.ok(
+        "POST",
+        &format!("{BASE}/collection"),
+        json!({"name": "accounts"}),
+    )
+    .await;
+    for key in ["a", "b"] {
+        app.ok(
+            "POST",
+            &format!("{BASE}/document/accounts"),
+            json!({"_key": key, "balance": 100}),
+        )
+        .await;
+    }
+    let setup_end = app.log.current_sequence();
+    for n in 1..=50 {
+        let tx = app.begin().await;
+        app.in_tx(
+            &tx,
+            &format!("UPDATE 'a' WITH {{balance: 100 - {n}}} IN accounts"),
+        )
+        .await;
+        app.in_tx(
+            &tx,
+            &format!("UPDATE 'b' WITH {{balance: 100 + {n}}} IN accounts"),
+        )
+        .await;
+        app.ok(
+            "POST",
+            &format!("{BASE}/transaction/{tx}/commit"),
+            json!({}),
+        )
+        .await;
+    }
+
+    let tmp = TempDir::new().unwrap();
+    let peer = StorageEngine::new(tmp.path().join("data").to_str().unwrap()).unwrap();
+    peer.initialize().unwrap();
+    let storage = Arc::new(peer.clone());
+    let (_commands, command_rx) = create_command_channel();
+    let worker = SyncWorker::new(
+        storage.clone(),
+        Arc::new(SyncState::new(storage.clone(), "peer".to_string())),
+        Arc::new(ConnectionPool::new("peer".to_string(), String::new())),
+        Arc::new(
+            SyncLog::new(
+                "peer".to_string(),
+                tmp.path().join("log").to_str().unwrap(),
+                64,
+            )
+            .unwrap(),
+        ),
+        SyncConfig::default(),
+        command_rx,
+        "peer".to_string(),
+        String::new(),
+        "127.0.0.1:0".to_string(),
+    );
+    worker
+        .replay(
+            app.log
+                .get_entries_after(0, 10_000)
+                .into_iter()
+                .filter(|e| e.sequence <= setup_end)
+                .collect(),
+            0,
+            None,
+        )
+        .await
+        .unwrap();
+
+    let done = Arc::new(AtomicBool::new(false));
+    let reader = {
+        let (peer, done) = (peer.clone(), done.clone());
+        std::thread::spawn(move || {
+            let q = solidb::sdbql::parse("RETURN SUM(FOR d IN accounts RETURN d.balance)").unwrap();
+            let mut sums = Vec::new();
+            while !done.load(Ordering::Relaxed) {
+                let got = solidb::sdbql::QueryExecutor::with_database(&peer, "_system".to_string())
+                    .execute(&q)
+                    .unwrap();
+                sums.push(got[0].clone());
+            }
+            sums
+        })
+    };
+    // A transaction at a time: its marker and its two writes.
+    let transfers = app.log.get_entries_after(setup_end, 10_000);
+    assert_eq!(
+        transfers.len(),
+        150,
+        "a marker and two writes a transaction"
+    );
+    for group in transfers.chunks(3) {
+        worker.replay(group.to_vec(), 0, None).await.unwrap();
+        tokio::task::yield_now().await;
+    }
+    done.store(true, Ordering::Relaxed);
+    let sums = reader.join().unwrap();
+    // Reads in between the transactions, not only after them.
+    assert!(sums.len() >= 50, "only {} reads", sums.len());
+    let torn: Vec<&Value> = sums.iter().filter(|s| **s != json!(200)).collect();
+    assert!(
+        torn.is_empty(),
+        "{} of {} sums were not 200: {:?}",
+        torn.len(),
+        sums.len(),
+        &torn[..torn.len().min(5)]
+    );
+    let a = peer
+        .get_database("_system")
+        .unwrap()
+        .get_collection("accounts")
+        .unwrap()
+        .get("a")
+        .unwrap();
+    assert_eq!(a.data["balance"], json!(50));
+}
