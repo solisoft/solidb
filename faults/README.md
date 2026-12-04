@@ -402,6 +402,42 @@ meanwhile; every batch of a remote shard's sub-query read. `--seed 5`:
 The writes that fail are refused while a copy is lost and not yet
 dropped (503), or while the collection is resharded (503).
 
+## `corrupt`: damaged files (card #1179)
+
+```
+faults corrupt --bin target/release/solidb [--kinds torn-wal,flipped-wal,flipped-table|all] [--docs 3000]
+```
+
+For each kind of damage, on a fresh data directory: 3,000 documents
+inserted one after the other into an indexed collection, each
+acknowledged; then the server is stopped and a file damaged:
+
+- `torn-wal`: after a SIGKILL, the log holding the documents loses up to
+  200 of its last bytes, as a cut write leaves it;
+- `flipped-wal`: after a SIGKILL, one byte of that log's second half is
+  changed;
+- `flipped-table`: after a clean stop, one byte of the largest table file
+  is changed.
+
+The server must start again after a damaged log, serve the documents
+written before the damage (a prefix of the insertions, each exactly as
+written), find its index whole and take writes. A damaged table may keep
+it from starting if it says so; if it starts, each document it serves is
+the one written, and a read may fail. It never panics. Each kind prints
+one JSON line: the logs, the damage, documents present, lost and failing.
+
+### Results, 2026-12-04
+
+| Damage | Lost | Reads failing | Verdict |
+|---|---|---|---|
+| `torn-wal` (166 bytes) | 1 (the last) | 0 | prefix kept, index whole |
+| `flipped-wal` (byte 717,150 of 1,161,898) | 1,153 (all after the record) | 0 | prefix kept, index whole, writes taken |
+| `flipped-table` (byte 471,315 of a 612 KB table) | 14 | 14 (checksum) | no value served wrong |
+
+A log is read up to its first record that fails its checksum: what was
+acknowledged after a damaged record is lost with it. That is the
+engine's contract (a bad sector in the log is a loss, not a wrong answer).
+
 ## A power loss: `power.sh`
 
 `faults/power.sh <solidb> <lazyfs directory> [<output dir>]` runs `crash`

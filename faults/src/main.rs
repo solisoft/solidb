@@ -12,6 +12,7 @@
 //! calls actually do.
 
 mod cluster;
+mod corrupt;
 mod crash;
 mod isolation;
 mod probe;
@@ -62,6 +63,8 @@ fn usage() -> ! {
          faults zones --bin PATH [--scenarios a,b|all] [--writers N] [--warmup-secs N] \
          [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
          faults soak --bin PATH [--secs N] [--warmup-secs N] [--sample-secs N] [--clients N] \
+         [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
+         faults corrupt --bin PATH [--kinds torn-wal,flipped-wal,flipped-table|all] [--docs N] \
          [--seed N] [--port N] [--data DIR] [--out FILE]"
     );
     std::process::exit(2)
@@ -110,6 +113,27 @@ async fn main() -> Res<()> {
     let mut server = server::Server::new(bin, data, port, env, log);
 
     match cmd.as_str() {
+        "corrupt" => {
+            let opts = corrupt::Opts {
+                docs: num("docs", 3000) as u32,
+                kinds: match get("kinds", "all").as_str() {
+                    "all" => corrupt::KINDS.iter().map(|k| k.to_string()).collect(),
+                    list => list.split(',').map(str::to_string).collect(),
+                },
+                seed: num("seed", 1),
+            };
+            let mut out: Box<dyn std::io::Write> = match opt.get("out") {
+                Some(p) => Box::new(std::fs::File::create(p)?),
+                None => Box::new(std::io::stdout()),
+            };
+            eprintln!(
+                "[faults] corrupt: {:?}, {} documents, engine {engine}, durability {durability}",
+                opts.kinds, opts.docs
+            );
+            let violations = corrupt::run(&mut server, opts, &mut out).await?;
+            eprintln!("[faults] done: {violations} violation(s)");
+            std::process::exit(if violations == 0 { 0 } else { 1 });
+        }
         "soak" => {
             // A bounded cache, so its warming is not taken for a leak.
             server

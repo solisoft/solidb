@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The short pass of the fault harness: a few kill -9 cycles on each
 # durability mode, then a few seconds of the isolation workload on each
-# path. What the `faults` CI job runs (card #864); the long runs of the
+# path, and the damaged-file pass. What the `faults` CI job runs (card
+# #864); the long runs of the
 # README are still made by hand.
 #
 #   faults/ci.sh <solidb binary> [<solidb-faults binary>] [<output dir>]
@@ -49,6 +50,11 @@ for config in "solistore eventual" "solistore full"; do
   run "crash-$engine-$durability" crash --engine "$engine" --durability "$durability" \
     --cycles "$CYCLES" --min-ms 500 --max-ms 1500 --out "$OUT/crash-$engine-$durability.jsonl"
 done
+
+# Damaged files after a stop: a torn and a flipped log, a flipped table
+# (card #1179). A few seconds.
+run "corrupt-solistore" corrupt --engine solistore --kinds all --docs 3000 \
+  --out "$OUT/corrupt-solistore.jsonl"
 
 for config in "solistore cursor read_committed" "solistore sdbql read_committed" \
   "solistore sdbql serializable" "solistore doc serializable"; do
