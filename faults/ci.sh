@@ -10,7 +10,7 @@
 # FAULTS_CYCLES (4), FAULTS_SECS (5) and FAULTS_SEED (random, printed) set
 # its length and make a failure repeatable; FAULTS_CLUSTER=1 adds the
 # cluster scenarios, FAULTS_SHARDS=1 the shard ones, FAULTS_ZONES=1 the
-# zone ones. Exit status 1 when a
+# zone ones, FAULTS_OLD_BIN=<previous release's solidb> a rolling upgrade. Exit status 1 when a
 # run found a violation or an anomaly, or did not complete; the output
 # directory then holds each failed run's report, history and server log.
 set -uo pipefail
@@ -77,6 +77,14 @@ fi
 if [ "${FAULTS_SHARDS:-0}" = 1 ]; then
   run "shards-solistore" shards --engine solistore --scenarios all \
     --out "$OUT/shards-solistore.jsonl"
+fi
+
+# A rolling upgrade from the previous release (card #1214): every node
+# starts on it, then each is restarted on this build. FAULTS_OLD_BIN names
+# that release's solidb. (Its sharded twin waits for card #1240.)
+if [ -n "${FAULTS_OLD_BIN:-}" ]; then
+  run "upgrade-solistore" cluster --engine solistore --scenarios rolling-upgrade \
+    --old-bin "$(realpath "$FAULTS_OLD_BIN")" --out "$OUT/upgrade-solistore.jsonl"
 fi
 
 # Documents kept in their zone, five processes per scenario (card #1130):

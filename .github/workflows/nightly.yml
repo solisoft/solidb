@@ -155,10 +155,21 @@ jobs:
       - name: Build the harness
         run: cargo build --release --manifest-path faults/Cargo.toml
 
+      # The release a rolling upgrade starts from (card #1214).
+      - name: Fetch the previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p old-release
+          gh release download --repo "$GITHUB_REPOSITORY" -p solidb-linux-amd64.tar.gz -D old-release
+          tar -xzf old-release/solidb-linux-amd64.tar.gz -C old-release
+
       # Five times the per-push cycles and isolation time, plus the cluster
-      # and shard scenarios that ci.yml leaves to the hand runs.
+      # and shard scenarios that ci.yml leaves to the hand runs, and a
+      # rolling upgrade from the previous release.
       - name: The long fault pass
         env:
+          FAULTS_OLD_BIN: old-release/solidb
           FAULTS_CYCLES: "20"
           FAULTS_SECS: "30"
           FAULTS_CLUSTER: "1"
