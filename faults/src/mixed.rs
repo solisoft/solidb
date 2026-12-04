@@ -18,6 +18,11 @@
 //!   built while the batches go on. Acknowledged, it must be there after
 //!   the restart; either way the index checker must find `bulk` whole, so
 //!   a build the kill cut leaves nothing behind.
+//!
+//! Under a power loss with commits that are not fsynced before their
+//! answer (`--tx-may-be-lost`), the newest acknowledged writes of each
+//! kind may be gone: counted, not a violation. One gone before one kept
+//! still is, and every batch present must still be whole.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -246,7 +251,37 @@ pub async fn writer(
     w
 }
 
-/// Everything every mixed writer wrote, after the restart.
+/// The acknowledged writes of one kind that are not kept: reported, or,
+/// when commits are not fsynced before their answer (`may_be_lost`),
+/// counted in `lost`, as long as they are the newest of their kind. A
+/// power loss takes what was not yet on disk: never a write sent before
+/// one that is kept.
+fn judge(
+    v: &mut Vec<String>,
+    lost: &mut u64,
+    may_be_lost: bool,
+    acked: &[u64],
+    kept: impl Fn(u64) -> bool,
+    say: impl Fn(u64) -> String,
+) {
+    let gone: Vec<u64> = acked.iter().copied().filter(|b| !kept(*b)).collect();
+    let newest = acked.iter().skip_while(|b| kept(**b)).all(|b| !kept(*b));
+    if may_be_lost && newest {
+        *lost += gone.len() as u64;
+        return;
+    }
+    for b in gone {
+        let mut said = say(b);
+        if may_be_lost {
+            said.push_str(", and a later one is kept");
+        }
+        v.push(said);
+    }
+}
+
+/// Everything every mixed writer wrote, after the restart. With
+/// `may_be_lost` the newest acknowledged writes of each kind may be gone
+/// (a power loss under a durability that answers before its fsync).
 pub async fn check(
     addr: &str,
     http: &reqwest::Client,
@@ -254,8 +289,10 @@ pub async fn check(
     token: &str,
     history: &[Mixed],
     stats: &mut Value,
+    may_be_lost: bool,
 ) -> Res<Vec<String>> {
     let mut v = Vec::new();
+    let mut lost = 0u64;
     let mut c = connect(addr).await?;
     let (mut bulk_batches, mut row_batches) = (0usize, 0usize);
     for w in history {
@@ -269,6 +306,7 @@ pub async fn check(
             )
             .await?;
         let mut present = std::collections::BTreeMap::new();
+        let mut updated = std::collections::BTreeSet::new();
         for r in rows {
             let b = r[0].as_u64().unwrap_or(u64::MAX);
             let up = r[2].as_u64().unwrap_or(0);
@@ -279,11 +317,8 @@ pub async fn check(
                     w.id
                 ));
             }
-            if w.updated_acked.contains(&b) && up != BULK {
-                v.push(format!(
-                    "{}: the acknowledged update of bulk batch {b} is gone",
-                    w.id
-                ));
+            if up == BULK {
+                updated.insert(b);
             }
             if up == BULK && !w.updated_acked.contains(&b) && w.update_unknown != Some(b) {
                 v.push(format!(
@@ -307,11 +342,28 @@ pub async fn check(
                 ));
             }
         }
-        for b in &w.bulk_acked {
-            if !present.contains_key(b) {
-                v.push(format!("{}: acknowledged bulk batch {b} is gone", w.id));
-            }
-        }
+        judge(
+            &mut v,
+            &mut lost,
+            may_be_lost,
+            &w.bulk_acked,
+            |b| present.contains_key(&b),
+            |b| format!("{}: acknowledged bulk batch {b} is gone", w.id),
+        );
+        // An update of a batch that is itself gone is judged with it.
+        judge(
+            &mut v,
+            &mut lost,
+            may_be_lost,
+            &w.updated_acked,
+            |b| updated.contains(&b) || !present.contains_key(&b),
+            |b| {
+                format!(
+                    "{}: the acknowledged update of bulk batch {b} is gone",
+                    w.id
+                )
+            },
+        );
         bulk_batches += present.len();
 
         // `gone`: inserted batches whole, removed ones absent whole.
@@ -337,12 +389,6 @@ pub async fn check(
                     w.id
                 ));
             }
-            if w.removed_acked.contains(b) {
-                v.push(format!(
-                    "{}: gone batch {b} was removed, acknowledged, and is back",
-                    w.id
-                ));
-            }
             if !w.gone_acked.contains(b) && w.gone_unknown != Some(*b) {
                 v.push(format!(
                     "{}: gone batch {b} is there but was never sent",
@@ -350,12 +396,29 @@ pub async fn check(
                 ));
             }
         }
-        for b in &w.gone_acked {
-            let removed = w.removed_acked.contains(b) || w.remove_unknown == Some(*b);
-            if !removed && !gone.contains_key(b) {
-                v.push(format!("{}: acknowledged gone batch {b} is missing", w.id));
-            }
-        }
+        judge(
+            &mut v,
+            &mut lost,
+            may_be_lost,
+            &w.removed_acked,
+            |b| !gone.contains_key(&b),
+            |b| {
+                format!(
+                    "{}: gone batch {b} was removed, acknowledged, and is back",
+                    w.id
+                )
+            },
+        );
+        judge(
+            &mut v,
+            &mut lost,
+            may_be_lost,
+            &w.gone_acked,
+            |b| {
+                gone.contains_key(&b) || w.removed_acked.contains(&b) || w.remove_unknown == Some(b)
+            },
+            |b| format!("{}: acknowledged gone batch {b} is missing", w.id),
+        );
 
         // Columnar rows per batch.
         let r = http
@@ -397,11 +460,14 @@ pub async fn check(
                 ));
             }
         }
-        for b in &w.rows_acked {
-            if !present.contains_key(b) {
-                v.push(format!("{}: acknowledged columnar batch {b} is gone", w.id));
-            }
-        }
+        judge(
+            &mut v,
+            &mut lost,
+            may_be_lost,
+            &w.rows_acked,
+            |b| present.contains_key(&b),
+            |b| format!("{}: acknowledged columnar batch {b} is gone", w.id),
+        );
         row_batches += present.len();
     }
 
@@ -457,8 +523,48 @@ pub async fn check(
     if report["consistent"] != json!(true) {
         v.push(format!("bulk: the index checker finds {report}"));
     }
+    stats["mixed_acknowledged_lost"] = json!(lost);
     stats["bulk_batches_present"] = json!(bulk_batches);
     stats["columnar_batches_present"] = json!(row_batches);
     stats["bulk_indexes"] = json!(names.len());
     Ok(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::judge;
+
+    fn run(may_be_lost: bool, acked: &[u64], kept: &[u64]) -> (Vec<String>, u64) {
+        let (mut v, mut lost) = (Vec::new(), 0);
+        judge(
+            &mut v,
+            &mut lost,
+            may_be_lost,
+            acked,
+            |b| kept.contains(&b),
+            |b| format!("batch {b} is gone"),
+        );
+        (v, lost)
+    }
+
+    #[test]
+    fn the_newest_writes_may_be_lost_when_commits_are_not_fsynced() {
+        assert_eq!(run(true, &[1, 2, 3, 4], &[1, 2]), (vec![], 2));
+        assert_eq!(run(true, &[1, 2], &[1, 2]), (vec![], 0));
+    }
+
+    #[test]
+    fn a_write_gone_before_one_kept_is_a_violation() {
+        let (v, lost) = run(true, &[1, 2, 3], &[1, 3]);
+        assert_eq!(v, vec!["batch 2 is gone, and a later one is kept"]);
+        assert_eq!(lost, 0);
+    }
+
+    #[test]
+    fn without_the_allowance_every_loss_is_a_violation() {
+        assert_eq!(
+            run(false, &[1, 2, 3], &[1]),
+            (vec!["batch 2 is gone".into(), "batch 3 is gone".into()], 0)
+        );
+    }
 }

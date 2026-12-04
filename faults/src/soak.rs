@@ -8,10 +8,14 @@
 //! and error count of the requests of that window (one JSON line each).
 //!
 //! The verdict compares the end of the run with its start, once
-//! `--warmup-secs` have passed: resident memory may grow by half plus 64 MB,
-//! descriptors by 32, threads by 16, the p99 may triple (above a 5 ms
-//! floor), and fewer than 1% of the requests may fail. What grows past
-//! that is a leak or a drift, and the run fails (card #1189).
+//! `--warmup-secs` have passed: descriptors may grow by 32, threads by 16,
+//! the p99 may triple (above a 5 ms floor), and fewer than 1% of the
+//! requests may fail. Resident memory is judged on the second half of the
+//! steady run, where it may grow by an eighth plus 16 MB: the caches fill
+//! for longer than any warmup (on CI they reached 290 MB after 28 minutes
+//! and stayed there to the hour), and a leak keeps growing once they are
+//! full. What grows past that is a leak or a drift, and the run fails
+//! (card #1189).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -276,10 +280,10 @@ pub async fn run(server: &mut Server, opts: Opts, out: &mut dyn std::io::Write) 
         v[1]
     };
     let mut violations = Vec::new();
-    let (rss0, rss1) = (first.1, median(|s| s.1));
-    if rss1 > rss0 + rss0 / 2 + (64 << 20) {
+    let (rss0, rss1) = (steady[steady.len() / 2].1, median(|s| s.1));
+    if rss1 > rss0 + rss0 / 8 + (16 << 20) {
         violations.push(format!(
-            "resident memory {} MB → {} MB",
+            "resident memory {} MB → {} MB over the second half",
             rss0 >> 20,
             rss1 >> 20
         ));

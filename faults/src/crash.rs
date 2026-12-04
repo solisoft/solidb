@@ -210,6 +210,9 @@ pub async fn run(server: &mut Server, opts: Opts, out: &mut dyn std::io::Write) 
                         &token,
                         &mixed_history,
                         &mut stats,
+                        // Its statements and columnar calls commit like
+                        // transactions.
+                        opts.tx_may_be_lost,
                     )
                     .await
                 }
