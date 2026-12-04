@@ -163,4 +163,19 @@ mod tests {
             );
         }
     }
+
+    /// A collection shadowed by a variable in scope takes no fast path;
+    /// one with no policy and no transaction does (card #1188).
+    #[test]
+    fn a_shadowed_collection_takes_no_fast_path() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let engine = crate::storage::StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+        let exec = QueryExecutor::with_database(&engine, "d".to_string());
+        assert!(exec.collection_allows_fast_path("users", None));
+        let mut ctx = Context::default();
+        assert!(exec.collection_allows_fast_path("users", Some(&ctx)));
+        ctx.insert("users".to_string(), serde_json::json!([1, 2]));
+        assert!(!exec.collection_allows_fast_path("users", Some(&ctx)));
+        assert!(exec.collection_allows_fast_path("orders", Some(&ctx)));
+    }
 }

@@ -568,4 +568,135 @@ mod tests {
         assert!(!within_fold_budget(&big));
         assert!(within_fold_budget(&serde_json::json!({"a": [1, 2, "x"]})));
     }
+
+    /// Fold `q` with `binds`: how many subtrees became literals, and the
+    /// folded query as JSON.
+    fn folded(q: &str, binds: Value) -> (usize, Value) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let engine = crate::storage::StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+        let binds: std::collections::HashMap<String, Value> =
+            serde_json::from_value(binds).unwrap();
+        let exec = QueryExecutor::with_database_and_bind_vars(&engine, "d".to_string(), binds);
+        let mut query = crate::sdbql::parser::parse(q).unwrap_or_else(|e| panic!("{q}: {e}"));
+        let n = exec.fold_constants(&mut query);
+        (n, serde_json::to_value(&query).unwrap())
+    }
+
+    /// Whether the folded query holds `want` as a literal.
+    fn holds(tree: &Value, want: &Value) -> bool {
+        match tree {
+            Value::Object(o) => {
+                o.get("Literal").is_some_and(|v| v == want) || o.values().any(|v| holds(v, want))
+            }
+            Value::Array(a) => a.iter().any(|v| holds(v, want)),
+            _ => false,
+        }
+    }
+
+    /// Each clause folds what it holds, and the count says how many
+    /// subtrees became literals (card #1188: the clause walks and the count
+    /// survived the mutation pass).
+    #[test]
+    fn every_clause_is_folded() {
+        use serde_json::json;
+        let none = json!({});
+        for (q, n, want) in [
+            ("LET x = LOWER(\"AB\") RETURN x", 1, json!("ab")),
+            ("FOR d IN c FILTER d.n == 1 + 2 + 3 RETURN d", 2, json!(6)),
+            ("FOR d IN c SORT UPPER(\"s\") LIMIT 1 + 1, 2 * 2 RETURN d", 3, json!("S")),
+            ("RETURN CONCAT(\"a\", \"b\")", 1, json!("ab")),
+            ("FOR d IN c LIMIT 1 LET y = UPPER(\"q\") RETURN y", 1, json!("Q")),
+            ("INSERT {a: UPPER(\"x\")} INTO c", 2, json!({"a": "X"})),
+            ("UPDATE CONCAT(\"k\", \"1\") WITH {v: 1 + 1} IN c", 3, json!({"v": 2})),
+            (
+                "UPSERT {k: LOWER(\"A\")} INSERT {k: \"a\"} UPDATE {n: 2 * 3} IN c",
+                5,
+                json!({"n": 6}),
+            ),
+            ("REMOVE CONCAT(\"k\", \"2\") IN c", 1, json!("k2")),
+            (
+                "FOR d IN c COLLECT g = LOWER(\"G\") AGGREGATE s = SUM(1 + 1) RETURN [g, s]",
+                2,
+                json!("g"),
+            ),
+            ("FOR x IN SORTED([3, 1, 2]) RETURN x", 2, json!([1, 2, 3])),
+            ("FOR i IN 1 + 1..2 + 3 RETURN i", 2, json!(5)),
+            ("LET s = (FOR i IN [1, 2] RETURN i * (2 + 3)) RETURN s", 2, json!(5)),
+            ("RETURN {a: 1}.a", 2, json!(1)),
+            ("RETURN [1, 2][1]", 2, json!(2)),
+            ("RETURN 1 == 1 ? \"y\" : \"n\"", 2, json!("y")),
+            ("RETURN NOT (1 == 2)", 2, json!(true)),
+            ("RETURN \"a\" |> UPPER()", 1, json!("A")),
+            ("RETURN 1..3", 1, json!([1, 2, 3])),
+            ("RETURN 1.0..3.0", 1, json!([1, 2, 3])),
+            (
+                "WITH t AS (FOR d IN c FILTER d.k == UPPER(\"w\") RETURN d) FOR x IN t RETURN x",
+                1,
+                json!("W"),
+            ),
+            (
+                "FOR a IN c1 RETURN a.x UNION FOR b IN c2 FILTER b.k == LOWER(\"U\") RETURN b.y",
+                1,
+                json!("u"),
+            ),
+            (
+                "FOR v IN 1..2 OUTBOUND CONCAT(\"c/\", \"1\") edges PRUNE 1 == 2 RETURN v",
+                2,
+                json!("c/1"),
+            ),
+            (
+                "FOR v IN OUTBOUND SHORTEST_PATH CONCAT(\"c/\", \"1\") TO CONCAT(\"c/\", \"2\") edges RETURN v",
+                2,
+                json!("c/2"),
+            ),
+        ] {
+            let (got, tree) = folded(q, none.clone());
+            assert_eq!(got, n, "{q}: {tree}");
+            assert!(holds(&tree, &want), "{q}: no {want} in {tree}");
+        }
+        // A FOR over a range keeps its range, bounds folded.
+        let (_, tree) = folded("FOR i IN 1 + 1..2 + 3 RETURN i", none.clone());
+        assert!(tree.to_string().contains("Range"), "{tree}");
+    }
+
+    /// What must not fold: variables, impure or unknown functions, an
+    /// unbound bind variable, a range too long (card #1188).
+    #[test]
+    fn what_is_left_as_written() {
+        use serde_json::json;
+        for (q, binds, n) in [
+            ("RETURN RAND() + 1", json!({}), 0),
+            ("RETURN DATE_NOW()", json!({}), 0),
+            ("FOR d IN c RETURN d.x + 1", json!({}), 0),
+            ("RETURN LOWER(@q)", json!({}), 0),
+            ("RETURN LOWER(@q)", json!({"q": "AB"}), 1),
+            ("RETURN 1..20000", json!({}), 0),
+            ("RETURN 20000..1", json!({}), 0),
+            ("RETURN NO_SUCH_FUNCTION(1)", json!({}), 0),
+        ] {
+            let (got, tree) = folded(q, binds.clone());
+            assert_eq!(got, n, "{q} with {binds}: {tree}");
+        }
+        assert_eq!(literal_i64(&Expression::Literal(json!(7))), Some(7));
+        assert_eq!(literal_i64(&Expression::Literal(json!(2.9))), Some(2));
+        assert_eq!(literal_i64(&Expression::Literal(json!("7"))), None);
+    }
+
+    /// The budget's edges: nodes counted from the root, string and key
+    /// bytes counted.
+    #[test]
+    fn fold_budget_edges() {
+        let of = |n: usize| Value::Array((0..n).map(|i| Value::from(i as u64)).collect());
+        assert!(within_fold_budget(&of(MAX_FOLDED_NODES - 1)));
+        assert!(!within_fold_budget(&of(MAX_FOLDED_NODES)));
+        assert!(within_fold_budget(&Value::String(
+            "x".repeat(MAX_FOLDED_BYTES)
+        )));
+        assert!(!within_fold_budget(&Value::String(
+            "x".repeat(MAX_FOLDED_BYTES + 1)
+        )));
+        let mut wide = serde_json::Map::new();
+        wide.insert("k".repeat(MAX_FOLDED_BYTES + 1), Value::Null);
+        assert!(!within_fold_budget(&Value::Object(wide)));
+    }
 }
