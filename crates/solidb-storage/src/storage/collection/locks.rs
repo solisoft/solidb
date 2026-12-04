@@ -180,6 +180,25 @@ impl Collection {
             .or_insert_with(|| Box::leak(Box::new(StripeSet::new())))
     }
 
+    /// Wait until every document key held now has been released once
+    /// (card #1230). A write reads the index definitions and writes its
+    /// batch under its keys' locks (or checks, under them, that the
+    /// definitions it staged with still stand): once an index's definition
+    /// is published and this returns, no write that missed the index is
+    /// still to land. Keys taken after the call are not waited for.
+    pub fn wait_for_held_keys(&self) {
+        let set = self.stripe_set();
+        for shard in &set.keys {
+            let mut held = shard.held.lock();
+            let waited: Vec<u64> = held.iter().copied().collect();
+            for hash in waited {
+                while held.contains(&hash) {
+                    shard.released.wait(&mut held);
+                }
+            }
+        }
+    }
+
     /// Lock the document `keys`. Must be taken before any
     /// `lock_unique_tokens` in the same operation, and never while already
     /// holding a guard from this collection.

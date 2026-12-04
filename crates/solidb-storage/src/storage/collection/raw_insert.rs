@@ -184,11 +184,14 @@ impl Collection {
         let written = self.with_key_locked(&header.key, || {
             self.insert_raw_locked(meta, &header.key, &stored, &view, fresh)
         });
-        Some(
-            written
-                .and_then(|()| header.reply(&stored, &doc.data))
-                .map(|reply| (header.key, reply)),
-        )
+        match written {
+            Ok(false) => None,
+            written => Some(
+                written
+                    .and_then(|_| header.reply(&stored, &doc.data))
+                    .map(|reply| (header.key, reply)),
+            ),
+        }
     }
 
     /// `insert_locked` for stored bytes; the caller holds the key's lock.
@@ -200,7 +203,12 @@ impl Collection {
         stored: &[u8],
         view: &Value,
         fresh: bool,
-    ) -> DbResult<()> {
+    ) -> DbResult<bool> {
+        // The caller holds the key: definitions changed since `meta` was
+        // read send the document down the decoded path (card #1230).
+        if !self.index_meta_is(Some(meta)) {
+            return Ok(false);
+        }
         let tokens = self.unique_tokens(view);
         let _unique_guard = self.lock_unique_tokens(&tokens);
 
@@ -236,7 +244,7 @@ impl Collection {
             data: Some(event_value(stored)),
             old_data: None,
         });
-        Ok(())
+        Ok(true)
     }
 
     /// [`Self::insert_batch`] for documents already in their stored form.
@@ -277,7 +285,8 @@ impl Collection {
         {
             return Some(Err(e));
         }
-        Some(self.insert_batch_raw_checked(meta, docs, &headers, &views, all_fresh))
+        self.insert_batch_raw_checked(meta, docs, &headers, &views, all_fresh)
+            .transpose()
     }
 
     fn insert_batch_raw_checked(
@@ -287,7 +296,7 @@ impl Collection {
         headers: &[NewHeader],
         views: &[Value],
         all_fresh: bool,
-    ) -> DbResult<usize> {
+    ) -> DbResult<Option<usize>> {
         let tokens: Vec<String> = views.iter().flat_map(|v| self.unique_tokens(v)).collect();
 
         // Pass 2, before any lock, as in `insert_batch`.
@@ -308,6 +317,11 @@ impl Collection {
         let _gate = self.enter_gate(false)?;
         let key_guard = self.lock_keys(headers.iter().map(|h| h.key.as_str()));
         let unique_guard = self.lock_unique_tokens(&tokens);
+        // Staged before the locks: definitions changed since send the batch
+        // down the decoded path (card #1230).
+        if !self.index_meta_is(Some(meta)) {
+            return Ok(None);
+        }
         if self.fk().is_some() {
             for (header, view) in headers.iter().zip(views) {
                 self.check_references(&header.key, view, None, |other| {
@@ -368,7 +382,7 @@ impl Collection {
                     old_data: None,
                 })
         });
-        Ok(count)
+        Ok(Some(count))
     }
 
     /// [`Self::merge_update`] with `changes` already in stored form (system

@@ -167,6 +167,22 @@ impl Collection {
         Some(snapshot)
     }
 
+    /// Whether `seen` is still this collection's index definitions: the
+    /// snapshot served now is that one (card #1230). A write that staged its
+    /// entries from `seen` before taking its keys' locks checks this under
+    /// them, and stages again if not: an index published in between would
+    /// otherwise miss its documents, the build having waited only for the
+    /// keys held when it published. A snapshot read again for another
+    /// reason (an index changed elsewhere) also fails it: staging again is
+    /// only work.
+    pub fn index_meta_is(&self, seen: Option<&IndexMetaSnapshot>) -> bool {
+        match (seen, self.index_meta()) {
+            (None, None) => true,
+            (Some(seen), Some(now)) => std::ptr::eq(seen, Arc::as_ptr(&now)),
+            _ => false,
+        }
+    }
+
     /// Invalidate this collection's cached index definitions.
     pub fn invalidate_index_meta(&self) {
         invalidate_index_meta(&self.db, &self.name);

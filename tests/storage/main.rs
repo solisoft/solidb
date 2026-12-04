@@ -16,6 +16,7 @@ mod error_handling_tests;
 mod field_rules_tests;
 mod foreign_key_tests;
 mod id_lookup_tests;
+mod index_build_race_tests;
 mod index_codec_migration_tests;
 mod index_tests;
 mod index_workload_tests;

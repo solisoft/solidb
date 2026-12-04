@@ -2009,33 +2009,53 @@ impl Collection {
         // and the write: concurrent batches into one collection overlap in
         // everything else.
         let versioned = self.is_versioned();
-        let meta = self.index_meta();
-        let doc_values: Vec<Value> = inserted_docs
-            .iter()
-            .map(|doc| match &meta {
-                Some(meta) if !versioned => Self::indexed_view(doc, meta),
-                _ => doc.to_value(),
-            })
-            .collect();
-        let tokens: Vec<String> = doc_values
-            .iter()
-            .flat_map(|v| self.unique_tokens(v))
-            .collect();
-
         let db = &self.db;
         let cf = self.live_cf()?;
-        let mut batch = KvBatch::default();
-        let mut doc_keys: Vec<Vec<u8>> = Vec::with_capacity(inserted_docs.len());
-        for (doc, doc_value) in inserted_docs.iter().zip(&doc_values) {
-            let doc_key = Self::doc_key(&doc.key);
-            batch.put_ks(&cf, &doc_key, serialize_doc(doc)?);
-            self.add_insert_entries(&mut batch, &cf, &doc.key, doc_value)?;
-            doc_keys.push(doc_key);
-        }
-
-        let _gate = self.enter_gate(false)?;
-        let _key_guard = self.lock_keys(inserted_docs.iter().map(|d| d.key.as_str()));
-        let _unique_guard = self.lock_unique_tokens(&tokens);
+        // Staged from the definitions read here, then checked under the
+        // locks: an index published in between makes the batch stage again
+        // (card #1230).
+        let (doc_values, tokens, mut batch, doc_keys, _gate, _key_guard, _unique_guard) = loop {
+            let meta = self.index_meta();
+            let doc_values: Vec<Value> = inserted_docs
+                .iter()
+                .map(|doc| match &meta {
+                    Some(meta) if !versioned => Self::indexed_view(doc, meta),
+                    _ => doc.to_value(),
+                })
+                .collect();
+            let tokens: Vec<String> = doc_values
+                .iter()
+                .flat_map(|v| self.unique_tokens(v))
+                .collect();
+            let mut batch = KvBatch::default();
+            let mut doc_keys: Vec<Vec<u8>> = Vec::with_capacity(inserted_docs.len());
+            for (doc, doc_value) in inserted_docs.iter().zip(&doc_values) {
+                let doc_key = Self::doc_key(&doc.key);
+                batch.put_ks(&cf, &doc_key, serialize_doc(doc)?);
+                self.add_insert_entries_with(
+                    meta.as_deref(),
+                    &mut batch,
+                    &cf,
+                    &doc.key,
+                    doc_value,
+                )?;
+                doc_keys.push(doc_key);
+            }
+            let gate = self.enter_gate(false)?;
+            let key_guard = self.lock_keys(inserted_docs.iter().map(|d| d.key.as_str()));
+            let unique_guard = self.lock_unique_tokens(&tokens);
+            if self.index_meta_is(meta.as_deref()) {
+                break (
+                    doc_values,
+                    tokens,
+                    batch,
+                    doc_keys,
+                    gate,
+                    key_guard,
+                    unique_guard,
+                );
+            }
+        };
         for doc in &inserted_docs {
             self.check_references(&doc.key, &doc.data, None, |other| {
                 batch_keys.contains(other)

@@ -295,6 +295,10 @@ impl Collection {
                 .map_err(|e| DbError::InternalError(format!("Failed to create index: {}", e)))?;
         }
         self.invalidate_index_meta();
+        // A write that read the definitions before this one was published
+        // may still be under way: it lands before the backfill starts
+        // (card #1230).
+        self.wait_for_held_keys();
 
         // The metadata above is already visible to readers, so a backfill that
         // fails must not leave it behind: the index would be half-built,
@@ -350,74 +354,103 @@ impl Collection {
     /// Returns the number of documents given an entry: for a sparse index,
     /// those with a non-null value for its fields — 0 means no document
     /// carries them, so the index cannot match anything as it stands.
+    /// The entries of `index` for every document (card #1230). Called once
+    /// its definition is published and the keys held then are released
+    /// (`wait_for_held_keys`): every write from then on keeps the index
+    /// itself. The keys are listed from a snapshot, a chunk at a time, and
+    /// each chunk is indexed under its keys' locks from the documents as
+    /// they are now: a document written meanwhile is indexed as its writer
+    /// left it, one removed is not indexed again, and one inserted after
+    /// the snapshot was indexed by its writer. Read from the snapshot
+    /// instead, an entry for a value updated or removed in between would
+    /// stay behind.
     fn backfill_index(&self, index: &Index) -> DbResult<usize> {
-        let (name, fields, index_type) = (&index.name, &index.fields, &index.index_type);
+        const CHUNK: usize = 1_000;
         let db = &self.db;
         let cf = self
             .ks
             .handle(&self.db)
             .ok_or_else(|| DbError::CollectionNotFound(self.name.clone()))?;
         let prefix = DOC_PREFIX.as_bytes();
-
-        // Use KvBatch for atomic, high-performance index creation
-        let mut batch = KvBatch::default();
         let mut indexed_count = 0;
-        const BATCH_SIZE_LIMIT: usize = 10000; // Flush every 10k entries to avoid excessive memory usage
-
-        for item in db.prefix_iterator_ks(&cf, prefix) {
-            let (key, value) = item.map_err(|e| {
-                DbError::InternalError(format!("Failed to read documents for index: {}", e))
-            })?;
-            if !key.starts_with(prefix) {
+        let mut keys: Vec<String> = Vec::with_capacity(CHUNK);
+        let mut listed = db.prefix_iterator_ks(&cf, prefix);
+        loop {
+            keys.clear();
+            for item in listed.by_ref() {
+                let (key, _) = item.map_err(|e| {
+                    DbError::InternalError(format!("Failed to read documents for index: {}", e))
+                })?;
+                if !key.starts_with(prefix) {
+                    break;
+                }
+                keys.push(String::from_utf8_lossy(&key[prefix.len()..]).into_owned());
+                if keys.len() == CHUNK {
+                    break;
+                }
+            }
+            if keys.is_empty() {
                 break;
             }
-            let Ok(doc) = deserialize_doc(&value) else {
-                continue;
-            };
-
-            let doc_value = doc.to_value();
-            let field_values: Vec<Value> = fields
-                .iter()
-                .map(|f| extract_field_value(&doc_value, f))
-                .collect();
-
-            if !index.holds(&field_values) {
-                continue;
-            }
-
-            for entry_key in Self::index_entry_keys(index, &field_values, &doc.key) {
-                batch.put_ks(&cf, entry_key, doc.key.as_bytes());
-            }
-            indexed_count += 1;
-
-            // If bloom/cuckoo filter, also update in-memory filter
-            if *index_type == IndexType::Bloom {
-                for value in &field_values {
-                    self.bloom_insert(name, &value.to_string());
-                }
-            } else if *index_type == IndexType::Cuckoo {
-                for value in &field_values {
-                    self.cuckoo_insert(name, &value.to_string());
+            let _held = self.lock_keys(keys.iter().map(String::as_str));
+            let doc_keys: Vec<Vec<u8>> = keys.iter().map(|k| Self::doc_key(k)).collect();
+            let mut batch = KvBatch::default();
+            for found in db.multi_get_ks(&cf, &doc_keys) {
+                let found = found.map_err(|e| {
+                    DbError::InternalError(format!("Failed to read documents for index: {}", e))
+                })?;
+                let Some(value) = found else {
+                    continue;
+                };
+                let Ok(doc) = deserialize_doc(&value) else {
+                    continue;
+                };
+                if self.stage_backfill(index, &cf, &mut batch, &doc) {
+                    indexed_count += 1;
                 }
             }
-
-            // Flush batch periodically to avoid excessive memory usage
-            if indexed_count % BATCH_SIZE_LIMIT == 0 {
+            if !batch.is_empty() {
                 db.write(batch).map_err(|e| {
                     DbError::InternalError(format!("Failed to write index batch: {}", e))
                 })?;
-                batch = KvBatch::default();
+            }
+            if keys.len() < CHUNK {
+                break;
             }
         }
-
-        // Write any remaining entries in the batch
-        if !batch.is_empty() {
-            db.write(batch).map_err(|e| {
-                DbError::InternalError(format!("Failed to write final index batch: {}", e))
-            })?;
-        }
-
         Ok(indexed_count)
+    }
+
+    /// Stage the entries of `index` for `doc`; whether it holds any.
+    fn stage_backfill(
+        &self,
+        index: &Index,
+        cf: &KsCf,
+        batch: &mut KvBatch,
+        doc: &Document,
+    ) -> bool {
+        let doc_value = doc.to_value();
+        let field_values: Vec<Value> = index
+            .fields
+            .iter()
+            .map(|f| extract_field_value(&doc_value, f))
+            .collect();
+        if !index.holds(&field_values) {
+            return false;
+        }
+        for entry_key in Self::index_entry_keys(index, &field_values, &doc.key) {
+            batch.put_ks(cf, entry_key, doc.key.as_bytes());
+        }
+        if index.index_type == IndexType::Bloom {
+            for value in &field_values {
+                self.bloom_insert(&index.name, &value.to_string());
+            }
+        } else if index.index_type == IndexType::Cuckoo {
+            for value in &field_values {
+                self.cuckoo_insert(&index.name, &value.to_string());
+            }
+        }
+        true
     }
 
     /// Drop an index
