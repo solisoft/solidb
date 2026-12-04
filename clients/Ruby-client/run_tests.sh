@@ -75,4 +75,8 @@ echo "Running Ruby Specs..."
 export SOLIDB_PORT=$PORT
 bundle exec rspec
 
+# The cases every SDK replays (../conformance, card #1233).
+echo "Running the shared conformance cases..."
+bundle exec ruby spec/conformance.rb
+
 echo "Tests COMPLETED!"

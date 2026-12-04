@@ -1,5 +1,5 @@
 import * as net from 'net';
-import { encode, decode } from '@msgpack/msgpack';
+import { encode, decode } from './codec';
 import { ConnectionError, ServerError, ProtocolError, TransactionError } from './errors';
 
 const MAGIC_HEADER = Buffer.from('solidb-drv-v1\0');

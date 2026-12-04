@@ -79,4 +79,8 @@ echo "Running Python Tests..."
 export SOLIDB_PORT=$PORT
 pytest -v tests/test_client.py
 
+# The cases every SDK replays (../conformance, card #1233).
+echo "Running the shared conformance cases..."
+python3 tests/conformance.py
+
 echo "Tests COMPLETED!"

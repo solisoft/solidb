@@ -12,4 +12,5 @@ mod lua_validation_tests;
 mod queue_tests;
 mod script_optimization_test;
 mod scripting_tests;
+mod scripts_cli_tests;
 mod verify_lua_time;

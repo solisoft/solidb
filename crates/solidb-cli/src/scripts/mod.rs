@@ -364,6 +364,15 @@ fn cmd_push(path: Option<&Path>) -> anyhow::Result<()> {
     );
     println!();
 
+    if client.ensure_service(&config.database, &config.default_service())? {
+        println!(
+            "{} Created service '{}' in {}",
+            "✓".green(),
+            config.service,
+            config.database
+        );
+    }
+
     let mut created = 0;
     let mut updated = 0;
     let mut errors = 0;

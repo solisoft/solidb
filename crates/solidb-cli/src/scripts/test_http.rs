@@ -4,7 +4,7 @@
 
 use mlua::{Lua, Result as LuaResult, Table, Value};
 use reqwest::blocking::{Client, Response};
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION};
 use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
@@ -63,8 +63,9 @@ impl TestHttpClient {
             }
         }
 
-        // Add content-type header
-        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        // No content type here: `.json(body)` sets it when there is a body.
+        // Set on a GET too, it made the server read an empty JSON body and
+        // answer 400, so a test could not GET a script (card #1233).
 
         // Add custom headers
         if let Some(custom) = custom_headers {

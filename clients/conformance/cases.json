@@ -1,0 +1,90 @@
+{
+  "about": "Cases every client SDK replays against a running server (card #1233). Each runner reads this file, runs every case in its own fresh database, and prints one line per case: 'ok <name>' or 'FAIL <name>: <why>'; it exits 1 when a case fails. See README.md for the meaning of each op.",
+  "version": 1,
+  "cases": [
+    {
+      "name": "crud",
+      "steps": [
+        {"op": "create_collection", "collection": "people"},
+        {"op": "insert", "collection": "people", "doc": {"_key": "ann", "name": "Ann", "age": 31}, "expect": {"_key": "ann", "name": "Ann", "age": 31}},
+        {"op": "get", "collection": "people", "key": "ann", "expect": {"_key": "ann", "name": "Ann", "age": 31}},
+        {"op": "update", "collection": "people", "key": "ann", "doc": {"age": 32}},
+        {"op": "get", "collection": "people", "key": "ann", "expect": {"name": "Ann", "age": 32}},
+        {"op": "delete", "collection": "people", "key": "ann"},
+        {"op": "get", "collection": "people", "key": "ann", "error": "not found"}
+      ]
+    },
+    {
+      "name": "query_with_bind_vars",
+      "steps": [
+        {"op": "create_collection", "collection": "items"},
+        {"op": "insert", "collection": "items", "doc": {"_key": "a", "n": 1, "tag": "x"}},
+        {"op": "insert", "collection": "items", "doc": {"_key": "b", "n": 2, "tag": "y"}},
+        {"op": "insert", "collection": "items", "doc": {"_key": "c", "n": 3, "tag": "x"}},
+        {"op": "query", "sdbql": "FOR d IN items FILTER d.tag == @tag AND d.n >= @min SORT d.n RETURN d._key", "bind_vars": {"tag": "x", "min": 1}, "expect_rows": ["a", "c"]},
+        {"op": "query", "sdbql": "RETURN @v", "bind_vars": {"v": {"list": [1, "two", null, true], "nested": {"k": 1.5}}}, "expect_rows": [{"list": [1, "two", null, true], "nested": {"k": 1.5}}]}
+      ]
+    },
+    {
+      "name": "query_many_rows",
+      "about": "More rows than one batch: the SDK must return them all, in order.",
+      "steps": [
+        {"op": "query", "sdbql": "FOR i IN 1..2500 RETURN i", "expect_count": 2500, "expect_first": 1, "expect_last": 2500}
+      ]
+    },
+    {
+      "name": "transaction_committed",
+      "steps": [
+        {"op": "create_collection", "collection": "ledger"},
+        {"op": "begin"},
+        {"op": "insert", "collection": "ledger", "doc": {"_key": "t1", "amount": 10}},
+        {"op": "insert", "collection": "ledger", "doc": {"_key": "t2", "amount": -10}},
+        {"op": "commit"},
+        {"op": "query", "sdbql": "FOR d IN ledger SORT d._key RETURN [d._key, d.amount]", "expect_rows": [["t1", 10], ["t2", -10]]}
+      ]
+    },
+    {
+      "name": "transaction_rolled_back",
+      "steps": [
+        {"op": "create_collection", "collection": "ledger"},
+        {"op": "insert", "collection": "ledger", "doc": {"_key": "kept", "amount": 1}},
+        {"op": "begin"},
+        {"op": "insert", "collection": "ledger", "doc": {"_key": "dropped", "amount": 2}},
+        {"op": "rollback"},
+        {"op": "get", "collection": "ledger", "key": "dropped", "error": "not found"},
+        {"op": "query", "sdbql": "FOR d IN ledger RETURN d._key", "expect_rows": ["kept"]}
+      ]
+    },
+    {
+      "name": "unique_conflict",
+      "steps": [
+        {"op": "create_collection", "collection": "accounts"},
+        {"op": "create_index", "collection": "accounts", "name": "by_email", "fields": ["email"], "unique": true},
+        {"op": "insert", "collection": "accounts", "doc": {"_key": "one", "email": "a@example.com"}},
+        {"op": "insert", "collection": "accounts", "doc": {"_key": "two", "email": "a@example.com"}, "error": "unique"},
+        {"op": "insert", "collection": "accounts", "doc": {"_key": "one", "email": "b@example.com"}, "error": "exists"},
+        {"op": "query", "sdbql": "FOR d IN accounts RETURN d._key", "expect_rows": ["one"]}
+      ]
+    },
+    {
+      "name": "numbers",
+      "about": "Integers past 2^53 and at the int64 limits come back exact; floats keep their value.",
+      "steps": [
+        {"op": "create_collection", "collection": "nums"},
+        {"op": "insert", "collection": "nums", "doc": {"_key": "n", "big": 9007199254740993, "max": 9223372036854775807, "min": -9223372036854775808, "neg": -42, "f": 0.1, "e": 1.5e300, "zero": 0}},
+        {"op": "get", "collection": "nums", "key": "n", "expect": {"big": 9007199254740993, "max": 9223372036854775807, "min": -9223372036854775808, "neg": -42, "f": 0.1, "e": 1.5e300, "zero": 0}},
+        {"op": "query", "sdbql": "RETURN @n + 2", "bind_vars": {"n": 9007199254740991}, "expect_rows": [9007199254740993]}
+      ]
+    },
+    {
+      "name": "errors",
+      "steps": [
+        {"op": "query", "sdbql": "FOR d IN RETURN", "error": "parse"},
+        {"op": "query", "sdbql": "FOR d IN no_such_collection RETURN d", "error": "not found"},
+        {"op": "create_collection", "collection": "dup"},
+        {"op": "create_collection", "collection": "dup", "error": "exists"},
+        {"op": "auth", "user": "admin", "password": "wrong-password", "error": "credentials"}
+      ]
+    }
+  ]
+}

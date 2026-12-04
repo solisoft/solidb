@@ -62,6 +62,10 @@ fi
 # 4. Run Tests
 echo "Running Go Tests..."
 export SOLIDB_PORT=$PORT
-go test -v ./tests/...
+go test -v -skip '^TestConformance$' ./tests/...
+
+# The cases every SDK replays (../conformance, card #1233).
+echo "Running the shared conformance cases..."
+go test -v -count=1 -run '^TestConformance$' ./tests/
 
 echo "Tests COMPLETED!"

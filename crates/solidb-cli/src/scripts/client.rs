@@ -112,6 +112,39 @@ impl ScriptClient {
         Ok(result.scripts)
     }
 
+    /// Create the service `key` in `database` unless it is there. A script
+    /// answers only through an existing, enabled service: pushed into one
+    /// that did not exist (`default`, what `init` sets), it stayed
+    /// unreachable, `404 Service 'default' not found` (card #1233).
+    /// Returns whether it was created.
+    pub fn ensure_service(&self, database: &str, key: &str) -> anyhow::Result<bool> {
+        let url = format!(
+            "{}/_api/database/{}/services/{}",
+            self.base_url, database, key
+        );
+        let response = self.auth_header(self.client.get(&url)).send()?;
+        if response.status().is_success() {
+            return Ok(false);
+        }
+        if response.status() != reqwest::StatusCode::NOT_FOUND {
+            let status = response.status();
+            let body = response.text().unwrap_or_default();
+            anyhow::bail!("Failed to look up service '{}': {} - {}", key, status, body);
+        }
+        let url = format!("{}/_api/database/{}/services", self.base_url, database);
+        let request = self
+            .client
+            .post(&url)
+            .json(&serde_json::json!({"key": key, "name": key}));
+        let response = self.auth_header(request).send()?;
+        if !response.status().is_success() {
+            let status = response.status();
+            let body = response.text().unwrap_or_default();
+            anyhow::bail!("Failed to create service '{}': {} - {}", key, status, body);
+        }
+        Ok(true)
+    }
+
     /// Get a single script by ID
     pub fn get_script(&self, database: &str, script_id: &str) -> anyhow::Result<Script> {
         let url = format!(

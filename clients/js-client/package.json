@@ -6,7 +6,8 @@
     "types": "dist/index.d.ts",
     "scripts": {
         "build": "tsc",
-        "test": "ts-node tests/client.test.ts"
+        "test": "ts-node tests/client.test.ts",
+        "conformance": "ts-node tests/conformance.ts"
     },
     "keywords": [
         "solidb",
