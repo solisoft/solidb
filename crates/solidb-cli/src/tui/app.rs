@@ -325,83 +325,83 @@ pub fn run(args: TuiArgs) -> anyhow::Result<()> {
     result
 }
 
+/// What the loop does before each frame: refresh a view that asked for it
+/// (after a collection was chosen, say).
+pub fn tick(app: &mut App) {
+    if app.ctx.needs_refresh {
+        app.ctx.needs_refresh = false;
+        if let Some(ref coll) = app.ctx.current_collection {
+            let coll = coll.clone();
+            match app.ctx.current_view {
+                CurrentView::Documents => {
+                    app.documents_view
+                        .refresh(&app.ctx.client, &app.ctx.current_database, &coll);
+                }
+                CurrentView::Indexes => {
+                    app.indexes_view
+                        .refresh(&app.ctx.client, &app.ctx.current_database, &coll);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// One key press, as the loop handles it: the help overlay, then the global
+/// shortcuts, then the current view. Whether the application should quit.
+pub fn on_key(app: &mut App, code: KeyCode, modifiers: KeyModifiers) -> bool {
+    if app.ctx.show_help {
+        if code == KeyCode::Esc || code == KeyCode::Char('?') {
+            app.ctx.show_help = false;
+        }
+        return false;
+    }
+    if app.handle_key(code, modifiers) {
+        return app.ctx.should_quit;
+    }
+    match app.ctx.current_view {
+        CurrentView::Databases => app.databases_view.handle_key(&mut app.ctx, code, modifiers),
+        CurrentView::Documents => app.documents_view.handle_key(&mut app.ctx, code, modifiers),
+        CurrentView::Query => app.query_view.handle_key(&mut app.ctx, code, modifiers),
+        CurrentView::Indexes => app.indexes_view.handle_key(&mut app.ctx, code, modifiers),
+        CurrentView::Cluster => app.cluster_view.handle_key(&mut app.ctx, code, modifiers),
+    }
+    app.ctx.should_quit
+}
+
+/// The screen `app` draws on a terminal of `width` by `height`, as text,
+/// one line a row: what a test reads instead of a terminal (card #1187).
+pub fn render_text(app: &mut App, width: u16, height: u16) -> anyhow::Result<String> {
+    let backend = ratatui::backend::TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend)?;
+    terminal.draw(|f| ui::draw(f, app))?;
+    let buffer = terminal.backend().buffer();
+    let mut text = String::new();
+    for y in 0..buffer.area.height {
+        for x in 0..buffer.area.width {
+            text.push_str(buffer[(x, y)].symbol());
+        }
+        text.push('\n');
+    }
+    Ok(text)
+}
+
 /// Main event loop
 fn run_app(
     terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
     app: &mut App,
 ) -> anyhow::Result<()> {
     loop {
-        // Check if a view needs refresh (e.g., after selecting a collection)
-        if app.ctx.needs_refresh {
-            app.ctx.needs_refresh = false;
-            if let Some(ref coll) = app.ctx.current_collection {
-                let coll = coll.clone();
-                match app.ctx.current_view {
-                    CurrentView::Documents => {
-                        app.documents_view.refresh(
-                            &app.ctx.client,
-                            &app.ctx.current_database,
-                            &coll,
-                        );
-                    }
-                    CurrentView::Indexes => {
-                        app.indexes_view
-                            .refresh(&app.ctx.client, &app.ctx.current_database, &coll);
-                    }
-                    _ => {}
-                }
-            }
-        }
-
-        // Draw UI
+        tick(app);
         terminal.draw(|f| ui::draw(f, app))?;
-
         // Handle events with timeout for responsive UI
         if event::poll(Duration::from_millis(100))? {
             if let Event::Key(key) = event::read()? {
-                // Handle help overlay first
-                if app.ctx.show_help {
-                    if key.code == KeyCode::Esc || key.code == KeyCode::Char('?') {
-                        app.ctx.show_help = false;
-                    }
-                    continue;
-                }
-
-                // Try global key handlers first
-                if app.handle_key(key.code, key.modifiers) {
-                    if app.ctx.should_quit {
-                        return Ok(());
-                    }
-                    continue;
-                }
-
-                // Delegate to current view
-                match app.ctx.current_view {
-                    CurrentView::Databases => {
-                        app.databases_view
-                            .handle_key(&mut app.ctx, key.code, key.modifiers);
-                    }
-                    CurrentView::Documents => {
-                        app.documents_view
-                            .handle_key(&mut app.ctx, key.code, key.modifiers);
-                    }
-                    CurrentView::Query => {
-                        app.query_view
-                            .handle_key(&mut app.ctx, key.code, key.modifiers);
-                    }
-                    CurrentView::Indexes => {
-                        app.indexes_view
-                            .handle_key(&mut app.ctx, key.code, key.modifiers);
-                    }
-                    CurrentView::Cluster => {
-                        app.cluster_view
-                            .handle_key(&mut app.ctx, key.code, key.modifiers);
-                    }
+                if on_key(app, key.code, key.modifiers) {
+                    return Ok(());
                 }
             }
         }
-
-        // Check for quit
         if app.ctx.should_quit {
             return Ok(());
         }

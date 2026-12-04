@@ -170,8 +170,14 @@ impl TuiClient {
                 if resp.status().is_success() {
                     Ok(true)
                 } else if resp.status().as_u16() == 401 {
-                    // Unauthorized but server is reachable
-                    Ok(true)
+                    // A credential given and refused: said now, rather than
+                    // by every view of a TUI that opened empty (card #1187).
+                    // Without one, the server is reachable and the views say
+                    // what they lack.
+                    match self.api_key {
+                        Some(_) => Err("The server refused the credential (HTTP 401)".to_string()),
+                        None => Ok(true),
+                    }
                 } else {
                     Err(format!("Server returned status: {}", resp.status()))
                 }

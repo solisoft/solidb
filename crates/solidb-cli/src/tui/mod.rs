@@ -8,6 +8,9 @@ pub mod client;
 pub mod ui;
 pub mod views;
 
+/// The key types `app::on_key` takes, for callers without crossterm.
+pub use crossterm::event::{KeyCode, KeyModifiers};
+
 use clap::Parser;
 
 /// TUI subcommand arguments

@@ -30,6 +30,7 @@ mod route_auth_matrix_tests;
 mod scoped_role_tests;
 mod script_handlers_tests;
 mod trigger_paths_tests;
+mod tui_tests;
 mod webhook_delivery_tests;
 mod websocket_handlers_tests;
 mod websocket_rights_tests;
