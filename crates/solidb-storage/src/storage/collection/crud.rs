@@ -2114,6 +2114,11 @@ impl Collection {
                 self.prune_versions(&doc.key);
             }
         }
+        // The count under the keys, so that a truncate never falls between
+        // the write and it (card #1241).
+        let count = inserted_docs.len();
+        self.doc_count.fetch_add(count, Ordering::Relaxed);
+        self.count_changed();
         // Persist vector indexes after batch, outside the stripes.
         drop(_unique_guard);
         drop(_key_guard);
@@ -2122,11 +2127,6 @@ impl Collection {
             numbering.settle(self)?;
         }
         self.persist_vector_indexes_throttled();
-
-        // Update document count
-        let count = inserted_docs.len();
-        self.doc_count.fetch_add(count, Ordering::Relaxed);
-        self.count_changed();
 
         // Broadcast change events, after one cache invalidation for them all
         let span = key_span(inserted_docs.iter().map(|doc| doc.key.as_str()));
@@ -2697,6 +2697,11 @@ impl Collection {
         // The children of a truncated collection would all be orphans, and
         // there is no walking them one parent at a time here.
         let _gate = self.enter_gate(self.referenced().is_some())?;
+        // No write between the range delete and the count reset (card
+        // #1241): a document written there stayed while the count went to
+        // 0, one short for good (a shard copy truncated on adoption while
+        // its writes were already passed on to it, `faults shards`).
+        let _all_keys = self.lock_all_keys();
         if let Some(child) = self.referring_collection() {
             let holds_documents = crate::storage::foreign_keys::resolve(&self.db, &child)
                 .map(|c| c.count() > 0)

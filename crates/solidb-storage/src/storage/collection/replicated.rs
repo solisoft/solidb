@@ -148,16 +148,35 @@ impl Collection {
 
     /// What follows the write of [`Self::stage_replicated`]'s batch: the
     /// count, vector indexes, versions kept, and the change events.
+    /// The count of [`Self::stage_replicated`]'s writes, taken while their
+    /// keys are still held, so that a truncate never falls between the write
+    /// and it (card #1241).
+    fn count_replicated(&self, staged: &[Staged]) {
+        let (mut inserted, mut deleted) = (0usize, 0usize);
+        for write in staged {
+            match write {
+                Staged::Upsert { old: None, .. } => inserted += 1,
+                Staged::Upsert { .. } => {}
+                Staged::Delete { .. } => deleted += 1,
+            }
+        }
+        if inserted > 0 {
+            self.doc_count.fetch_add(inserted, Ordering::Relaxed);
+        }
+        if deleted > 0 {
+            super::saturating_sub_usize(&self.doc_count, deleted);
+        }
+        if inserted + deleted > 0 {
+            self.count_changed();
+        }
+    }
+
     fn finish_replicated(&self, staged: Vec<Staged>) {
         let versioned = self.is_versioned();
         let has_vectors = self.has_vector_indexes();
-        let (mut inserted, mut deleted) = (0usize, 0usize);
         for write in &staged {
             match write {
                 Staged::Upsert { key, new, old } => {
-                    if old.is_none() {
-                        inserted += 1;
-                    }
                     if has_vectors {
                         match old {
                             Some(old) if self.vector_index_unchanged(old, new) => {}
@@ -173,7 +192,6 @@ impl Collection {
                     }
                 }
                 Staged::Delete { key, .. } => {
-                    deleted += 1;
                     if has_vectors {
                         self.update_vector_indexes_on_delete(key);
                     }
@@ -182,15 +200,6 @@ impl Collection {
                     }
                 }
             }
-        }
-        if inserted > 0 {
-            self.doc_count.fetch_add(inserted, Ordering::Relaxed);
-        }
-        if deleted > 0 {
-            super::saturating_sub_usize(&self.doc_count, deleted);
-        }
-        if inserted + deleted > 0 {
-            self.count_changed();
         }
         if has_vectors {
             self.persist_vector_indexes_throttled();
@@ -258,6 +267,9 @@ pub fn apply_replicated_group(mut parts: Vec<ReplicatedWrites>) -> DbResult<bool
     db.write(batch).map_err(|e| {
         DbError::InternalError(format!("Failed to write a replicated transaction: {}", e))
     })?;
+    for (part, staged) in parts.iter().zip(&staged) {
+        part.collection.count_replicated(staged);
+    }
     drop(guards);
     for (part, staged) in parts.iter().zip(staged) {
         part.collection.finish_replicated(staged);

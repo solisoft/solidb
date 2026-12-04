@@ -400,6 +400,67 @@ fn test_truncate_collection() {
     assert_eq!(collection.count(), 0);
 }
 
+/// A truncate while documents are being written leaves a count equal to
+/// the documents left (card #1241). A write that landed between the range
+/// delete and the count reset stayed, counted 0: one short for good.
+#[test]
+fn a_truncate_among_writes_keeps_the_count_right() {
+    let (engine, _tmp) = create_test_engine();
+    engine
+        .create_collection("truncate_race".to_string(), None)
+        .unwrap();
+    let collection = engine.get_collection("truncate_race").unwrap();
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writers: Vec<_> = (0..4)
+        .map(|w| {
+            let c = collection.clone();
+            let stop = stop.clone();
+            std::thread::spawn(move || {
+                let mut i = 0u64;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    match w {
+                        0 => {
+                            let _ = c.insert(json!({"w": w, "i": i}));
+                        }
+                        1 => {
+                            let docs = (0..8)
+                                .map(|j| json!({"_key": format!("b{i}-{j}"), "i": i}))
+                                .collect();
+                            let _ = c.insert_batch(docs);
+                        }
+                        2 => {
+                            let docs = (0..8)
+                                .map(|j| {
+                                    let key = format!("r{i}-{j}");
+                                    (
+                                        key.clone(),
+                                        json!({"_key": key, "_rev": format!("1-{i}"), "i": i}),
+                                    )
+                                })
+                                .collect();
+                            let _ = c.upsert_replicated(docs);
+                        }
+                        _ => {
+                            let _ = c.upsert_batch(vec![(format!("u{}", i % 50), json!({"i": i}))]);
+                        }
+                    }
+                    i += 1;
+                }
+            })
+        })
+        .collect();
+    for _ in 0..200 {
+        collection.truncate().unwrap();
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    for w in writers {
+        w.join().unwrap();
+    }
+    let counted = collection.count();
+    let actual = collection.recount_documents();
+    assert_eq!(counted, actual, "the count drifted from the documents");
+}
+
 #[test]
 fn test_truncate_empty_collection() {
     let (engine, _tmp) = create_test_engine();

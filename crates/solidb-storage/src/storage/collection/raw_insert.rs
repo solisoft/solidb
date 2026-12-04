@@ -362,13 +362,13 @@ impl Collection {
 
         db.write(batch)
             .map_err(|e| DbError::InternalError(format!("Failed to batch insert: {}", e)))?;
-        drop(unique_guard);
-        drop(key_guard);
-        self.persist_vector_indexes_throttled();
-
+        // The count under the keys: see `insert_batch` (card #1241).
         let count = docs.len();
         self.doc_count.fetch_add(count, Ordering::Relaxed);
         self.count_changed();
+        drop(unique_guard);
+        drop(key_guard);
+        self.persist_vector_indexes_throttled();
 
         let span = super::crud::key_span(headers.iter().map(|h| h.key.as_str()));
         self.publish_changes(span, true, || {

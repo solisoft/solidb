@@ -116,6 +116,11 @@ pub struct WriteGuard {
     _guards: Vec<MutexGuard<'static, ()>>,
 }
 
+/// Every key of a collection, held ([`Collection::lock_all_keys`]).
+pub struct AllKeysGuard {
+    _shards: Vec<MutexGuard<'static, HeldKeys>>,
+}
+
 /// A 64-bit hash of `bytes`, one family per `seed`. SeaHash rather than the
 /// standard SipHash: every write hashes its keys here, and nothing outside
 /// chooses these inputs to collide on purpose to any effect but waiting.
@@ -199,6 +204,27 @@ impl Collection {
         }
     }
 
+    /// Every document key of the collection, for an operation that changes
+    /// them all at once (`truncate`, card #1241): no write holds a key while
+    /// the guard lives, and none takes one. Each shard of the held-key table
+    /// is taken in ascending order once no key is held in it, and kept. A
+    /// write takes its keys in ascending order too, so one still running
+    /// holds keys only in the shards not reached yet, whose mutexes it can
+    /// take to finish: no deadlock. Never taken while holding a guard from
+    /// this collection.
+    pub fn lock_all_keys(&self) -> AllKeysGuard {
+        let set = self.stripe_set();
+        let mut shards = Vec::with_capacity(KEY_SHARDS);
+        for shard in &set.keys {
+            let mut held = shard.held.lock();
+            while !held.is_empty() {
+                shard.released.wait(&mut held);
+            }
+            shards.push(held);
+        }
+        AllKeysGuard { _shards: shards }
+    }
+
     /// Lock the document `keys`. Must be taken before any
     /// `lock_unique_tokens` in the same operation, and never while already
     /// holding a guard from this collection.
@@ -265,6 +291,50 @@ mod tests {
         let shards: Vec<usize> = hashes.iter().map(|h| shard_of(*h)).collect();
         assert!(shards.windows(2).all(|w| w[0] <= w[1]));
         assert!(shards.iter().any(|s| *s > 0) && shards.iter().any(|s| *s < KEY_SHARDS - 1));
+    }
+
+    /// All keys wait for the writes that hold keys, and every write waits
+    /// for them (card #1241).
+    #[test]
+    fn all_keys_wait_for_writes_and_writes_wait_for_them() {
+        let set = leaked_set();
+        let held = lock_key_hashes(set, vec![spread(7)]);
+        let taken = Arc::new(AtomicUsize::new(0));
+        let t = {
+            let taken = taken.clone();
+            std::thread::spawn(move || {
+                let mut shards = Vec::new();
+                for shard in &set.keys {
+                    let mut h = shard.held.lock();
+                    while !h.is_empty() {
+                        shard.released.wait(&mut h);
+                    }
+                    shards.push(h);
+                }
+                taken.store(1, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(50));
+                taken.store(2, Ordering::SeqCst);
+                drop(shards);
+            })
+        };
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(
+            taken.load(Ordering::SeqCst),
+            0,
+            "taken while a key was held"
+        );
+        drop(held);
+        while taken.load(Ordering::SeqCst) == 0 {
+            std::thread::yield_now();
+        }
+        let after = lock_key_hashes(set, vec![spread(9)]);
+        assert_eq!(
+            taken.load(Ordering::SeqCst),
+            2,
+            "a key taken under all keys"
+        );
+        drop(after);
+        t.join().unwrap();
     }
 
     /// A held key makes a second taker wait; a different key does not, even
