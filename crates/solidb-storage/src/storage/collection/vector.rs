@@ -807,12 +807,25 @@ impl Collection {
     /// rewrites node documents to refresh metadata / a content hash while their
     /// embeddings stay byte-identical. Compared on the extracted `f32` vectors,
     /// so it matches exactly what would otherwise be re-indexed.
+    ///
+    /// An index generated from text also compares that text: a document
+    /// with no vector whose text appears or changes awaits an embedding
+    /// (card #1223: an update giving text to such a document left it
+    /// unmarked, and the worker never embedded it).
     pub fn vector_index_unchanged(&self, old_value: &Value, new_value: &Value) -> bool {
         for config in self.get_all_vector_index_configs() {
             let old_vec = self.index_entries(&config, "", old_value);
             let new_vec = self.index_entries(&config, "", new_value);
             if old_vec != new_vec {
                 return false;
+            }
+            if let Some(source) = &config.embedding_source {
+                if new_vec.is_empty()
+                    && extract_field_value(old_value, source)
+                        != extract_field_value(new_value, source)
+                {
+                    return false;
+                }
             }
         }
         true
@@ -852,7 +865,7 @@ impl Collection {
     /// A document's vectors for index `config`, as `(graph node key,
     /// vector)`: one of key `doc_key`, or one a vector of a multivector
     /// field. Empty when the field holds none.
-    fn index_entries(
+    pub(super) fn index_entries(
         &self,
         config: &VectorIndexConfig,
         doc_key: &str,
@@ -994,6 +1007,15 @@ impl Collection {
             // collection (card #1186).
             super::saturating_sub_u64(&PENDING_EMBED_COUNT, 1);
         }
+    }
+
+    /// Whether `doc_key` awaits an embedding for vector index `index`.
+    pub fn is_embed_pending(&self, index: &str, doc_key: &str) -> bool {
+        let Some(cf) = self.ks.handle(&self.db) else {
+            return false;
+        };
+        let key = Self::embed_pending_key(index, doc_key);
+        matches!(self.db.get_ks(&cf, key.as_bytes()), Ok(Some(_)))
     }
 
     /// Doc keys awaiting embedding for a given vector index (bounded by `limit`).

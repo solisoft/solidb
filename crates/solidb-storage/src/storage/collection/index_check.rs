@@ -56,6 +56,11 @@ pub struct IndexCheck {
     /// Unique indexes only: values held by more than one document:
     /// `{"values", "keys"}` (the first two documents found).
     pub duplicates: Finding,
+    /// Vector indexes generated from text only: documents holding a text
+    /// and no vector yet, each marked as awaiting its embedding. Not a
+    /// fault: the embedding worker fills them in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub awaiting_embedding: Option<usize>,
 }
 
 impl IndexCheck {
@@ -71,8 +76,8 @@ pub struct IndexReport {
     pub documents: usize,
     pub consistent: bool,
     pub indexes: Vec<IndexCheck>,
-    /// Indexes this does not read: the vector indexes that are
-    /// multivector or generated from text.
+    /// Indexes this does not read. Empty since every vector index is read
+    /// (card #1223); kept for the clients that look at it.
     pub not_checked: Vec<String>,
 }
 
@@ -119,6 +124,7 @@ impl Collection {
                 missing: Finding::default(),
                 stale: Finding::default(),
                 duplicates: Finding::default(),
+                awaiting_embedding: None,
             })
             .collect();
         let mut expected: Vec<Expected> = meta
@@ -230,7 +236,7 @@ impl Collection {
             })?;
         }
 
-        let mut not_checked: Vec<String> = Vec::new();
+        let not_checked: Vec<String> = Vec::new();
         // A geo index holds an entry per document whose field is not null,
         // a TTL index one per document with a time, at the instant it
         // expires (card #1177).
@@ -288,15 +294,10 @@ impl Collection {
                 },
             )?);
         }
-        // A vector index holds one vector per document whose field is an
-        // array of its dimension (card #1177): the set of documents is
-        // compared. Multivector indexes (several nodes a document) and
-        // those whose vectors are generated from text are not.
+        // A vector index holds one node per document whose field is an
+        // array of its dimension (card #1177), a multivector one a node per
+        // vector of the field (card #1223).
         for config in &meta.vector {
-            if config.multivector || config.embedding_source.is_some() {
-                not_checked.push(config.name.clone());
-                continue;
-            }
             checks.push(self.check_vector_index(config)?);
         }
 
@@ -350,6 +351,7 @@ impl Collection {
             missing: Finding::default(),
             stale: Finding::default(),
             duplicates: Finding::default(),
+            awaiting_embedding: None,
         };
         let mut upper = prefix.to_vec();
         *upper.last_mut().expect("a prefix ends in ':'") += 1;
@@ -385,9 +387,13 @@ impl Collection {
         Ok(check)
     }
 
-    /// One vector index against the documents: those whose field holds a
-    /// vector of its dimension must be in it (`missing`), and it must hold
-    /// no other (`stale`, counted from its size).
+    /// One vector index against the documents: the nodes a document's
+    /// field calls for (one, or one a vector of a multivector field, keyed
+    /// `<key>\u{1f}<i>`) must be in it (`missing`, with how many of the
+    /// document's are absent), and it must hold no other (`stale`, counted
+    /// from its size). An index generated from text holds a document once
+    /// its embedding is written into the field: until then, a document
+    /// holding the text must be marked as awaiting it (`missing` if not).
     fn check_vector_index(
         &self,
         config: &crate::storage::VectorIndexConfig,
@@ -402,22 +408,46 @@ impl Collection {
             missing: Finding::default(),
             stale: Finding::default(),
             duplicates: Finding::default(),
+            awaiting_embedding: config.embedding_source.as_ref().map(|_| 0),
         };
         let mut held = 0usize;
         self.for_each_value(None, |doc| {
             let Some(doc_key) = doc.get("_key").and_then(Value::as_str) else {
                 return Ok(());
             };
-            if self
-                .extract_vector(&doc, &config.field, config.dimension)
-                .is_none()
-            {
+            let nodes = self.index_entries(config, doc_key, &doc);
+            if nodes.is_empty() {
+                if let Some(source) = &config.embedding_source {
+                    let has_text = extract_field_value(&doc, source)
+                        .as_str()
+                        .is_some_and(|t| !t.trim().is_empty());
+                    if has_text {
+                        if self.is_embed_pending(&config.name, doc_key) {
+                            if let Some(n) = check.awaiting_embedding.as_mut() {
+                                *n += 1;
+                            }
+                        } else {
+                            check.missing.add(
+                                || serde_json::json!({"_key": doc_key, "awaiting_embedding": false}),
+                            );
+                        }
+                    }
+                }
                 return Ok(());
             }
-            if index.contains(doc_key) {
-                held += 1;
-            } else {
-                check.missing.add(|| serde_json::json!({"_key": doc_key}));
+            let absent = nodes
+                .iter()
+                .filter(|(node, _)| !index.contains(node))
+                .count();
+            held += nodes.len() - absent;
+            if absent > 0 {
+                check.missing.add(|| {
+                    if config.multivector {
+                        serde_json::json!({"_key": doc_key, "vectors": nodes.len(), "absent": absent})
+                    } else {
+                        serde_json::json!({"_key": doc_key})
+                    }
+                });
             }
             Ok(())
         })?;
@@ -613,5 +643,86 @@ mod tests {
         assert_eq!(check(&after, "by_city").stale.count, 0);
         assert_eq!(check(&after, "by_email").stale.count, 0);
         assert_eq!(check(&after, "by_email").duplicates.count, 1);
+    }
+
+    /// A multivector index is checked node by node, an index generated
+    /// from text by its documents and their embedding markers (card #1223).
+    #[test]
+    fn multivector_and_generated_vector_indexes_are_checked() {
+        use crate::storage::VectorIndexConfig;
+        let (_tmp, users) = collection();
+        users
+            .create_vector_index(
+                VectorIndexConfig::new("tokens".into(), "toks".into(), 2).with_multivector(true),
+            )
+            .unwrap();
+        let mut generated = VectorIndexConfig::new("emb".into(), "vec".into(), 2);
+        generated.embedding_source = Some("bio".into());
+        users.create_vector_index(generated).unwrap();
+        users
+            .insert(json!({
+                "_key": "m1",
+                "toks": [[1.0, 0.0], [0.0, 1.0], [0.5, 0.5]],
+                "bio": "embedded already",
+                "vec": [1.0, 0.0],
+            }))
+            .unwrap();
+        users
+            .insert(json!({"_key": "m2", "toks": [[1.0, 1.0]], "bio": "waiting"}))
+            .unwrap();
+
+        let report = users.check_indexes().unwrap();
+        assert!(report.not_checked.is_empty(), "{:?}", report.not_checked);
+        assert!(report.consistent, "{report:?}");
+        let tokens = check(&report, "tokens");
+        assert_eq!(tokens.entries, 4);
+        assert_eq!(tokens.awaiting_embedding, None);
+        let emb = check(&report, "emb");
+        assert_eq!((emb.entries, emb.awaiting_embedding), (1, Some(1)));
+
+        // A node lost, one no document accounts for, a marker dropped.
+        let index = users.get_vector_index("tokens").unwrap();
+        index.remove("m1\u{1f}2").unwrap();
+        index.insert("ghost\u{1f}0", &[0.0, 1.0]).unwrap();
+        users.clear_embed_pending("emb", "m2");
+
+        let report = users.check_indexes().unwrap();
+        assert!(!report.consistent);
+        let tokens = check(&report, "tokens");
+        assert_eq!(tokens.missing.count, 1);
+        assert_eq!(
+            tokens.missing.sample,
+            vec![json!({"_key": "m1", "vectors": 3, "absent": 1})]
+        );
+        assert_eq!(tokens.stale.count, 1);
+        let emb = check(&report, "emb");
+        assert_eq!(emb.missing.count, 1);
+        assert_eq!(
+            emb.missing.sample,
+            vec![json!({"_key": "m2", "awaiting_embedding": false})]
+        );
+        assert_eq!(emb.awaiting_embedding, Some(0));
+    }
+
+    /// A document without a vector that is given a text by an update
+    /// awaits its embedding (card #1223: the update was taken for one that
+    /// left the vectors alone, and no marker was written).
+    #[test]
+    fn text_given_by_an_update_awaits_its_embedding() {
+        use crate::storage::VectorIndexConfig;
+        let (_tmp, users) = collection();
+        let mut generated = VectorIndexConfig::new("emb".into(), "vec".into(), 2);
+        generated.embedding_source = Some("bio".into());
+        users.create_vector_index(generated).unwrap();
+        users.insert(json!({"_key": "t", "bio": ""})).unwrap();
+        assert!(!users.is_embed_pending("emb", "t"));
+        users.update("t", json!({"bio": "now a text"})).unwrap();
+        assert!(users.is_embed_pending("emb", "t"));
+        let report = users.check_indexes().unwrap();
+        assert!(report.consistent, "{report:?}");
+        assert_eq!(check(&report, "emb").awaiting_embedding, Some(1));
+        // And the text gone, nothing awaits.
+        users.update("t", json!({"bio": null})).unwrap();
+        assert!(!users.is_embed_pending("emb", "t"));
     }
 }

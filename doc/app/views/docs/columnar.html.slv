@@ -829,6 +829,7 @@ curl "$URL/_api/database/app/columnar/metrics/index/metric_id"
               <li>A build is written down before it starts: if the server stops before it ends, it is started again when the server next reads the collection, under the same <code>job</code>.</li>
               <li><code>DELETE &hellip;/index/:column</code> calls off a build that is still running.</li>
               <li><code>GET &hellip;/indexes</code> lists, for each index, the rows it holds and its size, and under <code>builds</code> the builds that have not ended in an index.</li>
+              <li><code>POST &hellip;/indexes/check</code> compares each index with the rows it covers, reading everything and changing nothing: <code>covered</code> rows (present at its last build), <code>not_covered</code> ones (written after, read in their blocks: not a fault), and the <code>missing</code> and <code>stale</code> entries among the covered rows. A bloom index answers by chunk and reports only <code>missing</code>.</li>
               <li><code>?rebuild=true</code>, with or without <code>wait=false</code>, builds the index again from the rows as they are now, in place of the one the column has.</li>
               <li>In a cluster the index is announced to the other nodes when the build is accepted; each builds its own.</li>
             </ul>

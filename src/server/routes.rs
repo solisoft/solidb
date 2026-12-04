@@ -802,6 +802,10 @@ pub fn create_router(
             get(super::columnar_handlers::list_columnar_indexes_handler),
         )
         .route(
+            "/_api/database/{db}/columnar/{collection}/indexes/check",
+            post(super::columnar_handlers::check_columnar_indexes_handler),
+        )
+        .route(
             "/_api/database/{db}/columnar/{collection}/index/{column}",
             get(super::columnar_handlers::get_columnar_index_handler)
                 .delete(super::columnar_handlers::delete_columnar_index_handler),

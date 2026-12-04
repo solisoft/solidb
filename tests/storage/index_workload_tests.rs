@@ -21,7 +21,7 @@
 
 use serde_json::{json, Value};
 use solidb::sdbql::QueryExecutor;
-use solidb::storage::{Collection, IndexType, StorageEngine};
+use solidb::storage::{Collection, IndexType, StorageEngine, VectorIndexConfig};
 use std::collections::HashMap;
 use tempfile::TempDir;
 
@@ -87,6 +87,21 @@ fn fields(rng: &mut Rng) -> serde_json::Map<String, Value> {
         let words = ["apple", "maple", "pineapple", "grape", "ape", ""];
         doc.insert("s".to_string(), json!(words[rng.below(6) as usize]));
     }
+    // Vectors (card #1223): a list of 0 to 3 for the multivector index,
+    // sometimes one of a wrong dimension; and the vector of the index
+    // generated from `s`, which documents without it await.
+    if rng.chance(60) {
+        let n = rng.below(4);
+        let toks: Vec<Value> = (0..n)
+            .map(|i| json!([rng.below(5) as f64, i as f64]))
+            .collect();
+        doc.insert("toks".to_string(), json!(toks));
+    } else if rng.chance(10) {
+        doc.insert("toks".to_string(), json!([[1.0, 2.0, 3.0]]));
+    }
+    if rng.chance(40) {
+        doc.insert("vec".to_string(), json!([rng.below(5) as f64, 1.0]));
+    }
     doc
 }
 
@@ -112,6 +127,13 @@ fn setup(engine: &StorageEngine) -> Collection {
     index("t_s", &["s"], IndexType::Trigram, false);
     index("b_x", &["x"], IndexType::Bloom, false);
     index("c_y", &["y"], IndexType::Cuckoo, false);
+    c.create_vector_index(
+        VectorIndexConfig::new("mv".to_string(), "toks".to_string(), 2).with_multivector(true),
+    )
+    .unwrap();
+    let mut generated = VectorIndexConfig::new("emb".to_string(), "vec".to_string(), 2);
+    generated.embedding_source = Some("s".to_string());
+    c.create_vector_index(generated).unwrap();
     c
 }
 

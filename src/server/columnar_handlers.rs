@@ -1135,6 +1135,38 @@ fn index_json(
     })
 }
 
+/// Compare each index of a columnar collection with the rows it answers
+/// for (card #1223). Reads everything and changes nothing.
+///
+/// # Endpoint
+/// `POST /_api/database/{db}/columnar/{collection}/indexes/check`
+///
+/// # Response
+/// ```json
+/// {"rows": 3250, "consistent": true,
+///  "indexes": [{"column": "host", "index_type": "hash", "rows": 3250, "covered": 3000,
+///               "not_covered": 250, "entries": 3000, "missing": 0, "stale": 0, "sample": []}]}
+/// ```
+/// `not_covered` rows were written after the index was built and are read
+/// in their blocks: not a fault.
+pub async fn check_columnar_indexes_handler(
+    State(state): State<AppState>,
+    Path((db_name, collection)): Path<(String, String)>,
+) -> Result<impl IntoResponse, DbError> {
+    let db = state.storage.get_database(&db_name)?;
+    let col = ColumnarCollection::load(collection, &db_name, db.db_arc())?;
+    let (rows, checks) = tokio::task::spawn_blocking(move || {
+        col.check_indexes().map(|checks| (col.count(), checks))
+    })
+    .await
+    .map_err(|e| DbError::InternalError(format!("Task error: {}", e)))??;
+    Ok(Json(serde_json::json!({
+        "rows": rows,
+        "consistent": checks.iter().all(|c| c.is_consistent()),
+        "indexes": checks,
+    })))
+}
+
 /// List indexes on a columnar collection
 ///
 /// # Endpoint

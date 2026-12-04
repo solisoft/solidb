@@ -18,7 +18,7 @@ use lz4_flex::{compress_prepend_size, decompress_size_prepended};
 use super::kv::Kv as DB;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
 use crate::error::{DbError, DbResult};
@@ -477,6 +477,38 @@ pub enum ColumnarIndexType {
 pub const INDEX_REFRESH_MIN: u64 = 4096;
 
 /// Metadata for a columnar index
+/// One columnar index compared with the rows it answers for
+/// ([`ColumnarCollection::check_indexes`]).
+#[derive(Debug, Clone, Serialize)]
+pub struct ColumnarIndexCheck {
+    pub column: String,
+    pub index_type: String,
+    /// Rows in the collection.
+    pub rows: u64,
+    /// Rows the index answers for: the first ones, present when it was
+    /// built.
+    pub covered: u64,
+    /// Rows after them, read in their blocks until the index is built
+    /// again: not a fault.
+    pub not_covered: u64,
+    /// Positions the index stores among the covered rows (a bloom index:
+    /// the covered rows).
+    pub entries: u64,
+    /// Covered rows the index does not name under their value.
+    pub missing: u64,
+    /// Positions it names under a value their row does not hold.
+    pub stale: u64,
+    /// Values with missing rows: `{"value", "missing"}`, the first 20.
+    pub sample: Vec<Value>,
+}
+
+impl ColumnarIndexCheck {
+    /// Whether the index answers exactly for the rows it covers.
+    pub fn is_consistent(&self) -> bool {
+        self.missing == 0 && self.stale == 0
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ColumnarIndexMeta {
     pub column: String,
@@ -3073,6 +3105,124 @@ impl ColumnarCollection {
         self.index_rows(column)
     }
 
+    /// Compare each index with the rows it answers for (card #1223). An
+    /// index holds the rows present when it was built, and the rows after
+    /// them are read in their blocks: those are reported as `not_covered`,
+    /// not as a fault. Among the covered rows, a row an index does not name
+    /// under its value is `missing`, a position it names under a value the
+    /// row does not hold is `stale`. A bloom index answers by chunk and may
+    /// name rows that do not hold the value: only its missing rows count.
+    /// Reads every covered row and every entry; changes nothing.
+    pub fn check_indexes(&self) -> DbResult<Vec<ColumnarIndexCheck>> {
+        let mut checks = Vec::new();
+        for index in self.list_indexes()? {
+            let column = index.column.as_str();
+            let values = self.read_column(column, None)?;
+            let total = values.len() as u64;
+            let covered = self.index_rows(column).min(total);
+            let base = self.index_base(column);
+            // Value -> the covered rows holding it.
+            let mut holders: HashMap<String, (Value, Vec<u64>)> = HashMap::new();
+            for (at, value) in values.into_iter().take(covered as usize).enumerate() {
+                holders
+                    .entry(value.to_string())
+                    .or_insert_with(|| (value, Vec::new()))
+                    .1
+                    .push(at as u64);
+            }
+            let mut check = ColumnarIndexCheck {
+                column: column.to_string(),
+                index_type: format!("{:?}", index.index_type).to_lowercase(),
+                rows: total,
+                covered,
+                not_covered: total - covered,
+                entries: 0,
+                missing: 0,
+                stale: 0,
+                sample: Vec::new(),
+            };
+            let bloom = index.index_type == ColumnarIndexType::Bloom;
+            let mut named = 0u64;
+            for (value, rows) in holders.into_values() {
+                let filter = ColumnFilter::Eq(column.to_string(), value.clone());
+                let got: HashSet<u64> = self
+                    .index_positions(&filter, column, index.index_type.clone())?
+                    .into_iter()
+                    .filter_map(|position| position.checked_sub(base))
+                    .filter(|position| *position < covered)
+                    .collect();
+                let want: HashSet<u64> = rows.into_iter().collect();
+                let absent = want.difference(&got).count() as u64;
+                check.missing += absent;
+                if !bloom {
+                    named += got.len() as u64;
+                    check.stale += got.difference(&want).count() as u64;
+                }
+                if absent > 0 && check.sample.len() < 20 {
+                    check
+                        .sample
+                        .push(serde_json::json!({"value": value, "missing": absent}));
+                }
+            }
+            if bloom {
+                check.entries = covered;
+            } else {
+                // Positions stored under values no covered row holds.
+                check.entries =
+                    self.index_positions_stored(column, &index.index_type, base, covered)?;
+                check.stale += check.entries.saturating_sub(named);
+            }
+            checks.push(check);
+        }
+        Ok(checks)
+    }
+
+    /// The positions a hash, sorted or bitmap index on `column` stores
+    /// among the covered rows, under any value.
+    fn index_positions_stored(
+        &self,
+        column: &str,
+        index_type: &ColumnarIndexType,
+        base: u64,
+        covered: u64,
+    ) -> DbResult<u64> {
+        let cf = self.ks.handle(&self.db).ok_or_else(|| {
+            DbError::CollectionNotFound(format!("Columnar CF '{}' not found", self.cf_name))
+        })?;
+        let bitmap = *index_type == ColumnarIndexType::Bitmap;
+        let kind = if bitmap {
+            COL_IDX_BITMAP_PREFIX
+        } else {
+            COL_IDX_PREFIX
+        };
+        let prefix = format!("{}{}:", kind, column);
+        let mut stored = 0u64;
+        for (key, bytes) in self.db.prefix_iterator_ks(&cf, prefix.as_bytes()).flatten() {
+            if !key.starts_with(prefix.as_bytes()) {
+                break;
+            }
+            let positions: Vec<u64> = if bitmap {
+                let bits = self.decompress_data(&bytes, &CompressionType::Lz4)?;
+                bits.iter()
+                    .enumerate()
+                    .flat_map(|(at, byte)| {
+                        (0..8u64)
+                            .filter(move |bit| byte & (1 << bit) != 0)
+                            .map(move |bit| at as u64 * 8 + bit)
+                    })
+                    .collect()
+            } else {
+                decode_positions(&bytes)?
+            };
+            stored += positions
+                .into_iter()
+                .filter_map(|position| position.checked_sub(base))
+                .filter(|position| *position < covered)
+                .count() as u64;
+        }
+        Ok(stored)
+    }
+
     /// Build again, in the background, each index that has fallen behind:
     /// one that holds fewer than half of the rows, and lacks
     /// [`INDEX_REFRESH_MIN`] of them or more. An index is written once and
@@ -4937,6 +5087,210 @@ mod tests {
     #[test]
     fn test_compression_type_default() {
         assert_eq!(CompressionType::default(), CompressionType::Lz4);
+    }
+    /// Each kind of index answers exactly for the rows it covers; the rows
+    /// after them are counted apart; an entry changed by hand is found
+    /// (card #1223).
+    #[test]
+    fn the_index_check_compares_each_index_with_its_rows() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let engine = crate::storage::StorageEngine::new(tmp.path()).unwrap();
+        engine.create_database("_system".to_string()).unwrap();
+        let db = engine.get_database("_system").unwrap();
+        db.create_collection("_columnar_checked".to_string(), None)
+            .unwrap();
+        let columns = [
+            ("host", ColumnType::String),
+            ("metric", ColumnType::Int64),
+            ("day", ColumnType::Int64),
+            ("note", ColumnType::String),
+        ]
+        .into_iter()
+        .map(|(name, data_type)| ColumnDef {
+            name: name.to_string(),
+            data_type,
+            nullable: false,
+            indexed: false,
+            index_type: None,
+        })
+        .collect();
+        let col = ColumnarCollection::new(
+            "checked".to_string(),
+            "_system",
+            db.db_arc(),
+            columns,
+            CompressionType::Lz4,
+        )
+        .unwrap();
+        let rows = |from: i64, to: i64| -> Vec<Value> {
+            (from..to)
+                .map(|i| {
+                    serde_json::json!({"host": format!("h{}", i % 7), "metric": i % 50,
+                        "day": i / 1000, "note": format!("n{}", i % 300)})
+                })
+                .collect()
+        };
+        col.insert_rows(rows(0, 3000)).unwrap();
+        col.create_index("host", ColumnarIndexType::Hash).unwrap();
+        col.create_index("metric", ColumnarIndexType::Sorted)
+            .unwrap();
+        col.create_index("day", ColumnarIndexType::Bitmap).unwrap();
+        col.create_index("note", ColumnarIndexType::Bloom).unwrap();
+        col.insert_rows(rows(3000, 3250)).unwrap();
+
+        let checks = col.check_indexes().unwrap();
+        assert_eq!(checks.len(), 4);
+        for check in &checks {
+            assert!(check.is_consistent(), "{check:?}");
+            assert_eq!(
+                (check.rows, check.covered, check.not_covered),
+                (3250, 3000, 250)
+            );
+            assert_eq!(check.entries, 3000, "{check:?}");
+        }
+
+        // h1 loses a row, and a value no row holds names one.
+        let cf = col.ks.handle(&col.db).unwrap();
+        let h1 = col.encode_index_key("host", &serde_json::json!("h1"));
+        let mut held =
+            decode_positions(&col.db.get_ks(&cf, h1.as_bytes()).unwrap().unwrap()).unwrap();
+        held.remove(0);
+        col.db
+            .put_ks(&cf, h1.as_bytes(), encode_positions(&held))
+            .unwrap();
+        let ghost = col.encode_index_key("host", &serde_json::json!("nobody"));
+        col.db
+            .put_ks(&cf, ghost.as_bytes(), encode_positions(&[5, 6]))
+            .unwrap();
+
+        let checks = col.check_indexes().unwrap();
+        let host = checks.iter().find(|c| c.column == "host").unwrap();
+        assert_eq!((host.missing, host.stale), (1, 2), "{host:?}");
+        assert_eq!(
+            host.sample,
+            vec![serde_json::json!({"value": "h1", "missing": 1})]
+        );
+        assert!(checks
+            .iter()
+            .filter(|c| c.column != "host")
+            .all(|c| c.is_consistent()));
+    }
+    /// Indexes keep answering exactly for the rows they cover through a
+    /// random mix of inserts, deletes by id and by filter, compactions,
+    /// rebuilds and truncates (card #1223).
+    #[test]
+    fn indexes_follow_a_random_mix_of_columnar_writes() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let engine = crate::storage::StorageEngine::new(tmp.path()).unwrap();
+        engine.create_database("_system".to_string()).unwrap();
+        let db = engine.get_database("_system").unwrap();
+        db.create_collection("_columnar_mixed".to_string(), None)
+            .unwrap();
+        let columns = [
+            ("host", ColumnType::String),
+            ("metric", ColumnType::Int64),
+            ("day", ColumnType::Int64),
+            ("note", ColumnType::String),
+        ]
+        .into_iter()
+        .map(|(name, data_type)| ColumnDef {
+            name: name.to_string(),
+            data_type,
+            nullable: false,
+            indexed: false,
+            index_type: None,
+        })
+        .collect();
+        let col = ColumnarCollection::new(
+            "mixed".to_string(),
+            "_system",
+            db.db_arc(),
+            columns,
+            CompressionType::Lz4,
+        )
+        .unwrap();
+        let kinds = [
+            ("host", ColumnarIndexType::Hash),
+            ("metric", ColumnarIndexType::Sorted),
+            ("day", ColumnarIndexType::Bitmap),
+            ("note", ColumnarIndexType::Bloom),
+        ];
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move |n: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % n
+        };
+        let mut ids: Vec<String> = Vec::new();
+        let mut written = 0i64;
+        col.insert_rows(vec![
+            serde_json::json!({"host": "h0", "metric": 0, "day": 0, "note": "n0"}),
+        ])
+        .unwrap()
+        .into_iter()
+        .for_each(|id| ids.push(id));
+        for (column, kind) in &kinds {
+            col.create_index(column, kind.clone()).unwrap();
+        }
+        for step in 0..120 {
+            let op = next(100);
+            let what = match op {
+                0..=44 => {
+                    let n = 1 + next(400) as i64;
+                    let rows = (written..written + n)
+                        .map(|i| {
+                            serde_json::json!({"host": format!("h{}", i % 7), "metric": i % 50,
+                                "day": i / 500, "note": format!("n{}", i % 300)})
+                        })
+                        .collect();
+                    written += n;
+                    ids.extend(col.insert_rows(rows).unwrap());
+                    "insert"
+                }
+                45..=59 if !ids.is_empty() => {
+                    let mut gone = Vec::new();
+                    for _ in 0..1 + next(20) {
+                        if ids.is_empty() {
+                            break;
+                        }
+                        gone.push(ids.swap_remove(next(ids.len() as u64) as usize));
+                    }
+                    col.delete_rows(&gone).unwrap();
+                    "delete by id"
+                }
+                60..=69 => {
+                    let filter = ColumnFilter::Eq(
+                        "host".to_string(),
+                        serde_json::json!(format!("h{}", next(7))),
+                    );
+                    let gone: HashSet<String> =
+                        col.delete_where(&filter).unwrap().into_iter().collect();
+                    ids.retain(|id| !gone.contains(id));
+                    "delete where"
+                }
+                70..=79 => {
+                    col.compact().unwrap();
+                    "compact"
+                }
+                80..=97 => {
+                    let (column, kind) = &kinds[next(4) as usize];
+                    col.rebuild_index(column, kind.clone()).unwrap();
+                    "rebuild"
+                }
+                _ => {
+                    col.truncate().unwrap();
+                    ids.clear();
+                    "truncate"
+                }
+            };
+            let rows = col.count() as u64;
+            for check in col.check_indexes().unwrap() {
+                assert!(check.is_consistent(), "step {step} ({what}): {check:?}");
+                assert_eq!(check.rows, rows, "step {step} ({what})");
+                assert_eq!(check.covered + check.not_covered, rows);
+            }
+        }
     }
 }
 

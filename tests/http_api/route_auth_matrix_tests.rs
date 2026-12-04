@@ -586,6 +586,11 @@ const DB_EXCEPTIONS: &[(&str, &str, Level)] = &[
     ),
     (
         "POST",
+        "/_api/database/{db}/columnar/{collection}/indexes/check",
+        Level::Read,
+    ),
+    (
+        "POST",
         "/_api/database/{db}/columnar/{collection}/query",
         Level::Read,
     ),
