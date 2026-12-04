@@ -42,6 +42,7 @@
         <li><strong class="text-white">A query&rsquo;s own mistake answers 400, not 500</strong> &mdash; an unknown function, a missing bind variable, a wrong argument or a range past its bound answered <code>500 ExecutionError</code>; it is <code>400</code>. An LLM provider failing behind an NL query or embeddings answers 503.</li>
         <li><strong class="text-white">A peer no longer skips replication log entries after a node restarts</strong> &mdash; a pull served from the log's cache stops at the first gap and reads the rest from disk.</li>
         <li><strong class="text-white"><code>solidb scripts push</code> creates its service</strong> &mdash; pushed scripts answer at once, and <code>solidb scripts test</code> can GET them.</li>
+        <li><strong class="text-white">The PHP client's queries work with the msgpack extension</strong> &mdash; with ext-msgpack loaded, every query was refused.</li>
         <li><strong class="text-white">The JS client keeps integers past 2^53 exact</strong> &mdash; they come back as BigInt, and a BigInt is sent as a 64-bit integer.</li>
         <li><strong class="text-white">A collection's count stays right through a truncate made during writes</strong> &mdash; a document written while the truncate ran is counted.</li>
         <li><strong class="text-white">A shard replica that restarts catches up</strong> &mdash; the writes it missed, the documents deleted meanwhile and newer versions reach it from its primary; a rolling upgrade from 3.3.0 converges too.</li>
