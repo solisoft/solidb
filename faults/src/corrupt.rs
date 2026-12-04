@@ -10,7 +10,12 @@
 //! - `flipped-wal`: SIGKILL, and one byte of the second half of the last log
 //!   file is changed, as a bad sector does;
 //! - `flipped-table`: a clean stop (the memory tables written out), and one
-//!   byte in the middle of the largest table file is changed.
+//!   byte in the middle of the largest table file is changed;
+//! - `disk-full`: the server runs with files capped at 2 MB (`ulimit -f`,
+//!   `SIGXFSZ` ignored), so its writes start failing as on a full disk,
+//!   while one client goes on inserting; then it runs again without the
+//!   cap. Every insert acknowledged must be there, exactly as written; one
+//!   refused may be there or not, and exact if there; the index whole.
 //!
 //! The server must start again after a damaged log: a log is read up to
 //! its first record that fails its checksum, so what was written before
@@ -33,7 +38,7 @@ use crate::{Res, Rng};
 
 const DB: &str = "corrupt";
 const COLL: &str = "docs";
-pub const KINDS: [&str; 3] = ["torn-wal", "flipped-wal", "flipped-table"];
+pub const KINDS: [&str; 4] = ["torn-wal", "flipped-wal", "flipped-table", "disk-full"];
 
 pub struct Opts {
     pub docs: u32,
@@ -160,7 +165,11 @@ pub async fn run(server: &mut Server, opts: Opts, out: &mut dyn std::io::Write) 
     for kind in &opts.kinds {
         server.data = base.join(kind);
         std::fs::create_dir_all(&server.data)?;
-        let found = one(server, &http, kind, opts.docs, &mut rng).await;
+        let found = if kind == "disk-full" {
+            disk_full(server, &http, opts.docs).await
+        } else {
+            one(server, &http, kind, opts.docs, &mut rng).await
+        };
         let (mut stats, v) = match found {
             Ok(found) => found,
             Err(e) => (json!({}), vec![format!("the run failed: {e}")]),
@@ -184,6 +193,120 @@ pub async fn run(server: &mut Server, opts: Opts, out: &mut dyn std::io::Write) 
     }
     server.data = base;
     Ok(violations)
+}
+
+/// Inserts past a full disk, then a restart with room (see the module).
+async fn disk_full(
+    server: &mut Server,
+    http: &reqwest::Client,
+    docs: u32,
+) -> Res<(Value, Vec<String>)> {
+    server.start(http).await?;
+    let mut c = connect(server).await?;
+    c.create_database(DB).await?;
+    c.create_collection(DB, COLL, None).await?;
+    c.create_index(DB, COLL, "idx_n", vec!["n".into()], false, false)
+        .await?;
+    drop(c);
+    server.stop(Duration::from_secs(60)).await?;
+
+    server.wrap = Some("trap '' XFSZ; ulimit -f 2048".to_string());
+    let started = server.start(http).await;
+    server.wrap = None;
+    started?;
+    let mut c = connect(server).await?;
+    let mut acked = Vec::new();
+    let mut refused = Vec::new();
+    let mut first_error = None;
+    let mut in_a_row = 0;
+    // Enough to pass 2 MB of log several times over.
+    for i in 0..docs.max(20_000) {
+        match c
+            .insert(DB, COLL, Some(&key(i)), json!({"n": i, "body": body(i)}))
+            .await
+        {
+            Ok(_) => {
+                acked.push(i);
+                in_a_row = 0;
+            }
+            Err(e) => {
+                first_error.get_or_insert_with(|| (i, e.to_string()));
+                refused.push(i);
+                in_a_row += 1;
+                if in_a_row == 200 {
+                    break;
+                }
+                if e.to_string().to_lowercase().contains("connection") {
+                    // The server went away: reconnect if it is still there.
+                    match connect(server).await {
+                        Ok(again) => c = again,
+                        Err(_) => break,
+                    }
+                }
+            }
+        }
+    }
+    let alive = server
+        .pid()
+        .is_some_and(|pid| std::path::Path::new(&format!("/proc/{pid}")).exists());
+    drop(c);
+    server.kill().await?;
+    let mut stats = json!({
+        "acknowledged": acked.len(),
+        "refused": refused.len(),
+        "first_error": first_error.map(|(i, e)| json!({"at": i, "error": e})),
+        "alive_after_errors": alive,
+    });
+    let mut v = Vec::new();
+    if refused.is_empty() {
+        v.push("no write failed: the cap did not bite".to_string());
+    }
+
+    match server.start(http).await {
+        Ok(took) => stats["restart_ms"] = json!(took.as_millis()),
+        Err(e) => {
+            v.push(format!("the server did not start with room again: {e}"));
+            return Ok((stats, v));
+        }
+    }
+    let mut c = connect(server).await?;
+    let mut lost = 0;
+    for &i in &acked {
+        match c.get(DB, COLL, &key(i)).await {
+            Ok(doc) if doc["n"] == json!(i) && doc["body"] == json!(body(i)) => {}
+            Ok(doc) => v.push(format!("{} served a value never written: {doc}", key(i))),
+            Err(e) => {
+                lost += 1;
+                if lost <= 5 {
+                    v.push(format!("acknowledged {} is gone: {e}", key(i)));
+                }
+            }
+        }
+    }
+    let mut refused_present = 0;
+    for &i in &refused {
+        if let Ok(doc) = c.get(DB, COLL, &key(i)).await {
+            refused_present += 1;
+            if doc["n"] != json!(i) || doc["body"] != json!(body(i)) {
+                v.push(format!("{} served a value never written: {doc}", key(i)));
+            }
+        }
+    }
+    stats["acknowledged_lost"] = json!(lost);
+    stats["refused_present"] = json!(refused_present);
+    let report = c.check_indexes(DB, COLL).await?;
+    if report["consistent"] != json!(true) {
+        v.push(format!(
+            "after a full disk, the index checker finds: {report}"
+        ));
+    }
+    if let Err(e) = c
+        .insert(DB, COLL, Some("after"), json!({"n": -1, "body": "after"}))
+        .await
+    {
+        v.push(format!("no write taken with room again: {e}"));
+    }
+    Ok((stats, v))
 }
 
 async fn one(

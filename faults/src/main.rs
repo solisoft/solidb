@@ -64,7 +64,7 @@ fn usage() -> ! {
          [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
          faults soak --bin PATH [--secs N] [--warmup-secs N] [--sample-secs N] [--clients N] \
          [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
-         faults corrupt --bin PATH [--kinds torn-wal,flipped-wal,flipped-table|all] [--docs N] \
+         faults corrupt --bin PATH [--kinds torn-wal,flipped-wal,flipped-table,disk-full|all] [--docs N] \
          [--seed N] [--port N] [--data DIR] [--out FILE]"
     );
     std::process::exit(2)

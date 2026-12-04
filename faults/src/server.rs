@@ -19,6 +19,9 @@ pub struct Server {
     pub log: PathBuf,
     /// More arguments for the binary: a cluster node's id, peers, keyfile.
     pub args: Vec<String>,
+    /// Shell commands run before the binary, in the shell that then execs
+    /// it (`ulimit -f 2048`): limits and ignored signals are inherited.
+    pub wrap: Option<String>,
     child: Option<Child>,
 }
 
@@ -37,6 +40,7 @@ impl Server {
             env,
             log,
             args: Vec::new(),
+            wrap: None,
             child: None,
         }
     }
@@ -56,7 +60,16 @@ impl Server {
             .create(true)
             .append(true)
             .open(&self.log)?;
-        let mut cmd = Command::new(&self.bin);
+        let mut cmd = match &self.wrap {
+            Some(wrap) => {
+                let mut cmd = Command::new("sh");
+                cmd.arg("-c")
+                    .arg(format!("{wrap}; exec \"$0\" \"$@\""))
+                    .arg(&self.bin);
+                cmd
+            }
+            None => Command::new(&self.bin),
+        };
         cmd.arg("--port")
             .arg(self.port.to_string())
             .arg("--host")

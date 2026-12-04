@@ -417,7 +417,12 @@ acknowledged; then the server is stopped and a file damaged:
 - `flipped-wal`: after a SIGKILL, one byte of that log's second half is
   changed;
 - `flipped-table`: after a clean stop, one byte of the largest table file
-  is changed.
+  is changed;
+- `disk-full`: the server runs with files capped at 2 MB (`ulimit -f 2048`,
+  `SIGXFSZ` ignored, through `Server::wrap`), so its writes fail as on a
+  full disk while a client goes on inserting; then it runs again without
+  the cap. Every acknowledged insert must be there, exactly as written; a
+  refused one may be there or not, exact if there; the index whole.
 
 The server must start again after a damaged log, serve the documents
 written before the damage (a prefix of the insertions, each exactly as
@@ -433,6 +438,7 @@ one JSON line: the logs, the damage, documents present, lost and failing.
 | `torn-wal` (166 bytes) | 1 (the last) | 0 | prefix kept, index whole |
 | `flipped-wal` (byte 717,150 of 1,161,898) | 1,153 (all after the record) | 0 | prefix kept, index whole, writes taken |
 | `flipped-table` (byte 471,315 of a 612 KB table) | 14 | 14 (checksum) | no value served wrong |
+| `disk-full` (2 MB cap) | 0 of 2,708 acknowledged | 0 | the 200 inserts past the cap refused with `I/O error: File too large`, none present after; server alive; index whole |
 
 A log is read up to its first record that fails its checksum: what was
 acknowledged after a damaged record is lost with it. That is the
