@@ -28,6 +28,15 @@
 //! | `cluster-crash` | SIGKILL of all three at once | all restarted |
 //! | `disk-loss` | SIGKILL of a node that is not the writer, its data directory deleted | restarted empty, same node id |
 //! | `rolling-restart` | each node in turn stopped with SIGTERM | restarted, 5 s apart |
+//! | `writer-cut` | nobody reaches the writer for 45 s (it still reaches the others) | links healed |
+//! | `replica-cut` | nobody reaches a replica for 20 s | links healed |
+//! | `slow-links` | 150 ms added to every chunk between nodes for 30 s | delay removed |
+//! | `flapping` | a replica unreachable 1.5 s out of every 3, ten times | links healed |
+//!
+//! The last four put a relay (`netproxy`) in front of every node: each
+//! advertises it and knows the others by theirs, so what nodes send each
+//! other passes through the harness, while clients reach the nodes
+//! directly (card #1181).
 //!
 //! **Checks**, once the load has stopped:
 //! - the nodes converge: within two minutes every node holds the same
@@ -94,7 +103,20 @@ pub const SCENARIOS: &[&str] = &[
     "cluster-crash",
     "disk-loss",
     "rolling-restart",
+    "writer-cut",
+    "replica-cut",
+    "slow-links",
+    "flapping",
 ];
+
+/// Scenarios `--scenarios all` leaves out: they find card #1231 (no commit
+/// while a partition isolates the writer, or for 14.5 s a replica) and
+/// would fail every night until it is settled. Asked for by name, they run.
+pub const NOT_IN_ALL: &[&str] = &["writer-cut", "replica-cut"];
+
+/// The scenarios whose nodes talk to each other through relays the
+/// harness cuts or slows (`netproxy`, card #1181).
+const RELAYED: &[&str] = &["writer-cut", "replica-cut", "slow-links", "flapping"];
 
 pub struct Opts {
     pub nodes: usize,
@@ -123,6 +145,9 @@ pub async fn run(bin: &Path, root: &Path, opts: &Opts, out: &mut dyn std::io::Wr
         eprintln!("[cluster] {name}: starting {} nodes", opts.nodes);
         let started = Instant::now();
         let mut cluster = Cluster::new(bin, &dir, opts)?;
+        if RELAYED.contains(&name.as_str()) {
+            cluster.relay(opts.base_port).await?;
+        }
         let report = match scenario(&mut cluster, name, opts).await {
             Ok(report) => report,
             Err(e) => {
@@ -163,6 +188,8 @@ pub async fn run(bin: &Path, root: &Path, opts: &Opts, out: &mut dyn std::io::Wr
 
 pub(crate) struct Cluster {
     pub(crate) nodes: Vec<Server>,
+    /// One relay per node when the scenario cuts or slows links.
+    pub(crate) relays: Vec<crate::netproxy::Relay>,
 }
 
 impl Cluster {
@@ -225,7 +252,41 @@ impl Cluster {
             }
             servers.push(server);
         }
-        Ok(Cluster { nodes: servers })
+        Ok(Cluster {
+            nodes: servers,
+            relays: Vec::new(),
+        })
+    }
+
+    /// Put a relay in front of every node: each advertises its relay and
+    /// knows the others by theirs. Before the first start.
+    pub(crate) async fn relay(&mut self, base_port: u16) -> Res<()> {
+        let mut relays = Vec::new();
+        for (i, node) in self.nodes.iter().enumerate() {
+            relays.push(crate::netproxy::Relay::spawn(base_port + 40 + i as u16, node.port).await?);
+        }
+        for (i, node) in self.nodes.iter_mut().enumerate() {
+            let mut args = Vec::new();
+            let mut it = node.args.iter();
+            while let Some(arg) = it.next() {
+                if arg == "--peer" {
+                    it.next();
+                    continue;
+                }
+                args.push(arg.clone());
+            }
+            args.push("--advertise".into());
+            args.push(format!("127.0.0.1:{}", relays[i].port));
+            for (j, relay) in relays.iter().enumerate() {
+                if j != i {
+                    args.push("--peer".into());
+                    args.push(format!("127.0.0.1:{}", relay.port));
+                }
+            }
+            node.args = args;
+        }
+        self.relays = relays;
+        Ok(())
     }
 
     pub(crate) fn urls(&self) -> Vec<String> {
@@ -241,6 +302,9 @@ impl Cluster {
     }
 
     pub(crate) async fn kill_all(&mut self) {
+        for relay in self.relays.drain(..) {
+            relay.close();
+        }
         for node in &mut self.nodes {
             // A stopped process cannot die of SIGKILL until it runs again.
             let _ = node.signal("CONT").await;
@@ -324,6 +388,35 @@ async fn scenario(cluster: &mut Cluster, name: &str, opts: &Opts) -> Res<Report>
                 }
                 cluster.start(i, &http).await?;
                 tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        }
+        // Nobody reaches the writer, though it still reaches the others
+        // (a one-way partition: see `netproxy`).
+        "writer-cut" => {
+            cluster.relays[writer].cut();
+            tokio::time::sleep(WRITER_DOWN).await;
+            cluster.relays[writer].heal();
+        }
+        "replica-cut" => {
+            cluster.relays[last].cut();
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            cluster.relays[last].heal();
+        }
+        "slow-links" => {
+            for relay in &cluster.relays {
+                relay.delay(Duration::from_millis(150));
+            }
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            for relay in &cluster.relays {
+                relay.delay(Duration::ZERO);
+            }
+        }
+        "flapping" => {
+            for _ in 0..10 {
+                cluster.relays[last].cut();
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                cluster.relays[last].heal();
+                tokio::time::sleep(Duration::from_millis(1500)).await;
             }
         }
         _ => unreachable!(),

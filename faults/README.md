@@ -343,6 +343,26 @@ two candidates of one term no longer hold each other back, and a paused
 peer no longer holds every pull of the others (each connection and page
 of a pull has a budget, and a silent or stalled peer is left out).
 
+### Network faults, 2026-12-04 (card #1181)
+
+`writer-cut`, `replica-cut`, `slow-links` and `flapping` put a relay
+(`netproxy`) in front of every node: each advertises it and knows the
+others by theirs, so the harness can cut or slow what nodes send each
+other while clients still reach every node. One relay per node, so a cut
+is one way: nobody reaches the node, which still reaches the others.
+
+| Scenario | Violations | Note |
+|---|---|---|
+| `slow-links` (150 ms a chunk, 30 s) | 0 | |
+| `flapping` (a replica cut 1.5 s in 3, ten times) | 0 | |
+| `replica-cut` (20 s) | 1 | 14.5 s without a committed transfer, over the 12 s bound |
+| `writer-cut` (45 s) | 1 | 45.2 s without a committed transfer: no failover |
+
+Data stayed consistent in all four. The two availability findings are
+card #1231 (the writer's cut may partly be the harness: a node may reach
+itself through its own relay); until it is settled, `--scenarios all`
+leaves them out (`NOT_IN_ALL`).
+
 ## `shards`
 
 Shards and their replicas through failures and placement changes

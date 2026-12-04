@@ -16,6 +16,7 @@ mod corrupt;
 mod crash;
 mod isolation;
 mod mixed;
+mod netproxy;
 mod probe;
 mod server;
 mod shards;
@@ -204,7 +205,11 @@ async fn main() -> Res<()> {
         }
         "cluster" => {
             let scenarios = match get("scenarios", "all").as_str() {
-                "all" => cluster::SCENARIOS.iter().map(|s| s.to_string()).collect(),
+                "all" => cluster::SCENARIOS
+                    .iter()
+                    .filter(|s| !cluster::NOT_IN_ALL.contains(s))
+                    .map(|s| s.to_string())
+                    .collect(),
                 list => list.split(',').map(str::to_string).collect(),
             };
             let opts = cluster::Opts {
