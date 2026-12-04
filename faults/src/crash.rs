@@ -20,6 +20,8 @@
 //!   its one document and refuses a duplicate, and the collection count
 //!   equals the documents present. The index checker (`check_indexes`)
 //!   must find every index of both collections consistent.
+//! - **Bulk statements, columnar batches and an index built mid-write**:
+//!   see `mixed` (card #1179).
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -104,6 +106,11 @@ pub async fn run(server: &mut Server, opts: Opts, out: &mut dyn std::io::Write) 
     let ready = server.start(&http).await?;
     eprintln!("[faults] server ready in {ready:?}");
     setup(server).await?;
+    {
+        let token = login(&http, &server.url()).await?;
+        crate::mixed::setup(&server.addr(), &http, &server.url(), &token).await?;
+    }
+    let mut mixed_history: Vec<crate::mixed::Mixed> = Vec::new();
 
     for cycle in 0..opts.cycles {
         let token = login(&http, &server.url()).await?;
@@ -146,6 +153,22 @@ pub async fn run(server: &mut Server, opts: Opts, out: &mut dyn std::io::Write) 
             }));
         }
 
+        let mixed = {
+            let (addr, http, url, token) =
+                (server.addr(), http.clone(), server.url(), token.clone());
+            let killed = killed_at.clone();
+            tokio::spawn(crate::mixed::writer(
+                addr,
+                http,
+                url,
+                token,
+                format!("y{cycle}m"),
+                cycle,
+                run_for / 2,
+                killed,
+            ))
+        };
+
         tokio::time::sleep(run_for).await;
         killed_at.set(Instant::now()).ok();
         server.kill().await?;
@@ -162,6 +185,7 @@ pub async fn run(server: &mut Server, opts: Opts, out: &mut dyn std::io::Write) 
             sw.push(t.await?);
         }
         history.push((txw, sw));
+        mixed_history.push(mixed.await?);
 
         let restart = server.start(&http).await;
         let mut violations = Vec::new();
@@ -174,6 +198,25 @@ pub async fn run(server: &mut Server, opts: Opts, out: &mut dyn std::io::Write) 
                 match check(server, &history, cycle, &mut rng, &mut stats, may_be_lost).await {
                     Ok(v) => violations.extend(v),
                     Err(e) => violations.push(format!("check failed to run: {e}")),
+                }
+                // Bulk statements, columnar batches and the index built
+                // mid-write (card #1179).
+                let checked = async {
+                    let token = login(&http, &server.url()).await?;
+                    crate::mixed::check(
+                        &server.addr(),
+                        &http,
+                        &server.url(),
+                        &token,
+                        &mixed_history,
+                        &mut stats,
+                    )
+                    .await
+                }
+                .await;
+                match checked {
+                    Ok(v) => violations.extend(v),
+                    Err(e) => violations.push(format!("mixed check failed to run: {e}")),
                 }
             }
         }
@@ -191,6 +234,12 @@ pub async fn run(server: &mut Server, opts: Opts, out: &mut dyn std::io::Write) 
                 "in_flight": sw.iter().filter(|w| w.unknown.is_some()).count(),
                 "stopped_before_kill": sw.iter().filter(|w| w.stopped_before_kill).map(|w| json!([w.id, w.refused])).collect::<Vec<_>>(),
             },
+            "mixed": mixed_history.last().map(|m| json!({
+                "bulk_acked": m.bulk_acked.len(),
+                "columnar_acked": m.rows_acked.len(),
+                "index": m.index,
+                "stopped_before_kill": m.stopped_before_kill,
+            })),
             "stats": stats,
             "violations": violations,
         });

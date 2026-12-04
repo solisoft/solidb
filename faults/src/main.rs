@@ -15,6 +15,7 @@ mod cluster;
 mod corrupt;
 mod crash;
 mod isolation;
+mod mixed;
 mod probe;
 mod server;
 mod shards;
