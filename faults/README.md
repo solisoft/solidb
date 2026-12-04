@@ -131,6 +131,18 @@ The `internal` anomalies of the `sdbql` path (about 7,700 per run) are the
 documented behaviour: a query in a transaction reads committed data, not the
 transaction's own writes.
 
+### The driver path (card #1180)
+
+`--mode driver` runs the `sdbql` statements as queries inside transactions
+of the MessagePack driver (`begin_transaction`, `commit`, one connection a
+transaction). On a build of main, 2026-12-04, 8 s with 10 clients and 8
+keys: serializable 11,058 committed and 13,753 refused (lock conflicts,
+reads changed since, stale writes), repeatable_read 16,943 and
+read_committed 40,004 committed, no anomaly at any level; a query sees its
+transaction's own appends. The short pass (`ci.sh`) runs it at
+serializable, and `elle.sh` checks its serializable and repeatable_read
+histories each night.
+
 ### Elle
 
 Every night (`.github/workflows/nightly.yml`, job `elle`; card #1180),

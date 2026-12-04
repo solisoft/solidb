@@ -19,9 +19,11 @@ impl SoliDBClient {
     /// Until [`commit`](Self::commit) or [`rollback`](Self::rollback),
     /// [`insert`](Self::insert), [`update`](Self::update) and
     /// [`delete`](Self::delete) are staged in it and applied at commit. A
-    /// query reads committed data (it does not see the transaction's own
-    /// writes), and the writes of a query that writes are staged too (servers
-    /// since 2.9.2; 2.9.1 and earlier refuse it); an `UPDATE` it computes from
+    /// query sees the transaction's own writes (servers of 3.3; observed on
+    /// a build of main, 2026-12-04, over 11,000 transactions of `faults
+    /// isolation --mode driver`), and the writes of a query that writes are
+    /// staged too (servers since 2.9.2; 2.9.1 and earlier refuse it); an
+    /// `UPDATE` it computes from
     /// a document that changed since it read it fails the transaction with a
     /// conflict. `bulk_insert` and `batch` are refused. A [`get`](Self::get) is not part of the
     /// transaction either: it reads committed data. One transaction at a

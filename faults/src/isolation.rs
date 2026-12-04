@@ -17,6 +17,9 @@
 //! - `sdbql`: a read is `FOR d IN la FILTER d._key == @k RETURN d.vals` and an
 //!   append `FOR d IN la FILTER d._key == @k UPDATE d WITH {vals: PUSH(d.vals,
 //!   @v)} IN la`, both through `POST …/transaction/{tx}/query`.
+//! - `driver`: the `sdbql` statements as queries in a transaction of the
+//!   MessagePack driver (`begin_transaction`, `commit`), one connection a
+//!   transaction (card #1180).
 //! - `cursor`: no transaction. Each operation is one micro-operation, the same
 //!   statement as `sdbql`, through `POST …/cursor`: what an application's
 //!   `UPDATE d WITH {n: d.n + 1}` does.
@@ -97,6 +100,8 @@ struct Txn {
 struct Ctx {
     http: reqwest::Client,
     url: String,
+    /// The driver's address (`host:port`), for `--mode driver`.
+    addr: String,
     token: String,
     mode: String,
     isolation: String,
@@ -119,6 +124,7 @@ pub async fn run(server: &mut Server, opts: Opts, history_path: &str) -> Res<usi
     let ctx = Arc::new(Ctx {
         http: http.clone(),
         url: server.url(),
+        addr: server.addr(),
         token: token.clone(),
         mode: opts.mode.clone(),
         isolation: opts.isolation.clone(),
@@ -307,6 +313,9 @@ fn vals(doc: &Value) -> Vec<i64> {
 }
 
 async fn execute(ctx: &Ctx, process: u32, mops: Vec<Mop>) -> Txn {
+    if ctx.mode == "driver" {
+        return execute_driver(ctx, process, mops).await;
+    }
     if ctx.mode == "cursor" {
         return execute_plain(ctx, process, mops).await;
     }
@@ -338,6 +347,95 @@ async fn execute_plain(ctx: &Ctx, process: u32, mut mops: Vec<Mop>) -> Txn {
             }
             (Outcome::Ok, None)
         }
+    };
+    Txn {
+        process,
+        invoked_ns,
+        completed_ns: ctx.start.elapsed().as_nanos(),
+        outcome,
+        mops,
+        error,
+    }
+}
+
+/// One transaction over the driver (MessagePack): `begin_transaction` at
+/// `--isolation`, each micro-operation the `sdbql` mode's statement sent as
+/// a query in the transaction, then `commit` (card #1180).
+async fn execute_driver(ctx: &Ctx, process: u32, mut mops: Vec<Mop>) -> Txn {
+    use solidb_client::protocol::IsolationLevel;
+    let invoked_ns = ctx.start.elapsed().as_nanos();
+    let level = match ctx.isolation.as_str() {
+        "serializable" => IsolationLevel::Serializable,
+        "repeatable_read" => IsolationLevel::RepeatableRead,
+        _ => IsolationLevel::ReadCommitted,
+    };
+    let result: Result<(), Step> = async {
+        let mut c = solidb_client::SoliDBClient::connect_with_pool(&ctx.addr, 1)
+            .await
+            .map_err(|e| Step::Refused(format!("connect: {e}")))?;
+        c.auth("_system", "admin", crate::server::PASSWORD)
+            .await
+            .map_err(|e| Step::Refused(format!("auth: {e}")))?;
+        c.begin_transaction(DB, Some(level))
+            .await
+            .map_err(|e| Step::Refused(format!("begin: {e}")))?;
+        let body: Result<(), Step> = async {
+            for mop in mops.iter_mut() {
+                match mop {
+                    Mop::Read(k, out) => {
+                        let vars = [("k".to_string(), json!(format!("k{k}")))].into_iter().collect();
+                        let rows = c
+                            .query_with_cache(
+                                DB,
+                                &format!("FOR d IN {COLL} FILTER d._key == @k RETURN d.vals"),
+                                Some(vars),
+                                false,
+                            )
+                            .await
+                            .map_err(|e| Step::Refused(format!("read k{k}: {e}")))?;
+                        let list = rows.first().and_then(Value::as_array).cloned().unwrap_or_default();
+                        *out = Some(list.iter().filter_map(Value::as_i64).collect());
+                    }
+                    Mop::Append(k, v) => {
+                        let vars = [
+                            ("k".to_string(), json!(format!("k{k}"))),
+                            ("v".to_string(), json!(*v)),
+                        ]
+                        .into_iter()
+                        .collect();
+                        c.query_with_cache(
+                            DB,
+                            &format!(
+                                "FOR d IN {COLL} FILTER d._key == @k UPDATE d WITH {{vals: PUSH(d.vals, @v)}} IN {COLL}"
+                            ),
+                            Some(vars),
+                            false,
+                        )
+                        .await
+                        .map_err(|e| Step::Refused(format!("append k{k}: {e}")))?;
+                    }
+                }
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(step) = body {
+            let _ = c.rollback().await;
+            return Err(step);
+        }
+        match c.commit().await {
+            Ok(()) => Ok(()),
+            Err(e) if e.to_string().to_lowercase().contains("connection") => {
+                Err(Step::Lost(format!("commit: {e}")))
+            }
+            Err(e) => Err(Step::Refused(format!("commit: {e}"))),
+        }
+    }
+    .await;
+    let (outcome, error) = match result {
+        Ok(()) => (Outcome::Ok, None),
+        Err(Step::Refused(e)) => (Outcome::Fail, Some(e)),
+        Err(Step::Lost(e)) => (Outcome::Info, Some(e)),
     };
     Txn {
         process,

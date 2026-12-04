@@ -55,7 +55,7 @@ fn usage() -> ! {
          [--cycles N] [--tx-writers N] [--single-writers N] [--single-rate N] [--min-ms N] [--max-ms N] \
          [--tx-isolation read_committed|read_uncommitted|repeatable_read|serializable] [--seed N] \
          [--port N] [--data DIR] [--out FILE]\n  faults probe-client-tx --bin PATH [--port N] [--data DIR]\n  \
-         faults isolation --bin PATH [--mode doc|sdbql|cursor] [--isolation LEVEL] [--clients N] [--keys N] \
+         faults isolation --bin PATH [--mode doc|sdbql|cursor|driver] [--isolation LEVEL] [--clients N] [--keys N] \
          [--max-writes N] [--secs N] [--seed N] [--history FILE] [--port N] [--data DIR]\n  \
          faults cluster --bin PATH [--scenarios a,b|all] [--nodes N] [--clients N] [--warmup-secs N] \
          [--settle-secs N] [--seed N] [--port N] [--data DIR] [--out FILE]\n  \

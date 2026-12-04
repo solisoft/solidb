@@ -80,6 +80,8 @@ check() {
 check sdbql-serializable sdbql serializable serializable true
 check sdbql-repeatable_read sdbql repeatable_read serializable true
 check doc-serializable doc serializable serializable true
+check driver-serializable driver serializable serializable true
+check driver-repeatable_read driver repeatable_read serializable true
 check cursor-read_committed cursor read_committed serializable true
 # The control: read_committed lets a key read twice change (G-single) and
 # reads go unchecked (G2). Elle must see it.

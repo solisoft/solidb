@@ -57,7 +57,8 @@ run "corrupt-solistore" corrupt --engine solistore --kinds all --docs 3000 \
   --out "$OUT/corrupt-solistore.jsonl"
 
 for config in "solistore cursor read_committed" "solistore sdbql read_committed" \
-  "solistore sdbql serializable" "solistore doc serializable"; do
+  "solistore sdbql serializable" "solistore doc serializable" \
+  "solistore driver serializable"; do
   read -r engine mode level <<<"$config"
   name="isolation-$engine-$mode-$level"
   run "$name" isolation --engine "$engine" --mode "$mode" --isolation "$level" \
