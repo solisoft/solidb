@@ -476,6 +476,13 @@ A log is read up to its first record that fails its checksum: what was
 acknowledged after a damaged record is lost with it. That is the
 engine's contract (a bad sector in the log is a loss, not a wrong answer).
 
+### Migrations a node dies in, 2026-12-04 (card #1181)
+
+`shard-reshard-kill` (6 → 8 shards) and `shard-rebalance-kill` (n4 joins,
+then a rebalance) SIGKILL n2 300 ms into the migration and restart it 20 s
+later; the checks are the other shard scenarios'. First run on the build
+server: 0 violations each (53 s and 73 s).
+
 ## A power loss: `power.sh`
 
 `faults/power.sh <solidb> <lazyfs directory> [<output dir>]` runs `crash`

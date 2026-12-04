@@ -21,6 +21,8 @@
 //! | `shard-primary-crash` | SIGKILL of the node holding the most primaries; restarted 40 s later |
 //! | `shard-scale-in` | `POST /_api/cluster/remove-node` for n3, then n3 is stopped for good |
 //! | `shard-reshard` | the collection goes from 6 to 8 shards (`PUT …/properties`) |
+//! | `shard-reshard-kill` | the same, and n2 is killed 300 ms into it; restarted 20 s later (card #1181) |
+//! | `shard-rebalance-kill` | n4 joins, and n2 is killed 300 ms into the rebalance; restarted 20 s later (card #1181) |
 //!
 //! **Checks**, once the load has stopped and the cluster has had up to two
 //! minutes to settle:
@@ -66,6 +68,8 @@ pub const SCENARIOS: &[&str] = &[
     "shard-primary-crash",
     "shard-scale-in",
     "shard-reshard",
+    "shard-reshard-kill",
+    "shard-rebalance-kill",
 ];
 
 pub struct Opts {
@@ -508,6 +512,47 @@ async fn scenario(cluster: &mut Cluster, name: &str, opts: &Opts, report: &mut R
                 )
                 .await;
             note_call(report, "numShards 6 → 8", r);
+        }
+        // A migration a node dies in the middle of (card #1181): whether
+        // it completes or not, the checks must hold once n2 is back.
+        "shard-reshard-kill" | "shard-rebalance-kill" => {
+            if name == "shard-rebalance-kill" {
+                cluster.start(3, &http).await?;
+                wait_ready(&client, 3).await;
+                tokio::time::sleep(Duration::from_secs(15)).await;
+                load.live.lock().unwrap()[3] = true;
+                members.push(3);
+            }
+            let migration = {
+                let client = client.clone();
+                let rebalance = name == "shard-rebalance-kill";
+                tokio::spawn(async move {
+                    if rebalance {
+                        client
+                            .call(0, "POST", "/_api/cluster/rebalance", None)
+                            .await
+                    } else {
+                        client
+                            .call_ready(
+                                0,
+                                "PUT",
+                                &format!("/_api/database/{DB}/collection/{COLL}/properties"),
+                                Some(json!({"numShards": 8})),
+                            )
+                            .await
+                    }
+                })
+            };
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            load.live.lock().unwrap()[1] = false;
+            cluster.nodes[1].kill().await?;
+            report.stats["killed"] = json!("n2");
+            let answered = migration.await.map_err(|e| e.to_string())?;
+            note_call(report, "the migration n2 died in", answered);
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            cluster.start(1, &http).await?;
+            client.relogin_all();
+            load.live.lock().unwrap()[1] = true;
         }
         _ => unreachable!(),
     }
