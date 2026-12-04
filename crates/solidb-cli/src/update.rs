@@ -15,14 +15,21 @@ pub enum Updated {
 /// Update the binaries next to this one from the latest release.
 /// `SOLIDB_UPDATE_URL` names another releases listing (a mirror, or a test
 /// server: card #1187) than GitHub's.
+///
+/// The archive is installed only when the release publishes its SHA-256
+/// (`<asset>.sha256`) and the bytes downloaded match it (card #1232).
+/// `SOLIDB_UPDATE_UNVERIFIED=1` installs from a release that publishes no
+/// sum (those made before sums were published), never one whose sum
+/// differs.
 pub fn execute() -> anyhow::Result<()> {
     let api =
         std::env::var("SOLIDB_UPDATE_URL").unwrap_or_else(|_| GITHUB_API_RELEASES.to_string());
+    let unverified = std::env::var("SOLIDB_UPDATE_UNVERIFIED").as_deref() == Ok("1");
     let current_exe = std::env::current_exe()?;
     let exe_dir = current_exe
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Cannot determine executable directory"))?;
-    execute_with(&api, env!("CARGO_PKG_VERSION"), exe_dir).map(|_| ())
+    execute_with(&api, env!("CARGO_PKG_VERSION"), exe_dir, unverified).map(|_| ())
 }
 
 /// `x.y.z` as numbers, a pre-release suffix (`-rc1`) ignored; `None` when
@@ -42,9 +49,24 @@ fn is_newer(latest: &str, current: &str) -> bool {
     }
 }
 
+/// The SHA-256 of `bytes`, in lowercase hex.
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// [`execute`] from the releases listing at `api`, for a binary of
-/// `current_version` whose siblings live in `exe_dir`.
-pub fn execute_with(api: &str, current_version: &str, exe_dir: &Path) -> anyhow::Result<Updated> {
+/// `current_version` whose siblings live in `exe_dir`; `allow_unverified`
+/// installs from a release that publishes no sum.
+pub fn execute_with(
+    api: &str,
+    current_version: &str,
+    exe_dir: &Path,
+    allow_unverified: bool,
+) -> anyhow::Result<Updated> {
     println!("Current version: v{}", current_version);
     println!("Checking for updates...");
 
@@ -82,25 +104,56 @@ pub fn execute_with(api: &str, current_version: &str, exe_dir: &Path) -> anyhow:
     }
 
     let asset_name = get_asset_name()?;
-    let download_url = latest_release["assets"]
-        .as_array()
-        .and_then(|assets| {
+    let asset_url = |name: &str| {
+        latest_release["assets"].as_array().and_then(|assets| {
             assets.iter().find_map(|a| {
-                if a["name"].as_str() == Some(&asset_name) {
-                    a["browser_download_url"].as_str().map(|s| s.to_string())
+                if a["name"].as_str() == Some(name) {
+                    a["browser_download_url"].as_str().map(str::to_string)
                 } else {
                     None
                 }
             })
         })
-        .ok_or_else(|| {
-            anyhow::anyhow!("No release asset found for this platform ({})", asset_name)
-        })?;
+    };
+    let download_url = asset_url(&asset_name).ok_or_else(|| {
+        anyhow::anyhow!("No release asset found for this platform ({})", asset_name)
+    })?;
+    let sum_url = asset_url(&format!("{asset_name}.sha256"));
+    if sum_url.is_none() && !allow_unverified {
+        anyhow::bail!(
+            "The release publishes no checksum for {asset_name}: nothing was installed. \
+             Set SOLIDB_UPDATE_UNVERIFIED=1 to install it unverified."
+        );
+    }
 
     println!("Downloading {}...", asset_name);
 
     let response = client.get(&download_url).send()?.error_for_status()?;
     let bytes = response.bytes()?;
+
+    // Before anything is unpacked: the bytes are those the release
+    // published the sum of.
+    match sum_url {
+        Some(sum_url) => {
+            let published = client.get(&sum_url).send()?.error_for_status()?.text()?;
+            let want = published
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let got = sha256_hex(&bytes);
+            if want != got {
+                anyhow::bail!(
+                    "{asset_name} does not match its published SHA-256 ({want}, downloaded \
+                     {got}): nothing was installed"
+                );
+            }
+            println!("Verified SHA-256 {got}");
+        }
+        None => println!(
+            "Warning: installing {asset_name} unverified (the release publishes no checksum)"
+        ),
+    }
 
     let decoder = flate2::read::GzDecoder::new(&bytes[..]);
     let mut archive = tar::Archive::new(decoder);
@@ -200,13 +253,23 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
 
+    /// What the release says of its archive's SHA-256.
+    #[derive(Clone, Copy)]
+    enum Sum {
+        Right,
+        Wrong,
+        Absent,
+    }
+
     /// A release server on a free port: `/releases` lists one release of
     /// `tag` whose asset for this platform is `/asset.tar.gz`, holding
-    /// `files`. Serves `requests` requests, then stops.
+    /// `files`, with its sum as `sum` says. Serves `requests` requests,
+    /// then stops.
     fn release_server(
         tag: &str,
         files: &[(&str, &[u8])],
         asset: Option<&str>,
+        sum: Sum,
         requests: usize,
     ) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -229,19 +292,33 @@ mod tests {
         let asset = asset
             .map(str::to_string)
             .unwrap_or_else(|| get_asset_name().unwrap());
-        let listing = serde_json::json!([{
-            "tag_name": tag,
-            "prerelease": false,
-            "assets": [{"name": asset, "browser_download_url": format!("{base}/asset.tar.gz")}],
-        }])
-        .to_string();
+        let published = match sum {
+            Sum::Right => Some(sha256_hex(&archive)),
+            Sum::Wrong => Some("0".repeat(64)),
+            Sum::Absent => None,
+        };
+        let mut assets = vec![serde_json::json!({
+            "name": asset,
+            "browser_download_url": format!("{base}/asset.tar.gz"),
+        })];
+        if published.is_some() {
+            assets.push(serde_json::json!({
+                "name": format!("{asset}.sha256"),
+                "browser_download_url": format!("{base}/asset.tar.gz.sha256"),
+            }));
+        }
+        let listing = serde_json::json!([{"tag_name": tag, "prerelease": false, "assets": assets}])
+            .to_string();
         std::thread::spawn(move || {
             for stream in listener.incoming().take(requests) {
                 let mut stream = stream.unwrap();
                 let mut buf = [0u8; 4096];
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let request = String::from_utf8_lossy(&buf[..n]);
-                let body: Vec<u8> = if request.starts_with("GET /asset.tar.gz") {
+                let body: Vec<u8> = if request.starts_with("GET /asset.tar.gz.sha256") {
+                    format!("{}  asset.tar.gz\n", published.clone().unwrap_or_default())
+                        .into_bytes()
+                } else if request.starts_with("GET /asset.tar.gz") {
                     archive.clone()
                 } else {
                     listing.clone().into_bytes()
@@ -268,6 +345,14 @@ mod tests {
         assert!(!is_newer("nightly", "nightly"));
     }
 
+    #[test]
+    fn sha256_is_the_known_digest() {
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
     /// A newer release replaces the binaries it holds, executable, and
     /// nothing outside the directory: an entry named `../x` lands inside.
     #[test]
@@ -287,9 +372,10 @@ mod tests {
                 ("../escaped", b"x"),
             ],
             None,
-            2,
+            Sum::Right,
+            3,
         );
-        let done = execute_with(&api, "3.3.0", &bin).unwrap();
+        let done = execute_with(&api, "3.3.0", &bin, false).unwrap();
         assert_eq!(
             done,
             Updated::To("99.0.0".into(), vec!["solidb".into(), "solidb-dump".into()])
@@ -319,9 +405,9 @@ mod tests {
         for (tag, current) in [("v3.3.0", "3.3.0"), ("v3.2.0", "3.3.0")] {
             let dir = tempfile::tempdir().unwrap();
             std::fs::write(dir.path().join("solidb"), b"mine").unwrap();
-            let api = release_server(tag, &[("solidb", b"theirs")], None, 1);
+            let api = release_server(tag, &[("solidb", b"theirs")], None, Sum::Right, 1);
             assert_eq!(
-                execute_with(&api, current, dir.path()).unwrap(),
+                execute_with(&api, current, dir.path(), false).unwrap(),
                 Updated::AlreadyCurrent
             );
             assert_eq!(std::fs::read(dir.path().join("solidb")).unwrap(), b"mine");
@@ -338,17 +424,49 @@ mod tests {
             "v99.0.0",
             &[("solidb", b"theirs")],
             Some("solidb-plan9-mips.tar.gz"),
+            Sum::Right,
             1,
         );
-        let err = execute_with(&api, "3.3.0", dir.path())
+        let err = execute_with(&api, "3.3.0", dir.path(), false)
             .unwrap_err()
             .to_string();
         assert!(err.contains("No release asset"), "{err}");
-        let api = release_server("v99.0.0", &[("README", b"hello")], None, 2);
-        let err = execute_with(&api, "3.3.0", dir.path())
+        let api = release_server("v99.0.0", &[("README", b"hello")], None, Sum::Right, 3);
+        let err = execute_with(&api, "3.3.0", dir.path(), false)
             .unwrap_err()
             .to_string();
         assert!(err.contains("none of the binaries"), "{err}");
         assert_eq!(std::fs::read(dir.path().join("solidb")).unwrap(), b"mine");
+    }
+
+    /// An archive whose bytes are not those the release published the sum
+    /// of is refused before anything is unpacked, whatever is allowed; a
+    /// release with no sum is refused unless asked for (card #1232).
+    #[test]
+    fn the_archive_must_match_its_published_sum() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("solidb"), b"mine").unwrap();
+        for allow in [false, true] {
+            let api = release_server("v99.0.0", &[("solidb", b"theirs")], None, Sum::Wrong, 3);
+            let err = execute_with(&api, "3.3.0", dir.path(), allow)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("does not match its published SHA-256"),
+                "{err}"
+            );
+        }
+        assert_eq!(std::fs::read(dir.path().join("solidb")).unwrap(), b"mine");
+
+        let api = release_server("v99.0.0", &[("solidb", b"theirs")], None, Sum::Absent, 1);
+        let err = execute_with(&api, "3.3.0", dir.path(), false)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("publishes no checksum"), "{err}");
+        assert_eq!(std::fs::read(dir.path().join("solidb")).unwrap(), b"mine");
+
+        let api = release_server("v99.0.0", &[("solidb", b"theirs")], None, Sum::Absent, 2);
+        execute_with(&api, "3.3.0", dir.path(), true).unwrap();
+        assert_eq!(std::fs::read(dir.path().join("solidb")).unwrap(), b"theirs");
     }
 }

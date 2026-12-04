@@ -497,6 +497,8 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           tar -czf ${{ matrix.artifact }}.tar.gz -C target/${{ matrix.target }}/release solidb solidb-dump solidb-restore
+          # The sum `solidb update` checks before it unpacks anything (card #1232).
+          shasum -a 256 ${{ matrix.artifact }}.tar.gz > ${{ matrix.artifact }}.tar.gz.sha256
 
       # The notification-area icon and the Windows service (tray/, outside
       # the workspace). Built from the repository's root, so they take the
@@ -551,7 +553,7 @@ jobs:
         if: runner.os != 'Windows'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload --clobber ${{ github.ref_name }} ${{ matrix.artifact }}.tar.gz
+        run: gh release upload --clobber ${{ github.ref_name }} ${{ matrix.artifact }}.tar.gz ${{ matrix.artifact }}.tar.gz.sha256
 
       - name: Upload to release (Windows)
         if: runner.os == 'Windows'
