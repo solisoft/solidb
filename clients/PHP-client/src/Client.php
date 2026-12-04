@@ -237,13 +237,19 @@ class Client
 
     /**
      * `$values` as a MessagePack map, even when empty (an empty PHP array packs
-     * as an array). The `(object)` cast this replaces only works with
-     * ext-msgpack: rybakit/msgpack, the required dependency, refuses stdClass,
-     * so every query and explain failed without the extension.
+     * as an array). rybakit/msgpack is told so with its Map type, as it
+     * refuses stdClass. ext-msgpack packs an associative array as a map, and
+     * an object as a map whose first key is nil, holding the class name: the
+     * server, wanting string keys, refused every query ("invalid type: unit
+     * value, expected a string", card #1233). There the array goes as it is,
+     * and an empty one is left out (`null`: no bind variables).
      */
     private function asMap(array $values)
     {
-        return $this->packer ? new \MessagePack\Type\Map($values) : (object) $values;
+        if ($this->packer) {
+            return new \MessagePack\Type\Map($values);
+        }
+        return $values === [] ? null : $values;
     }
 
     private function unpack($data)
