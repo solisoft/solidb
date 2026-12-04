@@ -1,12 +1,16 @@
 //! The other kinds of write `faults crash` kills mid-way (card #1179):
-//! SDBQL statements that insert many documents, columnar inserts, and an
-//! index built while writes run.
+//! SDBQL statements that insert, update and remove many documents,
+//! columnar inserts, a counter, a TTL index, and an index built while
+//! writes run.
 //!
 //! One mixed writer a cycle, sequential:
 //!
 //! - **bulk**: `FOR i IN 0..49 INSERT … INTO bulk`, one statement a batch.
 //!   A statement is all or nothing: after the restart each batch is there
 //!   whole or not at all, and every acknowledged one is there.
+//! - **bulk update and remove**: a statement sets `u: 1` on the previous
+//!   bulk batch, whole or not at all; another inserts a batch into `gone`
+//!   and one removes the batch before it, whole or not at all.
 //! - **columnar**: 20 rows a call into the columnar collection `col`, each
 //!   row naming its batch. The same rule: a batch whole or absent, every
 //!   acknowledged one whole.
@@ -33,6 +37,14 @@ pub struct Mixed {
     pub id: String,
     pub bulk_acked: Vec<u64>,
     pub bulk_unknown: Option<u64>,
+    /// Batches of `bulk` a statement updated (`u: 1` on all 50).
+    pub updated_acked: Vec<u64>,
+    pub update_unknown: Option<u64>,
+    /// Batches of `gone` inserted, and those a statement removed.
+    pub gone_acked: Vec<u64>,
+    pub gone_unknown: Option<u64>,
+    pub removed_acked: Vec<u64>,
+    pub remove_unknown: Option<u64>,
     pub rows_acked: Vec<u64>,
     pub rows_unknown: Option<u64>,
     /// The index built this cycle, and whether its creation was answered.
@@ -50,6 +62,9 @@ async fn connect(addr: &str) -> Res<SoliDBClient> {
 pub async fn setup(addr: &str, http: &reqwest::Client, url: &str, token: &str) -> Res<()> {
     let mut c = connect(addr).await?;
     c.create_collection(DB, "bulk", None).await?;
+    c.create_collection(DB, "gone", None).await?;
+    c.create_index(DB, "gone", "idx_gone_i", vec!["i".into()], false, false)
+        .await?;
     // A TTL index that expires nothing within a run, and a gapless counter.
     for (path, body) in [
         (
@@ -136,6 +151,61 @@ pub async fn writer(
                 break;
             }
         }
+        // A statement updates the previous batch whole; another inserts a
+        // batch into `gone` and one removes the batch before it.
+        let steps: Vec<(&str, String, Option<u64>)> = {
+            let mut steps = Vec::new();
+            if seq > 0 {
+                steps.push((
+                    "update",
+                    "FOR d IN bulk FILTER d.w == @w AND d.b == @b UPDATE d WITH {u: 1} IN bulk"
+                        .to_string(),
+                    Some(seq - 1),
+                ));
+            }
+            steps.push((
+                "gone",
+                format!(
+                    "FOR i IN 0..{} INSERT {{_key: CONCAT(@w, \"-\", @b, \"-\", i), w: @w, b: @b, i}} INTO gone",
+                    BULK - 1
+                ),
+                Some(seq),
+            ));
+            if seq > 0 {
+                steps.push((
+                    "remove",
+                    "FOR d IN gone FILTER d.w == @w AND d.b == @b REMOVE d IN gone".to_string(),
+                    Some(seq - 1),
+                ));
+            }
+            steps
+        };
+        let mut stopped = false;
+        for (what, q, b) in steps {
+            let b = b.unwrap_or(seq);
+            let vars = [("w".to_string(), json!(id)), ("b".to_string(), json!(b))]
+                .into_iter()
+                .collect();
+            let (acked, unknown) = match what {
+                "update" => (&mut w.updated_acked, &mut w.update_unknown),
+                "gone" => (&mut w.gone_acked, &mut w.gone_unknown),
+                _ => (&mut w.removed_acked, &mut w.remove_unknown),
+            };
+            match c.query_with_cache(DB, &q, Some(vars), false).await {
+                Ok(_) => acked.push(b),
+                Err(e) => {
+                    *unknown = Some(b);
+                    if killed.get().is_none() {
+                        w.stopped_before_kill = Some(format!("{what} {b}: {e}"));
+                    }
+                    stopped = true;
+                    break;
+                }
+            }
+        }
+        if stopped {
+            break;
+        }
         let rows: Vec<Value> = (0..ROWS)
             .map(|i| json!({"w": id, "b": seq, "i": i}))
             .collect();
@@ -193,17 +263,35 @@ pub async fn check(
         let rows = c
             .query_with_cache(
                 DB,
-                "FOR d IN bulk FILTER d.w == @w COLLECT b = d.b WITH COUNT INTO n RETURN [b, n]",
+                "FOR d IN bulk FILTER d.w == @w COLLECT b = d.b AGGREGATE n = COUNT(1), up = SUM(d.u == 1 ? 1 : 0) RETURN [b, n, up]",
                 Some([("w".to_string(), json!(w.id))].into_iter().collect()),
                 false,
             )
             .await?;
         let mut present = std::collections::BTreeMap::new();
         for r in rows {
-            present.insert(
-                r[0].as_u64().unwrap_or(u64::MAX),
-                r[1].as_u64().unwrap_or(0),
-            );
+            let b = r[0].as_u64().unwrap_or(u64::MAX);
+            let up = r[2].as_u64().unwrap_or(0);
+            // An UPDATE statement is all or nothing too.
+            if up != 0 && up != BULK {
+                v.push(format!(
+                    "{}: bulk batch {b} has {up} of its {BULK} documents updated",
+                    w.id
+                ));
+            }
+            if w.updated_acked.contains(&b) && up != BULK {
+                v.push(format!(
+                    "{}: the acknowledged update of bulk batch {b} is gone",
+                    w.id
+                ));
+            }
+            if up == BULK && !w.updated_acked.contains(&b) && w.update_unknown != Some(b) {
+                v.push(format!(
+                    "{}: bulk batch {b} is updated but no update was sent",
+                    w.id
+                ));
+            }
+            present.insert(b, r[1].as_u64().unwrap_or(0));
         }
         for (b, n) in &present {
             if *n != BULK {
@@ -225,6 +313,49 @@ pub async fn check(
             }
         }
         bulk_batches += present.len();
+
+        // `gone`: inserted batches whole, removed ones absent whole.
+        let rows = c
+            .query_with_cache(
+                DB,
+                "FOR d IN gone FILTER d.w == @w COLLECT b = d.b WITH COUNT INTO n RETURN [b, n]",
+                Some([("w".to_string(), json!(w.id))].into_iter().collect()),
+                false,
+            )
+            .await?;
+        let mut gone = std::collections::BTreeMap::new();
+        for r in rows {
+            gone.insert(
+                r[0].as_u64().unwrap_or(u64::MAX),
+                r[1].as_u64().unwrap_or(0),
+            );
+        }
+        for (b, n) in &gone {
+            if *n != BULK {
+                v.push(format!(
+                    "{}: gone batch {b} holds {n} of its {BULK} documents",
+                    w.id
+                ));
+            }
+            if w.removed_acked.contains(b) {
+                v.push(format!(
+                    "{}: gone batch {b} was removed, acknowledged, and is back",
+                    w.id
+                ));
+            }
+            if !w.gone_acked.contains(b) && w.gone_unknown != Some(*b) {
+                v.push(format!(
+                    "{}: gone batch {b} is there but was never sent",
+                    w.id
+                ));
+            }
+        }
+        for b in &w.gone_acked {
+            let removed = w.removed_acked.contains(b) || w.remove_unknown == Some(*b);
+            if !removed && !gone.contains_key(b) {
+                v.push(format!("{}: acknowledged gone batch {b} is missing", w.id));
+            }
+        }
 
         // Columnar rows per batch.
         let r = http

@@ -236,6 +236,8 @@ pub async fn run(server: &mut Server, opts: Opts, out: &mut dyn std::io::Write) 
             },
             "mixed": mixed_history.last().map(|m| json!({
                 "bulk_acked": m.bulk_acked.len(),
+                "updated_acked": m.updated_acked.len(),
+                "removed_acked": m.removed_acked.len(),
                 "columnar_acked": m.rows_acked.len(),
                 "index": m.index,
                 "stopped_before_kill": m.stopped_before_kill,
