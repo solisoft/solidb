@@ -38,6 +38,10 @@ pub struct IndexMetaSnapshot {
     /// The top-level fields any of the definitions above reads: see
     /// [`Collection::indexed_view`].
     pub read_fields: Vec<String>,
+    /// The collection's [`GENERATIONS`] count when the definitions were
+    /// read: two snapshots of one collection with the same count hold the
+    /// same definitions.
+    pub generation: u64,
 }
 
 impl IndexMetaSnapshot {
@@ -85,6 +89,15 @@ type CacheKey = (usize, u64);
 
 static INDEX_META_CACHE: Lazy<DashMap<CacheKey, CacheEntry>> = Lazy::new(DashMap::new);
 
+/// Moved by each invalidation of one column family: unlike
+/// [`META_EPOCH`], an index changed in another collection or another engine
+/// leaves it alone.
+static GENERATIONS: Lazy<DashMap<CacheKey, u64>> = Lazy::new(DashMap::new);
+
+fn generation(key: &CacheKey) -> u64 {
+    GENERATIONS.get(key).map_or(0, |g| *g)
+}
+
 /// Moved by every invalidation. A snapshot is served only under the epoch it
 /// was read at, so one whose read raced an index change — loaded before the
 /// change, stored after the invalidation — is never served.
@@ -98,7 +111,11 @@ fn cache_key(db: &DB, cf_name: &str) -> CacheKey {
 /// anything that creates or drops an index — or the CF itself, so a
 /// same-name recreate cannot serve the previous incarnation's definitions.
 pub fn invalidate_index_meta(db: &DB, cf_name: &str) {
-    INDEX_META_CACHE.remove(&cache_key(db, cf_name));
+    let key = cache_key(db, cf_name);
+    // Before the snapshot goes: a load that misses the cache from here on
+    // reads the new count.
+    *GENERATIONS.entry(key).or_insert(0) += 1;
+    INDEX_META_CACHE.remove(&key);
     META_EPOCH.fetch_add(1, Ordering::AcqRel);
 }
 
@@ -122,7 +139,12 @@ impl Collection {
         }
 
         let cf = self.ks.handle(&self.db)?;
-        let mut snapshot = IndexMetaSnapshot::default();
+        // Read before the definitions: an invalidation during the load
+        // leaves this snapshot with the older count.
+        let mut snapshot = IndexMetaSnapshot {
+            generation: generation(&key),
+            ..IndexMetaSnapshot::default()
+        };
 
         macro_rules! load {
             ($prefix:expr, $target:expr) => {
@@ -172,13 +194,17 @@ impl Collection {
     /// entries from `seen` before taking its keys' locks checks this under
     /// them, and stages again if not: an index published in between would
     /// otherwise miss its documents, the build having waited only for the
-    /// keys held when it published. A snapshot read again for another
-    /// reason (an index changed elsewhere) also fails it: staging again is
-    /// only work.
+    /// keys held when it published. A snapshot read again because an index
+    /// changed elsewhere (the cache's epoch is global) has this collection's
+    /// count still, and passes: it failed before, which sent every raw write
+    /// of the driver racing an index change in any other collection or
+    /// engine down the decoded path, and made the driver's tests flaky.
     pub fn index_meta_is(&self, seen: Option<&IndexMetaSnapshot>) -> bool {
         match (seen, self.index_meta()) {
             (None, None) => true,
-            (Some(seen), Some(now)) => std::ptr::eq(seen, Arc::as_ptr(&now)),
+            (Some(seen), Some(now)) => {
+                std::ptr::eq(seen, Arc::as_ptr(&now)) || seen.generation == now.generation
+            }
             _ => false,
         }
     }
@@ -477,5 +503,45 @@ mod tests {
 
         coll.drop_index("a").unwrap();
         assert!(coll.index_meta().unwrap().read_fields.is_empty());
+    }
+
+    /// A snapshot stays this collection's definitions when an index changes
+    /// in another collection or another engine, and stops being them when
+    /// one changes here (the driver's raw writes depend on both).
+    #[test]
+    fn a_snapshot_is_current_until_its_own_collection_changes() {
+        let index = |coll: &Collection, name: &str| {
+            coll.create_index(
+                name.to_string(),
+                vec![name.to_string()],
+                IndexType::Hash,
+                false,
+            )
+            .unwrap();
+        };
+        let dir = tempfile::TempDir::new().unwrap();
+        let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+        engine.create_collection("mine".to_string(), None).unwrap();
+        engine.create_collection("other".to_string(), None).unwrap();
+        let mine = engine.get_collection("mine").unwrap();
+        let other = engine.get_collection("other").unwrap();
+        index(&mine, "a");
+        let seen = mine.index_meta().unwrap();
+
+        index(&other, "b");
+        let elsewhere = tempfile::TempDir::new().unwrap();
+        let engine2 = StorageEngine::new(elsewhere.path().to_str().unwrap()).unwrap();
+        engine2.create_collection("mine".to_string(), None).unwrap();
+        index(&engine2.get_collection("mine").unwrap(), "c");
+        assert!(
+            mine.index_meta_is(Some(&seen)),
+            "an index changed elsewhere"
+        );
+
+        index(&mine, "d");
+        assert!(!mine.index_meta_is(Some(&seen)), "an index added here");
+        let seen = mine.index_meta().unwrap();
+        mine.drop_index("d").unwrap();
+        assert!(!mine.index_meta_is(Some(&seen)), "an index dropped here");
     }
 }
