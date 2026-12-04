@@ -111,12 +111,9 @@ pub const SCENARIOS: &[&str] = &[
     "rolling-upgrade",
 ];
 
-/// Scenarios `--scenarios all` leaves out: `writer-cut` and `replica-cut`
-/// find card #1231 (no commit while a partition isolates the writer, or for
-/// 14.5 s a replica) and would fail every night until it is settled;
-/// `rolling-upgrade` needs `--old-bin` (card #1214). Asked for by name, they
-/// run.
-pub const NOT_IN_ALL: &[&str] = &["writer-cut", "replica-cut", "rolling-upgrade"];
+/// Scenarios `--scenarios all` leaves out: `rolling-upgrade` needs
+/// `--old-bin` (card #1214), and runs with it.
+pub const NOT_IN_ALL: &[&str] = &["rolling-upgrade"];
 
 /// The scenarios whose nodes talk to each other through relays the
 /// harness cuts or slows (`netproxy`, card #1181).

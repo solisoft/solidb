@@ -84,6 +84,8 @@ pub async fn await_majority(
     {
         return Ok(());
     }
+    // Nobody pulls this writer's commits: another must write (card #1231).
+    manager.step_down();
     Err(DbError::Timeout(format!(
         "the commit is stored on the writer node, but no majority of the cluster had it \
          after {:?}: if the writer is replaced now, it is set aside; read before retrying",

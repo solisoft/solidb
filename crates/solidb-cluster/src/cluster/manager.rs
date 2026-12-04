@@ -258,6 +258,16 @@ impl ClusterManager {
                 .into_iter()
                 .flatten()
                 .collect();
+            let took = asked.elapsed();
+            if took > super::election::TICK {
+                tracing::debug!(
+                    "writer election: a round ({}) took {:?}, {} answer(s) of {} peer(s)",
+                    if req.renew { "renewal" } else { "candidacy" },
+                    took,
+                    answers.len(),
+                    peers.len()
+                );
+            }
             self.election.on_answers(
                 &req,
                 asked,
@@ -298,6 +308,12 @@ impl ClusterManager {
     /// Whether this node can tell set-aside commits from the others yet.
     pub fn knows_fences(&self) -> bool {
         self.cluster_size() <= 1 || self.election.knows_fences()
+    }
+
+    /// Give up the writer's lease: this node's commits no longer reach a
+    /// majority (card #1231).
+    pub fn step_down(&self) {
+        self.election.step_down(std::time::Instant::now());
     }
 
     /// Have this node pull from its peers now.

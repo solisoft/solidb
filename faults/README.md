@@ -358,10 +358,15 @@ is one way: nobody reaches the node, which still reaches the others.
 | `replica-cut` (20 s) | 1 | 14.5 s without a committed transfer, over the 12 s bound |
 | `writer-cut` (45 s) | 1 | 45.2 s without a committed transfer: no failover |
 
-Data stayed consistent in all four. The two availability findings are
-card #1231 (the writer's cut may partly be the harness: a node may reach
-itself through its own relay); until it is settled, `--scenarios all`
-leaves them out (`NOT_IN_ALL`).
+Data stayed consistent in all four. The two availability findings were
+card #1231, fixed: a writer whose lease still runs refuses candidates (its
+promise to itself had lapsed, and an unreachable node got its vote); a
+node that still hears a live leader votes for no one else; a failed
+candidacy gives its term back (an isolated node's term climbed to 62 and
+dethroned the writer when the link came back); a writer whose commits no
+longer reach a majority steps down. After it, all eleven scenarios pass:
+`writer-cut` and `replica-cut` with 0 violations, and they are back in
+`--scenarios all`.
 
 ## `shards`
 
