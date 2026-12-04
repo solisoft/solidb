@@ -58,9 +58,9 @@ fn usage() -> ! {
          [--port N] [--data DIR] [--out FILE]\n  faults probe-client-tx --bin PATH [--port N] [--data DIR]\n  \
          faults isolation --bin PATH [--mode doc|sdbql|cursor|driver] [--isolation LEVEL] [--clients N] [--keys N] \
          [--max-writes N] [--secs N] [--seed N] [--history FILE] [--port N] [--data DIR]\n  \
-         faults cluster --bin PATH [--scenarios a,b|all] [--nodes N] [--clients N] [--warmup-secs N] \
+         faults cluster --bin PATH [--scenarios a,b|all] [--old-bin PATH] [--nodes N] [--clients N] [--warmup-secs N] \
          [--settle-secs N] [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
-         faults shards --bin PATH [--scenarios a,b|all] [--writers N] [--warmup-secs N] \
+         faults shards --bin PATH [--scenarios a,b|all] [--old-bin PATH] [--writers N] [--warmup-secs N] \
          [--settle-secs N] [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
          faults zones --bin PATH [--scenarios a,b|all] [--writers N] [--warmup-secs N] \
          [--seed N] [--port N] [--data DIR] [--out FILE]\n  \
@@ -207,7 +207,10 @@ async fn main() -> Res<()> {
             let scenarios = match get("scenarios", "all").as_str() {
                 "all" => cluster::SCENARIOS
                     .iter()
-                    .filter(|s| !cluster::NOT_IN_ALL.contains(s))
+                    .filter(|s| {
+                        !cluster::NOT_IN_ALL.contains(s)
+                            || (**s == "rolling-upgrade" && opt.contains_key("old-bin"))
+                    })
                     .map(|s| s.to_string())
                     .collect(),
                 list => list.split(',').map(str::to_string).collect(),
@@ -221,6 +224,7 @@ async fn main() -> Res<()> {
                 warmup: std::time::Duration::from_secs(num("warmup-secs", 5)),
                 settle: std::time::Duration::from_secs(num("settle-secs", 20)),
                 env: server.env.clone(),
+                old_bin: opt.get("old-bin").map(PathBuf::from),
             };
             let mut out: Box<dyn std::io::Write> = match opt.get("out") {
                 Some(p) => Box::new(std::fs::File::create(p)?),
@@ -237,7 +241,12 @@ async fn main() -> Res<()> {
         }
         "shards" => {
             let scenarios = match get("scenarios", "all").as_str() {
-                "all" => shards::SCENARIOS.iter().map(|s| s.to_string()).collect(),
+                // The rolling upgrade runs only with the release to start from.
+                "all" => shards::SCENARIOS
+                    .iter()
+                    .filter(|s| **s != "shard-rolling-upgrade" || opt.contains_key("old-bin"))
+                    .map(|s| s.to_string())
+                    .collect(),
                 list => list.split(',').map(str::to_string).collect(),
             };
             let opts = shards::Opts {
@@ -248,6 +257,7 @@ async fn main() -> Res<()> {
                 warmup: std::time::Duration::from_secs(num("warmup-secs", 5)),
                 settle: std::time::Duration::from_secs(num("settle-secs", 20)),
                 env: server.env.clone(),
+                old_bin: opt.get("old-bin").map(PathBuf::from),
             };
             let mut out: Box<dyn std::io::Write> = match opt.get("out") {
                 Some(p) => Box::new(std::fs::File::create(p)?),

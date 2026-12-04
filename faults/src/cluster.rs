@@ -31,6 +31,7 @@
 //! | `writer-cut` | nobody reaches the writer for 45 s (it still reaches the others) | links healed |
 //! | `replica-cut` | nobody reaches a replica for 20 s | links healed |
 //! | `slow-links` | 150 ms added to every chunk between nodes for 30 s | delay removed |
+//! | `rolling-upgrade` | all nodes on `--old-bin`, then each stopped and restarted on this build in turn, the writer last | — |
 //! | `flapping` | a replica unreachable 1.5 s out of every 3, ten times | links healed |
 //!
 //! The last four put a relay (`netproxy`) in front of every node: each
@@ -107,12 +108,15 @@ pub const SCENARIOS: &[&str] = &[
     "replica-cut",
     "slow-links",
     "flapping",
+    "rolling-upgrade",
 ];
 
-/// Scenarios `--scenarios all` leaves out: they find card #1231 (no commit
-/// while a partition isolates the writer, or for 14.5 s a replica) and
-/// would fail every night until it is settled. Asked for by name, they run.
-pub const NOT_IN_ALL: &[&str] = &["writer-cut", "replica-cut"];
+/// Scenarios `--scenarios all` leaves out: `writer-cut` and `replica-cut`
+/// find card #1231 (no commit while a partition isolates the writer, or for
+/// 14.5 s a replica) and would fail every night until it is settled;
+/// `rolling-upgrade` needs `--old-bin` (card #1214). Asked for by name, they
+/// run.
+pub const NOT_IN_ALL: &[&str] = &["writer-cut", "replica-cut", "rolling-upgrade"];
 
 /// The scenarios whose nodes talk to each other through relays the
 /// harness cuts or slows (`netproxy`, card #1181).
@@ -129,6 +133,8 @@ pub struct Opts {
     /// Load after the recovery.
     pub settle: Duration,
     pub env: Vec<(String, String)>,
+    /// The previous release's binary, for `rolling-upgrade` (card #1214).
+    pub old_bin: Option<std::path::PathBuf>,
 }
 
 pub async fn run(bin: &Path, root: &Path, opts: &Opts, out: &mut dyn std::io::Write) -> Res<usize> {
@@ -148,7 +154,16 @@ pub async fn run(bin: &Path, root: &Path, opts: &Opts, out: &mut dyn std::io::Wr
         if RELAYED.contains(&name.as_str()) {
             cluster.relay(opts.base_port).await?;
         }
-        let report = match scenario(&mut cluster, name, opts).await {
+        if name == "rolling-upgrade" {
+            let old = opts
+                .old_bin
+                .as_ref()
+                .ok_or("rolling-upgrade needs --old-bin, the previous release's solidb")?;
+            for node in &mut cluster.nodes {
+                node.bin = old.clone();
+            }
+        }
+        let report = match scenario(&mut cluster, name, opts, bin).await {
             Ok(report) => report,
             Err(e) => {
                 let mut logs = String::new();
@@ -319,7 +334,8 @@ fn hex(bytes: &[u8]) -> String {
 
 // ---------------------------------------------------------------- scenario
 
-async fn scenario(cluster: &mut Cluster, name: &str, opts: &Opts) -> Res<Report> {
+async fn scenario(cluster: &mut Cluster, name: &str, opts: &Opts, bin: &Path) -> Res<Report> {
+    let bin_now = bin.to_path_buf();
     let http = reqwest::Client::builder()
         .timeout(REQUEST_TIMEOUT)
         .pool_max_idle_per_host(32)
@@ -409,6 +425,28 @@ async fn scenario(cluster: &mut Cluster, name: &str, opts: &Opts) -> Res<Report>
             tokio::time::sleep(Duration::from_secs(30)).await;
             for relay in &cluster.relays {
                 relay.delay(Duration::ZERO);
+            }
+        }
+        // Every node starts on the previous release; one after the other,
+        // each is stopped and started again on this build, under load: the
+        // cluster runs mixed (N−1 and N) between the first and the last
+        // (card #1214).
+        "rolling-upgrade" => {
+            let order: Vec<usize> = (0..cluster.nodes.len())
+                .filter(|i| *i != writer)
+                .chain(std::iter::once(writer))
+                .collect();
+            for i in order {
+                let clean = cluster.nodes[i].stop(Duration::from_secs(30)).await?;
+                if !clean {
+                    report.violations.push(format!(
+                        "n{} (previous release) did not stop within 30 s of a SIGTERM",
+                        i + 1
+                    ));
+                }
+                cluster.nodes[i].bin = bin_now.clone();
+                cluster.start(i, &http).await?;
+                tokio::time::sleep(Duration::from_secs(10)).await;
             }
         }
         "flapping" => {

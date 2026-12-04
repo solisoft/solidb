@@ -51,9 +51,27 @@ impl Relay {
                 }
                 let state = state.clone();
                 tokio::spawn(async move {
-                    let Ok(outbound) = TcpStream::connect(("127.0.0.1", target)).await else {
+                    // The node is dialled once the client has spoken, as a
+                    // direct connection would reach it: a connection opened
+                    // and left idle (a pooled one) would otherwise reach the
+                    // node with nothing to read, and the node drops it after
+                    // its protocol detection times out, failing the next
+                    // request sent on it.
+                    let mut inbound = inbound;
+                    let mut first = vec![0u8; 64 * 1024];
+                    let n = match inbound.read(&mut first).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => n,
+                    };
+                    if state.cut.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    let Ok(mut outbound) = TcpStream::connect(("127.0.0.1", target)).await else {
                         return;
                     };
+                    if outbound.write_all(&first[..n]).await.is_err() {
+                        return;
+                    }
                     let epoch = state.epoch.load(Ordering::SeqCst);
                     let (ri, wi) = inbound.into_split();
                     let (ro, wo) = outbound.into_split();

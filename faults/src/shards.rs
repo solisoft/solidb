@@ -22,6 +22,7 @@
 //! | `shard-scale-in` | `POST /_api/cluster/remove-node` for n3, then n3 is stopped for good |
 //! | `shard-reshard` | the collection goes from 6 to 8 shards (`PUT …/properties`) |
 //! | `shard-reshard-kill` | the same, and n2 is killed 300 ms into it; restarted 20 s later (card #1181) |
+//! | `shard-rolling-upgrade` | n1..n3 start on `--old-bin`, then each is restarted on this build in turn (card #1214) |
 //! | `shard-rebalance-kill` | n4 joins, and n2 is killed 300 ms into the rebalance; restarted 20 s later (card #1181) |
 //!
 //! **Checks**, once the load has stopped and the cluster has had up to two
@@ -30,7 +31,8 @@
 //!   every acknowledged key once, at its last acknowledged version or a
 //!   later one that was sent, and nothing that was refused;
 //! - *counts*: each node's count of `items` equals the documents its query
-//!   returns;
+//!   returns, and a `COLLECT AGGREGATE` count and sum through it agree with
+//!   them (card #1214);
 //! - *one placement*: every node reports the same primary and replicas for
 //!   each shard (`…/sharding`);
 //! - *copies agree*: every node that holds a shard holds the same keys at
@@ -70,6 +72,7 @@ pub const SCENARIOS: &[&str] = &[
     "shard-reshard",
     "shard-reshard-kill",
     "shard-rebalance-kill",
+    "shard-rolling-upgrade",
 ];
 
 pub struct Opts {
@@ -80,6 +83,9 @@ pub struct Opts {
     pub warmup: Duration,
     pub settle: Duration,
     pub env: Vec<(String, String)>,
+    /// The previous release's binary, for `shard-rolling-upgrade` (card
+    /// #1214).
+    pub old_bin: Option<std::path::PathBuf>,
 }
 
 pub async fn run(bin: &Path, root: &Path, opts: &Opts, out: &mut dyn std::io::Write) -> Res<usize> {
@@ -98,7 +104,16 @@ pub async fn run(bin: &Path, root: &Path, opts: &Opts, out: &mut dyn std::io::Wr
         let mut cluster =
             Cluster::with_nodes(bin, &dir, 4, 3, opts.base_port, opts.seed, &opts.env)?;
         let mut report = Report::new(name);
-        if let Err(e) = scenario(&mut cluster, name, opts, &mut report).await {
+        if name == "shard-rolling-upgrade" {
+            let old = opts
+                .old_bin
+                .as_ref()
+                .ok_or("shard-rolling-upgrade needs --old-bin, the previous release's solidb")?;
+            for node in &mut cluster.nodes {
+                node.bin = old.clone();
+            }
+        }
+        if let Err(e) = scenario(&mut cluster, name, opts, &mut report, bin).await {
             let mut logs = String::new();
             for node in &cluster.nodes {
                 logs.push_str(&format!(
@@ -422,7 +437,13 @@ impl Load {
 
 // ---------------------------------------------------------------- scenario
 
-async fn scenario(cluster: &mut Cluster, name: &str, opts: &Opts, report: &mut Report) -> Res<()> {
+async fn scenario(
+    cluster: &mut Cluster,
+    name: &str,
+    opts: &Opts,
+    report: &mut Report,
+    bin: &Path,
+) -> Res<()> {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .pool_max_idle_per_host(32)
@@ -512,6 +533,25 @@ async fn scenario(cluster: &mut Cluster, name: &str, opts: &Opts, report: &mut R
                 )
                 .await;
             note_call(report, "numShards 6 → 8", r);
+        }
+        // The three nodes started on the previous release, each in turn
+        // restarted on this build under load (card #1214).
+        "shard-rolling-upgrade" => {
+            for i in 0..3 {
+                load.live.lock().unwrap()[i] = false;
+                let clean = cluster.nodes[i].stop(Duration::from_secs(30)).await?;
+                if !clean {
+                    report.violations.push(format!(
+                        "n{} (previous release) did not stop within 30 s of a SIGTERM",
+                        i + 1
+                    ));
+                }
+                cluster.nodes[i].bin = bin.to_path_buf();
+                cluster.start(i, &http).await?;
+                client.relogin_all();
+                load.live.lock().unwrap()[i] = true;
+                tokio::time::sleep(Duration::from_secs(10)).await;
+            }
         }
         // A migration a node dies in the middle of (card #1181): whether
         // it completes or not, the checks must hold once n2 is back.
@@ -980,6 +1020,27 @@ async fn check_once(client: &Client, load: &Load, members: &[usize]) -> Vec<Stri
                     Some(c) if c == returned => {}
                     other => v.push(format!(
                         "n{}: count of {COLL} is {other:?}, its query returns {returned}",
+                        node + 1
+                    )),
+                }
+                // A sharded aggregation through this node: what its scan
+                // returns, folded on every shard and merged (card #1214).
+                let versions: u64 = view.values().flatten().sum();
+                match client
+                    .query(
+                        node,
+                        &format!(
+                            "FOR d IN {COLL} COLLECT AGGREGATE n = COUNT(1), s = SUM(d.v) RETURN [n, s]"
+                        ),
+                    )
+                    .await
+                {
+                    Ok(rows)
+                        if rows.first().is_some_and(|r| {
+                            r[0].as_u64() == Some(returned) && r[1].as_u64() == Some(versions)
+                        }) => {}
+                    other => v.push(format!(
+                        "n{}: COLLECT AGGREGATE over {COLL} gives {other:?}, its scan holds {returned} documents of versions summing to {versions}",
                         node + 1
                     )),
                 }
