@@ -728,6 +728,13 @@ mod tests {
         let (got, tree) = folded("RETURN \"2024-03-01\" |> DATE_YEAR()", none.clone());
         assert_eq!(got, 1, "{tree}");
         assert!(holds(&tree, &json!(2024)), "{tree}");
+        // With an argument of its own as well: the piped value is one more,
+        // not one fewer (a DATE_ call without its timestamp does not fold).
+        let (got, tree) = folded(
+            "RETURN \"2024-03-17\" |> DATE_TRUNC(\"month\")",
+            none.clone(),
+        );
+        assert_eq!(got, 1, "{tree}");
         // A result past the budget is not inlined.
         let commas = ",".repeat(MAX_FOLDED_NODES);
         let (got, _) = folded("RETURN SPLIT(@s, \",\")", json!({"s": commas}));

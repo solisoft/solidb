@@ -13,4 +13,13 @@ exclude_re = [
     # differs.
     "replace &= with \\|= in Folder<'_, '_>::expr",
     "replace && with \\|\\| in Folder<'_, '_>::expr",
+    # Folder::expr: without its arm, a Variable falls to `_ => false`, the
+    # same answer.
+    "delete match arm Expression::Variable\\(_\\) in Folder<'_, '_>::expr",
+    # guards.rs, collection_allows_fast_path: not equivalent, but killed
+    # outside the package `scripts/mutants.sh guards` runs: the root
+    # package's `tests/sdbql` (sdbql_row_policy_tests::
+    # index_only_counts_and_raw_rows_are_filtered fails with `||`, checked
+    # by hand on 2026-12-04).
+    "replace && with \\|\\| in QueryExecutor<'a>::collection_allows_fast_path",
 ]
