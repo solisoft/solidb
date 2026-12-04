@@ -138,7 +138,7 @@ fn in_list_is_indexable(value: &Value) -> bool {
 /// below 2^53 (`30.0`) as the integer. An integer stays as it is: through
 /// an f64, `9007199254740993` became `9007199254740992` and the lookup
 /// missed it (card #1190). The key codec gives `30` and `30.0` one key.
-fn normalized_index_value(value: &Value) -> Value {
+pub(in crate::sdbql::executor) fn normalized_index_value(value: &Value) -> Value {
     match value {
         Value::Number(n) if n.is_f64() => match n.as_f64() {
             Some(f) if f.fract() == 0.0 && f.abs() < 9_007_199_254_740_992.0 => {

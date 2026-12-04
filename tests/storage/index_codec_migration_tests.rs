@@ -185,3 +185,62 @@ fn a_version_1_index_is_rebuilt_at_startup() {
     ids.insert(json!({"id": 0})).unwrap();
     assert!(ids.insert(json!({"id": -0.0})).is_err());
 }
+
+/// Beyond 2^53 an index count reads the integer asked for, not its f64:
+/// `== 9007199254740993` counted the two `9007199254740992` (the
+/// differential test's seed 16).
+#[test]
+fn an_index_count_beyond_2_53_counts_the_integer_asked_for() {
+    let tmp = TempDir::new().unwrap();
+    let engine = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+    engine.create_database("d".to_string()).unwrap();
+    let db = engine.get_database("d").unwrap();
+    db.create_collection("c".to_string(), None).unwrap();
+    let coll = db.get_collection("c").unwrap();
+    coll.create_index(
+        "p_n".to_string(),
+        vec!["n".to_string()],
+        IndexType::Persistent,
+        false,
+    )
+    .unwrap();
+    let base = 9_007_199_254_740_992i64;
+    coll.insert_batch(vec![
+        json!({"_key": "a", "n": base}),
+        json!({"_key": "b", "n": base}),
+        json!({"_key": "c", "n": base + 1}),
+        json!({"_key": "d", "n": base + 2}),
+    ])
+    .unwrap();
+    for (n, keys) in [
+        ("9007199254740993", vec!["c"]),
+        ("9007199254740992", vec!["a", "b"]),
+        ("9007199254740992.0", vec!["a", "b"]),
+        ("9007199254740994", vec!["d"]),
+    ] {
+        assert_eq!(
+            run(
+                &engine,
+                &format!("FOR d IN c FILTER d.n == {n} COLLECT WITH COUNT INTO k RETURN k")
+            ),
+            vec![json!(keys.len())],
+            "count of == {n}"
+        );
+        assert_eq!(
+            run(
+                &engine,
+                &format!("RETURN LENGTH(FOR d IN c FILTER d.n == {n} RETURN 1)")
+            ),
+            vec![json!(keys.len())],
+            "LENGTH of == {n}"
+        );
+        assert_eq!(
+            sorted(run(
+                &engine,
+                &format!("FOR d IN c FILTER d.n == {n} RETURN d._key")
+            )),
+            keys.iter().map(|k| json!(k)).collect::<Vec<_>>(),
+            "rows of == {n}"
+        );
+    }
+}

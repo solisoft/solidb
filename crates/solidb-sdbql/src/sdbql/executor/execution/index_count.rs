@@ -112,18 +112,11 @@ fn rows_plan(query: &Query) -> Option<(&ForClause, &Expression)> {
     (infallible && !ret.distinct).then_some((for_clause, &filter.expression))
 }
 
-/// A whole number as an integer (`30.0` → `30`), anything else as it is: the
-/// form an index lookup tries first.
+/// The form an index lookup tries first: the ordinary path's
+/// (`normalized_index_value`). A copy of its own went through an f64, and
+/// counted `== 9007199254740993` in the entries of `9007199254740992`.
 pub(super) fn whole_number_as_integer(value: &Value) -> Value {
-    match value {
-        Value::Number(n) => match n.as_f64() {
-            Some(f) if f.fract() == 0.0 && f.is_finite() => {
-                Value::Number(serde_json::Number::from(f as i64))
-            }
-            _ => value.clone(),
-        },
-        _ => value.clone(),
-    }
+    super::super::index_opt::normalized_index_value(value)
 }
 
 impl QueryExecutor<'_> {
