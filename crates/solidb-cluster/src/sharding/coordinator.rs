@@ -58,6 +58,9 @@ pub struct ShardCoordinator {
     last_reshard_time: RwLock<Option<std::time::Instant>>,
     /// Nodes taken out of placement on purpose (`decommission`).
     removed_nodes: RwLock<std::collections::HashSet<String>>,
+    /// Tables taken before their collection existed here (it comes by
+    /// replication, after the table): stored once it does (card #1239).
+    unstored: RwLock<std::collections::HashSet<String>>,
 }
 
 /// Forward a write to a replica and wait for it.
@@ -117,6 +120,7 @@ impl ShardCoordinator {
             storage,
             cluster_manager,
             shard_tables: RwLock::new(HashMap::new()),
+            unstored: RwLock::new(std::collections::HashSet::new()),
             removed_nodes: RwLock::new(std::collections::HashSet::new()),
             replication_log,
             is_rebalancing: AtomicBool::new(false),
@@ -155,6 +159,7 @@ impl ShardCoordinator {
 
         // Fast path: Check cache
         if let Some(table) = self.shard_tables.read().unwrap().get(&key).cloned() {
+            self.store_if_unstored(&key, &table);
             // Validate that the cached table is not stale
             // Stale conditions:
             // 1. Primary nodes are unhealthy
@@ -222,6 +227,18 @@ impl ShardCoordinator {
                     tracing::debug!("No persisted shard table found for {}", key);
                 }
 
+                // In a cluster the placement is the authority's (card
+                // #1093): a node that has none stored waits for it, refusing
+                // writes meanwhile. One worked out here alone, after a
+                // restart, put every shard on this node, took writes for a
+                // few seconds where no other node would look, and lost them
+                // once the published table came back (card #1239).
+                if self.cluster_manager.is_some() {
+                    tracing::warn!(
+                        "no shard table stored for {key}: waiting for the placement authority's"
+                    );
+                    return None;
+                }
                 if let Some(config) = coll.get_shard_config() {
                     // Fallback: Reconstruct table (fresh computation)
                     // This creates new assignments! Only happens if persistence missing.
@@ -289,12 +306,35 @@ impl ShardCoordinator {
             tables.insert(key.clone(), table.clone());
             tracing::info!("CACHE: Updated shard table for {}", key);
 
-            // Also persist to local storage (so it survives restart)
-            if let Ok(db) = self.storage.get_database(&table.database) {
-                if let Ok(coll) = db.get_collection(&table.collection) {
-                    let _ = coll.set_shard_table(&table);
+            // Also persist to local storage (so it survives restart). The
+            // collection may not be here yet: it is replicated after the
+            // table that names it, and a table kept in memory alone was
+            // gone after a restart (card #1239).
+            if !self.store_table(&table) {
+                if let Ok(mut unstored) = self.unstored.write() {
+                    unstored.insert(key);
                 }
             }
+        }
+    }
+
+    /// Store `table` with its collection; whether it could be.
+    fn store_table(&self, table: &ShardTable) -> bool {
+        self.storage
+            .get_database(&table.database)
+            .and_then(|db| db.get_collection(&table.collection))
+            .and_then(|coll| coll.set_shard_table(table))
+            .is_ok()
+    }
+
+    /// Store a table taken before its collection existed, once it does.
+    fn store_if_unstored(&self, key: &str, table: &ShardTable) {
+        let pending = self.unstored.read().is_ok_and(|u| u.contains(key));
+        if pending && self.store_table(table) {
+            if let Ok(mut unstored) = self.unstored.write() {
+                unstored.remove(key);
+            }
+            tracing::info!("CACHE: stored shard table for {key} once its collection arrived");
         }
     }
 
