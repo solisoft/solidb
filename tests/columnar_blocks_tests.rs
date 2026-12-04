@@ -133,7 +133,8 @@ fn a_large_insert_is_read_back_as_it_was_written() {
         );
         assert_eq!(
             col.aggregate("id", AggregateOp::Sum).unwrap(),
-            json!((0..10_000i64).sum::<i64>() as f64)
+            json!((0..10_000i64).sum::<i64>()),
+            "a SUM of integers is an integer (card #1229)"
         );
         assert_eq!(
             col.aggregate("score", AggregateOp::Count).unwrap(),

@@ -225,8 +225,7 @@ async fn a_script_that_never_yields_is_stopped_and_its_state_serves_again() {
         )
         .await;
     let err = stuck
-        .err()
-        .expect("a script that never yields is stopped")
+        .expect_err("a script that never yields is stopped")
         .to_string();
     assert!(err.contains("time limit"), "{err}");
     assert!(started.elapsed() < std::time::Duration::from_secs(45));
