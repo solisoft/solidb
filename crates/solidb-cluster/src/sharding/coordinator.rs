@@ -61,6 +61,13 @@ pub struct ShardCoordinator {
     /// Tables taken before their collection existed here (it comes by
     /// replication, after the table): stored once it does (card #1239).
     unstored: RwLock<std::collections::HashSet<String>>,
+    /// Copies a write of this primary did not reach: `(database,
+    /// collection, shard, node)`. Refilled from here once the node answers
+    /// again (card #1240); until then they lack what it missed.
+    missed: RwLock<std::collections::HashSet<(String, String, u16, String)>>,
+    /// The replica copies this node refilled from their primary since it
+    /// started: `(database, collection, shard)` (card #1240).
+    refilled: RwLock<std::collections::HashSet<(String, String, u16)>>,
 }
 
 /// Forward a write to a replica and wait for it.
@@ -121,6 +128,8 @@ impl ShardCoordinator {
             cluster_manager,
             shard_tables: RwLock::new(HashMap::new()),
             unstored: RwLock::new(std::collections::HashSet::new()),
+            missed: RwLock::new(std::collections::HashSet::new()),
+            refilled: RwLock::new(std::collections::HashSet::new()),
             removed_nodes: RwLock::new(std::collections::HashSet::new()),
             replication_log,
             is_rebalancing: AtomicBool::new(false),
@@ -2269,6 +2278,7 @@ impl ShardCoordinator {
         let client = get_http_client();
         let local = self.my_node_id();
         let mut failed: Vec<String> = Vec::new();
+        let mut missed_nodes: Vec<String> = Vec::new();
         for attempt in 0..3 {
             let Some(table) = self.get_shard_table(database, logical) else {
                 return Ok(());
@@ -2305,7 +2315,7 @@ impl ShardCoordinator {
                 let client = client.clone();
                 async move {
                     let Some(address) = address else {
-                        return Err((false, format!("{node}: no known address")));
+                        return Err((false, node.clone(), format!("{node}: no known address")));
                     };
                     let url = crate::cluster::http::peer_url(
                         &address,
@@ -2327,13 +2337,14 @@ impl ShardCoordinator {
                         Ok(r) if r.status().is_success() => Ok(()),
                         Ok(r) => Err((
                             r.status() == reqwest::StatusCode::CONFLICT,
+                            node.clone(),
                             format!("{node}: HTTP {}", r.status()),
                         )),
-                        Err(e) => Err((false, format!("{node}: {e}"))),
+                        Err(e) => Err((false, node.clone(), format!("{node}: {e}"))),
                     }
                 }
             });
-            let errors: Vec<(bool, String)> = futures::future::join_all(sends)
+            let errors: Vec<(bool, String, String)> = futures::future::join_all(sends)
                 .await
                 .into_iter()
                 .filter_map(Result::err)
@@ -2341,8 +2352,9 @@ impl ShardCoordinator {
             if errors.is_empty() {
                 return Ok(());
             }
-            let stale = errors.iter().any(|(stale, _)| *stale);
-            failed = errors.into_iter().map(|(_, e)| e).collect();
+            let stale = errors.iter().any(|(stale, _, _)| *stale);
+            missed_nodes = errors.iter().map(|(_, n, _)| n.clone()).collect();
+            failed = errors.into_iter().map(|(_, _, e)| e).collect();
             if !stale {
                 break;
             }
@@ -2351,6 +2363,15 @@ impl ShardCoordinator {
             // its holders. A copy that already has the write skips it as
             // not newer than its own (card #1078).
             self.pull_tables().await;
+        }
+        // The copies left behind are refilled once they answer again
+        // (card #1240): one that restarts within the placement's 10 s is
+        // never dropped and refilled as a new holder would be.
+        {
+            let mut missed = self.missed.write().unwrap_or_else(|e| e.into_inner());
+            for node in missed_nodes {
+                missed.insert((database.to_string(), logical.to_string(), shard, node));
+            }
         }
         // Answered only once every copy has it, so that any copy can take
         // over without losing an acknowledged write (card #1093). The

@@ -247,10 +247,22 @@ Found by `faults shards`. The rules:
 - **Moves copy before they switch** (`move_to`): the nodes a shard gains
   are published as `syncing` (they receive every write; a node newly
   syncing truncates its stale copy on adoption), filled from the primary
-  (`POST /_api/cluster/shard-copy` → `copy_shard_in`, only documents it
-  lacks), then the target is published. `rebalance` and `remove-node` on
+  (`POST /_api/cluster/shard-copy` → `copy_shard_in`: newer versions
+  replace older ones, documents the source no longer has are deleted
+  unless written here since the copy began), then the target is
+  published. `rebalance` and `remove-node` on
   another node are passed to the authority; `decommission` keeps a
   removed node out of placement.
+- **Copies that missed writes are refilled** (card #1240): a replica
+  back within the 10 s is never dropped, so nothing filled it. A primary
+  notes each copy a passed-on write did not reach (`missed`, in memory)
+  and, every healing tick (`catch_up_missed`, on every node), has it
+  refilled from itself once it answers. Once per process start, as each
+  shard's table becomes known, a node refills its own replica copies
+  from their primary and queues its replicas for refill when it is the
+  primary (`refill_own_replicas`): the primary may have restarted, or
+  run 3.3.0, which answered writes its replicas did not all take. A
+  refill reads the whole shard from the primary.
 - **Reshard** (`reshard_as_authority`): `frozen` published (the six
   write paths answer 503), every document read from each shard's
   primary, the new table published (each node drops its copies of that

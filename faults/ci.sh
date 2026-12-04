@@ -81,10 +81,12 @@ fi
 
 # A rolling upgrade from the previous release (card #1214): every node
 # starts on it, then each is restarted on this build. FAULTS_OLD_BIN names
-# that release's solidb. (Its sharded twin waits for card #1240.)
+# that release's solidb; the sharded twin too (it passes since card #1240).
 if [ -n "${FAULTS_OLD_BIN:-}" ]; then
   run "upgrade-solistore" cluster --engine solistore --scenarios rolling-upgrade \
     --old-bin "$(realpath "$FAULTS_OLD_BIN")" --out "$OUT/upgrade-solistore.jsonl"
+  run "shard-upgrade-solistore" shards --engine solistore --scenarios shard-rolling-upgrade \
+    --old-bin "$(realpath "$FAULTS_OLD_BIN")" --out "$OUT/shard-upgrade-solistore.jsonl"
 fi
 
 # Documents kept in their zone, five processes per scenario (card #1130):

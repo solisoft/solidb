@@ -1012,6 +1012,10 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
                 failed = true;
             }
 
+            // A primary refills the copies its writes did not reach
+            // (card #1240).
+            healing_coordinator.catch_up_missed().await;
+
             // Then, on the placement authority (the writer node): drop
             // unhealthy copies, promote, add copies, send the tables again
             // (cards #1092–#1094). A node alone heals as before.

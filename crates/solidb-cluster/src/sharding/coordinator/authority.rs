@@ -502,9 +502,11 @@ impl ShardCoordinator {
         }
     }
 
-    /// Fill this node's copy of `shard` from `source`'s: every document it
-    /// does not have yet. What arrived meanwhile through replication is
-    /// newer and stays. How many documents were copied.
+    /// Fill this node's copy of `shard` from `source`'s: every document,
+    /// kept where it is newer than this copy's (`upsert_replicated`), and
+    /// the documents this copy held that the source no longer has deleted
+    /// (card #1240). What arrived meanwhile through replication is newer
+    /// and stays. How many documents were written.
     pub async fn copy_shard_in(
         &self,
         database: &str,
@@ -525,6 +527,26 @@ impl ShardCoordinator {
             db.create_collection(physical.clone(), None)?;
         }
         let local = db.get_collection(&physical)?;
+        // What this copy held before: a document the source no longer has
+        // was deleted there while this copy missed it (card #1240).
+        let held: HashMap<String, String> = {
+            let coll = local.clone();
+            tokio::task::spawn_blocking(move || {
+                let mut held = HashMap::new();
+                let fields = ["_key".to_string(), "_rev".to_string()];
+                coll.for_each_value(Some(&fields), |d| {
+                    if let Some(key) = d.get("_key").and_then(|k| k.as_str()) {
+                        let rev = d.get("_rev").and_then(|r| r.as_str()).unwrap_or("");
+                        held.insert(key.to_string(), rev.to_string());
+                    }
+                    Ok(())
+                })
+                .map(|_| held)
+            })
+            .await
+            .map_err(|e| crate::error::DbError::InternalError(e.to_string()))??
+        };
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let secret = self.cluster_secret();
         let client = get_http_client();
         let cursor = crate::cluster::http::peer_url(
@@ -557,16 +579,16 @@ impl ShardCoordinator {
                 .cloned()
                 .ok_or_else(|| fail(format!("no rows: {body}")))?;
             let coll = local.clone();
+            let rows: Vec<(String, serde_json::Value)> = page
+                .into_iter()
+                .filter_map(|d| Some((d.get("_key")?.as_str()?.to_string(), d)))
+                .collect();
+            seen.extend(rows.iter().map(|(k, _)| k.clone()));
+            // Every document, not only those missing: one updated while this
+            // copy missed it replaces the older one here (`upsert_replicated`
+            // keeps the newer of the two, card #1240).
             copied += tokio::task::spawn_blocking(move || {
-                let fresh: Vec<(String, serde_json::Value)> = page
-                    .into_iter()
-                    .filter_map(|d| {
-                        let key = d.get("_key")?.as_str()?.to_string();
-                        coll.get(&key).is_err().then_some((key, d))
-                    })
-                    .collect();
-                let n = fresh.len();
-                crate::storage::foreign_keys::unchecked(|| coll.upsert_replicated(fresh)).map(|_| n)
+                crate::storage::foreign_keys::unchecked(|| coll.upsert_replicated(rows))
             })
             .await
             .map_err(|e| fail(e.to_string()))??;
@@ -589,8 +611,155 @@ impl ShardCoordinator {
                 .await
                 .map_err(|e| fail(e.to_string()))?;
         }
+        // Held here, not at the source: deleted there. Not one written here
+        // since the copy began (its revision changed): a write passed on
+        // during the copy, after the source was read.
+        let gone: Vec<(String, String)> = held
+            .into_iter()
+            .filter(|(k, _)| !seen.contains(k))
+            .collect();
+        if !gone.is_empty() {
+            let coll = local.clone();
+            tokio::task::spawn_blocking(move || {
+                crate::storage::foreign_keys::unchecked(|| -> Result<(), crate::error::DbError> {
+                    for (key, rev) in gone {
+                        let now = coll.get(&key).ok().map(|d| d.rev.clone());
+                        if now.as_deref() == Some(rev.as_str()) {
+                            match coll.delete(&key) {
+                                Ok(()) | Err(crate::error::DbError::DocumentNotFound(_)) => {}
+                                Err(e) => return Err(e),
+                            }
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .await
+            .map_err(|e| fail(e.to_string()))??;
+        }
         crate::storage::query_cache::get_query_cache().invalidate_collection(&physical);
         Ok(copied)
+    }
+
+    /// On a primary: refill the copies its writes did not reach, once they
+    /// answer (card #1240). Without it a replica that restarted within the
+    /// placement's 10 s stayed a holder and kept, for good, the documents
+    /// and versions it had before, while answering reads and ready to be
+    /// promoted. Each tick, on every node.
+    pub async fn catch_up_missed(&self) {
+        self.refill_own_replicas().await;
+        let pending: Vec<(String, String, u16, String)> = self
+            .missed
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect();
+        let local = self.my_node_id();
+        for entry in pending {
+            let (database, collection, shard, node) = &entry;
+            let table = self.get_shard_table(database, collection);
+            let still = table.as_ref().is_some_and(|t| {
+                t.assignments
+                    .get(shard)
+                    .is_some_and(|a| a.primary_node == local)
+                    && t.holders(*shard).contains(node)
+            });
+            let done = match table.filter(|_| still) {
+                // No longer this node's to refill: the placement moved the
+                // shard, and the new holders were filled as such.
+                None => true,
+                Some(table) => match self.copy_to(&table, *shard, node, &local).await {
+                    Ok(()) => {
+                        tracing::info!(
+                            "SHARD: {database}.{collection} s{shard}: {node} refilled with the writes it missed"
+                        );
+                        true
+                    }
+                    Err(e) => {
+                        tracing::debug!(
+                            "SHARD: {database}.{collection} s{shard}: {node} not refilled yet: {e}"
+                        );
+                        false
+                    }
+                },
+            };
+            if done {
+                self.missed
+                    .write()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&entry);
+            }
+        }
+    }
+
+    /// Once per start, each replica copy this node holds is refilled from
+    /// its primary, and each replica of a shard it is primary of from it,
+    /// as soon as the shard's table is known here (card #1240). The
+    /// primary may not know what this copy missed while the node was down:
+    /// it restarted meanwhile, or it runs a release that answered a write
+    /// its replicas did not all take (3.3.0, `faults shards`
+    /// shard-rolling-upgrade). The refill only takes newer versions and
+    /// drops what the primary deleted, so a copy already up to date is
+    /// read and left as it is.
+    async fn refill_own_replicas(&self) {
+        let local = self.my_node_id();
+        for table in self.all_tables() {
+            for (shard, a) in &table.assignments {
+                let id = (table.database.clone(), table.collection.clone(), *shard);
+                if self
+                    .refilled
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .contains(&id)
+                {
+                    continue;
+                }
+                if a.primary_node == local {
+                    // A primary that starts does not know what its replicas
+                    // missed before (its list was in memory, or its release
+                    // kept none): each is refilled from here once.
+                    let mut missed = self.missed.write().unwrap_or_else(|e| e.into_inner());
+                    for r in &a.replica_nodes {
+                        missed.insert((id.0.clone(), id.1.clone(), *shard, r.clone()));
+                    }
+                    drop(missed);
+                    self.refilled
+                        .write()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(id);
+                    continue;
+                }
+                if !a.replica_nodes.contains(&local) {
+                    continue;
+                }
+                match self
+                    .copy_shard_in(&table.database, &table.collection, *shard, &a.primary_node)
+                    .await
+                {
+                    Ok(n) => {
+                        tracing::info!(
+                            "SHARD: {}.{} s{}: copy refilled from {} after the start ({n} document(s) applied)",
+                            table.database,
+                            table.collection,
+                            shard,
+                            a.primary_node
+                        );
+                        self.refilled
+                            .write()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(id);
+                    }
+                    Err(e) => tracing::debug!(
+                        "SHARD: {}.{} s{}: not refilled from {} yet: {e}",
+                        table.database,
+                        table.collection,
+                        shard,
+                        a.primary_node
+                    ),
+                }
+            }
+        }
     }
 
     /// Have `target` fill its copy of `shard` from `source`.
