@@ -215,6 +215,19 @@ pub async fn handle_query(
     // the async runtime thread or run without an upper time bound. The tree
     // goes with it shared, not copied.
     let exec_query = prepared.query.clone();
+    // Listed among the queries running (`GET …/query/current`) until it
+    // ends; a kill, or the client closing the connection (the read loop
+    // raises the flag the slot holds), stops a read at its next check
+    // (card #1228). A write runs to its end.
+    let running = crate::server::running_queries::register(
+        &database,
+        &sdbql,
+        &handler.session_subject,
+        "driver",
+        mutates,
+    );
+    handler.query_slot.lock().hold(running.flag());
+    let cancel = (!mutates).then(|| running.flag());
     let mut task = tokio::task::spawn_blocking(move || {
         let mut executor = if bind_vars.is_empty() {
             QueryExecutor::with_database(&storage, database)
@@ -223,6 +236,9 @@ pub async fn handle_query(
         }
         .with_principal(principal)
         .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
+        if let Some(flag) = cancel {
+            executor = executor.with_cancel(flag);
+        }
         // Mutating queries must reach the replication log, same as HTTP.
         if let Some(ref log) = replication {
             executor = executor.with_replication(log);
@@ -239,6 +255,7 @@ pub async fn handle_query(
     });
 
     // `&mut task` so the handle survives a timeout and can still be observed.
+    let _running = running;
     match tokio::time::timeout(
         std::time::Duration::from_secs(QUERY_TIMEOUT_SECS),
         &mut task,

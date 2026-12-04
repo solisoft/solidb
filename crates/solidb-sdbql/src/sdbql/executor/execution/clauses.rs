@@ -12,7 +12,7 @@
 
 /// Rows a stage evaluates between two checks of the deadline and of
 /// cancellation (card #1189).
-pub(super) const ROWS_BETWEEN_CHECKS: usize = 4096;
+pub(in crate::sdbql::executor) const ROWS_BETWEEN_CHECKS: usize = 4096;
 
 use super::super::to_bool;
 use serde_json::{json, Value};

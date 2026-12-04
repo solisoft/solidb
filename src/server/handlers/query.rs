@@ -24,18 +24,44 @@ use std::sync::Arc;
 /// Default query execution timeout (30 seconds)
 const QUERY_TIMEOUT_SECS: u64 = 30;
 
-/// Raises its flag when dropped: held by a request handler, it tells the
-/// query running for that request that nobody is waiting for it any more.
-struct CancelOnDrop(std::sync::Arc<std::sync::atomic::AtomicBool>);
-
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-
 /// Maximum batch size to prevent memory exhaustion
 const MAX_BATCH_SIZE: usize = 10_000;
+
+/// The queries running on a database over HTTP and the driver, longest
+/// running first (card #1228). A query answered without the blocking pool
+/// (a point read) is not listed: it is over before anyone could stop it.
+pub async fn current_queries(
+    State(state): State<AppState>,
+    Path(db_name): Path<String>,
+) -> Result<Json<Value>, DbError> {
+    state.storage.get_database(&db_name)?;
+    Ok(Json(serde_json::json!({
+        "result": crate::server::running_queries::list(&db_name)
+    })))
+}
+
+/// Stop a read running on a database: it ends at its next check (within
+/// 4,096 rows of a scan) and its request answers with the cancellation.
+/// A write runs to its end: `409` (card #1228).
+pub async fn kill_query(
+    State(state): State<AppState>,
+    Path((db_name, id)): Path<(String, String)>,
+) -> Result<Json<Value>, DbError> {
+    use crate::server::running_queries::{kill, NotKilled};
+    state.storage.get_database(&db_name)?;
+    let parsed: u64 = id
+        .parse()
+        .map_err(|_| DbError::BadRequest(format!("'{id}' is not a query id")))?;
+    match kill(&db_name, parsed) {
+        Ok(()) => Ok(Json(serde_json::json!({"id": id, "killed": true}))),
+        Err(NotKilled::NotFound) => Err(DbError::DocumentNotFound(format!(
+            "No query {id} runs on database '{db_name}'"
+        ))),
+        Err(NotKilled::Write) => Err(DbError::ConflictError(format!(
+            "Query {id} writes: a write runs to its end"
+        ))),
+    }
+}
 
 // ==================== Structs ====================
 
@@ -962,9 +988,17 @@ pub async fn execute_query(
             // with its deadline. Through 3.3 the blocking task ran on to its
             // 30 s timeout for nobody (card #1189). A write runs to its end,
             // as it does past the timeout.
-            let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let _cancel_on_drop = CancelOnDrop(cancelled.clone());
-            let cancel = (!mutates).then_some(cancelled);
+            // The guard is also the query's entry among those running
+            // (`GET …/query/current`), whose kill raises the same flag
+            // (card #1228).
+            let running = crate::server::running_queries::register(
+                &db_name,
+                &req.query,
+                &claims.sub,
+                "http",
+                mutates,
+            );
+            let cancel = (!mutates).then(|| running.flag());
 
             // Apply timeout to prevent DoS from long-running queries
             let mut task = tokio::task::spawn_blocking(move || {

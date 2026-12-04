@@ -60,6 +60,57 @@ pub struct DriverHandler {
     /// The last window of time this connection was counted active in
     /// (`transaction::note_request`).
     pub(crate) active_window: u64,
+    /// The flag of the query this connection runs, and whether the
+    /// connection went away while it ran (card #1228): see
+    /// [`QuerySlot`].
+    pub(crate) query_slot: Arc<parking_lot::Mutex<QuerySlot>>,
+}
+
+/// What the read loop and the query handler share: the loop, when the
+/// client closes the connection during a command, marks it `gone` and
+/// raises the flag of the query running; the handler, registering a query,
+/// raises its flag at once if the connection is already gone.
+#[derive(Default)]
+pub(crate) struct QuerySlot {
+    pub(crate) gone: bool,
+    pub(crate) flag: Option<Arc<std::sync::atomic::AtomicBool>>,
+}
+
+impl QuerySlot {
+    /// Hold `flag` as the running query's; raised at once when the
+    /// connection is already gone.
+    pub(crate) fn hold(&mut self, flag: Arc<std::sync::atomic::AtomicBool>) {
+        if self.gone {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.flag = Some(flag);
+    }
+
+    fn close(&mut self) {
+        self.gone = true;
+        if let Some(flag) = &self.flag {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// Whether the client closed the connection: end of stream, or an error.
+/// `false` once it sends more (a pipelined request), which stays buffered
+/// for the loop to read.
+async fn peer_closed<S>(stream: &mut tokio::io::BufReader<S>) -> bool
+where
+    S: tokio::io::AsyncRead + Unpin,
+{
+    use std::task::Poll;
+    use tokio::io::AsyncBufRead;
+    std::future::poll_fn(
+        |cx| match std::pin::Pin::new(&mut *stream).poll_fill_buf(cx) {
+            Poll::Ready(Ok(buffered)) => Poll::Ready(buffered.is_empty()),
+            Poll::Ready(Err(_)) => Poll::Ready(true),
+            Poll::Pending => Poll::Pending,
+        },
+    )
+    .await
 }
 
 /// How long a client has to deliver a payload once it has sent its length.
@@ -178,6 +229,7 @@ impl DriverHandler {
             session_validated_at: None,
             peer_ip: String::new(),
             active_window: 0,
+            query_slot: Arc::default(),
         }
     }
 
@@ -376,6 +428,24 @@ impl DriverHandler {
             let raw_response = raw.and_then(|write| document::run_raw(self, write));
             let response = match (raw_response, command) {
                 (Some(response), _) => response,
+                // A query also watches the connection: a client that closes
+                // it stops the read it was waiting for (card #1228).
+                (None, Some(command @ Command::Query { .. })) => {
+                    let slot = self.query_slot.clone();
+                    let run = self.execute_command(command);
+                    tokio::pin!(run);
+                    let response = tokio::select! {
+                        response = &mut run => response,
+                        closed = peer_closed(&mut stream) => {
+                            if closed {
+                                slot.lock().close();
+                            }
+                            run.await
+                        }
+                    };
+                    slot.lock().flag = None;
+                    response
+                }
                 (None, Some(command)) => self.execute_command(command).await,
                 (None, None) => match decode_command(&payload) {
                     Ok(command) => self.execute_command(command).await,

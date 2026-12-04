@@ -14,6 +14,7 @@ pub mod rate_limit;
 pub mod repl_session;
 pub mod role_handlers;
 pub mod routes;
+pub mod running_queries;
 pub mod script_handlers;
 pub mod service_cache;
 pub mod sql_handlers;

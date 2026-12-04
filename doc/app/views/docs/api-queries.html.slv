@@ -178,6 +178,25 @@
                  </div>
                </div>
             </div>
+
+             <div class="p-6 hover:bg-white/5 transition-colors">
+               <div class="flex items-center gap-3 mb-2">
+                <span class="px-2 py-1 bg-blue-500/20 text-blue-400 text-xs font-bold rounded">GET</span>
+                <code class="text-gray-300">/_api/database/:db/query/current</code>
+              </div>
+               <p class="text-sm text-gray-400">The queries running on the database (over HTTP and the driver), longest running first. A point read is over too soon to be listed. Needs Read.</p>
+               <div class="mt-4 bg-gray-950/50 p-3 rounded border border-white/5 font-mono text-xs text-gray-300 whitespace-pre overflow-x-auto">{"result": [{"id": "1", "query": "FOR i IN 1..8000000 &hellip;", "user": "admin",
+             "via": "http", "mutates": false, "started": "2026-12-04T01:01:55Z",
+             "runTime": 0.99, "killed": false}]}</div>
+            </div>
+
+             <div class="p-6 hover:bg-white/5 transition-colors">
+               <div class="flex items-center gap-3 mb-2">
+                <span class="px-2 py-1 bg-red-500/20 text-red-400 text-xs font-bold rounded">DELETE</span>
+                <code class="text-gray-300">/_api/database/:db/query/:id</code>
+              </div>
+               <p class="text-sm text-gray-400">Stop a running read: it ends at its next check and its request answers <code>400</code> with <em>Query cancelled</em>. A write runs to its end (<code>409</code>); an id no longer running is <code>404</code>. Needs Write. A read also stops when its client closes the connection, HTTP or driver, and so do its sub-queries on the other nodes of a sharded collection.</p>
+            </div>
           </div>
         </div>
       </section>

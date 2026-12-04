@@ -648,6 +648,8 @@ const DB_EXCEPTIONS: &[(&str, &str, Level)] = &[
         "/_api/database/{db}/index/{collection}/check",
         Level::Read,
     ),
+    ("GET", "/_api/database/{db}/query/current", Level::Read),
+    ("DELETE", "/_api/database/{db}/query/{id}", Level::Write),
     ("POST", "/_api/database/{db}/nl", Level::Read),
     ("POST", "/_api/database/{db}/repl", Level::Admin),
     ("POST", "/_api/database/{db}/scripts", Level::Admin),

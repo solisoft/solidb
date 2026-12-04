@@ -1059,3 +1059,97 @@ fn field_rules_over_a_real_connection() {
             .unwrap();
     });
 }
+
+/// A read whose driver connection closes stops at its next check instead of
+/// running to its 30 s timeout; while it runs it is listed among the
+/// queries running, through the driver (card #1228).
+#[test]
+fn a_driver_read_stops_when_its_connection_closes() {
+    use solidb::storage::StorageEngine;
+
+    const DB: &str = "cancelled";
+    std::env::set_var("SOLIDB_ADMIN_PASSWORD", "reads-password");
+    let tmp = tempfile::TempDir::new().unwrap();
+    let engine = std::sync::Arc::new(StorageEngine::new(tmp.path().to_str().unwrap()).unwrap());
+    engine.create_database("_system".to_string()).unwrap();
+    solidb::server::auth::AuthService::init(&engine, None, tmp.path().to_str().unwrap()).unwrap();
+    engine.create_database(DB.to_string()).unwrap();
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let listener = rt
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let storage = engine.clone();
+    rt.spawn(async move {
+        use tokio::io::AsyncReadExt;
+        loop {
+            let (mut stream, peer) = listener.accept().await.unwrap();
+            let storage = storage.clone();
+            tokio::spawn(async move {
+                let mut magic = [0u8; 14];
+                stream.read_exact(&mut magic).await.unwrap();
+                let mut handler = solidb::driver::DriverHandler::new(storage, None);
+                handler.handle_connection(stream, peer.to_string()).await;
+            });
+        }
+    });
+
+    rt.block_on(async {
+        let mut client = SoliDBClientBuilder::new(&addr)
+            .auth(DB, "admin", "reads-password")
+            .build()
+            .await
+            .unwrap();
+        // Several seconds of hashing, none kept.
+        let asked = tokio::spawn(async move {
+            let _ = client
+                .query_with_cache(
+                    DB,
+                    "FOR i IN 1..4000000 FILTER LENGTH(SHA256(TO_STRING(i))) == 1 RETURN i",
+                    None,
+                    false,
+                )
+                .await;
+            client
+        });
+        let listed = async {
+            loop {
+                let running = solidb::server::running_queries::list(DB);
+                if !running.is_empty() {
+                    return running;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        let running = tokio::time::timeout(std::time::Duration::from_secs(5), listed)
+            .await
+            .expect("the query is listed while it runs");
+        assert_eq!(running[0]["via"], "driver");
+        assert_eq!(running[0]["user"], "admin");
+        assert_eq!(running[0]["mutates"], false);
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(
+            !solidb::server::running_queries::list(DB).is_empty(),
+            "still running"
+        );
+
+        // The client goes away: its task and its connection are dropped.
+        asked.abort();
+        let _ = asked.await;
+        let left = std::time::Instant::now();
+        let ended = async {
+            while !solidb::server::running_queries::list(DB).is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(3), ended)
+            .await
+            .expect("the query stops once its connection is closed");
+        assert!(
+            left.elapsed() < std::time::Duration::from_millis(1500),
+            "{:?}",
+            left.elapsed()
+        );
+    });
+}

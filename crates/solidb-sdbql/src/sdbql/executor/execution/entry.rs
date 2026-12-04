@@ -808,7 +808,14 @@ impl<'a> QueryExecutor<'a> {
                 None => {
                     let moves = super::return_moves::FieldMoves::of(&return_clause.expression);
                     let mut results = Vec::with_capacity(rows.len());
-                    for mut ctx in rows {
+                    // Checked as a FILTER is: a cancelled or overdue query
+                    // stops in its projection too (card #1228).
+                    for (at, mut ctx) in rows.into_iter().enumerate() {
+                        if at % super::clauses::ROWS_BETWEEN_CHECKS
+                            == super::clauses::ROWS_BETWEEN_CHECKS - 1
+                        {
+                            self.check_budget(0)?;
+                        }
                         let moved = moves.as_ref().and_then(|m| m.take(&mut ctx));
                         results.push(match moved {
                             Some(value) => value,

@@ -19,7 +19,7 @@
 mod array_ops;
 mod array_subquery;
 mod block_scan;
-mod clauses;
+pub(super) mod clauses;
 mod collect;
 mod columnar_rows;
 mod columnar_scan;

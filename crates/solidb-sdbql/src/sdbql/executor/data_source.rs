@@ -902,18 +902,23 @@ impl<'a> QueryExecutor<'a> {
             Vec::new()
         } else {
             use rayon::prelude::*;
-            let client = get_blocking_http_client();
+            let stop = self.remote_stop();
             remote_queries
                 .into_par_iter()
                 .map(|(shard_id, nodes_to_try, query, scheme, db_name, cluster_secret)| {
-                    let client = client.clone();
                     let mut all_values = Vec::new();
                     let mut found = false;
 
                     for node_id in nodes_to_try {
                         if let Some(addr) = coordinator.get_node_api_address(&node_id) {
-                            match fetch_all_rows(&client, &scheme, &addr, &db_name, &cluster_secret, &query)
-                            {
+                            match fetch_all_rows_or_stop(
+                                stop.as_ref(),
+                                &scheme,
+                                &addr,
+                                &db_name,
+                                &cluster_secret,
+                                &query,
+                            ) {
                                 Ok(rows) => {
                                     all_values.extend(rows);
                                     found = true;
@@ -1048,13 +1053,14 @@ impl<'a> QueryExecutor<'a> {
                 continue;
             }
             let query = remote(&physical);
-            let client = get_blocking_http_client();
+            let stop = self.remote_stop();
             let mut reached = false;
             for node in std::iter::once(&assignment.primary_node).chain(&assignment.replica_nodes) {
                 let Some(addr) = coordinator.get_node_api_address(node) else {
                     continue;
                 };
-                if let Ok(rows) = fetch_all_rows(&client, &scheme, &addr, db_name, &secret, &query)
+                if let Ok(rows) =
+                    fetch_all_rows_or_stop(stop.as_ref(), &scheme, &addr, db_name, &secret, &query)
                 {
                     out.extend(rows);
                     reached = true;
@@ -1186,6 +1192,113 @@ impl<'a> QueryExecutor<'a> {
     }
 }
 
+/// What stops a shard's sub-query sent to another node: the executor's
+/// cancel flag and deadline, watched on the runtime the request runs on
+/// (card #1228).
+#[derive(Clone)]
+pub(super) struct RemoteStop {
+    runtime: tokio::runtime::Handle,
+    flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    deadline: Option<std::time::Instant>,
+}
+
+impl QueryExecutor<'_> {
+    /// How a sub-query sent to another node is stopped with this query:
+    /// `None` when nothing can stop it (no cancel flag: a write, or a
+    /// caller that set none) or no runtime is at hand. A query given a
+    /// cancel flag runs off the runtime's workers (the blocking pool, as
+    /// `/cursor` and the driver run it): the request is driven with
+    /// `Handle::block_on`, which an async task may not call.
+    pub(super) fn remote_stop(&self) -> Option<RemoteStop> {
+        Some(RemoteStop {
+            flag: self.cancelled.clone()?,
+            runtime: tokio::runtime::Handle::try_current().ok()?,
+            deadline: self.deadline,
+        })
+    }
+}
+
+/// [`fetch_all_rows`], stopped with its query when `stop` says so.
+///
+/// Through 3.3 a sub-query ran on the other node to its end whatever
+/// became of the query that sent it: the coordinator's blocking request
+/// cannot be interrupted. With a stop, the request runs on the runtime,
+/// raced against the flag and the deadline; dropped, it closes its
+/// connection, and the node answering it stops the sub-query as one whose
+/// client went away (card #1228).
+fn fetch_all_rows_or_stop(
+    stop: Option<&RemoteStop>,
+    scheme: &str,
+    addr: &str,
+    db_name: &str,
+    secret: &str,
+    query: &str,
+) -> Result<Vec<Value>, String> {
+    let Some(stop) = stop else {
+        let client = get_blocking_http_client();
+        return fetch_all_rows(&client, scheme, addr, db_name, secret, query);
+    };
+    let fetch = async {
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let url = format!("{scheme}://{addr}/_api/database/{db_name}/cursor");
+        let mut body: Value = client
+            .post(&url)
+            .header("X-Scatter-Gather", "true")
+            .header("X-Cluster-Secret", secret)
+            .json(&serde_json::json!({ "query": query, "batchSize": 10_000 }))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .json()
+            .await
+            .map_err(|e| e.to_string())?;
+        let mut rows = Vec::new();
+        loop {
+            let page = body
+                .get("result")
+                .and_then(Value::as_array)
+                .ok_or_else(|| format!("no result in the answer: {body}"))?;
+            rows.extend(page.iter().cloned());
+            let more = body.get("has_more").and_then(Value::as_bool) == Some(true)
+                || body.get("hasMore").and_then(Value::as_bool) == Some(true);
+            let Some(id) = body.get("id").and_then(Value::as_str).filter(|_| more) else {
+                return Ok(rows);
+            };
+            body = client
+                .put(format!("{scheme}://{addr}/_api/cursor/{id}"))
+                .header("X-Scatter-Gather", "true")
+                .header("X-Cluster-Secret", secret)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?
+                .json()
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+    };
+    let stopped = async {
+        loop {
+            if stop.flag.load(std::sync::atomic::Ordering::Relaxed)
+                || stop
+                    .deadline
+                    .is_some_and(|d| std::time::Instant::now() >= d)
+            {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    };
+    stop.runtime.block_on(async {
+        tokio::select! {
+            rows = fetch => rows,
+            () = stopped => Err("the query was stopped".to_string()),
+        }
+    })
+}
+
 /// Every row of `query` on the node at `addr`, batch after batch (card
 /// #1096). A shard's sub-query read only the first batch (1,000 rows by
 /// default) and ignored `has_more`: a shard held elsewhere lost every row
@@ -1229,5 +1342,92 @@ fn fetch_all_rows(
             .map_err(|e| e.to_string())?
             .json()
             .map_err(|e| e.to_string())?;
+    }
+}
+
+/// A sub-query sent to another node stops with its query: the request is
+/// dropped and its connection closed, which is what stops the sub-query
+/// on the node answering it (card #1228).
+#[cfg(test)]
+mod remote_stop_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+    use tokio::io::AsyncReadExt;
+
+    /// A node that reads the request and never answers: what it sees when
+    /// its client closes the connection.
+    async fn silent_node() -> (String, tokio::sync::oneshot::Receiver<Instant>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let (closed, seen) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            while stream.read(&mut buf).await.is_ok_and(|n| n > 0) {}
+            let _ = closed.send(Instant::now());
+        });
+        (addr, seen)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_raised_flag_drops_the_request_and_closes_its_connection() {
+        let (addr, seen) = silent_node().await;
+        let flag = Arc::new(AtomicBool::new(false));
+        let stop = RemoteStop {
+            runtime: tokio::runtime::Handle::current(),
+            flag: flag.clone(),
+            deadline: None,
+        };
+        let asked = tokio::task::spawn_blocking(move || {
+            let result = fetch_all_rows_or_stop(Some(&stop), "http", &addr, "d", "s", "RETURN 1");
+            (result, Instant::now())
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let raised = Instant::now();
+        flag.store(true, Ordering::Relaxed);
+        let (result, returned) = asked.await.unwrap();
+        assert_eq!(result, Err("the query was stopped".to_string()));
+        assert!(
+            returned - raised < Duration::from_millis(500),
+            "{:?}",
+            returned - raised
+        );
+        let closed = tokio::time::timeout(Duration::from_secs(2), seen)
+            .await
+            .expect("the node sees its connection closed")
+            .unwrap();
+        assert!(
+            closed - raised < Duration::from_secs(1),
+            "{:?}",
+            closed - raised
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_deadline_stops_it_too() {
+        let (addr, seen) = silent_node().await;
+        let stop = RemoteStop {
+            runtime: tokio::runtime::Handle::current(),
+            flag: Arc::new(AtomicBool::new(false)),
+            deadline: Some(Instant::now() + Duration::from_millis(300)),
+        };
+        let started = Instant::now();
+        let result = tokio::task::spawn_blocking(move || {
+            fetch_all_rows_or_stop(Some(&stop), "http", &addr, "d", "s", "RETURN 1")
+        })
+        .await
+        .unwrap();
+        assert!(result.is_err());
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+        tokio::time::timeout(Duration::from_secs(2), seen)
+            .await
+            .expect("the node sees its connection closed")
+            .unwrap();
     }
 }

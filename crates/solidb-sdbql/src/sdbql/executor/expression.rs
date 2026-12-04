@@ -5,6 +5,7 @@
 //! - evaluate_filter_with_context: Filter expression evaluation
 //! - evaluate_hof_with_lambda: Higher-order function evaluation
 
+use super::execution::clauses::ROWS_BETWEEN_CHECKS;
 use super::window::generate_window_key;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -254,9 +255,16 @@ impl<'a> QueryExecutor<'a> {
         fields: &[(Expression, bool)],
     ) -> DbResult<Vec<Context>> {
         let ascending: Vec<bool> = fields.iter().map(|(_, asc)| *asc).collect();
+        // The keys are where the time goes: checked as a FILTER is, so a
+        // cancelled or overdue query stops while computing them (card
+        // #1228).
         let mut decorated: Vec<(Vec<Value>, Context)> = rows
             .into_iter()
-            .map(|ctx| {
+            .enumerate()
+            .map(|(at, ctx)| {
+                if at % ROWS_BETWEEN_CHECKS == ROWS_BETWEEN_CHECKS - 1 {
+                    self.check_budget(0)?;
+                }
                 let keys = fields
                     .iter()
                     .map(|(expr, _)| self.sort_key(expr, &ctx))
@@ -287,6 +295,9 @@ impl<'a> QueryExecutor<'a> {
             .into_iter()
             .enumerate()
             .map(|(index, ctx)| {
+                if index % ROWS_BETWEEN_CHECKS == ROWS_BETWEEN_CHECKS - 1 {
+                    self.check_budget(0)?;
+                }
                 let keys = fields
                     .iter()
                     .map(|(expr, _)| self.sort_key(expr, &ctx))

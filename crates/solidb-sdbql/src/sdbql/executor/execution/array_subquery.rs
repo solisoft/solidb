@@ -181,8 +181,18 @@ impl QueryExecutor<'_> {
             BodyClause::Filter(f) => self.filter_row(&f.expression, row),
             _ => unreachable!("only FILTERs are planned"),
         };
+        // Checked as the pipeline checks a FILTER: a cancelled or overdue
+        // query stops in a long subquery too (card #1228).
+        let check = |i: usize| {
+            if i % super::clauses::ROWS_BETWEEN_CHECKS == super::clauses::ROWS_BETWEEN_CHECKS - 1 {
+                self.check_budget(0)
+            } else {
+                Ok(())
+            }
+        };
         if plan.filters.len() <= 1 {
             for i in 0..elements.len() {
+                check(i)?;
                 elements.bind(i, var, &mut row);
                 if plan.filters.iter().all(|c| filter(c, &row)) {
                     out.push(self.evaluate_expr_with_context(plan.returns, &row)?);
@@ -198,7 +208,8 @@ impl QueryExecutor<'_> {
                     filter(clause, &row)
                 });
             }
-            for i in kept {
+            for (n, i) in kept.into_iter().enumerate() {
+                check(n)?;
                 elements.bind(i, var, &mut row);
                 out.push(self.evaluate_expr_with_context(plan.returns, &row)?);
             }

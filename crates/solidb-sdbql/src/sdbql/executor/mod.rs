@@ -675,7 +675,7 @@ impl<'a> QueryExecutor<'a> {
             .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
         {
             return Err(DbError::ExecutionError(
-                "Query cancelled: its client went away".to_string(),
+                "Query cancelled: its client went away, or it was killed".to_string(),
             ));
         }
         Ok(())
