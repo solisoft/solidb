@@ -157,3 +157,92 @@ pub fn apply_full_sync(collection: &Collection, records: &[Vec<u8>]) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::StorageEngine;
+    use tempfile::TempDir;
+
+    struct Setup {
+        _engine: StorageEngine,
+        invoices: Collection,
+        copy: Collection,
+        log: SyncLog,
+        _tmp: TempDir,
+    }
+
+    fn setup() -> Setup {
+        let tmp = TempDir::new().unwrap();
+        let engine = StorageEngine::new(tmp.path().join("data").to_str().unwrap()).unwrap();
+        engine.initialize().unwrap();
+        engine.create_database("app".to_string()).unwrap();
+        let db = engine.get_database("app").unwrap();
+        db.create_collection("invoices".to_string(), None).unwrap();
+        db.create_collection("copy".to_string(), None).unwrap();
+        engine.initialize_transactions().unwrap();
+        let log = SyncLog::new("n1".to_string(), tmp.path().to_str().unwrap(), 100).unwrap();
+        Setup {
+            invoices: db.get_collection("invoices").unwrap(),
+            copy: db.get_collection("copy").unwrap(),
+            _engine: engine,
+            log,
+            _tmp: tmp,
+        }
+    }
+
+    fn spec() -> CounterSpec {
+        serde_json::from_value(json!({"field": "number"})).unwrap()
+    }
+
+    fn fields(c: &Collection) -> Vec<String> {
+        c.counter_records()
+            .unwrap()
+            .into_iter()
+            .map(|r| r.def.field)
+            .collect()
+    }
+
+    /// What is logged here, a peer applies: the counter appears there, and
+    /// goes when it is dropped.
+    #[test]
+    fn a_declared_then_dropped_counter_reaches_a_peer_through_the_log() {
+        let s = setup();
+        declare(&s.invoices, Some(&s.log), "app", "invoices", spec()).unwrap();
+        let entries = s.log.get_entries_after(0, 10);
+        assert_eq!(entries.len(), 1);
+        let put = &entries[0];
+        assert_eq!(
+            (
+                put.operation,
+                put.database.as_str(),
+                put.collection.as_str()
+            ),
+            (Operation::PutCounter, "app", "invoices")
+        );
+        assert_eq!(put.key, "number");
+        apply(&s.copy, put.operation, &put.key, put.data.as_deref()).unwrap();
+        assert_eq!(fields(&s.copy), vec!["number".to_string()]);
+
+        drop(&s.invoices, Some(&s.log), "app", "invoices", "number").unwrap();
+        let entries = s.log.get_entries_after(1, 10);
+        let gone = &entries[0];
+        assert_eq!(gone.operation, Operation::DropCounter);
+        apply(&s.copy, gone.operation, &gone.key, gone.data.as_deref()).unwrap();
+        assert!(fields(&s.copy).is_empty());
+    }
+
+    #[test]
+    fn a_full_sync_carries_every_counter() {
+        let s = setup();
+        assert!(full_sync_records(&s.invoices).is_empty());
+        declare(&s.invoices, None, "app", "invoices", spec()).unwrap();
+        let records = full_sync_records(&s.invoices);
+        assert_eq!(records.len(), 1);
+        let record: CounterRecord = serde_json::from_slice(&records[0]).unwrap();
+        assert_eq!(record.def.field, "number");
+
+        apply_full_sync(&s.copy, &records);
+        assert_eq!(fields(&s.copy), vec!["number".to_string()]);
+    }
+}

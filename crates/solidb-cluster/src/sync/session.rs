@@ -897,5 +897,223 @@ mod tests {
 
         // Session ID without proper format
         assert!(SyncSession::extract_device_id("invalid-session-id").is_none());
+        // Longer, still too short for a nonce and a signature.
+        assert!(SyncSession::extract_device_id(&"x".repeat(30)).is_none());
+        assert!(SyncSession::extract_device_id(&"x".repeat(80)).is_none());
+    }
+
+    /// The shortest id `new_secure` makes (no device part, which
+    /// `validate_device_id` refuses before one is made) still parses: the
+    /// length checks only ask for room for the nonce and the signature.
+    #[test]
+    fn the_shortest_well_formed_session_id_parses() {
+        let secret = b"test-cluster-secret-key-12345678";
+        let session = SyncSession::new_secure("", "api-key-abc", secret);
+        assert_eq!(session.session_id.len(), 1 + 36 + 1 + 64);
+        assert_eq!(
+            SyncSession::extract_device_id(&session.session_id),
+            Some(String::new())
+        );
+        assert!(SyncSession::verify_session_id(
+            &session.session_id,
+            "api-key-abc",
+            secret
+        ));
+    }
+
+    /// A nonce shorter than a UUID is refused, even signed with the right
+    /// secret.
+    #[test]
+    fn a_session_id_with_a_short_nonce_is_refused() {
+        let secret = b"test-cluster-secret-key-12345678";
+        let prefix = format!("-{}", "a".repeat(35));
+        let signature = sign_hmac(&format!("{prefix}api-key-abc"), secret);
+        let forged = format!("{prefix}-{signature}");
+        assert!(!SyncSession::verify_session_id(
+            &forged,
+            "api-key-abc",
+            secret
+        ));
+    }
+
+    #[test]
+    fn a_device_id_of_the_maximum_length_is_valid() {
+        assert!(validate_device_id(&"a".repeat(MAX_DEVICE_ID_LEN)).is_ok());
+    }
+
+    #[test]
+    fn session_setters_change_what_they_name() {
+        let mut s = SyncSession::new("s", "d", "k");
+        s.update_sequence(42);
+        assert_eq!(s.last_sequence, 42);
+
+        s.subscribe("a");
+        s.subscribe("b");
+        s.subscribe("a");
+        s.unsubscribe("a");
+        assert_eq!(s.subscriptions, vec!["b".to_string()]);
+
+        s.set_online(false);
+        assert!(!s.is_online);
+        s.set_online(true);
+        assert!(s.is_online);
+    }
+
+    /// Expired means inactive for *longer* than the limit.
+    #[test]
+    fn a_session_inactive_for_exactly_the_limit_has_not_expired() {
+        let mut s = SyncSession::new("s", "d", "k");
+        // Stamped no earlier than now: inactive for 0 ms.
+        s.last_activity = u64::MAX;
+        assert!(!s.is_expired(0));
+    }
+
+    #[test]
+    fn a_session_round_trips_through_json() {
+        let mut s = SyncSession::new("s", "d", "k");
+        s.subscribe("orders");
+        s.update_sequence(9);
+        let value = s.to_value();
+        assert_eq!(value["session_id"], "s");
+        assert_eq!(value["last_sequence"], 9);
+        let back = SyncSession::from_value(&value).expect("reads back");
+        assert_eq!(back.session_id, "s");
+        assert_eq!(back.subscriptions, vec!["orders".to_string()]);
+        assert_eq!(back.last_sequence, 9);
+        assert!(SyncSession::from_value(&serde_json::json!({"session_id": 1})).is_none());
+    }
+
+    fn now_ms() -> u64 {
+        current_timestamp()
+    }
+
+    #[tokio::test]
+    async fn sessions_expire_after_the_managers_own_limit() {
+        // Ten seconds idle: past a one-second limit, well within 7 days.
+        let manager = SyncSessionManager::with_expiration(1000);
+        let mut idle = SyncSession::new("idle", "d", "k");
+        idle.last_activity = now_ms() - 10_000;
+        manager.register_session(idle.clone()).await;
+        manager
+            .register_session(SyncSession::new("fresh", "d", "k"))
+            .await;
+        assert_eq!(manager.cleanup_expired().await, 1);
+        assert!(manager.get_session("idle").await.is_none());
+        assert!(manager.get_session("fresh").await.is_some());
+        assert_eq!(manager.cleanup_expired().await, 0);
+
+        let manager = SyncSessionManager::new();
+        manager.register_session(idle).await;
+        assert_eq!(manager.cleanup_expired().await, 0);
+    }
+
+    #[tokio::test]
+    async fn cleanup_counts_every_expired_session() {
+        let manager = SyncSessionManager::with_expiration(1000);
+        for id in ["a", "b", "c"] {
+            let mut s = SyncSession::new(id, "d", "k");
+            s.last_activity = 0;
+            manager.register_session(s).await;
+        }
+        assert_eq!(manager.cleanup_expired().await, 3);
+        assert_eq!(manager.session_count().await, 0);
+        assert!(manager.get_device_sessions("d").await.is_empty());
+    }
+
+    /// One cleanup task per manager, holding it only weakly; none outside
+    /// a runtime.
+    #[test]
+    fn the_cleanup_task_is_spawned_once_and_holds_the_manager_weakly() {
+        let manager = Arc::new(SyncSessionManager::new());
+        manager.spawn_cleanup_task();
+        assert_eq!(Arc::weak_count(&manager), 0, "no runtime, no task");
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let _guard = runtime.enter();
+        manager.spawn_cleanup_task();
+        manager.spawn_cleanup_task();
+        assert_eq!(Arc::weak_count(&manager), 1);
+        assert_eq!(Arc::strong_count(&manager), 1);
+    }
+
+    #[tokio::test]
+    async fn manager_updates_reach_the_stored_session() {
+        let manager = SyncSessionManager::new();
+        manager
+            .register_session(SyncSession::new("s", "d", "k"))
+            .await;
+
+        let mut changed = manager.get_session("s").await.unwrap();
+        changed.subscribe("orders");
+        manager.update_session(&changed).await;
+        assert_eq!(
+            manager.get_session("s").await.unwrap().subscriptions,
+            vec!["orders".to_string()]
+        );
+        // An unknown session is not created by an update.
+        manager
+            .update_session(&SyncSession::new("other", "d", "k"))
+            .await;
+        assert!(manager.get_session("other").await.is_none());
+
+        manager.update_session_sequence("s", 17).await;
+        assert_eq!(manager.get_session("s").await.unwrap().last_sequence, 17);
+
+        manager.set_session_online("s", false).await;
+        assert!(!manager.get_session("s").await.unwrap().is_online);
+    }
+
+    #[tokio::test]
+    async fn removing_one_session_keeps_the_devices_others() {
+        let manager = SyncSessionManager::new();
+        manager
+            .register_session(SyncSession::new("s1", "d", "k"))
+            .await;
+        manager
+            .register_session(SyncSession::new("s2", "d", "k"))
+            .await;
+        manager
+            .register_session(SyncSession::new("s3", "e", "k"))
+            .await;
+
+        manager.remove_session("s1").await;
+        let left: Vec<String> = manager
+            .get_device_sessions("d")
+            .await
+            .into_iter()
+            .map(|s| s.session_id)
+            .collect();
+        assert_eq!(left, vec!["s2".to_string()]);
+
+        manager
+            .register_session(SyncSession::new("s4", "d", "k"))
+            .await;
+        manager.remove_device_sessions("d").await;
+        assert!(manager.get_device_sessions("d").await.is_empty());
+        assert_eq!(manager.session_count().await, 1);
+        assert!(manager.get_session("s3").await.is_some());
+    }
+
+    #[tokio::test]
+    async fn only_online_sessions_are_active() {
+        let manager = SyncSessionManager::new();
+        for id in ["a", "b", "c"] {
+            manager
+                .register_session(SyncSession::new(id, "d", "k"))
+                .await;
+        }
+        manager.set_session_online("b", false).await;
+        assert_eq!(manager.online_count().await, 2);
+        let mut active: Vec<String> = manager
+            .get_active_sessions()
+            .await
+            .into_iter()
+            .map(|s| s.session_id)
+            .collect();
+        active.sort();
+        assert_eq!(active, vec!["a".to_string(), "c".to_string()]);
     }
 }

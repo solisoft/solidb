@@ -145,3 +145,69 @@ pub fn delete_version_tag(
     }
     Ok(removed)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::schema::SchemaValidationMode;
+    use crate::storage::StorageEngine;
+    use serde_json::json;
+    use tempfile::TempDir;
+
+    fn setup() -> (StorageEngine, Collection, SyncLog, TempDir) {
+        let tmp = TempDir::new().unwrap();
+        let engine = StorageEngine::new(tmp.path().join("data").to_str().unwrap()).unwrap();
+        engine.initialize().unwrap();
+        engine.create_database("app".to_string()).unwrap();
+        let db = engine.get_database("app").unwrap();
+        db.create_collection("people".to_string(), None).unwrap();
+        let people = db.get_collection("people").unwrap();
+        let log = SyncLog::new("n1".to_string(), tmp.path().to_str().unwrap(), 100).unwrap();
+        (engine, people, log, tmp)
+    }
+
+    #[test]
+    fn field_rules_are_logged_as_stored() {
+        let (_e, people, log, _t) = setup();
+        let rules: Vec<FieldRule> =
+            serde_json::from_value(json!([{"field": "name", "required": true}])).unwrap();
+        let stored = set_field_rules(&people, Some(&log), "app", "people", rules).unwrap();
+        let entries = log.get_entries_after(0, 10);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].operation, Operation::SetFieldRules);
+        assert_eq!(
+            (entries[0].database.as_str(), entries[0].collection.as_str()),
+            ("app", "people")
+        );
+        assert_eq!(
+            entries[0].data.as_deref(),
+            Some(serde_json::to_vec(stored.as_ref()).unwrap().as_slice())
+        );
+    }
+
+    /// A collection's schema is logged when it has one, and nothing is
+    /// logged when it has none.
+    #[test]
+    fn log_schema_logs_the_schema_held() {
+        let (_e, people, log, _t) = setup();
+        log_schema(&people, Some(&log), "app", "people");
+        assert!(log.get_entries_after(0, 10).is_empty());
+
+        let schema = CollectionSchema::new(
+            "people".to_string(),
+            json!({"type": "object", "required": ["name"]}),
+            SchemaValidationMode::Strict,
+        );
+        people.set_json_schema(schema).unwrap();
+        log_schema(&people, Some(&log), "app", "people");
+        let entries = log.get_entries_after(0, 10);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].operation, Operation::SetSchema);
+        let logged: CollectionSchema =
+            serde_json::from_slice(entries[0].data.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&logged).unwrap(),
+            serde_json::to_value(people.get_json_schema().unwrap()).unwrap()
+        );
+    }
+}

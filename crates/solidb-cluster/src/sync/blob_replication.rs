@@ -86,3 +86,91 @@ pub async fn replicate_blob_to_node(
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    /// What the peer received: path, `X-Cluster-Secret`, body.
+    type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
+
+    /// A peer answering every POST with `status`, recording each request.
+    async fn peer(status: u16) -> (String, Seen) {
+        let seen: Seen = Arc::default();
+        let record = seen.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = axum::Router::new().route(
+            "/{*path}",
+            axum::routing::post(
+                move |uri: axum::http::Uri, headers: axum::http::HeaderMap, body: String| {
+                    let record = record.clone();
+                    async move {
+                        let secret = headers
+                            .get("X-Cluster-Secret")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or_default()
+                            .to_string();
+                        record
+                            .lock()
+                            .unwrap()
+                            .push((uri.path().to_string(), secret, body));
+                        (
+                            axum::http::StatusCode::from_u16(status).unwrap(),
+                            "peer says no",
+                        )
+                    }
+                },
+            ),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{addr}"), seen)
+    }
+
+    #[tokio::test]
+    async fn chunks_and_metadata_reach_the_peer() {
+        let (addr, seen) = peer(200).await;
+        let meta = serde_json::json!({"name": "a.txt"});
+        replicate_blob_to_node(
+            &addr,
+            "app",
+            "files",
+            "b1",
+            &[(0, b"hello".to_vec())],
+            Some(&meta),
+            "s3cret",
+        )
+        .await
+        .expect("a 200 is success");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1);
+        let (path, secret, body) = &seen[0];
+        assert_eq!(path, "/_internal/blob/replicate/app/files/b1");
+        assert_eq!(secret, "s3cret");
+        assert!(body.contains("name=\"chunk_0\""), "{body}");
+        assert!(body.contains("hello"), "{body}");
+        assert!(body.contains(r#"{"name":"a.txt"}"#), "{body}");
+    }
+
+    /// Metadata alone is still sent.
+    #[tokio::test]
+    async fn metadata_alone_is_sent_and_a_refusal_is_an_error() {
+        let (addr, seen) = peer(500).await;
+        let meta = serde_json::json!({"name": "a.txt"});
+        let error = replicate_blob_to_node(&addr, "app", "files", "b1", &[], Some(&meta), "s")
+            .await
+            .expect_err("a 500 is a failure");
+        assert!(error.to_string().contains("peer says no"), "{error}");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn nothing_to_send_contacts_no_one() {
+        let (addr, seen) = peer(500).await;
+        replicate_blob_to_node(&addr, "app", "files", "b1", &[], None, "s")
+            .await
+            .expect("nothing to do");
+        assert!(seen.lock().unwrap().is_empty());
+    }
+}

@@ -563,19 +563,20 @@ impl SyncLog {
     /// Get entries after a sequence number
     pub fn get_entries_after(&self, after_sequence: u64, limit: usize) -> Vec<LogEntry> {
         // Try cache first
+        // From the cache, only the run that follows the cursor without a
+        // gap (card #1234). A reopened log caches its *oldest* entries and
+        // then each new one: `2..=1000, N+1`. The cache was used whenever its
+        // first entry followed the cursor, so a peer reading that region
+        // got 1000 then N+1, and its cursor moved past 1001..N for good.
         let cache = self.cache.read().unwrap();
-        let cached: Vec<_> = cache
-            .iter()
-            .filter(|e| e.sequence > after_sequence)
+        let cached: Vec<LogEntry> = (after_sequence + 1..)
+            .zip(cache.iter().filter(|e| e.sequence > after_sequence))
+            .take_while(|(next, e)| e.sequence == *next)
             .take(limit)
-            .cloned()
+            .map(|(_, e)| e.clone())
             .collect();
-
-        // Critical: Only return from cache if we have the IMMEDIATE NEXT entry.
-        if let Some(first) = cached.first() {
-            if first.sequence == after_sequence + 1 {
-                return cached;
-            }
+        if !cached.is_empty() {
+            return cached;
         }
 
         // Fall back to disk
@@ -1153,6 +1154,200 @@ mod tests {
         let bytes = std::fs::read(&file).unwrap();
         std::fs::write(&file, &bytes[..bytes.len() - 2]).unwrap();
         assert!(SyncLog::read_archive(&file).is_err());
+    }
+
+    #[test]
+    fn keep_secs_reads_its_variable() {
+        // The only test that sets SOLIDB_SYNC_LOG_KEEP_SECS.
+        std::env::set_var("SOLIDB_SYNC_LOG_KEEP_SECS", " 3600 ");
+        assert_eq!(keep_secs(), 3600);
+        std::env::set_var("SOLIDB_SYNC_LOG_KEEP_SECS", "soon");
+        assert_eq!(keep_secs(), 0);
+        std::env::remove_var("SOLIDB_SYNC_LOG_KEEP_SECS");
+        assert_eq!(keep_secs(), 0);
+    }
+
+    /// The own sequence is stored apart from the log's: relayed entries
+    /// move the second, not the first, and a reopen keeps both.
+    #[test]
+    fn relayed_entries_are_not_numbered_as_own() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().to_str().unwrap();
+        {
+            let log = SyncLog::new("me".to_string(), dir, 100).unwrap();
+            // Relayed, with and without its origin's number.
+            let mut relayed = create_test_entry(0);
+            relayed.node_id = "other".to_string();
+            relayed.origin_sequence = Some(9);
+            log.append(relayed);
+            let mut unnumbered = create_test_entry(0);
+            unnumbered.node_id = "other".to_string();
+            log.append(unnumbered);
+            // Own, already numbered: keeps its number.
+            let mut numbered = create_test_entry(0);
+            numbered.node_id = "me".to_string();
+            numbered.origin_sequence = Some(40);
+            log.append(numbered);
+            // Own: the next own number.
+            let mut own = create_test_entry(0);
+            own.node_id = "me".to_string();
+            log.append(own);
+
+            let origins: Vec<Option<u64>> = log
+                .get_entries_after(0, 10)
+                .iter()
+                .map(|e| e.origin_sequence)
+                .collect();
+            assert_eq!(origins, vec![Some(9), None, Some(40), Some(1)]);
+            assert_eq!(log.own_sequence(), 1);
+            assert_eq!(log.current_sequence(), 4);
+        }
+        let log = SyncLog::new("me".to_string(), dir, 100).unwrap();
+        assert_eq!(log.own_sequence(), 1);
+        assert_eq!(log.current_sequence(), 4);
+    }
+
+    /// A stored sequence key marks the log as used, even one that does
+    /// not read as a number.
+    #[test]
+    fn a_log_with_a_sequence_key_is_not_new() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().to_str().unwrap();
+        {
+            let log = SyncLog::new("n".to_string(), dir, 100).unwrap();
+            log.db.put(SEQ_KEY, b"bad").unwrap();
+        }
+        let log = SyncLog::new("n".to_string(), dir, 100).unwrap();
+        assert_eq!(log.current_sequence(), 0);
+        assert!(!log.number_from_if_new(1_000_000));
+        assert_eq!(log.current_sequence(), 0);
+    }
+
+    fn cached(log: &SyncLog) -> Vec<u64> {
+        log.cache
+            .read()
+            .unwrap()
+            .iter()
+            .map(|e| e.sequence)
+            .collect()
+    }
+
+    /// The cache keeps the last `max_cache_size` entries appended, one by
+    /// one or in batches.
+    #[test]
+    fn the_cache_keeps_the_latest_entries() {
+        let tmp = TempDir::new().unwrap();
+        let log = SyncLog::new("n".to_string(), tmp.path().to_str().unwrap(), 4).unwrap();
+        for _ in 0..10 {
+            log.append(create_test_entry(0));
+        }
+        assert_eq!(cached(&log), vec![7, 8, 9, 10]);
+        log.append_batch((0..3).map(|_| create_test_entry(0)).collect());
+        assert_eq!(cached(&log), vec![10, 11, 12, 13]);
+
+        let tmp = TempDir::new().unwrap();
+        let log = SyncLog::new("n".to_string(), tmp.path().to_str().unwrap(), 4).unwrap();
+        log.append_batch((0..10).map(|_| create_test_entry(0)).collect());
+        assert_eq!(cached(&log), vec![7, 8, 9, 10]);
+    }
+
+    /// A reopened log caches its oldest entries; the ones appended next do
+    /// not follow them. A read must still return every entry, in order
+    /// (card #1234: it returned 2, 3, 4, then 11).
+    #[test]
+    fn a_read_across_a_gap_in_the_cache_misses_no_entry() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().to_str().unwrap();
+        {
+            let log = SyncLog::new("n".to_string(), dir, 4).unwrap();
+            for _ in 0..10 {
+                log.append(create_test_entry(0));
+            }
+        }
+        let log = SyncLog::new("n".to_string(), dir, 4).unwrap();
+        log.append(create_test_entry(0));
+        let mut seen = Vec::new();
+        let mut after = 1;
+        loop {
+            let page = log.get_entries_after(after, 100);
+            let Some(last) = page.last() else { break };
+            after = last.sequence;
+            seen.extend(page.iter().map(|e| e.sequence));
+        }
+        assert_eq!(seen, (2..=11).collect::<Vec<u64>>());
+        // One read is never out of order or with a hole either.
+        let one: Vec<u64> = log
+            .get_entries_after(1, 100)
+            .iter()
+            .map(|e| e.sequence)
+            .collect();
+        assert!(one.windows(2).all(|w| w[1] == w[0] + 1), "{one:?}");
+        assert_eq!(one.first(), Some(&2));
+    }
+
+    /// Reopened, the log fills its cache again, up to its size.
+    #[test]
+    fn a_reopened_log_fills_its_cache() {
+        let tmp = TempDir::new().unwrap();
+        let dir = tmp.path().to_str().unwrap();
+        {
+            let log = SyncLog::new("n".to_string(), dir, 100).unwrap();
+            for _ in 0..3 {
+                log.append(create_test_entry(0));
+            }
+        }
+        let log = SyncLog::new("n".to_string(), dir, 100).unwrap();
+        assert_eq!(cached(&log), vec![1, 2, 3]);
+        drop(log);
+        let log = SyncLog::new("n".to_string(), dir, 2).unwrap();
+        assert_eq!(cached(&log).len(), 2);
+    }
+
+    /// A read the cache can answer, from the entry right after the cursor
+    /// on, is answered from memory, without the disk.
+    #[test]
+    fn a_read_within_the_cache_is_served_from_memory() {
+        let tmp = TempDir::new().unwrap();
+        let log = SyncLog::new("n".to_string(), tmp.path().to_str().unwrap(), 100).unwrap();
+        for _ in 0..5 {
+            log.append(create_test_entry(0));
+        }
+        for seq in 1..=5u64 {
+            log.db
+                .delete(format!("sync_log:{:020}", seq).as_bytes())
+                .unwrap();
+        }
+        let seqs = |after| -> Vec<u64> {
+            log.get_entries_after(after, 10)
+                .iter()
+                .map(|e| e.sequence)
+                .collect()
+        };
+        assert_eq!(seqs(0), vec![1, 2, 3, 4, 5]);
+        assert_eq!(seqs(2), vec![3, 4, 5]);
+    }
+
+    #[test]
+    fn logging_helpers_return_the_entry_sequence() {
+        let tmp = TempDir::new().unwrap();
+        let log = SyncLog::new("n".to_string(), tmp.path().to_str().unwrap(), 100).unwrap();
+        log.append(create_test_entry(0));
+        assert!(!log.is_disabled());
+        assert_eq!(
+            log.log_document_op("db", "c", Operation::Delete, "k", None),
+            2
+        );
+        assert_eq!(log.log_truncate("db", "c"), 3);
+        let entries = log.get_entries_after(1, 10);
+        assert_eq!(
+            (entries[0].operation, entries[0].key.as_str()),
+            (Operation::Delete, "k")
+        );
+        assert_eq!(
+            (entries[1].operation, entries[1].key.as_str()),
+            (Operation::TruncateCollection, "")
+        );
+        assert_eq!(entries[1].collection, "c");
     }
 
     /// A sync log entry as stored and shipped, against golden bytes (card

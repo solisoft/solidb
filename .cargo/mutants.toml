@@ -22,4 +22,47 @@ exclude_re = [
     # index_only_counts_and_raw_rows_are_filtered fails with `||`, checked
     # by hand on 2026-12-04).
     "replace && with \\|\\| in QueryExecutor<'a>::collection_allows_fast_path",
+
+    # --- sync/ (card #1234). Where a function holds the same operator more
+    # than once, the entry names the line and column of the one meant.
+
+    # version_vector.rs, VersionVector::merge: `if other > self { self =
+    # other }` on a counter (111) and on the HLC counter of an equal
+    # timestamp (120). With `>=`, equal values assign the value already
+    # there.
+    "version_vector\\.rs:111:31: replace > with >= in VersionVector::merge",
+    "version_vector\\.rs:120:82: replace > with >= in VersionVector::merge",
+    # session.rs, verify_session_id, `session_id.len() < 65` (201): with
+    # `<=`, a 65-byte id is refused here instead of at the nonce check two
+    # lines below (its prefix is empty, shorter than 37), the same `false`.
+    # With `==`, a shorter id goes on to `len - 64`, which wraps under the
+    # measured `ci` profile (release, no overflow checks): the byte looked
+    # up is out of range, `get` is `None`, and the id is refused, the same
+    # `false`.
+    "session\\.rs:201:29: replace < with (<=|==) in SyncSession::verify_session_id",
+    # session.rs, spawn_cleanup_task: `if removed > 0` only guards a
+    # `tracing::debug!` line.
+    "replace > with (==|<|>=) in SyncSessionManager::spawn_cleanup_task",
+    # log.rs, SyncLog::activate: `!marked.swap(true) && !<marker on disk>`
+    # decides whether to write the marker. With `||` it is written again
+    # where it already is ("1" over "1"); the log is active either way.
+    "replace && with \\|\\| in SyncLog::activate",
+    # SyncLog::activate: `if !self.active.swap(true)` only guards an info
+    # line; the swap happens either way.
+    "delete ! in SyncLog::activate",
+    # log.rs, the walks over `sync_log:` keys skip
+    # `!key.starts_with(LOG_PREFIX) || key == SEQ_KEY`. With `&&`, only
+    # SEQ_KEY (`sync_log:_sequence`) is no longer skipped, as nothing else
+    # sorts at or after the prefix in the log's own database. It is still
+    # never taken for an entry: oldest_sequence needs 20 digits after the
+    # prefix and it has 9 bytes; prune_before stops at it, as `_` sorts
+    # after every digit, so it is past any end key; get_entries_after and
+    # load_cache cannot decode its value (eight big-endian bytes of a
+    # sequence, which would have to reach 0x7B << 56 to start like JSON
+    # or 0xB1 << 56 like MessagePack).
+    "replace \\|\\| with && in SyncLog::(oldest_sequence|prune_before|get_entries_after|load_cache)",
+    # SyncLog::get_entries_after, the disk walk (595): it starts at the key
+    # of `after_sequence + 1`, and an entry's sequence is its key's, so no
+    # entry it reads equals `after_sequence`.
+    "log\\.rs:595:35: replace > with >= in SyncLog::get_entries_after",
 ]

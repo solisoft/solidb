@@ -130,11 +130,6 @@ impl VersionVector {
         result
     }
 
-    /// Get all node IDs in this vector
-    pub fn nodes(&self) -> impl Iterator<Item = &String> {
-        self.versions.keys()
-    }
-
     /// Check if this vector is empty
     pub fn is_empty(&self) -> bool {
         self.versions.is_empty()
@@ -339,5 +334,103 @@ mod tests {
         assert_eq!(vv.get("node-1"), restored.get("node-1"));
         assert_eq!(vv.get("node-2"), restored.get("node-2"));
         assert_eq!(vv.hlc_timestamp(), restored.hlc_timestamp());
+        assert_eq!(restored.hlc_counter(), 42);
+    }
+
+    #[test]
+    fn a_vector_built_from_one_node_holds_that_counter() {
+        let vv = VersionVector::with_node("node-1", 12);
+        assert_eq!(vv.get("node-1"), 12);
+        assert_eq!(vv.get("node-2"), 0);
+        assert!(!vv.is_empty());
+        assert!(VersionVector::new().is_empty());
+    }
+
+    #[test]
+    fn dominated_by_is_the_converse_of_dominates() {
+        let old = VersionVector::with_node("n", 1);
+        let new = VersionVector::with_node("n", 2);
+        assert!(old.is_dominated_by(&new));
+        assert!(!new.is_dominated_by(&old));
+    }
+
+    /// The merged HLC is the later of the two: the later timestamp with
+    /// its own counter, or on equal timestamps the higher counter.
+    #[test]
+    fn merge_keeps_the_later_hlc() {
+        let at = |ts, count| {
+            let mut v = VersionVector::new();
+            v.set_hlc(ts, count);
+            v
+        };
+        let hlc = |v: &VersionVector| (v.hlc_timestamp(), v.hlc_counter());
+
+        // A later timestamp wins, counter and all, even with a lower counter.
+        assert_eq!(hlc(&at(10, 9).merged(&at(20, 1))), (20, 1));
+        // An earlier one changes nothing, even with a higher counter.
+        assert_eq!(hlc(&at(20, 1).merged(&at(10, 9))), (20, 1));
+        // On the same timestamp, the higher counter wins either way.
+        assert_eq!(hlc(&at(10, 1).merged(&at(10, 5))), (10, 5));
+        assert_eq!(hlc(&at(10, 5).merged(&at(10, 1))), (10, 5));
+    }
+
+    #[test]
+    fn json_names_every_field() {
+        let mut vv = VersionVector::with_node("n1", 3);
+        vv.set_hlc(7, 2);
+        assert_eq!(
+            vv.to_json(),
+            r#"{"versions":{"n1":3},"hlc_timestamp":7,"hlc_counter":2}"#
+        );
+        let back: VersionVector = serde_json::from_str(&vv.to_json()).unwrap();
+        assert_eq!(back, vv);
+    }
+
+    /// Equality, and so hashing, is on the counters only: two writes with
+    /// the same causal history are the same version whatever their HLC.
+    #[test]
+    fn equality_and_hash_are_on_the_counters() {
+        use std::collections::hash_map::DefaultHasher;
+        let hash = |v: &VersionVector| {
+            let mut h = DefaultHasher::new();
+            v.hash(&mut h);
+            h.finish()
+        };
+        let mut a = VersionVector::new();
+        a.increment("x");
+        a.increment("y");
+        a.set_hlc(1, 1);
+        let mut b = VersionVector::new();
+        b.increment("y");
+        b.increment("x");
+        b.set_hlc(99, 9);
+        assert_eq!(a, b);
+        assert_eq!(hash(&a), hash(&b));
+
+        let c = VersionVector::with_node("x", 2);
+        assert_ne!(a, c);
+        assert_ne!(hash(&a), hash(&c));
+        assert_ne!(hash(&VersionVector::new()), hash(&c));
+    }
+
+    #[test]
+    fn display_lists_node_counters() {
+        assert_eq!(VersionVector::with_node("n1", 3).to_string(), "[n1:3]");
+        assert_eq!(VersionVector::new().to_string(), "[]");
+    }
+
+    #[test]
+    fn only_concurrent_is_a_conflict_and_self_wins_unless_dominated() {
+        use VectorComparison::*;
+        let conflict: Vec<bool> = [Equal, Dominates, Dominated, Concurrent]
+            .iter()
+            .map(|c| c.is_conflict())
+            .collect();
+        assert_eq!(conflict, [false, false, false, true]);
+        let wins: Vec<bool> = [Equal, Dominates, Dominated, Concurrent]
+            .iter()
+            .map(|c| c.self_wins())
+            .collect();
+        assert_eq!(wins, [true, true, false, false]);
     }
 }

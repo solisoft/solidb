@@ -49,8 +49,28 @@ case "$MODULE" in
     FILES=(crates/solidb-sdbql/src/sdbql/executor/execution/guards.rs
       crates/solidb-sdbql/src/sdbql/executor/const_fold.rs) ;;
   sync)
+    # Everything in sync/ but the network and replication paths, which
+    # `sync-net` measures apart (card #1234).
     PKG=solidb-cluster
-    FILES=(crates/solidb-cluster/src/sync/*.rs) ;;
+    FILES=()
+    for f in crates/solidb-cluster/src/sync/*.rs; do
+      case "$f" in
+        */worker.rs|*/transport.rs|*/columnar.rs) ;;
+        *) FILES+=("$f") ;;
+      esac
+    done ;;
+  sync-net)
+    # The replication worker, its transport and columnar sync: driven
+    # through sockets and a second node, so the package's unit tests reach
+    # little of them (35 of 448 mutants caught, 8 %, 2026-12-04). They are
+    # guarded by the root crate's `cluster` harness and by `faults
+    # cluster` / `faults shards`, which cargo-mutants cannot run for each
+    # mutant. Measured for the record; the 90 % goal is not theirs (card
+    # #1234).
+    PKG=solidb-cluster
+    FILES=(crates/solidb-cluster/src/sync/worker.rs
+      crates/solidb-cluster/src/sync/transport.rs
+      crates/solidb-cluster/src/sync/columnar.rs) ;;
   ssrf)
     PKG=solidb-types
     FILES=(crates/solidb-types/src/ssrf.rs crates/solidb-types/src/crypto.rs) ;;

@@ -945,6 +945,86 @@ mod tests {
         let declared = u32::from_be_bytes([frame[1], frame[2], frame[3], frame[4]]) as usize;
         assert_eq!(frame.len(), SyncMessage::HEADER_LEN + declared);
     }
+
+    #[test]
+    fn a_frame_of_just_a_header_is_judged_on_its_payload() {
+        // Five bytes is a whole header: what is wrong is the missing payload
+        // it declares, not the header.
+        let error = SyncMessage::decode_frame(&[0, 0, 0, 0, 3])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("declares 3 bytes"), "{error}");
+    }
+
+    /// Only a `TransactionBegin` announces writes, and its term.
+    #[test]
+    fn a_transaction_begin_says_how_many_writes_follow_and_its_term() {
+        let payload = br#"{"writes": 3, "term": 7}"#;
+        assert_eq!(
+            transaction_writes(Operation::TransactionBegin, Some(payload)),
+            Some(3)
+        );
+        assert_eq!(
+            transaction_term(Operation::TransactionBegin, Some(payload)),
+            Some(7)
+        );
+        assert_eq!(transaction_writes(Operation::Insert, Some(payload)), None);
+        assert_eq!(transaction_term(Operation::Insert, Some(payload)), None);
+        // A delete's cascade carries no term.
+        assert_eq!(
+            transaction_term(Operation::TransactionBegin, Some(br#"{"writes": 2}"#)),
+            None
+        );
+        assert_eq!(transaction_writes(Operation::TransactionBegin, None), None);
+    }
+
+    #[test]
+    fn an_entry_carries_its_vectors_and_delta() {
+        let mut entry = SyncEntry::new(
+            1,
+            "n1".to_string(),
+            1,
+            0,
+            0,
+            "db".to_string(),
+            "c".to_string(),
+            Operation::Update,
+            "k".to_string(),
+            None,
+            None,
+        );
+        assert_eq!(entry.effective_vector(), None);
+        assert!(!entry.is_delta);
+
+        let vv = VersionVector::with_node("n1", 4);
+        entry.set_version_vector(vv.clone());
+        assert_eq!(entry.effective_vector(), Some(vv.clone()));
+        assert_eq!(entry.effective_vector().unwrap().get("n1"), 4);
+
+        entry.add_parent_vector(VersionVector::with_node("n1", 3));
+        entry.add_parent_vector(VersionVector::with_node("n2", 1));
+        assert_eq!(
+            entry.parent_vectors,
+            vec![
+                VersionVector::with_node("n1", 3),
+                VersionVector::with_node("n2", 1)
+            ]
+        );
+
+        entry.set_delta(b"[]".to_vec());
+        assert!(entry.is_delta);
+        assert_eq!(entry.delta_data.as_deref(), Some(&b"[]"[..]));
+    }
+
+    #[test]
+    fn keys_spread_over_the_shards() {
+        let shards: std::collections::HashSet<u16> = (0..200)
+            .map(|i| compute_shard_id(&format!("doc{i}"), 8))
+            .collect();
+        assert!(shards.iter().all(|s| *s < 8));
+        // 200 keys over 8 shards reach every one of them.
+        assert_eq!(shards.len(), 8, "{shards:?}");
+    }
 }
 
 /// Largest payload a peer may claim after LZ4 decompression.
@@ -1000,6 +1080,26 @@ mod decompress_tests {
             decompress_checked(&compressed).expect("round trip"),
             payload
         );
+    }
+
+    /// The limit is 40 MiB, and a payload of exactly that size is taken:
+    /// a batch at the cap must not be refused by its own peer.
+    #[test]
+    fn a_payload_at_the_limit_is_taken() {
+        // Stated in bytes, not through the constant: peers on either side
+        // of an upgrade must agree on it (card #1234).
+        let forty_mib = vec![0u8; 40 << 20];
+        let compressed = lz4_flex::compress_prepend_size(&forty_mib);
+        assert_eq!(decompress_checked(&compressed).expect("40 MiB"), forty_mib);
+        let payload = vec![0u8; MAX_DECOMPRESSED_SIZE];
+        let compressed = lz4_flex::compress_prepend_size(&payload);
+        assert_eq!(
+            decompress_checked(&compressed).expect("at the limit"),
+            payload
+        );
+
+        let over = lz4_flex::compress_prepend_size(&vec![0u8; MAX_DECOMPRESSED_SIZE + 1]);
+        assert!(decompress_checked(&over).unwrap_err().contains("exceeds"));
     }
 
     #[test]

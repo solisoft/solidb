@@ -361,8 +361,9 @@ jobs:
         include:
           - {module: codec, shard: ""}
           - {module: guards, shard: ""}
-          - {module: sync, shard: "0/2"}
-          - {module: sync, shard: "1/2"}
+          - {module: sync, shard: ""}
+          - {module: sync-net, shard: "0/2"}
+          - {module: sync-net, shard: "1/2"}
           - {module: ssrf, shard: ""}
           - {module: index, shard: "0/4"}
           - {module: index, shard: "1/4"}

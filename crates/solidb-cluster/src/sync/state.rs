@@ -821,6 +821,93 @@ mod tests {
         assert_eq!(state1.node_id(), state2.node_id());
     }
 
+    /// A sequence of 0 is "nothing yet": raising a cursor or floor to it
+    /// records no origin and no peer.
+    #[test]
+    fn a_zero_sequence_records_nothing() {
+        let state = SyncState::new(create_test_storage(), "node1".to_string());
+        state.update_origin_sequence("a", 0);
+        state.raise_snapshot_floor("a", 0);
+        state.raise_columnar_floor("a", 0);
+        state.update_pull_cursor("10.0.0.2:6746", 0);
+        assert!(state.origin_sequences().is_empty());
+        assert!(state.snapshot_floors().is_empty());
+        assert!(!state.in_columnar_snapshot("a", 0));
+        assert!(!state.has_replicated_with_peers());
+    }
+
+    #[test]
+    fn floors_and_applied_sequences_are_read_back() {
+        let state = SyncState::new(create_test_storage(), "node1".to_string());
+        state.raise_snapshot_floor("n2", 10);
+        state.raise_snapshot_floor("n2", 4);
+        assert_eq!(state.snapshot_floors(), vec![("n2".to_string(), 10)]);
+        assert_eq!(state.snapshot_floor_of("n2"), 10);
+        assert_eq!(state.snapshot_floor_of("n3"), 0);
+
+        state.update_origin_sequence("n2", 12);
+        assert_eq!(state.applied_from("n2"), 12);
+        assert_eq!(state.applied_from("n3"), 0);
+
+        state.raise_columnar_floor("n2", 8);
+        assert!(state.in_columnar_snapshot("n2", 8));
+        assert!(!state.in_columnar_snapshot("n2", 9));
+    }
+
+    #[test]
+    fn the_slowest_peer_bounds_what_was_sent() {
+        let state = SyncState::new(create_test_storage(), "node1".to_string());
+        assert_eq!(state.min_sent_sequence(), None);
+        assert!(state.all_sent_sequences().is_empty());
+        state.update_sent_sequence("p1", 9);
+        state.update_sent_sequence("p2", 5);
+        assert_eq!(state.min_sent_sequence(), Some(5));
+        assert_eq!(
+            state.all_sent_sequences(),
+            HashMap::from([("p1".to_string(), 9), ("p2".to_string(), 5)])
+        );
+    }
+
+    #[test]
+    fn replicated_with_peers_means_a_pull_or_a_send() {
+        let state = SyncState::new(create_test_storage(), "node1".to_string());
+        assert!(!state.has_replicated_with_peers());
+
+        let pulled = SyncState::new(create_test_storage(), "node1".to_string());
+        pulled.update_pull_cursor("10.0.0.2:6746", 3);
+        assert!(pulled.has_replicated_with_peers());
+
+        let sent = SyncState::new(create_test_storage(), "node1".to_string());
+        sent.update_sent_sequence("p1", 3);
+        assert!(sent.has_replicated_with_peers());
+    }
+
+    /// Any authenticated request keeps a tracked node alive; an untracked
+    /// one is not added.
+    #[test]
+    fn touching_a_heartbeat_keeps_a_node_alive() {
+        let state = SyncState::new(create_test_storage(), "node1".to_string());
+        state.update_heartbeat("node2", NodeStats::default());
+        std::thread::sleep(Duration::from_millis(30));
+        state.touch_heartbeat("node2");
+        state.touch_heartbeat("node3");
+        assert!(state.dead_nodes(Duration::from_millis(20)).is_empty());
+        assert!(state.get_all_stats().contains_key("node2"));
+        assert!(!state.get_all_stats().contains_key("node3"));
+    }
+
+    /// Dead means silent for *longer* than the timeout.
+    #[test]
+    fn a_node_silent_for_exactly_the_timeout_is_alive() {
+        let state = SyncState::new(create_test_storage(), "node1".to_string());
+        // Heard from no earlier than now: silent for zero.
+        state.last_heartbeat.write().unwrap().insert(
+            "node2".to_string(),
+            Instant::now() + Duration::from_secs(3600),
+        );
+        assert!(state.dead_nodes(Duration::ZERO).is_empty());
+    }
+
     #[test]
     fn test_peer_info() {
         let info = PeerInfo {

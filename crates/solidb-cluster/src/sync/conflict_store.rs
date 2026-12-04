@@ -214,3 +214,226 @@ pub fn remove_conflict(db: &Database, id: &str) -> DbResult<()> {
         Err(e) => Err(e),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::StorageEngine;
+    use tempfile::TempDir;
+
+    const NODE: &str = "server";
+
+    fn app() -> (StorageEngine, Database, TempDir) {
+        let tmp = TempDir::new().unwrap();
+        let engine = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+        engine.initialize().unwrap();
+        engine.create_database("app".to_string()).unwrap();
+        let db = engine.get_database("app").unwrap();
+        db.create_collection("notes".to_string(), None).unwrap();
+        (engine, db, tmp)
+    }
+
+    /// A change to `notes/key` from a client that has seen this node's log
+    /// up to `seen` (no vector at all when `None`).
+    fn change(key: &str, operation: ChangeOperation, seen: Option<u64>) -> SyncChange {
+        SyncChange {
+            database: "app".to_string(),
+            collection: "notes".to_string(),
+            document_key: key.to_string(),
+            operation,
+            document_data: Some(json!({"_key": key, "text": "client"})),
+            parent_vectors: Vec::new(),
+            vector: seen
+                .map(|s| VersionVector::with_node(NODE, s))
+                .unwrap_or_default(),
+            timestamp: 0,
+            is_delta: false,
+            delta_patch: None,
+        }
+    }
+
+    /// `key` stored, and recorded as synced by `device` at log sequence
+    /// `seq`.
+    fn synced(db: &Database, key: &str, seq: u64, device: &str) {
+        db.get_collection("notes")
+            .unwrap()
+            .insert(json!({"_key": key, "text": "server"}))
+            .unwrap();
+        record_write(db, &change(key, ChangeOperation::Insert, None), seq, device).unwrap();
+    }
+
+    fn conflicts(db: &Database, device: &str, change: &SyncChange) -> bool {
+        detect(db, NODE, device, change).unwrap().is_some()
+    }
+
+    #[test]
+    fn a_write_is_recorded_per_document_and_a_delete_forgets_it() {
+        let (_e, db, _t) = app();
+        assert_eq!(get_record(&db, "notes", "a"), None);
+        synced(&db, "a", 1, "phone");
+        synced(&db, "b", 2, "laptop");
+        let rev = db.get_collection("notes").unwrap().get("a").unwrap();
+        assert_eq!(
+            get_record(&db, "notes", "a"),
+            Some(SyncRecord {
+                seq: 1,
+                rev: rev.revision().to_string(),
+                device: "phone".to_string(),
+            })
+        );
+        assert_eq!(get_record(&db, "notes", "b").unwrap().seq, 2);
+        assert_eq!(get_record(&db, "other", "a"), None);
+        // Stored under `collection/key`.
+        let versions = db.system_collection(VERSIONS_COLLECTION).unwrap();
+        assert!(versions.get("notes/a").is_ok());
+
+        record_write(&db, &change("a", ChangeOperation::Delete, None), 3, "phone").unwrap();
+        assert_eq!(get_record(&db, "notes", "a"), None);
+        assert_eq!(get_record(&db, "notes", "b").unwrap().seq, 2);
+    }
+
+    /// The document is as the last sync left it: only another device's
+    /// sync write the client had not seen conflicts.
+    #[test]
+    fn an_unchanged_document_conflicts_only_with_an_unseen_sync_write() {
+        let (_e, db, _t) = app();
+        synced(&db, "a", 5, "laptop");
+        let update = |seen| change("a", ChangeOperation::Update, Some(seen));
+        assert!(conflicts(&db, "phone", &update(4)));
+        assert!(!conflicts(&db, "phone", &update(5)));
+        assert!(!conflicts(&db, "phone", &update(6)));
+        // A device never conflicts with its own push.
+        assert!(!conflicts(&db, "laptop", &update(4)));
+    }
+
+    /// Written since outside sync: a conflict unless the client has pulled
+    /// past the last sync write.
+    #[test]
+    fn a_document_written_since_conflicts_unless_pulled() {
+        let (_e, db, _t) = app();
+        synced(&db, "a", 5, "phone");
+        db.get_collection("notes")
+            .unwrap()
+            .update("a", json!({"text": "web"}))
+            .unwrap();
+        let update = |seen| change("a", ChangeOperation::Update, Some(seen));
+        assert!(conflicts(&db, "phone", &update(4)));
+        assert!(conflicts(&db, "phone", &update(5)));
+        assert!(!conflicts(&db, "phone", &update(6)));
+    }
+
+    #[test]
+    fn a_document_deleted_since_conflicts_with_an_update_not_a_delete() {
+        let (_e, db, _t) = app();
+        synced(&db, "a", 5, "phone");
+        db.get_collection("notes").unwrap().delete("a").unwrap();
+        assert!(conflicts(
+            &db,
+            "phone",
+            &change("a", ChangeOperation::Update, Some(5))
+        ));
+        assert!(!conflicts(
+            &db,
+            "phone",
+            &change("a", ChangeOperation::Delete, Some(5))
+        ));
+    }
+
+    #[test]
+    fn a_delete_of_a_changed_document_conflicts() {
+        let (_e, db, _t) = app();
+        synced(&db, "a", 5, "laptop");
+        let info = detect(
+            &db,
+            NODE,
+            "phone",
+            &change("a", ChangeOperation::Delete, Some(4)),
+        )
+        .unwrap()
+        .expect("a conflict");
+        assert_eq!(info.document_key, "a");
+        assert_eq!(info.local_vector, VersionVector::with_node(NODE, 5));
+        assert_eq!(info.local_data.unwrap()["text"], "server");
+    }
+
+    #[test]
+    fn without_a_vector_or_a_record_the_last_write_wins() {
+        let (_e, db, _t) = app();
+        synced(&db, "a", 5, "laptop");
+        assert!(!conflicts(
+            &db,
+            "phone",
+            &change("a", ChangeOperation::Update, None)
+        ));
+        assert!(!conflicts(
+            &db,
+            "phone",
+            &change("never-synced", ChangeOperation::Update, Some(0))
+        ));
+    }
+
+    #[test]
+    fn open_conflicts_are_a_sessions_own_oldest_first() {
+        let (_e, db, _t) = app();
+        synced(&db, "a", 5, "laptop");
+        let push = change("a", ChangeOperation::Update, Some(1));
+        let mut info = detect(&db, NODE, "phone", &push).unwrap().unwrap();
+        for (session, at) in [("s1", 30), ("s2", 10), ("s1", 20)] {
+            info.detected_at = at;
+            store_conflict(&db, session, "ana", "phone", &push, &info).unwrap();
+        }
+        let at: Vec<u64> = open_conflicts(&db, "s1")
+            .iter()
+            .map(|r| r["detected_at"].as_u64().unwrap())
+            .collect();
+        assert_eq!(at, vec![20, 30]);
+        assert_eq!(open_conflicts(&db, "s2").len(), 1);
+        assert!(open_conflicts(&db, "s3").is_empty());
+
+        let id = open_conflicts(&db, "s2")[0]["_key"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        remove_conflict(&db, &id).unwrap();
+        assert!(open_conflicts(&db, "s2").is_empty());
+    }
+
+    /// A client sees no internals, and the server's copy only when it may
+    /// read it.
+    #[test]
+    fn the_client_view_hides_internals_and_unreadable_data() {
+        let row = json!({
+            "_key": "c1",
+            "session_id": "s1",
+            "user": "ana",
+            "device": "phone",
+            "database": "app",
+            "collection": "notes",
+            "document_key": "a",
+            "change": {"operation": "Update"},
+            "local_vector": {"versions": {}},
+            "remote_vector": {"versions": {}},
+            "local_data": {"text": "server"},
+            "remote_data": {"text": "client"},
+            "detected_at": 7,
+        });
+        let view = client_view(&row, true);
+        assert_eq!(
+            view,
+            json!({
+                "id": "c1",
+                "database": "app",
+                "collection": "notes",
+                "document_key": "a",
+                "operation": "Update",
+                "local_vector": {"versions": {}},
+                "remote_vector": {"versions": {}},
+                "local_data": {"text": "server"},
+                "remote_data": {"text": "client"},
+                "detected_at": 7,
+            })
+        );
+        assert_eq!(client_view(&row, false)["local_data"], Value::Null);
+        assert_eq!(client_view(&row, false)["remote_data"]["text"], "client");
+    }
+}
