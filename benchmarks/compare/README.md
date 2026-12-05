@@ -1364,3 +1364,22 @@ ARCADE_FILTER=post ARCADE_OVERFETCH=30 ./vec.sh arcadedb
 | `ARCADE_FILTER` | the documented `filter:` | `post`: the plain search for `ARCADE_OVERFETCH` × k neighbours, then the category |
 | `ARCADE_OVERFETCH` | 10 | see above |
 | `ARCADE_FLAVOR`, `ALSO_FLAVORS` | | the graph's: see [its variables](#running-it-2) |
+
+## Key-value: SoliDB against SoliKV (2026-12-05)
+
+The same orders, read and written by key alone: SoliDB with no secondary index on `orders` (`solidb-kv`), and [SoliKV](https://github.com/solisoft/kv), the Redis-protocol server, through the `redis` crate (`solikv`). An order is a hash in SoliKV, `orders:<key>`, so that each operation is one round trip in both: `get` reads the whole document (`HGETALL`, a driver Get), `update` sets one field on the server (`HSET … status`, a driver Update with merge), `insert` writes every field (`HSET`, a driver Insert). The nested fields are JSON text in the hash. `run.sh solidb-kv solikv solidb-kv-durable solikv-durable`; the query scenarios have no key-value form and are not run.
+
+- **Servers:** SoliDB 3.4.0 (`ghcr.io/solisoft/solidb@sha256:0975953…`, solistore), SoliKV 0.6.3 (`ghcr.io/solisoft/kv@sha256:7fdad33…`, 8 shards: one per thread of its cpuset). SoliKV keeps its append-only log, fsynced once a second (`everysec`, its default) or at every write (`always`, the durable line); SoliDB fsyncs a commit only in the durable line (`SOLIDB_DURABILITY=full`).
+- **Machine:** rocky-build2 (Ryzen 9 9950X), each server in a container of 4 cores (8 threads) and 16 GiB, the harness on 8 other cores. 1,000,000 orders, three runs of 20 s after 5 s of warm-up, median shown. Every `get` checked against the generator; no wrong answer, no error but the one below.
+
+| Operations per second (p99) | `solidb-kv` | `solikv` | `solidb-kv-durable` | `solikv-durable` |
+|---|---:|---:|---:|---:|
+| get, 1 client | **64,456** (18 µs) | 57,156 (18 µs) | | |
+| get, 32 clients | **815,013** (78 µs) | 701,783 (203 µs) | | |
+| insert, 1 client | 44,448 (29 µs) | **51,909** (21 µs) | **24,228** (55 µs) | 16,704 (75 µs) |
+| insert, 32 clients | **218,087** (839 µs) | killed (see below) | **96,342** (550 µs) | 60,812 (628 µs) |
+| update, 1 client | 44,142 (33 µs) | **72,855** (14 µs) | **23,780** (60 µs) | 18,378 (70 µs) |
+| update, 32 clients | 262,576 (478 µs) | **684,196** (188 µs) | **103,798** (590 µs) | 63,442 (601 µs) |
+
+- **Memory.** After the load (1,000,000 orders and 100,000 customers) SoliKV's process held 2.9 GB; SoliDB's 128 MB, beside 369 MB of file cache, for 379 MB on disk. The insert series add millions of orders: SoliKV reached the container's 16 GiB during `insert` at 32 clients and was killed (`oom_killed: true` in `solikv.container.json`); the harness restarted it and went on with `update`. SoliDB ended the run at 7.9 GB of process memory and 6.5 GB on disk.
+- **Reading these numbers.** Reads by key are faster on SoliDB, at 32 clients with less than half SoliKV's p99. Writes that need not survive a power loss are faster on SoliKV, by 2.6 times for an update at 32 clients. Writes fsynced before they are acknowledged are faster on SoliDB (group commit) at both concurrencies. The hash is one way to keep a document in SoliKV; a JSON string under `GET`/`SET` would read differently, and would make `update` a read and a write.

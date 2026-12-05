@@ -1,0 +1,348 @@
+{
+  "engine": "solidb",
+  "label": "solidb-kv-durable",
+  "server_version": "see meta.server_version",
+  "settings": {
+    "durable": true,
+    "typed": false,
+    "fk": false,
+    "no_indexes": true
+  },
+  "docs": 1000000,
+  "customers": 100000,
+  "concurrency": [
+    1,
+    32
+  ],
+  "warm_secs": 5,
+  "measure_secs": 20,
+  "runs": 3,
+  "queries": [
+    {
+      "scenario": "get",
+      "query": "driver Get {database, collection: \"orders\", key}"
+    },
+    {
+      "scenario": "update",
+      "query": "driver Update {collection: \"orders\", key, document: {status}, merge: true}"
+    },
+    {
+      "scenario": "insert",
+      "query": "driver Insert {collection: \"orders\", key, document}"
+    },
+    {
+      "scenario": "load",
+      "query": "driver BulkInsert {collection, documents: [1,000 documents]}"
+    },
+    {
+      "scenario": "by_customer",
+      "query": "FOR o IN orders FILTER o.customer_id == @c RETURN o"
+    },
+    {
+      "scenario": "recent",
+      "query": "FOR o IN orders FILTER o.created_at >= @lo AND o.created_at < @hi SORT o.created_at DESC LIMIT 20 RETURN o"
+    },
+    {
+      "scenario": "join",
+      "query": "FOR o IN orders FILTER o.created_at >= @lo AND o.created_at < @hi SORT o.created_at DESC LIMIT 20 LET c = DOCUMENT(CONCAT(\"customers/\", o.customer_id)) RETURN {order: o._key, amount: o.amount, name: c.name, tier: c.tier}"
+    },
+    {
+      "scenario": "aggregate",
+      "query": "FOR o IN orders COLLECT status = o.status AGGREGATE n = COUNT(), total = SUM(o.amount) RETURN {status, n, total}"
+    },
+    {
+      "scenario": "indexes",
+      "query": "persistent indexes on orders: customer_id, created_at, status"
+    }
+  ],
+  "meta": {
+    "client_cpus": "8-15,24-31",
+    "container": "sudo podman run -d --name bench-db --network host --cpuset-cpus 0-3,16-19 --memory 16g --memory-swap 16g -e SOLIDB_ADMIN_PASSWORD=bench -e SOLIDB_PORT=6800 -v /home/rocky/bench/data/solidb-kv-durable:/data:Z,U -e SOLIDB_ENGINE=solistore -e SOLIDB_DURABILITY=full ghcr.io/solisoft/solidb@sha256:097595307d5350b9f7d5be6dbba331291af9cda32da9bb5d5186b1ec3830a872",
+    "db_cpus": "0-3,16-19",
+    "image_digest": "sha256:097595307d5350b9f7d5be6dbba331291af9cda32da9bb5d5186b1ec3830a872",
+    "host_kernel": "6.12.0-211.56.1.el10_2.0.1.x86_64",
+    "host_memory": "125 GB",
+    "image": "ghcr.io/solisoft/solidb@sha256:097595307d5350b9f7d5be6dbba331291af9cda32da9bb5d5186b1ec3830a872",
+    "server_version": "solidb 3.4.0",
+    "db_memory": "16g",
+    "host_cpu": "AMD Ryzen 9 9950X 16-Core Processor"
+  },
+  "load": [
+    {
+      "phase": "customers",
+      "result": {
+        "docs": 100000,
+        "loaders": 8,
+        "secs": 0.06469439,
+        "docs_per_sec": 1545729.0
+      }
+    },
+    {
+      "phase": "orders_1",
+      "result": {
+        "docs": 100000,
+        "loaders": 1,
+        "secs": 0.469668416,
+        "docs_per_sec": 212916.0
+      }
+    },
+    {
+      "phase": "orders_8",
+      "result": {
+        "docs": 900000,
+        "loaders": 8,
+        "secs": 2.474315965,
+        "docs_per_sec": 363737.0
+      }
+    }
+  ],
+  "series": [
+    {
+      "scenario": "insert",
+      "concurrency": 1,
+      "run": 1,
+      "ops": 481699,
+      "secs": 20.00078664,
+      "ops_per_sec": 24084.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.23499075734353211,
+      "db_cpu_cores": 0.7995173533834566,
+      "load_avg_before": 3.96,
+      "p50_us": 38,
+      "p90_us": 45,
+      "p99_us": 55,
+      "p999_us": 69,
+      "max_us": 42994
+    },
+    {
+      "scenario": "insert",
+      "concurrency": 1,
+      "run": 2,
+      "ops": 490749,
+      "secs": 20.000930906,
+      "ops_per_sec": 24536.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.23948885291949415,
+      "db_cpu_cores": 0.7767333967110299,
+      "load_avg_before": 3.2,
+      "p50_us": 37,
+      "p90_us": 45,
+      "p99_us": 54,
+      "p999_us": 65,
+      "max_us": 43339
+    },
+    {
+      "scenario": "insert",
+      "concurrency": 1,
+      "run": 3,
+      "ops": 484582,
+      "secs": 20.000910158,
+      "ops_per_sec": 24228.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.23748919236558275,
+      "db_cpu_cores": 0.784295908340233,
+      "load_avg_before": 2.57,
+      "p50_us": 38,
+      "p90_us": 45,
+      "p99_us": 55,
+      "p999_us": 67,
+      "max_us": 122038
+    },
+    {
+      "scenario": "insert",
+      "concurrency": 32,
+      "run": 1,
+      "ops": 1944098,
+      "secs": 20.001532818,
+      "ops_per_sec": 97197.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 1.541881828788948,
+      "db_cpu_cores": 2.3240192350742066,
+      "load_avg_before": 2.44,
+      "p50_us": 228,
+      "p90_us": 352,
+      "p99_us": 542,
+      "p999_us": 34084,
+      "max_us": 268325
+    },
+    {
+      "scenario": "insert",
+      "concurrency": 32,
+      "run": 2,
+      "ops": 1927050,
+      "secs": 20.002169474,
+      "ops_per_sec": 96342.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 1.5303339990088918,
+      "db_cpu_cores": 2.357575615050006,
+      "load_avg_before": 3.52,
+      "p50_us": 226,
+      "p90_us": 353,
+      "p99_us": 550,
+      "p999_us": 29444,
+      "max_us": 362772
+    },
+    {
+      "scenario": "insert",
+      "concurrency": 32,
+      "run": 3,
+      "ops": 1848759,
+      "secs": 20.001839854,
+      "ops_per_sec": 92429.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 1.4623654730517472,
+      "db_cpu_cores": 2.3661744792209856,
+      "load_avg_before": 3.41,
+      "p50_us": 228,
+      "p90_us": 360,
+      "p99_us": 571,
+      "p999_us": 37834,
+      "max_us": 370902
+    },
+    {
+      "scenario": "update",
+      "concurrency": 1,
+      "run": 1,
+      "ops": 475618,
+      "secs": 20.00081041,
+      "ops_per_sec": 23780.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.15399376009584395,
+      "db_cpu_cores": 0.7671341153420788,
+      "load_avg_before": 3.56,
+      "p50_us": 37,
+      "p90_us": 47,
+      "p99_us": 62,
+      "p999_us": 72,
+      "max_us": 104601
+    },
+    {
+      "scenario": "update",
+      "concurrency": 1,
+      "run": 2,
+      "ops": 471256,
+      "secs": 20.000844424,
+      "ops_per_sec": 23562.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.1524935615388401,
+      "db_cpu_cores": 0.8045935790935791,
+      "load_avg_before": 2.89,
+      "p50_us": 37,
+      "p90_us": 46,
+      "p99_us": 60,
+      "p999_us": 71,
+      "max_us": 119418
+    },
+    {
+      "scenario": "update",
+      "concurrency": 1,
+      "run": 3,
+      "ops": 480727,
+      "secs": 20.000925337,
+      "ops_per_sec": 24035.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.15599278270532027,
+      "db_cpu_cores": 0.7806965796284534,
+      "load_avg_before": 2.36,
+      "p50_us": 36,
+      "p90_us": 46,
+      "p99_us": 59,
+      "p999_us": 71,
+      "max_us": 118582
+    },
+    {
+      "scenario": "update",
+      "concurrency": 32,
+      "run": 1,
+      "ops": 1999251,
+      "secs": 20.001939391,
+      "ops_per_sec": 99953.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.813421122919749,
+      "db_cpu_cores": 2.585050328832887,
+      "load_avg_before": 1.89,
+      "p50_us": 247,
+      "p90_us": 379,
+      "p99_us": 603,
+      "p999_us": 6098,
+      "max_us": 410770
+    },
+    {
+      "scenario": "update",
+      "concurrency": 32,
+      "run": 2,
+      "ops": 2136128,
+      "secs": 20.111905275,
+      "ops_per_sec": 106212.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.8591925908421921,
+      "db_cpu_cores": 2.680494526145783,
+      "load_avg_before": 2.46,
+      "p50_us": 249,
+      "p90_us": 380,
+      "p99_us": 582,
+      "p999_us": 1076,
+      "max_us": 259677
+    },
+    {
+      "scenario": "update",
+      "concurrency": 32,
+      "run": 3,
+      "ops": 2076165,
+      "secs": 20.001890959,
+      "ops_per_sec": 103798.0,
+      "errors": 0,
+      "wrong": 0,
+      "first_problem": null,
+      "client_cpu_cores": 0.8414204454217965,
+      "db_cpu_cores": 2.649795617256469,
+      "load_avg_before": 3.81,
+      "p50_us": 249,
+      "p90_us": 383,
+      "p99_us": 590,
+      "p999_us": 1414,
+      "max_us": 269171
+    }
+  ],
+  "aborted": [],
+  "after_load": {
+    "disk": "414767869",
+    "memory": {
+      "anon_bytes": 122286080,
+      "file_bytes": 407277568,
+      "current_bytes": 532217856,
+      "peak_bytes": 786169856
+    }
+  },
+  "after_all": {
+    "disk": "3135244175",
+    "memory": {
+      "anon_bytes": 7810777088,
+      "file_bytes": 3131211776,
+      "current_bytes": 10964631552,
+      "peak_bytes": 11558313984
+    }
+  }
+}

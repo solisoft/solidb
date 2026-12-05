@@ -15,6 +15,11 @@
 #   arango                    ArangoDB 3.12.4
 #   surreal                   SurrealDB 4.0.0
 #   arcadedb                  ArcadeDB 26.11.1, SQL over HTTP (by name only, not in `all`)
+# Key-value (by name only, not in `all`; load, get, insert and update):
+#   solidb-kv                 SoliDB, solistore, orders without secondary indexes
+#   solikv                    SoliKV, Redis protocol, AOF fsynced once a second
+#   solidb-kv-durable         the same SoliDB, SOLIDB_DURABILITY=full (writes only)
+#   solikv-durable            SoliKV with appendfsync always (writes only)
 # Durable writes (load, insert and update only; each engine fsyncs a commit
 # before it acknowledges it):
 #   solidb-solistore-durable  SOLIDB_DURABILITY=full
@@ -52,6 +57,7 @@ POSTGRES_IMAGE=docker.io/library/postgres@sha256:e3d24f6906d0760bf4da0dae8724153
 MONGO_IMAGE=docker.io/library/mongo@sha256:452bdaf2127b8ff851e31410a267809b9829eded219979f2210e7c7efb85a058     # 9.0.4
 ARANGO_IMAGE=docker.io/arangodb/arangodb@sha256:258323b83ed5cd5bacc6e2d7574777db5a8a61ec75f663e4d690824c3301c7c2 # 3.12.4-3
 SURREAL_IMAGE=docker.io/surrealdb/surrealdb@sha256:c35893410644e65fa90aa1bef446ac9cb0a0c2733b9d405ce3eb56754b85c330 # v4.0.0
+SOLIKV_IMAGE=${SOLIKV_IMAGE:-ghcr.io/solisoft/kv:latest}
 ARCADE_IMAGE=docker.io/arcadedata/arcadedb@sha256:22a049898f34f01c256b56a1ba95fb01d32e5e14755d3c4367415c8e55ae5035   # 26.11.1
 
 # SoliDB is compared on its solistore engine only (decided 2026-11-08); the
@@ -100,10 +106,13 @@ run_one() {
   local base=($DOCKER run -d --name "$NAME" --network host --cpuset-cpus "$DB_CPUS"
     --memory "$DB_MEM" --memory-swap "$DB_MEM")
   case $cfg in
-    solidb | solidb-solistore | solidb-solistore-durable | solidb-solistore-fk)
+    solidb | solidb-solistore | solidb-solistore-durable | solidb-solistore-fk | solidb-kv | solidb-kv-durable)
       engine=solidb port=6800 image=$SOLIDB_IMAGE
       run=("${base[@]}" -e SOLIDB_ADMIN_PASSWORD=$PASSWORD -e SOLIDB_PORT=$port -v "$data:/data:Z,U")
-      [[ $cfg == solidb-solistore* ]] && run+=(-e SOLIDB_ENGINE=solistore)
+      [[ $cfg == solidb-solistore* || $cfg == solidb-kv* ]] && run+=(-e SOLIDB_ENGINE=solistore)
+      # solidb-kv: orders without secondary indexes, read and written by key
+      # alone, the line to compare with SoliKV.
+      [[ $cfg == solidb-kv* ]] && extra+=(--no-indexes) && phases=(--phases load,get,insert,update)
       [[ $cfg == *-durable ]] && run+=(-e SOLIDB_DURABILITY=full)
       # SOLIDB_ENV="A=1 B=2": more settings for the server, for a trial.
       for kv in ${SOLIDB_ENV:-}; do run+=(-e "$kv"); done
@@ -133,6 +142,18 @@ run_one() {
       [[ $cfg == *-durable ]] && path="surrealkv:///data/db"
       run=("${base[@]}" -v "$data:/data:Z,U" "$image" start --user root --pass $PASSWORD
         --bind 0.0.0.0:$port "$path")
+      ;;
+    solikv | solikv-durable)
+      # SoliKV, the Redis-protocol key-value server: AOF with its default
+      # fsync once a second, or at every write for the durable line. Its
+      # shard count follows the cores it is given (the cpuset).
+      # 6380, its default, is taken on rocky-build2 by a SoliKV of its own.
+      engine=solikv port=6390 image=$SOLIKV_IMAGE
+      local fsync=everysec
+      [[ $cfg == *-durable ]] && fsync=always
+      run=("${base[@]}" -v "$data:/data:Z,U" "$image" --dir /data --port $port
+        --requirepass $PASSWORD --appendfsync $fsync)
+      phases=(--phases load,get,insert,update)
       ;;
     arcadedb | arcadedb-durable)
       engine=arcade port=2480 image=$ARCADE_IMAGE

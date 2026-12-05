@@ -81,7 +81,12 @@ impl Engine for Soli {
         for t in ["orders", "customers"] {
             c.create_collection(DB, t, None).await?;
         }
-        for f in ["customer_id", "created_at", "status"] {
+        let indexed: &[&str] = if self.s.no_indexes {
+            &[]
+        } else {
+            &["customer_id", "created_at", "status"]
+        };
+        for f in indexed {
             c.create_index(
                 DB,
                 "orders",

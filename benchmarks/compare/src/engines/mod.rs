@@ -12,6 +12,7 @@ pub mod arcade;
 pub mod mongo;
 pub mod postgres;
 pub mod soli;
+pub mod solikv;
 pub mod surreal;
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -33,6 +34,9 @@ pub struct Settings {
     /// Declare that an order's `customer_id` refers to a customer: a foreign
     /// key, on the engines that have one (SoliDB, PostgreSQL with `typed`).
     pub fk: bool,
+    /// SoliDB only: no secondary index on orders, the store used for its
+    /// keys alone (the key-value comparison with SoliKV).
+    pub no_indexes: bool,
 }
 
 #[derive(Clone, Copy)]

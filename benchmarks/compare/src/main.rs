@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! solidb-compare --engine solidb|postgres|mongo|arango|surreal --addr HOST:PORT
-//!     [--password P] [--label NAME] [--typed] [--durable] [--fk]
+//!     [--password P] [--label NAME] [--typed] [--durable] [--fk] [--no-indexes]
 //!     [--docs 1000000] [--customers 100000] [--concurrency 1,32]
 //!     [--warm 5] [--secs 20] [--runs 3] [--phases load,get,...]
 //!     [--db-cgroup /sys/fs/cgroup/...] [--after-load CMD] [--after-all CMD]
@@ -69,7 +69,10 @@ fn parse_args() -> Args {
     let mut i = 0;
     while i < argv.len() {
         let a = argv[i].trim_start_matches("--").to_string();
-        if matches!(a.as_str(), "typed" | "durable" | "resume" | "fk") {
+        if matches!(
+            a.as_str(),
+            "typed" | "durable" | "resume" | "fk" | "no-indexes"
+        ) {
             flags.push(a);
             i += 1;
         } else {
@@ -92,6 +95,7 @@ fn parse_args() -> Args {
             durable: flags.iter().any(|f| f == "durable"),
             typed: flags.iter().any(|f| f == "typed"),
             fk: flags.iter().any(|f| f == "fk"),
+            no_indexes: flags.iter().any(|f| f == "no-indexes"),
         },
         engine,
         docs: num("docs", 1_000_000),
@@ -383,14 +387,20 @@ fn customer_doc(c: u64, _: u64) -> Value {
 
 /// Check every read scenario against the reference before timing anything:
 /// a wrong index or a wrong query stops the run instead of "winning".
-async fn guard<E: Engine>(conn: &mut E::Conn, ctx: &Ctx) -> Res<()> {
+/// Every read among the scenarios asked for (`wanted`), checked: an engine
+/// with no form for a query (SoliKV) is checked on what it runs.
+async fn guard<E: Engine>(conn: &mut E::Conn, ctx: &Ctx, wanted: impl Fn(&str) -> bool) -> Res<()> {
     let mut r = Rng::new(7);
+    let queries = ["by_customer", "recent", "join"].iter().any(|p| wanted(p));
     for _ in 0..50 {
         let i = r.below(ctx.docs);
         let want = data::customer_key(order_facts(i, ctx.customers).customer);
         let got = E::get(conn, &order_key(i)).await?;
         if got.as_deref() != Some(want.as_str()) {
             return Err(format!("get {}: {got:?}, expected {want}", order_key(i)).into());
+        }
+        if !queries {
+            continue;
         }
         let c = r.below(ctx.customers);
         let got = E::by_customer(conn, &data::customer_key(c)).await?;
@@ -411,6 +421,9 @@ async fn guard<E: Engine>(conn: &mut E::Conn, ctx: &Ctx) -> Res<()> {
         if got != want {
             return Err(format!("join: {got} named rows, expected {want}").into());
         }
+    }
+    if !wanted("aggregate") {
+        return Ok(());
     }
     check_groups(&E::aggregate(conn).await?, &ctx.reference)
 }
@@ -451,7 +464,7 @@ async fn run<E: Engine>(a: &Args) -> Res<Value> {
             "engine": a.engine,
             "label": a.label,
             "server_version": eng.version().await?,
-            "settings": {"durable": a.settings.durable, "typed": a.settings.typed, "fk": a.settings.fk},
+            "settings": {"durable": a.settings.durable, "typed": a.settings.typed, "fk": a.settings.fk, "no_indexes": a.settings.no_indexes},
             "docs": a.docs,
             "customers": a.customers,
             "concurrency": a.concurrency,
@@ -567,7 +580,7 @@ async fn run<E: Engine>(a: &Args) -> Res<Value> {
         .any(|p| want(p));
     if reads && !wrote {
         eprintln!("[{}] checking every read against the reference", a.label);
-        guard::<E>(&mut pool[0], &ctx).await?;
+        guard::<E>(&mut pool[0], &ctx, &want).await?;
     }
 
     // Every read runs on the loaded million documents, before any write:
@@ -787,6 +800,7 @@ async fn main() {
         "arango" => run::<engines::arango::Arango>(&a).await,
         "arcade" => run::<engines::arcade::Arcade>(&a).await,
         "surreal" => run::<engines::surreal::SurrealEngine>(&a).await,
+        "solikv" => run::<engines::solikv::SoliKv>(&a).await,
         other => {
             eprintln!("unknown engine {other}");
             std::process::exit(2);

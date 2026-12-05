@@ -52,6 +52,8 @@ neo4rs = "0.8"
 # DuckDB runs inside the harness (col.sh): the bundled build compiles it.
 duckdb = { version = "1", features = ["bundled"] }
 surrealdb = { version = "4", default-features = false, features = ["protocol-ws"] }
+# SoliKV over its Redis protocol (the key-value comparison, run.sh solikv).
+redis = { version = "0.29", default-features = false, features = ["tokio-comp"] }
 
 [profile.release]
 debug = 1
