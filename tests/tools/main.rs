@@ -2,6 +2,10 @@
 //! `solidb-repl`) run as processes, against throwaway servers and against a
 //! scripted HTTP server, judged by their output, their exit status and what
 //! ends up stored.
+//!
+//! Unix only: the servers are stopped with SIGTERM, which `libc` does not
+//! offer on Windows (whose CI only checks that the code compiles).
+#![cfg(unix)]
 
 mod dump_cli_tests;
 mod mock_dump_tests;
