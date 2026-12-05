@@ -1,6 +1,7 @@
 //! Time-related Lua globals
 
 use crate::error::DbError;
+use crate::scripting::internal;
 use mlua::Lua;
 
 /// Setup the time table with date/time functions
@@ -9,7 +10,7 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
 
     let time_table = lua
         .create_table()
-        .map_err(|e| DbError::InternalError(format!("Failed to create time table: {}", e)))?;
+        .map_err(internal("Failed to create time table"))?;
 
     // time.now() - current Unix timestamp in seconds
     let now_fn = lua
@@ -20,10 +21,10 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
                 .map_err(mlua::Error::external)?;
             Ok(now.as_secs() as i64)
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.now: {}", e)))?;
+        .map_err(internal("Failed to create time.now"))?;
     time_table
         .set("now", now_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.now: {}", e)))?;
+        .map_err(internal("Failed to set time.now"))?;
 
     // time.millis() - current Unix timestamp in milliseconds
     let millis_fn = lua
@@ -34,10 +35,10 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
                 .map_err(mlua::Error::external)?;
             Ok(now.as_millis() as i64)
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.millis: {}", e)))?;
+        .map_err(internal("Failed to create time.millis"))?;
     time_table
         .set("millis", millis_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.millis: {}", e)))?;
+        .map_err(internal("Failed to set time.millis"))?;
 
     // time.date(format, timestamp?) - format a timestamp (or current time)
     let date_fn = lua
@@ -53,10 +54,10 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
             };
             Ok(dt.format(&fmt).to_string())
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.date: {}", e)))?;
+        .map_err(internal("Failed to create time.date"))?;
     time_table
         .set("date", date_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.date: {}", e)))?;
+        .map_err(internal("Failed to set time.date"))?;
 
     // time.parse(str, format?) - parse a date string to timestamp
     let parse_fn = lua
@@ -68,10 +69,10 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
             let dt: DateTime<Utc> = DateTime::from_naive_utc_and_offset(naive, Utc);
             Ok(dt.timestamp())
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.parse: {}", e)))?;
+        .map_err(internal("Failed to create time.parse"))?;
     time_table
         .set("parse", parse_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.parse: {}", e)))?;
+        .map_err(internal("Failed to set time.parse"))?;
 
     // time.iso(timestamp?) - format as ISO 8601 string
     let iso_fn = lua
@@ -86,26 +87,26 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
             };
             Ok(dt.to_rfc3339())
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.iso: {}", e)))?;
+        .map_err(internal("Failed to create time.iso"))?;
     time_table
         .set("iso", iso_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.iso: {}", e)))?;
+        .map_err(internal("Failed to set time.iso"))?;
 
     // time.diff(t1, t2) - difference in seconds
     let diff_fn = lua
         .create_function(|_, (t1, t2): (i64, i64)| Ok(t1 - t2))
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.diff: {}", e)))?;
+        .map_err(internal("Failed to create time.diff"))?;
     time_table
         .set("diff", diff_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.diff: {}", e)))?;
+        .map_err(internal("Failed to set time.diff"))?;
 
     // time.add(timestamp, seconds) - add seconds to timestamp
     let add_fn = lua
         .create_function(|_, (timestamp, seconds): (i64, i64)| Ok(timestamp + seconds))
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.add: {}", e)))?;
+        .map_err(internal("Failed to create time.add"))?;
     time_table
         .set("add", add_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.add: {}", e)))?;
+        .map_err(internal("Failed to set time.add"))?;
 
     // time.year(timestamp?)
     let year_fn = lua
@@ -120,10 +121,10 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
             };
             Ok(dt.year())
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.year: {}", e)))?;
+        .map_err(internal("Failed to create time.year"))?;
     time_table
         .set("year", year_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.year: {}", e)))?;
+        .map_err(internal("Failed to set time.year"))?;
 
     // time.month(timestamp?)
     let month_fn = lua
@@ -138,10 +139,10 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
             };
             Ok(dt.month() as i32)
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.month: {}", e)))?;
+        .map_err(internal("Failed to create time.month"))?;
     time_table
         .set("month", month_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.month: {}", e)))?;
+        .map_err(internal("Failed to set time.month"))?;
 
     // time.day(timestamp?)
     let day_fn = lua
@@ -156,10 +157,10 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
             };
             Ok(dt.day() as i32)
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.day: {}", e)))?;
+        .map_err(internal("Failed to create time.day"))?;
     time_table
         .set("day", day_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.day: {}", e)))?;
+        .map_err(internal("Failed to set time.day"))?;
 
     // time.hour(timestamp?)
     let hour_fn = lua
@@ -174,10 +175,10 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
             };
             Ok(dt.hour() as i32)
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.hour: {}", e)))?;
+        .map_err(internal("Failed to create time.hour"))?;
     time_table
         .set("hour", hour_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.hour: {}", e)))?;
+        .map_err(internal("Failed to set time.hour"))?;
 
     // time.minute(timestamp?)
     let minute_fn = lua
@@ -192,10 +193,10 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
             };
             Ok(dt.minute() as i32)
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.minute: {}", e)))?;
+        .map_err(internal("Failed to create time.minute"))?;
     time_table
         .set("minute", minute_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.minute: {}", e)))?;
+        .map_err(internal("Failed to set time.minute"))?;
 
     // time.second(timestamp?)
     let second_fn = lua
@@ -210,10 +211,10 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
             };
             Ok(dt.second() as i32)
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.second: {}", e)))?;
+        .map_err(internal("Failed to create time.second"))?;
     time_table
         .set("second", second_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.second: {}", e)))?;
+        .map_err(internal("Failed to set time.second"))?;
 
     // time.weekday(timestamp?) - day of week (1=Monday, 7=Sunday)
     let weekday_fn = lua
@@ -228,14 +229,14 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
             };
             Ok(dt.weekday().num_days_from_monday() as i32 + 1)
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create time.weekday: {}", e)))?;
+        .map_err(internal("Failed to create time.weekday"))?;
     time_table
         .set("weekday", weekday_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time.weekday: {}", e)))?;
+        .map_err(internal("Failed to set time.weekday"))?;
 
     globals
         .set("time", time_table)
-        .map_err(|e| DbError::InternalError(format!("Failed to set time global: {}", e)))?;
+        .map_err(internal("Failed to set time global"))?;
 
     Ok(())
 }

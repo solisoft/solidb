@@ -1,6 +1,7 @@
 //! Standard library extensions for Lua (table, string)
 
 use crate::error::DbError;
+use crate::scripting::internal;
 use mlua::Lua;
 
 /// Setup enhanced table functions using pure Lua
@@ -108,7 +109,7 @@ pub fn setup_table_extensions(lua: &Lua) -> Result<(), DbError> {
     "#,
     )
     .exec()
-    .map_err(|e| DbError::InternalError(format!("Failed to setup table extensions: {}", e)))?;
+    .map_err(internal("Failed to setup table extensions"))?;
 
     Ok(())
 }

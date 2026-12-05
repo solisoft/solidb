@@ -36,6 +36,7 @@ use crate::error::DbError;
 use crate::scripting::dev_tools::*;
 use crate::scripting::error_handling::*;
 use crate::scripting::http_helpers::*;
+use crate::scripting::internal;
 use crate::scripting::lua_globals;
 use crate::scripting::validation::*;
 
@@ -383,7 +384,7 @@ impl LuaPool {
         // 8. Create solidb namespace with static functions
         let solidb = lua
             .create_table()
-            .map_err(|e| DbError::InternalError(format!("Failed to create solidb table: {}", e)))?;
+            .map_err(internal("Failed to create solidb table"))?;
 
         // solidb.now() -> Unix timestamp (static, doesn't need db)
         let now_fn = lua
@@ -393,24 +394,23 @@ impl LuaPool {
                     .unwrap_or_default()
                     .as_secs())
             })
-            .map_err(|e| DbError::InternalError(format!("Failed to create now function: {}", e)))?;
+            .map_err(internal("Failed to create now function"))?;
         solidb
             .set("now", now_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set now: {}", e)))?;
+            .map_err(internal("Failed to set now"))?;
 
         // solidb.fetch - HTTP client (static)
         let fetch_fn = lua_globals::create_fetch_function(lua)?;
         solidb
             .set("fetch", fetch_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set fetch: {}", e)))?;
+            .map_err(internal("Failed to set fetch"))?;
 
         // Validation functions (static)
-        let validate_fn = create_validate_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create validate function: {}", e))
-        })?;
+        let validate_fn = create_validate_function(lua)
+            .map_err(internal("Failed to create validate function"))?;
         solidb
             .set("validate", validate_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set validate: {}", e)))?;
+            .map_err(internal("Failed to set validate"))?;
 
         let validate_detailed_fn = create_validate_detailed_function(lua).map_err(|e| {
             DbError::InternalError(format!(
@@ -420,83 +420,72 @@ impl LuaPool {
         })?;
         solidb
             .set("validate_detailed", validate_detailed_fn)
-            .map_err(|e| {
-                DbError::InternalError(format!("Failed to set validate_detailed: {}", e))
-            })?;
+            .map_err(internal("Failed to set validate_detailed"))?;
 
-        let sanitize_fn = create_sanitize_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create sanitize function: {}", e))
-        })?;
+        let sanitize_fn = create_sanitize_function(lua)
+            .map_err(internal("Failed to create sanitize function"))?;
         solidb
             .set("sanitize", sanitize_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set sanitize: {}", e)))?;
+            .map_err(internal("Failed to set sanitize"))?;
 
-        let typeof_fn = create_typeof_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create typeof function: {}", e))
-        })?;
+        let typeof_fn =
+            create_typeof_function(lua).map_err(internal("Failed to create typeof function"))?;
         solidb
             .set("typeof", typeof_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set typeof: {}", e)))?;
+            .map_err(internal("Failed to set typeof"))?;
 
         // HTTP helpers (static)
-        let redirect_fn = create_redirect_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create redirect function: {}", e))
-        })?;
+        let redirect_fn = create_redirect_function(lua)
+            .map_err(internal("Failed to create redirect function"))?;
         solidb
             .set("redirect", redirect_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set redirect: {}", e)))?;
+            .map_err(internal("Failed to set redirect"))?;
 
-        let set_cookie_fn = create_set_cookie_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create set_cookie function: {}", e))
-        })?;
+        let set_cookie_fn = create_set_cookie_function(lua)
+            .map_err(internal("Failed to create set_cookie function"))?;
         solidb
             .set("set_cookie", set_cookie_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set set_cookie: {}", e)))?;
+            .map_err(internal("Failed to set set_cookie"))?;
 
-        let cache_fn = create_cache_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create cache function: {}", e))
-        })?;
+        let cache_fn =
+            create_cache_function(lua).map_err(internal("Failed to create cache function"))?;
         solidb
             .set("cache", cache_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set cache: {}", e)))?;
+            .map_err(internal("Failed to set cache"))?;
 
-        let cache_get_fn = create_cache_get_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create cache_get function: {}", e))
-        })?;
+        let cache_get_fn = create_cache_get_function(lua)
+            .map_err(internal("Failed to create cache_get function"))?;
         solidb
             .set("cache_get", cache_get_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set cache_get: {}", e)))?;
+            .map_err(internal("Failed to set cache_get"))?;
 
         // Error handling functions (static)
-        let error_fn = create_error_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create error function: {}", e))
-        })?;
+        let error_fn =
+            create_error_function(lua).map_err(internal("Failed to create error function"))?;
         solidb
             .set("error", error_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set error: {}", e)))?;
+            .map_err(internal("Failed to set error"))?;
         let status_fn = crate::scripting::response::create_status_function(lua)
-            .map_err(|e| DbError::InternalError(format!("Failed to create status: {}", e)))?;
+            .map_err(internal("Failed to create status"))?;
         solidb
             .set("status", status_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set status: {}", e)))?;
+            .map_err(internal("Failed to set status"))?;
         let header_fn = crate::scripting::response::create_header_function(lua)
-            .map_err(|e| DbError::InternalError(format!("Failed to create header: {}", e)))?;
+            .map_err(internal("Failed to create header"))?;
         solidb
             .set("header", header_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set header: {}", e)))?;
+            .map_err(internal("Failed to set header"))?;
 
-        let dev_assert_fn = create_dev_assert_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create dev_assert function: {}", e))
-        })?;
+        let dev_assert_fn = create_dev_assert_function(lua)
+            .map_err(internal("Failed to create dev_assert function"))?;
         solidb
             .set("assert", dev_assert_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set assert: {}", e)))?;
+            .map_err(internal("Failed to set assert"))?;
 
-        let try_fn = create_try_function(lua)
-            .map_err(|e| DbError::InternalError(format!("Failed to create try function: {}", e)))?;
+        let try_fn = create_try_function(lua).map_err(internal("Failed to create try function"))?;
         solidb
             .set("try", try_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set try: {}", e)))?;
+            .map_err(internal("Failed to set try"))?;
 
         let validate_condition_fn = create_validate_condition_function(lua).map_err(|e| {
             DbError::InternalError(format!(
@@ -506,9 +495,7 @@ impl LuaPool {
         })?;
         solidb
             .set("validate_condition", validate_condition_fn)
-            .map_err(|e| {
-                DbError::InternalError(format!("Failed to set validate_condition: {}", e))
-            })?;
+            .map_err(internal("Failed to set validate_condition"))?;
 
         let check_permissions_fn = create_check_permissions_function(lua).map_err(|e| {
             DbError::InternalError(format!(
@@ -518,124 +505,110 @@ impl LuaPool {
         })?;
         solidb
             .set("check_permissions", check_permissions_fn)
-            .map_err(|e| {
-                DbError::InternalError(format!("Failed to set check_permissions: {}", e))
-            })?;
+            .map_err(internal("Failed to set check_permissions"))?;
 
-        let validate_input_fn = create_validate_input_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create validate_input function: {}", e))
-        })?;
+        let validate_input_fn = create_validate_input_function(lua)
+            .map_err(internal("Failed to create validate_input function"))?;
         solidb
             .set("validate_input", validate_input_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set validate_input: {}", e)))?;
+            .map_err(internal("Failed to set validate_input"))?;
 
-        let rate_limit_fn = create_rate_limit_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create rate_limit function: {}", e))
-        })?;
+        let rate_limit_fn = create_rate_limit_function(lua)
+            .map_err(internal("Failed to create rate_limit function"))?;
         solidb
             .set("rate_limit", rate_limit_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set rate_limit: {}", e)))?;
+            .map_err(internal("Failed to set rate_limit"))?;
 
-        let timeout_fn = create_timeout_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create timeout function: {}", e))
-        })?;
+        let timeout_fn =
+            create_timeout_function(lua).map_err(internal("Failed to create timeout function"))?;
         solidb
             .set("timeout", timeout_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set timeout: {}", e)))?;
+            .map_err(internal("Failed to set timeout"))?;
 
-        let retry_fn = create_retry_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create retry function: {}", e))
-        })?;
+        let retry_fn =
+            create_retry_function(lua).map_err(internal("Failed to create retry function"))?;
         solidb
             .set("retry", retry_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set retry: {}", e)))?;
+            .map_err(internal("Failed to set retry"))?;
 
-        let fallback_fn = create_fallback_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create fallback function: {}", e))
-        })?;
+        let fallback_fn = create_fallback_function(lua)
+            .map_err(internal("Failed to create fallback function"))?;
         solidb
             .set("fallback", fallback_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set fallback: {}", e)))?;
+            .map_err(internal("Failed to set fallback"))?;
 
         // Development tools (static)
-        let debug_fn = create_debug_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create debug function: {}", e))
-        })?;
+        let debug_fn =
+            create_debug_function(lua).map_err(internal("Failed to create debug function"))?;
         solidb
             .set("debug", debug_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set debug: {}", e)))?;
+            .map_err(internal("Failed to set debug"))?;
 
-        let inspect_fn = create_inspect_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create inspect function: {}", e))
-        })?;
+        let inspect_fn =
+            create_inspect_function(lua).map_err(internal("Failed to create inspect function"))?;
         solidb
             .set("inspect", inspect_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set inspect: {}", e)))?;
+            .map_err(internal("Failed to set inspect"))?;
 
-        let profile_fn = create_profile_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create profile function: {}", e))
-        })?;
+        let profile_fn =
+            create_profile_function(lua).map_err(internal("Failed to create profile function"))?;
         solidb
             .set("profile", profile_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set profile: {}", e)))?;
+            .map_err(internal("Failed to set profile"))?;
 
-        let benchmark_fn = create_benchmark_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create benchmark function: {}", e))
-        })?;
+        let benchmark_fn = create_benchmark_function(lua)
+            .map_err(internal("Failed to create benchmark function"))?;
         solidb
             .set("benchmark", benchmark_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set benchmark: {}", e)))?;
+            .map_err(internal("Failed to set benchmark"))?;
 
-        let mock_fn = create_mock_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create mock function: {}", e))
-        })?;
+        let mock_fn =
+            create_mock_function(lua).map_err(internal("Failed to create mock function"))?;
         solidb
             .set("mock", mock_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set mock: {}", e)))?;
+            .map_err(internal("Failed to set mock"))?;
 
-        let assert_eq_fn = create_assert_eq_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create assert_eq function: {}", e))
-        })?;
+        let assert_eq_fn = create_assert_eq_function(lua)
+            .map_err(internal("Failed to create assert_eq function"))?;
         solidb
             .set("assert_eq", assert_eq_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set assert_eq: {}", e)))?;
+            .map_err(internal("Failed to set assert_eq"))?;
 
-        let dump_fn = create_dump_function(lua).map_err(|e| {
-            DbError::InternalError(format!("Failed to create dump function: {}", e))
-        })?;
+        let dump_fn =
+            create_dump_function(lua).map_err(internal("Failed to create dump function"))?;
         solidb
             .set("dump", dump_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set dump: {}", e)))?;
+            .map_err(internal("Failed to set dump"))?;
 
         // Add json_encode and json_decode to solidb namespace for compatibility
         let json_table: mlua::Table = globals
             .get("json")
-            .map_err(|e| DbError::InternalError(format!("Failed to get json table: {}", e)))?;
+            .map_err(internal("Failed to get json table"))?;
         let json_encode: mlua::Function = json_table
             .get("encode")
-            .map_err(|e| DbError::InternalError(format!("Failed to get json.encode: {}", e)))?;
+            .map_err(internal("Failed to get json.encode"))?;
         let json_decode: mlua::Function = json_table
             .get("decode")
-            .map_err(|e| DbError::InternalError(format!("Failed to get json.decode: {}", e)))?;
+            .map_err(internal("Failed to get json.decode"))?;
         solidb
             .set("json_encode", json_encode)
-            .map_err(|e| DbError::InternalError(format!("Failed to set json_encode: {}", e)))?;
+            .map_err(internal("Failed to set json_encode"))?;
         solidb
             .set("json_decode", json_decode)
-            .map_err(|e| DbError::InternalError(format!("Failed to set json_decode: {}", e)))?;
+            .map_err(internal("Failed to set json_decode"))?;
 
         // 9. Create response table with static helpers
         // The `response` global: json / html / redirect / file / cors.
         let response = crate::scripting::response::create_response_table(lua)
-            .map_err(|e| DbError::InternalError(format!("Failed to create response: {}", e)))?;
+            .map_err(internal("Failed to create response"))?;
 
         // Set globals
         globals
             .set("solidb", solidb)
-            .map_err(|e| DbError::InternalError(format!("Failed to set solidb global: {}", e)))?;
+            .map_err(internal("Failed to set solidb global"))?;
         globals
             .set("response", response)
-            .map_err(|e| DbError::InternalError(format!("Failed to set response global: {}", e)))?;
+            .map_err(internal("Failed to set response global"))?;
 
         // Lock the shared string metatable, put every shared library table
         // behind a read-only proxy, and snapshot the globals that survive a
@@ -649,9 +622,7 @@ impl LuaPool {
         // Mark state as having static globals initialized
         globals
             .set("__solidb_static_initialized", true)
-            .map_err(|e| {
-                DbError::InternalError(format!("Failed to set static initialized marker: {}", e))
-            })?;
+            .map_err(internal("Failed to set static initialized marker"))?;
 
         Ok(())
     }

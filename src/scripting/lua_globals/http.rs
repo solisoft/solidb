@@ -2,6 +2,7 @@
 //! Security: Includes SSRF protection to prevent access to internal services
 
 use crate::error::DbError;
+use crate::scripting::internal;
 use mlua::{Lua, Value as LuaValue};
 
 /// Largest response body `fetch` reads, in bytes (`SOLIDB_LUA_FETCH_MAX_BYTES`,
@@ -138,5 +139,5 @@ pub fn create_fetch_function(lua: &Lua) -> Result<mlua::Function, DbError> {
             }
         },
     )
-    .map_err(|e| DbError::InternalError(format!("Failed to create fetch function: {}", e)))
+    .map_err(internal("Failed to create fetch function"))
 }

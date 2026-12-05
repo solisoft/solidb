@@ -2,6 +2,7 @@
 
 use crate::error::DbError;
 use crate::scripting::conversion::{json_to_lua, lua_to_json_value};
+use crate::scripting::internal;
 use crate::scripting::jwt::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
 use argon2::password_hash::SaltString;
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
@@ -17,7 +18,7 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
 
     let crypto = lua
         .create_table()
-        .map_err(|e| DbError::InternalError(format!("Failed to create crypto table: {}", e)))?;
+        .map_err(internal("Failed to create crypto table"))?;
 
     // md5(data)
     let md5_fn = lua
@@ -25,10 +26,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
             let digest = md5::compute(data.as_bytes());
             Ok(format!("{:x}", digest))
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create md5 function: {}", e)))?;
+        .map_err(internal("Failed to create md5 function"))?;
     crypto
         .set("md5", md5_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set md5: {}", e)))?;
+        .map_err(internal("Failed to set md5"))?;
 
     // sha256(data)
     let sha256_fn = lua
@@ -37,10 +38,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
             hasher.update(data.as_bytes());
             Ok(hex::encode(hasher.finalize()))
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create sha256 function: {}", e)))?;
+        .map_err(internal("Failed to create sha256 function"))?;
     crypto
         .set("sha256", sha256_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set sha256: {}", e)))?;
+        .map_err(internal("Failed to set sha256"))?;
 
     // sha512(data)
     let sha512_fn = lua
@@ -49,10 +50,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
             hasher.update(data.as_bytes());
             Ok(hex::encode(hasher.finalize()))
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create sha512 function: {}", e)))?;
+        .map_err(internal("Failed to create sha512 function"))?;
     crypto
         .set("sha512", sha512_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set sha512: {}", e)))?;
+        .map_err(internal("Failed to set sha512"))?;
 
     // hmac_sha256(key, data)
     let hmac_sha256_fn = lua
@@ -63,12 +64,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
             mac.update(&data.as_bytes());
             Ok(hex::encode(mac.finalize().into_bytes()))
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create hmac_sha256 function: {}", e))
-        })?;
+        .map_err(internal("Failed to create hmac_sha256 function"))?;
     crypto
         .set("hmac_sha256", hmac_sha256_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set hmac_sha256: {}", e)))?;
+        .map_err(internal("Failed to set hmac_sha256"))?;
 
     // hmac_sha512(key, data)
     let hmac_sha512_fn = lua
@@ -79,24 +78,20 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
             mac.update(&data.as_bytes());
             Ok(hex::encode(mac.finalize().into_bytes()))
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create hmac_sha512 function: {}", e))
-        })?;
+        .map_err(internal("Failed to create hmac_sha512 function"))?;
     crypto
         .set("hmac_sha512", hmac_sha512_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set hmac_sha512: {}", e)))?;
+        .map_err(internal("Failed to set hmac_sha512"))?;
 
     // base64_encode(data)
     let base64_encode_fn = lua
         .create_function(|_, data: mlua::LuaString| {
             Ok(base64::engine::general_purpose::STANDARD.encode(data.as_bytes()))
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create base64_encode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create base64_encode function"))?;
     crypto
         .set("base64_encode", base64_encode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set base64_encode: {}", e)))?;
+        .map_err(internal("Failed to set base64_encode"))?;
 
     // base64_decode(data)
     let base64_decode_fn = lua
@@ -106,12 +101,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
                 .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
             lua.create_string(&bytes)
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create base64_decode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create base64_decode function"))?;
     crypto
         .set("base64_decode", base64_decode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set base64_decode: {}", e)))?;
+        .map_err(internal("Failed to set base64_decode"))?;
 
     // base32_encode(data)
     let base32_encode_fn = lua
@@ -122,12 +115,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
             );
             Ok(encoded)
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create base32_encode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create base32_encode function"))?;
     crypto
         .set("base32_encode", base32_encode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set base32_encode: {}", e)))?;
+        .map_err(internal("Failed to set base32_encode"))?;
 
     // base32_decode(data)
     let base32_decode_fn = lua
@@ -136,22 +127,18 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
                 .ok_or_else(|| mlua::Error::RuntimeError("Invalid base32".to_string()))?;
             lua.create_string(&bytes)
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create base32_decode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create base32_decode function"))?;
     crypto
         .set("base32_decode", base32_decode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set base32_decode: {}", e)))?;
+        .map_err(internal("Failed to set base32_decode"))?;
 
     // hex_encode(data)
     let hex_encode_fn = lua
         .create_function(|_, data: String| Ok(hex::encode(data)))
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create hex_encode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create hex_encode function"))?;
     crypto
         .set("hex_encode", hex_encode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set hex_encode: {}", e)))?;
+        .map_err(internal("Failed to set hex_encode"))?;
 
     // hex_decode(data)
     let hex_decode_fn = lua
@@ -159,28 +146,26 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
             let bytes = hex::decode(data).map_err(|e| mlua::Error::RuntimeError(e.to_string()))?;
             lua.create_string(&bytes)
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create hex_decode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create hex_decode function"))?;
     crypto
         .set("hex_decode", hex_decode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set hex_decode: {}", e)))?;
+        .map_err(internal("Failed to set hex_decode"))?;
 
     // uuid()
     let uuid_fn = lua
         .create_function(|_, ()| Ok(uuid::Uuid::new_v4().to_string()))
-        .map_err(|e| DbError::InternalError(format!("Failed to create uuid function: {}", e)))?;
+        .map_err(internal("Failed to create uuid function"))?;
     crypto
         .set("uuid", uuid_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set uuid: {}", e)))?;
+        .map_err(internal("Failed to set uuid"))?;
 
     // uuid_v7()
     let uuid_v7_fn = lua
         .create_function(|_, ()| Ok(uuid::Uuid::now_v7().to_string()))
-        .map_err(|e| DbError::InternalError(format!("Failed to create uuid_v7 function: {}", e)))?;
+        .map_err(internal("Failed to create uuid_v7 function"))?;
     crypto
         .set("uuid_v7", uuid_v7_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set uuid_v7: {}", e)))?;
+        .map_err(internal("Failed to set uuid_v7"))?;
 
     // random_bytes(n)
     let random_bytes_fn = lua
@@ -195,12 +180,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
             rand::thread_rng().fill_bytes(&mut bytes);
             lua.create_string(&bytes)
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create random_bytes function: {}", e))
-        })?;
+        .map_err(internal("Failed to create random_bytes function"))?;
     crypto
         .set("random_bytes", random_bytes_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set random_bytes: {}", e)))?;
+        .map_err(internal("Failed to set random_bytes"))?;
 
     // random_string(n)
     let random_string_fn = lua
@@ -219,12 +202,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
                 .collect();
             Ok(s)
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create random_string function: {}", e))
-        })?;
+        .map_err(internal("Failed to create random_string function"))?;
     crypto
         .set("random_string", random_string_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set random_string: {}", e)))?;
+        .map_err(internal("Failed to set random_string"))?;
 
     // hash_password(password)
     let hash_password_fn = lua
@@ -240,12 +221,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
             .await
             .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create hash_password function: {}", e))
-        })?;
+        .map_err(internal("Failed to create hash_password function"))?;
     crypto
         .set("hash_password", hash_password_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set hash_password: {}", e)))?;
+        .map_err(internal("Failed to set hash_password"))?;
 
     // verify_password(hash, password)
     let verify_password_fn = lua
@@ -260,12 +239,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
             .await
             .map_err(|e| mlua::Error::RuntimeError(e.to_string()))?
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create verify_password function: {}", e))
-        })?;
+        .map_err(internal("Failed to create verify_password function"))?;
     crypto
         .set("verify_password", verify_password_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set verify_password: {}", e)))?;
+        .map_err(internal("Failed to set verify_password"))?;
 
     // jwt_encode(claims, secret)
     let jwt_encode_fn = lua
@@ -281,12 +258,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
                 Ok(token)
             },
         )
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create jwt_encode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create jwt_encode function"))?;
     crypto
         .set("jwt_encode", jwt_encode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set jwt_encode: {}", e)))?;
+        .map_err(internal("Failed to set jwt_encode"))?;
 
     // jwt_decode(token, secret)
     let jwt_decode_fn = lua
@@ -301,12 +276,10 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
                 json_to_lua(lua, &token_data.claims)
             },
         )
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create jwt_decode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create jwt_decode function"))?;
     crypto
         .set("jwt_decode", jwt_decode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set jwt_decode: {}", e)))?;
+        .map_err(internal("Failed to set jwt_decode"))?;
 
     // curve25519(secret, peer_public) - X25519 key agreement
     // If peer_public is empty, returns the public key for the given secret
@@ -345,16 +318,14 @@ pub fn setup_crypto_globals(lua: &Lua) -> Result<(), DbError> {
                 }
             },
         )
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create curve25519 function: {}", e))
-        })?;
+        .map_err(internal("Failed to create curve25519 function"))?;
     crypto
         .set("curve25519", curve25519_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set curve25519: {}", e)))?;
+        .map_err(internal("Failed to set curve25519"))?;
 
     globals
         .set("crypto", crypto)
-        .map_err(|e| DbError::InternalError(format!("Failed to set crypto global: {}", e)))?;
+        .map_err(internal("Failed to set crypto global"))?;
 
     Ok(())
 }

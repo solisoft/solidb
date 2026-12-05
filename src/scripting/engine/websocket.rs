@@ -12,6 +12,7 @@ use crate::scripting::conversion::{json_to_lua, lua_value_to_json};
 use crate::scripting::types::{Script, ScriptContext};
 
 use super::ScriptEngine;
+use crate::scripting::internal;
 
 pub async fn execute_ws(
     engine: &ScriptEngine,
@@ -80,28 +81,28 @@ pub async fn execute_ws(
     let globals = lua.globals();
     globals
         .set("os", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure os: {}", e)))?;
+        .map_err(internal("Failed to secure os"))?;
     globals
         .set("io", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure io: {}", e)))?;
+        .map_err(internal("Failed to secure io"))?;
     globals
         .set("debug", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure debug: {}", e)))?;
+        .map_err(internal("Failed to secure debug"))?;
     globals
         .set("package", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure package: {}", e)))?;
+        .map_err(internal("Failed to secure package"))?;
     globals
         .set("dofile", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure dofile: {}", e)))?;
+        .map_err(internal("Failed to secure dofile"))?;
     globals
         .set("load", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure load: {}", e)))?;
+        .map_err(internal("Failed to secure load"))?;
     globals
         .set("loadfile", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure loadfile: {}", e)))?;
+        .map_err(internal("Failed to secure loadfile"))?;
     globals
         .set("require", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure require: {}", e)))?;
+        .map_err(internal("Failed to secure require"))?;
 
     // Set up the Lua environment
     engine.setup_lua_globals(&lua, db_name, context, Some((&script.key, &script.name)))?;
@@ -109,7 +110,7 @@ pub async fn execute_ws(
     // Set up WebSocket specific globals
     let ws_table = lua
         .create_table()
-        .map_err(|e| DbError::InternalError(format!("Failed to create ws table: {}", e)))?;
+        .map_err(internal("Failed to create ws table"))?;
 
     // Split WebSocket into sink and stream
     let (mut sink, receiver) = ws.split();
@@ -160,10 +161,10 @@ pub async fn execute_ws(
                 Ok(())
             }
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create ws.send: {}", e)))?;
+        .map_err(internal("Failed to create ws.send"))?;
     ws_table
         .set("send", send_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set ws.send: {}", e)))?;
+        .map_err(internal("Failed to set ws.send"))?;
 
     // ws.recv() -> string or nil
     let ws_recv_clone = receiver_arc.clone();
@@ -189,10 +190,10 @@ pub async fn execute_ws(
                 }
             }
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create ws.recv: {}", e)))?;
+        .map_err(internal("Failed to create ws.recv"))?;
     ws_table
         .set("recv", recv_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set ws.recv: {}", e)))?;
+        .map_err(internal("Failed to set ws.recv"))?;
 
     // ws.recv_any(timeout_ms) -> (msg, type) or nil
     // Returns messages from both WebSocket and channel events
@@ -278,10 +279,10 @@ pub async fn execute_ws(
                 }
             }
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create ws.recv_any: {}", e)))?;
+        .map_err(internal("Failed to create ws.recv_any"))?;
     ws_table
         .set("recv_any", recv_any_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set ws.recv_any: {}", e)))?;
+        .map_err(internal("Failed to set ws.recv_any"))?;
 
     // ws.close()
     let tx_close = tx.clone();
@@ -293,16 +294,16 @@ pub async fn execute_ws(
                 Ok(())
             }
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create ws.close: {}", e)))?;
+        .map_err(internal("Failed to create ws.close"))?;
     ws_table
         .set("close", close_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set ws.close: {}", e)))?;
+        .map_err(internal("Failed to set ws.close"))?;
 
     // ==================== Channel Operations ====================
     if let Some(cm) = &channel_manager {
-        let channel_table = lua.create_table().map_err(|e| {
-            DbError::InternalError(format!("Failed to create channel table: {}", e))
-        })?;
+        let channel_table = lua
+            .create_table()
+            .map_err(internal("Failed to create channel table"))?;
 
         // ws.channel.subscribe(channel_name)
         let cm_subscribe = cm.clone();
@@ -314,12 +315,10 @@ pub async fn execute_ws(
                     .map_err(|e| mlua::Error::RuntimeError(format!("Subscribe error: {}", e)))?;
                 Ok(true)
             })
-            .map_err(|e| {
-                DbError::InternalError(format!("Failed to create channel.subscribe: {}", e))
-            })?;
-        channel_table.set("subscribe", subscribe_fn).map_err(|e| {
-            DbError::InternalError(format!("Failed to set channel.subscribe: {}", e))
-        })?;
+            .map_err(internal("Failed to create channel.subscribe"))?;
+        channel_table
+            .set("subscribe", subscribe_fn)
+            .map_err(internal("Failed to set channel.subscribe"))?;
 
         // ws.channel.unsubscribe(channel_name)
         let cm_unsub = cm.clone();
@@ -329,14 +328,10 @@ pub async fn execute_ws(
                 cm_unsub.unsubscribe(&conn_id_unsub, &channel);
                 Ok(true)
             })
-            .map_err(|e| {
-                DbError::InternalError(format!("Failed to create channel.unsubscribe: {}", e))
-            })?;
+            .map_err(internal("Failed to create channel.unsubscribe"))?;
         channel_table
             .set("unsubscribe", unsubscribe_fn)
-            .map_err(|e| {
-                DbError::InternalError(format!("Failed to set channel.unsubscribe: {}", e))
-            })?;
+            .map_err(internal("Failed to set channel.unsubscribe"))?;
 
         // ws.channel.broadcast(channel_name, data)
         let cm_broadcast = cm.clone();
@@ -350,12 +345,10 @@ pub async fn execute_ws(
                     .map_err(|e| mlua::Error::RuntimeError(format!("Broadcast error: {}", e)))?;
                 Ok(true)
             })
-            .map_err(|e| {
-                DbError::InternalError(format!("Failed to create channel.broadcast: {}", e))
-            })?;
-        channel_table.set("broadcast", broadcast_fn).map_err(|e| {
-            DbError::InternalError(format!("Failed to set channel.broadcast: {}", e))
-        })?;
+            .map_err(internal("Failed to create channel.broadcast"))?;
+        channel_table
+            .set("broadcast", broadcast_fn)
+            .map_err(internal("Failed to set channel.broadcast"))?;
 
         // ws.channel.list() -> table of subscribed channels
         let cm_list = cm.clone();
@@ -369,19 +362,19 @@ pub async fn execute_ws(
                 }
                 Ok(table)
             })
-            .map_err(|e| DbError::InternalError(format!("Failed to create channel.list: {}", e)))?;
+            .map_err(internal("Failed to create channel.list"))?;
         channel_table
             .set("list", list_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set channel.list: {}", e)))?;
+            .map_err(internal("Failed to set channel.list"))?;
 
         ws_table
             .set("channel", channel_table)
-            .map_err(|e| DbError::InternalError(format!("Failed to set ws.channel: {}", e)))?;
+            .map_err(internal("Failed to set ws.channel"))?;
 
         // ==================== Presence Operations ====================
-        let presence_table = lua.create_table().map_err(|e| {
-            DbError::InternalError(format!("Failed to create presence table: {}", e))
-        })?;
+        let presence_table = lua
+            .create_table()
+            .map_err(internal("Failed to create presence table"))?;
 
         // ws.presence.join(channel, user_info)
         let cm_join = cm.clone();
@@ -396,12 +389,10 @@ pub async fn execute_ws(
                     })?;
                 Ok(true)
             })
-            .map_err(|e| {
-                DbError::InternalError(format!("Failed to create presence.join: {}", e))
-            })?;
+            .map_err(internal("Failed to create presence.join"))?;
         presence_table
             .set("join", join_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set presence.join: {}", e)))?;
+            .map_err(internal("Failed to set presence.join"))?;
 
         // ws.presence.leave(channel)
         let cm_leave = cm.clone();
@@ -411,12 +402,10 @@ pub async fn execute_ws(
                 cm_leave.presence_leave(&conn_id_leave, &channel);
                 Ok(true)
             })
-            .map_err(|e| {
-                DbError::InternalError(format!("Failed to create presence.leave: {}", e))
-            })?;
+            .map_err(internal("Failed to create presence.leave"))?;
         presence_table
             .set("leave", leave_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set presence.leave: {}", e)))?;
+            .map_err(internal("Failed to set presence.leave"))?;
 
         // ws.presence.list(channel) -> table of users
         let cm_plist = cm.clone();
@@ -434,24 +423,22 @@ pub async fn execute_ws(
                 }
                 Ok(table)
             })
-            .map_err(|e| {
-                DbError::InternalError(format!("Failed to create presence.list: {}", e))
-            })?;
+            .map_err(internal("Failed to create presence.list"))?;
         presence_table
             .set("list", list_presence_fn)
-            .map_err(|e| DbError::InternalError(format!("Failed to set presence.list: {}", e)))?;
+            .map_err(internal("Failed to set presence.list"))?;
 
         ws_table
             .set("presence", presence_table)
-            .map_err(|e| DbError::InternalError(format!("Failed to set ws.presence: {}", e)))?;
+            .map_err(internal("Failed to set ws.presence"))?;
     }
 
     let solidb: mlua::Table = globals
         .get("solidb")
-        .map_err(|e| DbError::InternalError(format!("Failed to get solidb table: {}", e)))?;
+        .map_err(internal("Failed to get solidb table"))?;
     solidb
         .set("ws", ws_table)
-        .map_err(|e| DbError::InternalError(format!("Failed to set solidb.ws: {}", e)))?;
+        .map_err(internal("Failed to set solidb.ws"))?;
 
     // Execute the script
     let chunk = lua.load(&script.code);

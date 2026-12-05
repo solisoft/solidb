@@ -1,6 +1,7 @@
 //! Table library extensions for Lua (Rust-based)
 
 use crate::error::DbError;
+use crate::scripting::internal;
 use crate::scripting::string_utils::*;
 use mlua::Lua;
 
@@ -12,15 +13,14 @@ pub fn setup_table_lib_extensions(lua: &Lua) -> Result<(), DbError> {
 
     let table_lib: mlua::Table = globals
         .get("table")
-        .map_err(|e| DbError::InternalError(format!("Failed to get table library: {}", e)))?;
+        .map_err(internal("Failed to get table library"))?;
 
     // table.deep_merge(t1, t2) - Recursive table merging
-    let deep_merge_fn = create_deep_merge_function(lua).map_err(|e| {
-        DbError::InternalError(format!("Failed to create deep_merge function: {}", e))
-    })?;
+    let deep_merge_fn = create_deep_merge_function(lua)
+        .map_err(internal("Failed to create deep_merge function"))?;
     table_lib
         .set("deep_merge", deep_merge_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set table.deep_merge: {}", e)))?;
+        .map_err(internal("Failed to set table.deep_merge"))?;
 
     Ok(())
 }

@@ -2,6 +2,7 @@
 
 use crate::error::DbError;
 use crate::scripting::conversion::{json_to_lua, lua_to_json_value};
+use crate::scripting::internal;
 use mlua::{Lua, Value as LuaValue};
 use serde_json::Value as JsonValue;
 
@@ -17,9 +18,7 @@ pub fn setup_json_globals_static(lua: &Lua) -> Result<(), DbError> {
             let json_val = lua_to_json_value(lua, val)?;
             serde_json::to_string(&json_val).map_err(mlua::Error::external)
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create json_encode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create json_encode function"))?;
 
     // json.decode(string) -> value
     let json_decode_fn = lua
@@ -27,23 +26,21 @@ pub fn setup_json_globals_static(lua: &Lua) -> Result<(), DbError> {
             let json_val: JsonValue = serde_json::from_str(&s).map_err(mlua::Error::external)?;
             json_to_lua(lua, &json_val)
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create json_decode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create json_decode function"))?;
 
     // Create global json table
     let json_table = lua
         .create_table()
-        .map_err(|e| DbError::InternalError(format!("Failed to create json table: {}", e)))?;
+        .map_err(internal("Failed to create json table"))?;
     json_table
         .set("encode", json_encode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set json.encode: {}", e)))?;
+        .map_err(internal("Failed to set json.encode"))?;
     json_table
         .set("decode", json_decode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set json.decode: {}", e)))?;
+        .map_err(internal("Failed to set json.decode"))?;
     globals
         .set("json", json_table)
-        .map_err(|e| DbError::InternalError(format!("Failed to set global json: {}", e)))?;
+        .map_err(internal("Failed to set global json"))?;
 
     Ok(())
 }
@@ -58,12 +55,10 @@ pub fn setup_json_globals(lua: &Lua, solidb: &mlua::Table) -> Result<(), DbError
             let json_val = lua_to_json_value(lua, val)?;
             serde_json::to_string(&json_val).map_err(mlua::Error::external)
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create json_encode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create json_encode function"))?;
     solidb
         .set("json_encode", json_encode_fn.clone())
-        .map_err(|e| DbError::InternalError(format!("Failed to set json_encode: {}", e)))?;
+        .map_err(internal("Failed to set json_encode"))?;
 
     // solidb.json_decode(string) -> value
     let json_decode_fn = lua
@@ -71,26 +66,24 @@ pub fn setup_json_globals(lua: &Lua, solidb: &mlua::Table) -> Result<(), DbError
             let json_val: JsonValue = serde_json::from_str(&s).map_err(mlua::Error::external)?;
             json_to_lua(lua, &json_val)
         })
-        .map_err(|e| {
-            DbError::InternalError(format!("Failed to create json_decode function: {}", e))
-        })?;
+        .map_err(internal("Failed to create json_decode function"))?;
     solidb
         .set("json_decode", json_decode_fn.clone())
-        .map_err(|e| DbError::InternalError(format!("Failed to set json_decode: {}", e)))?;
+        .map_err(internal("Failed to set json_decode"))?;
 
     // Create global json table for convenience (json.encode / json.decode)
     let json_table = lua
         .create_table()
-        .map_err(|e| DbError::InternalError(format!("Failed to create json table: {}", e)))?;
+        .map_err(internal("Failed to create json table"))?;
     json_table
         .set("encode", json_encode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set json.encode: {}", e)))?;
+        .map_err(internal("Failed to set json.encode"))?;
     json_table
         .set("decode", json_decode_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set json.decode: {}", e)))?;
+        .map_err(internal("Failed to set json.decode"))?;
     globals
         .set("json", json_table)
-        .map_err(|e| DbError::InternalError(format!("Failed to set global json: {}", e)))?;
+        .map_err(internal("Failed to set global json"))?;
 
     Ok(())
 }

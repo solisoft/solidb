@@ -36,6 +36,17 @@ mod types;
 #[cfg(feature = "lua")]
 mod validation;
 
+/// `map_err` for a failed step of building a script environment: the error
+/// as an internal one, prefixed with what was being set up
+/// (`"Failed to set solidb.env: …"`). The step is named when the call runs,
+/// the message is only formatted on failure.
+#[cfg(feature = "lua")]
+pub(crate) fn internal<E: std::fmt::Display>(
+    what: &'static str,
+) -> impl FnOnce(E) -> crate::error::DbError {
+    move |e| crate::error::DbError::InternalError(format!("{what}: {e}"))
+}
+
 pub use auth::ScriptUser;
 pub use channel_manager::ChannelManager;
 #[cfg(feature = "lua")]

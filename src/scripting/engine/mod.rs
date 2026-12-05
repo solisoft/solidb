@@ -13,6 +13,7 @@ use crate::stream::StreamManager;
 
 use super::conversion::lua_to_json_value;
 use super::types::{Script, ScriptContext, ScriptDbName, ScriptResult, ScriptStats};
+use crate::scripting::internal;
 
 pub mod cache;
 pub mod globals;
@@ -437,13 +438,13 @@ impl ScriptEngine {
                     let func = chunk.into_function()?;
                     Ok(func.dump(false))
                 })
-                .map_err(|e| DbError::InternalError(format!("Bytecode compilation error: {}", e)))?
+                .map_err(internal("Bytecode compilation error"))?
         } else {
             // No cache - compile directly
             let chunk = lua.load(&script.code);
             let func = chunk
                 .into_function()
-                .map_err(|e| DbError::InternalError(format!("Script compilation error: {}", e)))?;
+                .map_err(internal("Script compilation error"))?;
             func.dump(false)
         };
 
@@ -474,28 +475,28 @@ impl ScriptEngine {
         let globals = lua.globals();
         globals
             .set("os", LuaValue::Nil)
-            .map_err(|e| DbError::InternalError(format!("Failed to secure os: {}", e)))?;
+            .map_err(internal("Failed to secure os"))?;
         globals
             .set("io", LuaValue::Nil)
-            .map_err(|e| DbError::InternalError(format!("Failed to secure io: {}", e)))?;
+            .map_err(internal("Failed to secure io"))?;
         globals
             .set("debug", LuaValue::Nil)
-            .map_err(|e| DbError::InternalError(format!("Failed to secure debug: {}", e)))?;
+            .map_err(internal("Failed to secure debug"))?;
         globals
             .set("package", LuaValue::Nil)
-            .map_err(|e| DbError::InternalError(format!("Failed to secure package: {}", e)))?;
+            .map_err(internal("Failed to secure package"))?;
         globals
             .set("dofile", LuaValue::Nil)
-            .map_err(|e| DbError::InternalError(format!("Failed to secure dofile: {}", e)))?;
+            .map_err(internal("Failed to secure dofile"))?;
         globals
             .set("load", LuaValue::Nil)
-            .map_err(|e| DbError::InternalError(format!("Failed to secure load: {}", e)))?;
+            .map_err(internal("Failed to secure load"))?;
         globals
             .set("loadfile", LuaValue::Nil)
-            .map_err(|e| DbError::InternalError(format!("Failed to secure loadfile: {}", e)))?;
+            .map_err(internal("Failed to secure loadfile"))?;
         globals
             .set("require", LuaValue::Nil)
-            .map_err(|e| DbError::InternalError(format!("Failed to secure require: {}", e)))?;
+            .map_err(internal("Failed to secure require"))?;
 
         // Set up the Lua environment
         self.setup_lua_globals(&lua, db_name, context, Some((&script.key, &script.name)))?;
@@ -659,8 +660,7 @@ impl ScriptEngine {
 
     /// Convert Lua value to JSON
     pub(crate) fn lua_to_json(&self, lua: &Lua, value: LuaValue) -> Result<JsonValue, DbError> {
-        lua_to_json_value(lua, value)
-            .map_err(|e| DbError::InternalError(format!("Failed to convert Lua to JSON: {}", e)))
+        lua_to_json_value(lua, value).map_err(internal("Failed to convert Lua to JSON"))
     }
 }
 

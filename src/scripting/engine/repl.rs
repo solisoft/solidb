@@ -9,6 +9,7 @@ use crate::error::DbError;
 use crate::scripting::conversion::json_to_lua;
 
 use super::ScriptEngine;
+use crate::scripting::internal;
 
 #[allow(clippy::too_many_arguments)]
 pub async fn execute_repl(
@@ -51,28 +52,28 @@ pub async fn execute_repl(
     let globals = lua.globals();
     globals
         .set("os", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure os: {}", e)))?;
+        .map_err(internal("Failed to secure os"))?;
     globals
         .set("io", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure io: {}", e)))?;
+        .map_err(internal("Failed to secure io"))?;
     globals
         .set("debug", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure debug: {}", e)))?;
+        .map_err(internal("Failed to secure debug"))?;
     globals
         .set("package", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure package: {}", e)))?;
+        .map_err(internal("Failed to secure package"))?;
     globals
         .set("dofile", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure dofile: {}", e)))?;
+        .map_err(internal("Failed to secure dofile"))?;
     globals
         .set("load", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure load: {}", e)))?;
+        .map_err(internal("Failed to secure load"))?;
     globals
         .set("loadfile", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure loadfile: {}", e)))?;
+        .map_err(internal("Failed to secure loadfile"))?;
     globals
         .set("require", LuaValue::Nil)
-        .map_err(|e| DbError::InternalError(format!("Failed to secure require: {}", e)))?;
+        .map_err(internal("Failed to secure require"))?;
 
     // Create a minimal ScriptContext for REPL (no HTTP context)
     let context = crate::scripting::types::ScriptContext {
@@ -151,15 +152,15 @@ pub async fn execute_repl(
 
             Ok(())
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create capture log fn: {}", e)))?;
+        .map_err(internal("Failed to create capture log fn"))?;
 
     // Update solidb.log with capture version
     let solidb: mlua::Table = globals
         .get("solidb")
-        .map_err(|e| DbError::InternalError(format!("Failed to get solidb table: {}", e)))?;
+        .map_err(internal("Failed to get solidb table"))?;
     solidb
         .set("log", capture_log_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set capture log: {}", e)))?;
+        .map_err(internal("Failed to set capture log"))?;
 
     // Also add print function that captures output
     let output_print_ref = output_clone.clone();
@@ -194,11 +195,11 @@ pub async fn execute_repl(
 
             Ok(())
         })
-        .map_err(|e| DbError::InternalError(format!("Failed to create print fn: {}", e)))?;
+        .map_err(internal("Failed to create print fn"))?;
 
     globals
         .set("print", print_fn)
-        .map_err(|e| DbError::InternalError(format!("Failed to set print: {}", e)))?;
+        .map_err(internal("Failed to set print"))?;
 
     // Execute the code
     let chunk = lua.load(code);

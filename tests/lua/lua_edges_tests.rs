@@ -225,3 +225,30 @@ fn bytecode_cache_evicts_and_records_and_errors() {
         "Send error: full"
     );
 }
+
+/// `recv_any` answers nil for a heartbeat frame and for a close, without a
+/// channel manager in the way.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn recv_any_returns_nil_for_pings_and_close() {
+    use futures::SinkExt;
+    use tokio_tungstenite::tungstenite::Message;
+    let env = Env::new();
+    let (url, mut done) = serve(
+        env.plain.clone(),
+        r#"
+        local ws = solidb.ws
+        ws.send("ready")
+        local ping = ws.recv_any(5000)
+        ws.send("ping:" .. tostring(ping))
+        local closed = ws.recv_any(5000)
+        if closed ~= nil then error("expected nil on close") end
+        "#,
+    )
+    .await;
+    let mut c = connect(&url).await;
+    assert_eq!(next_text(&mut c).await, "ready");
+    c.send(Message::Ping(vec![7].into())).await.unwrap();
+    assert_eq!(next_text(&mut c).await, "ping:nil");
+    c.close(None).await.unwrap();
+    assert_eq!(outcome(&mut done).await, Ok(()));
+}
