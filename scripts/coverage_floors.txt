@@ -1,11 +1,11 @@
 # Line-coverage floors per part, checked by scripts/coverage_summary.py --check
 # in the nightly workflow. Written at what the nightly measured on GitHub
-# (run 47517774043, 37ba408b, 2026-12-05: 90.5% in all) minus one point.
+# (run 47520181638, 3d468486, 2026-12-05: 91.4% in all) minus one point.
 # `total` is the whole, kept at 90 (card #1246) and never lowered.
 total 90.0
 clients/rust-client 87.6
 crates/solidb-cli 95.4
-crates/solidb-cluster 87.1
+crates/solidb-cluster 88.0
 crates/solidb-kv 91.3
 crates/solidb-sdbql 91.2
 crates/solidb-sql 86.3
@@ -15,9 +15,9 @@ sdbql-core 81.3
 src (root files) 68.4
 src/bin 96.5
 src/driver 92.5
-src/queue 76.6
-src/scripting 81.8
-src/server 89.1
+src/queue 76.7
+src/scripting 93.2
+src/server 90.5
 src/stream 84.3
 src/triggers 89.8
 # 113 lines run by a background expiry thread: what a run covers depends on
