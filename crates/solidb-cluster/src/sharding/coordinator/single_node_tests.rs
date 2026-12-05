@@ -410,8 +410,6 @@ async fn alone_a_removed_node_changes_nothing_and_orphans_are_cleaned() {
         vec!["local".to_string()]
     );
     assert!(f.coord.get_replicas("k", &cfg).is_empty());
-    // Alone, there is no replica to promote.
-    assert!(f.coord.promote_replica("d", "c", 0).is_none());
     // A table worked out here (version 0) never makes an orphan.
     assert_eq!(f.coord.cleanup_orphaned_shards().await.unwrap(), 0);
     // A published one that gives shard 1 to another node does.

@@ -272,13 +272,6 @@ impl SyncState {
         &self.node_id
     }
 
-    /// Get and increment the next sequence number
-    pub fn next_sequence(&self) -> u64 {
-        let mut seq = self.local_sequence.write().unwrap();
-        *seq += 1;
-        *seq
-    }
-
     /// Get current sequence without incrementing
     pub fn current_sequence(&self) -> u64 {
         *self.local_sequence.read().unwrap()
@@ -291,16 +284,6 @@ impl SyncState {
         if seq > current {
             origins.insert(origin.to_string(), seq);
         }
-    }
-
-    /// Get highest sequence received from an origin
-    pub fn get_origin_sequence(&self, origin: &str) -> u64 {
-        self.origin_sequences
-            .read()
-            .unwrap()
-            .get(origin)
-            .copied()
-            .unwrap_or(0)
     }
 
     /// Last sequence of `peer_addr`'s log that we have pulled and applied.
@@ -448,11 +431,6 @@ impl SyncState {
         self.sent_sequences.read().unwrap().values().copied().min()
     }
 
-    /// Snapshot of per-peer sent sequences (for diagnostics / admin endpoints).
-    pub fn all_sent_sequences(&self) -> HashMap<String, u64> {
-        self.sent_sequences.read().unwrap().clone()
-    }
-
     /// Record heartbeat from a peer
     pub fn update_heartbeat(&self, node_id: &str, stats: NodeStats) {
         self.last_heartbeat
@@ -521,11 +499,6 @@ impl SyncState {
                 peer.last_seen = Instant::now();
             }
         }
-    }
-
-    /// Get stats for all nodes
-    pub fn get_all_stats(&self) -> HashMap<String, NodeStats> {
-        self.node_stats.read().unwrap().clone()
     }
 }
 
@@ -604,35 +577,24 @@ mod tests {
     }
 
     #[test]
-    fn test_next_sequence() {
-        let storage = create_test_storage();
-        let state = SyncState::new(storage, "node1".to_string());
-
-        assert_eq!(state.next_sequence(), 1);
-        assert_eq!(state.next_sequence(), 2);
-        assert_eq!(state.next_sequence(), 3);
-        assert_eq!(state.current_sequence(), 3);
-    }
-
-    #[test]
     fn test_origin_sequences() {
         let storage = create_test_storage();
         let state = SyncState::new(storage, "node1".to_string());
 
         // Initial is 0
-        assert_eq!(state.get_origin_sequence("node2"), 0);
+        assert_eq!(state.applied_from("node2"), 0);
 
         // Update
         state.update_origin_sequence("node2", 5);
-        assert_eq!(state.get_origin_sequence("node2"), 5);
+        assert_eq!(state.applied_from("node2"), 5);
 
         // Won't decrease
         state.update_origin_sequence("node2", 3);
-        assert_eq!(state.get_origin_sequence("node2"), 5);
+        assert_eq!(state.applied_from("node2"), 5);
 
         // Will increase
         state.update_origin_sequence("node2", 10);
-        assert_eq!(state.get_origin_sequence("node2"), 10);
+        assert_eq!(state.applied_from("node2"), 10);
     }
 
     #[test]
@@ -664,7 +626,7 @@ mod tests {
         state.update_origin_sequence("10.0.0.2:6746", 1_000_000);
 
         assert_eq!(state.get_pull_cursor("10.0.0.2:6746"), 40);
-        assert_eq!(state.get_origin_sequence("10.0.0.2:6746"), 1_000_000);
+        assert_eq!(state.applied_from("10.0.0.2:6746"), 1_000_000);
 
         state.update_pull_cursor("10.0.0.2:6746", 30);
         assert_eq!(state.get_pull_cursor("10.0.0.2:6746"), 40);
@@ -682,7 +644,7 @@ mod tests {
 
         let reloaded = SyncState::new(storage, "node1".to_string());
         assert_eq!(reloaded.get_pull_cursor("10.0.0.2:6746"), 77);
-        assert_eq!(reloaded.get_origin_sequence("node-b"), 12);
+        assert_eq!(reloaded.applied_from("node-b"), 12);
         assert_eq!(reloaded.get_pull_cursor("node-b"), 0);
     }
 
@@ -788,32 +750,11 @@ mod tests {
     }
 
     #[test]
-    fn test_get_all_stats() {
-        let storage = create_test_storage();
-        let state = SyncState::new(storage, "node1".to_string());
-
-        let stats1 = NodeStats {
-            cpu_usage: 50.0,
-            memory_used: 2048,
-            disk_used: 4096,
-            document_count: 1000,
-            collections_count: 5,
-        };
-
-        state.update_heartbeat("node2", stats1);
-
-        let all_stats = state.get_all_stats();
-        assert_eq!(all_stats.len(), 1);
-        assert_eq!(all_stats.get("node2").unwrap().document_count, 1000);
-    }
-
-    #[test]
     fn test_sync_state_clone() {
         let storage = create_test_storage();
         let state1 = SyncState::new(storage, "node1".to_string());
 
-        state1.next_sequence();
-        state1.next_sequence();
+        *state1.local_sequence.write().unwrap() = 2;
 
         let state2 = state1.clone();
 
@@ -858,12 +799,12 @@ mod tests {
     fn the_slowest_peer_bounds_what_was_sent() {
         let state = SyncState::new(create_test_storage(), "node1".to_string());
         assert_eq!(state.min_sent_sequence(), None);
-        assert!(state.all_sent_sequences().is_empty());
+        assert!(state.sent_sequences.read().unwrap().is_empty());
         state.update_sent_sequence("p1", 9);
         state.update_sent_sequence("p2", 5);
         assert_eq!(state.min_sent_sequence(), Some(5));
         assert_eq!(
-            state.all_sent_sequences(),
+            *state.sent_sequences.read().unwrap(),
             HashMap::from([("p1".to_string(), 9), ("p2".to_string(), 5)])
         );
     }
@@ -892,8 +833,8 @@ mod tests {
         state.touch_heartbeat("node2");
         state.touch_heartbeat("node3");
         assert!(state.dead_nodes(Duration::from_millis(20)).is_empty());
-        assert!(state.get_all_stats().contains_key("node2"));
-        assert!(!state.get_all_stats().contains_key("node3"));
+        assert!(state.node_stats.read().unwrap().contains_key("node2"));
+        assert!(!state.node_stats.read().unwrap().contains_key("node3"));
     }
 
     /// Dead means silent for *longer* than the timeout.

@@ -8,7 +8,7 @@
 //! - Edge cases
 
 use solidb::sync::protocol::{
-    compute_shard_id, NodeStats, Operation, ShardAssignment, ShardConfig, SyncEntry, SyncMessage,
+    NodeStats, Operation, ShardAssignment, ShardConfig, SyncEntry, SyncMessage,
 };
 
 // ============================================================================
@@ -507,61 +507,4 @@ fn test_sync_message_shard_rebalance() {
         }
         _ => panic!("Wrong message type"),
     }
-}
-
-// ============================================================================
-// compute_shard_id Tests
-// ============================================================================
-
-#[test]
-fn test_compute_shard_id_distribution() {
-    // Test that different keys map to different shards
-    let num_shards = 16;
-    let mut shard_counts = vec![0; num_shards as usize];
-
-    for i in 0..1000 {
-        let key = format!("document_{}", i);
-        let shard = compute_shard_id(&key, num_shards);
-        shard_counts[shard as usize] += 1;
-    }
-
-    // Each shard should have some documents (rough distribution check)
-    for count in &shard_counts {
-        assert!(*count > 0, "All shards should have some documents");
-    }
-}
-
-#[test]
-fn test_compute_shard_id_deterministic() {
-    let key = "test_document_key";
-    let num_shards = 8;
-
-    // Same key should always give same shard
-    let shard1 = compute_shard_id(key, num_shards);
-    let shard2 = compute_shard_id(key, num_shards);
-    let shard3 = compute_shard_id(key, num_shards);
-
-    assert_eq!(shard1, shard2);
-    assert_eq!(shard2, shard3);
-}
-
-#[test]
-fn test_compute_shard_id_bounds() {
-    let num_shards = 10;
-
-    for i in 0..100 {
-        let key = format!("key_{}", i);
-        let shard = compute_shard_id(&key, num_shards);
-        assert!(
-            shard < num_shards,
-            "Shard ID should be less than num_shards"
-        );
-    }
-}
-
-#[test]
-fn test_compute_shard_id_single_shard() {
-    // Edge case: only one shard
-    let shard = compute_shard_id("any_key", 1);
-    assert_eq!(shard, 0);
 }

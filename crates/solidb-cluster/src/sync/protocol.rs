@@ -719,73 +719,6 @@ impl SyncEntry {
             device_id: None,
         }
     }
-
-    /// Create a new sync entry with version vector support
-    pub fn with_version_vector(
-        origin_node: String,
-        database: String,
-        collection: String,
-        operation: Operation,
-        document_key: String,
-        document_data: Option<Vec<u8>>,
-        version_vector: VersionVector,
-    ) -> Self {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64;
-
-        Self {
-            sequence: 0,
-            origin_node: origin_node.clone(),
-            origin_sequence: 0,
-            hlc_ts: now,
-            hlc_count: 0,
-            database,
-            collection,
-            operation,
-            document_key,
-            document_data,
-            shard_id: None,
-            version_vector: Some(version_vector),
-            parent_vectors: Vec::new(),
-            is_delta: false,
-            delta_data: None,
-            session_id: None,
-            device_id: Some(origin_node),
-        }
-    }
-
-    /// Set the version vector
-    pub fn set_version_vector(&mut self, vector: VersionVector) {
-        self.version_vector = Some(vector);
-    }
-
-    /// Add a parent vector (causal history)
-    pub fn add_parent_vector(&mut self, vector: VersionVector) {
-        self.parent_vectors.push(vector);
-    }
-
-    /// Mark this entry as a delta (patch)
-    pub fn set_delta(&mut self, patch_data: Vec<u8>) {
-        self.is_delta = true;
-        self.delta_data = Some(patch_data);
-    }
-
-    /// Get the effective version vector (new style or legacy)
-    pub fn effective_vector(&self) -> Option<VersionVector> {
-        self.version_vector.clone()
-    }
-}
-
-/// Compute shard ID for a document key
-pub fn compute_shard_id(key: &str, num_shards: u16) -> u16 {
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
-
-    let mut hasher = DefaultHasher::new();
-    key.hash(&mut hasher);
-    (hasher.finish() % num_shards as u64) as u16
 }
 
 #[cfg(test)]
@@ -812,15 +745,6 @@ mod tests {
             }
             _ => panic!("Wrong message type"),
         }
-    }
-
-    #[test]
-    fn test_compute_shard_id() {
-        let shard = compute_shard_id("doc123", 8);
-        assert!(shard < 8);
-
-        // Same key should give same shard
-        assert_eq!(compute_shard_id("doc123", 8), shard);
     }
 
     #[test]
@@ -977,54 +901,6 @@ mod tests {
         );
         assert_eq!(transaction_writes(Operation::TransactionBegin, None), None);
     }
-
-    #[test]
-    fn an_entry_carries_its_vectors_and_delta() {
-        let mut entry = SyncEntry::new(
-            1,
-            "n1".to_string(),
-            1,
-            0,
-            0,
-            "db".to_string(),
-            "c".to_string(),
-            Operation::Update,
-            "k".to_string(),
-            None,
-            None,
-        );
-        assert_eq!(entry.effective_vector(), None);
-        assert!(!entry.is_delta);
-
-        let vv = VersionVector::with_node("n1", 4);
-        entry.set_version_vector(vv.clone());
-        assert_eq!(entry.effective_vector(), Some(vv.clone()));
-        assert_eq!(entry.effective_vector().unwrap().get("n1"), 4);
-
-        entry.add_parent_vector(VersionVector::with_node("n1", 3));
-        entry.add_parent_vector(VersionVector::with_node("n2", 1));
-        assert_eq!(
-            entry.parent_vectors,
-            vec![
-                VersionVector::with_node("n1", 3),
-                VersionVector::with_node("n2", 1)
-            ]
-        );
-
-        entry.set_delta(b"[]".to_vec());
-        assert!(entry.is_delta);
-        assert_eq!(entry.delta_data.as_deref(), Some(&b"[]"[..]));
-    }
-
-    #[test]
-    fn keys_spread_over_the_shards() {
-        let shards: std::collections::HashSet<u16> = (0..200)
-            .map(|i| compute_shard_id(&format!("doc{i}"), 8))
-            .collect();
-        assert!(shards.iter().all(|s| *s < 8));
-        // 200 keys over 8 shards reach every one of them.
-        assert_eq!(shards.len(), 8, "{shards:?}");
-    }
 }
 
 /// Largest payload a peer may claim after LZ4 decompression.
@@ -1105,31 +981,5 @@ mod decompress_tests {
     #[test]
     fn truncated_frames_are_rejected() {
         assert!(decompress_checked(&[0u8; 2]).is_err());
-    }
-}
-
-#[cfg(test)]
-mod version_vector_entry_tests {
-    use super::*;
-
-    #[test]
-    fn an_entry_made_with_a_version_vector_carries_it() {
-        let mut vv = VersionVector::new();
-        vv.increment("dev1");
-        let e = SyncEntry::with_version_vector(
-            "dev1".to_string(),
-            "d".to_string(),
-            "c".to_string(),
-            Operation::Update,
-            "k".to_string(),
-            Some(b"{}".to_vec()),
-            vv.clone(),
-        );
-        assert_eq!(e.version_vector, Some(vv));
-        assert_eq!(e.device_id.as_deref(), Some("dev1"));
-        assert_eq!(e.origin_node, "dev1");
-        assert_eq!((e.sequence, e.origin_sequence), (0, 0));
-        assert!(e.hlc_ts > 0);
-        assert!(!e.is_delta && e.parent_vectors.is_empty());
     }
 }

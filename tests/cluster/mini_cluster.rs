@@ -1,8 +1,10 @@
 //! Several nodes in one process: each its own storage, cluster manager,
 //! shard coordinator and HTTP API on 127.0.0.1, every node a member of
-//! every other's cluster state. No heartbeat, election or sync worker
-//! runs: the members are healthy for the 30 s a member counts as alive
-//! after it was added, which is longer than any test here.
+//! every other's cluster state. No election or sync worker runs; the
+//! members' heartbeats are refreshed every second (`keep_members_alive`),
+//! so a member stays healthy however long a test takes on a slow machine
+//! (it counts as dead 30 s after its last heartbeat, and stands for
+//! election only within 5 s of it), unless a test marks it dead.
 
 #![allow(dead_code)]
 
@@ -59,6 +61,20 @@ impl TestNode {
     }
 }
 
+/// Refresh every member's heartbeat each second, for as long as the
+/// test's runtime lives. A status a test set (`Dead`, `Leaving`) stays.
+fn keep_members_alive(state: &ClusterState) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        loop {
+            for m in state.get_all_members() {
+                state.update_heartbeat(&m.node.id, m.last_sequence, None);
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    });
+}
+
 /// An address nothing listens on.
 pub async fn dead_address() -> String {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -102,6 +118,7 @@ pub async fn start(n: usize) -> Vec<TestNode> {
             }
         }
         let local = Node::new(id.clone(), addresses[i].clone(), addresses[i].clone());
+        keep_members_alive(&state);
         let manager = Arc::new(ClusterManager::new(
             local,
             state,

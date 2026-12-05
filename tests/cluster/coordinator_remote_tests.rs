@@ -441,8 +441,6 @@ async fn a_dead_primary_is_skipped_for_reads_and_refused_for_writes() {
         .unwrap_err();
     assert!(matches!(refused2, DbError::Unavailable(_)), "{refused2:?}");
     let _ = table;
-    // In a cluster a node promotes nothing on its own.
-    assert!(n0.coord.promote_replica("d", "c", 0).is_none());
 
     // Without a writer node, a rebalance has nobody to ask.
     let e = n0.coord.rebalance().await.unwrap_err();

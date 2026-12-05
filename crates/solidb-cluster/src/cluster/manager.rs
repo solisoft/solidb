@@ -1089,25 +1089,8 @@ impl ClusterManager {
                         }
                     }
                 }
-                Operation::Insert | Operation::Update => {
-                    let db = storage.get_database(&entry.database)?;
-                    let collection = db.get_collection(&entry.collection)?;
-                    if let Some(data) = &entry.document_data {
-                        let doc_value: serde_json::Value = serde_json::from_slice(data)?;
-                        let stamp = std::collections::HashMap::from([(
-                            entry.document_key.clone(),
-                            crate::storage::collection::versioning::origin_micros(
-                                entry.hlc_ts,
-                                entry.hlc_count,
-                            ),
-                        )]);
-                        crate::storage::collection::versioning::at_origin(stamp, || {
-                            crate::storage::foreign_keys::unchecked(|| {
-                                collection.insert_or_replace(doc_value)
-                            })
-                        })?;
-                    }
-                }
+                // Written in batches by `handle_sync_message`, never here.
+                Operation::Insert | Operation::Update => {}
                 Operation::Delete => {
                     let db = storage.get_database(&entry.database)?;
                     let collection = db.get_collection(&entry.collection)?;

@@ -57,12 +57,6 @@ impl VersionVector {
         self.versions.get(node_id).copied().unwrap_or(0)
     }
 
-    /// Set the HLC timestamp for this version
-    pub fn set_hlc(&mut self, timestamp: u64, counter: u32) {
-        self.hlc_timestamp = timestamp;
-        self.hlc_counter = counter;
-    }
-
     /// Get the HLC timestamp
     pub fn hlc_timestamp(&self) -> u64 {
         self.hlc_timestamp
@@ -84,11 +78,6 @@ impl VersionVector {
             }
         }
         true
-    }
-
-    /// Check if this version vector is dominated by (is older than) another
-    pub fn is_dominated_by(&self, other: &VersionVector) -> bool {
-        other.dominates(self)
     }
 
     /// Determine the relationship between two version vectors
@@ -144,11 +133,6 @@ impl VersionVector {
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         bincode::deserialize(bytes).ok()
     }
-
-    /// Serialize to JSON string
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self).unwrap_or_default()
-    }
 }
 
 impl PartialEq for VersionVector {
@@ -193,18 +177,6 @@ pub enum VectorComparison {
     Dominated,
     /// Neither dominates the other (concurrent/conflict)
     Concurrent,
-}
-
-impl VectorComparison {
-    /// Check if there's a conflict (concurrent modifications)
-    pub fn is_conflict(&self) -> bool {
-        matches!(self, VectorComparison::Concurrent)
-    }
-
-    /// Check if self should win over other
-    pub fn self_wins(&self) -> bool {
-        matches!(self, VectorComparison::Dominates | VectorComparison::Equal)
-    }
 }
 
 /// A causal dot represents a single event in the causal history
@@ -326,7 +298,8 @@ mod tests {
         let mut vv = VersionVector::new();
         vv.increment("node-1");
         vv.increment("node-2");
-        vv.set_hlc(1234567890, 42);
+        vv.hlc_timestamp = 1234567890;
+        vv.hlc_counter = 42;
 
         let bytes = vv.to_bytes();
         let restored = VersionVector::from_bytes(&bytes).unwrap();
@@ -346,21 +319,14 @@ mod tests {
         assert!(VersionVector::new().is_empty());
     }
 
-    #[test]
-    fn dominated_by_is_the_converse_of_dominates() {
-        let old = VersionVector::with_node("n", 1);
-        let new = VersionVector::with_node("n", 2);
-        assert!(old.is_dominated_by(&new));
-        assert!(!new.is_dominated_by(&old));
-    }
-
     /// The merged HLC is the later of the two: the later timestamp with
     /// its own counter, or on equal timestamps the higher counter.
     #[test]
     fn merge_keeps_the_later_hlc() {
         let at = |ts, count| {
             let mut v = VersionVector::new();
-            v.set_hlc(ts, count);
+            v.hlc_timestamp = ts;
+            v.hlc_counter = count;
             v
         };
         let hlc = |v: &VersionVector| (v.hlc_timestamp(), v.hlc_counter());
@@ -377,12 +343,14 @@ mod tests {
     #[test]
     fn json_names_every_field() {
         let mut vv = VersionVector::with_node("n1", 3);
-        vv.set_hlc(7, 2);
+        vv.hlc_timestamp = 7;
+        vv.hlc_counter = 2;
         assert_eq!(
-            vv.to_json(),
+            serde_json::to_string(&vv).unwrap(),
             r#"{"versions":{"n1":3},"hlc_timestamp":7,"hlc_counter":2}"#
         );
-        let back: VersionVector = serde_json::from_str(&vv.to_json()).unwrap();
+        let back: VersionVector =
+            serde_json::from_str(&serde_json::to_string(&vv).unwrap()).unwrap();
         assert_eq!(back, vv);
     }
 
@@ -399,11 +367,13 @@ mod tests {
         let mut a = VersionVector::new();
         a.increment("x");
         a.increment("y");
-        a.set_hlc(1, 1);
+        a.hlc_timestamp = 1;
+        a.hlc_counter = 1;
         let mut b = VersionVector::new();
         b.increment("y");
         b.increment("x");
-        b.set_hlc(99, 9);
+        b.hlc_timestamp = 99;
+        b.hlc_counter = 9;
         assert_eq!(a, b);
         assert_eq!(hash(&a), hash(&b));
 
@@ -417,20 +387,5 @@ mod tests {
     fn display_lists_node_counters() {
         assert_eq!(VersionVector::with_node("n1", 3).to_string(), "[n1:3]");
         assert_eq!(VersionVector::new().to_string(), "[]");
-    }
-
-    #[test]
-    fn only_concurrent_is_a_conflict_and_self_wins_unless_dominated() {
-        use VectorComparison::*;
-        let conflict: Vec<bool> = [Equal, Dominates, Dominated, Concurrent]
-            .iter()
-            .map(|c| c.is_conflict())
-            .collect();
-        assert_eq!(conflict, [false, false, false, true]);
-        let wins: Vec<bool> = [Equal, Dominates, Dominated, Concurrent]
-            .iter()
-            .map(|c| c.self_wins())
-            .collect();
-        assert_eq!(wins, [true, true, false, false]);
     }
 }

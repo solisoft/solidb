@@ -4,15 +4,12 @@
 
 #![allow(clippy::await_holding_lock)]
 
-use crate::sharding::coordinator::{CollectionShardConfig, ShardAssignment};
+use crate::sharding::coordinator::CollectionShardConfig;
 use crate::sharding::router::ShardRouter;
 use crate::storage::http_client::get_http_client;
 use crate::storage::StorageEngine;
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
 
 /// Trait for sending batches of documents to their new destination
 // clippy 1.99: async_trait marks each generated method #[must_use] while it
@@ -240,38 +237,6 @@ pub async fn reshard_collection<S: BatchSender>(
         crate::sharding::coordinator::ShardAssignment,
     >,
 ) -> Result<(), String> {
-    reshard_collection_with_journal(
-        storage,
-        sender,
-        db_name,
-        coll_name,
-        old_shards,
-        new_shards,
-        my_node_id,
-        old_assignments,
-        current_assignments,
-        None,
-    )
-    .await
-}
-
-/// Enhanced reshard_collection with optional journal for idempotency
-#[allow(clippy::too_many_arguments)]
-pub async fn reshard_collection_with_journal<S: BatchSender>(
-    storage: &StorageEngine,
-    sender: &S,
-    db_name: &str,
-    coll_name: &str,
-    old_shards: u16,
-    new_shards: u16,
-    my_node_id: &str,
-    old_assignments: &std::collections::HashMap<u16, crate::sharding::coordinator::ShardAssignment>,
-    current_assignments: &std::collections::HashMap<
-        u16,
-        crate::sharding::coordinator::ShardAssignment,
-    >,
-    journal: Option<&MigrationCoordinator>,
-) -> Result<(), String> {
     let db = storage.get_database(db_name).map_err(|e| e.to_string())?;
     // We get the config just to pass it to sender, but routing depends on new_shards arg
     let main_coll = db.get_collection(coll_name).map_err(|e| e.to_string())?;
@@ -382,14 +347,6 @@ pub async fn reshard_collection_with_journal<S: BatchSender>(
                     continue;
                 }
 
-                // Skip documents that have already been migrated (idempotency)
-                if let Some(journal) = journal {
-                    if journal.is_document_migrated(db_name, coll_name, &id_str) {
-                        tracing::debug!("RESHARD: Skipping already migrated document: {}", id_str);
-                        continue;
-                    }
-                }
-
                 // Route using NEW shard count
                 let new_shard_id = ShardRouter::route(&doc.key, new_shards);
 
@@ -482,37 +439,8 @@ pub async fn reshard_collection_with_journal<S: BatchSender>(
                             aborted = true;
                             break;
                         }
-
-                        // Record failed migrations in journal
-                        if let Some(journal) = journal {
-                            for (key, _) in &batch_vec {
-                                let entry = MigrationJournalEntry::new(
-                                    db_name,
-                                    coll_name,
-                                    key,
-                                    s,
-                                    ShardRouter::route(key, new_shards),
-                                );
-                                journal
-                                    .record_migration(entry.with_status(MigrationStatus::Failed));
-                            }
-                        }
                     } else {
                         consecutive_failures = 0; // Reset on success
-                                                  // Record successful migrations in journal
-                        if let Some(journal) = journal {
-                            for key in &successful_keys {
-                                let entry = MigrationJournalEntry::new(
-                                    db_name,
-                                    coll_name,
-                                    key,
-                                    s,
-                                    ShardRouter::route(key, new_shards),
-                                );
-                                journal
-                                    .record_migration(entry.with_status(MigrationStatus::Migrated));
-                            }
-                        }
 
                         // Verify migrated documents are accessible before deleting from source
                         let verified_keys = verify_migrated_documents(
@@ -567,43 +495,12 @@ pub async fn reshard_collection_with_journal<S: BatchSender>(
                                     keys_to_delete.len(), batch.len(), partial_failures);
 
                                 // Record partial failures
-                                if let Some(journal) = journal {
-                                    for (key, _) in batch_vec
-                                        .iter()
-                                        .filter(|(k, _)| !successful_keys.contains(k))
-                                    {
-                                        let entry = MigrationJournalEntry::new(
-                                            db_name,
-                                            coll_name,
-                                            key,
-                                            s,
-                                            ShardRouter::route(key, new_shards),
-                                        );
-                                        journal.record_migration(
-                                            entry.with_status(MigrationStatus::Failed),
-                                        );
-                                    }
-                                }
                             }
                         } else {
                             failed_count += keys_to_delete.len();
                             tracing::error!("RESHARD: Failed to delete verified migrated documents from source shard");
 
                             // Record these as failed since we couldn't clean up
-                            if let Some(journal) = journal {
-                                for key in &keys_to_delete {
-                                    let entry = MigrationJournalEntry::new(
-                                        db_name,
-                                        coll_name,
-                                        key,
-                                        s,
-                                        ShardRouter::route(key, new_shards),
-                                    );
-                                    journal.record_migration(
-                                        entry.with_status(MigrationStatus::Failed),
-                                    );
-                                }
-                            }
                         }
                     }
                 }
@@ -626,10 +523,6 @@ pub async fn reshard_collection_with_journal<S: BatchSender>(
             tracing::info!("RESHARD: Completed moving {}/{} docs from {} ({} failed) in {:.2}s ({:.1} docs/sec)",
                     moved_count, candidates, physical_name, failed_count,
                     shard_duration.as_secs_f64(), throughput);
-
-            if let Some(journal) = journal {
-                journal.shard_done(s, moved_count as u64, failed_count, aborted);
-            }
 
             // Return error if too many documents failed to migrate
             let failure_rate = failed_count as f64 / candidates as f64;
@@ -698,415 +591,6 @@ pub async fn reshard_collection_with_journal<S: BatchSender>(
     Ok(())
 }
 
-/// Migration journal entry for tracking migrated documents
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MigrationJournalEntry {
-    pub db_name: String,
-    pub collection_name: String,
-    pub document_key: String,
-    pub source_shard: u16,
-    pub target_shard: u16,
-    pub migration_time: u64,
-    pub status: MigrationStatus,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum MigrationStatus {
-    Migrated,
-    Failed,
-    Pending,
-}
-
-impl MigrationJournalEntry {
-    pub fn new(db: &str, coll: &str, key: &str, source: u16, target: u16) -> Self {
-        Self {
-            db_name: db.to_string(),
-            collection_name: coll.to_string(),
-            document_key: key.to_string(),
-            source_shard: source,
-            target_shard: target,
-            migration_time: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_secs(),
-            status: MigrationStatus::Pending,
-        }
-    }
-
-    /// This entry with `status`: what became of the document.
-    pub fn with_status(mut self, status: MigrationStatus) -> Self {
-        self.status = status;
-        self
-    }
-}
-
-/// Migration coordinator for robust resharding operations
-pub struct MigrationCoordinator {
-    storage: Arc<StorageEngine>,
-    migration_state: Arc<Mutex<MigrationState>>,
-    journal: Arc<Mutex<HashMap<String, MigrationJournalEntry>>>,
-}
-
-#[derive(Debug, Clone)]
-pub struct MigrationState {
-    /// Current phase of migration
-    pub phase: MigrationPhase,
-    /// Progress tracking for each shard
-    pub shard_progress: HashMap<u16, ShardMigrationProgress>,
-    /// Total documents processed
-    pub total_processed: u64,
-    /// Total documents migrated
-    pub total_migrated: u64,
-    /// Errors encountered
-    pub errors: Vec<String>,
-}
-
-#[derive(Debug, Clone)]
-pub enum MigrationPhase {
-    NotStarted,
-    Scanning,
-    Migrating,
-    Verifying,
-    Completed,
-    Failed,
-}
-
-#[derive(Debug, Clone)]
-pub struct ShardMigrationProgress {
-    pub shard_id: u16,
-    pub documents_scanned: u64,
-    pub documents_migrated: u64,
-    pub last_processed_key: Option<String>,
-    pub status: ShardMigrationStatus,
-}
-
-#[derive(Debug, Clone)]
-pub enum ShardMigrationStatus {
-    NotStarted,
-    Scanning,
-    Migrating,
-    Completed,
-    Failed(String),
-}
-
-impl MigrationCoordinator {
-    pub fn new(storage: Arc<StorageEngine>) -> Self {
-        Self {
-            storage,
-            migration_state: Arc::new(Mutex::new(MigrationState {
-                phase: MigrationPhase::NotStarted,
-                shard_progress: HashMap::new(),
-                total_processed: 0,
-                total_migrated: 0,
-                errors: Vec::new(),
-            })),
-            journal: Arc::new(Mutex::new(HashMap::new())),
-        }
-    }
-
-    /// Start a robust resharding operation
-    #[allow(clippy::too_many_arguments)]
-    pub async fn reshard_collection_robust<S: BatchSender>(
-        &self,
-        sender: &S,
-        db_name: &str,
-        coll_name: &str,
-        old_shards: u16,
-        new_shards: u16,
-        my_node_id: &str,
-        old_assignments: &HashMap<u16, ShardAssignment>,
-        current_assignments: &HashMap<u16, ShardAssignment>,
-    ) -> Result<(), String> {
-        #[allow(clippy::await_holding_lock)]
-        let mut state = self.migration_state.lock().unwrap();
-        state.phase = MigrationPhase::Scanning;
-
-        // Initialize progress tracking for all shards we need to process
-        let scan_limit = std::cmp::max(old_shards, new_shards);
-        for s in 0..scan_limit {
-            let is_primary = if s < new_shards {
-                current_assignments
-                    .get(&s)
-                    .map(|a| a.primary_node == my_node_id)
-                    .unwrap_or(false)
-            } else {
-                old_assignments
-                    .get(&s)
-                    .map(|a| a.primary_node == my_node_id)
-                    .unwrap_or(false)
-            };
-
-            if is_primary {
-                state.shard_progress.insert(
-                    s,
-                    ShardMigrationProgress {
-                        shard_id: s,
-                        documents_scanned: 0,
-                        documents_migrated: 0,
-                        last_processed_key: None,
-                        status: ShardMigrationStatus::NotStarted,
-                    },
-                );
-            }
-        }
-
-        drop(state);
-
-        // Phase 1: Scanning phase
-        self.perform_scanning_phase(
-            db_name,
-            coll_name,
-            old_shards,
-            new_shards,
-            my_node_id,
-            old_assignments,
-            current_assignments,
-        )
-        .await?;
-
-        // Phase 2: Migration phase with retry logic
-        self.perform_migration_phase(
-            sender,
-            db_name,
-            coll_name,
-            old_shards,
-            new_shards,
-            my_node_id,
-            old_assignments,
-            current_assignments,
-        )
-        .await?;
-
-        // Phase 3: Verification phase
-        self.perform_verification_phase(
-            db_name,
-            coll_name,
-            old_shards,
-            new_shards,
-            my_node_id,
-            old_assignments,
-            current_assignments,
-        )
-        .await?;
-
-        let mut state = self.migration_state.lock().unwrap();
-        state.phase = MigrationPhase::Completed;
-
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn perform_scanning_phase(
-        &self,
-        db_name: &str,
-        coll_name: &str,
-        _old_shards: u16,
-        _new_shards: u16,
-        _my_node_id: &str,
-        _old_assignments: &HashMap<u16, ShardAssignment>,
-        _current_assignments: &HashMap<u16, ShardAssignment>,
-    ) -> Result<(), String> {
-        let db = self
-            .storage
-            .get_database(db_name)
-            .map_err(|e| e.to_string())?;
-        #[allow(unused_mut)]
-        #[allow(clippy::await_holding_lock)]
-        let mut state = self.migration_state.lock().unwrap();
-
-        let mut total_processed = 0;
-        let mut progress_updates = Vec::new();
-
-        for (shard_id, progress) in state.shard_progress.iter() {
-            if let ShardMigrationStatus::NotStarted = progress.status {
-                let physical_name = format!("{}_s{}", coll_name, shard_id);
-
-                if let Ok(physical_coll) = db.get_collection(&physical_name) {
-                    let document_count = physical_coll.count();
-                    total_processed += document_count as u64;
-                    progress_updates.push((*shard_id, document_count as u64));
-
-                    tracing::info!(
-                        "MIGRATION: Scanned shard {} - {} documents",
-                        shard_id,
-                        document_count
-                    );
-                }
-            }
-        }
-
-        // Update state after borrowing is done
-        drop(state);
-        let mut state = self.migration_state.lock().unwrap();
-        for (shard_id, doc_count) in progress_updates {
-            if let Some(progress) = state.shard_progress.get_mut(&shard_id) {
-                progress.documents_scanned = doc_count;
-                progress.status = ShardMigrationStatus::Scanning;
-            }
-        }
-        state.total_processed += total_processed;
-
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn perform_migration_phase<S: BatchSender>(
-        &self,
-        sender: &S,
-        db_name: &str,
-        coll_name: &str,
-        old_shards: u16,
-        new_shards: u16,
-        my_node_id: &str,
-        old_assignments: &HashMap<u16, ShardAssignment>,
-        current_assignments: &HashMap<u16, ShardAssignment>,
-    ) -> Result<(), String> {
-        #[allow(clippy::await_holding_lock)]
-        let mut state = self.migration_state.lock().unwrap();
-        state.phase = MigrationPhase::Migrating;
-        drop(state);
-
-        // Use the enhanced reshard_collection with journal for idempotency
-        reshard_collection_with_journal(
-            &self.storage,
-            sender,
-            db_name,
-            coll_name,
-            old_shards,
-            new_shards,
-            my_node_id,
-            old_assignments,
-            current_assignments,
-            Some(self),
-        )
-        .await?;
-
-        Ok(())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn perform_verification_phase(
-        &self,
-        _db_name: &str,
-        _coll_name: &str,
-        _old_shards: u16,
-        _new_shards: u16,
-        _my_node_id: &str,
-        _old_assignments: &HashMap<u16, ShardAssignment>,
-        _current_assignments: &HashMap<u16, ShardAssignment>,
-    ) -> Result<(), String> {
-        #[allow(clippy::too_many_arguments)]
-        #[allow(clippy::await_holding_lock)]
-        let mut state = self.migration_state.lock().unwrap();
-        state.phase = MigrationPhase::Verifying;
-
-        // For now, just mark as completed
-        state.phase = MigrationPhase::Completed;
-
-        Ok(())
-    }
-
-    /// Get current migration status
-    pub fn get_status(&self) -> MigrationState {
-        self.migration_state.lock().unwrap().clone()
-    }
-
-    /// Check if migration can be resumed after failure
-    pub fn can_resume(&self) -> bool {
-        let state = self.migration_state.lock().unwrap();
-        matches!(
-            state.phase,
-            MigrationPhase::Scanning | MigrationPhase::Migrating | MigrationPhase::Verifying
-        )
-    }
-
-    /// What a shard's pass moved and failed to move: the counts
-    /// [`Self::get_migration_stats`] and [`Self::get_status`] give.
-    fn shard_done(&self, shard: u16, moved: u64, failed: usize, aborted: bool) {
-        let mut state = self.migration_state.lock().unwrap();
-        state.total_migrated += moved;
-        if let Some(progress) = state.shard_progress.get_mut(&shard) {
-            progress.documents_migrated += moved;
-        }
-        if aborted || failed > 0 {
-            state.errors.push(format!(
-                "shard {shard}: {failed} documents not moved{}",
-                if aborted { ", pass aborted" } else { "" }
-            ));
-        }
-    }
-
-    /// Record what became of a document in the journal
-    pub fn record_migration(&self, entry: MigrationJournalEntry) {
-        let mut journal = self.journal.lock().unwrap();
-        let key = format!(
-            "{}:{}:{}",
-            entry.db_name, entry.collection_name, entry.document_key
-        );
-        journal.insert(key, entry);
-    }
-
-    /// Check if a document has already been migrated
-    pub fn is_document_migrated(&self, db: &str, coll: &str, key: &str) -> bool {
-        let journal = self.journal.lock().unwrap();
-        let journal_key = format!("{}:{}:{}", db, coll, key);
-        journal
-            .get(&journal_key)
-            .map(|entry| matches!(entry.status, MigrationStatus::Migrated))
-            .unwrap_or(false)
-    }
-
-    /// Get migration statistics
-    pub fn get_migration_stats(&self) -> MigrationStats {
-        let state = self.migration_state.lock().unwrap();
-        let journal = self.journal.lock().unwrap();
-
-        let mut migrated_count = 0;
-        let mut failed_count = 0;
-        let mut pending_count = 0;
-
-        for entry in journal.values() {
-            match entry.status {
-                MigrationStatus::Migrated => migrated_count += 1,
-                MigrationStatus::Failed => failed_count += 1,
-                MigrationStatus::Pending => pending_count += 1,
-            }
-        }
-
-        MigrationStats {
-            phase: state.phase.clone(),
-            total_processed: state.total_processed,
-            total_migrated: state.total_migrated,
-            journal_migrated: migrated_count,
-            journal_failed: failed_count,
-            journal_pending: pending_count,
-            errors: state.errors.clone(),
-        }
-    }
-
-    /// Clean up completed migration state
-    pub fn cleanup(&self) {
-        let mut state = self.migration_state.lock().unwrap();
-        let mut journal = self.journal.lock().unwrap();
-
-        if matches!(state.phase, MigrationPhase::Completed) {
-            state.shard_progress.clear();
-            journal.clear();
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct MigrationStats {
-    pub phase: MigrationPhase,
-    pub total_processed: u64,
-    pub total_migrated: u64,
-    pub journal_migrated: u64,
-    pub journal_failed: u64,
-    pub journal_pending: u64,
-    pub errors: Vec<String>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1124,8 +608,10 @@ mod tests {
         assert_eq!(req.headers()["X-Shard-Direct"], "true");
         assert_eq!(req.headers()["X-Cluster-Secret"], "secret");
     }
+    use crate::sharding::coordinator::ShardAssignment;
     use crate::storage::StorageEngine;
     use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
     use tempfile::tempdir;
 
     type MigrationBatch = Vec<(String, Value)>;
@@ -1381,50 +867,8 @@ mod tests {
         assert_eq!(s0.count(), 40, "no document is lost");
     }
 
-    #[test]
-    fn test_migration_coordinator_initialization() {
-        let temp_dir = tempdir().unwrap();
-        let storage = Arc::new(StorageEngine::new(temp_dir.path()).unwrap());
-
-        let coordinator = MigrationCoordinator::new(storage);
-
-        let status = coordinator.get_status();
-        assert!(matches!(status.phase, MigrationPhase::NotStarted));
-        assert!(status.shard_progress.is_empty());
-        assert_eq!(status.total_processed, 0);
-        assert_eq!(status.total_migrated, 0);
-        assert!(status.errors.is_empty());
-    }
-
-    #[test]
-    fn test_migration_coordinator_can_resume() {
-        let temp_dir = tempdir().unwrap();
-        let storage = Arc::new(StorageEngine::new(temp_dir.path()).unwrap());
-
-        let coordinator = MigrationCoordinator::new(storage.clone());
-
-        // Initially cannot resume
-        assert!(!coordinator.can_resume());
-
-        // Set to scanning phase
-        {
-            let mut state = coordinator.migration_state.lock().unwrap();
-            state.phase = MigrationPhase::Scanning;
-        }
-
-        assert!(coordinator.can_resume());
-
-        // Set to failed phase
-        {
-            let mut state = coordinator.migration_state.lock().unwrap();
-            state.phase = MigrationPhase::Failed;
-        }
-
-        assert!(!coordinator.can_resume());
-    }
-
     #[tokio::test]
-    async fn test_migration_journal_idempotency() {
+    async fn an_unconfirmed_move_keeps_the_document_and_is_sent_again() {
         let temp_dir = tempdir().unwrap();
         let storage = Arc::new(StorageEngine::new(temp_dir.path()).unwrap());
 
@@ -1459,8 +903,6 @@ mod tests {
             _processed_keys: Vec::new(),
         });
 
-        let coordinator = MigrationCoordinator::new(storage.clone());
-
         let old_assignments = HashMap::new();
         let mut current_assignments = HashMap::new();
         current_assignments.insert(
@@ -1473,50 +915,51 @@ mod tests {
         );
 
         // First migration run
-        let result1 = coordinator
-            .reshard_collection_robust(
-                &*sender,
-                "test_db",
-                "test_coll",
-                1,
-                2,
-                "test_node",
-                &old_assignments,
-                &current_assignments,
-            )
-            .await;
+        let result1 = reshard_collection(
+            &storage,
+            &*sender,
+            "test_db",
+            "test_coll",
+            1,
+            2,
+            "test_node",
+            &old_assignments,
+            &current_assignments,
+        )
+        .await;
         assert!(result1.is_ok());
 
-        let stats1 = coordinator.get_migration_stats();
         let batches1 = sender.sent_batches.lock().unwrap().len();
 
         // Second migration run (should be idempotent)
-        let result2 = coordinator
-            .reshard_collection_robust(
-                &*sender,
-                "test_db",
-                "test_coll",
-                1,
-                2,
-                "test_node",
-                &old_assignments,
-                &current_assignments,
-            )
-            .await;
+        let result2 = reshard_collection(
+            &storage,
+            &*sender,
+            "test_db",
+            "test_coll",
+            1,
+            2,
+            "test_node",
+            &old_assignments,
+            &current_assignments,
+        )
+        .await;
         assert!(result2.is_ok());
 
-        let stats2 = coordinator.get_migration_stats();
         let batches2 = sender.sent_batches.lock().unwrap().len();
 
-        // Should have same results (no additional batches sent due to idempotency)
-        assert_eq!(
-            batches1, batches2,
-            "Idempotency failed - additional batches sent on second run"
-        );
-        assert_eq!(
-            stats1.journal_migrated, stats2.journal_migrated,
-            "Migration counts should be identical"
-        );
+        // The mock sender stores nothing, so no move can be confirmed at its
+        // new home: every document stays in shard 0, and the next pass sends
+        // the same ones again rather than losing any.
+        assert_eq!(batches2, 2 * batches1);
+        let sent = sender.sent_batches.lock().unwrap();
+        assert_eq!(sent[..batches1], sent[batches1..]);
+        let s0 = storage
+            .get_database("test_db")
+            .unwrap()
+            .get_collection("test_coll_s0")
+            .unwrap();
+        assert_eq!(s0.count(), 40, "nothing unconfirmed left shard 0");
     }
 
     #[tokio::test]
@@ -1555,8 +998,6 @@ mod tests {
             fail_count: Arc::new(Mutex::new(2)), // Fail first 2 attempts
         });
 
-        let coordinator = MigrationCoordinator::new(storage.clone());
-
         let mut current_assignments = HashMap::new();
         current_assignments.insert(
             0,
@@ -1568,33 +1009,22 @@ mod tests {
         );
 
         // Run migration with retry capability
-        let result = coordinator
-            .reshard_collection_robust(
-                &*sender,
-                "test_db",
-                "test_coll",
-                1,
-                2,
-                "test_node",
-                // The same nodes before and after: the reshard changes
-                // only the shard count, and this node is shard 0's primary.
-                &current_assignments,
-                &current_assignments,
-            )
-            .await;
+        let result = reshard_collection(
+            &storage,
+            &*sender,
+            "test_db",
+            "test_coll",
+            1,
+            2,
+            "test_node",
+            // The same nodes before and after: the reshard changes
+            // only the shard count, and this node is shard 0's primary.
+            &current_assignments,
+            &current_assignments,
+        )
+        .await;
 
         assert!(result.is_ok(), "Migration should succeed after retries");
-
-        let stats = coordinator.get_migration_stats();
-        assert!(
-            stats.journal_migrated > 0,
-            "Some documents should have been migrated"
-        );
-        assert_eq!(
-            stats.errors.len(),
-            0,
-            "No errors should remain after successful retry"
-        );
 
         // Check that batches were attempted multiple times due to failures
         let batches = sender.sent_batches.lock().unwrap();
@@ -1642,8 +1072,6 @@ mod tests {
             _processed_keys: Vec::new(),
         });
 
-        let coordinator = MigrationCoordinator::new(storage.clone());
-
         let mut current_assignments = HashMap::new();
         current_assignments.insert(
             0,
@@ -1655,54 +1083,41 @@ mod tests {
         );
 
         // Check initial state
-        let initial_status = coordinator.get_status();
-        assert!(matches!(initial_status.phase, MigrationPhase::NotStarted));
 
         // Run full migration
-        let result = coordinator
-            .reshard_collection_robust(
-                &*sender,
-                "test_db",
-                "test_coll",
-                1,
-                2,
-                "test_node",
-                // The same nodes before and after: the reshard changes
-                // only the shard count, and this node is shard 0's primary.
-                &current_assignments,
-                &current_assignments,
-            )
-            .await;
+        let result = reshard_collection(
+            &storage,
+            &*sender,
+            "test_db",
+            "test_coll",
+            1,
+            2,
+            "test_node",
+            // The same nodes before and after: the reshard changes
+            // only the shard count, and this node is shard 0's primary.
+            &current_assignments,
+            &current_assignments,
+        )
+        .await;
 
         assert!(result.is_ok(), "Full migration workflow should succeed");
 
-        let final_status = coordinator.get_status();
-        assert!(matches!(final_status.phase, MigrationPhase::Completed));
-
-        // Verify progress tracking
-        assert!(
-            final_status.total_processed >= 7,
-            "Should have processed at least 7 documents"
-        );
-        assert!(
-            final_status.total_migrated > 0,
-            "Should have migrated some documents"
-        );
-
-        // Check that we can get stats
-        let stats = coordinator.get_migration_stats();
-        assert!(
-            stats.journal_migrated > 0,
-            "Journal should record successful migrations"
-        );
-
-        // Test cleanup
-        coordinator.cleanup();
-        let after_cleanup = coordinator.get_migration_stats();
-        assert_eq!(
-            after_cleanup.journal_migrated, 0,
-            "Journal should be cleared after cleanup"
-        );
+        // The documents that route to the new shard left shard 0, and were
+        // handed to the sender.
+        let sent: usize = sender
+            .sent_batches
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|b| b.len())
+            .sum();
+        assert!(sent > 0, "documents were moved");
+        // Exactly the documents whose key routes away from shard 0.
+        for batch in sender.sent_batches.lock().unwrap().iter() {
+            for (key, _) in batch {
+                assert_ne!(ShardRouter::route(key, 2), 0, "{key} stays in shard 0");
+            }
+        }
     }
 
     #[tokio::test]
@@ -1741,8 +1156,6 @@ mod tests {
             fail_keys: vec!["doc_3".to_string(), "doc_7".to_string()], // Fail specific keys
         });
 
-        let coordinator = MigrationCoordinator::new(storage.clone());
-
         let mut current_assignments = HashMap::new();
         current_assignments.insert(
             0,
@@ -1753,36 +1166,24 @@ mod tests {
             },
         );
 
-        let result = coordinator
-            .reshard_collection_robust(
-                &*sender,
-                "test_db",
-                "test_coll",
-                1,
-                2,
-                "test_node",
-                // The same nodes before and after: the reshard changes
-                // only the shard count, and this node is shard 0's primary.
-                &current_assignments,
-                &current_assignments,
-            )
-            .await;
+        let result = reshard_collection(
+            &storage,
+            &*sender,
+            "test_db",
+            "test_coll",
+            1,
+            2,
+            "test_node",
+            // The same nodes before and after: the reshard changes
+            // only the shard count, and this node is shard 0's primary.
+            &current_assignments,
+            &current_assignments,
+        )
+        .await;
 
         assert!(
             result.is_ok(),
             "Migration should succeed despite partial failures"
-        );
-
-        let stats = coordinator.get_migration_stats();
-
-        // Should have some successful migrations and some failures
-        assert!(
-            stats.journal_migrated > 0,
-            "Should have successful migrations"
-        );
-        assert!(
-            stats.journal_failed > 0,
-            "Should have recorded failed migrations"
         );
 
         // Check that failed documents are still in source (not deleted)
@@ -1829,8 +1230,6 @@ mod tests {
             _processed_keys: Vec::new(),
         });
 
-        let coordinator = MigrationCoordinator::new(storage.clone());
-
         let old_assignments = HashMap::new();
         let mut current_assignments = HashMap::new();
         current_assignments.insert(
@@ -1842,32 +1241,22 @@ mod tests {
             },
         );
 
-        let result = coordinator
-            .reshard_collection_robust(
-                &*sender,
-                "test_db",
-                "test_coll",
-                1,
-                2,
-                "test_node",
-                &old_assignments,
-                &current_assignments,
-            )
-            .await;
+        let result = reshard_collection(
+            &storage,
+            &*sender,
+            "test_db",
+            "test_coll",
+            1,
+            2,
+            "test_node",
+            &old_assignments,
+            &current_assignments,
+        )
+        .await;
 
         assert!(
             result.is_ok(),
             "Migration of empty collection should succeed"
-        );
-
-        let stats = coordinator.get_migration_stats();
-        assert_eq!(
-            stats.total_processed, 0,
-            "Should process 0 documents for empty collection"
-        );
-        assert_eq!(
-            stats.total_migrated, 0,
-            "Should migrate 0 documents for empty collection"
         );
 
         // No batches should be sent for empty collection
@@ -1918,8 +1307,6 @@ mod tests {
             _processed_keys: Vec::new(),
         });
 
-        let coordinator = MigrationCoordinator::new(storage.clone());
-
         let mut current_assignments = HashMap::new();
 
         // Set up assignments for both shards
@@ -1935,39 +1322,33 @@ mod tests {
         }
 
         // Test resharding from 2 to 4 shards
-        let result = coordinator
-            .reshard_collection_robust(
-                &*sender,
-                "test_db",
-                "test_coll",
-                2,
-                4,
-                "test_node",
-                // The same nodes before and after: the reshard changes
-                // only the shard count, and this node is shard 0's primary.
-                &current_assignments,
-                &current_assignments,
-            )
-            .await;
+        let result = reshard_collection(
+            &storage,
+            &*sender,
+            "test_db",
+            "test_coll",
+            2,
+            4,
+            "test_node",
+            // The same nodes before and after: the reshard changes
+            // only the shard count, and this node is shard 0's primary.
+            &current_assignments,
+            &current_assignments,
+        )
+        .await;
 
         assert!(result.is_ok(), "Multi-shard migration should succeed");
 
-        let stats = coordinator.get_migration_stats();
+        let sent: usize = sender
+            .sent_batches
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|b| b.len())
+            .sum();
         assert!(
-            stats.total_processed >= 20,
-            "Should have processed documents from both shards"
-        );
-        assert!(
-            stats.total_migrated > 0,
+            sent > 0,
             "Should have migrated some documents to new shard locations"
-        );
-
-        // Check progress tracking for multiple shards
-        let status = coordinator.get_status();
-        assert_eq!(
-            status.shard_progress.len(),
-            2,
-            "Should track progress for 2 shards"
         );
     }
 
@@ -2010,8 +1391,6 @@ mod tests {
             _processed_keys: Vec::new(),
         });
 
-        let coordinator = MigrationCoordinator::new(storage.clone());
-
         let mut old_assignments = HashMap::new();
         let mut current_assignments = HashMap::new();
 
@@ -2041,18 +1420,18 @@ mod tests {
         }
 
         // Run resharding from 4 to 3 shards
-        let result = coordinator
-            .reshard_collection_robust(
-                &*sender,
-                "test_db",
-                "test_coll",
-                4, // old_shards
-                3, // new_shards
-                "test_node",
-                &old_assignments,
-                &current_assignments,
-            )
-            .await;
+        let result = reshard_collection(
+            &storage,
+            &*sender,
+            "test_db",
+            "test_coll",
+            4, // old_shards
+            3, // new_shards
+            "test_node",
+            &old_assignments,
+            &current_assignments,
+        )
+        .await;
 
         assert!(result.is_ok(), "Shrink resharding should succeed");
 
@@ -2131,8 +1510,6 @@ mod tests {
             _processed_keys: Vec::new(),
         });
 
-        let coordinator = MigrationCoordinator::new(storage.clone());
-
         let old_assignments = HashMap::new();
         let mut current_assignments = HashMap::new();
         for shard_id in 0..4 {
@@ -2148,18 +1525,18 @@ mod tests {
 
         // This should complete without hanging (much faster than before the timeout fixes)
         let start_time = std::time::Instant::now();
-        let result = coordinator
-            .reshard_collection_robust(
-                &*sender,
-                "test_db",
-                "test_coll",
-                4, // old_shards
-                4, // new_shards (rehashing within same count)
-                "test_node",
-                &old_assignments,
-                &current_assignments,
-            )
-            .await;
+        let result = reshard_collection(
+            &storage,
+            &*sender,
+            "test_db",
+            "test_coll",
+            4, // old_shards
+            4, // new_shards (rehashing within same count)
+            "test_node",
+            &old_assignments,
+            &current_assignments,
+        )
+        .await;
         let duration = start_time.elapsed();
 
         assert!(result.is_ok(), "Resharding should succeed without hanging");
@@ -2167,12 +1544,6 @@ mod tests {
             duration.as_secs() < 10,
             "Resharding should complete in under 10 seconds, took {:?}",
             duration
-        );
-
-        let stats = coordinator.get_migration_stats();
-        assert_eq!(
-            stats.total_processed, 200,
-            "Should process all 200 documents"
         );
     }
 
@@ -2216,8 +1587,6 @@ mod tests {
             _processed_keys: Vec::new(),
         });
 
-        let coordinator = MigrationCoordinator::new(storage.clone());
-
         let mut old_assignments = HashMap::new();
         old_assignments.insert(
             0,
@@ -2248,18 +1617,18 @@ mod tests {
 
         // Perform expansion from 1 to 2 shards
         let start_time = std::time::Instant::now();
-        let result = coordinator
-            .reshard_collection_robust(
-                &*sender,
-                "test_db",
-                "test_coll",
-                1, // old_shards
-                2, // new_shards
-                "test_node",
-                &old_assignments,
-                &current_assignments,
-            )
-            .await;
+        let result = reshard_collection(
+            &storage,
+            &*sender,
+            "test_db",
+            "test_coll",
+            1, // old_shards
+            2, // new_shards
+            "test_node",
+            &old_assignments,
+            &current_assignments,
+        )
+        .await;
         let duration = start_time.elapsed();
 
         // Should complete without hanging (result may fail due to test setup, but shouldn't hang)
@@ -2323,8 +1692,6 @@ mod tests {
             _processed_keys: Vec::new(),
         });
 
-        let coordinator = MigrationCoordinator::new(storage.clone());
-
         let old_assignments = HashMap::new();
         let mut current_assignments = HashMap::new();
         current_assignments.insert(
@@ -2338,18 +1705,18 @@ mod tests {
 
         // This should complete quickly even with failures due to circuit breaker
         let start_time = std::time::Instant::now();
-        let _result = coordinator
-            .reshard_collection_robust(
-                &*sender,
-                "test_db",
-                "test_coll",
-                1,
-                1, // Same shard count
-                "test_node",
-                &old_assignments,
-                &current_assignments,
-            )
-            .await;
+        let _result = reshard_collection(
+            &storage,
+            &*sender,
+            "test_db",
+            "test_coll",
+            1,
+            1, // Same shard count
+            "test_node",
+            &old_assignments,
+            &current_assignments,
+        )
+        .await;
         let duration = start_time.elapsed();
 
         // Should complete quickly despite failures (circuit breaker should prevent hanging)

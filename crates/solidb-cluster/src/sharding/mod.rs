@@ -12,7 +12,8 @@ pub mod export_stream;
 pub mod healing;
 pub mod migration;
 pub mod rebalance;
-pub mod repro_issue;
+#[cfg(test)]
+mod repro_issue;
 pub mod router;
 pub mod scan;
 pub mod versioning;

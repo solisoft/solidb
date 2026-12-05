@@ -3,6 +3,7 @@ mod common;
 
 mod blob_distribution_tests;
 mod cluster_tests;
+mod coordinator_batch_tests;
 mod coordinator_remote_tests;
 mod driver_protocol_tests;
 mod index_replication_tests;

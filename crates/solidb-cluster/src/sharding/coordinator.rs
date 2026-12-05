@@ -473,15 +473,6 @@ impl ShardCoordinator {
         }
     }
 
-    /// Get count of healthy nodes in the cluster
-    pub fn get_healthy_node_count(&self) -> usize {
-        if let Some(ref mgr) = self.cluster_manager {
-            mgr.get_healthy_nodes().len()
-        } else {
-            1
-        }
-    }
-
     /// Get my node ID
     pub fn my_node_id(&self) -> String {
         if let Some(ref mgr) = self.cluster_manager {
@@ -1040,88 +1031,6 @@ impl ShardCoordinator {
         report.push_str(&format!("----------------------------------\nTotal: {} duplicates removed, {} docs moved, {} errors.\n", total_fixed, total_moved, total_errors));
         tracing::info!("{}", report);
         Ok(report)
-    }
-
-    /// Promote a healthy replica to be the new primary for a shard
-    /// Returns the new primary node ID if successful
-    pub fn promote_replica(
-        &self,
-        database: &str,
-        collection: &str,
-        shard_id: u16,
-    ) -> Option<String> {
-        // In a cluster the placement authority promotes (`placement_tick`)
-        // and every node learns it from the table; a promotion made here
-        // only was a placement nobody else had (card #1093).
-        if self.cluster_manager.is_some() {
-            return None;
-        }
-        let key = format!("{}.{}", database, collection);
-        let mut table_to_persist = None;
-        let mut result = None;
-
-        {
-            let mut tables = self.shard_tables.write().ok()?;
-            let table = tables.get_mut(&key)?;
-
-            let assignment = table.assignments.get(&shard_id)?;
-
-            // Find a healthy replica
-            if let Some(mgr) = &self.cluster_manager {
-                for replica in &assignment.replica_nodes {
-                    if mgr.is_node_healthy(replica) {
-                        // Promote this replica to primary
-                        let new_primary = replica.clone();
-                        let old_primary = assignment.primary_node.clone();
-
-                        // Update the assignment
-                        let mut new_replicas: Vec<String> = assignment
-                            .replica_nodes
-                            .iter()
-                            .filter(|n| *n != &new_primary)
-                            .cloned()
-                            .collect();
-
-                        // Old primary becomes a replica (for when it comes back)
-                        new_replicas.push(old_primary.clone());
-
-                        table.assignments.insert(
-                            shard_id,
-                            ShardAssignment {
-                                shard_id,
-                                primary_node: new_primary.clone(),
-                                replica_nodes: new_replicas,
-                            },
-                        );
-
-                        tracing::warn!(
-                            "FAILOVER: Promoted {} to primary for shard {} (was: {})",
-                            new_primary,
-                            shard_id,
-                            old_primary
-                        );
-
-                        // Record that the old primary failed (for future healing decisions)
-                        self.record_node_failure(&old_primary);
-
-                        table_to_persist = Some(table.clone());
-                        result = Some(new_primary);
-                        break;
-                    }
-                }
-            }
-        } // Drop lock
-
-        // Persist the changes
-        if let Some(table) = table_to_persist {
-            if let Ok(db) = self.storage.get_database(database) {
-                if let Ok(coll) = db.get_collection(collection) {
-                    let _ = coll.set_shard_table(&table);
-                }
-            }
-        }
-
-        result
     }
 
     /// Heal shards by creating new replicas when nodes are unhealthy
@@ -2069,8 +1978,11 @@ impl ShardCoordinator {
                         // Circuit breaker: skip nodes that recently failed
                         if self.was_recently_failed(primary_node) {
                             tracing::warn!("UPSERT: Skipping batch to recently failed node {} (circuit breaker)", primary_node);
-                            // Don't mark as successful - let migration handle this as a failure
-                            break;
+                            // Not marked as successful: the caller sees these
+                            // keys missing. Only this shard's batch is skipped;
+                            // a `break` here dropped every shard after it,
+                            // this node's own included.
+                            continue;
                         }
 
                         let url = crate::cluster::http::peer_url(
@@ -2472,45 +2384,24 @@ impl ShardCoordinator {
             .await?;
             Ok(inserted)
         } else {
-            // Check if primary is healthy
-            let target_node = if let Some(mgr) = &self.cluster_manager {
-                if mgr.is_node_healthy(primary_node) {
-                    primary_node.clone()
-                } else {
-                    // Primary is unhealthy - promote a replica
+            // A primary that is down takes no write until the writer node,
+            // which decides placement (`placement_tick`), promotes a replica
+            // and every node learns it from the table (card #1093).
+            if let Some(mgr) = &self.cluster_manager {
+                if !mgr.is_node_healthy(primary_node) {
                     tracing::warn!(
-                        "Primary {} is unhealthy for shard {}, attempting failover",
+                        "Primary {} is unhealthy for shard {}, waiting for a promotion",
                         primary_node,
                         shard_id
                     );
-                    if let Some(new_primary) = self.promote_replica(database, collection, shard_id)
-                    {
-                        new_primary
-                    } else {
-                        return Err(crate::error::DbError::Unavailable(format!(
-                            "the primary {} of this shard is unavailable and the writer node \
-                             has not promoted a replica yet; try again",
-                            primary_node
-                        )));
-                    }
+                    return Err(crate::error::DbError::Unavailable(format!(
+                        "the primary {} of this shard is unavailable and the writer node \
+                         has not promoted a replica yet; try again",
+                        primary_node
+                    )));
                 }
-            } else {
-                primary_node.clone()
-            };
-
-            // Check if the new target is now local (we got promoted)
-            if target_node == local_id {
-                let db = self.storage.get_database(database)?;
-                let coll = db.get_collection(&physical_coll)?;
-                let inserted = coll.insert(document)?.to_value();
-                self.replicate_if_primary(
-                    database,
-                    &physical_coll,
-                    vec![(key.clone(), Some(inserted.clone()))],
-                )
-                .await?;
-                return Ok(inserted);
             }
+            let target_node = primary_node.clone();
 
             // FORWARD to Remote Primary
             if let Some(mgr) = &self.cluster_manager {
@@ -2634,46 +2525,24 @@ impl ShardCoordinator {
 
             Ok(inserted.to_value())
         } else {
-            // Check if primary is healthy
-            let target_node = if let Some(mgr) = &self.cluster_manager {
-                if mgr.is_node_healthy(primary_node) {
-                    primary_node.clone()
-                } else {
-                    // Primary is unhealthy - promote a replica
+            // A primary that is down takes no write until the writer node,
+            // which decides placement (`placement_tick`), promotes a replica
+            // and every node learns it from the table (card #1093).
+            if let Some(mgr) = &self.cluster_manager {
+                if !mgr.is_node_healthy(primary_node) {
                     tracing::warn!(
-                        "Primary {} is unhealthy for shard {}, attempting failover",
+                        "Primary {} is unhealthy for shard {}, waiting for a promotion",
                         primary_node,
                         shard_id
                     );
-                    if let Some(new_primary) = self.promote_replica(database, collection, shard_id)
-                    {
-                        new_primary
-                    } else {
-                        return Err(crate::error::DbError::Unavailable(format!(
-                            "the primary {} of this shard is unavailable and the writer node \
-                             has not promoted a replica yet; try again",
-                            primary_node
-                        )));
-                    }
+                    return Err(crate::error::DbError::Unavailable(format!(
+                        "the primary {} of this shard is unavailable and the writer node \
+                         has not promoted a replica yet; try again",
+                        primary_node
+                    )));
                 }
-            } else {
-                primary_node.clone()
-            };
-
-            // Check if the new target is now local (we got promoted)
-            if target_node == local_id {
-                let db = self.storage.get_database(database)?;
-                let coll = db.get_collection(&physical_coll)?;
-
-                // Store chunks first
-                for (chunk_index, chunk_data) in &chunks {
-                    coll.put_blob_chunk(&key, *chunk_index, chunk_data)?;
-                }
-
-                // Store metadata document
-                let inserted = coll.insert(document)?;
-                return Ok(inserted.to_value());
             }
+            let target_node = primary_node.clone();
 
             // FORWARD to Remote Primary
             if let Some(mgr) = &self.cluster_manager {
@@ -4360,14 +4229,6 @@ mod tests {
         // Without cluster manager, should return ["local"]
         let ids = coordinator.get_node_ids();
         assert_eq!(ids, vec!["local".to_string()]);
-    }
-
-    #[test]
-    fn test_get_healthy_node_count_without_cluster() {
-        let (coordinator, _tmp) = create_test_coordinator();
-
-        // Without cluster manager, should return 1
-        assert_eq!(coordinator.get_healthy_node_count(), 1);
     }
 
     #[test]

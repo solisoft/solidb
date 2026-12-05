@@ -7,7 +7,6 @@
 //! - Dead node detection and removal
 //! - Shard rebalancing
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -34,30 +33,6 @@ const MAX_ENTRY_PARTS: u32 = (MAX_REASSEMBLED_ENTRY_BYTES / ENTRY_PART_BYTES) as
 
 /// Documents read per page during a full sync (audit P8).
 const FULL_SYNC_PAGE_SIZE: usize = 1000;
-
-static ENTRIES_SENT_IN_PARTS: AtomicU64 = AtomicU64::new(0);
-static ENTRIES_SKIPPED_OVERSIZED: AtomicU64 = AtomicU64::new(0);
-static FULL_SYNC_DOCS_SKIPPED_OVERSIZED: AtomicU64 = AtomicU64::new(0);
-
-/// Counters for replication entries/documents that did not fit a frame.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ReplicationSizeCounters {
-    /// Entries split into `SyncEntryPart` messages (delivered).
-    pub entries_sent_in_parts: u64,
-    /// Entries larger than `MAX_REASSEMBLED_ENTRY_BYTES`, not delivered.
-    pub entries_skipped_oversized: u64,
-    /// Documents a full sync could not fit in a frame, not delivered.
-    pub full_sync_docs_skipped_oversized: u64,
-}
-
-/// Snapshot of [`ReplicationSizeCounters`], for `/metrics`.
-pub fn replication_size_counters() -> ReplicationSizeCounters {
-    ReplicationSizeCounters {
-        entries_sent_in_parts: ENTRIES_SENT_IN_PARTS.load(Ordering::Relaxed),
-        entries_skipped_oversized: ENTRIES_SKIPPED_OVERSIZED.load(Ordering::Relaxed),
-        full_sync_docs_skipped_oversized: FULL_SYNC_DOCS_SKIPPED_OVERSIZED.load(Ordering::Relaxed),
-    }
-}
 
 /// Configuration for the sync worker
 #[derive(Clone)]
@@ -709,7 +684,6 @@ impl SyncWorker {
                          this node is missing that write until the document changes again",
                         peer_addr, sequence, MAX_REASSEMBLED_ENTRY_BYTES
                     );
-                    ENTRIES_SKIPPED_OVERSIZED.fetch_add(1, Ordering::Relaxed);
                     self.state.update_pull_cursor(peer_addr, sequence);
                     return Ok(current_sequence > sequence);
                 }
@@ -1305,14 +1279,6 @@ impl SyncWorker {
     }
 
     /// Apply a sync entry to local storage
-    /// The version timestamp of `entry`'s document: its origin's time.
-    fn origin_stamp(entry: &SyncEntry) -> std::collections::HashMap<String, u64> {
-        std::collections::HashMap::from([(
-            entry.document_key.clone(),
-            crate::storage::collection::versioning::origin_micros(entry.hlc_ts, entry.hlc_count),
-        )])
-    }
-
     async fn apply_entry(&self, entry: &SyncEntry) -> Result<(), TransportError> {
         // Check for duplicate
         if self
@@ -1361,76 +1327,9 @@ impl SyncWorker {
 
         // Apply based on operation type
         match entry.operation {
-            Operation::Insert | Operation::Update => {
-                if let Some(ref data) = entry.document_data {
-                    let doc: serde_json::Value = serde_json::from_slice(data).map_err(|e| {
-                        TransportError::DecodeError(format!("Invalid document: {}", e))
-                    })?;
-
-                    // Create database if it doesn't exist
-                    if self.storage.get_database(&entry.database).is_err() {
-                        let _ = self.storage.create_database(entry.database.clone());
-                    }
-
-                    if let Ok(db) = self.storage.get_database(&entry.database) {
-                        // Create collection if it doesn't exist
-                        if db.system_collection(&entry.collection).is_err() {
-                            let _ = db.create_collection(entry.collection.clone(), None);
-                        }
-
-                        if let Ok(coll) = db.system_collection(&entry.collection) {
-                            // Replicated _api_keys writes must also refresh the
-                            // in-memory auth cache (handlers are bypassed here).
-                            let api_key_doc =
-                                if entry.database == "_system" && entry.collection == "_api_keys" {
-                                    Some(doc.clone())
-                                } else {
-                                    None
-                                };
-
-                            if let Err(e) = crate::storage::collection::versioning::at_origin(
-                                Self::origin_stamp(entry),
-                                || {
-                                    crate::storage::foreign_keys::unchecked(|| {
-                                        coll.upsert_replicated(vec![(
-                                            entry.document_key.clone(),
-                                            doc,
-                                        )])
-                                    })
-                                },
-                            ) {
-                                warn!(
-                                    "apply_entry: upsert failed for {}: {}",
-                                    entry.document_key, e
-                                );
-                            } else if let Some(ref doc) = api_key_doc {
-                                notify_api_key_upsert(doc);
-                            }
-                        }
-                    }
-                }
-            }
-            Operation::Delete => {
-                if let Ok(db) = self.storage.get_database(&entry.database) {
-                    if let Ok(coll) = db.system_collection(&entry.collection) {
-                        let _ = crate::storage::collection::versioning::at_origin(
-                            Self::origin_stamp(entry),
-                            || {
-                                crate::storage::foreign_keys::unchecked(|| {
-                                    crate::storage::change_hook::quietly(|| {
-                                        coll.delete(&entry.document_key)
-                                    })
-                                })
-                            },
-                        );
-                    }
-                }
-                // Evict replicated _api_keys deletes from the in-memory auth
-                // cache so revoked keys stop authenticating here.
-                if entry.database == "_system" && entry.collection == "_api_keys" {
-                    notify_api_key_delete(&entry.document_key);
-                }
-            }
+            // Document writes are applied in batches (`apply_batch`), never
+            // one by one here.
+            Operation::Insert | Operation::Update | Operation::Delete => {}
             Operation::CreateDatabase => {
                 let _ = self.storage.create_database(entry.database.clone());
             }
@@ -2646,7 +2545,6 @@ where
             bytes.len(),
             MAX_REASSEMBLED_ENTRY_BYTES
         );
-        ENTRIES_SKIPPED_OVERSIZED.fetch_add(1, Ordering::Relaxed);
         let marker = SyncMessage::SyncEntryPart {
             sequence: entry.sequence,
             part: 0,
@@ -2668,7 +2566,6 @@ where
         };
         ConnectionPool::write_message(stream, &part).await?;
     }
-    ENTRIES_SENT_IN_PARTS.fetch_add(1, Ordering::Relaxed);
     info!(
         "Sent replication entry {} ({} bytes) in {} parts",
         entry.sequence,
@@ -2867,7 +2764,6 @@ fn skip_oversized_full_sync_doc(db_name: &str, coll_name: &str, key: &str, len: 
          it was NOT sent to the requesting node",
         db_name, coll_name, key, len
     );
-    FULL_SYNC_DOCS_SKIPPED_OVERSIZED.fetch_add(1, Ordering::Relaxed);
 }
 
 async fn send_document_batch<W>(
@@ -3980,10 +3876,8 @@ mod replay_tests {
 
         let w = keyed_worker(&target, "dst", keyfile);
         w.pool.connect(&addr).await.unwrap();
-        let sent_before = ENTRIES_SENT_IN_PARTS.load(Ordering::Relaxed);
         // The large entry first, on its own.
         assert!(w.incremental_sync(&addr).await.unwrap(), "more to come");
-        assert!(ENTRIES_SENT_IN_PARTS.load(Ordering::Relaxed) > sent_before);
         let c = target
             .storage
             .get_database("d")

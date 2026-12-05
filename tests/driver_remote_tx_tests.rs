@@ -78,6 +78,17 @@ async fn start() -> Vec<TestNode> {
                 );
             }
         }
+        // Heartbeats refreshed every second: a member stands for election
+        // only within 5 s of its last one, however slow the machine.
+        let alive = state.clone();
+        tokio::spawn(async move {
+            loop {
+                for m in alive.get_all_members() {
+                    alive.update_heartbeat(&m.node.id, m.last_sequence, None);
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        });
         let local = Node::new(id.clone(), addresses[i].clone(), addresses[i].clone());
         let manager = Arc::new(ClusterManager::new(
             local,

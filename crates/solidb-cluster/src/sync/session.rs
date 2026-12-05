@@ -230,28 +230,6 @@ impl SyncSession {
         verify_hmac(&data, signature, secret)
     }
 
-    /// Extract the device_id from a session ID
-    pub fn extract_device_id(session_id: &str) -> Option<String> {
-        // Session ID format: device_id-nonce-signature
-        // Signature is 64 hex chars, nonce is 36 chars UUID
-
-        if session_id.len() < 65 + 37 {
-            return None;
-        }
-
-        let signature_start = session_id.len() - 64;
-        let prefix = &session_id[..signature_start.saturating_sub(1)];
-
-        if prefix.len() < 37 {
-            return None;
-        }
-
-        let nonce_start = prefix.len() - 36;
-        let device_id = &prefix[..nonce_start.saturating_sub(1)];
-
-        Some(device_id.to_string())
-    }
-
     /// Update the last sync vector
     pub fn update_vector(&mut self, vector: &VersionVector) {
         self.last_vector = vector.clone();
@@ -323,16 +301,6 @@ impl SyncSessionManager {
             sessions: Arc::new(RwLock::new(HashMap::new())),
             device_index: Arc::new(RwLock::new(HashMap::new())),
             max_inactive_ms: 7 * 24 * 60 * 60 * 1000, // 7 days
-            cleanup_started: AtomicBool::new(false),
-        }
-    }
-
-    /// Create a session with custom expiration time
-    pub fn with_expiration(max_inactive_ms: u64) -> Self {
-        Self {
-            sessions: Arc::new(RwLock::new(HashMap::new())),
-            device_index: Arc::new(RwLock::new(HashMap::new())),
-            max_inactive_ms,
             cleanup_started: AtomicBool::new(false),
         }
     }
@@ -445,49 +413,10 @@ impl SyncSessionManager {
         result
     }
 
-    /// Register a new session
-    pub async fn register_session(&self, session: SyncSession) {
-        let session_id = session.session_id.clone();
-        let device_id = session.device_id.clone();
-
-        // Add to sessions map
-        let mut sessions = self.sessions.write().await;
-        sessions.insert(session_id.clone(), session);
-        drop(sessions);
-
-        // Update device index
-        let mut index = self.device_index.write().await;
-        index
-            .entry(device_id)
-            .or_insert_with(Vec::new)
-            .push(session_id);
-    }
-
     /// Get a session by ID
     pub async fn get_session(&self, session_id: &str) -> Option<SyncSession> {
         let sessions = self.sessions.read().await;
         sessions.get(session_id).cloned()
-    }
-
-    /// Get all sessions for a device
-    pub async fn get_device_sessions(&self, device_id: &str) -> Vec<SyncSession> {
-        let index = self.device_index.read().await;
-        let session_ids = index.get(device_id).cloned().unwrap_or_default();
-        drop(index);
-
-        let sessions = self.sessions.read().await;
-        session_ids
-            .iter()
-            .filter_map(|id| sessions.get(id).cloned())
-            .collect()
-    }
-
-    /// Update a session
-    pub async fn update_session(&self, session: &SyncSession) {
-        let mut sessions = self.sessions.write().await;
-        if sessions.contains_key(&session.session_id) {
-            sessions.insert(session.session_id.clone(), session.clone());
-        }
     }
 
     /// Update just the sync vector for a session
@@ -523,41 +452,6 @@ impl SyncSessionManager {
         }
     }
 
-    /// Remove all sessions for a device
-    pub async fn remove_device_sessions(&self, device_id: &str) {
-        let index = self.device_index.read().await;
-        let session_ids = index.get(device_id).cloned().unwrap_or_default();
-        drop(index);
-
-        for session_id in session_ids {
-            self.remove_session(&session_id).await;
-        }
-    }
-
-    /// Mark a session as online/offline
-    pub async fn set_session_online(&self, session_id: &str, online: bool) {
-        let mut sessions = self.sessions.write().await;
-        if let Some(session) = sessions.get_mut(session_id) {
-            session.set_online(online);
-        }
-    }
-
-    /// Get all active (online) sessions
-    pub async fn get_active_sessions(&self) -> Vec<SyncSession> {
-        let sessions = self.sessions.read().await;
-        sessions.values().filter(|s| s.is_online).cloned().collect()
-    }
-
-    /// Get all sessions subscribing to a collection
-    pub async fn get_subscribers(&self, collection: &str) -> Vec<SyncSession> {
-        let sessions = self.sessions.read().await;
-        sessions
-            .values()
-            .filter(|s| s.subscriptions.contains(&collection.to_string()))
-            .cloned()
-            .collect()
-    }
-
     /// Clean up expired sessions
     pub async fn cleanup_expired(&self) -> usize {
         let expired: Vec<String> = {
@@ -574,18 +468,6 @@ impl SyncSessionManager {
         }
 
         expired.len()
-    }
-
-    /// Get count of active sessions
-    pub async fn session_count(&self) -> usize {
-        let sessions = self.sessions.read().await;
-        sessions.len()
-    }
-
-    /// Get count of online sessions
-    pub async fn online_count(&self) -> usize {
-        let sessions = self.sessions.read().await;
-        sessions.values().filter(|s| s.is_online).count()
     }
 }
 
@@ -701,15 +583,44 @@ pub enum ChangeOperation {
 mod tests {
     use super::*;
 
+    /// Registered without the caps a server applies.
+    async fn register(manager: &SyncSessionManager, session: SyncSession) {
+        manager
+            .register_session_bounded(session, usize::MAX, usize::MAX)
+            .await
+            .unwrap();
+    }
+
+    async fn count(manager: &SyncSessionManager) -> usize {
+        manager.sessions.read().await.len()
+    }
+
+    /// How many sessions the device index holds for `device`.
+    async fn device_sessions(manager: &SyncSessionManager, device: &str) -> usize {
+        manager
+            .device_index
+            .read()
+            .await
+            .get(device)
+            .map_or(0, Vec::len)
+    }
+
+    fn expiring_after(max_inactive_ms: u64) -> SyncSessionManager {
+        SyncSessionManager {
+            max_inactive_ms,
+            ..SyncSessionManager::new()
+        }
+    }
+
     #[tokio::test]
     async fn test_session_lifecycle() {
         let manager = SyncSessionManager::new();
 
         // Register session
         let session = SyncSession::new("sess-1", "device-1", "api-key-1");
-        manager.register_session(session.clone()).await;
+        register(&manager, session.clone()).await;
 
-        assert_eq!(manager.session_count().await, 1);
+        assert_eq!(count(&manager).await, 1);
 
         // Get session
         let retrieved = manager.get_session("sess-1").await;
@@ -726,23 +637,7 @@ mod tests {
 
         // Remove session
         manager.remove_session("sess-1").await;
-        assert_eq!(manager.session_count().await, 0);
-    }
-
-    #[tokio::test]
-    async fn test_subscriptions() {
-        let manager = SyncSessionManager::new();
-
-        let mut session = SyncSession::new("sess-1", "device-1", "api-key-1");
-        session.subscribe("orders");
-        session.subscribe("products");
-        manager.register_session(session).await;
-
-        let subscribers = manager.get_subscribers("orders").await;
-        assert_eq!(subscribers.len(), 1);
-
-        let subscribers = manager.get_subscribers("users").await;
-        assert_eq!(subscribers.len(), 0);
+        assert_eq!(count(&manager).await, 0);
     }
 
     #[tokio::test]
@@ -758,10 +653,10 @@ mod tests {
         s.user_id = Some("alice".to_string());
         manager.register_session_bounded(s, 3, 100).await.unwrap();
 
-        assert_eq!(manager.session_count().await, 3);
+        assert_eq!(count(&manager).await, 3);
         assert!(manager.get_session("sess-0").await.is_none());
         assert!(manager.get_session("sess-new").await.is_some());
-        assert_eq!(manager.get_device_sessions("dev").await.len(), 3);
+        assert_eq!(device_sessions(&manager, "dev").await, 3);
     }
 
     #[tokio::test]
@@ -775,13 +670,13 @@ mod tests {
         let mut s = SyncSession::new("sess-x", "dev", "k");
         s.user_id = Some("mallory".to_string());
         assert!(manager.register_session_bounded(s, 10, 2).await.is_err());
-        assert_eq!(manager.session_count().await, 2);
+        assert_eq!(count(&manager).await, 2);
 
         // An expired session makes room.
-        let manager = SyncSessionManager::with_expiration(1000);
+        let manager = expiring_after(1000);
         let mut old = SyncSession::new("old", "dev", "k");
         old.last_activity = 0;
-        manager.register_session(old).await;
+        register(&manager, old).await;
         let s = SyncSession::new("fresh", "dev", "k");
         manager.register_session_bounded(s, 10, 1).await.unwrap();
         assert!(manager.get_session("old").await.is_none());
@@ -881,27 +776,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn test_extract_device_id() {
-        let secret = b"test-cluster-secret-key-12345678";
-        let session = SyncSession::new_secure("my-device-id", "api-key-abc", secret);
-
-        let extracted = SyncSession::extract_device_id(&session.session_id);
-        assert_eq!(extracted, Some("my-device-id".to_string()));
-    }
-
-    #[test]
-    fn test_extract_device_id_invalid() {
-        // Too short session ID
-        assert!(SyncSession::extract_device_id("short").is_none());
-
-        // Session ID without proper format
-        assert!(SyncSession::extract_device_id("invalid-session-id").is_none());
-        // Longer, still too short for a nonce and a signature.
-        assert!(SyncSession::extract_device_id(&"x".repeat(30)).is_none());
-        assert!(SyncSession::extract_device_id(&"x".repeat(80)).is_none());
-    }
-
     /// The shortest id `new_secure` makes (no device part, which
     /// `validate_device_id` refuses before one is made) still parses: the
     /// length checks only ask for room for the nonce and the signature.
@@ -910,10 +784,6 @@ mod tests {
         let secret = b"test-cluster-secret-key-12345678";
         let session = SyncSession::new_secure("", "api-key-abc", secret);
         assert_eq!(session.session_id.len(), 1 + 36 + 1 + 64);
-        assert_eq!(
-            SyncSession::extract_device_id(&session.session_id),
-            Some(String::new())
-        );
         assert!(SyncSession::verify_session_id(
             &session.session_id,
             "api-key-abc",
@@ -990,34 +860,32 @@ mod tests {
     #[tokio::test]
     async fn sessions_expire_after_the_managers_own_limit() {
         // Ten seconds idle: past a one-second limit, well within 7 days.
-        let manager = SyncSessionManager::with_expiration(1000);
+        let manager = expiring_after(1000);
         let mut idle = SyncSession::new("idle", "d", "k");
         idle.last_activity = now_ms() - 10_000;
-        manager.register_session(idle.clone()).await;
-        manager
-            .register_session(SyncSession::new("fresh", "d", "k"))
-            .await;
+        register(&manager, idle.clone()).await;
+        register(&manager, SyncSession::new("fresh", "d", "k")).await;
         assert_eq!(manager.cleanup_expired().await, 1);
         assert!(manager.get_session("idle").await.is_none());
         assert!(manager.get_session("fresh").await.is_some());
         assert_eq!(manager.cleanup_expired().await, 0);
 
         let manager = SyncSessionManager::new();
-        manager.register_session(idle).await;
+        register(&manager, idle).await;
         assert_eq!(manager.cleanup_expired().await, 0);
     }
 
     #[tokio::test]
     async fn cleanup_counts_every_expired_session() {
-        let manager = SyncSessionManager::with_expiration(1000);
+        let manager = expiring_after(1000);
         for id in ["a", "b", "c"] {
             let mut s = SyncSession::new(id, "d", "k");
             s.last_activity = 0;
-            manager.register_session(s).await;
+            register(&manager, s).await;
         }
         assert_eq!(manager.cleanup_expired().await, 3);
-        assert_eq!(manager.session_count().await, 0);
-        assert!(manager.get_device_sessions("d").await.is_empty());
+        assert_eq!(count(&manager).await, 0);
+        assert!(device_sessions(&manager, "d").await == 0);
     }
 
     /// One cleanup task per manager, holding it only weakly; none outside
@@ -1037,83 +905,5 @@ mod tests {
         manager.spawn_cleanup_task();
         assert_eq!(Arc::weak_count(&manager), 1);
         assert_eq!(Arc::strong_count(&manager), 1);
-    }
-
-    #[tokio::test]
-    async fn manager_updates_reach_the_stored_session() {
-        let manager = SyncSessionManager::new();
-        manager
-            .register_session(SyncSession::new("s", "d", "k"))
-            .await;
-
-        let mut changed = manager.get_session("s").await.unwrap();
-        changed.subscribe("orders");
-        manager.update_session(&changed).await;
-        assert_eq!(
-            manager.get_session("s").await.unwrap().subscriptions,
-            vec!["orders".to_string()]
-        );
-        // An unknown session is not created by an update.
-        manager
-            .update_session(&SyncSession::new("other", "d", "k"))
-            .await;
-        assert!(manager.get_session("other").await.is_none());
-
-        manager.update_session_sequence("s", 17).await;
-        assert_eq!(manager.get_session("s").await.unwrap().last_sequence, 17);
-
-        manager.set_session_online("s", false).await;
-        assert!(!manager.get_session("s").await.unwrap().is_online);
-    }
-
-    #[tokio::test]
-    async fn removing_one_session_keeps_the_devices_others() {
-        let manager = SyncSessionManager::new();
-        manager
-            .register_session(SyncSession::new("s1", "d", "k"))
-            .await;
-        manager
-            .register_session(SyncSession::new("s2", "d", "k"))
-            .await;
-        manager
-            .register_session(SyncSession::new("s3", "e", "k"))
-            .await;
-
-        manager.remove_session("s1").await;
-        let left: Vec<String> = manager
-            .get_device_sessions("d")
-            .await
-            .into_iter()
-            .map(|s| s.session_id)
-            .collect();
-        assert_eq!(left, vec!["s2".to_string()]);
-
-        manager
-            .register_session(SyncSession::new("s4", "d", "k"))
-            .await;
-        manager.remove_device_sessions("d").await;
-        assert!(manager.get_device_sessions("d").await.is_empty());
-        assert_eq!(manager.session_count().await, 1);
-        assert!(manager.get_session("s3").await.is_some());
-    }
-
-    #[tokio::test]
-    async fn only_online_sessions_are_active() {
-        let manager = SyncSessionManager::new();
-        for id in ["a", "b", "c"] {
-            manager
-                .register_session(SyncSession::new(id, "d", "k"))
-                .await;
-        }
-        manager.set_session_online("b", false).await;
-        assert_eq!(manager.online_count().await, 2);
-        let mut active: Vec<String> = manager
-            .get_active_sessions()
-            .await
-            .into_iter()
-            .map(|s| s.session_id)
-            .collect();
-        active.sort();
-        assert_eq!(active, vec!["a".to_string(), "c".to_string()]);
     }
 }
