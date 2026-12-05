@@ -88,18 +88,6 @@ pub struct RepairSummary {
     pub failures: usize,
 }
 
-/// Information about a blob chunk to migrate
-#[derive(Debug)]
-pub struct ChunkMigration {
-    pub db_name: String,
-    pub coll_name: String,
-    pub blob_key: String,
-    pub chunk_index: u32,
-    pub size_bytes: u64,
-    pub source_node: String,
-    pub target_node: String,
-}
-
 /// The blob rebalance worker
 #[derive(Clone)]
 pub struct BlobRebalanceWorker {
@@ -181,7 +169,7 @@ impl BlobRebalanceWorker {
         &self,
         node_stats: &[NodeBlobStats],
     ) -> Result<DistributionMetrics, String> {
-        self.calculate_distribution_metrics_internal(node_stats)
+        distribution_metrics(node_stats)
     }
 
     /// Re-push blob chunks that are missing from the peers meant to hold them.
@@ -394,7 +382,7 @@ impl BlobRebalanceWorker {
         }
 
         // Calculate global distribution metrics
-        let metrics = self.calculate_distribution_metrics_internal(&all_stats)?;
+        let metrics = distribution_metrics(&all_stats)?;
 
         tracing::info!(
             "Blob distribution: {} nodes, {} total chunks, mean {:.1} chunks/node, std_dev {:.3}",
@@ -429,15 +417,13 @@ impl BlobRebalanceWorker {
             return Ok(());
         }
 
+        // Moving chunks between nodes to even them out is not implemented:
+        // the imbalance is reported, nothing is moved.
         tracing::info!(
-            "Blob imbalance detected ({:.2}% > {:.2}%), planning migration",
+            "Blob imbalance detected ({:.2}% > {:.2}%); chunks are not moved between nodes",
             imbalance_ratio * 100.0,
             self.config.imbalance_threshold * 100.0
         );
-
-        // Plan and execute migration
-        let migrations = self.plan_migrations(&all_stats, &metrics)?;
-        self.execute_migrations(&migrations).await?;
 
         Ok(())
     }
@@ -550,220 +536,6 @@ impl BlobRebalanceWorker {
             ..Default::default()
         })
     }
-
-    /// Calculate distribution metrics across all nodes (internal)
-    fn calculate_distribution_metrics_internal(
-        &self,
-        node_stats: &[NodeBlobStats],
-    ) -> Result<DistributionMetrics, String> {
-        if node_stats.is_empty() {
-            return Err("No node stats to analyze".to_string());
-        }
-
-        let total_chunks: usize = node_stats.iter().map(|s| s.chunk_count).sum();
-        let node_count = node_stats.len();
-
-        if total_chunks == 0 {
-            return Ok(DistributionMetrics {
-                total_chunks: 0,
-                mean_chunks: 0.0,
-                std_dev: 0.0,
-            });
-        }
-
-        let mean_chunks = total_chunks as f64 / node_count as f64;
-
-        // Calculate standard deviation
-        let variance: f64 = node_stats
-            .iter()
-            .map(|s| {
-                let diff = s.chunk_count as f64 - mean_chunks;
-                diff * diff
-            })
-            .sum::<f64>()
-            / node_count as f64;
-
-        let std_dev = variance.sqrt();
-
-        Ok(DistributionMetrics {
-            total_chunks,
-            mean_chunks,
-            std_dev,
-        })
-    }
-
-    /// Plan chunk migrations to balance distribution
-    fn plan_migrations(
-        &self,
-        node_stats: &[NodeBlobStats],
-        metrics: &DistributionMetrics,
-    ) -> Result<Vec<ChunkMigration>, String> {
-        let mut migrations = Vec::new();
-
-        // Identify overloaded and underloaded nodes
-        let mut overloaded: Vec<&NodeBlobStats> = Vec::new();
-        let mut underloaded: Vec<&NodeBlobStats> = Vec::new();
-
-        for stats in node_stats {
-            let deviation = if metrics.mean_chunks > 0.0 {
-                (stats.chunk_count as f64 - metrics.mean_chunks) / metrics.mean_chunks
-            } else {
-                0.0
-            };
-
-            if deviation > self.config.imbalance_threshold {
-                overloaded.push(stats);
-            } else if deviation < -self.config.imbalance_threshold {
-                underloaded.push(stats);
-            }
-        }
-
-        // Sort by deviation magnitude
-        overloaded.sort_by(|a, b| {
-            let dev_a = a.chunk_count as f64 / metrics.mean_chunks;
-            let dev_b = b.chunk_count as f64 / metrics.mean_chunks;
-            dev_b
-                .partial_cmp(&dev_a)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-
-        underloaded.sort_by(|a, b| {
-            let dev_a = a.chunk_count as f64 / metrics.mean_chunks;
-            let dev_b = b.chunk_count as f64 / metrics.mean_chunks;
-            dev_a
-                .partial_cmp(&dev_b)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-
-        // Plan migrations from overloaded to underloaded nodes
-        for over in &overloaded {
-            for under in &underloaded {
-                if migrations.len() >= self.config.batch_size {
-                    break;
-                }
-
-                // Calculate how many chunks to move
-                let target_diff = (metrics.mean_chunks - under.chunk_count as f64) as usize;
-                let source_diff = (over.chunk_count as f64 - metrics.mean_chunks) as usize;
-                let to_move = target_diff
-                    .min(source_diff)
-                    .min(self.config.batch_size - migrations.len());
-
-                if to_move == 0 {
-                    continue;
-                }
-
-                // In a real implementation, we'd select specific chunks to migrate
-                // For now, we create placeholder migrations
-                let chunks = self.select_chunks_to_migrate(over, to_move)?;
-                for chunk in chunks {
-                    migrations.push(ChunkMigration {
-                        db_name: chunk.db_name,
-                        coll_name: chunk.coll_name,
-                        blob_key: chunk.blob_key,
-                        chunk_index: chunk.chunk_index,
-                        size_bytes: chunk.size_bytes,
-                        source_node: over.node_id.clone(),
-                        target_node: under.node_id.clone(),
-                    });
-                }
-            }
-        }
-
-        tracing::info!("Planned {} blob chunk migrations", migrations.len());
-        Ok(migrations)
-    }
-
-    /// Select chunks to migrate from a node
-    fn select_chunks_to_migrate(
-        &self,
-        _source: &NodeBlobStats,
-        _count: usize,
-    ) -> Result<Vec<ChunkInfo>, String> {
-        // This would iterate through the source node's blob chunks and select
-        // the best candidates for migration based on various heuristics:
-        // - Chunk size (prefer moving larger chunks)
-        // - Access patterns (avoid frequently accessed chunks)
-        // - Chunk age (prefer moving older chunks)
-
-        // For now, return an empty list - actual implementation would query
-        // the engine for blob chunks with the BLO_PREFIX
-
-        Ok(Vec::new())
-    }
-
-    /// Execute chunk migrations
-    async fn execute_migrations(&self, migrations: &[ChunkMigration]) -> Result<(), String> {
-        if migrations.is_empty() {
-            return Ok(());
-        }
-
-        tracing::info!("Executing {} blob chunk migrations", migrations.len());
-
-        for migration in migrations {
-            if let Err(e) = self.migrate_chunk(migration).await {
-                tracing::error!(
-                    "Failed to migrate chunk {}:{}:{} from {} to {}: {}",
-                    migration.db_name,
-                    migration.coll_name,
-                    migration.blob_key,
-                    migration.source_node,
-                    migration.target_node,
-                    e
-                );
-            }
-        }
-
-        Ok(())
-    }
-
-    /// Migrate a single chunk from source to target node
-    async fn migrate_chunk(&self, migration: &ChunkMigration) -> Result<(), String> {
-        // Check if this is a local migration (same node)
-        let local_id = self
-            .cluster_manager
-            .as_ref()
-            .map(|m| m.local_node_id())
-            .unwrap_or_else(|| "local".to_string());
-
-        if migration.source_node == local_id && migration.target_node == local_id {
-            // No migration needed
-            return Ok(());
-        }
-
-        if migration.source_node == local_id {
-            // We're the source, need to send to remote target
-            self.migrate_chunk_to_remote(migration).await?;
-        } else if migration.target_node == local_id {
-            // We're the target, need to receive from remote source
-            self.migrate_chunk_from_remote(migration).await?;
-        }
-
-        Ok(())
-    }
-
-    /// Migrate chunk to remote target node
-    async fn migrate_chunk_to_remote(&self, _migration: &ChunkMigration) -> Result<(), String> {
-        // Read chunk data from local storage
-        // Send to remote node via HTTP
-        // Update shard routing if needed
-        // Delete original chunk
-
-        // This would be implemented with an HTTP endpoint on the target node
-
-        Ok(())
-    }
-
-    /// Migrate chunk from remote source node
-    async fn migrate_chunk_from_remote(&self, _migration: &ChunkMigration) -> Result<(), String> {
-        // Request chunk data from source node
-        // Write chunk data to local storage
-        // Update shard routing if needed
-
-        // This would use an HTTP endpoint on the source node
-
-        Ok(())
-    }
 }
 
 /// Distribution metrics for blob chunks across nodes
@@ -774,44 +546,40 @@ pub struct DistributionMetrics {
     pub std_dev: f64,
 }
 
-/// Information about a chunk to migrate
-struct ChunkInfo {
-    db_name: String,
-    coll_name: String,
-    blob_key: String,
-    chunk_index: u32,
-    size_bytes: u64,
-}
-
-// Helper function to calculate metrics (extracted for testing)
-#[allow(dead_code)]
-fn calculate_metrics_internal(node_stats: &[NodeBlobStats]) -> Result<DistributionMetrics, String> {
+/// How the blob chunks spread over the nodes: their total, the mean per
+/// node and its standard deviation.
+fn distribution_metrics(node_stats: &[NodeBlobStats]) -> Result<DistributionMetrics, String> {
     if node_stats.is_empty() {
-        return Err("No node statistics provided".to_string());
+        return Err("No node stats to analyze".to_string());
     }
 
-    let _total_bytes: u64 = node_stats.iter().map(|n| n.total_bytes).sum();
+    let total_chunks: usize = node_stats.iter().map(|s| s.chunk_count).sum();
+    let node_count = node_stats.len();
 
-    let mean_chunks = if !node_stats.is_empty() {
-        node_stats.iter().map(|n| n.chunk_count).sum::<usize>() as f64 / node_stats.len() as f64
-    } else {
-        0.0
-    };
+    if total_chunks == 0 {
+        return Ok(DistributionMetrics {
+            total_chunks: 0,
+            mean_chunks: 0.0,
+            std_dev: 0.0,
+        });
+    }
+
+    let mean_chunks = total_chunks as f64 / node_count as f64;
 
     // Calculate standard deviation
     let variance: f64 = node_stats
         .iter()
-        .map(|n| {
-            let diff = n.chunk_count as f64 - mean_chunks;
+        .map(|s| {
+            let diff = s.chunk_count as f64 - mean_chunks;
             diff * diff
         })
         .sum::<f64>()
-        / node_stats.len() as f64;
+        / node_count as f64;
 
     let std_dev = variance.sqrt();
 
     Ok(DistributionMetrics {
-        total_chunks: node_stats.iter().map(|n| n.chunk_count).sum(),
+        total_chunks,
         mean_chunks,
         std_dev,
     })
@@ -862,7 +630,7 @@ mod tests {
         let empty_stats: Vec<NodeBlobStats> = vec![];
 
         // Calculate manually to test logic
-        let result = calculate_metrics_internal(&empty_stats);
+        let result = distribution_metrics(&empty_stats);
         assert!(result.is_err());
     }
 
@@ -870,7 +638,7 @@ mod tests {
     fn test_calculate_distribution_metrics_single_node() {
         let stats = vec![create_node_stats("node1", 100, 1000)];
 
-        let result = calculate_metrics_internal(&stats).unwrap();
+        let result = distribution_metrics(&stats).unwrap();
         assert_eq!(result.total_chunks, 100);
         assert_eq!(result.mean_chunks, 100.0);
         assert_eq!(result.std_dev, 0.0);
@@ -885,7 +653,7 @@ mod tests {
             create_node_stats("node3", 100, 1000),
         ];
 
-        let result = calculate_metrics_internal(&stats).unwrap();
+        let result = distribution_metrics(&stats).unwrap();
         assert_eq!(result.total_chunks, 300);
         assert_eq!(result.mean_chunks, 100.0);
         assert!((result.std_dev - 0.0).abs() < 0.001); // Should be 0 or very close
@@ -900,7 +668,7 @@ mod tests {
             create_node_stats("node3", 190, 1900),
         ];
 
-        let result = calculate_metrics_internal(&stats).unwrap();
+        let result = distribution_metrics(&stats).unwrap();
         assert_eq!(result.total_chunks, 300);
         assert_eq!(result.mean_chunks, 100.0);
         assert!(result.std_dev > 50.0); // Should have significant deviation
@@ -913,7 +681,7 @@ mod tests {
             create_node_stats("node1", 100, 1000),
             create_node_stats("node2", 100, 1000),
         ];
-        let metrics = calculate_metrics_internal(&balanced).unwrap();
+        let metrics = distribution_metrics(&balanced).unwrap();
         let ratio = if metrics.mean_chunks > 0.0 {
             metrics.std_dev / metrics.mean_chunks
         } else {
@@ -926,7 +694,7 @@ mod tests {
             create_node_stats("node1", 10, 100),
             create_node_stats("node2", 190, 1900),
         ];
-        let metrics = calculate_metrics_internal(&unbalanced).unwrap();
+        let metrics = distribution_metrics(&unbalanced).unwrap();
         let ratio = if metrics.mean_chunks > 0.0 {
             metrics.std_dev / metrics.mean_chunks
         } else {
@@ -961,26 +729,6 @@ mod tests {
     }
 
     #[test]
-    fn test_chunk_migration_struct() {
-        let migration = ChunkMigration {
-            db_name: "test_db".to_string(),
-            coll_name: "files".to_string(),
-            blob_key: "myfile.txt".to_string(),
-            chunk_index: 0,
-            size_bytes: 1024,
-            source_node: "node1".to_string(),
-            target_node: "node2".to_string(),
-        };
-
-        assert_eq!(migration.db_name, "test_db");
-        assert_eq!(migration.blob_key, "myfile.txt");
-        assert_eq!(migration.chunk_index, 0);
-        assert_eq!(migration.size_bytes, 1024);
-        assert_eq!(migration.source_node, "node1");
-        assert_eq!(migration.target_node, "node2");
-    }
-
-    #[test]
     fn test_distribution_metrics_struct() {
         let metrics = DistributionMetrics {
             total_chunks: 500,
@@ -1006,7 +754,7 @@ mod tests {
             create_node_stats("node1", 25, 250),
             create_node_stats("node2", 25, 250),
         ];
-        let metrics = calculate_metrics_internal(&stats).unwrap();
+        let metrics = distribution_metrics(&stats).unwrap();
 
         let should_rebalance = metrics.total_chunks >= config.min_chunks_to_rebalance
             && (metrics.std_dev / metrics.mean_chunks) >= config.imbalance_threshold;
@@ -1028,7 +776,7 @@ mod tests {
             create_node_stats("node2", 100, 1000),
             create_node_stats("node3", 100, 1000),
         ];
-        let metrics = calculate_metrics_internal(&stats).unwrap();
+        let metrics = distribution_metrics(&stats).unwrap();
 
         let imbalance_ratio = metrics.std_dev / metrics.mean_chunks;
         let should_rebalance = metrics.total_chunks >= config.min_chunks_to_rebalance
@@ -1050,7 +798,7 @@ mod tests {
             create_node_stats("node1", 10, 100),
             create_node_stats("node2", 290, 2900),
         ];
-        let metrics = calculate_metrics_internal(&stats).unwrap();
+        let metrics = distribution_metrics(&stats).unwrap();
 
         let imbalance_ratio = metrics.std_dev / metrics.mean_chunks;
         let should_rebalance = metrics.total_chunks >= config.min_chunks_to_rebalance

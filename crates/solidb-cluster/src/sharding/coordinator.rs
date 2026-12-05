@@ -117,9 +117,6 @@ impl ShardCoordinator {
         self.cluster_manager.as_ref()
     }
 
-    pub const MAX_BLOB_REPLICAS: u16 = 10;
-    pub const MIN_BLOB_REPLICAS: u16 = 2;
-
     pub fn new(
         storage: Arc<StorageEngine>,
         cluster_manager: Option<Arc<ClusterManager>>,
@@ -432,18 +429,6 @@ impl ShardCoordinator {
         )
     }
 
-    /// Insert batch with shard-aware distribution
-    pub async fn insert_batch_sharded(
-        &self,
-        _database: &str,
-        _collection: &str,
-        documents: Vec<serde_json::Value>,
-    ) -> Result<Vec<serde_json::Value>, String> {
-        // For now, just return documents - actual distribution would be implemented
-        // when full shard coordination is needed
-        Ok(documents)
-    }
-
     /// Get all node addresses in the cluster
     pub fn get_node_addresses(&self) -> Vec<String> {
         if let Some(ref mgr) = self.cluster_manager {
@@ -497,49 +482,12 @@ impl ShardCoordinator {
         }
     }
 
-    /// Calculate optimal replication factor for blob collections
-    /// Formula: min(max(2, healthy_nodes / 2), MAX_BLOB_REPLICAS)
-    /// Example: 10 nodes -> 5 replicas
-    pub fn calculate_blob_replication_factor(&self) -> u16 {
-        let healthy_count = self.get_healthy_node_count() as u16;
-        (healthy_count / 2).clamp(Self::MIN_BLOB_REPLICAS, Self::MAX_BLOB_REPLICAS)
-    }
-
     /// Get my node ID
     pub fn my_node_id(&self) -> String {
         if let Some(ref mgr) = self.cluster_manager {
             mgr.local_node_id()
         } else {
             "local".to_string()
-        }
-    }
-
-    /// Reload shard tables from persistent storage
-    /// This is called before cleanup to ensure we have the latest shard config
-    /// (e.g., when another node reduced shard count)
-    pub async fn reload_shard_tables_from_storage(&self) {
-        tracing::info!("Reloading shard tables from storage");
-
-        for db_name in self.storage.list_databases() {
-            if let Ok(db) = self.storage.get_database(&db_name) {
-                for coll_name in db.list_collections() {
-                    // Skip system collections and physical shards
-                    if coll_name.starts_with('_') || coll_name.contains("_s") {
-                        continue;
-                    }
-
-                    if let Ok(coll) = db.get_collection(&coll_name) {
-                        // Load shard table from storage
-                        if let Some(table) = coll.get_stored_shard_table() {
-                            let key = format!("{}.{}", db_name, coll_name);
-                            if let Ok(mut tables) = self.shard_tables.write() {
-                                tables.insert(key.clone(), table);
-                                tracing::debug!("Reloaded shard table for {}", key);
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -3729,13 +3677,6 @@ impl ShardCoordinator {
         self.get_node_addresses()
     }
 
-    /// Get this node's index in the sorted list of all nodes
-    pub fn get_node_index(&self) -> Option<usize> {
-        let nodes = self.get_node_addresses();
-        let my_addr = self.my_address();
-        nodes.iter().position(|n| n == &my_addr)
-    }
-
     /// Create physical shards on all assigned nodes
     pub async fn create_shards(&self, database: &str, collection: &str) -> Result<(), String> {
         let table = self
@@ -4404,16 +4345,6 @@ mod tests {
     }
 
     #[test]
-    fn test_calculate_blob_replication_factor_single_node() {
-        let (coordinator, _tmp) = create_test_coordinator();
-
-        // Without cluster manager, healthy_count = 1
-        // Formula: min(max(2, 1/2), 10) = min(max(2, 0), 10) = min(2, 10) = 2
-        let rf = coordinator.calculate_blob_replication_factor();
-        assert_eq!(rf, ShardCoordinator::MIN_BLOB_REPLICAS);
-    }
-
-    #[test]
     fn test_get_node_addresses_without_cluster() {
         let (coordinator, _tmp) = create_test_coordinator();
 
@@ -4530,12 +4461,6 @@ mod tests {
     }
 
     #[test]
-    fn test_constants() {
-        assert_eq!(ShardCoordinator::MAX_BLOB_REPLICAS, 10);
-        assert_eq!(ShardCoordinator::MIN_BLOB_REPLICAS, 2);
-    }
-
-    #[test]
     fn test_update_shard_table_cache() {
         let (coordinator, _tmp) = create_test_coordinator();
 
@@ -4557,17 +4482,6 @@ mod tests {
         // Check it was cached
         let tables = coordinator.shard_tables.read().unwrap();
         assert!(tables.contains_key("db1.coll1"));
-    }
-
-    #[test]
-    fn test_get_node_index_without_cluster() {
-        let (coordinator, _tmp) = create_test_coordinator();
-
-        // Without cluster manager, returns None since we can't compute index
-        // Actually the implementation might differ - let's check
-        let index = coordinator.get_node_index();
-        // Without cluster, node index lookup fails
-        assert!(index.is_none() || index == Some(0));
     }
 
     #[test]

@@ -105,37 +105,6 @@ impl HybridLogicalClock {
             other => other,
         }
     }
-
-    /// Check if this HLC is greater than another
-    pub fn is_newer_than(&self, other: &HybridLogicalClock) -> bool {
-        self.compare(other) == std::cmp::Ordering::Greater
-    }
-
-    /// Serialize to a string for storage (sortable)
-    pub fn to_string_key(&self) -> String {
-        format!(
-            "{:016x}-{:08x}-{}",
-            self.physical_time, self.logical_counter, self.node_id
-        )
-    }
-
-    /// Parse from a string key
-    pub fn from_string_key(s: &str) -> Option<Self> {
-        let parts: Vec<&str> = s.splitn(3, '-').collect();
-        if parts.len() != 3 {
-            return None;
-        }
-
-        let physical_time = u64::from_str_radix(parts[0], 16).ok()?;
-        let logical_counter = u32::from_str_radix(parts[1], 16).ok()?;
-        let node_id = parts[2].to_string();
-
-        Some(Self {
-            physical_time,
-            logical_counter,
-            node_id,
-        })
-    }
 }
 
 impl Ord for HybridLogicalClock {
@@ -231,18 +200,9 @@ mod tests {
         let hlc2 = HybridLogicalClock::new(1000, 1, "node-1".to_string());
         let hlc3 = HybridLogicalClock::new(1001, 0, "node-1".to_string());
 
-        assert!(hlc2.is_newer_than(&hlc1));
-        assert!(hlc3.is_newer_than(&hlc2));
-        assert!(hlc3.is_newer_than(&hlc1));
-    }
-
-    #[test]
-    fn test_hlc_string_key_roundtrip() {
-        let hlc = HybridLogicalClock::new(1234567890, 42, "node-abc".to_string());
-        let key = hlc.to_string_key();
-        let parsed = HybridLogicalClock::from_string_key(&key).unwrap();
-
-        assert_eq!(hlc, parsed);
+        assert!(hlc2 > hlc1);
+        assert!(hlc3 > hlc2);
+        assert!(hlc3 > hlc1);
     }
 
     #[test]
@@ -252,7 +212,7 @@ mod tests {
         let mut last = gen.now();
         for _ in 0..1000 {
             let current = gen.now();
-            assert!(current.is_newer_than(&last));
+            assert!(current > last);
             last = current;
         }
     }
@@ -340,7 +300,7 @@ mod ahead_of_the_wall_clock {
     fn equal_times_and_counters_order_by_node() {
         let a = HybridLogicalClock::new(5, 1, "a".into());
         let b = HybridLogicalClock::new(5, 1, "b".into());
-        assert!(b.is_newer_than(&a));
+        assert!(b > a);
         assert!(a < b);
         assert_eq!(a.compare(&a.clone()), std::cmp::Ordering::Equal);
     }

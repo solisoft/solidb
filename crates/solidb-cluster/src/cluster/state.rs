@@ -30,9 +30,6 @@ pub struct ClusterState {
     pub members: Arc<RwLock<HashMap<NodeId, ClusterMember>>>,
     pub local_node_id: NodeId,
     pub max_origin_sequences: Arc<RwLock<HashMap<String, u64>>>,
-    /// Tracks the last sequence from OUR log that we sent to each peer
-    /// Key: peer node_id, Value: last sequence we sent from our local log
-    pub sent_to_peers: Arc<RwLock<HashMap<String, u64>>>,
 }
 
 impl ClusterState {
@@ -41,7 +38,6 @@ impl ClusterState {
             members: Arc::new(RwLock::new(HashMap::new())),
             local_node_id,
             max_origin_sequences: Arc::new(RwLock::new(HashMap::new())),
-            sent_to_peers: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -115,18 +111,6 @@ impl ClusterState {
             .filter(|m| m.status == NodeStatus::Active)
             .map(|m| m.node.clone())
             .collect()
-    }
-
-    /// Get the last sequence we sent to a peer from our local log
-    pub fn get_sent_to_peer(&self, peer_id: &str) -> u64 {
-        let sent = self.sent_to_peers.read().unwrap();
-        *sent.get(peer_id).unwrap_or(&0)
-    }
-
-    /// Update the last sequence we sent to a peer from our local log
-    pub fn update_sent_to_peer(&self, peer_id: &str, sequence: u64) {
-        let mut sent = self.sent_to_peers.write().unwrap();
-        sent.insert(peer_id.to_string(), sequence);
     }
 }
 
@@ -258,21 +242,6 @@ mod tests {
 
         // Higher sequence should succeed
         assert!(state.check_and_update_origin_sequence("origin1".to_string(), 10));
-    }
-
-    #[test]
-    fn test_sent_to_peer() {
-        let state = ClusterState::new("local".to_string());
-
-        // Default is 0
-        assert_eq!(state.get_sent_to_peer("peer1"), 0);
-
-        // Update
-        state.update_sent_to_peer("peer1", 42);
-        assert_eq!(state.get_sent_to_peer("peer1"), 42);
-
-        // Different peer still 0
-        assert_eq!(state.get_sent_to_peer("peer2"), 0);
     }
 
     #[test]

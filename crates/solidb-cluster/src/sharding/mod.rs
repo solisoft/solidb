@@ -3,8 +3,6 @@
 //! This module provides backwards-compatible types for sharding
 //! that map to the new sync module's ShardConfig.
 
-pub mod assignment;
-pub mod batch;
 pub mod blob_rebalance;
 pub mod cleanup;
 pub mod columnar;

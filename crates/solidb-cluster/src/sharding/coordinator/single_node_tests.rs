@@ -208,81 +208,10 @@ async fn a_rebalance_alone_reshards_on_a_new_shard_count() {
     f.coord.is_rebalancing.store(false, Ordering::SeqCst);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_module_rebalance_reshards_with_the_tables_it_is_given() {
-    let f = fixture();
-    let cfg = config(2, "_key");
-    sharded(&f, "c", &cfg, None).await;
-    for i in 0..20 {
-        f.coord
-            .insert("d", "c", &cfg, json!({"_key": format!("m{i}")}))
-            .await
-            .unwrap();
-    }
-    let db = f.storage.get_database("d").unwrap();
-    db.get_collection("c")
-        .unwrap()
-        .set_shard_config(&config(4, "_key"))
-        .unwrap();
-    let tables = RwLock::new(f.coord.shard_tables.read().unwrap().clone());
-    let rebalancing = AtomicBool::new(false);
-    let last = RwLock::new(None);
-    crate::sharding::rebalance::rebalance(
-        &f.storage,
-        &None,
-        &tables,
-        &rebalancing,
-        &last,
-        "local",
-        "",
-    )
-    .await
-    .unwrap();
-    assert!(!rebalancing.load(Ordering::SeqCst));
-    assert!(last.read().unwrap().is_some());
-    assert_eq!(tables.read().unwrap()["d.c"].num_shards, 4);
-    assert_well_placed(&f, "c", 4);
-    assert_eq!(total(&f, "c", 4), 20);
-
-    // Back down to 3: the shards removed are emptied into the others.
-    db.get_collection("c")
-        .unwrap()
-        .set_shard_config(&config(3, "_key"))
-        .unwrap();
-    crate::sharding::rebalance::rebalance(
-        &f.storage,
-        &None,
-        &tables,
-        &rebalancing,
-        &last,
-        "local",
-        "",
-    )
-    .await
-    .unwrap();
-    assert_well_placed(&f, "c", 3);
-    assert_eq!(total(&f, "c", 3), 20);
-
-    // Already running: nothing done.
-    rebalancing.store(true, Ordering::SeqCst);
-    db.get_collection("c")
-        .unwrap()
-        .set_shard_config(&config(5, "_key"))
-        .unwrap();
-    crate::sharding::rebalance::rebalance(
-        &f.storage,
-        &None,
-        &tables,
-        &rebalancing,
-        &last,
-        "local",
-        "",
-    )
-    .await
-    .unwrap();
-    assert_eq!(tables.read().unwrap()["d.c"].num_shards, 3);
-
-    // Alone, nobody to tell about removed shards.
+#[tokio::test]
+async fn a_lone_node_has_nobody_to_tell_about_removed_shards() {
+    // Without a cluster manager there is no peer: nothing is sent, and
+    // that is no error.
     crate::sharding::rebalance::broadcast_reshard_removed_shards(&None, "", "d", "c", 4, 3)
         .await
         .unwrap();
@@ -454,14 +383,10 @@ async fn a_blob_is_stored_and_served_from_its_shard() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn tables_reload_from_storage_and_a_removed_node_triggers_a_rebalance() {
+async fn alone_a_removed_node_changes_nothing_and_orphans_are_cleaned() {
     let f = fixture();
     let cfg = config(2, "_key");
     sharded(&f, "c", &cfg, None).await;
-    f.coord.shard_tables.write().unwrap().clear();
-    f.coord.reload_shard_tables_from_storage().await;
-    let table = f.coord.shard_tables.read().unwrap().get("d.c").cloned();
-    assert_eq!(table.unwrap().num_shards, 2);
 
     // A plain collection's documents are its own.
     let db = f.storage.get_database("d").unwrap();
@@ -487,13 +412,6 @@ async fn tables_reload_from_storage_and_a_removed_node_triggers_a_rebalance() {
     assert!(f.coord.get_replicas("k", &cfg).is_empty());
     // Alone, there is no replica to promote.
     assert!(f.coord.promote_replica("d", "c", 0).is_none());
-    assert_eq!(
-        f.coord
-            .insert_batch_sharded("d", "c", vec![json!(1)])
-            .await
-            .unwrap(),
-        vec![json!(1)]
-    );
     // A table worked out here (version 0) never makes an orphan.
     assert_eq!(f.coord.cleanup_orphaned_shards().await.unwrap(), 0);
     // A published one that gives shard 1 to another node does.

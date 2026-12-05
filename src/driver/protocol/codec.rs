@@ -814,8 +814,61 @@ mod decode_command_tests {
                 debug(&decode_command(&bytes)),
                 debug(&decode_message::<Command>(&bytes))
             );
+            // The same documents read off the frame without decoding them.
+            let raw_docs: Option<Vec<serde_json::Value>> = match parse_raw_write(&bytes) {
+                Some(RawWrite::Insert { document, .. })
+                | Some(RawWrite::MergeUpdate { document, .. }) => {
+                    Some(vec![rmp_serde::from_slice(document).unwrap()])
+                }
+                Some(RawWrite::BulkInsert { documents, .. }) => Some(
+                    documents
+                        .iter()
+                        .map(|d| rmp_serde::from_slice(d).unwrap())
+                        .collect(),
+                ),
+                None => None,
+            };
+            match (&cmd, raw_docs) {
+                (Command::Insert { document, .. }, Some(docs)) => {
+                    assert_eq!(docs, std::slice::from_ref(document))
+                }
+                (Command::BulkInsert { documents, .. }, Some(docs)) => assert_eq!(&docs, documents),
+                // A replacing update and a delete are not raw writes.
+                (Command::Update { merge: false, .. } | Command::Delete { .. }, None) => {}
+                (cmd, docs) => panic!("{cmd:?} read raw as {docs:?}"),
+            }
             assert_eq!(debug(&decode_command(&bytes)), debug(&Ok(cmd)));
         }
+    }
+
+    /// A message of any type is framed as a command is: its length, then
+    /// its MessagePack; one over the frame cap is refused.
+    #[test]
+    fn any_message_is_framed_and_capped() {
+        let frame = encode_message(&json!({"a": [1, "b"]})).unwrap();
+        let len = u32::from_be_bytes([frame[0], frame[1], frame[2], frame[3]]) as usize;
+        assert_eq!(len, frame.len() - 4);
+        let back: serde_json::Value = decode_message(&frame[4..]).unwrap();
+        assert_eq!(back, json!({"a": [1, "b"]}));
+        let huge = json!({"blob": "x".repeat(MAX_MESSAGE_SIZE)});
+        assert!(matches!(
+            encode_message(&huge),
+            Err(DriverError::MessageTooLarge)
+        ));
+        let big_insert = Command::Insert {
+            database: "d".into(),
+            collection: "c".into(),
+            key: None,
+            document: huge,
+        };
+        assert!(matches!(
+            encode_command(&big_insert),
+            Err(DriverError::MessageTooLarge)
+        ));
+        assert!(matches!(
+            encode_response(&Response::ok(json!("x".repeat(MAX_MESSAGE_SIZE)))),
+            Err(DriverError::MessageTooLarge)
+        ));
     }
 
     /// A frame whose fields come in another order than serde writes them

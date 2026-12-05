@@ -37,7 +37,7 @@ fn test_hlc_tick() {
     let hlc2 = hlc1.tick("node1");
 
     // Ticked HLC should be greater
-    assert!(hlc2.is_newer_than(&hlc1));
+    assert!(hlc2 > hlc1);
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn test_hlc_tick_increases_counter_when_time_same() {
     // Note: in practice tick uses current wall clock, but the result is always greater
     let hlc2 = hlc1.tick("node1");
 
-    assert!(hlc2.is_newer_than(&hlc1));
+    assert!(hlc2 > hlc1);
 }
 
 #[test]
@@ -59,8 +59,8 @@ fn test_hlc_receive() {
     let updated = local.receive(&remote, "node1");
 
     // Updated should be greater than both
-    assert!(updated.is_newer_than(&local));
-    assert!(updated.is_newer_than(&remote));
+    assert!(updated > local);
+    assert!(updated > remote);
 }
 
 #[test]
@@ -71,8 +71,8 @@ fn test_hlc_receive_local_newer() {
     let updated = local.receive(&remote, "node1");
 
     // Updated should still be greater than both
-    assert!(updated.is_newer_than(&local));
-    assert!(updated.is_newer_than(&remote));
+    assert!(updated > local);
+    assert!(updated > remote);
 }
 
 #[test]
@@ -90,46 +90,12 @@ fn test_hlc_compare() {
 }
 
 #[test]
-fn test_hlc_is_newer_than() {
+fn test_hlc_orders_newer_after_older() {
     let older = HybridLogicalClock::new(1000, 0, "node1".to_string());
     let newer = HybridLogicalClock::new(2000, 0, "node2".to_string());
 
-    assert!(newer.is_newer_than(&older));
-    assert!(!older.is_newer_than(&newer));
-}
-
-#[test]
-fn test_hlc_to_string_key() {
-    let hlc = HybridLogicalClock::new(1234567890, 42, "mynode".to_string());
-
-    let key = hlc.to_string_key();
-
-    // Key is in hex format: {physical_time:016x}-{logical_counter:08x}-{node_id}
-    // 1234567890 in hex is 499602d2
-    assert!(key.contains("499602d2"));
-    assert!(key.contains("0000002a")); // 42 in hex
-    assert!(key.contains("mynode"));
-}
-
-#[test]
-fn test_hlc_from_string_key() {
-    let original = HybridLogicalClock::new(1234567890, 42, "testnode".to_string());
-    let key = original.to_string_key();
-
-    let parsed = HybridLogicalClock::from_string_key(&key);
-
-    assert!(parsed.is_some());
-    let parsed = parsed.unwrap();
-    assert_eq!(parsed.physical_time, original.physical_time);
-    assert_eq!(parsed.logical_counter, original.logical_counter);
-    assert_eq!(parsed.node_id, original.node_id);
-}
-
-#[test]
-fn test_hlc_from_string_key_invalid() {
-    assert!(HybridLogicalClock::from_string_key("invalid").is_none());
-    assert!(HybridLogicalClock::from_string_key("").is_none());
-    assert!(HybridLogicalClock::from_string_key("a:b").is_none());
+    assert!(newer > older);
+    assert!(older < newer);
 }
 
 #[test]
@@ -258,27 +224,5 @@ fn test_hlc_max_counter() {
 
     // Should still be able to tick
     let ticked = hlc.tick("node");
-    assert!(ticked.is_newer_than(&hlc));
-}
-
-#[test]
-fn test_hlc_empty_node_id() {
-    let hlc = HybridLogicalClock::new(1000, 0, "".to_string());
-
-    // Should work even with empty node ID
-    let key = hlc.to_string_key();
-    let parsed = HybridLogicalClock::from_string_key(&key);
-    assert!(parsed.is_some());
-}
-
-#[test]
-fn test_hlc_special_chars_in_node_id() {
-    // Note: using safe characters that don't interfere with the key format
-    let hlc = HybridLogicalClock::new(1000, 0, "node_with_underscore".to_string());
-
-    let key = hlc.to_string_key();
-    let parsed = HybridLogicalClock::from_string_key(&key);
-
-    assert!(parsed.is_some());
-    assert_eq!(parsed.unwrap().node_id, "node_with_underscore");
+    assert!(ticked > hlc);
 }

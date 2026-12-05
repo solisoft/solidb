@@ -423,42 +423,6 @@ impl ConnectionPool {
         self.connections.read().await.contains_key(peer_addr)
     }
 
-    /// Reconnect to a peer with exponential backoff
-    pub async fn reconnect_with_backoff(
-        &self,
-        peer_addr: &str,
-        max_attempts: u32,
-    ) -> Result<(), TransportError> {
-        use rand::Rng;
-        let mut delay = Duration::from_millis(100);
-
-        for attempt in 1..=max_attempts {
-            match self.connect(peer_addr).await {
-                Ok(()) => return Ok(()),
-                Err(e) => {
-                    warn!(
-                        "Connection attempt {} to {} failed: {}",
-                        attempt, peer_addr, e
-                    );
-                    if attempt < max_attempts {
-                        tokio::time::sleep(delay).await;
-                        delay = std::cmp::min(delay * 2, Duration::from_secs(30));
-                        // Add up to ±25% jitter so reconnect storms don't synchronize
-                        // (full jitter scales with current delay, not a fixed 25 ms).
-                        let quarter = (delay.as_millis() as u64 / 4).max(1);
-                        let jitter: u64 = rand::rngs::OsRng.gen_range(0..=quarter);
-                        delay += Duration::from_millis(jitter);
-                    }
-                }
-            }
-        }
-
-        Err(TransportError::ConnectionFailed(format!(
-            "Failed after {} attempts",
-            max_attempts
-        )))
-    }
-
     /// Write a message to a stream
     pub async fn write_message<T>(stream: &mut T, msg: &SyncMessage) -> Result<(), TransportError>
     where
@@ -549,11 +513,6 @@ impl ConnectionPool {
         // Decode
         bincode::deserialize(&payload).map_err(|e| TransportError::DecodeError(e.to_string()))
     }
-
-    /// Get list of connected peers
-    pub async fn connected_peers(&self) -> Vec<String> {
-        self.connections.read().await.keys().cloned().collect()
-    }
 }
 
 /// TCP server for accepting incoming sync connections
@@ -624,14 +583,6 @@ impl SyncServer {
         )
         .await
         .map_err(|_| TransportError::AuthFailed("Handshake timed out".to_string()))?
-    }
-
-    /// Authenticate as server (send challenge, verify response)
-    pub async fn authenticate_server(
-        &self,
-        stream: SyncStream,
-    ) -> Result<SyncStream, TransportError> {
-        Self::authenticate_standalone(stream, &self.keyfile_path).await
     }
 
     /// Standalone authentication flow (e.g. for multiplexed connections)
@@ -894,7 +845,6 @@ mod tests {
         pool.connect(&addr).await.unwrap();
         assert_eq!(handshakes.recv().await.unwrap(), Ok(()));
         assert!(pool.is_connected(&addr).await);
-        assert_eq!(pool.connected_peers().await, vec![addr.clone()]);
         // Connected already: nothing new.
         pool.connect(&addr).await.unwrap();
 
@@ -940,8 +890,8 @@ mod tests {
             pool.receive(&addr).await,
             Err(TransportError::Disconnected)
         ));
-        // Back with a backoff that succeeds at once.
-        pool.reconnect_with_backoff(&addr, 3).await.unwrap();
+        // Connected again.
+        pool.connect(&addr).await.unwrap();
         assert!(pool.is_connected(&addr).await);
     }
 
@@ -1106,11 +1056,11 @@ mod tests {
             Err(TransportError::IoError(_))
         ));
 
-        // Nobody there: every attempt fails, then the backoff gives up.
+        // Nobody there: the connection fails and none is kept.
         let addr = free_address().await;
         let pool = ConnectionPool::new("c".to_string(), String::new());
-        let e = pool.reconnect_with_backoff(&addr, 2).await.unwrap_err();
-        assert_eq!(e.to_string(), "Connection failed: Failed after 2 attempts");
+        assert!(pool.connect(&addr).await.is_err());
+        assert!(!pool.is_connected(&addr).await);
 
         for (e, text) in [
             (TransportError::EncodeError("e".into()), "Encode error: e"),
@@ -1142,7 +1092,7 @@ mod tests {
         raw.write_all(b"solidb-sync-v1").await.unwrap();
         let e = accept.await.unwrap().unwrap_err();
         assert!(e.to_string().contains("Cluster keyfile required"), "{e}");
-        // `authenticate_server` and the multiplexed form take the same path.
+        // The multiplexed form takes the same path.
         let (a, _b) = tokio::io::duplex(64);
         let e = SyncServer::authenticate_standalone_skip_magic(Box::new(a), "")
             .await

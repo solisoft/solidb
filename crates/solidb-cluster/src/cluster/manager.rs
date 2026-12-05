@@ -2,7 +2,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tracing::{error, info};
 
-use super::health::HealthMonitor;
 use super::node::Node;
 use super::state::{ClusterState, NodeStatus};
 use super::stats::NodeBasicStats;
@@ -27,7 +26,6 @@ pub struct ClusterManager {
     local_node: Node,
     state: ClusterState,
     transport: Arc<dyn Transport>,
-    health_monitor: Option<HealthMonitor>,
     replication_log: Option<Arc<crate::sync::log::SyncLog>>,
     storage: Option<Arc<crate::storage::engine::StorageEngine>>,
     /// What the sync worker has applied, and a way to have it pull now:
@@ -74,7 +72,6 @@ impl ClusterManager {
             local_node,
             state,
             transport,
-            health_monitor: None,
             replication_log,
             storage,
             sync: std::sync::OnceLock::new(),
@@ -540,10 +537,6 @@ impl ClusterManager {
         }
     }
 
-    pub fn set_replication_log(&mut self, log: Arc<crate::sync::log::SyncLog>) {
-        self.replication_log = Some(log);
-    }
-
     /// The zone of every node this one knows (`--zone`), itself included;
     /// a node without one is left out (card #1130).
     pub fn node_zones(&self) -> std::collections::HashMap<String, String> {
@@ -566,10 +559,6 @@ impl ClusterManager {
     /// Get the local node's replication address (for when node isn't in member list yet)
     pub fn get_local_address(&self) -> String {
         self.local_node.address.clone()
-    }
-
-    pub fn get_node_address(&self, node_id: &str) -> Option<String> {
-        self.state.get_member(node_id).map(|m| m.node.address)
     }
 
     /// Get the HTTP API address for a node (used for scatter-gather queries)
@@ -649,20 +638,8 @@ impl ClusterManager {
             .collect()
     }
 
-    pub fn set_health_monitor(&mut self, monitor: HealthMonitor) {
-        self.health_monitor = Some(monitor);
-    }
-
     pub async fn start(&self) {
         info!("Starting ClusterManager for node {}", self.local_node.id);
-
-        // Start health monitor if configured
-        if let Some(_monitor) = &self.health_monitor {
-            // In a real impl, we'd spawn this. For now, since monitor.start consumes self,
-            // we need to handle ownership or cloning.
-            // tokio::spawn(async move { monitor.start().await });
-            // For this stubs we just leave it for now
-        }
 
         // Heartbeat Loop
         let transport = self.transport.clone();
@@ -1716,7 +1693,6 @@ mod message_tests {
         m.handle_message(ClusterMessage::JoinRequest(peer.clone()))
             .await;
         assert!(m.state.get_member("p1").is_some());
-        assert_eq!(m.get_node_address("p1").as_deref(), Some("127.0.0.1:9"));
         assert_eq!(
             m.get_node_api_address("p1").as_deref(),
             Some("127.0.0.1:10")
@@ -1769,5 +1745,185 @@ mod message_tests {
         );
         m.forget_node("p1");
         assert!(m.get_node_api_address("p1").is_none());
+    }
+}
+
+#[cfg(test)]
+mod heartbeat_tests {
+    use super::*;
+    use crate::cluster::transport::{open_cluster_message, TcpTransport};
+    use crate::storage::engine::StorageEngine;
+    use std::time::Duration;
+    use tokio::io::AsyncReadExt;
+
+    const SECRET: &str = "heartbeat-test-secret-of-at-least-32-bytes";
+
+    /// A started manager sends each live peer a signed heartbeat carrying
+    /// its log position and what its collections hold.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_started_manager_sends_its_peers_a_signed_heartbeat() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let storage = Arc::new(StorageEngine::new(tmp.path().to_str().unwrap()).unwrap());
+        storage.create_database("d".to_string()).unwrap();
+        let db = storage.get_database("d").unwrap();
+        db.create_collection("c".to_string(), None).unwrap();
+        for i in 0..3 {
+            db.get_collection("c")
+                .unwrap()
+                .insert(serde_json::json!({"_key": format!("k{i}")}))
+                .unwrap();
+        }
+        let log = Arc::new(
+            crate::sync::log::SyncLog::new(
+                "me".to_string(),
+                tmp.path().join("log").to_str().unwrap(),
+                16,
+            )
+            .unwrap(),
+        );
+        log.append(crate::sync::log::LogEntry::new_op(
+            "d",
+            "",
+            crate::sync::Operation::CreateDatabase,
+            "",
+            None,
+        ));
+
+        let peer = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let peer_addr = peer.local_addr().unwrap().to_string();
+        let state = ClusterState::new("me".to_string());
+        state.add_member(
+            Node::new("p".to_string(), peer_addr.clone(), peer_addr),
+            NodeStatus::Active,
+        );
+        let manager = ClusterManager::new(
+            Node::new(
+                "me".to_string(),
+                "127.0.0.1:1".to_string(),
+                "127.0.0.1:2".to_string(),
+            ),
+            state,
+            Arc::new(TcpTransport::new(
+                "127.0.0.1:1".to_string(),
+                Some(SECRET.to_string()),
+            )),
+            Some(log.clone()),
+            Some(storage.clone()),
+        );
+        manager.start().await;
+
+        // The first round runs at once.
+        let (mut stream, _) = tokio::time::timeout(Duration::from_secs(10), peer.accept())
+            .await
+            .expect("a heartbeat within 10 s")
+            .unwrap();
+        let mut data = Vec::new();
+        stream.read_to_end(&mut data).await.unwrap();
+        match open_cluster_message(&data, Some(SECRET)).unwrap() {
+            ClusterMessage::Heartbeat {
+                from,
+                sequence,
+                stats,
+            } => {
+                assert_eq!(from, "me");
+                assert_eq!(sequence, log.current_sequence());
+                let stats = stats.expect("a node with storage sends its stats");
+                assert!(stats.memory_used_mb > 0, "{stats:?}");
+            }
+            other => panic!("{other:?}"),
+        }
+        // Signed: a peer with another secret refuses it.
+        assert!(
+            open_cluster_message(&data, Some("another-secret-of-at-least-32-bytes!!")).is_err()
+        );
+    }
+
+    /// Documents of a sharded collection replicated through the cluster
+    /// bus are kept only on the nodes that hold their shard.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn replicated_documents_of_a_sharded_collection_stay_on_their_shards_nodes() {
+        use crate::sharding::router::ShardRouter;
+        use crate::sync::{Operation, SyncEntry, SyncMessage};
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let storage = Arc::new(StorageEngine::new(tmp.path().to_str().unwrap()).unwrap());
+        storage.create_database("d".to_string()).unwrap();
+        let db = storage.get_database("d").unwrap();
+        db.create_collection("c".to_string(), None).unwrap();
+        db.get_collection("c")
+            .unwrap()
+            .set_shard_config(&crate::sharding::coordinator::CollectionShardConfig {
+                num_shards: 2,
+                shard_key: "_key".to_string(),
+                replication_factor: 1,
+                zones: None,
+            })
+            .unwrap();
+        let me = Node::new(
+            "me".to_string(),
+            "127.0.0.1:1".to_string(),
+            "127.0.0.1:2".to_string(),
+        );
+        let state = ClusterState::new("me".to_string());
+        state.add_member(me.clone(), NodeStatus::Active);
+        state.add_member(
+            Node::new(
+                "p".to_string(),
+                "127.0.0.1:9".to_string(),
+                "127.0.0.1:10".to_string(),
+            ),
+            NodeStatus::Active,
+        );
+        let manager = ClusterManager::new(
+            me,
+            state,
+            Arc::new(TcpTransport::new(String::new(), None)),
+            None,
+            Some(storage.clone()),
+        );
+
+        let keys: Vec<String> = (0..20).map(|i| format!("k{i}")).collect();
+        let entries = keys
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                SyncEntry::new(
+                    i as u64 + 1,
+                    "p".to_string(),
+                    i as u64 + 1,
+                    1_700_000_000_000,
+                    0,
+                    "d".to_string(),
+                    "c".to_string(),
+                    Operation::Insert,
+                    k.clone(),
+                    Some(serde_json::to_vec(&serde_json::json!({"_key": k})).unwrap()),
+                    None,
+                )
+            })
+            .collect();
+        manager
+            .handle_message(ClusterMessage::Replication(SyncMessage::SyncBatch {
+                entries,
+                has_more: false,
+                current_sequence: 0,
+                compressed: false,
+            }))
+            .await;
+
+        // This node is the first of the two by address.
+        let mine: Vec<&String> = keys
+            .iter()
+            .filter(|k| ShardRouter::is_shard_replica(ShardRouter::route(k, 2), 0, 1, 2))
+            .collect();
+        assert!(!mine.is_empty() && mine.len() < keys.len(), "{mine:?}");
+        let coll = db.get_collection("c").unwrap();
+        for k in &keys {
+            assert_eq!(
+                coll.get(k).is_ok(),
+                mine.contains(&k),
+                "{k} kept on this node"
+            );
+        }
     }
 }

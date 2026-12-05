@@ -4089,3 +4089,7 @@ mod replay_tests {
         assert_eq!(w.sync_log.oldest_sequence(), Some(41));
     }
 }
+
+#[cfg(test)]
+#[path = "worker_wire_tests.rs"]
+mod wire_tests;

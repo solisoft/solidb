@@ -98,6 +98,25 @@ async fn the_writer_decides_placement_and_the_others_ask_it() {
         published.assignments
     );
 
+    // Back down to 2, asked of the writer itself: the shard that goes is
+    // emptied into the others, wherever they live, and nothing is lost.
+    for n in &nodes {
+        n.db("d")
+            .get_collection("c")
+            .unwrap()
+            .set_shard_config(&config(2, 1, "_key"))
+            .unwrap();
+    }
+    w.coord.rebalance().await.unwrap();
+    let shrunk = w.coord.get_shard_table("d", "c").unwrap();
+    assert_eq!(shrunk.num_shards, 2);
+    assert!(shrunk.version > published.version);
+    for i in 0..40 {
+        let k = format!("p{i}");
+        assert_eq!(w.coord.get("d", "c", &k).await.unwrap()["i"], i, "{k}");
+    }
+    assert_eq!(w.coord.get_total_count("d", "c", None).await.unwrap(), 40);
+
     // The follower taken out of placement: its shards move to the writer.
     let removed = w.coord.decommission(&f.id).await.unwrap();
     assert_eq!(removed, f.id);

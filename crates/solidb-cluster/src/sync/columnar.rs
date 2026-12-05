@@ -1018,3 +1018,185 @@ mod apply_tests {
         apply_drop_index(&db, "c", "sensor").unwrap();
     }
 }
+
+#[cfg(test)]
+mod branch_and_index_tests {
+    use super::*;
+    use crate::storage::columnar::{BuildState, ColumnarIndexType};
+    use serde_json::json;
+
+    struct Fixture {
+        db: Database,
+        log: SyncLog,
+        _storage: crate::storage::StorageEngine,
+        _tmp: tempfile::TempDir,
+    }
+
+    fn fixture() -> Fixture {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let storage =
+            crate::storage::StorageEngine::new(tmp.path().join("data").to_str().unwrap()).unwrap();
+        storage.create_database("m".to_string()).unwrap();
+        let log = SyncLog::new(
+            "n".to_string(),
+            tmp.path().join("log").to_str().unwrap(),
+            64,
+        )
+        .unwrap();
+        Fixture {
+            db: storage.get_database("m").unwrap(),
+            log,
+            _storage: storage,
+            _tmp: tmp,
+        }
+    }
+
+    fn columns() -> Vec<ColumnDef> {
+        serde_json::from_value(json!([
+            {"name": "sensor", "data_type": "string", "nullable": false},
+            {"name": "v", "data_type": "float64", "nullable": true},
+        ]))
+        .unwrap()
+    }
+
+    fn rows(n: usize, sensor: &str) -> Vec<serde_json::Value> {
+        (0..n)
+            .map(|i| json!({"sensor": sensor, "v": i as f64}))
+            .collect()
+    }
+
+    fn logged(log: &SyncLog, op: Operation, collection: &str) -> usize {
+        log.get_entries_after(0, 10_000)
+            .into_iter()
+            .filter(|e| e.operation == op && e.collection == collection)
+            .count()
+    }
+
+    #[test]
+    fn a_branch_starts_from_a_tag_and_its_writes_stay_local() {
+        let f = fixture();
+        create(&f.db, Some(&f.log), "m1", columns(), CompressionType::None).unwrap();
+        insert(&f.db, Some(&f.log), "m1", rows(3, "a")).unwrap();
+        let parent = ColumnarCollection::load("m1".to_string(), "m", f.db.db_arc()).unwrap();
+        parent.create_tag("v1").unwrap();
+        insert(&f.db, Some(&f.log), "m1", rows(2, "b")).unwrap();
+
+        // From the tag: the rows it saw, not those written since.
+        let at_v1 = create_branch(&f.db, "m1", "m1_v1", Some("v1")).unwrap();
+        assert!(at_v1.is_branch());
+        assert_eq!(at_v1.count(), 3);
+        // From now: a tag is taken for it.
+        let now = create_branch(&f.db, "m1", "m1_now", None).unwrap();
+        assert_eq!(now.count(), 5);
+
+        // A branch's writes are not logged: its peers have no branch.
+        let before = logged(&f.log, Operation::ColumnarInsert, "m1_v1");
+        insert(&f.db, Some(&f.log), "m1_v1", rows(4, "c")).unwrap();
+        assert_eq!(logged(&f.log, Operation::ColumnarInsert, "m1_v1"), before);
+        assert_eq!(
+            ColumnarCollection::load("m1_v1".to_string(), "m", f.db.db_arc())
+                .unwrap()
+                .count(),
+            7
+        );
+        // The parent is untouched (read through a fresh handle: one loaded
+        // earlier keeps the metadata it was loaded with).
+        let parent = ColumnarCollection::load("m1".to_string(), "m", f.db.db_arc()).unwrap();
+        assert_eq!(parent.count(), 5);
+
+        // A branch of a branch, a name taken, an unknown tag: refused.
+        let e = create_branch(&f.db, "m1_v1", "deeper", None).unwrap_err();
+        assert!(e.to_string().contains("is a branch"), "{e}");
+        assert!(create_branch(&f.db, "m1", "m1_now", None).is_err());
+        f.db.create_collection("docs".to_string(), None).unwrap();
+        assert!(matches!(
+            create_branch(&f.db, "m1", "docs", None),
+            Err(DbError::CollectionAlreadyExists(_))
+        ));
+        assert!(create_branch(&f.db, "m1", "m1_x", Some("no-such-tag")).is_err());
+        assert!(f.db.get_collection("m1_x").is_err());
+        assert!(create_branch(&f.db, "missing", "b", None).is_err());
+    }
+
+    #[test]
+    fn a_retention_prunes_rows_older_than_it() {
+        let f = fixture();
+        create(&f.db, Some(&f.log), "r", columns(), CompressionType::None).unwrap();
+        insert(&f.db, Some(&f.log), "r", rows(6, "a")).unwrap();
+        // Without a retention nothing goes.
+        assert_eq!(prune(&f.db, "r").unwrap(), 0);
+        set_retention(&f.db, Some(&f.log), "r", Some(1)).unwrap();
+        // Once the rows are more than a second old they go, all of them.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut pruned = 0;
+        while pruned < 6 {
+            assert!(std::time::Instant::now() < deadline, "pruned {pruned} of 6");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            pruned += prune(&f.db, "r").unwrap();
+        }
+        assert_eq!(pruned, 6);
+        assert_eq!(
+            ColumnarCollection::load("r".to_string(), "m", f.db.db_arc())
+                .unwrap()
+                .count(),
+            0
+        );
+        assert!(prune(&f.db, "missing").is_err());
+    }
+
+    #[test]
+    fn an_index_built_in_the_background_is_logged_and_rebuilt_on_demand() {
+        let f = fixture();
+        create(&f.db, Some(&f.log), "i", columns(), CompressionType::None).unwrap();
+        insert(&f.db, Some(&f.log), "i", rows(50, "s")).unwrap();
+
+        let build = start_index_build(
+            &f.db,
+            Some(&f.log),
+            "i",
+            "sensor",
+            ColumnarIndexType::Hash,
+            false,
+        )
+        .unwrap();
+        assert_eq!(build.column, "sensor");
+        assert_eq!(logged(&f.log, Operation::ColumnarCreateIndex, "i"), 1);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while build.state() == BuildState::Building {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the build never ended"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(build.state(), BuildState::Done);
+        let col = ColumnarCollection::load("i".to_string(), "m", f.db.db_arc()).unwrap();
+        assert!(col.has_index("sensor"));
+
+        // Rebuilt in place: local, not logged again.
+        rebuild_index(&f.db, Some(&f.log), "i", "sensor", ColumnarIndexType::Hash).unwrap();
+        assert_eq!(logged(&f.log, Operation::ColumnarCreateIndex, "i"), 1);
+        assert!(col.has_index("sensor"));
+        // A column without an index gets one, and that is logged.
+        rebuild_index(&f.db, Some(&f.log), "i", "v", ColumnarIndexType::Sorted).unwrap();
+        let col = ColumnarCollection::load("i".to_string(), "m", f.db.db_arc()).unwrap();
+        assert!(col.has_index("v"));
+        assert_eq!(logged(&f.log, Operation::ColumnarCreateIndex, "i"), 2);
+
+        for e in [
+            start_index_build(
+                &f.db,
+                Some(&f.log),
+                "missing",
+                "sensor",
+                ColumnarIndexType::Hash,
+                false,
+            )
+            .err()
+            .unwrap(),
+            rebuild_index(&f.db, None, "missing", "sensor", ColumnarIndexType::Hash).unwrap_err(),
+        ] {
+            assert!(e.to_string().contains("missing"), "{e}");
+        }
+    }
+}
