@@ -184,8 +184,12 @@ impl StreamTask {
                         // A sliding window keeps only the last `window_duration`
                         // of events. Pruning on arrival is not enough: with no
                         // new events, expired ones would still be aggregated.
+                        // The window ending at `next_window_end` holds what
+                        // arrived after `next_window_end - size`: cutting at
+                        // `now - size` dropped what arrived at its start, as
+                        // the timer wakes after the end.
                         if matches!(self.window_type, WindowType::Sliding) {
-                            self.prune_older_than(Utc::now() - self.window_duration);
+                            self.prune_older_than(self.next_window_end - self.window_duration);
                         }
                         if !self.buffer.is_empty() {
                             if let Err(e) = self.process_window().await {
