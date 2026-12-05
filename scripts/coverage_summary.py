@@ -130,7 +130,17 @@ def main():
             f"| `{name}` | {p['files']} | {ln} | {line_pct:.1f}{mark} | {pct(*p['regions']):.1f} | "
             f"{pct(*p['functions']):.1f} | {'' if floor is None else f'{floor:.1f}'} |"
         )
-    out.append(f"| **total** | {len(files)} | {total[1]} | **{pct(*total):.1f}** | | | |")
+    # `total` in the floors file is the floor of the whole (card #1246: 90).
+    total_pct = pct(*total)
+    total_floor = floors.get("total")
+    total_mark = ""
+    if total_floor is not None and total_pct + 1e-9 < total_floor:
+        failures.append(("total", total_pct, total_floor))
+        total_mark = " ❌"
+    out.append(
+        f"| **total** | {len(files)} | {total[1]} | **{total_pct:.1f}**{total_mark} | | | "
+        f"{'' if total_floor is None else f'{total_floor:.1f}'} |"
+    )
 
     # The files where an hour of tests buys the most: many uncovered lines.
     weak = sorted(files, key=lambda f: -(f[2]["lines"]["count"] - f[2]["lines"]["covered"]))
@@ -147,6 +157,8 @@ def main():
         with open(FLOORS, "w") as f:
             f.write("# Line-coverage floors per part, checked by scripts/coverage_summary.py --check\n")
             f.write("# in the nightly workflow. Written at the measured figure minus one point.\n")
+            f.write("# `total` is the whole, kept at 90 (card #1246) and never lowered.\n")
+            f.write(f"total {max(90.0, floors.get('total', 0.0)):.1f}\n")
             for name in sorted(parts):
                 f.write(f"{name} {max(0.0, pct(*parts[name]['lines']) - 1):.1f}\n")
         print(f"\nfloors written to {FLOORS}", file=sys.stderr)
