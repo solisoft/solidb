@@ -969,4 +969,74 @@ mod tests {
         assert!(UserClient::with_key("not a url", "sk_x").is_err());
         assert!(UserClient::login("::", "a", "b").is_err());
     }
+
+    /// The write calls send what the server expects, with the JWT as a
+    /// bearer token.
+    #[test]
+    fn password_and_creation_calls() {
+        let mock = Mock::start(|req: &Req| match (req.method.as_str(), req.path.as_str()) {
+            ("POST", "/_api/auth/users") | ("PUT", _) => (200, "{}".into()),
+            _ => (404, json!({"error": "no route"}).to_string()),
+        });
+        let client = UserClient::with_key(&mock.url, "jwt.token.here").unwrap();
+        client.create_user("bo", "pw1").unwrap();
+        client.set_password("bo", "pw2").unwrap();
+        client.change_own_password("old", "new").unwrap();
+        let reqs = mock.requests();
+        assert_eq!(reqs.len(), 3);
+        assert_eq!(reqs[0].json(), json!({"username": "bo", "password": "pw1"}));
+        assert_eq!(reqs[1].path, "/_api/auth/users/bo/password");
+        assert_eq!(reqs[1].json(), json!({"password": "pw2"}));
+        assert_eq!(reqs[2].path, "/_api/auth/password");
+        assert_eq!(
+            reqs[2].json(),
+            json!({"current_password": "old", "new_password": "new"})
+        );
+        assert!(reqs
+            .iter()
+            .all(|r| r.headers.get("authorization").map(String::as_str)
+                == Some("Bearer jwt.token.here")));
+        let err = client.grant("bo", "editor", None).unwrap_err();
+        assert!(err.to_string().contains("no route"), "{err}");
+    }
+
+    /// Without --password-stdin and without a terminal there is nobody to
+    /// prompt: create and passwd refuse rather than hang.
+    #[test]
+    fn new_passwords_need_a_terminal_or_stdin() {
+        use std::io::IsTerminal;
+        if std::io::stdin().is_terminal() || std::io::stderr().is_terminal() {
+            return; // run by hand in a terminal: the prompt would wait
+        }
+        let mock = Mock::start(users_api);
+        let key = Some("sk_admin");
+        for command in [
+            UserCommand::Create {
+                username: "new".into(),
+                role: None,
+                database: None,
+                password_stdin: false,
+            },
+            UserCommand::Passwd {
+                username: Some("al".into()),
+                password_stdin: false,
+            },
+        ] {
+            let err = run(&mock, key, None, command).unwrap_err();
+            assert!(err.to_string().contains("No terminal"), "{err}");
+        }
+        // Your own password needs a login, not an API key.
+        let err = run(
+            &mock,
+            key,
+            None,
+            UserCommand::Passwd {
+                username: None,
+                password_stdin: false,
+            },
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("needs a login"), "{err}");
+        assert_eq!(mock.hits("POST", "/_api/auth/users"), 0);
+    }
 }

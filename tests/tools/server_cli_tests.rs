@@ -138,10 +138,7 @@ fn the_server_refuses_what_it_cannot_start_with() {
         );
     };
     refused(&["--block-cache", "12XB"], "12XB");
-    refused(
-        &["--write-buffer-size", "99999999999GB"],
-        "overflows",
-    );
+    refused(&["--write-buffer-size", "99999999999GB"], "overflows");
     refused(&["--peer", "127.0.0.1:1"], "keyfile");
 }
 

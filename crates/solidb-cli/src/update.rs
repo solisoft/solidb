@@ -493,4 +493,55 @@ mod tests {
         assert!(execute_with(&failing.url, "1.0.0", dir.path(), true).is_err());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
+
+    /// A failed move puts the previous binary back.
+    #[test]
+    fn a_failed_replacement_restores_the_old_binary() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("solidb");
+        std::fs::write(&dest, b"old binary").unwrap();
+        let missing = dir.path().join("not-extracted");
+        assert!(replace_binary(&missing, &dest).is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"old binary");
+        assert!(!dest.with_extension("old").exists());
+    }
+
+    /// `execute` reads its listing URL from `SOLIDB_UPDATE_URL`: process-wide,
+    /// so it runs in a child process, against a port nobody listens on, so
+    /// that nothing can be installed over the test binary.
+    #[test]
+    fn execute_reads_its_settings_from_the_environment() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "update::tests::execute_child",
+                "--ignored",
+                "--test-threads=1",
+            ])
+            .env("SOLIDB_UPDATE_URL", "http://127.0.0.1:1/releases")
+            .env("SOLIDB_UPDATE_UNVERIFIED", "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            stdout.contains("1 passed"),
+            "the child did not run:\n{stdout}"
+        );
+    }
+
+    #[test]
+    #[ignore = "run by execute_reads_its_settings_from_the_environment"]
+    fn execute_child() {
+        if std::env::var("SOLIDB_UPDATE_URL").as_deref() != Ok("http://127.0.0.1:1/releases") {
+            return;
+        }
+        let err = execute().unwrap_err();
+        let text = format!("{err:#}");
+        assert!(text.contains("127.0.0.1:1"), "{text}");
+    }
 }

@@ -870,4 +870,60 @@ mod tests {
         press(&mut app, KeyCode::Enter);
         assert_eq!(app.ctx.current_view, CurrentView::Databases);
     }
+
+    /// The global shortcuts as `handle_key` takes them, with a collection
+    /// chosen so that switching views refreshes them.
+    #[test]
+    fn global_shortcuts_switch_refresh_and_quit() {
+        let mock = Mock::start(solidb_like);
+        let mut app = App::new(&args(&mock.url, "shop", None)).unwrap();
+        app.ctx.current_collection = Some("users".to_string());
+        let none = KeyModifiers::NONE;
+
+        assert!(app.handle_key(KeyCode::Char('?'), none));
+        assert!(app.ctx.show_help);
+        assert!(app.handle_key(KeyCode::Esc, none));
+        assert!(!app.ctx.show_help);
+        // '?' twice toggles it back off.
+        app.handle_key(KeyCode::Char('?'), none);
+        app.handle_key(KeyCode::Char('?'), none);
+        assert!(!app.ctx.show_help);
+
+        assert!(app.handle_key(KeyCode::Char('2'), none));
+        assert_eq!(app.ctx.current_view, CurrentView::Documents);
+        assert!(app.handle_key(KeyCode::Char('3'), none));
+        assert_eq!(app.ctx.current_view, CurrentView::Query);
+        assert!(app.query_view.is_editing());
+        // While editing, digits and '?' are typed, not shortcuts.
+        assert!(!app.handle_key(KeyCode::Char('1'), none));
+        assert!(!app.handle_key(KeyCode::Char('?'), none));
+        assert_eq!(app.ctx.current_view, CurrentView::Query);
+        press(&mut app, KeyCode::Esc);
+
+        // View changes refresh what has a collection to show.
+        for view in [CurrentView::Databases, CurrentView::Query] {
+            app.ctx.current_view = view;
+            app.next_view();
+            let s = screen(&mut app);
+            assert!(s.contains("users"), "{s}");
+        }
+        assert_eq!(app.ctx.current_view, CurrentView::Indexes);
+        app.ctx.current_view = CurrentView::Databases;
+        app.prev_view();
+        assert_eq!(app.ctx.current_view, CurrentView::Cluster);
+
+        // Ctrl+R refreshes whichever view is shown.
+        for view in CurrentView::all() {
+            app.ctx.current_view = view;
+            app.ctx.status_message = None;
+            assert!(app.handle_key(KeyCode::Char('r'), KeyModifiers::CONTROL));
+            assert_eq!(app.ctx.status_message.as_deref(), Some("Refreshed"));
+        }
+
+        // Ctrl+C quits from anywhere, even while editing a query.
+        app.ctx.current_view = CurrentView::Query;
+        app.query_view.enter_editing();
+        assert!(on_key(&mut app, KeyCode::Char('c'), KeyModifiers::CONTROL));
+        assert!(app.ctx.should_quit);
+    }
 }

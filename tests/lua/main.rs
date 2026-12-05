@@ -8,6 +8,8 @@ mod cli_lua_test_runner;
 mod lua_collection_helpers_tests;
 mod lua_crypto_tests;
 mod lua_db_globals_tests;
+mod lua_edges_tests;
+mod lua_env_child_tests;
 mod lua_error_handling_tests;
 mod lua_files_tests;
 mod lua_http_helpers_tests;

@@ -17,12 +17,12 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;
 
-type Client =
+pub(crate) type Client =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// Serve `code` as a WebSocket script; returns the URL and a receiver for
 /// each connection's `execute_ws` outcome.
-async fn serve(
+pub(crate) async fn serve(
     engine: ScriptEngine,
     code: &str,
 ) -> (String, mpsc::UnboundedReceiver<Result<(), String>>) {
@@ -52,7 +52,7 @@ async fn serve(
     (format!("ws://{addr}/ws"), rx)
 }
 
-async fn connect(url: &str) -> Client {
+pub(crate) async fn connect(url: &str) -> Client {
     let (client, _) = tokio_tungstenite::connect_async(url)
         .await
         .expect("ws connect");
@@ -60,7 +60,7 @@ async fn connect(url: &str) -> Client {
 }
 
 /// The next text frame, skipping pings and pongs.
-async fn next_text(client: &mut Client) -> String {
+pub(crate) async fn next_text(client: &mut Client) -> String {
     loop {
         let msg = tokio::time::timeout(Duration::from_secs(10), client.next())
             .await
@@ -75,7 +75,9 @@ async fn next_text(client: &mut Client) -> String {
     }
 }
 
-async fn outcome(rx: &mut mpsc::UnboundedReceiver<Result<(), String>>) -> Result<(), String> {
+pub(crate) async fn outcome(
+    rx: &mut mpsc::UnboundedReceiver<Result<(), String>>,
+) -> Result<(), String> {
     tokio::time::timeout(Duration::from_secs(10), rx.recv())
         .await
         .expect("script did not finish")

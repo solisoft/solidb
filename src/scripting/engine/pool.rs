@@ -374,7 +374,7 @@ impl LuaPool {
         // 5. Setup string library extensions (regex, slugify, truncate, split, trim, pad_*)
         lua_globals::setup_string_extensions(lua)?;
 
-        // 6. Setup table library extensions (deep_merge, keys, values, contains, filter, map)
+        // 6. Setup table.deep_merge (the other helpers are the pure-Lua ones below)
         lua_globals::setup_table_lib_extensions(lua)?;
 
         // 7. Setup pure Lua table extensions (sorted, merge, find, reverse, slice, len)
