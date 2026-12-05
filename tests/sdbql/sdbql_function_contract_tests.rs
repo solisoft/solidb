@@ -1687,5 +1687,84 @@ fn mutations_answer_their_contract() {
         ("REMOVE {_key: 'a'} IN muts RETURN OLD.v", ok(json!(10))),
     ];
     let wrong = check_rows(&engine, &rows);
-    assert!(wrong.is_empty(), "{} of {} rows:\n{}", wrong.len(), rows.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} of {} rows:\n{}",
+        wrong.len(),
+        rows.len(),
+        wrong.join("\n")
+    );
+}
+
+/// Traversals over a document collection used as edges, which is not
+/// indexed on its own: through the adjacency map, a single-field index,
+/// and ids written with their database.
+#[test]
+fn traversals_over_unindexed_and_single_indexed_edges() {
+    use solidb::IndexType;
+    let tmp = TempDir::new().unwrap();
+    let engine = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+    engine.create_database("gdb".to_string()).unwrap();
+    let db = engine.get_database("gdb").unwrap();
+    db.create_collection("v".to_string(), None).unwrap();
+    db.create_collection("rels".to_string(), None).unwrap();
+    db.create_collection("links1".to_string(), None).unwrap();
+    let v = db.get_collection("v").unwrap();
+    for k in ["a", "b", "c", "d"] {
+        v.insert(json!({"_key": k})).unwrap();
+    }
+    let rels = db.get_collection("rels").unwrap();
+    let links1 = db.get_collection("links1").unwrap();
+    for (from, to) in [("v/a", "v/b"), ("v/b", "v/c"), ("gdb:v/c", "gdb:v/d")] {
+        rels.insert(json!({"_from": from, "_to": to})).unwrap();
+        links1.insert(json!({"_from": from, "_to": to})).unwrap();
+    }
+    // `links1` is indexed on each end alone, never on the pair.
+    links1
+        .create_index(
+            "f".into(),
+            vec!["_from".into()],
+            IndexType::Persistent,
+            false,
+        )
+        .unwrap();
+    links1
+        .create_index("t".into(), vec!["_to".into()], IndexType::Persistent, false)
+        .unwrap();
+
+    let run = |q: &str, rows: usize| -> Result<Vec<Value>, String> {
+        QueryExecutor::with_database(&engine, "gdb".to_string())
+            .with_max_intermediate_rows(rows)
+            .execute(&parse(q).unwrap())
+            .map_err(|e| e.to_string())
+    };
+    for coll in ["rels", "links1"] {
+        for (q, want) in [
+            (
+                format!("FOR x IN 1..3 OUTBOUND 'v/a' {coll} RETURN x._key"),
+                json!(["b", "c", "d"]),
+            ),
+            (
+                format!("FOR x IN 1..3 INBOUND 'v/d' {coll} RETURN x._key"),
+                json!(["c", "b", "a"]),
+            ),
+            (
+                format!("FOR x IN 1..1 ANY 'v/b' {coll} SORT x._key RETURN x._key"),
+                json!(["a", "c"]),
+            ),
+            (
+                format!("FOR x, e IN 1..1 OUTBOUND 'v/c' {coll} RETURN e._to"),
+                json!(["gdb:v/d"]),
+            ),
+        ] {
+            let got = run(&q, 10_000).unwrap_or_else(|e| panic!("{q}: {e}"));
+            assert_eq!(Value::Array(got), want, "{q}");
+        }
+    }
+    // Without an index, the adjacency map is bounded by the row ceiling.
+    let e = run("FOR x IN 1..2 OUTBOUND 'v/a' rels RETURN x", 2).unwrap_err();
+    assert!(
+        e.contains("has more than 2 edges and no _from/_to index"),
+        "{e}"
+    );
 }
