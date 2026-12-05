@@ -31,7 +31,18 @@ eval "$(cargo llvm-cov show-env --sh 2>/dev/null)"
 # process.
 export __CARGO_LLVM_COV_RUSTC_WRAPPER_RUSTFLAGS="$__CARGO_LLVM_COV_RUSTC_WRAPPER_RUSTFLAGS"$'\x1f'"-Cllvm-args=-runtime-counter-relocation"
 export LLVM_PROFILE_FILE="$CARGO_LLVM_COV_TARGET_DIR/solidb-%p%c.profraw"
-cargo llvm-cov clean --workspace
+# A target/ restored from CI's cache has no CACHEDIR.TAG, and `clean` then
+# refuses it: the previous run's profiles and instrumented objects stayed,
+# and llvm-cov dropped the counts of 1,301 functions whose stale record it
+# met first ("mismatched data"). The tag lets it clean; a failure stops.
+mkdir -p "$CARGO_LLVM_COV_TARGET_DIR"
+[ -f "$CARGO_LLVM_COV_TARGET_DIR/CACHEDIR.TAG" ] ||
+  printf 'Signature: 8a477f597d28d172789f06886806bc55\n' >"$CARGO_LLVM_COV_TARGET_DIR/CACHEDIR.TAG"
+cargo llvm-cov clean --workspace || {
+  echo "[coverage] cannot clean $CARGO_LLVM_COV_TARGET_DIR" >&2
+  exit 1
+}
+rm -f "$CARGO_LLVM_COV_TARGET_DIR"/*.profraw
 
 status=0
 step() { # name, command...
