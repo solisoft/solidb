@@ -460,15 +460,265 @@ impl SyncManager {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::sync::store::LocalStore;
-    use std::path::PathBuf;
+    use serde_json::json;
 
-    #[allow(dead_code)]
-    fn create_test_store() -> LocalStore {
-        let temp_path = PathBuf::from(format!("/tmp/test_sync_{}.db", uuid::Uuid::new_v4()));
-        LocalStore::open(&temp_path, "test-device".to_string()).unwrap()
+    /// A manager over a store in its own temporary directory. The HTTP
+    /// client points nowhere: nothing here reaches a server.
+    fn manager(config: SyncConfig) -> (tempfile::TempDir, SyncManager) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = LocalStore::open(dir.path().join("sync.db"), "dev-1".to_string()).unwrap();
+        let client = HttpClient::new("http://127.0.0.1:1");
+        (dir, SyncManager::new(store, client, config))
     }
 
-    // Note: These tests would require mocking the HttpClient
-    // For now, we just test the structure compiles
+    fn manual() -> SyncConfig {
+        SyncConfig {
+            auto_sync: false,
+            collections: vec!["seeded".to_string()],
+            ..SyncConfig::default()
+        }
+    }
+
+    /// Wait (at most 5 s) until `check` holds on the manager's store.
+    async fn until_store(m: &SyncManager, check: impl Fn(&LocalStore) -> bool) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if check(&*m.local_store.lock().await) {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "condition not reached in 5 s"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[test]
+    fn the_default_config_syncs_everything_every_30_seconds() {
+        let c = SyncConfig::default();
+        assert_eq!(c.sync_interval_secs, 30);
+        assert_eq!(c.batch_size, 100);
+        assert_eq!(c.max_retries, 5);
+        assert!(c.auto_sync);
+        assert!(c.collections.is_empty());
+    }
+
+    #[tokio::test]
+    async fn saved_documents_are_read_back_and_queued_as_changes() {
+        let (_dir, m) = manager(manual());
+        assert_eq!(m.get_state().await, (None, 0));
+
+        m.save_document("users", "u1", &json!({"name": "Ann", "age": 31}))
+            .await
+            .unwrap();
+        // A document carrying its key is an update.
+        m.save_document(
+            "users",
+            "u2",
+            &json!({"_key": "u2", "name": "Bob", "age": 17}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(m.get_state().await, (None, 2));
+
+        assert_eq!(
+            m.get_document("users", "u1").await.unwrap(),
+            Some(json!({"name": "Ann", "age": 31}))
+        );
+        assert_eq!(m.get_document("users", "nobody").await.unwrap(), None);
+
+        let docs = m.query_documents("users").await.unwrap();
+        let keys: Vec<&str> = docs.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["u1", "u2"]);
+
+        let store = m.local_store.lock().await;
+        let ops: Vec<(String, String)> = store
+            .get_pending_changes()
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.document_key, c.operation))
+            .collect();
+        assert_eq!(
+            ops,
+            [
+                ("u1".to_string(), "INSERT".to_string()),
+                ("u2".to_string(), "UPDATE".to_string())
+            ]
+        );
+        // The version vector names this device.
+        let (_, vector) = store.get_document("users", "u1").unwrap().unwrap();
+        assert!(vector.starts_with("{\"dev-1\": "), "{vector}");
+    }
+
+    #[tokio::test]
+    async fn a_deleted_document_is_gone_locally_and_queued_as_a_delete() {
+        let (_dir, m) = manager(manual());
+        m.save_document("users", "u1", &json!({"name": "Ann"}))
+            .await
+            .unwrap();
+        m.delete_document("users", "u1").await.unwrap();
+        assert_eq!(m.get_document("users", "u1").await.unwrap(), None);
+        assert!(m.query_documents("users").await.unwrap().is_empty());
+        assert_eq!(m.get_state().await.1, 2);
+        let store = m.local_store.lock().await;
+        let last = store.get_pending_changes().unwrap().pop().unwrap();
+        assert_eq!(last.operation, "DELETE");
+        assert!(last.data.is_none());
+    }
+
+    #[tokio::test]
+    async fn sdbql_runs_against_the_local_documents() {
+        let (_dir, m) = manager(manual());
+        for (key, age) in [("a", 40), ("b", 12), ("c", 25)] {
+            m.save_document("people", key, &json!({"name": key, "age": age}))
+                .await
+                .unwrap();
+        }
+        let rows = m
+            .query(
+                "FOR p IN people FILTER p.age >= @min SORT p.age RETURN p.name",
+                Some(std::collections::HashMap::from([(
+                    "min".to_string(),
+                    json!(20),
+                )])),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rows, vec![json!("c"), json!("a")]);
+        assert!(m.query("FOR p IN", None).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn commands_before_start_are_dropped_quietly() {
+        let (_dir, m) = manager(manual());
+        // No background task yet: each is a no-op, not a hang or a panic.
+        m.sync_now().await;
+        m.subscribe("users", None).await;
+        m.unsubscribe("users").await;
+        m.set_online(false).await;
+        m.stop().await;
+        assert!(m
+            .local_store
+            .lock()
+            .await
+            .get_subscriptions()
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_background_task_subscribes_syncs_and_stops() {
+        let (_dir, mut m) = manager(manual());
+        let tx = m.start().await;
+
+        m.subscribe("users", Some("doc.age > 18")).await;
+        m.subscribe("orders", None).await;
+        until_store(&m, |s| s.get_subscriptions().unwrap().len() == 2).await;
+        assert_eq!(
+            m.local_store.lock().await.get_subscriptions().unwrap(),
+            vec![
+                ("orders".to_string(), None),
+                ("users".to_string(), Some("doc.age > 18".to_string()))
+            ]
+        );
+        assert_eq!(
+            m.state.read().await.active_collections,
+            ["seeded", "users", "orders"]
+        );
+        m.unsubscribe("orders").await;
+        until_store(&m, |s| s.get_subscriptions().unwrap().len() == 1).await;
+        assert_eq!(m.state.read().await.active_collections, ["seeded", "users"]);
+
+        // A manual sync drains the queue and records when it succeeded.
+        m.save_document("users", "u1", &json!({"n": 1}))
+            .await
+            .unwrap();
+        m.save_document("users", "u2", &json!({"n": 2}))
+            .await
+            .unwrap();
+        m.sync_now().await;
+        until_store(&m, |s| s.get_pending_changes().unwrap().is_empty()).await;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while m.get_state().await.0.is_none() {
+            assert!(std::time::Instant::now() < deadline, "no sync recorded");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        // The documents themselves stay.
+        assert_eq!(m.query_documents("users").await.unwrap().len(), 2);
+
+        m.set_online(false).await;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while *m.is_online.read().await {
+            assert!(std::time::Instant::now() < deadline, "still online");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        m.set_online(true).await;
+        m.stop().await;
+        // Once stopped, the task has dropped its receiver.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !tx.is_closed() {
+            assert!(std::time::Instant::now() < deadline, "task still running");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn the_periodic_sync_pushes_pending_changes_while_online() {
+        let config = SyncConfig {
+            sync_interval_secs: 1,
+            auto_sync: true,
+            ..SyncConfig::default()
+        };
+        let (_dir, mut m) = manager(config);
+        m.save_document("users", "u1", &json!({"n": 1}))
+            .await
+            .unwrap();
+        assert_eq!(m.get_state().await.1, 1);
+        m.start().await;
+        // The first tick fires at once.
+        until_store(&m, |s| s.get_pending_changes().unwrap().is_empty()).await;
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let (last, pending) = m.get_state().await;
+            if last.is_some() && pending == 0 {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "no periodic sync");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        m.stop().await;
+    }
+
+    #[tokio::test]
+    async fn the_periodic_sync_waits_while_offline() {
+        let config = SyncConfig {
+            sync_interval_secs: 1,
+            auto_sync: true,
+            ..SyncConfig::default()
+        };
+        let (_dir, m) = manager(config);
+        *m.is_online.write().await = false;
+        let mut m = m;
+        m.save_document("users", "u1", &json!({"n": 1}))
+            .await
+            .unwrap();
+        m.start().await;
+        // Two ticks pass (the immediate one and one a second later) and the
+        // change is still queued.
+        tokio::time::sleep(Duration::from_millis(1300)).await;
+        assert_eq!(
+            m.local_store
+                .lock()
+                .await
+                .get_pending_changes()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(m.get_state().await, (None, 1));
+        m.stop().await;
+    }
 }

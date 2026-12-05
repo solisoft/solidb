@@ -354,10 +354,17 @@ pub async fn handle_revoke_role(
                             .and_then(|v| v.as_str())
                             .map(|r| r == role)
                             .unwrap_or(false);
-                    if matches {
-                        if let Some(key) = doc.data.get("_key").and_then(|v| v.as_str()) {
-                            let _ = coll.delete(key);
-                        }
+                    // The key is the document's, not a field of its data:
+                    // reading `_key` from the data found nothing, so a
+                    // revoke deleted no assignment and the role stayed.
+                    if matches && coll.delete(&doc.key).is_ok() {
+                        handler.log_replication(
+                            "_system",
+                            crate::server::auth::USER_ROLES_COLL,
+                            crate::sync::protocol::Operation::Delete,
+                            &doc.key,
+                            None,
+                        );
                     }
                 }
                 crate::server::auth::AuthService::invalidate_user_roles_cache(&username);

@@ -345,3 +345,91 @@ mod tests {
         assert!(p.finish().is_err());
     }
 }
+
+#[cfg(test)]
+mod edge_tests {
+    use super::*;
+
+    #[test]
+    fn unreadable_lines_are_counted_and_skipped() {
+        let mut p = ExportStreamParser::default();
+        let items = p
+            .feed(
+                b"not json\n\
+                  {\"_type\":\"blob_chunk\",\"_chunk_index\":0}\n\
+                  {\"_type\":\"blob_chunk\",\"_doc_key\":\"k\",\"_chunk_index\":1,\"_blob_data\":\"!!\"}\n\
+                  {\"_type\":\"blob_chunk\",\"_doc_key\":\"k\",\"_chunk_index\":2}\n\
+                  {\"_key\":\"ok\"}\n",
+            )
+            .unwrap();
+        assert_eq!(
+            items,
+            vec![ExportItem::Doc(serde_json::json!({"_key": "ok"}))]
+        );
+        assert_eq!(p.malformed_lines, 4);
+    }
+
+    #[test]
+    fn a_base64_chunk_is_decoded() {
+        let mut p = ExportStreamParser::default();
+        let items = p
+            .feed(b"{\"_type\":\"blob_chunk\",\"_doc_key\":\"k\",\"_chunk_index\":3,\"_blob_data\":\"aGk=\"}\n")
+            .unwrap();
+        assert_eq!(
+            items,
+            vec![ExportItem::BlobChunk {
+                key: "k".into(),
+                index: 3,
+                data: b"hi".to_vec()
+            }]
+        );
+    }
+
+    #[test]
+    fn limits_are_enforced() {
+        let mut p = ExportStreamParser::new(8);
+        let e = p.feed(b"0123456789").unwrap_err();
+        assert!(e.contains("without a newline"), "{e}");
+        let mut p = ExportStreamParser::new(8);
+        let e = p.feed(b"0123456789\n").unwrap_err();
+        assert!(e.contains("exceeds 8"), "{e}");
+
+        let mut p = ExportStreamParser::default();
+        let header = format!(
+            "{{\"_type\":\"blob_chunk\",\"_doc_key\":\"k\",\"_chunk_index\":0,\"_data_length\":{}}}\n",
+            MAX_EXPORT_BLOB_CHUNK_BYTES + 1
+        );
+        assert!(p.feed(header.as_bytes()).unwrap_err().contains("exceeds"));
+        let mut p = ExportStreamParser::default();
+        let e = p
+            .feed(b"{\"_type\":\"blob_chunk\",\"_doc_key\":\"k\",\"_chunk_index\":99999999999}\n")
+            .unwrap_err();
+        assert!(e.contains("out of range"), "{e}");
+    }
+
+    #[test]
+    fn a_stream_cut_inside_a_chunk_is_an_error() {
+        let mut p = ExportStreamParser::default();
+        p.feed(b"{\"_type\":\"blob_chunk\",\"_doc_key\":\"k\",\"_chunk_index\":0,\"_data_length\":10}\nabc")
+            .unwrap();
+        let e = p.finish().unwrap_err();
+        assert!(e.contains("ended inside blob chunk for k"), "{e}");
+
+        // A header as the very last line, without its newline.
+        let mut p = ExportStreamParser::default();
+        p.feed(
+            b"{\"_type\":\"blob_chunk\",\"_doc_key\":\"k\",\"_chunk_index\":0,\"_data_length\":4}",
+        )
+        .unwrap();
+        let e = p.finish().unwrap_err();
+        assert!(e.contains("after a blob chunk header"), "{e}");
+
+        // A last document without a newline is kept.
+        let mut p = ExportStreamParser::default();
+        assert!(p.feed(b"{\"_key\":\"last\"}").unwrap().is_empty());
+        assert_eq!(
+            p.finish().unwrap(),
+            vec![ExportItem::Doc(serde_json::json!({"_key": "last"}))]
+        );
+    }
+}

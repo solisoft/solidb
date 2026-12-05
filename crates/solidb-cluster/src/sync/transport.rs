@@ -808,3 +808,346 @@ impl SyncServer {
         Ok(mac.finalize().into_bytes().to_vec())
     }
 }
+
+/// The replication transport between two endpoints in this process: the
+/// magic header, the HMAC challenge, then framed messages.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Keys {
+        dir: tempfile::TempDir,
+    }
+
+    impl Keys {
+        fn new() -> Self {
+            let dir = tempfile::TempDir::new().unwrap();
+            std::fs::write(dir.path().join("good.key"), b"the cluster key").unwrap();
+            std::fs::write(dir.path().join("other.key"), b"another key").unwrap();
+            Self { dir }
+        }
+        fn path(&self, name: &str) -> String {
+            self.dir.path().join(name).to_str().unwrap().to_string()
+        }
+    }
+
+    /// A free local address.
+    async fn free_address() -> String {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        l.local_addr().unwrap().to_string()
+    }
+
+    /// A server that authenticates every connection and answers each
+    /// message with a `HeartbeatAck` naming what it got; the outcome of
+    /// every handshake goes to the returned channel.
+    async fn echo_server(
+        keyfile: String,
+    ) -> (
+        String,
+        tokio::sync::mpsc::UnboundedReceiver<Result<(), String>>,
+    ) {
+        let addr = free_address().await;
+        let server = SyncServer::bind(&addr, keyfile.clone(), "srv".to_string())
+            .await
+            .unwrap();
+        assert_eq!(server.keyfile_path(), keyfile);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            loop {
+                match server.accept().await {
+                    Ok((mut stream, _peer)) => {
+                        let _ = tx.send(Ok(()));
+                        tokio::spawn(async move {
+                            while let Ok(msg) = ConnectionPool::read_message(&mut stream).await {
+                                let node_id = match msg {
+                                    SyncMessage::NodeLeave { node_id } => node_id,
+                                    SyncMessage::FullSyncDatabase { name } => {
+                                        format!("{} bytes", name.len())
+                                    }
+                                    other => format!("{other:?}").chars().take(20).collect(),
+                                };
+                                let ack = SyncMessage::HeartbeatAck { node_id };
+                                if ConnectionPool::write_message(&mut stream, &ack)
+                                    .await
+                                    .is_err()
+                                {
+                                    break;
+                                }
+                            }
+                        });
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Err(e.to_string()));
+                    }
+                }
+            }
+        });
+        (addr, rx)
+    }
+
+    #[tokio::test]
+    async fn a_peer_with_the_key_connects_and_exchanges_messages() {
+        let keys = Keys::new();
+        let (addr, mut handshakes) = echo_server(keys.path("good.key")).await;
+        let pool = ConnectionPool::new("client".to_string(), keys.path("good.key"));
+        assert!(!pool.is_connected(&addr).await);
+        pool.connect(&addr).await.unwrap();
+        assert_eq!(handshakes.recv().await.unwrap(), Ok(()));
+        assert!(pool.is_connected(&addr).await);
+        assert_eq!(pool.connected_peers().await, vec![addr.clone()]);
+        // Connected already: nothing new.
+        pool.connect(&addr).await.unwrap();
+
+        pool.send(
+            &addr,
+            &SyncMessage::NodeLeave {
+                node_id: "n7".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        match pool.receive(&addr).await.unwrap() {
+            SyncMessage::HeartbeatAck { node_id } => assert_eq!(node_id, "n7"),
+            other => panic!("{other:?}"),
+        }
+        // A message past the compression threshold goes compressed, and
+        // arrives whole.
+        let big = "x".repeat(COMPRESSION_THRESHOLD * 2);
+        pool.send(&addr, &SyncMessage::FullSyncDatabase { name: big.clone() })
+            .await
+            .unwrap();
+        match pool.receive(&addr).await.unwrap() {
+            SyncMessage::HeartbeatAck { node_id } => {
+                assert_eq!(node_id, format!("{} bytes", big.len()))
+            }
+            other => panic!("{other:?}"),
+        }
+
+        pool.drop_heartbeat_connection(&addr).await;
+        pool.disconnect(&addr).await;
+        assert!(!pool.is_connected(&addr).await);
+        assert!(matches!(
+            pool.send(
+                &addr,
+                &SyncMessage::NodeLeave {
+                    node_id: "x".into()
+                }
+            )
+            .await,
+            Err(TransportError::Disconnected)
+        ));
+        assert!(matches!(
+            pool.receive(&addr).await,
+            Err(TransportError::Disconnected)
+        ));
+        // Back with a backoff that succeeds at once.
+        pool.reconnect_with_backoff(&addr, 3).await.unwrap();
+        assert!(pool.is_connected(&addr).await);
+    }
+
+    #[tokio::test]
+    async fn a_peer_without_the_right_key_is_refused() {
+        let keys = Keys::new();
+        let (addr, mut handshakes) = echo_server(keys.path("good.key")).await;
+
+        // Another key: the server finds the HMAC wrong and hangs up.
+        let wrong = ConnectionPool::new("c".to_string(), keys.path("other.key"));
+        assert!(wrong.connect(&addr).await.is_err());
+        let refused = handshakes.recv().await.unwrap().unwrap_err();
+        assert!(refused.contains("Invalid HMAC"), "{refused}");
+        assert!(!wrong.is_connected(&addr).await);
+
+        // No key at all: refused before anything is sent.
+        let none = ConnectionPool::new("c".to_string(), String::new());
+        let e = none.connect(&addr).await.unwrap_err();
+        assert!(e.to_string().contains("Cluster keyfile required"), "{e}");
+        let _ = handshakes.recv().await;
+
+        // Not the sync protocol.
+        let mut raw = TcpStream::connect(&addr).await.unwrap();
+        raw.write_all(b"GET / HTTP/1.1").await.unwrap();
+        let refused = handshakes.recv().await.unwrap().unwrap_err();
+        assert!(refused.contains("Invalid protocol header"), "{refused}");
+
+        // The protocol, but no answer to the challenge.
+        let mut raw = TcpStream::connect(&addr).await.unwrap();
+        raw.write_all(b"solidb-sync-v1").await.unwrap();
+        assert!(matches!(
+            ConnectionPool::read_message(&mut raw).await.unwrap(),
+            SyncMessage::AuthChallenge { .. }
+        ));
+        ConnectionPool::write_message(
+            &mut raw,
+            &SyncMessage::NodeLeave {
+                node_id: "x".into(),
+            },
+        )
+        .await
+        .unwrap();
+        match ConnectionPool::read_message(&mut raw).await.unwrap() {
+            SyncMessage::AuthResult { success, message } => {
+                assert!(!success);
+                assert_eq!(message, "Expected AuthResponse");
+            }
+            other => panic!("{other:?}"),
+        }
+        let refused = handshakes.recv().await.unwrap().unwrap_err();
+        assert!(refused.contains("Expected AuthResponse"), "{refused}");
+    }
+
+    #[tokio::test]
+    async fn a_server_answering_out_of_turn_fails_the_client() {
+        let keys = Keys::new();
+        let addr = free_address().await;
+        let listener = TcpListener::bind(&addr).await.unwrap();
+        tokio::spawn(async move {
+            // First connection: no challenge, a result straight away.
+            let (mut s, _) = listener.accept().await.unwrap();
+            let mut magic = [0u8; 14];
+            s.read_exact(&mut magic).await.unwrap();
+            ConnectionPool::write_message(
+                &mut s,
+                &SyncMessage::AuthResult {
+                    success: true,
+                    message: "skip".into(),
+                },
+            )
+            .await
+            .unwrap();
+            // Second: a challenge, then a refusal.
+            let (mut s2, _) = listener.accept().await.unwrap();
+            s2.read_exact(&mut magic).await.unwrap();
+            ConnectionPool::write_message(
+                &mut s2,
+                &SyncMessage::AuthChallenge {
+                    challenge: vec![1; 32],
+                    timestamp: 0,
+                    nonce: vec![2; 16],
+                },
+            )
+            .await
+            .unwrap();
+            let _ = ConnectionPool::read_message(&mut s2).await.unwrap();
+            ConnectionPool::write_message(
+                &mut s2,
+                &SyncMessage::AuthResult {
+                    success: false,
+                    message: "go away".into(),
+                },
+            )
+            .await
+            .unwrap();
+            // Third: a challenge, then something else.
+            let (mut s3, _) = listener.accept().await.unwrap();
+            s3.read_exact(&mut magic).await.unwrap();
+            ConnectionPool::write_message(
+                &mut s3,
+                &SyncMessage::AuthChallenge {
+                    challenge: vec![1; 32],
+                    timestamp: 0,
+                    nonce: vec![2; 16],
+                },
+            )
+            .await
+            .unwrap();
+            let _ = ConnectionPool::read_message(&mut s3).await.unwrap();
+            ConnectionPool::write_message(
+                &mut s3,
+                &SyncMessage::NodeLeave {
+                    node_id: "?".into(),
+                },
+            )
+            .await
+            .unwrap();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        });
+        let pool = ConnectionPool::new("c".to_string(), keys.path("good.key"));
+        let e = pool.connect(&addr).await.unwrap_err();
+        assert!(e.to_string().contains("Expected AuthChallenge"), "{e}");
+        let e = pool.connect(&addr).await.unwrap_err();
+        assert_eq!(e.to_string(), "Authentication failed: go away");
+        let e = pool.connect(&addr).await.unwrap_err();
+        assert!(e.to_string().contains("Unexpected response"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn frames_out_of_bounds_are_refused() {
+        // A length past the ceiling, announced on the wire.
+        let (mut a, mut b) = tokio::io::duplex(64);
+        let mut header = vec![0u8];
+        header.extend_from_slice(&(MAX_MESSAGE_SIZE + 1).to_be_bytes());
+        a.write_all(&header).await.unwrap();
+        assert!(matches!(
+            ConnectionPool::read_message(&mut b).await,
+            Err(TransportError::MessageTooLarge(n)) if n == MAX_MESSAGE_SIZE + 1
+        ));
+        // A frame that is not a message.
+        let (mut a, mut b) = tokio::io::duplex(64);
+        a.write_all(&[0, 0, 0, 0, 3, 0xff, 0xff, 0xff])
+            .await
+            .unwrap();
+        assert!(matches!(
+            ConnectionPool::read_message(&mut b).await,
+            Err(TransportError::DecodeError(_))
+        ));
+        // A compressed frame that does not decompress.
+        let (mut a, mut b) = tokio::io::duplex(64);
+        a.write_all(&[1, 0, 0, 0, 3, 1, 2, 3]).await.unwrap();
+        assert!(matches!(
+            ConnectionPool::read_message(&mut b).await,
+            Err(TransportError::DecodeError(_))
+        ));
+        // Closed before the header is whole.
+        let (mut a, mut b) = tokio::io::duplex(64);
+        a.write_all(&[0, 0]).await.unwrap();
+        drop(a);
+        assert!(matches!(
+            ConnectionPool::read_message(&mut b).await,
+            Err(TransportError::IoError(_))
+        ));
+
+        // Nobody there: every attempt fails, then the backoff gives up.
+        let addr = free_address().await;
+        let pool = ConnectionPool::new("c".to_string(), String::new());
+        let e = pool.reconnect_with_backoff(&addr, 2).await.unwrap_err();
+        assert_eq!(e.to_string(), "Connection failed: Failed after 2 attempts");
+
+        for (e, text) in [
+            (TransportError::EncodeError("e".into()), "Encode error: e"),
+            (TransportError::DecodeError("d".into()), "Decode error: d"),
+            (
+                TransportError::MessageTooLarge(9),
+                "Message too large: 9 bytes",
+            ),
+            (TransportError::Disconnected, "Disconnected"),
+            (
+                TransportError::AuthFailed("a".into()),
+                "Authentication failed: a",
+            ),
+        ] {
+            assert_eq!(e.to_string(), text);
+        }
+        let io: TransportError = std::io::Error::other("boom").into();
+        assert_eq!(io.to_string(), "IO error: boom");
+    }
+
+    #[tokio::test]
+    async fn a_server_without_a_keyfile_refuses_everyone() {
+        let addr = free_address().await;
+        let server = SyncServer::bind(&addr, "/nonexistent/key".to_string(), "srv".into())
+            .await
+            .unwrap();
+        let accept = tokio::spawn(async move { server.accept().await.map(|_| ()) });
+        let mut raw = TcpStream::connect(&addr).await.unwrap();
+        raw.write_all(b"solidb-sync-v1").await.unwrap();
+        let e = accept.await.unwrap().unwrap_err();
+        assert!(e.to_string().contains("Cluster keyfile required"), "{e}");
+        // `authenticate_server` and the multiplexed form take the same path.
+        let (a, _b) = tokio::io::duplex(64);
+        let e = SyncServer::authenticate_standalone_skip_magic(Box::new(a), "")
+            .await
+            .err()
+            .unwrap();
+        assert!(e.to_string().contains("Cluster keyfile required"));
+    }
+}

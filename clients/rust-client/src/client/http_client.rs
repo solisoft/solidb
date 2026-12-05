@@ -3,10 +3,18 @@ use reqwest;
 use serde_json::Value;
 use std::time::Duration;
 
+/// A client of the server's HTTP API.
+///
+/// Every path here is one `server::routes` serves (they are exercised
+/// against a real router in `tests/driver_http_client_tests.rs`). Several
+/// used to name routes that do not exist (`/_api/query`,
+/// `/_api/transaction/begin`, `/health`, ...), so those calls could only
+/// fail.
 pub struct HttpClient {
     base_url: String,
     database: Option<String>,
     token: Option<String>,
+    api_key: Option<String>,
     client: reqwest::Client,
 }
 
@@ -23,6 +31,7 @@ impl HttpClient {
             base_url: base_url.to_string().trim_end_matches('/').to_string(),
             database: None,
             token: None,
+            api_key: None,
             client,
         }
     }
@@ -71,8 +80,15 @@ impl HttpClient {
         }
     }
 
+    /// Authenticate with a JWT (`Authorization: Bearer`).
     pub fn set_token(&mut self, token: &str) {
         self.token = Some(token.to_string());
+    }
+
+    /// Authenticate with an API key (`X-API-Key`). An API key is not a
+    /// JWT: sent as a bearer token it was refused.
+    pub fn set_api_key(&mut self, api_key: &str) {
+        self.api_key = Some(api_key.to_string());
     }
 
     fn get_headers(&self) -> reqwest::header::HeaderMap {
@@ -87,7 +103,36 @@ impl HttpClient {
                 format!("Bearer {}", token).parse().unwrap(),
             );
         }
+        if let Some(key) = self.api_key.as_deref().and_then(|k| k.parse().ok()) {
+            headers.insert("X-API-Key", key);
+        }
         headers
+    }
+
+    fn database(&self) -> Result<&str, DriverError> {
+        self.database
+            .as_deref()
+            .ok_or_else(|| DriverError::ProtocolError("No database specified".to_string()))
+    }
+
+    async fn send(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<reqwest::Response, DriverError> {
+        let url = format!("{}{}", self.base_url, path);
+        let mut request = self.client.request(method.parse().unwrap(), &url);
+        request = request.headers(self.get_headers());
+
+        if let Some(b) = body {
+            request = request.json(b);
+        }
+
+        request
+            .send()
+            .await
+            .map_err(|e| DriverError::ConnectionError(format!("HTTP request failed: {}", e)))
     }
 
     async fn request<T>(
@@ -99,19 +144,18 @@ impl HttpClient {
     where
         T: serde::de::DeserializeOwned,
     {
-        let url = format!("{}{}", self.base_url, path);
-        let mut request = self.client.request(method.parse().unwrap(), &url);
-        request = request.headers(self.get_headers());
+        let response = self.send(method, path, body).await?;
+        Self::read(method, path, response).await
+    }
 
-        if let Some(b) = body {
-            request = request.json(b);
-        }
-
-        let response = request
-            .send()
-            .await
-            .map_err(|e| DriverError::ConnectionError(format!("HTTP request failed: {}", e)))?;
-
+    async fn read<T>(
+        method: &str,
+        path: &str,
+        response: reqwest::Response,
+    ) -> Result<T, DriverError>
+    where
+        T: serde::de::DeserializeOwned,
+    {
         let status = response.status();
 
         if !status.is_success() {
@@ -158,7 +202,7 @@ impl HttpClient {
     pub async fn create_database(&self, name: &str) -> Result<(), DriverError> {
         self.request::<Value>(
             "POST",
-            "/_api/databases",
+            "/_api/database",
             Some(&serde_json::json!({"name": name})),
         )
         .await?;
@@ -169,9 +213,10 @@ impl HttpClient {
         &self,
         database: Option<&str>,
     ) -> Result<Vec<Value>, DriverError> {
-        let db = database
-            .or(self.database.as_deref())
-            .ok_or_else(|| DriverError::ProtocolError("No database specified".to_string()))?;
+        let db = match database {
+            Some(db) => db,
+            None => self.database()?,
+        };
         let response: Value = self
             .request("GET", &format!("/_api/database/{}/collection", db), None)
             .await?;
@@ -183,10 +228,7 @@ impl HttpClient {
     }
 
     pub async fn create_collection(&self, name: &str) -> Result<(), DriverError> {
-        let db = self
-            .database
-            .as_deref()
-            .ok_or_else(|| DriverError::ProtocolError("No database specified".to_string()))?;
+        let db = self.database()?;
         self.request::<Value>(
             "POST",
             &format!("/_api/database/{}/collection", db),
@@ -196,16 +238,15 @@ impl HttpClient {
         Ok(())
     }
 
+    /// Insert a document; the stored document is returned. A refusal (a
+    /// duplicate key, a schema) is an error, not the error's body.
     pub async fn insert(
         &self,
         collection: &str,
         document: Value,
         key: Option<&str>,
     ) -> Result<Value, DriverError> {
-        let db = self
-            .database
-            .as_deref()
-            .ok_or_else(|| DriverError::ProtocolError("No database specified".to_string()))?;
+        let db = self.database()?;
         let mut doc = document;
         if let Some(k) = key {
             if let Some(obj) = doc.as_object_mut() {
@@ -213,37 +254,22 @@ impl HttpClient {
             }
         }
         let path = format!("/_api/database/{}/document/{}", db, collection);
-        self.client
-            .post(format!("{}{}", self.base_url, path))
-            .headers(self.get_headers())
-            .json(&doc)
-            .send()
-            .await
-            .map_err(|e| DriverError::ConnectionError(format!("HTTP request failed: {}", e)))?
-            .json()
-            .await
-            .map_err(|e| DriverError::ProtocolError(format!("Failed to parse response: {}", e)))
+        self.request("POST", &path, Some(&doc)).await
     }
 
+    /// The document under `key`, or `None` when there is none.
     pub async fn get(&self, collection: &str, key: &str) -> Result<Option<Value>, DriverError> {
-        let db = self
-            .database
-            .as_deref()
-            .ok_or_else(|| DriverError::ProtocolError("No database specified".to_string()))?;
+        let db = self.database()?;
         let path = format!("/_api/database/{}/document/{}/{}", db, collection, key);
-        let response: Value = self
-            .client
-            .get(format!("{}{}", self.base_url, path))
-            .headers(self.get_headers())
-            .send()
-            .await
-            .map_err(|e| DriverError::ConnectionError(format!("HTTP request failed: {}", e)))?
-            .json()
-            .await
-            .map_err(|e| DriverError::ProtocolError(format!("Failed to parse response: {}", e)))?;
-        Ok(Some(response))
+        let response = self.send("GET", &path, None).await?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        Self::read("GET", &path, response).await.map(Some)
     }
 
+    /// Update the document under `key`: its fields merged into the stored
+    /// ones, or (`merge: false`) the whole document replaced.
     pub async fn update(
         &self,
         collection: &str,
@@ -251,52 +277,56 @@ impl HttpClient {
         document: Value,
         merge: bool,
     ) -> Result<(), DriverError> {
-        let db = self
-            .database
-            .as_deref()
-            .ok_or_else(|| DriverError::ProtocolError("No database specified".to_string()))?;
-        let payload = serde_json::json!({
-            "document": document,
-            "merge": merge
-        });
-        let path = format!("/_api/database/{}/document/{}/{}", db, collection, key);
-        self.request::<Value>("PUT", &path, Some(&payload)).await?;
+        let db = self.database()?;
+        let mut path = format!("/_api/database/{}/document/{}/{}", db, collection, key);
+        if !merge {
+            path.push_str("?replace=true");
+        }
+        self.request::<Value>("PUT", &path, Some(&document)).await?;
         Ok(())
     }
 
     pub async fn delete(&self, collection: &str, key: &str) -> Result<(), DriverError> {
-        let db = self
-            .database
-            .as_deref()
-            .ok_or_else(|| DriverError::ProtocolError("No database specified".to_string()))?;
-        let path = format!(
-            "/_api/database/{}/collection/{}/document/{}",
-            db, collection, key
-        );
-        self.request::<Value>("DELETE", &path, None).await?;
-        Ok(())
+        let db = self.database()?;
+        let path = format!("/_api/database/{}/document/{}/{}", db, collection, key);
+        let response = self.send("DELETE", &path, None).await?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let text = response.text().await.unwrap_or_default();
+        Err(DriverError::ServerError(format!(
+            "HTTP {} {}: {}",
+            status, path, text
+        )))
     }
 
+    /// A page of a collection's documents, in key order.
     pub async fn list(
         &self,
         collection: &str,
         limit: i32,
         offset: i32,
     ) -> Result<Vec<Value>, DriverError> {
-        let db = self
-            .database
-            .as_deref()
-            .ok_or_else(|| DriverError::ProtocolError("No database specified".to_string()))?;
-        let path = format!(
-            "/_api/database/{}/collection/{}/documents?limit={}&offset={}",
-            db, collection, limit, offset
-        );
-        let response: Value = self.request("GET", &path, None).await?;
-        Ok(response
-            .get("documents")
-            .and_then(|d| d.as_array())
-            .cloned()
-            .unwrap_or_default())
+        // SDBQL has no collection bind parameter: the name goes in the
+        // query, so only a plain collection name is taken.
+        let plain = !collection.is_empty()
+            && collection
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        if !plain {
+            return Err(DriverError::ProtocolError(format!(
+                "Invalid collection name: {collection:?}"
+            )));
+        }
+        self.query(
+            &format!("FOR d IN {collection} SORT d._key LIMIT @offset, @limit RETURN d"),
+            Some(serde_json::json!({
+                "offset": offset.max(0),
+                "limit": limit.max(0),
+            })),
+        )
+        .await
     }
 
     pub async fn query(
@@ -304,18 +334,18 @@ impl HttpClient {
         sdbql: &str,
         bind_vars: Option<Value>,
     ) -> Result<Vec<Value>, DriverError> {
-        let db = self
-            .database
-            .as_deref()
-            .ok_or_else(|| DriverError::ProtocolError("No database specified".to_string()))?;
-        let mut payload = serde_json::json!({
-            "database": db,
-            "sdbql": sdbql
-        });
+        let db = self.database()?;
+        let mut payload = serde_json::json!({ "query": sdbql });
         if let Some(bv) = bind_vars {
-            payload["bind_vars"] = bv;
+            payload["bindVars"] = bv;
         }
-        let response: Value = self.request("POST", "/_api/query", Some(&payload)).await?;
+        let response: Value = self
+            .request(
+                "POST",
+                &format!("/_api/database/{}/cursor", db),
+                Some(&payload),
+            )
+            .await?;
         Ok(response
             .get("result")
             .and_then(|r| r.as_array())
@@ -327,41 +357,42 @@ impl HttpClient {
         &self,
         isolation_level: Option<&str>,
     ) -> Result<String, DriverError> {
-        let db = self
-            .database
-            .as_deref()
-            .ok_or_else(|| DriverError::ProtocolError("No database specified".to_string()))?;
-        let mut payload = serde_json::json!({
-            "database": db
-        });
+        let db = self.database()?;
+        let mut payload = serde_json::json!({});
         if let Some(il) = isolation_level {
-            payload["isolation_level"] = serde_json::json!(il);
+            payload["isolationLevel"] = serde_json::json!(il);
         }
         let response: Value = self
-            .request("POST", "/_api/transaction/begin", Some(&payload))
+            .request(
+                "POST",
+                &format!("/_api/database/{}/transaction/begin", db),
+                Some(&payload),
+            )
             .await?;
         response
-            .get("tx_id")
+            .get("id")
             .and_then(|t| t.as_str())
             .map(|s| s.to_string())
-            .ok_or_else(|| DriverError::ProtocolError("No tx_id in response".to_string()))
+            .ok_or_else(|| DriverError::ProtocolError("No transaction id in response".to_string()))
     }
 
     pub async fn commit_transaction(&self, tx_id: &str) -> Result<(), DriverError> {
+        let db = self.database()?;
         self.request::<Value>(
             "POST",
-            "/_api/transaction/commit",
-            Some(&serde_json::json!({"tx_id": tx_id})),
+            &format!("/_api/database/{}/transaction/{}/commit", db, tx_id),
+            None,
         )
         .await?;
         Ok(())
     }
 
     pub async fn rollback_transaction(&self, tx_id: &str) -> Result<(), DriverError> {
+        let db = self.database()?;
         self.request::<Value>(
             "POST",
-            "/_api/transaction/rollback",
-            Some(&serde_json::json!({"tx_id": tx_id})),
+            &format!("/_api/database/{}/transaction/{}/rollback", db, tx_id),
+            None,
         )
         .await?;
         Ok(())
@@ -375,8 +406,9 @@ impl HttpClient {
         self.request("GET", "/_api/cluster/info", None).await
     }
 
+    /// Whether the server answers its health check.
     pub async fn ping(&self) -> Result<bool, DriverError> {
-        let response = self.request::<Value>("GET", "/health", None).await;
+        let response = self.request::<Value>("GET", "/_api/health", None).await;
         Ok(response.is_ok())
     }
 }

@@ -217,4 +217,30 @@ mod tests {
             assert!(ds.collection_exists("users"));
         }
     }
+
+    #[test]
+    fn collections_are_those_holding_live_documents() {
+        let (_dir, mut store) = create_test_store();
+        store
+            .put_document("users", "1", &json!({"n": 1}), "{}")
+            .unwrap();
+        store
+            .put_document("orders", "1", &json!({"n": 1}), "{}")
+            .unwrap();
+        store
+            .put_document("gone", "1", &json!({"n": 1}), "{}")
+            .unwrap();
+        store.delete_document("gone", "1", "{}").unwrap();
+        {
+            let ds = SqliteDataSource::new(&store);
+            let mut names = ds.list_collections();
+            names.sort();
+            assert_eq!(names, ["orders", "users"]);
+        }
+        // A scan returns non-object documents as they are.
+        store.put_document("raw", "1", &json!(7), "{}").unwrap();
+        let ds = SqliteDataSource::new(&store);
+        assert_eq!(ds.scan("raw", None), vec![json!(7)]);
+        assert_eq!(ds.get("raw", "1"), Some(json!(7)));
+    }
 }

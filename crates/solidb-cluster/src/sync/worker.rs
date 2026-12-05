@@ -3393,3 +3393,699 @@ mod tests {
         assert_eq!(&order[order.len() - 2..], ["origins", "complete"]);
     }
 }
+
+/// A log archive replayed over another node (`SyncWorker::replay`, the
+/// point-in-time restore): every operation the log carries, applied
+/// through the path a peer's entries take.
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+    use crate::storage::columnar::{
+        ColumnDef, ColumnarCollection, ColumnarIndexType, CompressionType,
+    };
+    use crate::sync::log::{LogEntry, SyncLog};
+    use serde_json::{json, Value};
+
+    struct Node {
+        storage: Arc<StorageEngine>,
+        _tmp: tempfile::TempDir,
+    }
+
+    fn node() -> Node {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let storage = StorageEngine::new(tmp.path().join("data").to_str().unwrap()).unwrap();
+        storage.initialize().unwrap();
+        Node {
+            storage: Arc::new(storage),
+            _tmp: tmp,
+        }
+    }
+
+    fn worker(n: &Node, id: &str) -> SyncWorker {
+        keyed_worker(n, id, String::new())
+    }
+
+    fn keyed_worker(n: &Node, id: &str, keyfile: String) -> SyncWorker {
+        let log = Arc::new(
+            SyncLog::new(
+                id.to_string(),
+                n._tmp.path().join("log").to_str().unwrap(),
+                64,
+            )
+            .unwrap(),
+        );
+        let state = Arc::new(SyncState::new(n.storage.clone(), id.to_string()));
+        let pool = Arc::new(ConnectionPool::new(id.to_string(), keyfile));
+        let (_tx, rx) = create_command_channel();
+        SyncWorker::new(
+            n.storage.clone(),
+            state,
+            pool,
+            log,
+            SyncConfig::default(),
+            rx,
+            id.to_string(),
+            String::new(),
+            "127.0.0.1:0".to_string(),
+        )
+    }
+
+    fn op(db: &str, coll: &str, operation: Operation, key: &str, data: Option<Value>) -> LogEntry {
+        LogEntry::new_op(
+            db,
+            coll,
+            operation,
+            key,
+            data.map(|d| serde_json::to_vec(&d).unwrap()),
+        )
+    }
+
+    /// What `log` holds after `after`.
+    fn since(log: &SyncLog, after: u64) -> Vec<LogEntry> {
+        log.get_entries_after(after, 100_000)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn documents_and_definitions_replay_onto_another_node() {
+        let (source, target) = (node(), node());
+        let log = SyncLog::new(
+            "src".to_string(),
+            source._tmp.path().join("srclog").to_str().unwrap(),
+            1000,
+        )
+        .unwrap();
+        let w = worker(&target, "dst");
+
+        let index = crate::storage::IndexSpec::Regular {
+            name: "by_n".to_string(),
+            fields: vec!["n".to_string()],
+            index_type: crate::storage::IndexType::Persistent,
+            unique: false,
+            sparse: false,
+        };
+        let fk = crate::storage::foreign_keys::ForeignKey {
+            name: "to_p".to_string(),
+            field: "parent".to_string(),
+            by: Default::default(),
+            references: "p".to_string(),
+            on_delete: Default::default(),
+            index: "by_parent".to_string(),
+            also: Vec::new(),
+        };
+        for e in [
+            op("d", "", Operation::CreateDatabase, "", None),
+            op(
+                "d",
+                "c",
+                Operation::CreateCollection,
+                "",
+                Some(json!({"type": "document"})),
+            ),
+            op("d", "p", Operation::CreateCollection, "", None),
+            op(
+                "d",
+                "sh",
+                Operation::CreateCollection,
+                "",
+                Some(
+                    json!({"type": "document", "shardConfig": {"num_shards": 2, "shard_key": "k", "replication_factor": 1}}),
+                ),
+            ),
+            op("d", "sh_s0", Operation::CreateCollection, "", None),
+            op("d", "doomed", Operation::CreateCollection, "", None),
+            op("gone", "", Operation::CreateDatabase, "", None),
+            op(
+                "d",
+                "c",
+                Operation::Insert,
+                "a",
+                Some(json!({"_key": "a", "n": 1})),
+            ),
+            op(
+                "d",
+                "c",
+                Operation::Insert,
+                "b",
+                Some(json!({"_key": "b", "n": 2})),
+            ),
+            op(
+                "d",
+                "c",
+                Operation::Update,
+                "b",
+                Some(json!({"_key": "b", "n": 3})),
+            ),
+            // A new database and collection, made by the write itself.
+            op(
+                "auto",
+                "made",
+                Operation::Insert,
+                "z",
+                Some(json!({"_key": "z"})),
+            ),
+            // A shard's copy and the node's own environment: not replicated.
+            op(
+                "d",
+                "sh_s0",
+                Operation::Insert,
+                "x",
+                Some(json!({"_key": "x"})),
+            ),
+            op(
+                "d",
+                "_env",
+                Operation::Insert,
+                "SECRET",
+                Some(json!({"_key": "SECRET"})),
+            ),
+            op("d", "c", Operation::Delete, "a", None),
+            op(
+                "d",
+                "c",
+                Operation::CreateIndex,
+                "by_n",
+                Some(serde_json::to_value(&index).unwrap()),
+            ),
+            op(
+                "d",
+                "c",
+                Operation::CreateForeignKey,
+                "to_p",
+                Some(serde_json::to_value(&fk).unwrap()),
+            ),
+            op(
+                "d",
+                "c",
+                Operation::SetFieldRules,
+                "",
+                Some(json!([{"field": "n", "required": true}])),
+            ),
+            op(
+                "d",
+                "c",
+                Operation::SetSchema,
+                "",
+                Some(
+                    json!({"name": "s", "schema": {"type": "object"}, "validation_mode": "lenient"}),
+                ),
+            ),
+            op(
+                "d",
+                "c",
+                Operation::SetVersioning,
+                "",
+                Some(json!({"enabled": true})),
+            ),
+            op(
+                "d",
+                "c",
+                Operation::SetVersionTag,
+                "",
+                Some(json!({"name": "t1", "micros": 77})),
+            ),
+            op(
+                "d",
+                "c",
+                Operation::SetVersionTag,
+                "",
+                Some(json!({"bad": true})),
+            ),
+            op(
+                "d",
+                "c",
+                Operation::DropCounter,
+                "none",
+                Some(json!({"epoch": 1})),
+            ),
+            op("d", "c", Operation::PutBlobChunk, "blob", None),
+            // A transaction: its two writes applied as one.
+            op(
+                "d",
+                "",
+                Operation::TransactionBegin,
+                "",
+                Some(json!({"writes": 2})),
+            ),
+            op(
+                "d",
+                "c",
+                Operation::Insert,
+                "t1",
+                Some(json!({"_key": "t1", "n": 10})),
+            ),
+            op(
+                "d",
+                "p",
+                Operation::Insert,
+                "t2",
+                Some(json!({"_key": "t2"})),
+            ),
+        ] {
+            log.append(e);
+        }
+        let stage1 = since(&log, 0);
+        let last = stage1.last().unwrap().sequence;
+        let replayed = w.replay(stage1.clone(), 0, None).await.unwrap();
+        assert_eq!(replayed.applied, stage1.len());
+        assert_eq!(replayed.last_sequence, Some(last));
+
+        let db = target.storage.get_database("d").unwrap();
+        let c = db.get_collection("c").unwrap();
+        assert!(c.get("a").is_err());
+        assert_eq!(c.get("b").unwrap().to_value()["n"], 3);
+        assert_eq!(c.get("t1").unwrap().to_value()["n"], 10);
+        assert!(db.get_collection("p").unwrap().get("t2").is_ok());
+        assert_eq!(
+            db.get_collection("sh")
+                .unwrap()
+                .get_shard_config()
+                .unwrap()
+                .shard_key,
+            "k"
+        );
+        // A shard's own collection is the placement's, never replicated.
+        assert!(db.get_collection("sh_s0").is_err());
+        assert!(
+            db.get_collection("_env").is_err()
+                || db.get_collection("_env").unwrap().get("SECRET").is_err()
+        );
+        assert!(target
+            .storage
+            .get_database("auto")
+            .unwrap()
+            .get_collection("made")
+            .unwrap()
+            .get("z")
+            .is_ok());
+        assert!(c.list_indexes().iter().any(|i| i.name == "by_n"));
+        assert_eq!(c.foreign_keys().len(), 1);
+        assert_eq!(c.field_rules().len(), 1);
+        assert_eq!(c.get_json_schema().unwrap().name, "s");
+        assert!(c.is_versioned());
+        assert_eq!(c.version_tags(), vec![("t1".to_string(), 77)]);
+
+        // Replayed again: every entry is already applied, nothing changes.
+        db.get_collection("c")
+            .unwrap()
+            .insert(json!({"_key": "a", "n": 99}))
+            .unwrap();
+        w.replay(stage1.clone(), 0, None).await.unwrap();
+        assert_eq!(c.get("a").unwrap().to_value()["n"], 99);
+        // What the checkpoint holds, or is stamped after the instant, is not replayed.
+        let held = w.replay(stage1.clone(), last, None).await.unwrap();
+        assert_eq!((held.applied, held.in_checkpoint), (0, stage1.len()));
+        let later = w.replay(stage1.clone(), 0, Some(1)).await.unwrap();
+        assert_eq!((later.applied, later.after_instant), (0, stage1.len()));
+
+        // Taken back down.
+        let index_ref = crate::storage::IndexRef {
+            kind: crate::storage::index::IndexKind::Regular,
+            name: "by_n".to_string(),
+        };
+        // This node's copy of a shard of `sh`: a truncate of `sh` empties it.
+        db.create_collection("sh_s0".to_string(), None).unwrap();
+        db.get_collection("sh_s0")
+            .unwrap()
+            .insert(json!({"_key": "local"}))
+            .unwrap();
+        for e in [
+            op(
+                "d",
+                "c",
+                Operation::DropIndex,
+                "by_n",
+                Some(serde_json::to_value(&index_ref).unwrap()),
+            ),
+            op("d", "c", Operation::DropForeignKey, "to_p", None),
+            op("d", "c", Operation::SetSchema, "", None),
+            op(
+                "d",
+                "c",
+                Operation::SetVersionTag,
+                "",
+                Some(json!({"name": "t1", "deleted": true})),
+            ),
+            op(
+                "d",
+                "c",
+                Operation::SetVersioning,
+                "",
+                Some(json!({"enabled": false})),
+            ),
+            op("d", "sh", Operation::TruncateCollection, "", None),
+            op("d", "c", Operation::TruncateCollection, "", None),
+            op("d", "doomed", Operation::DeleteCollection, "", None),
+            op("gone", "", Operation::DeleteDatabase, "", None),
+        ] {
+            log.append(e);
+        }
+        w.replay(since(&log, last), 0, None).await.unwrap();
+        assert!(!c.list_indexes().iter().any(|i| i.name == "by_n"));
+        assert!(c.foreign_keys().is_empty());
+        assert!(c.get_json_schema().is_none());
+        assert!(c.version_tags().is_empty());
+        assert!(!c.is_versioned());
+        assert_eq!(c.count(), 0);
+        assert_eq!(db.get_collection("sh_s0").unwrap().count(), 0);
+        assert!(db.get_collection("doomed").is_err());
+        assert!(target.storage.get_database("gone").is_err());
+
+        // An unreadable index definition stops the replay with the error.
+        let bad = last + 1_000;
+        let mut broken = op("d", "c", Operation::CreateIndex, "x", Some(json!("nope")));
+        broken.sequence = bad;
+        broken.node_id = "src".to_string();
+        let err = w.replay(vec![broken], 0, None).await.unwrap_err();
+        assert!(err.to_string().contains("Invalid index spec"), "{err}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn columnar_operations_replay_onto_another_node() {
+        let (source, target) = (node(), node());
+        source.storage.create_database("m".to_string()).unwrap();
+        let src = source.storage.get_database("m").unwrap();
+        let log = SyncLog::new(
+            "src".to_string(),
+            source._tmp.path().join("srclog").to_str().unwrap(),
+            1000,
+        )
+        .unwrap();
+        let w = worker(&target, "dst");
+        let columns: Vec<ColumnDef> = serde_json::from_value(json!([
+            {"name": "sensor", "data_type": "string", "nullable": false, "indexed": false},
+            {"name": "value", "data_type": "float64", "nullable": false, "indexed": false},
+        ]))
+        .unwrap();
+        crate::sync::columnar::create(&src, Some(&log), "metrics", columns, CompressionType::None)
+            .unwrap();
+        let ids = crate::sync::columnar::insert(
+            &src,
+            Some(&log),
+            "metrics",
+            (0..3)
+                .map(|i| json!({"sensor": format!("s{i}"), "value": i as f64}))
+                .collect(),
+        )
+        .unwrap();
+        crate::sync::columnar::create_index(
+            &src,
+            Some(&log),
+            "metrics",
+            "sensor",
+            ColumnarIndexType::Hash,
+        )
+        .unwrap();
+        let unit: ColumnDef = serde_json::from_value(
+            json!({"name": "unit", "data_type": "string", "nullable": true, "indexed": false}),
+        )
+        .unwrap();
+        crate::sync::columnar::add_column(&src, Some(&log), "metrics", unit).unwrap();
+        crate::sync::columnar::rename_column(&src, Some(&log), "metrics", "unit", "units").unwrap();
+        crate::sync::columnar::set_retention(&src, Some(&log), "metrics", Some(3600)).unwrap();
+        crate::sync::columnar::delete_rows(&src, Some(&log), "metrics", &ids[..1]).unwrap();
+
+        let stage1 = since(&log, 0);
+        let last = stage1.last().unwrap().sequence;
+        w.replay(stage1, 0, None).await.unwrap();
+        let tdb = target.storage.get_database("m").unwrap();
+        let load = || ColumnarCollection::load("metrics".to_string(), "m", tdb.db_arc());
+        let col = load().unwrap();
+        assert_eq!(col.count(), 2);
+        let meta = col.metadata().unwrap();
+        let names: Vec<&str> = meta.columns.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, vec!["sensor", "value", "units"]);
+        assert!(col
+            .list_indexes()
+            .unwrap()
+            .iter()
+            .any(|i| i.column == "sensor"));
+
+        crate::sync::columnar::drop_column(&src, Some(&log), "metrics", "units").unwrap();
+        crate::sync::columnar::drop_index(&src, Some(&log), "metrics", "sensor").unwrap();
+        crate::sync::columnar::truncate(&src, Some(&log), "metrics").unwrap();
+        let stage2 = since(&log, last);
+        let last = stage2.last().unwrap().sequence;
+        w.replay(stage2, 0, None).await.unwrap();
+        let col = load().unwrap();
+        assert_eq!(col.count(), 0);
+        assert_eq!(col.metadata().unwrap().columns.len(), 2);
+        assert!(col.list_indexes().unwrap().is_empty());
+
+        crate::sync::columnar::drop(&src, Some(&log), "metrics").unwrap();
+        w.replay(since(&log, last), 0, None).await.unwrap();
+        assert!(load().is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_full_sync_over_the_wire_brings_documents_and_definitions() {
+        let (source, target) = (node(), node());
+        let keyfile = source._tmp.path().join("cluster.key");
+        std::fs::write(&keyfile, b"full sync key").unwrap();
+        let keyfile = keyfile.to_str().unwrap().to_string();
+
+        // The source: a collection with documents, an index, a foreign key,
+        // field rules, a schema, versioning and a tag, and an edge collection.
+        source.storage.create_database("d".to_string()).unwrap();
+        let db = source.storage.get_database("d").unwrap();
+        db.create_collection("p".to_string(), None).unwrap();
+        db.create_collection("c".to_string(), None).unwrap();
+        db.create_collection("e".to_string(), Some("edge".to_string()))
+            .unwrap();
+        let c = db.get_collection("c").unwrap();
+        for i in 0..30 {
+            c.insert(json!({"_key": format!("k{i}"), "n": i, "parent": null}))
+                .unwrap();
+        }
+        c.apply_index_spec(&crate::storage::IndexSpec::Regular {
+            name: "by_n".to_string(),
+            fields: vec!["n".to_string()],
+            index_type: crate::storage::IndexType::Persistent,
+            unique: false,
+            sparse: false,
+        })
+        .unwrap();
+        c.apply_foreign_key(&crate::storage::foreign_keys::ForeignKey {
+            name: "to_p".to_string(),
+            field: "parent".to_string(),
+            by: Default::default(),
+            references: "p".to_string(),
+            on_delete: Default::default(),
+            index: "by_parent".to_string(),
+            also: Vec::new(),
+        })
+        .unwrap();
+        c.apply_field_rules(br#"[{"field": "n", "required": true}]"#)
+            .unwrap();
+        c.apply_schema(Some(
+            &br#"{"name": "s", "schema": {"type": "object"}, "validation_mode": "lenient"}"#[..],
+        ))
+        .unwrap();
+        c.enable_versioning().unwrap();
+        c.create_version_tag("release", Some(1_000)).unwrap();
+
+        let src_log = Arc::new(
+            SyncLog::new(
+                "src".to_string(),
+                source._tmp.path().join("srclog").to_str().unwrap(),
+                64,
+            )
+            .unwrap(),
+        );
+        let src_state = Arc::new(SyncState::new(source.storage.clone(), "src".to_string()));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        drop(listener);
+        let server = SyncServer::bind(&addr, keyfile.clone(), "src".to_string())
+            .await
+            .unwrap();
+        let storage = source.storage.clone();
+        let pool = Arc::new(ConnectionPool::new("src".to_string(), keyfile.clone()));
+        tokio::spawn(async move {
+            let (stream, peer) = server.accept().await.unwrap();
+            let _ = SyncWorker::handle_connection(
+                stream, peer, pool, src_state, storage, src_log, None,
+            )
+            .await;
+        });
+
+        let w = keyed_worker(&target, "dst", keyfile);
+        w.request_full_sync(&addr).await.unwrap();
+
+        let tdb = target.storage.get_database("d").unwrap();
+        let tc = tdb.get_collection("c").unwrap();
+        assert_eq!(tc.count(), 30);
+        assert_eq!(tc.get("k7").unwrap().to_value()["n"], 7);
+        assert_eq!(tdb.get_collection("e").unwrap().get_type(), "edge");
+        assert!(tc.list_indexes().iter().any(|i| i.name == "by_n"));
+        assert!(tc.foreign_keys().iter().any(|k| k.name == "to_p"));
+        assert_eq!(tc.field_rules().len(), 1);
+        assert_eq!(tc.get_json_schema().unwrap().name, "s");
+        assert!(tc.is_versioned());
+        assert!(tc.version_tags().iter().any(|(n, _)| n == "release"));
+    }
+
+    fn key_file(n: &Node) -> String {
+        let path = n._tmp.path().join("pull.key");
+        std::fs::write(&path, b"pull key").unwrap();
+        path.to_str().unwrap().to_string()
+    }
+
+    async fn free_address() -> String {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        l.local_addr().unwrap().to_string()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_entry_too_large_for_a_batch_is_pulled_in_parts() {
+        let (source, target) = (node(), node());
+        let keyfile = key_file(&source);
+        let src_log = Arc::new(
+            SyncLog::new(
+                "src".to_string(),
+                source._tmp.path().join("srclog").to_str().unwrap(),
+                64,
+            )
+            .unwrap(),
+        );
+        // Larger than a batch's byte budget: it goes alone, in parts.
+        let big = "x".repeat(BATCH_BYTE_BUDGET + 1024);
+        src_log.append(op(
+            "d",
+            "c",
+            Operation::Insert,
+            "big",
+            Some(json!({"_key": "big", "blob": big})),
+        ));
+        src_log.append(op(
+            "d",
+            "c",
+            Operation::Insert,
+            "small",
+            Some(json!({"_key": "small"})),
+        ));
+
+        let addr = free_address().await;
+        let server = SyncServer::bind(&addr, keyfile.clone(), "src".to_string())
+            .await
+            .unwrap();
+        let (storage, log) = (source.storage.clone(), src_log.clone());
+        let src_state = Arc::new(SyncState::new(source.storage.clone(), "src".to_string()));
+        let pool = Arc::new(ConnectionPool::new("src".to_string(), keyfile.clone()));
+        tokio::spawn(async move {
+            let (stream, peer) = server.accept().await.unwrap();
+            let _ =
+                SyncWorker::handle_connection(stream, peer, pool, src_state, storage, log, None)
+                    .await;
+        });
+
+        let w = keyed_worker(&target, "dst", keyfile);
+        w.pool.connect(&addr).await.unwrap();
+        let sent_before = ENTRIES_SENT_IN_PARTS.load(Ordering::Relaxed);
+        // The large entry first, on its own.
+        assert!(w.incremental_sync(&addr).await.unwrap(), "more to come");
+        assert!(ENTRIES_SENT_IN_PARTS.load(Ordering::Relaxed) > sent_before);
+        let c = target
+            .storage
+            .get_database("d")
+            .unwrap()
+            .get_collection("c")
+            .unwrap();
+        assert_eq!(
+            c.get("big").unwrap().to_value()["blob"]
+                .as_str()
+                .unwrap()
+                .len(),
+            BATCH_BYTE_BUDGET + 1024
+        );
+        assert!(c.get("small").is_err());
+        // Then the rest, in a batch.
+        w.incremental_sync(&addr).await.unwrap();
+        assert!(c.get("small").is_ok());
+        assert_eq!(w.state.get_pull_cursor(&addr), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn entry_parts_out_of_turn_are_refused() {
+        let target = node();
+        let keyfile = key_file(&target);
+        let addr = free_address().await;
+        let server = SyncServer::bind(&addr, keyfile.clone(), "src".to_string())
+            .await
+            .unwrap();
+        let part = |part: u32, total: u32| SyncMessage::SyncEntryPart {
+            sequence: 5,
+            part,
+            total_parts: total,
+            current_sequence: 9,
+            data: vec![1, 2, 3],
+        };
+        // One answer (or two) per request, in this order.
+        let script: Vec<Vec<SyncMessage>> = vec![
+            vec![part(0, 0)],
+            vec![part(1, 2)],
+            vec![part(0, 2), part(0, 2)],
+            vec![part(0, 2), part(1, 2)],
+            vec![SyncMessage::HeartbeatAck {
+                node_id: "?".into(),
+            }],
+        ];
+        tokio::spawn(async move {
+            let (mut stream, _) = server.accept().await.unwrap();
+            for answers in script {
+                let _ = ConnectionPool::read_message(&mut stream).await.unwrap();
+                for m in answers {
+                    ConnectionPool::write_message(&mut stream, &m)
+                        .await
+                        .unwrap();
+                }
+            }
+        });
+        let w = keyed_worker(&target, "dst", keyfile);
+        w.pool.connect(&addr).await.unwrap();
+        // The peer could not ship it: skipped, the cursor moved past it.
+        assert!(w.incremental_sync(&addr).await.unwrap());
+        assert_eq!(w.state.get_pull_cursor(&addr), 5);
+        let e = w.incremental_sync(&addr).await.unwrap_err();
+        assert!(e.to_string().contains("unexpected entry part 1/2"), "{e}");
+        let e = w.incremental_sync(&addr).await.unwrap_err();
+        assert!(e.to_string().contains("arrived out of order"), "{e}");
+        // Whole, but not an entry.
+        let e = w.incremental_sync(&addr).await.unwrap_err();
+        assert!(matches!(e, TransportError::DecodeError(_)), "{e}");
+        // Not an answer to a pull.
+        assert!(!w.incremental_sync(&addr).await.unwrap());
+    }
+
+    #[test]
+    fn the_log_is_pruned_only_past_what_every_peer_has() {
+        let n = node();
+        let mut w = worker(&n, "me");
+        w.config.prune_retain_buffer = 10;
+        for i in 0..50 {
+            w.sync_log.append(op(
+                "d",
+                "c",
+                Operation::Insert,
+                &format!("k{i}"),
+                Some(json!({})),
+            ));
+        }
+        // A peer that has not pulled yet: nothing goes.
+        w.state
+            .add_peer("n2".into(), "10.0.0.2:6746".into(), String::new());
+        w.prune_sync_log();
+        assert_eq!(w.sync_log.oldest_sequence(), Some(1));
+        // It has 20: what is past it stays.
+        w.state.update_sent_sequence("10.0.0.2:6746", 20);
+        w.prune_sync_log();
+        assert_eq!(w.sync_log.oldest_sequence(), Some(21));
+        // Everything sent: all but the retained ten go.
+        w.state.update_sent_sequence("10.0.0.2:6746", 50);
+        w.prune_sync_log();
+        assert_eq!(w.sync_log.oldest_sequence(), Some(41));
+        // A buffer larger than the log: nothing to do.
+        w.config.prune_retain_buffer = 1_000;
+        w.prune_sync_log();
+        assert_eq!(w.sync_log.oldest_sequence(), Some(41));
+    }
+}

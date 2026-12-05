@@ -237,9 +237,10 @@ pub fn handle_geo_near(
             let results_opt = if let Some(r) = config.radius {
                 coll.geo_within(&config.field, config.latitude, config.longitude, r)
                     .map(|mut res| {
-                        if limit_val < res.len() {
-                            res.truncate(limit_val);
-                        }
+                        // `geo_within` answers in index order: the nearest
+                        // first, or the limit keeps arbitrary ones.
+                        res.sort_by(|a, b| a.1.total_cmp(&b.1));
+                        res.truncate(limit_val);
                         res
                     })
             } else {

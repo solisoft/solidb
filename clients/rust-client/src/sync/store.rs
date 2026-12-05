@@ -822,4 +822,100 @@ mod tests {
         assert_eq!(desktop.max_count, 50_000);
         assert_eq!(desktop.max_bytes, 500 * 1024 * 1024);
     }
+
+    #[test]
+    fn versions_include_deleted_documents_and_collections_do_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = LocalStore::open(dir.path().join("s.db"), "dev-9".to_string()).unwrap();
+        assert_eq!(store.device_id(), "dev-9");
+        assert_eq!(
+            store.get_metadata("device_id").unwrap().as_deref(),
+            Some("dev-9")
+        );
+        store
+            .put_document("a", "k1", &serde_json::json!({"v": 1}), "v1")
+            .unwrap();
+        store
+            .put_document("a", "k2", &serde_json::json!({"v": 2}), "v2")
+            .unwrap();
+        store
+            .put_document("b", "k3", &serde_json::json!({"v": 3}), "v3")
+            .unwrap();
+        store.delete_document("b", "k3", "v4").unwrap();
+
+        let mut collections = store.list_collections().unwrap();
+        collections.sort();
+        assert_eq!(collections, ["a"]);
+
+        // A tombstone keeps its version for the sync.
+        let versions = store.get_all_versions("b").unwrap();
+        assert_eq!(versions.get("k3").map(String::as_str), Some("v4"));
+        let versions = store.get_all_versions("a").unwrap();
+        assert_eq!(versions.len(), 2);
+        assert_eq!(versions["k1"], "v1");
+
+        // Writing a deleted document again revives it.
+        store
+            .put_document("b", "k3", &serde_json::json!({"v": 5}), "v5")
+            .unwrap();
+        assert_eq!(
+            store.get_document("b", "k3").unwrap().unwrap().0,
+            serde_json::json!({"v": 5})
+        );
+        store.close().unwrap();
+    }
+
+    #[test]
+    fn retries_count_up_and_a_clear_empties_the_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = LocalStore::open(dir.path().join("s.db"), "d".to_string()).unwrap();
+        store
+            .add_pending_change("a", "k1", "INSERT", None, "{}")
+            .unwrap();
+        store
+            .add_pending_change("a", "k2", "DELETE", None, "{}")
+            .unwrap();
+        let first = store.get_pending_changes().unwrap()[0].id;
+        store.increment_retry(first).unwrap();
+        store.increment_retry(first).unwrap();
+        let changes = store.get_pending_changes().unwrap();
+        assert_eq!(changes[0].retry_count, 2);
+        assert_eq!(changes[1].retry_count, 0);
+        store.clear_pending_changes().unwrap();
+        assert!(store.get_pending_changes().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_last_sync_vector_survives_a_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.db");
+        {
+            let mut store = LocalStore::open(&path, "d".to_string()).unwrap();
+            assert_eq!(store.get_last_sync_vector().unwrap(), None);
+            store.set_last_sync_vector("{\"n1\": 4}").unwrap();
+            store.set_last_sync_vector("{\"n1\": 5}").unwrap();
+            store.close().unwrap();
+        }
+        let store = LocalStore::open(&path, "d".to_string()).unwrap();
+        assert_eq!(
+            store.get_last_sync_vector().unwrap().as_deref(),
+            Some("{\"n1\": 5}")
+        );
+    }
+
+    #[test]
+    fn open_default_creates_the_app_directory() {
+        // The data directory comes from the environment: point it at a
+        // temporary one so the test leaves nothing behind.
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("XDG_DATA_HOME", dir.path());
+        std::env::set_var("HOME", dir.path());
+        let app = format!("solidb-client-test-{}", uuid::Uuid::new_v4());
+        let store = LocalStore::open_default(&app, "d".to_string()).unwrap();
+        assert_eq!(store.device_id(), "d");
+        let data_dir = dirs::data_dir().unwrap().join(&app);
+        assert!(data_dir.join("sync.db").exists(), "{}", data_dir.display());
+        store.close().unwrap();
+        let _ = std::fs::remove_dir_all(data_dir);
+    }
 }

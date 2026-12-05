@@ -1107,3 +1107,29 @@ mod decompress_tests {
         assert!(decompress_checked(&[0u8; 2]).is_err());
     }
 }
+
+#[cfg(test)]
+mod version_vector_entry_tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_made_with_a_version_vector_carries_it() {
+        let mut vv = VersionVector::new();
+        vv.increment("dev1");
+        let e = SyncEntry::with_version_vector(
+            "dev1".to_string(),
+            "d".to_string(),
+            "c".to_string(),
+            Operation::Update,
+            "k".to_string(),
+            Some(b"{}".to_vec()),
+            vv.clone(),
+        );
+        assert_eq!(e.version_vector, Some(vv));
+        assert_eq!(e.device_id.as_deref(), Some("dev1"));
+        assert_eq!(e.origin_node, "dev1");
+        assert_eq!((e.sequence, e.origin_sequence), (0, 0));
+        assert!(e.hlc_ts > 0);
+        assert!(!e.is_delta && e.parent_vectors.is_empty());
+    }
+}

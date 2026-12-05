@@ -752,6 +752,8 @@ pub async fn copy_shard_data(
     let res = client
         .post(&url)
         .header("X-Cluster-Secret", &secret)
+        // Without it the source treats the call as a user one: 401.
+        .header("X-Shard-Direct", "true")
         .json(&serde_json::json!({ "query": query }))
         .timeout(std::time::Duration::from_secs(120))
         .send()

@@ -472,7 +472,16 @@ pub fn handle_create_columnar(
 pub fn handle_list_columnar(handler: &DriverHandler, database: String) -> Response {
     match handler.storage.get_database(&database) {
         Ok(db) => {
-            let collections = db.list_columnar();
+            // Each columnar collection is backed by `_columnar_{name}`, which
+            // is how the HTTP listing finds them. `Database::list_columnar`
+            // scans a metadata key layout this engine no longer writes, so
+            // it always answered an empty list.
+            let mut collections: Vec<String> = db
+                .list_collections()
+                .into_iter()
+                .filter_map(|name| name.strip_prefix("_columnar_").map(str::to_string))
+                .collect();
+            collections.sort();
             Response::ok(serde_json::json!(collections))
         }
         Err(e) => Response::error(DriverError::DatabaseError(e.to_string())),

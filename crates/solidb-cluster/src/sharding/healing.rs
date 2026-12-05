@@ -697,3 +697,69 @@ pub async fn heal_shards(
 
     Ok(healed_count)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cluster::node::Node;
+    use crate::cluster::state::{ClusterState, NodeStatus};
+    use crate::cluster::transport::TcpTransport;
+
+    fn manager(members: usize) -> Arc<ClusterManager> {
+        let state = ClusterState::new("me".to_string());
+        for i in 0..members {
+            state.add_member(
+                Node::new(format!("n{i}"), String::new(), String::new()),
+                NodeStatus::Active,
+            );
+        }
+        Arc::new(ClusterManager::new(
+            Node::new("me".to_string(), String::new(), String::new()),
+            state,
+            Arc::new(TcpTransport::new(String::new(), None)),
+            None,
+            None,
+        ))
+    }
+
+    #[test]
+    fn a_failure_is_remembered_until_the_node_is_healthy_again() {
+        let failed = RwLock::new(HashMap::new());
+        assert!(!was_recently_failed(&failed, "n0"));
+        record_node_failure(&failed, "n0");
+        record_node_failure(&failed, "gone");
+        assert!(was_recently_failed(&failed, "n0"));
+        cleanup_old_failures(&failed);
+        assert!(was_recently_failed(&failed, "n0"), "an hour has not passed");
+
+        // n0 is a healthy member: forgotten; "gone" is none: kept.
+        clear_failures_for_healthy_nodes(&failed, &Some(manager(1)));
+        assert!(!was_recently_failed(&failed, "n0"));
+        assert!(was_recently_failed(&failed, "gone"));
+        // Without a cluster nothing is cleared.
+        clear_failures_for_healthy_nodes(&failed, &None);
+        assert!(was_recently_failed(&failed, "gone"));
+        clear_node_failure(&failed, "gone");
+        assert!(!was_recently_failed(&failed, "gone"));
+    }
+
+    #[test]
+    fn resharding_pauses_while_most_of_the_cluster_is_down() {
+        let failed = RwLock::new(HashMap::new());
+        assert!(!should_pause_resharding(&None, &failed));
+        let m = manager(3);
+        // Four nodes, all healthy.
+        assert!(!should_pause_resharding(&Some(m.clone()), &failed));
+        // Three recently failed: more than half.
+        for n in ["n0", "n1", "n2"] {
+            record_node_failure(&failed, n);
+        }
+        assert!(should_pause_resharding(&Some(m.clone()), &failed));
+        let failed = RwLock::new(HashMap::new());
+        // Three of four dead: fewer than half healthy.
+        for n in ["n0", "n1", "n2"] {
+            m.state().mark_status(n, NodeStatus::Dead);
+        }
+        assert!(should_pause_resharding(&Some(m), &failed));
+    }
+}

@@ -286,3 +286,81 @@ mod tests {
         assert_eq!(all.len(), 8 * 20_000, "a timestamp was handed out twice");
     }
 }
+
+/// Clocks ahead of the wall clock: what `tick` and `receive` do when the
+/// wall clock cannot be the answer.
+#[cfg(test)]
+mod ahead_of_the_wall_clock {
+    use super::*;
+
+    /// An hour ahead: the wall clock does not catch up during a test.
+    fn ahead() -> u64 {
+        current_time_ms() + 3_600_000
+    }
+
+    #[test]
+    fn a_clock_ahead_counts_instead_of_moving() {
+        let t = ahead();
+        let c = HybridLogicalClock::new(t, 4, "a".into());
+        let next = c.tick("b");
+        assert_eq!((next.physical_time, next.logical_counter), (t, 5));
+        assert_eq!(next.node_id, "b");
+    }
+
+    #[test]
+    fn receive_takes_the_later_of_two_clocks_ahead() {
+        let t = ahead();
+        // Ours is the later.
+        let ours = HybridLogicalClock::new(t + 10, 2, "a".into());
+        let theirs = HybridLogicalClock::new(t, 9, "b".into());
+        let r = ours.receive(&theirs, "a");
+        assert_eq!((r.physical_time, r.logical_counter), (t + 10, 3));
+        // Theirs is the later, within the skew allowed.
+        let near = HybridLogicalClock::new(current_time_ms() + 30_000, 7, "b".into());
+        let r =
+            HybridLogicalClock::new(current_time_ms() + 20_000, 0, "a".into()).receive(&near, "a");
+        assert_eq!(
+            (r.physical_time, r.logical_counter),
+            (near.physical_time, 8)
+        );
+        // Theirs too far ahead: held to the skew allowed.
+        let far = HybridLogicalClock::new(t + 50, 1, "b".into());
+        let before = current_time_ms();
+        let r = HybridLogicalClock::new(t, 0, "a".into()).receive(&far, "a");
+        assert!(r.physical_time <= current_time_ms() + MAX_CLOCK_SKEW_MS);
+        assert!(r.physical_time >= before + MAX_CLOCK_SKEW_MS);
+        assert_eq!(r.logical_counter, 2);
+        // The same instant: the larger counter, plus one.
+        let r = HybridLogicalClock::new(t, 3, "a".into())
+            .receive(&HybridLogicalClock::new(t, 8, "b".into()), "a");
+        assert_eq!((r.physical_time, r.logical_counter), (t, 9));
+    }
+
+    #[test]
+    fn equal_times_and_counters_order_by_node() {
+        let a = HybridLogicalClock::new(5, 1, "a".into());
+        let b = HybridLogicalClock::new(5, 1, "b".into());
+        assert!(b.is_newer_than(&a));
+        assert!(a < b);
+        assert_eq!(a.compare(&a.clone()), std::cmp::Ordering::Equal);
+    }
+
+    #[test]
+    fn a_generator_follows_a_remote_clock_ahead() {
+        let g = HlcGenerator::new("g".into());
+        assert_eq!(g.node_id(), "g");
+        let t = ahead();
+        // The remote is ahead of both: its time, its counter plus one.
+        let r = g.receive(&HybridLogicalClock::new(t, 4, "r".into()));
+        assert_eq!((r.physical_time, r.logical_counter), (t, 5));
+        // The same instant again: the larger counter plus one.
+        let r = g.receive(&HybridLogicalClock::new(t, 9, "r".into()));
+        assert_eq!((r.physical_time, r.logical_counter), (t, 10));
+        // An older remote: ours goes on counting.
+        let r = g.receive(&HybridLogicalClock::new(1, 0, "r".into()));
+        assert_eq!((r.physical_time, r.logical_counter), (t, 11));
+        // `now` too, while the wall clock is behind.
+        let n = g.now();
+        assert_eq!((n.physical_time, n.logical_counter), (t, 12));
+    }
+}

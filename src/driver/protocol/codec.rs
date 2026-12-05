@@ -766,6 +766,82 @@ mod decode_command_tests {
         }
     }
 
+    /// Long strings, maps and arrays use the wider MessagePack length
+    /// markers (str8/str16, map16, array16/array32): read off the frame as
+    /// serde reads them.
+    #[test]
+    fn wide_lengths_decode_as_the_derived_decoder_does() {
+        let wide_map: serde_json::Map<String, serde_json::Value> =
+            (0..20).map(|i| (format!("f{i:02}"), json!(i))).collect();
+        let document = json!({
+            "str8": "s".repeat(40),
+            "str16": "t".repeat(300),
+            "map16": wide_map,
+            "array16": (0..20).collect::<Vec<i32>>(),
+            "array32": vec![0u8; 70_000],
+            "nested": [{"k": "v".repeat(40)}],
+        });
+        let commands = vec![
+            Command::Insert {
+                database: "d".repeat(40),
+                collection: "c".into(),
+                key: Some("k".repeat(300)),
+                document: document.clone(),
+            },
+            Command::Update {
+                database: "db".into(),
+                collection: "c".repeat(40),
+                key: "k".into(),
+                document: document.clone(),
+                merge: false,
+            },
+            Command::BulkInsert {
+                database: "db".into(),
+                collection: "c".into(),
+                documents: (0..20)
+                    .map(|i| json!({"i": i, "s": "x".repeat(40)}))
+                    .collect(),
+            },
+            Command::Delete {
+                database: "d".repeat(300),
+                collection: "c".into(),
+                key: "k".repeat(40),
+            },
+        ];
+        for cmd in commands {
+            let bytes = payload(&cmd);
+            assert_eq!(
+                debug(&decode_command(&bytes)),
+                debug(&decode_message::<Command>(&bytes))
+            );
+            assert_eq!(debug(&decode_command(&bytes)), debug(&Ok(cmd)));
+        }
+    }
+
+    /// A frame whose fields come in another order than serde writes them
+    /// still decodes, through serde.
+    #[test]
+    fn reordered_write_frames_decode() {
+        let frames = [
+            json!({"cmd": "update", "merge": false, "key": "k", "document": {"n": 1},
+                   "collection": "c", "database": "db"}),
+            json!({"cmd": "delete", "key": "k", "collection": "c", "database": "db"}),
+            json!({"cmd": "bulk_insert", "documents": [{"a": 1}, 2], "collection": "c",
+                   "database": "db"}),
+            json!({"cmd": "insert", "document": {"a": 1}, "key": null, "collection": "c",
+                   "database": "db"}),
+        ];
+        for frame in frames {
+            let bytes = rmp_serde::to_vec_named(&frame).unwrap();
+            let decoded = decode_command(&bytes).unwrap();
+            assert_eq!(
+                serde_json::to_value(&decoded).unwrap(),
+                frame,
+                "{decoded:?}"
+            );
+        }
+    }
+
     /// `run_transaction` read off the frame is what the derived decoder
     /// builds, steps and bind variables included; a frame the direct reader
     /// does not take gets serde's answer.

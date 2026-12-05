@@ -872,3 +872,149 @@ pub fn apply_full_sync_part(
         }
     }
 }
+
+/// A peer's columnar operations as this node applies them, including those
+/// that find their work already done or another index in the way.
+#[cfg(test)]
+mod apply_tests {
+    use super::*;
+    use crate::storage::columnar::ColumnarIndexType;
+    use serde_json::json;
+
+    fn db() -> (Database, crate::storage::StorageEngine, tempfile::TempDir) {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let storage = crate::storage::StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+        storage.create_database("m".to_string()).unwrap();
+        (storage.get_database("m").unwrap(), storage, tmp)
+    }
+
+    fn columns() -> Vec<ColumnDef> {
+        serde_json::from_value(json!([
+            {"name": "sensor", "data_type": "string", "nullable": false},
+            {"name": "v", "data_type": "float64", "nullable": true},
+        ]))
+        .unwrap()
+    }
+
+    fn load(db: &Database, name: &str) -> ColumnarCollection {
+        ColumnarCollection::load(name.to_string(), &db.name, db.db_arc()).unwrap()
+    }
+
+    #[test]
+    fn a_sharded_creation_is_logged_with_how_it_is_split_and_applied_so() {
+        let (src, _s, _t) = db();
+        let log = SyncLog::new(
+            "src".to_string(),
+            _t.path().join("log").to_str().unwrap(),
+            16,
+        )
+        .unwrap();
+        crate::sharding::columnar::create(
+            None,
+            &src,
+            Some(&log),
+            "sm",
+            columns(),
+            CompressionType::None,
+            2,
+            "sensor",
+            1,
+        )
+        .unwrap();
+        let entry = log
+            .get_entries_after(0, 10)
+            .into_iter()
+            .find(|e| e.operation == Operation::ColumnarCreateCollection)
+            .unwrap();
+        assert_eq!(entry.collection, "sm");
+        let (dst, _s2, _t2) = db();
+        apply_create(&dst, "sm", entry.data.as_deref().unwrap()).unwrap();
+        let shards = load(&dst, "sm").sharding().unwrap();
+        assert_eq!(
+            (shards.num_shards, shards.shard_key.as_str()),
+            (2, "sensor")
+        );
+        // Branching a sharded collection, or onto a name taken: refused.
+        assert!(create_branch(&src, "sm", "sm", None).is_err());
+    }
+
+    #[test]
+    fn a_full_sync_definition_carries_the_retention_even_onto_a_collection_there() {
+        let (src, _s, _t) = db();
+        create(&src, None, "r", columns(), CompressionType::None).unwrap();
+        set_retention(&src, None, "r", Some(600)).unwrap();
+        let definition = full_sync_definition(&load(&src, "r")).unwrap();
+        let (dst, _s2, _t2) = db();
+        apply_create(&dst, "r", &definition).unwrap();
+        assert_eq!(load(&dst, "r").metadata().unwrap().columns.len(), 2);
+        // Already there, without a retention: the definition's applies.
+        let (dst2, _s3, _t3) = db();
+        create(&dst2, None, "r", columns(), CompressionType::None).unwrap();
+        apply_create(&dst2, "r", &definition).unwrap();
+        let def2 = full_sync_definition(&load(&dst2, "r")).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&def2).unwrap();
+        assert_eq!(v["retention_secs"], 600, "{v}");
+    }
+
+    #[test]
+    fn column_changes_drop_the_index_in_their_way() {
+        let (db, _s, _t) = db();
+        create(&db, None, "c", columns(), CompressionType::None).unwrap();
+        let col = load(&db, "c");
+        col.create_index("v", ColumnarIndexType::Sorted).unwrap();
+        // A rename names its new name.
+        let e =
+            apply_column_change(&db, "c", Operation::ColumnarRenameColumn, "v", None).unwrap_err();
+        assert!(e.to_string().contains("a rename without a name"), "{e}");
+        apply_column_change(
+            &db,
+            "c",
+            Operation::ColumnarRenameColumn,
+            "v",
+            Some(br#"{"name": "value"}"#),
+        )
+        .unwrap();
+        let col = load(&db, "c");
+        assert!(!col.has_index("v") && !col.has_index("value"));
+        let names: Vec<String> = col
+            .metadata()
+            .unwrap()
+            .columns
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(names, vec!["sensor", "value"]);
+
+        col.create_index("value", ColumnarIndexType::Sorted)
+            .unwrap();
+        apply_column_change(&db, "c", Operation::ColumnarDropColumn, "value", None).unwrap();
+        let col = load(&db, "c");
+        assert_eq!(col.metadata().unwrap().columns.len(), 1);
+        // Not a column change: nothing.
+        apply_column_change(&db, "c", Operation::Insert, "sensor", None).unwrap();
+    }
+
+    #[test]
+    fn an_index_of_another_type_is_replaced_and_minmax_drops_it() {
+        let (db, _s, _t) = db();
+        create(&db, None, "c", columns(), CompressionType::None).unwrap();
+        let hash = serde_json::to_vec(&ColumnarIndexType::Hash).unwrap();
+        let sorted = serde_json::to_vec(&ColumnarIndexType::Sorted).unwrap();
+        apply_create_index(&db, "c", "sensor", &hash).unwrap();
+        assert_eq!(
+            load(&db, "c").get_index_type("sensor"),
+            Some(ColumnarIndexType::Hash)
+        );
+        // The same again: left alone.
+        apply_create_index(&db, "c", "sensor", &hash).unwrap();
+        apply_create_index(&db, "c", "sensor", &sorted).unwrap();
+        assert_eq!(
+            load(&db, "c").get_index_type("sensor"),
+            Some(ColumnarIndexType::Sorted)
+        );
+        // An older node's `minmax`: no index here.
+        apply_create_index(&db, "c", "sensor", br#""minmax""#).unwrap();
+        assert!(!load(&db, "c").has_index("sensor"));
+        apply_drop_index(&db, "c", "sensor").unwrap();
+    }
+}

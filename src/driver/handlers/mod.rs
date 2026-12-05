@@ -22,6 +22,9 @@ pub mod scheduler;
 pub mod transaction;
 pub mod tx_remote;
 
+#[cfg(test)]
+mod session_tests;
+
 /// Handler for a single driver connection
 pub struct DriverHandler {
     pub(crate) storage: Arc<StorageEngine>,

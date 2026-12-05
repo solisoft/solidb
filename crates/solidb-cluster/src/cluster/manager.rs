@@ -1372,3 +1372,402 @@ mod writer_tests {
         assert_eq!(m.writer(), Writer::Unknown);
     }
 }
+
+/// What a peer's `ClusterMessage` does to this node: membership messages
+/// change the member list, and a `Replication` batch is applied to storage
+/// operation by operation.
+#[cfg(test)]
+mod message_tests {
+    use super::*;
+    use crate::cluster::transport::TcpTransport;
+    use crate::storage::engine::StorageEngine;
+    use crate::sync::{Operation, SyncEntry, SyncMessage};
+    use serde_json::{json, Value};
+
+    struct Fixture {
+        manager: ClusterManager,
+        storage: Arc<StorageEngine>,
+        _tmp: tempfile::TempDir,
+    }
+
+    fn fixture() -> Fixture {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let storage = Arc::new(StorageEngine::new(tmp.path().to_str().unwrap()).unwrap());
+        let node = Node::new(
+            "local".to_string(),
+            "127.0.0.1:1".to_string(),
+            "127.0.0.1:2".to_string(),
+        );
+        let manager = ClusterManager::new(
+            node,
+            ClusterState::new("local".to_string()),
+            Arc::new(TcpTransport::new(String::new(), None)),
+            None,
+            Some(storage.clone()),
+        );
+        Fixture {
+            manager,
+            storage,
+            _tmp: tmp,
+        }
+    }
+
+    fn entry(
+        origin: &str,
+        seq: u64,
+        database: &str,
+        collection: &str,
+        operation: Operation,
+        key: &str,
+        data: Option<Value>,
+    ) -> SyncEntry {
+        SyncEntry::new(
+            seq,
+            origin.to_string(),
+            seq,
+            1_700_000_000_000 + seq,
+            0,
+            database.to_string(),
+            collection.to_string(),
+            operation,
+            key.to_string(),
+            data.map(|d| serde_json::to_vec(&d).unwrap()),
+            None,
+        )
+    }
+
+    async fn apply(m: &ClusterManager, entries: Vec<SyncEntry>) {
+        m.handle_message(ClusterMessage::Replication(SyncMessage::SyncBatch {
+            entries,
+            has_more: false,
+            current_sequence: 0,
+            compressed: false,
+        }))
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_replication_batch_applies_every_kind_of_operation() {
+        let f = fixture();
+        let m = &f.manager;
+        let e = |seq, coll: &str, op, key: &str, data| entry("peer", seq, "d", coll, op, key, data);
+
+        // Schema first: databases and collections, one of them sharded.
+        apply(
+            m,
+            vec![
+                e(1, "", Operation::CreateDatabase, "", None),
+                entry("peer", 2, "gone", "", Operation::CreateDatabase, "", None),
+                e(3, "c", Operation::CreateCollection, "", Some(json!({"type": "document"}))),
+                e(4, "edges", Operation::CreateCollection, "", Some(json!({"type": "edge"}))),
+                e(
+                    5,
+                    "sh",
+                    Operation::CreateCollection,
+                    "",
+                    Some(json!({"shardConfig": {"num_shards": 2, "shard_key": "_key", "replication_factor": 1}})),
+                ),
+                e(6, "sh_s0", Operation::CreateCollection, "", None),
+                e(7, "sh_s1", Operation::CreateCollection, "", None),
+                e(8, "doomed", Operation::CreateCollection, "", None),
+                // Already there: taken as done.
+                e(9, "c", Operation::CreateCollection, "", None),
+            ],
+        )
+        .await;
+        let db = f.storage.get_database("d").unwrap();
+        assert!(f.storage.get_database("gone").is_ok());
+        assert_eq!(db.get_collection("edges").unwrap().get_type(), "edge");
+        let sharded = db.get_collection("sh").unwrap().get_shard_config().unwrap();
+        assert_eq!(sharded.num_shards, 2);
+        assert_eq!(sharded.shard_key, "_key");
+
+        // Documents: applied in one batch per collection; an entry this
+        // node wrote itself, or one already seen, is skipped.
+        apply(
+            m,
+            vec![
+                e(
+                    10,
+                    "c",
+                    Operation::Insert,
+                    "a",
+                    Some(json!({"_key": "a", "n": 1})),
+                ),
+                e(
+                    11,
+                    "c",
+                    Operation::Insert,
+                    "b",
+                    Some(json!({"_key": "b", "n": 2})),
+                ),
+                e(
+                    13,
+                    "sh_s0",
+                    Operation::Insert,
+                    "x",
+                    Some(json!({"_key": "x"})),
+                ),
+                e(
+                    14,
+                    "sh_s1",
+                    Operation::Insert,
+                    "y",
+                    Some(json!({"_key": "y"})),
+                ),
+                entry(
+                    "local",
+                    99,
+                    "d",
+                    "c",
+                    Operation::Insert,
+                    "mine",
+                    Some(json!({"_key": "mine"})),
+                ),
+                e(
+                    5,
+                    "c",
+                    Operation::Insert,
+                    "old",
+                    Some(json!({"_key": "old"})),
+                ),
+            ],
+        )
+        .await;
+        let c = db.get_collection("c").unwrap();
+        assert_eq!(c.get("a").unwrap().to_value()["n"], 1);
+        assert_eq!(c.get("b").unwrap().to_value()["n"], 2);
+        assert!(
+            c.get("mine").is_err(),
+            "an entry of this node's own is not applied"
+        );
+        assert!(
+            c.get("old").is_err(),
+            "an entry already seen is not applied"
+        );
+        assert_eq!(db.get_collection("sh_s0").unwrap().count(), 1);
+
+        // Definitions on the collection.
+        let index = crate::storage::IndexSpec::Regular {
+            name: "by_n".to_string(),
+            fields: vec!["n".to_string()],
+            index_type: crate::storage::IndexType::Persistent,
+            unique: false,
+            sparse: false,
+        };
+        let fk = crate::storage::foreign_keys::ForeignKey {
+            name: "to_edges".to_string(),
+            field: "parent".to_string(),
+            by: Default::default(),
+            references: "edges".to_string(),
+            on_delete: Default::default(),
+            index: "by_parent".to_string(),
+            also: Vec::new(),
+        };
+        apply(
+            m,
+            vec![
+                e(20, "c", Operation::Delete, "a", None),
+                // Deleting what is not there is not an error.
+                e(21, "c", Operation::Delete, "never", None),
+                e(22, "c", Operation::CreateIndex, "by_n", Some(serde_json::to_value(&index).unwrap())),
+                e(23, "c", Operation::CreateForeignKey, "to_edges", Some(serde_json::to_value(&fk).unwrap())),
+                e(24, "c", Operation::SetFieldRules, "", Some(json!([{"field": "n", "required": true}]))),
+                e(
+                    25,
+                    "c",
+                    Operation::SetSchema,
+                    "",
+                    Some(json!({"name": "s", "schema": {"type": "object"}, "validation_mode": "strict"})),
+                ),
+                e(26, "c", Operation::SetVersioning, "", Some(json!({"enabled": true}))),
+                e(27, "c", Operation::SetVersionTag, "", Some(json!({"name": "v1", "micros": 123}))),
+                // A bad payload is logged, and the batch goes on.
+                e(28, "c", Operation::SetVersionTag, "", Some(json!({"nope": 1}))),
+                e(29, "c", Operation::DropCounter, "nothing", Some(json!({"epoch": 1}))),
+                // Blobs replicate elsewhere: nothing happens here.
+                e(30, "c", Operation::PutBlobChunk, "blob", None),
+                // Naming a collection this node does not hold: nothing to do.
+                e(31, "nowhere", Operation::CreateIndex, "by_n", Some(serde_json::to_value(&index).unwrap())),
+                e(32, "c", Operation::Update, "b", Some(json!({"_key": "b", "n": 3}))),
+            ],
+        )
+        .await;
+        assert!(c.get("a").is_err());
+        assert_eq!(c.get("b").unwrap().to_value()["n"], 3);
+        assert!(c.list_indexes().iter().any(|i| i.name == "by_n"));
+        assert!(c.foreign_keys().iter().any(|k| k.name == "to_edges"));
+        assert_eq!(c.field_rules().len(), 1);
+        assert_eq!(c.get_json_schema().unwrap().name, "s");
+        assert!(c.is_versioned());
+        assert_eq!(c.version_tags(), vec![("v1".to_string(), 123)]);
+
+        // And taken back down.
+        let index_ref = crate::storage::IndexRef {
+            kind: crate::storage::index::IndexKind::Regular,
+            name: "by_n".to_string(),
+        };
+        apply(
+            m,
+            vec![
+                e(
+                    40,
+                    "c",
+                    Operation::DropIndex,
+                    "by_n",
+                    Some(serde_json::to_value(&index_ref).unwrap()),
+                ),
+                e(41, "c", Operation::DropForeignKey, "to_edges", None),
+                e(42, "c", Operation::SetSchema, "", None),
+                e(
+                    43,
+                    "c",
+                    Operation::SetVersionTag,
+                    "",
+                    Some(json!({"name": "v1", "deleted": true})),
+                ),
+                e(
+                    44,
+                    "c",
+                    Operation::SetVersioning,
+                    "",
+                    Some(json!({"enabled": false})),
+                ),
+                e(45, "sh", Operation::TruncateCollection, "", None),
+                e(46, "c", Operation::TruncateCollection, "", None),
+                e(47, "doomed", Operation::DeleteCollection, "", None),
+                entry("peer", 48, "gone", "", Operation::DeleteDatabase, "", None),
+                e(
+                    49,
+                    "c",
+                    Operation::DropIndex,
+                    "x",
+                    Some(json!("not an index ref")),
+                ),
+            ],
+        )
+        .await;
+        assert!(!c.list_indexes().iter().any(|i| i.name == "by_n"));
+        assert!(c.foreign_keys().is_empty());
+        assert!(c.get_json_schema().is_none());
+        assert!(c.version_tags().is_empty());
+        assert!(!c.is_versioned());
+        assert_eq!(c.count(), 0);
+        assert_eq!(db.get_collection("sh_s0").unwrap().count(), 0);
+        assert_eq!(db.get_collection("sh_s1").unwrap().count(), 0);
+        assert!(db.get_collection("doomed").is_err());
+        assert!(f.storage.get_database("gone").is_err());
+
+        // A batch with nothing new in it changes nothing.
+        apply(m, vec![]).await;
+        apply(
+            m,
+            vec![e(
+                1,
+                "c",
+                Operation::Insert,
+                "late",
+                Some(json!({"_key": "late"})),
+            )],
+        )
+        .await;
+        assert!(c.get("late").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_batch_without_storage_is_dropped() {
+        let node = Node::new("n".to_string(), String::new(), String::new());
+        let m = ClusterManager::new(
+            node,
+            ClusterState::new("n".to_string()),
+            Arc::new(TcpTransport::new(String::new(), None)),
+            None,
+            None,
+        );
+        apply(
+            &m,
+            vec![entry(
+                "peer",
+                1,
+                "d",
+                "c",
+                Operation::CreateDatabase,
+                "",
+                None,
+            )],
+        )
+        .await;
+        // Seen, even though there was nowhere to apply it.
+        assert!(!m
+            .state
+            .check_and_update_origin_sequence("peer".to_string(), 1));
+    }
+
+    #[tokio::test]
+    async fn membership_messages_change_the_member_list() {
+        let f = fixture();
+        let m = &f.manager;
+        let peer = Node::new(
+            "p1".to_string(),
+            // Nobody listens there: the answer to the join fails, logged.
+            "127.0.0.1:9".to_string(),
+            "127.0.0.1:10".to_string(),
+        );
+        m.handle_message(ClusterMessage::JoinRequest(peer.clone()))
+            .await;
+        assert!(m.state.get_member("p1").is_some());
+        assert_eq!(m.get_node_address("p1").as_deref(), Some("127.0.0.1:9"));
+        assert_eq!(
+            m.get_node_api_address("p1").as_deref(),
+            Some("127.0.0.1:10")
+        );
+        assert!(m.is_node_healthy("p1"));
+        assert!(m.get_healthy_nodes().contains(&"p1".to_string()));
+
+        m.handle_message(ClusterMessage::Heartbeat {
+            from: "p1".to_string(),
+            sequence: 7,
+            stats: None,
+        })
+        .await;
+        assert_eq!(m.state.get_member("p1").unwrap().last_sequence, 7);
+
+        // A join answer names the cluster's other nodes; the local one is skipped.
+        let p2 = Node::new("p2".to_string(), "127.0.0.1:11".to_string(), String::new());
+        m.handle_message(ClusterMessage::JoinResponse {
+            success: true,
+            peers: vec![p2, m.local_node.clone()],
+        })
+        .await;
+        assert!(m.state.get_member("p2").is_some());
+        // A refused join adds nobody.
+        let p3 = Node::new("p3".to_string(), String::new(), String::new());
+        m.handle_message(ClusterMessage::JoinResponse {
+            success: false,
+            peers: vec![p3],
+        })
+        .await;
+        assert!(m.state.get_member("p3").is_none());
+
+        // Marked dead: no longer healthy, still known with its address.
+        m.state.mark_status("p2", NodeStatus::Dead);
+        assert!(!m.is_node_healthy("p2"));
+        assert!(!m.get_healthy_nodes().contains(&"p2".to_string()));
+        assert!(!m.is_node_healthy("unknown"));
+
+        // The electorate: both peers, and this node.
+        assert_eq!(m.cluster_size(), 3);
+        m.handle_message(ClusterMessage::Leave {
+            from: "p1".to_string(),
+        })
+        .await;
+        assert!(m.state.get_member("p1").is_none());
+        // Still known (the electorate), with its API address.
+        assert_eq!(
+            m.get_node_api_address("p1").as_deref(),
+            Some("127.0.0.1:10")
+        );
+        m.forget_node("p1");
+        assert!(m.get_node_api_address("p1").is_none());
+    }
+}

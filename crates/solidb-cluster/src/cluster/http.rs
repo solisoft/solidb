@@ -290,3 +290,44 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod more_tests {
+    use super::*;
+
+    #[test]
+    fn websocket_urls_follow_the_scheme_given_or_the_clusters() {
+        assert_eq!(peer_ws_url_with("http", "wss://a:1/", "/p"), "wss://a:1/p");
+        assert_eq!(peer_ws_url_with("https", "foo://a:1", "p"), "ws://a:1/p");
+        assert_eq!(peer_ws_url_with("https", "a:1", "/p"), "wss://a:1/p");
+        let default = peer_ws_url("a:1", "/p");
+        assert!(
+            default == "ws://a:1/p" || default == "wss://a:1/p",
+            "{default}"
+        );
+        assert!(cluster_scheme() == "http" || cluster_scheme() == "https");
+    }
+
+    #[test]
+    fn a_signed_request_with_an_unreadable_or_old_time_is_refused() {
+        let [(_, ts), (_, nonce), (_, sig)] = sign_request("s3cret", "GET", "/x");
+        assert!(!verify_signed_request(
+            "s3cret", "GET", "/x", "soon", &nonce, &sig
+        ));
+        let old = (ts.parse::<u64>().unwrap() - 3_600_000).to_string();
+        assert!(!verify_signed_request(
+            "s3cret", "GET", "/x", &old, &nonce, &sig
+        ));
+        // Signed for another path.
+        assert!(!verify_signed_request(
+            "s3cret", "GET", "/y", &ts, &nonce, &sig
+        ));
+        // As signed: once.
+        assert!(verify_signed_request(
+            "s3cret", "GET", "/x", &ts, &nonce, &sig
+        ));
+        assert!(!verify_signed_request(
+            "s3cret", "GET", "/x", &ts, &nonce, &sig
+        ));
+    }
+}

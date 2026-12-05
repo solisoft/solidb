@@ -922,3 +922,76 @@ mod tests {
         assert!(info.is_connected);
     }
 }
+
+#[cfg(test)]
+mod reload_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn engine() -> (Arc<StorageEngine>, tempfile::TempDir) {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let storage = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+        storage.initialize().unwrap();
+        (Arc::new(storage), tmp)
+    }
+
+    #[test]
+    fn peers_and_cursors_come_back_after_a_restart() {
+        let (storage, _tmp) = engine();
+        let state = SyncState::new(storage.clone(), "me".to_string());
+        state.add_peer(
+            "n2".to_string(),
+            "10.0.0.2:6746".to_string(),
+            "10.0.0.2:6745".to_string(),
+        );
+        state.update_pull_cursor("10.0.0.2:6746", 42);
+        state.update_origin_sequence("n2", 40);
+        state.raise_snapshot_floor("n2", 30);
+        state.persist();
+
+        let again = SyncState::new(storage, "me".to_string());
+        let peers = again.get_peers();
+        assert_eq!(peers.len(), 1);
+        assert_eq!(peers[0].node_id, "n2");
+        assert_eq!(peers[0].sync_address, "10.0.0.2:6746");
+        assert_eq!(peers[0].http_address, "10.0.0.2:6745");
+        assert!(!peers[0].is_connected);
+        assert_eq!(again.get_pull_cursor("10.0.0.2:6746"), 42);
+        assert!(again.is_duplicate("n2", 40));
+        assert_eq!(again.snapshot_floor_of("n2"), 30);
+    }
+
+    #[test]
+    fn a_state_from_before_the_pull_cursors_keeps_its_place() {
+        let (storage, _tmp) = engine();
+        let db = storage.get_database("_system").unwrap();
+        db.create_collection(SyncState::SYNC_COLLECTION.to_string(), None)
+            .unwrap();
+        let coll = db.get_collection(SyncState::SYNC_COLLECTION).unwrap();
+        // The pull cursors lived among the origins, under the peer's address.
+        coll.insert(json!({
+            "_key": SyncState::STATE_KEY,
+            "sequence": 7,
+            "origin_sequences": {"10.0.0.9:6746": 12, "n9": 3},
+        }))
+        .unwrap();
+        // Peers stored at the top level, as an older build did.
+        coll.insert(json!({
+            "_key": SyncState::PEERS_KEY,
+            "n9": {"sync_address": "10.0.0.9:6746"},
+            "broken": "not an object",
+        }))
+        .unwrap();
+        let state = SyncState::new(storage, "me".to_string());
+        assert_eq!(state.get_pull_cursor("10.0.0.9:6746"), 12);
+        assert_eq!(
+            state.get_pull_cursor("n9"),
+            0,
+            "an origin is not a peer address"
+        );
+        let peers = state.get_peers();
+        assert_eq!(peers.len(), 1, "{peers:?}");
+        assert_eq!(peers[0].node_id, "n9");
+        assert_eq!(peers[0].http_address, "");
+    }
+}

@@ -46,6 +46,8 @@ impl<'a> BatchSender for CoordinatorBatchSender<'a> {
 
 /// Coordinator for managing shard assignments
 mod authority;
+#[cfg(test)]
+mod single_node_tests;
 
 pub struct ShardCoordinator {
     storage: Arc<StorageEngine>,
@@ -2926,8 +2928,14 @@ impl ShardCoordinator {
                     // Get Cluster Secret
                     let secret = self.cluster_secret();
 
+                    // `X-Shard-Direct` with the secret is what makes the
+                    // peer take this as a node's request: the secret alone
+                    // goes on to user authentication, which refused it, and
+                    // a blob whose shard is on another node could not be
+                    // downloaded through this one.
                     let res = client
                         .get(&url)
+                        .header("X-Shard-Direct", "true")
                         .header("X-Cluster-Secret", &secret)
                         .timeout(std::time::Duration::from_secs(60))
                         .send()
@@ -3569,8 +3577,17 @@ impl ShardCoordinator {
         key: &str,
     ) -> Result<(), crate::error::DbError> {
         use crate::sharding::router::ShardRouter;
-        // Assume _key is shard key
-        let shard_id = ShardRouter::route_zoned(key, config.num_shards, config.zones.as_ref());
+        // Routed like `update`: on a collection sharded by another field
+        // the document sits in the shard of that field's value, which the
+        // key alone does not give. Routing by the key looked in the wrong
+        // shard, and a REMOVE answered "not found" for a document that was
+        // there.
+        let mut no_change = serde_json::Value::Object(Default::default());
+        let shard_key_value = self
+            .existing_shard_key_value(database, collection, config, key, &mut no_change, false)
+            .await?;
+        let shard_id =
+            ShardRouter::route_zoned(&shard_key_value, config.num_shards, config.zones.as_ref());
         let physical_coll = format!("{}_s{}", collection, shard_id);
 
         let table = self.get_shard_table(database, collection).ok_or_else(|| {

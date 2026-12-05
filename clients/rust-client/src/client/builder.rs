@@ -106,7 +106,7 @@ impl SoliDBClientBuilder {
                 AuthMethod::ApiKey { database, api_key } => {
                     let mut http_client = HttpClient::new(&self.addr);
                     http_client.set_database(&database);
-                    http_client.set_token(&api_key);
+                    http_client.set_api_key(&api_key);
                     return Ok(http_client);
                 }
             }
