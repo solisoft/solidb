@@ -33,9 +33,32 @@ fn cpu() -> Duration {
 /// A read whose HTTP client disconnects stops at its next check, instead
 /// of running for nobody until its 30 s timeout: the process is idle again
 /// within a second of the disconnect.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_read_stops_when_its_client_goes_away() {
+///
+/// The measure is the CPU of the whole process, so it runs in a process of
+/// its own: this test binary run again on the test below alone. In the
+/// harness's process, tests running beside it made it fail (1.84 s of CPU
+/// "after the client left", on CI).
+#[test]
+fn a_read_stops_when_its_client_goes_away() {
     let _alone = alone();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "query_cancel_tests::a_read_stops_when_its_client_goes_away_alone",
+            "--exact",
+            "--ignored",
+            "--test-threads=1",
+        ])
+        .output()
+        .unwrap();
+    let text =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("1 passed"), "the test did not run:\n{text}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "run alone, in its own process, by a_read_stops_when_its_client_goes_away"]
+async fn a_read_stops_when_its_client_goes_away_alone() {
     let tmp = TempDir::new().unwrap();
     let engine = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
     engine.initialize().unwrap();
