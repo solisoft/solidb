@@ -192,3 +192,34 @@ impl Default for IndexesView {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mock_http::Mock;
+    use crate::tui::views::{render_view, test_ctx};
+
+    #[test]
+    fn each_state_draws_its_message() {
+        let mock = Mock::start(|_| (200, r#"{"indexes":[]}"#.to_string()));
+        let mut ctx = test_ctx(&mock.url, Some("users"));
+        assert!(IndexesView::default().indexes.is_empty());
+        let mut v = IndexesView::new();
+        v.loading = true;
+        assert!(render_view(&mut v, &ctx, 100, 20).contains("Loading..."));
+        v.loading = false;
+        v.error = Some("no such collection".into());
+        assert!(render_view(&mut v, &ctx, 100, 20).contains("Error: no such collection"));
+        v.handle_key(&mut ctx, KeyCode::Char('r'), KeyModifiers::NONE);
+        assert_eq!(v.error, None);
+        assert_eq!(ctx.status_message.as_deref(), Some("Refreshed indexes"));
+        let s = render_view(&mut v, &ctx, 100, 20);
+        assert!(
+            s.contains("Indexes - users") && s.contains("No indexes defined"),
+            "{s}"
+        );
+        v.handle_key(&mut ctx, KeyCode::Down, KeyModifiers::NONE);
+        assert_eq!(v.table_state.selected(), None);
+        assert_eq!(mock.hits("GET", "/_api/database/shop/index/users"), 1);
+    }
+}

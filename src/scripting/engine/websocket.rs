@@ -37,12 +37,17 @@ pub async fn execute_ws(
 
     // Register connection with channel manager for pub/sub and presence
     let channel_manager = engine.channel_manager.clone();
+    // Without a channel manager the event queue never receives anything, but
+    // its sender must outlive the script: a closed queue answers `recv()`
+    // with `None` at once, and `ws.recv_any` (which polls it first) then
+    // returned nil immediately instead of waiting for a WebSocket message.
+    let mut _idle_event_tx: Option<mpsc::Sender<ChannelEvent>> = None;
     let (conn_id, event_rx): (ConnectionId, mpsc::Receiver<ChannelEvent>) =
         if let Some(cm) = &channel_manager {
             cm.register_connection(db_name)
         } else {
-            // Create a dummy receiver if no channel manager
-            let (_tx, rx) = mpsc::channel(1);
+            let (tx, rx) = mpsc::channel(1);
+            _idle_event_tx = Some(tx);
             (uuid::Uuid::new_v4().to_string(), rx)
         };
 

@@ -7,9 +7,14 @@ use mlua::Lua;
 pub fn setup_time_ext_globals(lua: &Lua) -> Result<(), DbError> {
     let globals = lua.globals();
 
-    let time = lua
-        .create_table()
-        .map_err(|e| DbError::InternalError(format!("Failed to create time table: {}", e)))?;
+    // Extends the `time` table of `setup_time_globals`: a fresh table here
+    // replaced it, and `time.year`, `time.diff`, `time.date`… were nil.
+    let time = match globals.get::<mlua::Value>("time") {
+        Ok(mlua::Value::Table(existing)) => existing,
+        _ => lua
+            .create_table()
+            .map_err(|e| DbError::InternalError(format!("Failed to create time table: {}", e)))?,
+    };
 
     // time.now() -> float (seconds)
     let now_fn = lua

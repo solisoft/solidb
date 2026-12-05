@@ -193,8 +193,14 @@ impl TestRunner {
             filter,
         )?;
 
-        // Execute the test file
-        if let Err(e) = lua.load(&code).exec() {
+        // Execute the test file, named after it: unnamed, mlua named the
+        // chunk after this Rust source, so every error and traceback of a
+        // test pointed at `test_runner.rs` instead of the test file.
+        if let Err(e) = lua
+            .load(&code)
+            .set_name(format!("@{}", path.display()))
+            .exec()
+        {
             eprintln!(
                 "{} Error in {}: {}",
                 "✗".red(),

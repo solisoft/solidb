@@ -401,3 +401,25 @@ impl Default for QueryView {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_keys_do_nothing_without_history() {
+        let mut v = QueryView::default();
+        assert!(!v.is_editing());
+        v.history_prev();
+        v.history_next();
+        assert_eq!(v.history_index, None);
+        assert_eq!(v.textarea.lines(), [""]);
+        // With history, going back stops at the oldest.
+        v.query_history = vec!["A".into(), "B".into()];
+        v.history_prev();
+        v.history_prev();
+        v.history_prev();
+        assert_eq!(v.history_index, Some(0));
+        assert_eq!(v.textarea.lines(), ["A"]);
+    }
+}

@@ -287,3 +287,65 @@ impl Default for DocumentsView {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mock_http::Mock;
+    use crate::tui::views::{render_view, test_ctx};
+
+    #[test]
+    fn each_state_draws_its_message() {
+        let mock = Mock::start(|req| {
+            if req.path.ends_with("/count") {
+                (200, r#"{"count":0}"#.to_string())
+            } else if req.method == "POST" {
+                (200, r#"{"result":[]}"#.to_string())
+            } else {
+                (404, "document not found".to_string())
+            }
+        });
+        let mut ctx = test_ctx(&mock.url, Some("users"));
+        assert!(DocumentsView::default().documents.is_empty());
+        let mut v = DocumentsView::new();
+        v.loading = true;
+        assert!(render_view(&mut v, &ctx, 100, 20).contains("Loading..."));
+        v.loading = false;
+        v.handle_key(&mut ctx, KeyCode::Char('r'), KeyModifiers::NONE);
+        let s = render_view(&mut v, &ctx, 100, 20);
+        assert!(s.contains("No documents found"), "{s}");
+        // Paging an empty collection fetches nothing more.
+        v.handle_key(&mut ctx, KeyCode::Char('n'), KeyModifiers::NONE);
+        v.handle_key(&mut ctx, KeyCode::Char('p'), KeyModifiers::NONE);
+        v.handle_key(&mut ctx, KeyCode::Char('j'), KeyModifiers::NONE);
+        assert_eq!(mock.hits("POST", "/_api/database/shop/cursor"), 1);
+
+        // Values that are not objects, and objects without a key, still list.
+        v.documents = vec![
+            serde_json::json!("a plain string value"),
+            serde_json::json!({"name": "no key", "_hidden": 1}),
+        ];
+        v.total = 2;
+        v.table_state.select(Some(1));
+        let s = render_view(&mut v, &ctx, 100, 20);
+        assert!(
+            s.contains("a plain string value") && s.contains("name: no key"),
+            "{s}"
+        );
+        assert!(!s.contains("_hidden"), "{s}");
+        // Opening the second asks for key "-", which the server has not.
+        v.handle_key(&mut ctx, KeyCode::Enter, KeyModifiers::NONE);
+        assert_eq!(mock.hits("GET", "/_api/database/shop/document/users/-"), 1);
+        assert!(!v.show_detail);
+        let s = render_view(&mut v, &ctx, 100, 20);
+        assert!(s.contains("Error: Server returned status: 404"), "{s}");
+        // Selection past the list opens nothing.
+        v.table_state.select(Some(9));
+        v.load_detail(&ctx.client, "shop", "users");
+        assert!(!v.show_detail);
+        // A detail without its document draws the list.
+        v.show_detail = true;
+        v.error = None;
+        assert!(render_view(&mut v, &ctx, 100, 20).contains("Documents - users"));
+    }
+}

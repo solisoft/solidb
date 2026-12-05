@@ -142,14 +142,18 @@ impl App {
     /// Switch to next view
     pub fn next_view(&mut self) {
         let idx = self.ctx.current_view.index();
-        self.ctx.current_view = CurrentView::from_index((idx + 1) % 6);
+        let n = CurrentView::all().len();
+        self.ctx.current_view = CurrentView::from_index((idx + 1) % n);
         self.on_view_changed();
     }
 
     /// Switch to previous view
     pub fn prev_view(&mut self) {
+        // Modulo the number of views: it was 6, a view since removed, so
+        // Shift+Tab on Databases stayed there instead of going to Cluster.
         let idx = self.ctx.current_view.index();
-        self.ctx.current_view = CurrentView::from_index((idx + 5) % 6);
+        let n = CurrentView::all().len();
+        self.ctx.current_view = CurrentView::from_index((idx + n - 1) % n);
         self.on_view_changed();
     }
 
@@ -405,5 +409,465 @@ fn run_app(
         if app.ctx.should_quit {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mock_http::{dead_url, Mock};
+    use crate::tui::client::tests::solidb_like;
+
+    fn args(server: &str, database: &str, api_key: Option<&str>) -> TuiArgs {
+        TuiArgs {
+            server: server.to_string(),
+            database: database.to_string(),
+            api_key: api_key.map(str::to_string),
+        }
+    }
+
+    fn press(app: &mut App, code: KeyCode) -> bool {
+        on_key(app, code, KeyModifiers::NONE)
+    }
+
+    fn typed(app: &mut App, text: &str) {
+        for c in text.chars() {
+            assert!(!press(app, KeyCode::Char(c)), "typing {c} quit");
+        }
+    }
+
+    fn screen(app: &mut App) -> String {
+        render_text(app, 140, 45).unwrap()
+    }
+
+    #[test]
+    fn views_have_names_and_indexes_both_ways() {
+        for (i, v) in CurrentView::all().into_iter().enumerate() {
+            assert_eq!(v.index(), i);
+            assert_eq!(CurrentView::from_index(i), v);
+        }
+        assert_eq!(CurrentView::from_index(99), CurrentView::Databases);
+        let names: Vec<_> = CurrentView::all().iter().map(|v| v.name()).collect();
+        assert_eq!(
+            names,
+            ["Databases", "Documents", "Query", "Indexes", "Cluster"]
+        );
+    }
+
+    #[test]
+    fn a_server_that_cannot_be_reached_is_no_app() {
+        let err = App::new(&args(&dead_url(), "_system", None)).err().unwrap();
+        assert!(err.starts_with("Connection failed"), "{err}");
+    }
+
+    /// Tab and Shift+Tab go round the five views both ways. Shift+Tab on
+    /// Databases stayed there (modulo 6, for a view since removed).
+    #[test]
+    fn tab_and_back_tab_cycle_through_every_view() {
+        let mock = Mock::start(solidb_like);
+        let mut app = App::new(&args(&mock.url, "shop", None)).unwrap();
+        let mut seen = vec![app.ctx.current_view];
+        for _ in 0..5 {
+            app.next_view();
+            seen.push(app.ctx.current_view);
+        }
+        assert_eq!(
+            seen,
+            [
+                CurrentView::Databases,
+                CurrentView::Documents,
+                CurrentView::Query,
+                CurrentView::Indexes,
+                CurrentView::Cluster,
+                CurrentView::Databases
+            ]
+        );
+        let mut back = Vec::new();
+        for _ in 0..5 {
+            app.prev_view();
+            back.push(app.ctx.current_view);
+        }
+        assert_eq!(
+            back,
+            [
+                CurrentView::Cluster,
+                CurrentView::Indexes,
+                CurrentView::Query,
+                CurrentView::Documents,
+                CurrentView::Databases
+            ]
+        );
+        // Entering Query entered its editor: Shift+Tab is typed, not global.
+        // (Leave the editor first, as Esc does before a key can leave Query.)
+        app.ctx.current_view = CurrentView::Query;
+        press(&mut app, KeyCode::Esc);
+        assert!(!app.query_view.is_editing());
+        app.ctx.current_view = CurrentView::Indexes;
+        assert!(!press(&mut app, KeyCode::BackTab));
+        assert_eq!(app.ctx.current_view, CurrentView::Query);
+        assert!(app.query_view.is_editing());
+        assert!(!press(&mut app, KeyCode::BackTab));
+        assert_eq!(app.ctx.current_view, CurrentView::Query);
+    }
+
+    /// Browse a database to a collection, page its documents, open one, see
+    /// its indexes and the cluster, run queries: what each step draws.
+    #[test]
+    fn the_tui_browses_documents_indexes_cluster_and_queries() {
+        let mock = Mock::start(solidb_like);
+        let mut app = App::new(&args(&mock.url, "shop", Some("sk_key"))).unwrap();
+        app.initialize();
+        let s = screen(&mut app);
+        assert!(s.contains("[+] _system") && s.contains("[+] shop"), "{s}");
+        assert!(s.contains(&format!("Connected to {}", mock.url)), "{s}");
+
+        // Collections of a database before one is chosen.
+        app.ctx.current_view = CurrentView::Documents;
+        let s = screen(&mut app);
+        assert!(
+            s.contains("Select a collection from the Databases view"),
+            "{s}"
+        );
+        app.ctx.current_view = CurrentView::Indexes;
+        assert!(screen(&mut app).contains("Select a collection from the Databases view"));
+        // Keys there do nothing without a collection.
+        press(&mut app, KeyCode::Char('r'));
+        app.ctx.current_view = CurrentView::Documents;
+        press(&mut app, KeyCode::Char('j'));
+        assert!(!press(&mut app, KeyCode::Char('1')));
+
+        // Expand shop, choose users.
+        press(&mut app, KeyCode::Char('k')); // wraps to the last database
+        press(&mut app, KeyCode::Down); // and back to the first
+        press(&mut app, KeyCode::Up); // shop again
+        press(&mut app, KeyCode::Enter);
+        let s = screen(&mut app);
+        assert!(
+            s.contains("[-] shop") && s.contains("users (3)") && s.contains("logs (0)"),
+            "{s}"
+        );
+        assert!(s.contains("Database: shop"), "{s}");
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.ctx.current_view, CurrentView::Documents);
+        assert_eq!(app.ctx.current_collection.as_deref(), Some("users"));
+        assert!(app.ctx.needs_refresh);
+        tick(&mut app);
+        assert!(!app.ctx.needs_refresh);
+        let s = screen(&mut app);
+        assert!(s.contains("Documents - users"), "{s}");
+        assert!(s.contains("Page 1/3 (120 docs)"), "{s}");
+        assert!(
+            s.contains("user 0") && s.contains("Selected shop/users"),
+            "{s}"
+        );
+
+        // Pages: forward to the last, no further, back to the first.
+        press(&mut app, KeyCode::Char('n'));
+        assert!(screen(&mut app).contains("Page 2/3"));
+        press(&mut app, KeyCode::Char('n'));
+        press(&mut app, KeyCode::Char('n'));
+        let s = screen(&mut app);
+        assert!(s.contains("Page 3/3") && s.contains("u100"), "{s}");
+        press(&mut app, KeyCode::Char('p'));
+        press(&mut app, KeyCode::Char('p'));
+        press(&mut app, KeyCode::Char('p'));
+        assert!(screen(&mut app).contains("Page 1/3"));
+        // Two pages forward and one back were fetched, beside the first.
+        assert_eq!(
+            mock.requests()
+                .iter()
+                .filter(|r| r.path == "/_api/database/shop/cursor")
+                .count(),
+            5
+        );
+
+        // Open the second document, close it.
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Char('k'));
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        let s = screen(&mut app);
+        assert!(s.contains("Document Detail (Esc to close)"), "{s}");
+        assert!(
+            s.contains(r#""_key": "u1""#) && s.contains(r#""on": true"#),
+            "{s}"
+        );
+        assert!(
+            s.contains(r#""nil": null"#) && s.contains(r#""n": -1500.0"#),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Char('j')); // ignored in the detail
+        press(&mut app, KeyCode::Esc);
+        assert!(screen(&mut app).contains("Page 1/3"));
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(
+            app.ctx.status_message.as_deref(),
+            Some("Refreshed documents")
+        );
+
+        // Indexes of users.
+        press(&mut app, KeyCode::Char('4'));
+        let s = screen(&mut app);
+        assert!(
+            s.contains("Indexes - users") && s.contains("idx_email") && s.contains("persistent"),
+            "{s}"
+        );
+        assert!(
+            s.contains("age, name") && s.contains("U-") && s.contains("-S"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Char('k'));
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(app.ctx.status_message.as_deref(), Some("Refreshed indexes"));
+        on_key(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
+        assert_eq!(app.ctx.status_message.as_deref(), Some("Refreshed"));
+
+        // The cluster, each node's status in words.
+        press(&mut app, KeyCode::Char('5'));
+        let s = screen(&mut app);
+        assert!(
+            s.contains("Node ID: node-abcdef-123456") && s.contains("Cluster Mode"),
+            "{s}"
+        );
+        assert!(
+            s.contains("Nodes: 5")
+                && s.contains("node-abcdef-")
+                && !s.contains("node-abcdef-123456-long"),
+            "{s}"
+        );
+        for word in [
+            "Healthy",
+            "Unhealthy",
+            "Suspect",
+            "Unknown",
+            "joining",
+            "2s ago",
+            "10.0.0.1:6745",
+        ] {
+            assert!(s.contains(word), "{word}: {s}");
+        }
+        press(&mut app, KeyCode::Char('k'));
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(
+            app.ctx.status_message.as_deref(),
+            Some("Refreshed cluster status")
+        );
+        on_key(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
+        app.ctx.current_view = CurrentView::Databases;
+        on_key(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
+        press(&mut app, KeyCode::Char('r'));
+        assert_eq!(
+            app.ctx.status_message.as_deref(),
+            Some("Refreshed databases")
+        );
+
+        // Back to the documents with 2, refreshed with Ctrl+R.
+        press(&mut app, KeyCode::Char('2'));
+        assert_eq!(app.ctx.current_view, CurrentView::Documents);
+        on_key(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
+        assert_eq!(app.ctx.status_message.as_deref(), Some("Refreshed"));
+        // Tab to Query, which enters the editor.
+        press(&mut app, KeyCode::Tab);
+        assert_eq!(app.ctx.current_view, CurrentView::Query);
+        assert!(app.query_view.is_editing());
+        on_key(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
+
+        // An empty query is refused before anything is sent.
+        press(&mut app, KeyCode::F(5));
+        assert!(screen(&mut app).contains("Error: Query is empty"));
+
+        // A query, run with F5: its results, then the detail of one.
+        typed(&mut app, "RETURN 1");
+        let s = screen(&mut app);
+        assert!(s.contains("RETURN 1"), "{s}");
+        press(&mut app, KeyCode::F(5));
+        assert!(!app.query_view.is_editing());
+        let s = screen(&mut app);
+        assert!(s.contains("Results (2)") && s.contains("a: b"), "{s}");
+        assert!(s.contains("Query returned 2 results"), "{s}");
+        assert!(s.contains("i: Edit | Enter: View result"), "{s}");
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Char('j'));
+        press(&mut app, KeyCode::Char('k'));
+        press(&mut app, KeyCode::Up);
+        press(&mut app, KeyCode::Down);
+        press(&mut app, KeyCode::Enter);
+        let s = screen(&mut app);
+        assert!(
+            s.contains("Result Detail (Esc to close)") && s.contains(r#""a": "b""#),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Char('x'));
+        press(&mut app, KeyCode::Esc);
+        assert!(!screen(&mut app).contains("Result Detail"));
+
+        // Edit again: a failing query, run with Ctrl+E.
+        press(&mut app, KeyCode::Char('i'));
+        assert!(app.query_view.is_editing());
+        assert!(screen(&mut app).contains("F5/Ctrl+E: Execute"));
+        for _ in 0.."RETURN 1".len() {
+            press(&mut app, KeyCode::Backspace);
+        }
+        typed(&mut app, "FAIL");
+        on_key(&mut app, KeyCode::Char('e'), KeyModifiers::CONTROL);
+        let s = screen(&mut app);
+        assert!(
+            s.contains("Error: bad query") && s.contains("Query execution failed"),
+            "{s}"
+        );
+        assert!(app.query_view.is_editing());
+
+        // History: Alt+Up brings back the earlier query, Alt+Down returns
+        // to an empty editor past the newest.
+        on_key(&mut app, KeyCode::Up, KeyModifiers::ALT);
+        on_key(&mut app, KeyCode::Up, KeyModifiers::ALT);
+        let s = screen(&mut app);
+        assert!(
+            s.contains("RETURN 1") && s.contains("Ctrl+Enter to execute"),
+            "{s}"
+        );
+        on_key(&mut app, KeyCode::Down, KeyModifiers::ALT);
+        assert!(screen(&mut app).contains("FAIL"));
+        on_key(&mut app, KeyCode::Down, KeyModifiers::ALT);
+        assert!(!screen(&mut app).contains("FAIL"));
+        on_key(&mut app, KeyCode::Down, KeyModifiers::ALT); // past the end: nothing
+
+        // Cursor keys edit the line; Ctrl+Enter runs it.
+        typed(&mut app, "RETURN 2");
+        for code in [
+            KeyCode::Left,
+            KeyCode::Right,
+            KeyCode::Home,
+            KeyCode::End,
+            KeyCode::Delete,
+            KeyCode::Up,
+            KeyCode::Down,
+            KeyCode::Insert,
+        ] {
+            press(&mut app, code);
+        }
+        press(&mut app, KeyCode::Enter);
+        press(&mut app, KeyCode::Tab);
+        on_key(&mut app, KeyCode::Enter, KeyModifiers::CONTROL);
+        assert!(screen(&mut app).contains("Results (2)"));
+        let last = mock
+            .requests()
+            .into_iter()
+            .rev()
+            .find(|r| r.path == "/_api/database/shop/cursor")
+            .unwrap();
+        // The Enter typed is a new line, the Tab an indent on it.
+        let sent = last.json()["query"].as_str().unwrap().to_string();
+        assert!(
+            sent.starts_with("RETURN 2\n") && sent.trim_end() == "RETURN 2",
+            "{sent:?}"
+        );
+        // F9 runs it too, from the editor.
+        press(&mut app, KeyCode::Char('i'));
+        press(&mut app, KeyCode::F(9));
+        assert!(!app.query_view.is_editing());
+
+        // Help: shown by ?, other keys ignored, closed by Esc or ?.
+        press(&mut app, KeyCode::Char('?'));
+        assert!(app.ctx.show_help);
+        assert!(!press(&mut app, KeyCode::Char('q')));
+        assert!(app.ctx.show_help);
+        press(&mut app, KeyCode::Char('?'));
+        assert!(!app.ctx.show_help);
+        press(&mut app, KeyCode::Char('?'));
+        press(&mut app, KeyCode::Esc);
+        assert!(!app.ctx.show_help);
+        // Esc closes help through the global keys too.
+        app.ctx.show_help = true;
+        assert!(app.handle_key(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(!app.ctx.show_help);
+        // An unknown key is no global shortcut.
+        assert!(!app.handle_key(KeyCode::F(2), KeyModifiers::NONE));
+        assert!(press(&mut app, KeyCode::Char('q')));
+    }
+
+    /// Ask for the Indexes view to refresh (a collection chosen there): the
+    /// next tick fetches its indexes; on another view nothing is fetched.
+    #[test]
+    fn a_tick_refreshes_the_view_that_asked() {
+        let mock = Mock::start(solidb_like);
+        let mut app = App::new(&args(&mock.url, "shop", None)).unwrap();
+        app.ctx.current_collection = Some("users".into());
+        app.ctx.current_view = CurrentView::Indexes;
+        app.ctx.needs_refresh = true;
+        tick(&mut app);
+        assert_eq!(mock.hits("GET", "/_api/database/shop/index/users"), 1);
+        app.ctx.current_view = CurrentView::Cluster;
+        app.ctx.needs_refresh = true;
+        tick(&mut app);
+        assert!(!app.ctx.needs_refresh);
+        assert_eq!(mock.hits("GET", "/_api/database/shop/index/users"), 1);
+        // Tab into Indexes and Documents refreshes them with a collection.
+        app.ctx.current_view = CurrentView::Query;
+        app.next_view();
+        assert_eq!(mock.hits("GET", "/_api/database/shop/index/users"), 2);
+        app.ctx.current_view = CurrentView::Databases;
+        app.next_view();
+        assert_eq!(
+            mock.hits("GET", "/_api/database/shop/collection/users/count"),
+            1
+        );
+    }
+
+    /// A server that refuses everything without a credential: the TUI
+    /// opens (nothing was refused), and each view says what it lacks.
+    #[test]
+    fn views_say_what_the_server_refused() {
+        let mock = Mock::start(|_| (401, String::new()));
+        let mut app = App::new(&args(&mock.url, "shop", None)).unwrap();
+        app.initialize();
+        let s = screen(&mut app);
+        assert!(
+            s.contains("Authentication required") && s.contains("solidb tui -k"),
+            "{s}"
+        );
+        press(&mut app, KeyCode::Char('5'));
+        assert!(screen(&mut app).contains("Error: Server returned status: 401"));
+        app.ctx.current_collection = Some("users".into());
+        press(&mut app, KeyCode::Char('4'));
+        assert!(screen(&mut app).contains("Error: Server returned status: 401"));
+        press(&mut app, KeyCode::Char('2'));
+        on_key(&mut app, KeyCode::Char('r'), KeyModifiers::CONTROL);
+        assert!(screen(&mut app).contains("Error: Query failed (401"));
+        // An error message wins the status bar.
+        app.ctx.set_error("it broke");
+        assert!(app.ctx.status_message.is_none());
+        assert!(screen(&mut app).contains("Error: it broke"));
+        app.ctx.error_message = None;
+        assert!(!screen(&mut app).contains("Error: it broke"));
+
+        // Another error than 401 says how to retry.
+        let mock = Mock::start(|req| {
+            if req.path == "/_api/databases" && req.headers.contains_key("x-api-key") {
+                (200, r#"{"databases":[]}"#.into())
+            } else {
+                (500, String::new())
+            }
+        });
+        let mut app = App::new(&args(&mock.url, "shop", Some("sk_x"))).unwrap();
+        app.databases_view.refresh(&app.ctx.client);
+        assert!(!screen(&mut app).contains("Press 'r' to retry"));
+        // A key that cannot connect any more.
+        app.ctx.client = Arc::new(TuiClient::new(&mock.url, None));
+        app.databases_view.refresh(&app.ctx.client);
+        let s = screen(&mut app);
+        assert!(s.contains("Press 'r' to retry, 'q' to quit"), "{s}");
+        // Enter on nothing selected does nothing.
+        press(&mut app, KeyCode::Enter);
+        assert_eq!(app.ctx.current_view, CurrentView::Databases);
     }
 }

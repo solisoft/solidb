@@ -687,4 +687,286 @@ mod tests {
         );
         assert_eq!(request.headers()["X-API-Key"], "sk_test");
     }
+
+    use crate::mock_http::{Mock, Req};
+    use serde_json::json;
+
+    /// The user endpoints of a server whose admin password is `adminpw`.
+    fn users_api(req: &Req) -> (u16, String) {
+        let ok = |v: serde_json::Value| (200, v.to_string());
+        let p = req.path.as_str();
+        match (req.method.as_str(), p) {
+            ("POST", "/auth/login") => match req.json()["password"].as_str() {
+                Some("adminpw") => ok(json!({"token": "JWT1"})),
+                Some("crash") => (500, String::new()),
+                _ => (400, json!({"error": "Invalid credentials"}).to_string()),
+            },
+            ("GET", "/_api/auth/users") => ok(json!({"users": [
+                {"username": "zoe", "roles": ["admin", "editor"], "created_at": "2026-01-01"},
+                {"username": "al"}
+            ]})),
+            ("GET", "/_api/auth/users/al/roles") => ok(json!([
+                {"role": "editor", "database": "shop", "assigned_at": "t1", "assigned_by": "admin"},
+                {"role": "viewer", "assigned_at": "t2", "assigned_by": "root"}
+            ])),
+            ("GET", "/_api/auth/users/nobody/roles") => ok(json!([])),
+            ("GET", "/_api/auth/users/weird/roles") => ok(json!({"not": "a list"})),
+            ("GET", "/_api/auth/users/ghost/roles") => {
+                (404, json!({"error": "User not found"}).to_string())
+            }
+            ("POST", "/_api/auth/users/al/roles") => {
+                if req.json()["role"] == "nope" {
+                    (400, "  Unknown role nope \n".into())
+                } else {
+                    ok(json!({}))
+                }
+            }
+            ("DELETE", "/_api/auth/users/ghost") => (404, String::new()),
+            ("DELETE", _) | ("PUT", _) => ok(json!({})),
+            _ => (418, String::new()),
+        }
+    }
+
+    fn run(
+        mock: &Mock,
+        key: Option<&str>,
+        password_file: Option<&Path>,
+        command: UserCommand,
+    ) -> anyhow::Result<()> {
+        execute(UserArgs {
+            connection: ConnectionArgs {
+                server: mock.url.clone(),
+                login_user: "admin".into(),
+                password_file: password_file.map(|p| p.to_string_lossy().into_owned()),
+                api_key: key.map(str::to_string),
+            },
+            command,
+        })
+    }
+
+    use std::path::Path;
+
+    #[test]
+    fn commands_with_an_api_key_call_their_endpoints() {
+        let mock = Mock::start(users_api);
+        let key = Some("sk_admin");
+        run(&mock, key, None, UserCommand::List { json: false }).unwrap();
+        run(&mock, key, None, UserCommand::List { json: true }).unwrap();
+        for username in ["al", "nobody"] {
+            run(
+                &mock,
+                key,
+                None,
+                UserCommand::Roles {
+                    username: username.into(),
+                    json: false,
+                },
+            )
+            .unwrap();
+        }
+        run(
+            &mock,
+            key,
+            None,
+            UserCommand::Roles {
+                username: "al".into(),
+                json: true,
+            },
+        )
+        .unwrap();
+        // A roles answer that is not a list is an error, not an empty table.
+        assert!(run(
+            &mock,
+            key,
+            None,
+            UserCommand::Roles {
+                username: "weird".into(),
+                json: false
+            }
+        )
+        .is_err());
+        let err = run(
+            &mock,
+            key,
+            None,
+            UserCommand::Roles {
+                username: "ghost".into(),
+                json: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "User not found (HTTP 404)");
+        assert_eq!(exit_code(&err), 3);
+
+        run(
+            &mock,
+            key,
+            None,
+            UserCommand::Grant {
+                username: "al".into(),
+                role: "editor".into(),
+                database: Some("shop".into()),
+            },
+        )
+        .unwrap();
+        run(
+            &mock,
+            key,
+            None,
+            UserCommand::Grant {
+                username: "al".into(),
+                role: "viewer".into(),
+                database: None,
+            },
+        )
+        .unwrap();
+        let err = run(
+            &mock,
+            key,
+            None,
+            UserCommand::Grant {
+                username: "al".into(),
+                role: "nope".into(),
+                database: None,
+            },
+        )
+        .unwrap_err();
+        // A message that is no JSON is the trimmed body.
+        assert_eq!(err.to_string(), "Unknown role nope (HTTP 400)");
+        run(
+            &mock,
+            key,
+            None,
+            UserCommand::Revoke {
+                username: "al".into(),
+                role: "editor".into(),
+                database: Some("shop".into()),
+            },
+        )
+        .unwrap();
+        run(
+            &mock,
+            key,
+            None,
+            UserCommand::Revoke {
+                username: "al".into(),
+                role: "viewer".into(),
+                database: None,
+            },
+        )
+        .unwrap();
+        run(
+            &mock,
+            key,
+            None,
+            UserCommand::Delete {
+                username: "al".into(),
+            },
+        )
+        .unwrap();
+        // An empty refusal is named by its status.
+        let err = run(
+            &mock,
+            key,
+            None,
+            UserCommand::Delete {
+                username: "ghost".into(),
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "Not Found (HTTP 404)");
+
+        // Your own password needs the one you logged in with.
+        let err = run(
+            &mock,
+            key,
+            None,
+            UserCommand::Passwd {
+                username: None,
+                password_stdin: true,
+            },
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("needs a login, not an API key"),
+            "{err}"
+        );
+
+        let sent: Vec<(String, String, serde_json::Value)> = mock
+            .requests()
+            .into_iter()
+            .map(|r| (r.method.clone(), r.path.clone(), r.json()))
+            .collect();
+        let has = |m: &str, p: &str| {
+            sent.iter()
+                .find(|(sm, sp, _)| sm == m && sp == p)
+                .map(|(_, _, b)| b.clone())
+        };
+        assert_eq!(
+            has("POST", "/_api/auth/users/al/roles").unwrap(),
+            json!({"role": "editor", "database": "shop"})
+        );
+        assert!(has("DELETE", "/_api/auth/users/al/roles/editor?database=shop").is_some());
+        assert!(has("DELETE", "/_api/auth/users/al/roles/viewer").is_some());
+        assert!(has("DELETE", "/_api/auth/users/al").is_some());
+        assert!(mock
+            .requests()
+            .iter()
+            .all(|r| r.headers.get("x-api-key").map(String::as_str) == Some("sk_admin")));
+        // An API key needs no login.
+        assert_eq!(mock.hits("POST", "/auth/login"), 0);
+    }
+
+    #[test]
+    fn a_login_uses_the_password_file_and_its_token() {
+        let mock = Mock::start(users_api);
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pw");
+        std::fs::write(&file, "adminpw\n").unwrap();
+        run(&mock, None, Some(&file), UserCommand::List { json: true }).unwrap();
+        // An empty key is no key: the password file is used.
+        run(
+            &mock,
+            Some(""),
+            Some(&file),
+            UserCommand::List { json: true },
+        )
+        .unwrap();
+        let reqs = mock.requests();
+        assert_eq!(reqs[0].path, "/auth/login");
+        assert_eq!(
+            reqs[0].json(),
+            json!({"username": "admin", "password": "adminpw"})
+        );
+        assert_eq!(reqs[1].headers["authorization"], "Bearer JWT1");
+        assert_eq!(mock.hits("POST", "/auth/login"), 2);
+
+        // A wrong password is refused authentication (exit code 5).
+        std::fs::write(&file, "wrongpw").unwrap();
+        let err = run(&mock, None, Some(&file), UserCommand::List { json: true }).unwrap_err();
+        assert_eq!(exit_code(&err), 5);
+        assert!(
+            format!("{err:#}").contains("Login as 'admin' failed: Invalid credentials (HTTP 401)"),
+            "{err:#}"
+        );
+        // Another refusal keeps its status.
+        std::fs::write(&file, "crash").unwrap();
+        let err = run(&mock, None, Some(&file), UserCommand::List { json: true }).unwrap_err();
+        assert!(format!("{err:#}").contains("(HTTP 500)"), "{err:#}");
+        // A password file that cannot be read.
+        let err = run(
+            &mock,
+            None,
+            Some(&dir.path().join("none")),
+            UserCommand::List { json: true },
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("Cannot read password file"),
+            "{err}"
+        );
+        // A server URL that is none.
+        assert!(UserClient::with_key("not a url", "sk_x").is_err());
+        assert!(UserClient::login("::", "a", "b").is_err());
+    }
 }

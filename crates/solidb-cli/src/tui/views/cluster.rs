@@ -263,3 +263,63 @@ impl Default for ClusterView {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mock_http::dead_url;
+    use crate::tui::views::{render_view, test_ctx};
+
+    #[test]
+    fn node_statuses_read_as_words_and_colors() {
+        for (status, word, color) in [
+            ("healthy", "Healthy", Color::Green),
+            ("ONLINE", "Healthy", Color::Green),
+            ("active", "Healthy", Color::Green),
+            ("unhealthy", "Unhealthy", Color::Red),
+            ("offline", "Unhealthy", Color::Red),
+            ("Down", "Unhealthy", Color::Red),
+            ("unknown", "Unknown", Color::Yellow),
+            ("suspect", "Suspect", Color::Yellow),
+            ("syncing", "syncing", Color::White),
+        ] {
+            assert_eq!(
+                ClusterView::format_status(status),
+                (word.to_string(), color),
+                "{status}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_state_draws_its_message() {
+        let mut ctx = test_ctx(&dead_url(), None);
+        let mut v = ClusterView::default();
+        assert!(render_view(&mut v, &ctx, 100, 20).contains("No cluster status available"));
+        v.loading = true;
+        assert!(render_view(&mut v, &ctx, 100, 20).contains("Loading..."));
+        v.loading = false;
+        v.error = Some("gone".into());
+        assert!(render_view(&mut v, &ctx, 100, 20).contains("Error: gone"));
+        v.error = None;
+        v.status = Some(ClusterStatus {
+            node_id: "solo".into(),
+            nodes: Vec::new(),
+            is_cluster_mode: false,
+        });
+        let s = render_view(&mut v, &ctx, 100, 20);
+        assert!(
+            s.contains("Standalone Mode") && s.contains("Nodes: 0"),
+            "{s}"
+        );
+        assert!(s.contains("No other nodes in cluster"), "{s}");
+        // Without nodes, moving selects nothing.
+        v.handle_key(&mut ctx, KeyCode::Char('j'), KeyModifiers::NONE);
+        v.handle_key(&mut ctx, KeyCode::Up, KeyModifiers::NONE);
+        assert_eq!(v.table_state.selected(), None);
+        // A refresh that fails keeps the error.
+        v.handle_key(&mut ctx, KeyCode::Char('r'), KeyModifiers::NONE);
+        assert!(v.error.as_deref().unwrap().starts_with("Request failed"));
+        assert!(!v.loading);
+    }
+}

@@ -1,0 +1,12 @@
+//! The command-line tools of this build (`solidb-dump`, `solidb-restore`,
+//! `solidb-repl`) run as processes, against throwaway servers and against a
+//! scripted HTTP server, judged by their output, their exit status and what
+//! ends up stored.
+
+mod dump_cli_tests;
+mod mock_dump_tests;
+mod mock_restore_tests;
+mod repl_tests;
+mod restore_formats_tests;
+mod roundtrip_tests;
+mod support;

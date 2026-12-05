@@ -322,4 +322,47 @@ return "hello"
         assert!(header.contains("-- @description User endpoint"));
         assert!(header.contains("-- @collection users"));
     }
+
+    #[test]
+    fn paths_map_with_parameters_at_every_level() {
+        let base = Path::new("/srv/scripts");
+        for (file, api) in [
+            ("/srv/scripts/_org/users.lua", "/:org/users"),
+            ("/srv/scripts/_org/_id.lua", "/:org/:id"),
+            ("/srv/scripts", "/"),
+            // Outside the base, the whole path is mapped.
+            ("other/x.lua", "/other/x"),
+        ] {
+            assert_eq!(file_to_api_path(Path::new(file), base), api, "{file}");
+        }
+        assert_eq!(api_path_to_file("/", base), base.join("index.lua"));
+        assert_eq!(api_path_to_file("", base), base.join("index.lua"));
+        assert_eq!(
+            api_path_to_file("/:org/users", base),
+            base.join("_org/users.lua")
+        );
+    }
+
+    #[test]
+    fn a_header_is_comments_naming_a_directive() {
+        for (code, has) in [
+            ("-- @methods GET\nreturn 1", true),
+            ("-- note\n-- @description d\nreturn 1", true),
+            ("-- @collection c", true),
+            ("-- @ws", true),
+            ("-- just a comment\nreturn 1", false),
+            ("return 1\n-- @methods GET", false),
+            ("", false),
+            ("-- a\n-- b", false),
+        ] {
+            assert_eq!(has_metadata_header(code), has, "{code:?}");
+        }
+        // `@ws false` is no WebSocket; `@ws` twice adds WS once.
+        assert_eq!(parse_script_meta("-- @ws false").methods, ["GET"]);
+        assert_eq!(parse_script_meta("-- @ws\n-- @ws true").methods, ["WS"]);
+        assert_eq!(
+            parse_script_meta("-- @methods post, , put").methods,
+            ["POST", "PUT"]
+        );
+    }
 }

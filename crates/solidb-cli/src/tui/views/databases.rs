@@ -287,3 +287,58 @@ impl Default for DatabasesView {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mock_http::Mock;
+    use crate::tui::views::{render_view, test_ctx};
+
+    #[test]
+    fn expanding_only_applies_to_databases_in_the_list() {
+        let mock = Mock::start(|req| match req.path.as_str() {
+            "/_api/databases" => (200, r#"{"databases":["a","b"]}"#.to_string()),
+            "/_api/database/a/collection" => (
+                200,
+                r#"{"collections":[{"name":"c1","count":2}]}"#.to_string(),
+            ),
+            _ => (500, String::new()),
+        });
+        let ctx = test_ctx(&mock.url, None);
+        assert!(DatabasesView::default().nodes.is_empty());
+        let mut v = DatabasesView::new();
+        v.loading = true;
+        assert!(render_view(&mut v, &ctx, 80, 12).contains("Loading..."));
+        v.refresh(&ctx.client);
+        assert_eq!(
+            v.nodes.iter().map(TreeNode::name).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+
+        // Past the end, nothing.
+        v.toggle_expand(&ctx.client, 7);
+        assert!(v.build_flat_list().iter().all(|i| i.is_database));
+        v.toggle_expand(&ctx.client, 0);
+        let items = v.build_flat_list();
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[1].display, "    c1 (2)");
+        assert_eq!(items[1].coll_name.as_deref(), Some("c1"));
+        // A collection does not expand.
+        v.toggle_expand(&ctx.client, 1);
+        assert_eq!(v.build_flat_list().len(), 3);
+        // A database whose collections fail expands empty.
+        v.toggle_expand(&ctx.client, 2);
+        let items = v.build_flat_list();
+        assert_eq!(items[2].display, "[-] b");
+        assert_eq!(items.len(), 3);
+        // Collapsing keeps what was fetched: expanding again fetches nothing.
+        v.toggle_expand(&ctx.client, 0);
+        v.toggle_expand(&ctx.client, 0);
+        assert_eq!(mock.hits("GET", "/_api/database/a/collection"), 1);
+        let s = render_view(&mut v, &ctx, 80, 12);
+        assert!(
+            s.contains("[-] a") && s.contains("c1 (2)") && s.contains("[-] b"),
+            "{s}"
+        );
+    }
+}

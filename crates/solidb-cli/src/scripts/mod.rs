@@ -734,8 +734,10 @@ fn collect_lua_files(path: &Path, config: &Config) -> anyhow::Result<Vec<PathBuf
         {
             let entry_path = entry.path();
 
-            // Skip ignored paths
-            if config.should_ignore(entry_path) {
+            // Skip ignored paths, judged below the directory walked: on the
+            // absolute path, a project under any directory whose path held
+            // `tests` (an ignore pattern) pushed nothing.
+            if config.should_ignore(entry_path.strip_prefix(path).unwrap_or(entry_path)) {
                 continue;
             }
 

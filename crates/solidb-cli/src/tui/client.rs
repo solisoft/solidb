@@ -5,6 +5,15 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::time::Duration;
 
+/// The first `max` chars of `text`, to quote an answer in an error. Cut by
+/// chars: a byte slice panicked when the cut fell inside a multi-byte char.
+fn excerpt(text: &str, max: usize) -> &str {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => &text[..at],
+        None => text,
+    }
+}
+
 /// TUI HTTP client for SoliDB API
 pub struct TuiClient {
     client: Client,
@@ -207,7 +216,7 @@ impl TuiClient {
             format!(
                 "JSON parse failed: {} (response: {})",
                 e,
-                &text[..text.len().min(200)]
+                excerpt(&text, 200)
             )
         })?;
 
@@ -374,7 +383,7 @@ impl TuiClient {
             format!(
                 "JSON parse failed: {} (response: {})",
                 e,
-                &text[..text.len().min(300)]
+                excerpt(&text, 300)
             )
         })?;
         Ok(data.indexes)
@@ -607,7 +616,7 @@ impl TuiClient {
             format!(
                 "JSON parse failed: {} (response: {})",
                 e,
-                &text[..text.len().min(200)]
+                excerpt(&text, 200)
             )
         })?;
         Ok(data)
@@ -643,9 +652,465 @@ impl TuiClient {
             format!(
                 "JSON parse failed: {} (response: {})",
                 e,
-                &text[..text.len().min(300)]
+                excerpt(&text, 300)
             )
         })?;
         Ok(data.jobs)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::mock_http::{dead_url, Mock, Req};
+    use serde_json::json;
+
+    /// A server answering as SoliDB would for the database `shop`; the
+    /// database `bad` fails with 500 and `junk` answers 200 with no JSON.
+    pub(crate) fn solidb_like(req: &Req) -> (u16, String) {
+        let p = req.path.as_str();
+        if p.contains("/bad") || req.body.contains("\"bad\"") {
+            return (500, "boom".into());
+        }
+        if p.contains("/junk") || req.body.contains("\"junk\"") {
+            return (200, "not json".into());
+        }
+        let ok = |v: serde_json::Value| (200, v.to_string());
+        match (req.method.as_str(), p) {
+            ("GET", "/_api/databases") => ok(json!({"databases": ["_system", "shop"]})),
+            ("GET", "/_api/database/shop/collection") => ok(json!({"collections": [
+                {"name": "users", "count": 3, "type": "document"},
+                {"name": "logs"}
+            ]})),
+            ("GET", "/_api/database/shop/collection/users/count") => ok(json!({"count": 120})),
+            ("POST", "/_api/database/shop/cursor") => {
+                let q = req.json()["query"].as_str().unwrap_or_default().to_string();
+                if q.contains("FAIL") {
+                    ok(json!({"error": true, "errorMessage": "bad query"}))
+                } else if q.contains("SILENT") {
+                    ok(json!({"error": true}))
+                } else if q.contains("REJECT") {
+                    (400, "parse error at 1:1".into())
+                } else if let Some(rest) = q.strip_prefix("FOR doc IN users LIMIT ") {
+                    // "o, l RETURN doc": fifty documents a page out of 120.
+                    let mut nums = rest
+                        .split(|c: char| !c.is_ascii_digit())
+                        .filter(|s| !s.is_empty());
+                    let o: u64 = nums.next().unwrap().parse().unwrap();
+                    let l: u64 = nums.next().unwrap().parse().unwrap();
+                    let docs: Vec<_> = (o..(o + l).min(120))
+                        .map(|i| json!({"_key": format!("u{i}"), "_rev": "1", "name": format!("user {i}"), "age": i}))
+                        .collect();
+                    ok(json!({"result": docs, "count": docs.len()}))
+                } else {
+                    ok(json!({"result": [1, {"a": "b"}], "count": 2}))
+                }
+            }
+            ("GET", p) if p.starts_with("/_api/database/shop/document/users/") => {
+                let key = p.rsplit('/').next().unwrap();
+                ok(
+                    json!({"_key": key, "name": "Ann", "tags": ["x", "y"], "n": -1.5e3, "on": true, "off": false, "nil": null}),
+                )
+            }
+            ("GET", "/_api/database/shop/index/users") => ok(json!({"indexes": [
+                {"name": "idx_email", "index_type": "persistent", "fields": ["email"], "unique": true, "sparse": false},
+                {"name": "by_age", "index_type": "hash", "fields": ["age", "name"], "sparse": true}
+            ]})),
+            ("GET", "/_api/cluster/status") => ok(json!({
+                "node_id": "node-abcdef-123456",
+                "is_cluster_mode": true,
+                "nodes": [
+                    {"id": "node-abcdef-123456-long", "address": "10.0.0.1:6746", "api_address": "10.0.0.1:6745", "status": "healthy", "last_heartbeat": 2},
+                    {"id": "n2", "address": "10.0.0.2:6746", "status": "offline"},
+                    {"id": "n3", "address": "10.0.0.3:6746", "status": "suspect"},
+                    {"id": "n4", "address": "10.0.0.4:6746", "status": "unknown"},
+                    {"id": "n5", "address": "10.0.0.5:6746", "status": "joining"}
+                ]
+            })),
+            ("GET", "/_api/cluster/info") => ok(json!({"version": "3.4.0", "nodes": 5})),
+            ("POST", "/_api/database/shop/document/users") => {
+                let mut doc = req.json();
+                doc["_key"] = json!("new1");
+                ok(doc)
+            }
+            ("PATCH", "/_api/database/shop/document/users/u1") => {
+                ok(json!({"_key": "u1", "patched": req.json()}))
+            }
+            ("DELETE", "/_api/database/shop/document/users/u1")
+            | ("POST", "/_api/database/shop/collection")
+            | ("DELETE", "/_api/database/shop/collection/users")
+            | ("PUT", "/_api/database/shop/collection/users/truncate")
+            | ("POST", "/_api/database")
+            | ("DELETE", "/_api/database/shop") => ok(json!({})),
+            ("GET", "/_api/database/shop/queues") => ok(json!([
+                {"name": "default", "pending": 1, "running": 0, "completed": 5, "failed": 1, "total": 7}
+            ])),
+            ("GET", "/_api/database/shop/queues/default/jobs?limit=10") => ok(json!({"jobs": [
+                {"_key": "j1", "queue": "default", "status": "pending", "created_at": 5, "last_error": "e"}
+            ]})),
+            _ => (404, "nope".into()),
+        }
+    }
+
+    fn fixed(status: u16, body: &'static str) -> Mock {
+        Mock::start(move |_| (status, body.to_string()))
+    }
+
+    #[test]
+    fn connection_is_judged_by_status_and_credential() {
+        let ok = fixed(200, r#"{"databases":[]}"#);
+        assert_eq!(TuiClient::new(&ok.url, None).test_connection(), Ok(true));
+
+        let refused = fixed(401, "");
+        // Without a credential the server is reachable; with one, refused.
+        assert_eq!(
+            TuiClient::new(&refused.url, None).test_connection(),
+            Ok(true)
+        );
+        let err = TuiClient::new(&refused.url, Some("jwt".into()))
+            .test_connection()
+            .unwrap_err();
+        assert!(err.contains("refused the credential"), "{err}");
+
+        let down = fixed(503, "");
+        let err = TuiClient::new(&down.url, None)
+            .test_connection()
+            .unwrap_err();
+        assert!(err.contains("503"), "{err}");
+
+        let err = TuiClient::new(&dead_url(), None)
+            .test_connection()
+            .unwrap_err();
+        assert!(err.starts_with("Connection failed"), "{err}");
+    }
+
+    #[test]
+    fn credentials_go_in_the_header_their_kind_needs() {
+        let mock = fixed(200, r#"{"databases":["a"]}"#);
+        TuiClient::new(&format!("{}/", mock.url), Some("sk_abc".into()))
+            .list_databases()
+            .unwrap();
+        TuiClient::new(&mock.url, Some("eyJ.token".into()))
+            .list_databases()
+            .unwrap();
+        TuiClient::new(&mock.url, None).list_databases().unwrap();
+        let reqs = mock.requests();
+        assert_eq!(reqs.len(), 3);
+        // The trailing slash of the base URL is not doubled.
+        assert!(reqs.iter().all(|r| r.path == "/_api/databases"));
+        assert_eq!(
+            reqs[0].headers.get("x-api-key").map(String::as_str),
+            Some("sk_abc")
+        );
+        assert!(!reqs[0].headers.contains_key("authorization"));
+        assert_eq!(
+            reqs[1].headers.get("authorization").map(String::as_str),
+            Some("Bearer eyJ.token")
+        );
+        assert!(!reqs[2].headers.contains_key("authorization"));
+        assert!(!reqs[2].headers.contains_key("x-api-key"));
+    }
+
+    #[test]
+    fn every_call_reads_what_the_server_answers() {
+        let mock = Mock::start(solidb_like);
+        let c = TuiClient::new(&mock.url, Some("sk_k".into()));
+
+        let dbs: Vec<_> = c
+            .list_databases()
+            .unwrap()
+            .into_iter()
+            .map(|d| d.name)
+            .collect();
+        assert_eq!(dbs, ["_system", "shop"]);
+
+        let colls = c.list_collections("shop").unwrap();
+        assert_eq!(colls.len(), 2);
+        assert_eq!(
+            (
+                colls[0].name.as_str(),
+                colls[0].count,
+                colls[0].collection_type.as_str()
+            ),
+            ("users", 3, "document")
+        );
+        assert_eq!((colls[1].count, colls[1].collection_type.as_str()), (0, ""));
+
+        assert_eq!(c.get_collection_count("shop", "users").unwrap(), 120);
+
+        let page = c.list_documents("shop", "users", 100, 50).unwrap();
+        assert_eq!((page.total, page.offset, page.limit), (120, 100, 50));
+        assert_eq!(page.documents.len(), 20);
+        assert_eq!(page.documents[0]["_key"], "u100");
+
+        let doc = c.get_document("shop", "users", "u7").unwrap();
+        assert_eq!(doc["_key"], "u7");
+        assert_eq!(doc["name"], "Ann");
+
+        let q = c.execute_query("shop", "RETURN 1").unwrap();
+        assert_eq!(q.result, vec![json!(1), json!({"a": "b"})]);
+        assert_eq!(q.count, Some(2));
+        assert_eq!(c.execute_query("shop", "FAIL").unwrap_err(), "bad query");
+        assert_eq!(
+            c.execute_query("shop", "SILENT").unwrap_err(),
+            "Unknown error"
+        );
+        let err = c.execute_query("shop", "REJECT").unwrap_err();
+        assert!(
+            err.starts_with("Query failed (400") && err.contains("parse error at 1:1"),
+            "{err}"
+        );
+
+        let idx = c.list_indexes("shop", "users").unwrap();
+        assert_eq!(idx.len(), 2);
+        assert!(idx[0].unique && !idx[0].sparse);
+        assert_eq!(idx[1].fields, ["age", "name"]);
+        assert!(!idx[1].unique && idx[1].sparse);
+
+        let status = c.get_cluster_status().unwrap();
+        assert_eq!(status.node_id, "node-abcdef-123456");
+        assert!(status.is_cluster_mode);
+        assert_eq!(status.nodes.len(), 5);
+        assert_eq!(status.nodes[0].last_heartbeat, Some(2));
+        assert_eq!(status.nodes[1].api_address, "");
+
+        assert_eq!(c.get_cluster_info().unwrap()["nodes"], 5);
+
+        let created = c
+            .create_document("shop", "users", &json!({"name": "Bob"}))
+            .unwrap();
+        assert_eq!(created, json!({"name": "Bob", "_key": "new1"}));
+        let updated = c
+            .update_document("shop", "users", "u1", &json!({"age": 3}))
+            .unwrap();
+        assert_eq!(updated["patched"], json!({"age": 3}));
+        c.delete_document("shop", "users", "u1").unwrap();
+        c.create_collection("shop", "orders").unwrap();
+        c.delete_collection("shop", "users").unwrap();
+        c.truncate_collection("shop", "users").unwrap();
+        c.create_database("other").unwrap();
+        c.delete_database("shop").unwrap();
+
+        let queues = c.list_queues("shop").unwrap();
+        assert_eq!(queues.len(), 1);
+        let q0 = &queues[0];
+        assert_eq!(
+            (
+                q0.name.as_str(),
+                q0.pending,
+                q0.completed,
+                q0.failed,
+                q0.total
+            ),
+            ("default", 1, 5, 1, 7)
+        );
+        let jobs = c.list_jobs("shop", "default", 10).unwrap();
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0].id, "j1");
+        assert_eq!(jobs[0].status, json!("pending"));
+        assert_eq!(jobs[0].last_error.as_deref(), Some("e"));
+        assert_eq!(jobs[0].started_at, None);
+
+        // What was sent: the bodies the server reads, the verbs it routes.
+        let reqs = mock.requests();
+        let find = |m: &str, p: &str| {
+            reqs.iter()
+                .find(|r| r.method == m && r.path == p)
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(
+            find("POST", "/_api/database/shop/collection").json(),
+            json!({"name": "orders"})
+        );
+        assert_eq!(
+            find("POST", "/_api/database").json(),
+            json!({"name": "other"})
+        );
+        assert_eq!(
+            find("POST", "/_api/database/shop/cursor").json()["query"],
+            "FOR doc IN users LIMIT 100, 50 RETURN doc"
+        );
+        assert_eq!(
+            mock.hits("PUT", "/_api/database/shop/collection/users/truncate"),
+            1
+        );
+        assert_eq!(mock.hits("DELETE", "/_api/database/shop"), 1);
+        assert!(reqs
+            .iter()
+            .all(|r| r.headers.get("x-api-key").map(String::as_str) == Some("sk_k")));
+    }
+
+    type Call = fn(&TuiClient, &str) -> Result<(), String>;
+
+    /// Every call, against database `db` (or named `db`).
+    fn calls() -> Vec<(&'static str, Call)> {
+        vec![
+            ("list_collections", |c, db| c.list_collections(db).map(drop)),
+            ("get_collection_count", |c, db| {
+                c.get_collection_count(db, "users").map(drop)
+            }),
+            ("get_document", |c, db| {
+                c.get_document(db, "users", "k").map(drop)
+            }),
+            ("execute_query", |c, db| {
+                c.execute_query(db, "RETURN 1").map(drop)
+            }),
+            ("list_indexes", |c, db| {
+                c.list_indexes(db, "users").map(drop)
+            }),
+            ("create_document", |c, db| {
+                c.create_document(db, "users", &json!({})).map(drop)
+            }),
+            ("update_document", |c, db| {
+                c.update_document(db, "users", "k", &json!({})).map(drop)
+            }),
+            ("delete_document", |c, db| {
+                c.delete_document(db, "users", "k")
+            }),
+            ("create_collection", |c, db| c.create_collection(db, "x")),
+            ("delete_collection", |c, db| c.delete_collection(db, "x")),
+            ("truncate_collection", |c, db| {
+                c.truncate_collection(db, "x")
+            }),
+            ("create_database", |c, db| c.create_database(db)),
+            ("delete_database", |c, db| c.delete_database(db)),
+            ("list_queues", |c, db| c.list_queues(db).map(drop)),
+            ("list_jobs", |c, db| c.list_jobs(db, "q", 5).map(drop)),
+        ]
+    }
+
+    #[test]
+    fn a_failing_server_is_an_error_naming_its_status() {
+        let mock = Mock::start(solidb_like);
+        let c = TuiClient::new(&mock.url, None);
+        for (name, call) in calls() {
+            let err = call(&c, "bad").unwrap_err();
+            assert!(err.contains("500"), "{name}: {err}");
+        }
+        // Calls that say what the server said, say it.
+        for (name, call) in calls() {
+            if name.starts_with("create_")
+                || name.starts_with("delete_")
+                || name.starts_with("truncate")
+                || name == "update_document"
+                || name == "execute_query"
+            {
+                assert!(call(&c, "bad").unwrap_err().contains("boom"), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_unreachable_server_is_a_request_error() {
+        let c = TuiClient::new(&dead_url(), None);
+        for (name, call) in calls() {
+            let err = call(&c, "shop").unwrap_err();
+            assert!(err.starts_with("Request failed"), "{name}: {err}");
+        }
+        for err in [
+            c.list_databases().map(drop).unwrap_err(),
+            c.get_cluster_status().map(drop).unwrap_err(),
+            c.get_cluster_info().map(drop).unwrap_err(),
+        ] {
+            assert!(err.starts_with("Request failed"), "{err}");
+        }
+        // The count failing is tolerated, the query failing is not.
+        assert!(c.list_documents("shop", "users", 0, 10).is_err());
+    }
+
+    #[test]
+    fn an_answer_that_is_not_json_is_a_parse_error() {
+        let mock = Mock::start(solidb_like);
+        let c = TuiClient::new(&mock.url, None);
+        for (name, call) in calls() {
+            if let Err(err) = call(&c, "junk") {
+                assert!(err.starts_with("JSON parse failed"), "{name}: {err}");
+                // The calls that read text first quote what came back.
+                if ["list_indexes", "list_queues", "list_jobs"].contains(&name) {
+                    assert!(err.contains("(response: not json)"), "{name}: {err}");
+                }
+            } else {
+                // Only the calls that read no body succeed.
+                assert!(
+                    name.starts_with("delete_")
+                        || name.starts_with("truncate")
+                        || name == "create_collection"
+                        || name == "create_database",
+                    "{name} accepted a body that is not JSON"
+                );
+            }
+        }
+        let junk = fixed(200, "not json");
+        let c = TuiClient::new(&junk.url, None);
+        let err = c.list_databases().unwrap_err();
+        assert!(err.contains("(response: not json)"), "{err}");
+        assert!(c
+            .get_cluster_status()
+            .unwrap_err()
+            .starts_with("JSON parse failed"));
+        assert!(c
+            .get_cluster_info()
+            .unwrap_err()
+            .starts_with("JSON parse failed"));
+        let down = fixed(502, "");
+        let c = TuiClient::new(&down.url, None);
+        assert!(c.list_databases().unwrap_err().contains("502"));
+        assert!(c.get_cluster_status().unwrap_err().contains("502"));
+        assert!(c.get_cluster_info().unwrap_err().contains("502"));
+    }
+
+    #[test]
+    fn a_long_answer_is_quoted_only_in_part() {
+        let long: &'static str =
+            Box::leak(format!("{{\"x\": \"{}\"", "a".repeat(1000)).into_boxed_str());
+        let mock = fixed(200, long);
+        let err = TuiClient::new(&mock.url, None)
+            .list_databases()
+            .unwrap_err();
+        let quoted = err.split("(response: ").nth(1).unwrap();
+        assert_eq!(quoted.trim_end_matches(')').len(), 200);
+    }
+
+    /// An answer quoted in an error is cut by chars: cut by bytes at 200,
+    /// a multi-byte char across that byte panicked the TUI.
+    #[test]
+    fn a_non_ascii_answer_is_quoted_without_panicking() {
+        let body: &'static str = Box::leak(format!("x{}", "é".repeat(300)).into_boxed_str());
+        let mock = fixed(200, body);
+        let c = TuiClient::new(&mock.url, None);
+        for err in [
+            c.list_databases().map(drop).unwrap_err(),
+            c.list_indexes("shop", "users").map(drop).unwrap_err(),
+            c.list_queues("shop").map(drop).unwrap_err(),
+            c.list_jobs("shop", "q", 1).map(drop).unwrap_err(),
+        ] {
+            let quoted = err
+                .split("(response: ")
+                .nth(1)
+                .unwrap()
+                .trim_end_matches(')');
+            assert!(quoted.starts_with("xé"), "{err}");
+            assert!([200, 300].contains(&quoted.chars().count()), "{err}");
+        }
+        assert_eq!(excerpt("abc", 10), "abc");
+        assert_eq!(excerpt("名前です", 2), "名前");
+    }
+
+    #[test]
+    fn documents_list_with_a_zero_total_when_the_count_fails() {
+        // The count is refused, the query answers: the page is listed.
+        let mock = Mock::start(|req| {
+            if req.path.ends_with("/count") {
+                (500, String::new())
+            } else {
+                (200, r#"{"result":[{"_key":"a"}]}"#.to_string())
+            }
+        });
+        let page = TuiClient::new(&mock.url, None)
+            .list_documents("shop", "users", 0, 10)
+            .unwrap();
+        assert_eq!(page.total, 0);
+        assert_eq!(page.documents.len(), 1);
     }
 }

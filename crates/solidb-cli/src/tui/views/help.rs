@@ -183,3 +183,23 @@ impl Default for HelpView {
         Self::new()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mock_http::dead_url;
+    use crate::tui::views::{render_view, test_ctx};
+
+    #[test]
+    fn help_lists_the_keys_and_ignores_them() {
+        let mut ctx = test_ctx(&dead_url(), None);
+        let mut v = HelpView::new();
+        v.handle_key(&mut ctx, KeyCode::Char('q'), KeyModifiers::NONE);
+        assert!(!ctx.should_quit);
+        let s = render_view(&mut v, &ctx, 120, 50);
+        assert!(
+            s.contains("SoliDB TUI Help") && s.contains("Global Navigation"),
+            "{s}"
+        );
+    }
+}

@@ -469,4 +469,28 @@ mod tests {
         execute_with(&api, "3.3.0", dir.path(), true).unwrap();
         assert_eq!(std::fs::read(dir.path().join("solidb")).unwrap(), b"theirs");
     }
+
+    /// A listing without a usable latest release installs nothing, and says
+    /// which part is missing.
+    #[test]
+    fn a_listing_without_a_usable_release_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        for (listing, want) in [
+            ("[]", "No releases found"),
+            (r#"[{"name": "x"}]"#, "Could not read tag_name from release"),
+            (
+                r#"[{"tag_name": "v99.0.0", "prerelease": true, "assets": []}]"#,
+                "No release asset found for this platform",
+            ),
+        ] {
+            let mock = crate::mock_http::Mock::start(move |_| (200, listing.to_string()));
+            let err = execute_with(&format!("{}/releases", mock.url), "1.0.0", dir.path(), true)
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(want), "{listing}: {err}");
+        }
+        let failing = crate::mock_http::Mock::start(|_| (503, String::new()));
+        assert!(execute_with(&failing.url, "1.0.0", dir.path(), true).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
 }

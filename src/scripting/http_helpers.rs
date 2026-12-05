@@ -281,6 +281,99 @@ mod tests {
     use super::*;
     use mlua::Lua;
 
+    /// `SOLIDB_ALLOWED_REDIRECT_ORIGINS` entries: with or without scheme
+    /// and port, matched host-exactly (no suffix match), case-insensitively.
+    #[test]
+    fn redirect_allowlist_matching() {
+        let allowed = [
+            "https://app.example.com",
+            "trusted.test:8443",
+            "plain.test",
+            "  ",
+            "http://",
+            "ftp://[bad",
+        ];
+        let cases = [
+            ("https://app.example.com/x", true),
+            ("https://APP.example.com/x", true),
+            ("http://app.example.com/x", false),
+            ("https://evil-app.example.com/", false),
+            ("https://trusted.test:8443/p", true),
+            ("https://trusted.test/p", false),
+            ("http://plain.test:1234/", true),
+            ("https://plain.test.evil.com/", false),
+            ("not a url", false),
+            ("data:text/plain,hi", false),
+        ];
+        for (url, want) in cases {
+            assert_eq!(redirect_url_allowed(url, &allowed), want, "{url}");
+        }
+        assert_eq!(parse_allowed_origin(""), None);
+        assert_eq!(
+            parse_allowed_origin("Host.Test:99"),
+            Some((None, "host.test".to_string(), Some(99)))
+        );
+        assert_eq!(
+            parse_allowed_origin("host.test:notaport"),
+            Some((None, "host.test:notaport".to_string(), None))
+        );
+        assert_eq!(
+            parse_allowed_origin("https://h.test:8080/path"),
+            Some((Some("https".to_string()), "h.test".to_string(), Some(8080)))
+        );
+    }
+
+    #[test]
+    fn expired_cache_entries_are_dropped_on_read() {
+        let cache = HttpCache::new(2);
+        cache.set("gone".to_string(), serde_json::json!(1), Some(0));
+        assert_eq!(cache.get("gone"), None);
+        cache.set(
+            "kept".to_string(),
+            serde_json::json!({ "a": [1, null, true, 1.5, "s"] }),
+            None,
+        );
+        assert_eq!(
+            cache.get("kept"),
+            Some(serde_json::json!({ "a": [1, null, true, 1.5, "s"] }))
+        );
+        // Capacity 2: a third entry evicts the least recently used.
+        cache.set("x".to_string(), serde_json::json!(2), Some(60));
+        cache.set("y".to_string(), serde_json::json!(3), Some(60));
+        assert_eq!(cache.get("kept"), None);
+        assert_eq!(cache.get("y"), Some(serde_json::json!(3)));
+
+        // cache_get hands every JSON type back to Lua.
+        let lua = Lua::new();
+        lua.set_app_data(crate::scripting::types::ScriptDbName("types".to_string()));
+        let set = create_cache_function(&lua).unwrap();
+        let get = create_cache_get_function(&lua).unwrap();
+        let value: LuaValue = lua
+            .load("return { n = 1, f = 2.5, b = false, s = 'x', list = { 1, 2 }, o = { k = 'v' } }")
+            .eval()
+            .unwrap();
+        let _: bool = set.call(("all".to_string(), value, Some(60))).unwrap();
+        let back: mlua::Table = get.call("all".to_string()).unwrap();
+        assert_eq!(back.get::<i64>("n").unwrap(), 1);
+        assert_eq!(back.get::<f64>("f").unwrap(), 2.5);
+        assert!(!back.get::<bool>("b").unwrap());
+        assert_eq!(back.get::<String>("s").unwrap(), "x");
+        assert_eq!(
+            back.get::<mlua::Table>("list")
+                .unwrap()
+                .get::<i64>(2)
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            back.get::<mlua::Table>("o")
+                .unwrap()
+                .get::<String>("k")
+                .unwrap(),
+            "v"
+        );
+    }
+
     #[test]
     fn test_redirect_function() {
         let lua = Lua::new();

@@ -350,3 +350,157 @@ impl ScriptClient {
         Ok(result.token)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mock_http::{dead_url, Mock, Req};
+    use crate::scripts::watcher::tests::script_api;
+    use serde_json::json;
+
+    fn api(req: &Req) -> (u16, String) {
+        let p = req.path.as_str();
+        match (req.method.as_str(), p) {
+            ("GET", "/_api/database/shop/services/exists") => (200, "{}".into()),
+            ("GET", "/_api/database/shop/services/broken") => (500, "lookup broke".into()),
+            ("GET", p) if p.starts_with("/_api/database/shop/services/") => (404, String::new()),
+            ("POST", "/_api/database/shop/services") => {
+                if req.json()["key"] == "norights" {
+                    (403, "forbidden".into())
+                } else {
+                    (201, "{}".into())
+                }
+            }
+            ("POST", "/auth/login") => match req.json()["password"].as_str() {
+                Some("right") => (200, json!({"token": "T"}).to_string()),
+                Some("locked") => (403, "account locked".into()),
+                _ => (400, "bad".into()),
+            },
+            _ => script_api(req),
+        }
+    }
+
+    #[test]
+    fn a_service_is_created_only_when_missing() {
+        let mock = Mock::start(api);
+        let c = ScriptClient::new(&mock.url, Some("tok".into()));
+        assert!(!c.ensure_service("shop", "exists").unwrap());
+        assert!(c.ensure_service("shop", "fresh").unwrap());
+        let post = mock
+            .requests()
+            .into_iter()
+            .find(|r| r.method == "POST")
+            .unwrap();
+        assert_eq!(post.json(), json!({"key": "fresh", "name": "fresh"}));
+        assert_eq!(post.headers["authorization"], "Bearer tok");
+
+        let err = c.ensure_service("shop", "broken").unwrap_err().to_string();
+        assert!(
+            err.contains("Failed to look up service 'broken'") && err.contains("lookup broke"),
+            "{err}"
+        );
+        let err = c
+            .ensure_service("shop", "norights")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("Failed to create service 'norights'") && err.contains("forbidden"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn script_calls_say_what_the_server_refused() {
+        let mock = Mock::start(api);
+        // An empty token sends no Authorization header.
+        let c = ScriptClient::new(&format!("{}/", mock.url), Some(String::new()));
+        let err = c.list_scripts("bad").unwrap_err().to_string();
+        assert!(
+            err.starts_with("Failed to list scripts: 500") && err.ends_with("boom"),
+            "{err}"
+        );
+        let err = c.get_script("shop", "zzz").unwrap_err().to_string();
+        assert!(err.starts_with("Failed to get script: 404"), "{err}");
+        let m = ["GET".to_string()];
+        let err = c
+            .create_script("half", "/a", &m, "x", None, None, "default")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.starts_with("Failed to create script: 500") && err.contains("refused"),
+            "{err}"
+        );
+        let err = c
+            .update_script("half", "s1", "/a", &m, "x", Some("d"), Some("c"), "svc")
+            .unwrap_err()
+            .to_string();
+        assert!(err.starts_with("Failed to update script: 500"), "{err}");
+        let err = c.delete_script("half", "s1").unwrap_err().to_string();
+        assert!(err.starts_with("Failed to delete script: 500"), "{err}");
+        assert!(mock
+            .requests()
+            .iter()
+            .all(|r| !r.headers.contains_key("authorization")));
+
+        // The update sends what it was given, its path without the slash.
+        let put = mock
+            .requests()
+            .into_iter()
+            .find(|r| r.method == "PUT")
+            .unwrap();
+        assert_eq!(
+            put.json(),
+            json!({"name": "a", "path": "a", "methods": ["GET"], "code": "x",
+                   "description": "d", "collection": "c", "service": "svc"})
+        );
+    }
+
+    #[test]
+    fn scripts_are_deleted_by_path_when_they_exist() {
+        let mock = Mock::start(api);
+        let c = ScriptClient::new(&mock.url, None);
+        assert!(c.delete_script_by_path("shop", "/users/:id").unwrap());
+        assert!(!c.delete_script_by_path("shop", "nothing/here").unwrap());
+        assert_eq!(mock.hits("DELETE", "/_api/database/shop/scripts/s1"), 1);
+        assert!(c.delete_script_by_path("bad", "users/:id").is_err());
+    }
+
+    #[test]
+    fn connection_and_login() {
+        let mock = Mock::start(api);
+        let c = ScriptClient::new(&mock.url, None);
+        c.test_connection().unwrap();
+        assert_eq!(c.login("admin", "right").unwrap(), "T");
+        assert_eq!(
+            c.login("admin", "wrong").unwrap_err().to_string(),
+            "Invalid credentials"
+        );
+        let err = c.login("admin", "locked").unwrap_err().to_string();
+        assert!(
+            err.starts_with("Login failed: 403") && err.ends_with("account locked"),
+            "{err}"
+        );
+        let login = mock
+            .requests()
+            .into_iter()
+            .find(|r| r.path == "/auth/login")
+            .unwrap();
+        assert_eq!(
+            login.json(),
+            json!({"username": "admin", "password": "right"})
+        );
+
+        let down = Mock::start(|_| (503, "maintenance".into()));
+        let err = ScriptClient::new(&down.url, None)
+            .test_connection()
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("Failed to connect to server: 503") && err.contains("maintenance"),
+            "{err}"
+        );
+        assert!(ScriptClient::new(&dead_url(), None)
+            .test_connection()
+            .is_err());
+    }
+}

@@ -239,3 +239,83 @@ pub fn setup_time_globals(lua: &Lua) -> Result<(), DbError> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `setup_time_globals` on its own (script environments extend its
+    /// table with `time_ext`, see `lua_toolkit_tests::time_namespace`).
+    fn eval<T: mlua::FromLua>(code: &str) -> mlua::Result<T> {
+        let lua = Lua::new();
+        setup_time_globals(&lua).unwrap();
+        lua.load(code).eval::<T>()
+    }
+
+    #[test]
+    fn clock_functions_are_current() {
+        assert!(eval::<i64>("return time.now()").unwrap() > 1_700_000_000);
+        assert!(eval::<i64>("return time.millis()").unwrap() > 1_700_000_000_000);
+        assert!(eval::<String>("return time.date()").unwrap().len() == 19);
+        assert!(eval::<String>("return time.iso()").unwrap().contains('T'));
+        for f in [
+            "year", "month", "day", "hour", "minute", "second", "weekday",
+        ] {
+            assert!(
+                eval::<i64>(&format!("return time.{f}()")).unwrap() >= 0,
+                "{f}"
+            );
+        }
+    }
+
+    #[test]
+    fn fixed_timestamps() {
+        // 2024-02-29 13:45:30 UTC, a Thursday
+        let ts = 1_709_214_330i64;
+        let cases: &[(&str, &str)] = &[
+            ("time.date(nil, TS)", "2024-02-29 13:45:30"),
+            ("time.date('%d/%m/%Y', TS)", "29/02/2024"),
+            ("time.iso(TS)", "2024-02-29T13:45:30+00:00"),
+            ("tostring(time.year(TS))", "2024"),
+            ("tostring(time.month(TS))", "2"),
+            ("tostring(time.day(TS))", "29"),
+            ("tostring(time.hour(TS))", "13"),
+            ("tostring(time.minute(TS))", "45"),
+            ("tostring(time.second(TS))", "30"),
+            ("tostring(time.weekday(TS))", "4"),
+            ("tostring(time.parse('2024-02-29 13:45:30'))", "1709214330"),
+            ("tostring(time.parse('29/02/2024', '%d/%m/%Y %H'))", "error"),
+            ("tostring(time.diff(TS, 1709214300))", "30"),
+            ("tostring(time.add(TS, 30))", "1709214360"),
+        ];
+        for (expr, want) in cases {
+            let code = format!(
+                "local TS = {ts} local ok, v = pcall(function() return {expr} end) if ok then return v else return 'error' end"
+            );
+            assert_eq!(eval::<String>(&code).unwrap(), *want, "{expr}");
+        }
+    }
+
+    #[test]
+    fn out_of_range_timestamps_are_refused() {
+        for f in [
+            "date('%Y', 1e15)",
+            "iso(1e15)",
+            "year(1e15)",
+            "month(1e15)",
+            "day(1e15)",
+            "hour(1e15)",
+            "minute(1e15)",
+            "second(1e15)",
+            "weekday(1e15)",
+        ] {
+            let r = eval::<mlua::Value>(&format!("return time.{f}"));
+            assert!(r.is_err(), "{f}");
+            assert!(
+                r.unwrap_err().to_string().contains("Invalid timestamp"),
+                "{f}"
+            );
+        }
+        assert!(eval::<i64>("return time.parse('not a date')").is_err());
+    }
+}

@@ -533,3 +533,79 @@ fn main() {
     // Save history
     let _ = rl.save_history(&history_file);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustyline::history::DefaultHistory;
+
+    fn completions(line: &str, pos: usize) -> (usize, Vec<String>) {
+        let history = DefaultHistory::new();
+        let ctx = Context::new(&history);
+        let (start, pairs) = SoliDBHelper::new().complete(line, pos, &ctx).unwrap();
+        (start, pairs.into_iter().map(|p| p.replacement).collect())
+    }
+
+    fn hint(line: &str, pos: usize) -> Option<String> {
+        let history = DefaultHistory::new();
+        let ctx = Context::new(&history);
+        SoliDBHelper::new().hint(line, pos, &ctx)
+    }
+
+    #[test]
+    fn completes_the_word_under_the_cursor() {
+        // The word starts after a space, a parenthesis or a comma.
+        assert_eq!(
+            completions("x = crypto.sha", 14),
+            (
+                4,
+                vec!["crypto.sha256".to_string(), "crypto.sha512".to_string()]
+            )
+        );
+        assert_eq!(
+            completions("print(time.no", 13),
+            (6, vec!["time.now".to_string(), "time.now_ms".to_string()])
+        );
+        assert_eq!(completions("f(a,whi", 7), (4, vec!["while".to_string()]));
+        // Only what is before the cursor counts.
+        assert_eq!(
+            completions("db:qu tail", 5),
+            (0, vec!["db:query".to_string()])
+        );
+        assert_eq!(completions("zzz", 3), (0, vec![]));
+    }
+
+    #[test]
+    fn hints_the_rest_of_the_first_match() {
+        assert_eq!(hint("db:coll", 7).as_deref(), Some("ection"));
+        assert_eq!(hint("x = solidb.fe", 13).as_deref(), Some("tch"));
+        // Nothing mid-line, after a separator, for a complete word or no match.
+        assert_eq!(hint("db:coll", 3), None);
+        assert_eq!(hint("print(", 6), None);
+        assert_eq!(hint("print", 5), None);
+        assert_eq!(hint("qqq", 3), None);
+    }
+
+    #[test]
+    fn hints_are_drawn_dimmed() {
+        let drawn = SoliDBHelper::new().highlight_hint("ection").to_string();
+        assert!(drawn.contains("ection"));
+    }
+
+    #[test]
+    fn values_print_as_lua_reads_them() {
+        colored::control::set_override(false);
+        assert_eq!(format_value(&serde_json::json!(null), 0), "nil");
+        assert_eq!(format_value(&serde_json::json!(true), 0), "true");
+        assert_eq!(format_value(&serde_json::json!([]), 0), "[]");
+        assert_eq!(format_value(&serde_json::json!({}), 0), "{}");
+        assert_eq!(
+            format_value(&serde_json::json!([1, "a", false]), 0),
+            "[ 1, \"a\", false ]"
+        );
+        assert_eq!(
+            format_value(&serde_json::json!({"k": [1, 2, 3, 4]}), 0),
+            "{\n  k: [\n    1,\n    2,\n    3,\n    4\n  ]\n}"
+        );
+    }
+}
