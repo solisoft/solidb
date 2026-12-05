@@ -205,6 +205,13 @@ impl StorageEngine {
 
     /// Initialize the storage engine with default _system database
     pub fn initialize(&self) -> DbResult<()> {
+        // Column families a previous run scheduled for dropping must read as
+        // deleted before anything adopts or migrates them: the registry
+        // backfill would otherwise re-register a deleted collection whose
+        // drop never ran, and the migration would copy it back to life. The
+        // drops themselves are resumed at the end.
+        self.pending_cf_drops.resume_from_meta(&self.db);
+
         // First of all, before anything reads a collection: move any 1.x
         // collections into the shared keyspace (see `keyspace_migration`).
         // Their old column families are scheduled for a background drop,

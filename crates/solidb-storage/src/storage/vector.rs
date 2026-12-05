@@ -2306,4 +2306,111 @@ mod tests {
         assert!((vec[0] - 0.0).abs() < 1e-6);
         assert!((vec[1] - 1.0).abs() < 1e-6);
     }
+
+    /// Indexes written before the graph (V1) and with a string-keyed graph
+    /// slot (V2), both without a marker, are still read.
+    #[test]
+    fn v1_and_v2_indexes_are_still_read() {
+        let config = VectorIndexConfig::new("idx".to_string(), "emb".to_string(), 2)
+            .with_metric(VectorMetric::Euclidean);
+        let mut vectors = HashMap::new();
+        vectors.insert("a".to_string(), vec![0.0, 0.0]);
+        vectors.insert("b".to_string(), vec![3.0, 4.0]);
+
+        let v1 = VectorIndexData {
+            config: (&config).into(),
+            vectors: vectors.clone(),
+        };
+        let restored = VectorIndex::deserialize(&bincode::serialize(&v1).unwrap()).unwrap();
+        assert_eq!(restored.len(), 2);
+        assert_eq!(restored.config().metric, VectorMetric::Euclidean);
+        assert!(!restored.is_hnsw_active());
+        let near = restored.search(&[3.0, 4.0], 1, 10).unwrap();
+        assert_eq!(near[0].doc_key, "b");
+
+        let v2 = VectorIndexDataV2 {
+            config: (&config).into(),
+            vectors,
+            hnsw_graph: None,
+        };
+        let restored = VectorIndex::deserialize(&bincode::serialize(&v2).unwrap()).unwrap();
+        assert_eq!(restored.len(), 2);
+        assert!(!restored.is_quantized());
+        assert!((restored.similarity("b", &[0.0, 0.0]).unwrap().unwrap() - 5.0).abs() < 1e-5);
+    }
+
+    /// A V4 index saved with scalar codes beside its graph loads with the
+    /// codes in the graph.
+    #[test]
+    fn a_v4_index_with_codes_is_quantized_in_its_graph() {
+        let config = VectorIndexConfig::new("idx".to_string(), "emb".to_string(), 3);
+        let mut vectors = HashMap::new();
+        // Thirty directions 0.2 rad apart.
+        let at = |i: usize| {
+            let a = i as f32 * 0.2;
+            vec![a.cos(), a.sin(), 0.0]
+        };
+        for i in 0..30 {
+            vectors.insert(format!("k{i}"), at(i));
+        }
+        let graph = Some(Graph::build(3, VectorMetric::Cosine, 4, 16, &vectors, 1));
+        let codes = Some(QuantizedVectors::from_full_vectors(&vectors, 3));
+        let mut v4 = FORMAT_V4.to_vec();
+        bincode::serialize_into(
+            &mut v4,
+            &VectorIndexDataV4Ref {
+                config: &(&config).into(),
+                vectors: &vectors,
+                quantized_vectors: &codes,
+                hnsw_graph: &graph,
+            },
+        )
+        .unwrap();
+        let loaded = VectorIndex::deserialize(&v4).unwrap();
+        assert!(loaded.is_hnsw_active());
+        assert!(loaded.graph_is_quantized());
+        assert!(loaded.quantized_vectors.read().unwrap().is_none());
+        assert_eq!(loaded.quantization_type(), VectorQuantization::Scalar);
+        assert_eq!(loaded.len(), 30);
+        assert_eq!(loaded.search(&at(7), 1, 32).unwrap()[0].doc_key, "k7");
+    }
+
+    /// A V6 index whose graph has nodes but no vectors for them is refused,
+    /// not loaded with nodes that read garbage.
+    #[test]
+    fn a_v6_graph_without_its_vectors_is_refused() {
+        let config = VectorIndexConfig::new("idx".to_string(), "emb".to_string(), 2);
+        let mut vectors = HashMap::new();
+        vectors.insert("a".to_string(), vec![1.0, 0.0]);
+        vectors.insert("b".to_string(), vec![0.0, 1.0]);
+        let graph = Some(Graph::build(2, VectorMetric::Cosine, 4, 16, &vectors, 1));
+        let empty = HashMap::new();
+        let data = VectorIndexDataV6Ref {
+            config: &config,
+            vectors: &empty,
+            quantized_vectors: &None,
+            hnsw_graph: &graph,
+            arena: &[],
+            sq_min: &[],
+            sq_step: &[],
+            sq_codes: &[],
+            sq_bits: 8,
+            pq_sub: 0,
+            pq_k: 0,
+            pq_centroids: &[],
+            pq_codes: &[],
+            coarse_k: 0,
+            coarse_centroids: &[],
+            coarse_ids: &[],
+        };
+        let mut bytes = FORMAT_V6.to_vec();
+        bincode::serialize_into(&mut bytes, &data).unwrap();
+        let err = VectorIndex::deserialize(&bytes).err().unwrap().to_string();
+        assert!(err.contains("do not match its nodes"), "{err}");
+        let err = VectorIndex::deserialize_from(&bytes[..])
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(err.contains("do not match its nodes"), "{err}");
+    }
 }

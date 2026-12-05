@@ -1140,11 +1140,18 @@ impl LLMClient {
 }
 
 #[cfg(test)]
+#[path = "llm_client_mock_tests.rs"]
+mod mock_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn a_cached_verdict_skips_the_lookup() {
+        let _g = super::mock_tests::VERDICT_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         // `.invalid` never resolves, so passing proves no lookup happened.
         let url = "http://verdict-cache-test.invalid:11434";
         assert!(check_tenant_llm_url(url, false).is_err());

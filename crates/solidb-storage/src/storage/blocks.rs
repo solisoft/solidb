@@ -188,6 +188,13 @@ fn total_of(column: &Column, rows: Option<&[u32]>) -> Option<Total> {
         Column::Mixed { values, ints } => (values[row], ints[row].then_some(values[row] as i64)),
         Column::Str { .. } => (0.0, None),
     };
+    // Two integers are compared as integers: as floats, those past 2^53
+    // are equal to their neighbours, and the extreme found was not the
+    // document's.
+    let order = |a: usize, b: usize| match (value(a), value(b)) {
+        ((_, Some(x)), (_, Some(y))) => x.cmp(&y),
+        ((x, _), (y, _)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
+    };
     let first = at.next()?;
     let mut sum = ExactSum::default();
     let (mut min, mut max) = (first, first);
@@ -197,10 +204,10 @@ fn total_of(column: &Column, rows: Option<&[u32]>) -> Option<Total> {
             Some(i) => sum.add_i64(i),
             None => sum.add(x),
         }
-        if x < value(min).0 {
+        if order(row, min) == std::cmp::Ordering::Less {
             min = row;
         }
-        if x > value(max).0 {
+        if order(row, max) == std::cmp::Ordering::Greater {
             max = row;
         }
     }
