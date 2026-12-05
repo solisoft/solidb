@@ -4,10 +4,12 @@ name: Nightly
 # testing effort #1171). Each job is one kind of pass; the cards of that
 # effort add theirs here (fuzzing, Elle, mutants, client SDKs...).
 #
-# - coverage: every test of the workspace under cargo-llvm-cov, the report
-#   by part (scripts/coverage_summary.py) in the run summary, the HTML
-#   report as an artifact, and the floors of scripts/coverage_floors.txt
-#   checked (card #1172).
+# - coverage: every test of the workspace, then the fault harness and the
+#   Hurl suite against the instrumented server (scripts/coverage_run.sh,
+#   card #1247), under cargo-llvm-cov; the report by part
+#   (scripts/coverage_summary.py) in the run summary, the HTML report as an
+#   artifact, and the floors of scripts/coverage_floors.txt checked (card
+#   #1172).
 # - faults-long: the fault harness at several times its per-push length,
 #   cluster and shard scenarios included (about fifteen minutes of them).
 # - generated-long: the SDBQL query generator (#1175) and the random index
@@ -76,30 +78,29 @@ jobs:
           key: coverage
           cache-on-failure: true
 
-      # Two passes into one profile: the workspace crates' own tests (which
-      # the root `cargo test` of ci.yml does not run), then the `solidb`
-      # package's harnesses exactly as ci.yml runs them. A failing test fails
-      # the job at the end, after the report, so a red test does not also
-      # hide the figures.
+      # The fault harness and the Hurl suite run the instrumented server as
+      # a client would (card #1247); Hurl from its image, as in ci.yml.
+      - name: Install Hurl
+        run: |
+          set -euo pipefail
+          docker pull -q ghcr.io/orange-opensource/hurl:6.1.1
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '%s\n' '#!/bin/sh' \
+            'exec docker run --rm --network host -v "$PWD:$PWD" -w "$PWD" ghcr.io/orange-opensource/hurl:6.1.1 "$@"' \
+            > "$RUNNER_TEMP/bin/hurl"
+          chmod +x "$RUNNER_TEMP/bin/hurl"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # Every test, then the server under the fault harness and Hurl, into
+      # one profile. A failure fails the job at the end, after the report, so
+      # a red test does not also hide the figures.
       - name: Run every test under coverage
         id: tests
         run: |
           status=0
-          cargo llvm-cov --no-report --profile ci --no-fail-fast \
-            -p solidb-types -p solidb-kv -p solidb-storage -p solidb-cluster \
-            -p solidb-sdbql -p solidb-sql -p solidb-cli -p solidb-client -p sdbql-core \
-            --lib --tests || status=1
-          cargo llvm-cov --no-report --profile ci --no-fail-fast \
-            --features lua --lib --bins --tests || status=1
+          scripts/coverage_run.sh coverage-out || status=1
           echo "status=$status" >> "$GITHUB_OUTPUT"
-
-      - name: Report
-        run: |
-          # --workspace: without it the report keeps the root package's
-          # files only, and the crates vanish from the figures.
-          cargo llvm-cov report --workspace --profile ci --json --summary-only --output-path cov.json
-          cargo llvm-cov report --workspace --profile ci --html --output-dir coverage-html
-          python3 scripts/coverage_summary.py cov.json > coverage.md
+          mv coverage-out/cov.json coverage-out/coverage.md coverage-out/coverage-html .
           cat coverage.md >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
