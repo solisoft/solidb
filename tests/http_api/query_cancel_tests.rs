@@ -10,27 +10,10 @@ use tempfile::TempDir;
 use tokio::net::TcpListener;
 
 /// The tests of this file measure the process's CPU, or load it for
-/// seconds: one at a time.
-static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Held while a test runs; the next waits for it.
-struct Alone;
-
-impl Drop for Alone {
-    fn drop(&mut self) {
-        BUSY.store(false, std::sync::atomic::Ordering::Release);
-    }
-}
-
-fn alone() -> Alone {
-    use std::sync::atomic::Ordering;
-    while BUSY
-        .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
-        .is_err()
-    {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    Alone
+/// seconds: one at a time, and with no `cov_harness::App` test running
+/// (those load the process too).
+fn alone() -> crate::cov_harness::Quiet {
+    crate::cov_harness::quiet()
 }
 
 /// CPU time used by this process so far (user + system), from /proc.

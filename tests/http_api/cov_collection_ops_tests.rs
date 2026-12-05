@@ -1,0 +1,203 @@
+//! Collection maintenance routes: truncate (a sharded collection's shards
+//! with it, logged for the peers), compact, repair, prune, and properties
+//! (type, versioning, auto-index, shard count and copies, and what they
+//! refuse).
+
+use serde_json::{json, Value};
+
+use crate::cov_harness::{get, post, put, App, Opts};
+
+const C: &str = "/_api/database/d/collection";
+
+fn sharded() -> App {
+    App::with(Opts {
+        keyfile: true,
+        sync_log: true,
+        coordinator: true,
+        manager: false,
+        ..Default::default()
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn truncating_a_sharded_collection_empties_every_shard() {
+    let app = sharded();
+    app.db("d", &["plain"]).await;
+    app.call("POST", C, json!({"name": "s", "numShards": 2}))
+        .await;
+    app.insert(
+        "d",
+        "s",
+        &[
+            json!({"_key": "a"}),
+            json!({"_key": "b"}),
+            json!({"_key": "c"}),
+        ],
+    )
+    .await;
+    app.insert("d", "plain", &[json!({"_key": "p"})]).await;
+    app.assert_rows(vec![
+        get(&format!("{C}/s/count"), 200, r#""count":3"#),
+        put(&format!("{C}/s/truncate"), Value::Null, 200, ""),
+        get(&format!("{C}/s/count"), 200, r#""count":0"#),
+        get(&format!("{C}/s_s0/count"), 200, r#""count":0"#),
+        get(&format!("{C}/s_s1/count"), 200, r#""count":0"#),
+        // The shard config survives the truncate.
+        get(&format!("{C}/s/sharding"), 200, r#""num_shards":2"#),
+        put(&format!("{C}/plain/truncate"), Value::Null, 200, ""),
+        get(&format!("{C}/plain/count"), 200, r#""count":0"#),
+        put(&format!("{C}/nope/truncate"), Value::Null, 404, ""),
+    ])
+    .await;
+    let ops: Vec<String> = app
+        .sync_log
+        .as_ref()
+        .unwrap()
+        .get_entries_after(0, 10_000)
+        .into_iter()
+        .filter(|e| format!("{:?}", e.operation) == "TruncateCollection")
+        .map(|e| e.collection)
+        .collect();
+    assert!(ops.contains(&"plain".to_string()), "{ops:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn compact_repair_and_prune() {
+    let plain = App::new();
+    plain.db("d", &["c"]).await;
+    plain.insert("d", "c", &[json!({"_key": "a"})]).await;
+    plain
+        .assert_rows(vec![
+            put(
+                &format!("{C}/c/compact"),
+                Value::Null,
+                200,
+                r#""status":"compacted""#,
+            ),
+            post(&format!("{C}/c/repair"), Value::Null, 400, ""),
+            post(
+                &format!("{C}/c/prune"),
+                json!({"older_than": "yesterday"}),
+                400,
+                "Invalid timestamp format",
+            ),
+            post(
+                &format!("{C}/c/prune"),
+                json!({"older_than": "1960-01-01T00:00:00Z"}),
+                400,
+                "Timestamp cannot be negative",
+            ),
+            post(
+                &format!("{C}/c/prune"),
+                json!({"older_than": "2000-01-01T00:00:00Z"}),
+                200,
+                r#""deleted""#,
+            ),
+        ])
+        .await;
+
+    let app = sharded();
+    app.db("d", &[]).await;
+    app.call("POST", C, json!({"name": "s", "numShards": 2}))
+        .await;
+    app.assert_rows(vec![post(
+        &format!("{C}/s/repair"),
+        Value::Null,
+        200,
+        r#""status":"repaired""#,
+    )])
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn properties_change_and_their_refusals() {
+    let app = App::new();
+    app.db("d", &["c"]).await;
+    let props = format!("{C}/c/properties");
+    app.assert_rows(vec![
+        put(
+            &props,
+            json!({"versioning": true}),
+            200,
+            r#""versioning":true"#,
+        ),
+        put(
+            &props,
+            json!({"autoIndex": true}),
+            200,
+            r#""autoIndex":true"#,
+        ),
+        put(
+            &props,
+            json!({"auto_index": false}),
+            200,
+            r#""autoIndex":false"#,
+        ),
+        put(&props, json!({"type": "edge"}), 200, ""),
+        put(
+            &props,
+            json!({"numShards": 0}),
+            400,
+            "Number of shards must be >= 1",
+        ),
+        put(
+            &props,
+            json!({"replicationFactor": 0}),
+            400,
+            "Replication factor must be >= 1",
+        ),
+        put(
+            &props,
+            json!({"replicationFactor": 3}),
+            400,
+            "replicationFactor 3 needs 3 nodes; 1 are available",
+        ),
+        put(
+            &props,
+            json!({"numShards": 3, "propagate": false}),
+            200,
+            r#""num_shards":3"#,
+        ),
+        put(
+            &props,
+            json!({"numShards": 3, "propagate": false}),
+            200,
+            r#""num_shards":3"#,
+        ),
+        put(&format!("{C}/nope/properties"), json!({}), 404, ""),
+    ])
+    .await;
+
+    let app = sharded();
+    app.db("d", &[]).await;
+    app.call("POST", C, json!({"name": "s", "numShards": 2}))
+        .await;
+    app.insert("d", "s", &[json!({"_key": "a"}), json!({"_key": "b"})])
+        .await;
+    app.assert_rows(vec![
+        put(
+            &format!("{C}/s/properties"),
+            json!({"numShards": 4, "replicationFactor": 1}),
+            200,
+            r#""num_shards":4"#,
+        ),
+        put(
+            &format!("{C}/s/properties"),
+            json!({"versioning": true}),
+            200,
+            r#""versioning":true"#,
+        ),
+    ])
+    .await;
+    // The rebalance runs in the background: the documents stay readable.
+    let mut count = Value::Null;
+    for _ in 0..50 {
+        let (_, v) = app.json("GET", &format!("{C}/s/count"), Value::Null).await;
+        count = v["count"].clone();
+        if count == json!(2) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(count, json!(2));
+}

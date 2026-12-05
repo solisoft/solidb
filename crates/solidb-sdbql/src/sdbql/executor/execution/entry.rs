@@ -537,12 +537,16 @@ impl<'a> QueryExecutor<'a> {
                                 // `get_for_source_docs`, which filters it;
                                 // so must a SYSTEM_TIME / VALID_TIME scan,
                                 // which this shortcut read as today's rows
-                                // (card #994).
+                                // (card #994). A sharded collection is read
+                                // from its shards: this scan of the local,
+                                // logical collection answered `[]` to
+                                // `FOR d IN sharded RETURN d` (card #1249).
                                 if !initial_bindings.contains_key(source_name)
                                     && !self.row_policy_applies(&for_clause.collection)
                                     && !self.tx_wrote(&for_clause.collection)
                                     && for_clause.system_time.is_none()
                                     && for_clause.valid_time.is_none()
+                                    && !self.is_sharded(&for_clause.collection)
                                 {
                                     let scan_limit = query
                                         .limit_clause

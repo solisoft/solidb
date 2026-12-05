@@ -597,6 +597,14 @@ pub async fn execute_query(
             }
             .with_principal(principal_from_claims(&claims))
             .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
+            // A sharded collection is read from its shards, as without a
+            // transaction: the logical collection holds none of its documents.
+            let executor = match state.shard_coordinator.clone() {
+                Some(coordinator) if !is_scatter_gather_subquery(&headers, &claims) => {
+                    executor.with_shard_coordinator(coordinator)
+                }
+                _ => executor,
+            };
 
             let _observed = Observation::start(QueryKind::Read);
             let results = executor.execute(query)?;
@@ -687,35 +695,31 @@ pub async fn execute_query(
                                 let collection = state.storage.get_collection(&full_coll_name)?;
                                 let shard_config = collection.get_shard_config();
 
-                                if let (Some(config), Some(coordinator)) =
-                                    (shard_config, &state.shard_coordinator)
-                                {
-                                    // Sharded collection - use scatter-gather
-                                    // Execute async operation in blocking context
-                                    let coordinator_clone = coordinator.clone();
-                                    let db_name_owned = db_name.to_string();
-                                    let coll_name_owned = for_clause.collection.clone();
-                                    let config_clone = config.clone();
-
-                                    match tokio::task::block_in_place(|| {
-                                        tokio::runtime::Handle::current().block_on(async {
-                                            coordinator_clone
-                                                .scan_all_shards(
-                                                    &db_name_owned,
-                                                    &coll_name_owned,
-                                                    &config_clone,
-                                                )
-                                                .await
-                                        })
-                                    }) {
-                                        Ok(docs) => {
-                                            docs.into_iter().map(|d| d.to_value()).collect()
-                                        }
-                                        Err(e) => {
-                                            eprintln!("Scatter-gather failed: {:?}, using local shards only", e);
-                                            collection.scan_values(executor.scan_cap())
-                                        }
-                                    }
+                                let sharded = shard_config
+                                    .filter(|c| c.num_shards > 0)
+                                    .and(state.shard_coordinator.as_ref());
+                                if let Some(coordinator) = sharded {
+                                    // A sharded collection's documents live in
+                                    // its shards, not in the logical
+                                    // collection: read them as a plain cursor
+                                    // does, through the executor's
+                                    // scatter-gather. (`scan_all_shards` read
+                                    // the logical collection, so a FOR over a
+                                    // sharded collection here found nothing.)
+                                    let scan = crate::sdbql::parser::parse(&format!(
+                                        "FOR d IN `{}` RETURN d",
+                                        for_clause.collection
+                                    ))?;
+                                    let reader = QueryExecutor::with_database(
+                                        &state.storage,
+                                        db_name.clone(),
+                                    )
+                                    .with_principal(principal_from_claims(&claims))
+                                    .with_shard_coordinator(coordinator.clone())
+                                    .with_timeout(std::time::Duration::from_secs(
+                                        QUERY_TIMEOUT_SECS,
+                                    ));
+                                    tokio::task::block_in_place(|| reader.execute(&scan))?
                                 } else {
                                     // Non-sharded or no coordinator - local scan
                                     collection.scan_values(executor.scan_cap())
