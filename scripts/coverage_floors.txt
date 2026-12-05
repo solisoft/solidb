@@ -1,25 +1,25 @@
 # Line-coverage floors per part, checked by scripts/coverage_summary.py --check
-# in the nightly workflow. Written at the figure rocky-build2 measured with
-# scripts/coverage_run.sh (2026-12-05, 90.8% in all) minus one point.
+# in the nightly workflow. Written at what the nightly measured on GitHub
+# (run 47517774043, 37ba408b, 2026-12-05: 90.5% in all) minus one point.
 # `total` is the whole, kept at 90 (card #1246) and never lowered.
 total 90.0
-clients/rust-client 89.3
-crates/solidb-cli 95.1
-crates/solidb-cluster 87.9
-crates/solidb-kv 90.2
-crates/solidb-sdbql 91.3
-crates/solidb-sql 86.7
-crates/solidb-storage 93.1
-crates/solidb-types 87.3
-sdbql-core 82.3
-src (root files) 61.3
-src/bin 96.8
-src/driver 93.3
-src/queue 79.0
-src/scripting 84.6
-src/server 87.8
-src/stream 60.8
-src/triggers 91.3
-# 104 lines run by a background expiry thread: what a run covers depends on
-# its timing (77-81% on rocky-build2, 69% on a GitHub runner).
+clients/rust-client 87.6
+crates/solidb-cli 95.4
+crates/solidb-cluster 87.1
+crates/solidb-kv 91.3
+crates/solidb-sdbql 91.2
+crates/solidb-sql 86.3
+crates/solidb-storage 92.6
+crates/solidb-types 87.2
+sdbql-core 81.3
+src (root files) 68.4
+src/bin 96.5
+src/driver 92.5
+src/queue 76.6
+src/scripting 81.8
+src/server 89.1
+src/stream 84.3
+src/triggers 89.8
+# 113 lines run by a background expiry thread: what a run covers depends on
+# its timing (77-81% on rocky-build2, 69-73% on a GitHub runner).
 src/ttl 60.0
