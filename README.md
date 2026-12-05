@@ -2,8 +2,6 @@
 
 A lightweight, high-performance multi-document database with live query and blob support, written in Rust.
 
-https://github.com/user-attachments/assets/aa64e937-39b8-42ca-8ee5-beb7dac90c23
-
 [![CI](https://github.com/solisoft/solidb/actions/workflows/ci.yml/badge.svg)](https://github.com/solisoft/solidb/actions/workflows/ci.yml)
 
 ## 📖 Documentation
