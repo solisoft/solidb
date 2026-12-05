@@ -177,3 +177,38 @@ async fn a_community_build_runs_once_per_edge_collection() {
     ])
     .await;
 }
+
+/// Responses are compressed above a size floor, except media that is
+/// already compressed.
+#[tokio::test(flavor = "multi_thread")]
+async fn large_responses_are_compressed_but_not_video() {
+    let app = App::new();
+    app.db("d", &[]).await;
+    let big = vec![b'a'; 64 * 1024];
+    let mut keys = Vec::new();
+    for (name, ctype) in [("v.mp4", "video/mp4"), ("t.txt", "text/plain")] {
+        let (s, b) = app
+            .send(crate::cov_harness::upload(
+                "/_api/blob/d/media",
+                crate::cov_harness::multipart(&[("file", Some(name), Some(ctype), &big)]),
+                0,
+                "",
+            ))
+            .await;
+        assert_eq!(s, 200, "{b}");
+        keys.push(
+            serde_json::from_str::<Value>(&b).unwrap()["_key"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        );
+    }
+    let encoding =
+        |key: &str| get(&format!("/_api/blob/d/media/{key}"), 0, "").h("Accept-Encoding", "gzip");
+    let (s, h, _) = app.send_full(encoding(&keys[0])).await;
+    assert_eq!(s, 200);
+    assert!(h.get("content-encoding").is_none(), "{h:?}");
+    let (s, h, _) = app.send_full(encoding(&keys[1])).await;
+    assert_eq!(s, 200);
+    assert_eq!(h.get("content-encoding").unwrap(), "gzip");
+}

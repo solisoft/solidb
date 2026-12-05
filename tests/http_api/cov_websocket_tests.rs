@@ -312,6 +312,16 @@ async fn a_sharded_collection_feeds_from_its_shards() {
     )
     .await;
     assert_eq!(next_json(&mut peer).await["type"], "subscribed");
+    // A peer is sent the change event itself, the form its
+    // `forward_remote_changes` reads.
+    app.insert("d", "s", &[json!({"_key": "z2"})]).await;
+    let ev = until(&mut peer, "z2").await;
+    let ev: Value = serde_json::from_str(&ev).unwrap();
+    assert_eq!(ev["key"], "z2", "{ev}");
+    assert!(
+        ev.get("type").is_some() && ev.get("operation").is_none(),
+        "{ev}"
+    );
     peer.close(None).await.ok();
 }
 

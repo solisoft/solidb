@@ -8,6 +8,7 @@ mod driver_protocol_tests;
 mod index_replication_tests;
 mod mini_cluster;
 mod placement_authority_tests;
+mod server_remote_tests;
 mod sharded_mutation_tests;
 mod sharded_time_travel_tests;
 mod sharding_api_tests;

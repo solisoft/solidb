@@ -250,6 +250,12 @@ impl App {
     }
 
     pub async fn send(&self, row: Row) -> (u16, String) {
+        let (status, _, body) = self.send_full(row).await;
+        (status, body)
+    }
+
+    /// `send`, with the response headers.
+    pub async fn send_full(&self, row: Row) -> (u16, axum::http::HeaderMap, String) {
         let mut b = Request::builder()
             .method(row.method.as_str())
             .uri(&row.path);
@@ -281,10 +287,11 @@ impl App {
             .await
             .unwrap();
         let status = resp.status().as_u16();
+        let headers = resp.headers().clone();
         let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024 * 1024)
             .await
             .unwrap();
-        (status, String::from_utf8_lossy(&bytes).to_string())
+        (status, headers, String::from_utf8_lossy(&bytes).to_string())
     }
 
     /// Run every row in order; return one line per row that did not answer

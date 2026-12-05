@@ -273,3 +273,53 @@ async fn the_repl_keeps_a_session_and_reports_errors_with_their_line() {
 
 #[cfg(feature = "lua")]
 use crate::cov_harness::Row;
+
+/// A router started over a database that already holds services and
+/// scripts warms its caches from them and serves them at once.
+#[cfg(feature = "lua")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restarted_router_serves_the_stored_scripts() {
+    let app = App::new();
+    app.db("d", &[]).await;
+    for (path, body) in [
+        (
+            format!("{D}/services"),
+            json!({"key": "warm", "name": "Warm", "require_auth": false}),
+        ),
+        (
+            format!("{D}/scripts"),
+            script("w", "ping", &["GET"], "return {pong = true}", "warm"),
+        ),
+    ] {
+        let (s, b) = app.call("POST", &path, body).await;
+        assert_eq!(s, 200, "{b}");
+    }
+    let router = solidb::server::routes::create_router(
+        app.engine.clone(),
+        None,
+        None,
+        None,
+        None,
+        std::sync::Arc::new(solidb::scripting::ScriptStats::default()),
+        None,
+        None,
+        0,
+    );
+    let resp = tower::ServiceExt::oneshot(
+        router,
+        axum::http::Request::builder()
+            .uri("/api/d/warm/ping")
+            .body(axum::body::Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(resp.status().as_u16(), 200);
+    let body = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&body).unwrap(),
+        json!({"pong": true})
+    );
+}

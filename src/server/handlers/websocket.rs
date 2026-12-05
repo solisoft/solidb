@@ -28,7 +28,9 @@ fn validate_ws_origin(headers: &HeaderMap) -> Result<(), ()> {
         None => return Ok(()), // No Origin header — non-browser client.
     };
     let allowed_raw = std::env::var("SOLIDB_CORS_ALLOWED_ORIGINS").unwrap_or_default();
-    if allowed_raw == "*" {
+    // `*:*` is the HTTP CORS layer's other spelling of the wildcard
+    // (`routes::get_cors_allowed_origins`): the sockets read it the same way.
+    if allowed_raw == "*" || allowed_raw == "*:*" {
         return Ok(());
     }
     if allowed_raw.is_empty() {
@@ -1051,6 +1053,7 @@ async fn handle_subscribe_request(
             drop(sub_tx);
 
             let principal = crate::server::handlers::query::principal_from_claims(&claims);
+            let peer = crate::server::auth::is_cluster_internal(&claims);
 
             // Forward aggregated events to the main socket channel
             loop {
@@ -1119,6 +1122,15 @@ async fn handle_subscribe_request(
                         chrono::Local::now().format("%H:%M:%S"),
                         data_str
                     )
+                } else if peer {
+                    // A peer node's `forward_remote_changes` reads the event
+                    // itself (`ClusterWebsocketClient` parses a
+                    // `ChangeEvent`); the client form below has no `type`,
+                    // and every change sent to a peer was dropped.
+                    match serde_json::to_string(&event) {
+                        Ok(text) => text,
+                        Err(_) => continue,
+                    }
                 } else {
                     serde_json::json!({
                         "operation": event.type_,

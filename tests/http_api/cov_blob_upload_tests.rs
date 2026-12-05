@@ -33,6 +33,24 @@ async fn an_upload_in_chunks_is_completed_once_every_chunk_is_in() {
             400,
             "total_size must be greater than 0",
         ),
+        post(
+            base,
+            json!({"total_size": 11u64 * 1024 * 1024 * 1024}),
+            400,
+            "exceeds maximum allowed size",
+        ),
+        post(
+            base,
+            json!({"total_size": 10, "chunk_size": 1024}),
+            400,
+            "is below minimum allowed size",
+        ),
+        post(
+            base,
+            json!({"total_size": 10, "chunk_size": 32 * 1024 * 1024}),
+            400,
+            "chunk_size 33554432 exceeds maximum allowed size",
+        ),
     ])
     .await;
 

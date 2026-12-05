@@ -95,6 +95,15 @@ async fn cursor_routes_and_explain_answer_as_documented() {
         post(&format!("{D}/explain"), json!({"query": "FOR d IN"}), 400, ""),
         // A stream needs stream processing on this node.
         post(&format!("{D}/cursor"), json!({"query": "CREATE STREAM s1 AS FOR d IN c RETURN d"}), 501, "Stream processing not enabled"),
+        // Shapes the handler weighs before choosing where to run them: a
+        // small scan with a LET, a CTE, a set operation, a subquery in the
+        // RETURN, a heavy function.
+        post(&format!("{D}/cursor"), json!({"query": "FOR d IN c LET y = d.n * 2 FILTER y > 4 SORT y RETURN y"}), 200, "[6,8]"),
+        post(&format!("{D}/cursor"), json!({"query": "WITH big AS (FOR d IN c FILTER d.n >= 3 RETURN d.n) FOR x IN big SORT x RETURN x"}), 200, "[3,4]"),
+        post(&format!("{D}/cursor"), json!({"query": "(FOR d IN c FILTER d.n == 0 RETURN d.n) UNION (FOR d IN c FILTER d.n == 1 RETURN d.n)"}), 200, ""),
+        post(&format!("{D}/cursor"), json!({"query": "RETURN (FOR x IN [1] RETURN LENGTH((FOR d IN c RETURN 1)))"}), 200, "[[5]]"),
+        post(&format!("{D}/cursor"), json!({"query": "LET n = (FOR d IN c RETURN 1) RETURN LENGTH(n)"}), 200, "[5]"),
+        post(&format!("{D}/cursor"), json!({"query": "RETURN LEVENSHTEIN('kitten', 'sitting')"}), 200, "[3]"),
         // Running queries and stopping one.
         get("/_api/database/qcur/query/current", 200, r#""result":[]"#),
         delete(&format!("{D}/query/abc"), 400, "'abc' is not a query id"),

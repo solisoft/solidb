@@ -40,6 +40,9 @@ fn kind(e: &ChangeEvent) -> &'static str {
 /// and per key in the order it was written.
 #[test]
 fn every_write_arrives_once_in_order_per_key() {
+    // A busy process starves the reader into a lag: run with no other
+    // HTTP test (`cov_harness::App`) at the same time.
+    let _quiet = crate::cov_harness::quiet();
     let (engine, _tmp) = setup();
     let coll = engine
         .get_database("app")
