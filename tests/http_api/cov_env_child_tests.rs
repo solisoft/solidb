@@ -479,3 +479,39 @@ async fn lua_off_child() {
     ])
     .await;
 }
+
+// ---------------------------------------------------------------- admin password
+
+#[test]
+fn the_first_admin_takes_the_password_from_the_environment() {
+    run_child(
+        "admin_password_child",
+        &[("SOLIDB_ADMIN_PASSWORD", "env-given-password-1")],
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "run by the_first_admin_takes_the_password_from_the_environment"]
+async fn admin_password_child() {
+    if env("SOLIDB_ADMIN_PASSWORD").is_none() {
+        return;
+    }
+    let app = App::new();
+    app.assert_rows(vec![
+        post(
+            "/auth/login",
+            json!({"username": "admin", "password": "env-given-password-1"}),
+            200,
+            r#""token""#,
+        )
+        .anon(),
+        post(
+            "/auth/login",
+            json!({"username": "admin", "password": "something-else-1"}),
+            400,
+            "Invalid credentials",
+        )
+        .anon(),
+    ])
+    .await;
+}

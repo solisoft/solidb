@@ -242,6 +242,31 @@ async fn tokens_whose_subject_is_gone_or_reserved_are_refused() {
             get("/_api/databases", 200, "_system").h("X-Cluster-Secret", ""),
         ])
         .await;
+
+    // Each refusal leaves its line in the log, the audit ones under `audit`.
+    use crate::cov_harness::logged;
+    for (what, line) in [
+        (
+            "a deleted user's token",
+            vec!["audit", "subject no longer exists in _admins", "ghost_user"],
+        ),
+        (
+            "the cluster's own name",
+            vec!["audit", "subject is the reserved cluster identity"],
+        ),
+        (
+            "a live-query token off its path",
+            vec!["livequery token used on non-whitelisted path"],
+        ),
+        (
+            "a token in a query string",
+            vec!["auth token in query string rejected on non-WebSocket path"],
+        ),
+        ("a wrong secret", vec!["CLUSTER AUTH FAILURE"]),
+        ("a node without a keyfile", vec!["CLUSTER AUTH REJECTED"]),
+    ] {
+        assert!(logged(&line), "no log line for {what}: {line:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

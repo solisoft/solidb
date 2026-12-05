@@ -145,7 +145,10 @@ fn check_ws_credential(
         .get_database("_system")
         .map_err(|_| "system database unavailable")?;
 
-    if let Some(name) = claims.sub.strip_prefix("api-key:") {
+    // An API key's subject is `api-key:{id}` (`auth::api_key_to_claims`):
+    // keyed by id since names are not unique. Matching it against the name
+    // refused every socket opened with a key's live-query token.
+    if let Some(id) = claims.sub.strip_prefix("api-key:") {
         let coll = system_db
             .system_collection(crate::server::auth::API_KEYS_COLL)
             .map_err(|_| "API key revoked")?;
@@ -157,7 +160,7 @@ fn check_ws_credential(
                 serde_json::from_value::<crate::server::auth::ApiKey>(d.to_value()).ok()
             })
             .any(|k| {
-                k.name == name
+                k.id == id
                     && !k
                         .expires_at
                         .as_deref()

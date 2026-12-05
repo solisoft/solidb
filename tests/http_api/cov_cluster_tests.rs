@@ -15,7 +15,22 @@ async fn a_clustered_node_reports_itself_and_its_log() {
     app.insert("d", "c", &[json!({"_key": "a"}), json!({"_key": "b"})])
         .await;
     let viewer = app.user("cl_viewer", &["viewer"]);
+    // A blob, so the distribution has chunks to count.
+    let (s, b) = app
+        .send(crate::cov_harness::upload(
+            "/_api/blob/d/files",
+            crate::cov_harness::multipart(&[("file", Some("f.bin"), None, b"chunk data")]),
+            0,
+            "",
+        ))
+        .await;
+    assert_eq!(s, 200, "{b}");
     app.assert_rows(vec![
+        get(
+            "/_api/cluster/blob-distribution",
+            200,
+            r#""collection":"files""#,
+        ),
         get("/_api/cluster/info", 200, r#""node_id":"n1""#),
         get("/_api/cluster/status", 200, r#""node_id""#),
         get("/_api/cluster/sync-log/stats", 200, r#""disabled":false"#),

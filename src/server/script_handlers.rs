@@ -1286,9 +1286,14 @@ fn find_script_for_service_path(
 /// Parse a Lua error message to extract line/column information
 fn parse_lua_error(error: &str) -> (String, Option<u32>, Option<u32>) {
     // Lua errors often look like: "[string \"...\"]:3: error message"
-    // or "runtime error: [string \"...\"]:5:12: message"
-
-    let re_line = regex::Regex::new(r"\[string [^\]]+\]:(\d+):(?:(\d+):)?\s*(.*)").ok();
+    // or "runtime error: [string \"...\"]:5:12: message". A chunk mlua loads
+    // without a name is named after the Rust code that loaded it
+    // ("src/scripting/engine/repl.rs:205"), and Lua adds the script's line
+    // after it: "src/scripting/engine/repl.rs:205:3: message". Only the
+    // `[string …]` form was recognised, so REPL errors never had a line.
+    let re_line =
+        regex::Regex::new(r"(?:\[string [^\]]+\]|[\w./\\-]+\.rs:\d+):(\d+):(?:(\d+):)?\s*(.*)")
+            .ok();
 
     if let Some(re) = re_line {
         if let Some(caps) = re.captures(error) {

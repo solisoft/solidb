@@ -44,6 +44,77 @@ impl Drop for Quiet {
     }
 }
 
+/// The server's log, as a subscriber installed for the whole test binary
+/// sees it: every event of `solidb` (the server crate) down to TRACE, the
+/// `audit` target, and WARN and above from the other crates. Kept: the
+/// audit events and WARN and above, last first-in-first-out 20 000, as
+/// `"LEVEL target: message field=value …"`. Tests assert on them (an audit
+/// line is part of what a refusal must leave behind).
+static LOG: std::sync::Mutex<std::collections::VecDeque<String>> =
+    std::sync::Mutex::new(std::collections::VecDeque::new());
+
+struct Capture;
+
+struct Fields(String);
+
+impl tracing::field::Visit for Fields {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        if field.name() == "message" {
+            self.0.insert_str(0, &format!("{value:?} "));
+        } else {
+            self.0.push_str(&format!("{}={:?} ", field.name(), value));
+        }
+    }
+}
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Capture {
+    fn on_event(
+        &self,
+        event: &tracing::Event<'_>,
+        _ctx: tracing_subscriber::layer::Context<'_, S>,
+    ) {
+        let meta = event.metadata();
+        if meta.target() != "audit" && *meta.level() > tracing::Level::WARN {
+            return;
+        }
+        let mut fields = Fields(String::new());
+        event.record(&mut fields);
+        let line = format!(
+            "{} {}: {}",
+            meta.level(),
+            meta.target(),
+            fields.0.trim_end()
+        );
+        let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
+        if log.len() >= 20_000 {
+            log.pop_front();
+        }
+        log.push_back(line);
+    }
+}
+
+fn install_log_capture() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        use tracing_subscriber::layer::SubscriberExt;
+        use tracing_subscriber::Layer as _;
+        let filter = tracing_subscriber::filter::Targets::new()
+            .with_target("solidb", tracing::Level::TRACE)
+            .with_target("audit", tracing::Level::TRACE)
+            .with_default(tracing::Level::WARN);
+        let subscriber = tracing_subscriber::registry().with(Capture.with_filter(filter));
+        let _ = tracing::subscriber::set_global_default(subscriber);
+    });
+}
+
+/// Whether the server logged a line containing every one of `fragments`.
+pub fn logged(fragments: &[&str]) -> bool {
+    LOG.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|l| fragments.iter().all(|f| l.contains(f)))
+}
+
 pub fn quiet() -> Quiet {
     loop {
         {
@@ -123,6 +194,7 @@ impl App {
     }
 
     pub fn with(opts: Opts) -> App {
+        install_log_capture();
         let running = Running::enter();
         let tmp = TempDir::new().expect("temp dir");
         let data = tmp.path().join("data");

@@ -11,10 +11,10 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::cov_harness::{App, Opts};
 
-type Ws =
+pub(crate) type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-async fn connect(addr: std::net::SocketAddr, path: &str) -> Ws {
+pub(crate) async fn connect(addr: std::net::SocketAddr, path: &str) -> Ws {
     let (ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}{path}"))
         .await
         .expect("ws connect");
@@ -22,7 +22,9 @@ async fn connect(addr: std::net::SocketAddr, path: &str) -> Ws {
 }
 
 /// Upgrade and return the refusal status, `None` when it upgraded.
-async fn refused(req: tokio_tungstenite::tungstenite::handshake::client::Request) -> Option<u16> {
+pub(crate) async fn refused(
+    req: tokio_tungstenite::tungstenite::handshake::client::Request,
+) -> Option<u16> {
     match tokio_tungstenite::connect_async(req).await {
         Ok(_) => None,
         Err(tokio_tungstenite::tungstenite::Error::Http(resp)) => Some(resp.status().as_u16()),
@@ -30,12 +32,12 @@ async fn refused(req: tokio_tungstenite::tungstenite::handshake::client::Request
     }
 }
 
-async fn send(ws: &mut Ws, v: Value) {
+pub(crate) async fn send(ws: &mut Ws, v: Value) {
     ws.send(Message::Text(v.to_string().into())).await.unwrap();
 }
 
 /// The next text frame, as JSON when it is JSON, within five seconds.
-async fn next_text(ws: &mut Ws) -> String {
+pub(crate) async fn next_text(ws: &mut Ws) -> String {
     loop {
         let msg = tokio::time::timeout(Duration::from_secs(5), ws.next())
             .await
@@ -50,13 +52,13 @@ async fn next_text(ws: &mut Ws) -> String {
     }
 }
 
-async fn next_json(ws: &mut Ws) -> Value {
+pub(crate) async fn next_json(ws: &mut Ws) -> Value {
     let t = next_text(ws).await;
     serde_json::from_str(&t).unwrap_or_else(|_| panic!("not JSON: {t}"))
 }
 
 /// Frames until one contains `needle` (others skipped), within five seconds.
-async fn until(ws: &mut Ws, needle: &str) -> String {
+pub(crate) async fn until(ws: &mut Ws, needle: &str) -> String {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         assert!(

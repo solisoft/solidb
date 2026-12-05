@@ -671,8 +671,10 @@ pub async fn copy_shard_data(
     let client = get_http_client();
 
     // Get doc count first to avoid massive transfer if already in sync
+    // `…/count`: the bare collection path has no GET (only DELETE), so the
+    // check never ran and every copy was a full one.
     let meta_url = format!(
-        "{}://{}/_api/database/{}/collection/{}",
+        "{}://{}/_api/database/{}/collection/{}/count",
         crate::cluster::http::cluster_scheme(),
         request.source_address,
         db_name,

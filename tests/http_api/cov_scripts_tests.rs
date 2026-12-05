@@ -323,3 +323,93 @@ async fn a_restarted_router_serves_the_stored_scripts() {
         json!({"pong": true})
     );
 }
+
+/// A service written to storage behind the cache's back is found there; a
+/// script's headers reach the answer; a `WS` script answers on a socket; a
+/// database without services has none to serve.
+#[cfg(feature = "lua")]
+#[tokio::test(flavor = "multi_thread")]
+async fn services_from_storage_headers_and_sockets() {
+    use futures::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    let app = App::new();
+    app.db("d", &[]).await;
+    app.db("bare", &[]).await;
+    let db = app.engine.get_database("d").unwrap();
+    db.create_collection("_services".to_string(), None).unwrap();
+    db.get_collection("_services")
+        .unwrap()
+        .insert(json!({
+            "_key": "raw", "key": "raw", "name": "Raw", "database": "d",
+            "enabled": true, "require_auth": false,
+            "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap();
+    for body in [
+        script(
+            "h",
+            "hdr",
+            &["GET"],
+            "solidb.status(201) solidb.header('X-Made-By', 'lua') return {ok = true}",
+            "raw",
+        ),
+        script(
+            "e",
+            "echo",
+            &["WS"],
+            "local ws = solidb.ws ws.send('ready') local m = ws.recv() ws.send('echo:' .. m)",
+            "raw",
+        ),
+    ] {
+        let (s, b) = app.call("POST", &format!("{D}/scripts"), body).await;
+        assert_eq!(s, 200, "{b}");
+    }
+    let (s, headers, body) = app.send_full(get("/api/d/raw/hdr", 0, "").anon()).await;
+    assert_eq!(s, 201, "{body}");
+    assert_eq!(headers.get("x-made-by").unwrap(), "lua");
+    assert!(body.contains(r#""ok":true"#), "{body}");
+    app.assert_rows(vec![get(
+        "/api/bare/any/x",
+        404,
+        "Service 'any' not found in database 'bare'",
+    )
+    .anon()])
+        .await;
+
+    let addr = app.serve().await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/api/d/raw/echo"))
+        .await
+        .expect("the WS script upgrades");
+    let first = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(first, Message::Text("ready".into()));
+    ws.send(Message::Text("hi".into())).await.unwrap();
+    let second = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(second, Message::Text("echo:hi".into()));
+}
+
+/// A REPL error names the line (and column when Lua gives one) it is on.
+#[cfg(feature = "lua")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repl_error_names_its_line() {
+    let app = App::new();
+    app.db("d", &[]).await;
+    let (s, v) = app
+        .json(
+            "POST",
+            &format!("{D}/repl"),
+            json!({"code": "local a = 1\nlocal b = nil\nreturn b.field"}),
+        )
+        .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["error"]["line"], json!(3), "{v}");
+    let message = v["error"]["message"].as_str().unwrap();
+    assert!(message.starts_with("attempt to index a nil value"), "{v}");
+}
