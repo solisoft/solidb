@@ -69,10 +69,7 @@ impl Parser {
 
         self.expect(Token::As)?;
 
-        Ok(CreateStreamClause {
-            name,
-            if_not_exists: false,
-        })
+        Ok(CreateStreamClause { name })
     }
 
     pub fn parse_create_materialized_view_clause(
@@ -118,7 +115,6 @@ impl Parser {
 
         Ok(CreateMaterializedViewClause {
             name,
-            if_not_exists: false,
             query: Box::new(query),
             refresh_schedule,
         })

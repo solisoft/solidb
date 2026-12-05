@@ -7,6 +7,7 @@
 //! answer as written.
 
 use serde_json::{json, Value};
+use solidb::sdbql::QueryPrincipal;
 use solidb::storage::{StorageEngine, VectorIndexConfig, VectorMetric};
 use solidb::{parse, QueryExecutor};
 use tempfile::TempDir;
@@ -27,13 +28,26 @@ pub fn err(fragment: &str) -> Expect {
 /// Runs every row and returns one line per row that did not answer as
 /// written.
 pub fn check_rows<Q: AsRef<str>>(engine: &StorageEngine, rows: &[(Q, Expect)]) -> Vec<String> {
+    check_rows_as(engine, rows, None)
+}
+
+/// [`check_rows`] under `principal` (catalog functions need one that may
+/// write).
+pub fn check_rows_as<Q: AsRef<str>>(
+    engine: &StorageEngine,
+    rows: &[(Q, Expect)],
+    principal: Option<QueryPrincipal>,
+) -> Vec<String> {
     let mut wrong = Vec::new();
     for (q, expect) in rows {
         let q = q.as_ref();
         let got = parse(q).map_err(|e| e.to_string()).and_then(|query| {
-            QueryExecutor::new(engine)
-                .execute(&query)
-                .map_err(|e| e.to_string())
+            let executor = QueryExecutor::new(engine);
+            let executor = match &principal {
+                Some(p) => executor.with_principal(p.clone()),
+                None => executor,
+            };
+            executor.execute(&query).map_err(|e| e.to_string())
         });
         match (expect, got) {
             (Expect::Ok(want), Ok(rows)) => {
@@ -79,6 +93,17 @@ fn same(a: &Value, b: &Value) -> bool {
 
 /// `docs` (a fulltext index on `body`), `vecs` (a cosine vector index `vi`
 /// on `emb`, three dimensions), `hist` (versioned).
+fn admin() -> QueryPrincipal {
+    QueryPrincipal {
+        user: "root".into(),
+        roles: vec!["admin".into()],
+        can_read: true,
+        can_write: true,
+        can_admin: true,
+        admin_of_database: false,
+    }
+}
+
 fn engine() -> (StorageEngine, TempDir) {
     let tmp = TempDir::new().unwrap();
     let engine = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
@@ -1557,6 +1582,77 @@ fn phonetic_codes_follow_their_rules() {
         .map(|t| (format!("RETURN {t}"), ok(json!(true))))
         .collect();
     let wrong = check_rows(&engine, &rows);
+    assert!(
+        wrong.is_empty(),
+        "{} of {} rows:\n{}",
+        wrong.len(),
+        rows.len(),
+        wrong.join("\n")
+    );
+}
+
+#[test]
+fn catalog_functions_and_views_answer_their_contract() {
+    let (engine, _tmp) = engine();
+    let rows: Vec<(&str, Expect)> = vec![
+        ("RETURN CREATE_GRAPH('g')", err("CREATE_GRAPH(name, {vertices, edges}) required")),
+        ("RETURN CREATE_GRAPH(5, {})", err("CREATE_GRAPH: name must be a string")),
+        ("RETURN CREATE_GRAPH('g', 5)", err("CREATE_GRAPH: spec must be an object")),
+        ("RETURN CREATE_GRAPH('g', {vertices: 'vecs', edges: 'links'})", err("CREATE_GRAPH: vertices and edges must be arrays")),
+        ("RETURN DROP_GRAPH()", err("DROP_GRAPH(name) required")),
+        ("RETURN GRAPH_INFO()", err("GRAPH_INFO(name) required")),
+        ("RETURN GRAPH_INFO('nope')", err("unknown graph 'nope'")),
+        ("RETURN CREATE_VIEW('v')", err("CREATE_VIEW(name, {collection, fields, analyzer?}) required")),
+        ("RETURN CREATE_VIEW(5, {})", err("CREATE_VIEW: name must be a string")),
+        ("RETURN CREATE_VIEW('v', 5)", err("CREATE_VIEW: spec must be an object")),
+        ("RETURN CREATE_VIEW('v', {fields: ['body']})", err("CREATE_VIEW: collection is required")),
+        ("RETURN DROP_VIEW()", err("DROP_VIEW(name) required")),
+        ("RETURN SEARCH_INDEX('docs', 'body')", err("SEARCH_INDEX(collection, field, query [, limit]) required")),
+        ("RETURN SEARCH_INDEX(5, 'body', 'q')", err("SEARCH_INDEX: collection must be a string")),
+        ("RETURN SEARCH_INDEX('docs', 5, 'q')", err("SEARCH_INDEX: field must be a string")),
+        ("RETURN SEARCH_INDEX('docs', 'body', 5)", err("SEARCH_INDEX: query must be a string")),
+        // Materialized views.
+        ("CREATE MATERIALIZED VIEW bad AS FOR d IN docs INSERT {} INTO docs", err("the view query must be read-only")),
+        ("REFRESH MATERIALIZED VIEW never_made", err("never_made")),
+        // Optional access on what is not an object.
+        ("LET x = 5 RETURN [x?.a, null?.a, {a: 1}?.a]", ok(json!([null, null, 1]))),
+        ("LET s = ['a', 'b'] RETURN [('a' IN s), ('z' NOT IN s), (FOR d IN docs FILTER d._key IN s SORT d._key RETURN d._key)]", ok(json!([true, true, ["a", "b"]]))),
+        ("RETURN ROW_POLICY('docs', 'doc.x ==')", err("ROW_POLICY: invalid predicate")),
+        ("RETURN ROW_POLICY('docs', 'REMOVE doc IN docs')", err("ROW_POLICY")),
+        ("RETURN ROW_POLICY('docs', 5)", err("ROW_POLICY: predicate must be a string")),
+        ("RETURN [ROW_POLICY('docs', 'doc._key != \"b\"'), COLLECTION_COUNT('docs'), ROW_POLICY('docs', null), ROW_POLICY('docs')]", ok(json!(["doc._key != \"b\"", 3, null, null]))),
+    ];
+    let wrong = check_rows_as(&engine, &rows, Some(admin()));
+    assert!(
+        wrong.is_empty(),
+        "{} of {} rows:\n{}",
+        wrong.len(),
+        rows.len(),
+        wrong.join("\n")
+    );
+}
+
+/// A graph and a search view, made, read and dropped through the catalog
+/// functions.
+#[test]
+fn catalog_functions_make_read_and_drop() {
+    let (engine, _tmp) = engine();
+    let rows: Vec<(&str, Expect)> = vec![
+        ("RETURN CREATE_GRAPH('g', {vertices: ['vecs'], edges: ['links']}).name", ok(json!("g"))),
+        ("RETURN GRAPH_INFO('g').edges", ok(json!(["links"]))),
+        ("RETURN (FOR v IN 1..1 OUTBOUND 'vecs/x' GRAPH g SORT v._key RETURN v._key)", ok(json!(["y"]))),
+        ("RETURN DROP_GRAPH('g')", ok(json!(true))),
+        ("RETURN GRAPH_INFO('g')", err("unknown graph 'g'")),
+        ("RETURN CREATE_VIEW('sv', {collection: 'docs', fields: ['body']}) != null", ok(json!(true))),
+        ("RETURN (FOR h IN SEARCH_INDEX('docs', 'body', 'quick') SORT h.doc._key RETURN h.doc._key)", ok(json!(["a", "c"]))),
+        ("RETURN DROP_VIEW('sv')", ok(json!(true))),
+        ("CREATE MATERIALIZED VIEW mv AS FOR d IN docs RETURN {k: d._key}", ok(json!("Materialized view 'mv' created"))),
+        ("CREATE MATERIALIZED VIEW mv AS FOR d IN docs RETURN d", err("mv")),
+        ("REFRESH MATERIALIZED VIEW mv", ok(json!("Materialized view 'mv' refreshed"))),
+        ("RETURN DROP_VIEW('nothing')", err("not found")),
+        ("RETURN (FOR m IN mv SORT m.k RETURN m.k)", ok(json!(["a", "b", "c"]))),
+    ];
+    let wrong = check_rows_as(&engine, &rows, Some(admin()));
     assert!(
         wrong.is_empty(),
         "{} of {} rows:\n{}",

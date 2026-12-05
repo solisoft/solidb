@@ -97,12 +97,6 @@ impl<'a> QueryExecutor<'a> {
 
         // 1. An existing view (or collection) short-circuits before any work.
         if self.storage.get_collection(&full_view_name).is_ok() {
-            if clause.if_not_exists {
-                return Ok(QueryExecutionResult {
-                    results: vec![],
-                    mutations: MutationStats::default(),
-                });
-            }
             return Err(DbError::CollectionAlreadyExists(view_name.to_string()));
         }
 
@@ -112,17 +106,8 @@ impl<'a> QueryExecutor<'a> {
         let results = self.execute_with_stats(&clause.query)?.results;
 
         // 3. Create the target collection for the view
-        match self.storage.create_collection(full_view_name.clone(), None) {
-            Ok(_) => {}
-            Err(DbError::CollectionAlreadyExists(_)) if clause.if_not_exists => {
-                // Lost a race with a concurrent CREATE.
-                return Ok(QueryExecutionResult {
-                    results: vec![],
-                    mutations: MutationStats::default(),
-                });
-            }
-            Err(e) => return Err(e),
-        }
+        self.storage
+            .create_collection(full_view_name.clone(), None)?;
 
         // 4. Serialize the query for storage
         let query_json = serde_json::to_value(&clause.query).map_err(|e| {

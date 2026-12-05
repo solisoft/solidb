@@ -87,13 +87,10 @@ impl StreamManager {
         {
             let mut defs = self.definitions.lock().unwrap();
             if defs.contains_key(&k) {
-                if !create_clause.if_not_exists {
-                    return Err(DbError::ExecutionError(format!(
-                        "Stream '{}' already exists",
-                        name
-                    )));
-                }
-                return Ok(name);
+                return Err(DbError::ExecutionError(format!(
+                    "Stream '{}' already exists",
+                    name
+                )));
             }
             defs.insert(k.clone(), def);
         }

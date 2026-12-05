@@ -105,7 +105,8 @@ fn queries_answer_as_the_server_would() {
         ("RETURN (FOR u IN users LET n = UPPER(u.name) FILTER n != 'BOB' SORT n RETURN n)", ok(json!(["ALICE", "CAROL"]))),
         ("RETURN (FOR x IN [3, 1, 2] SORT x RETURN x)", ok(json!([1, 2, 3]))),
         ("FOR u IN nobody RETURN u", err("nobody")),
-        ("RETURN (FOR u IN users JOIN orders ON u._key == orders.user RETURN orders._key)", ok(json!(["o1", "o2"]))),
+        // The order of a JOIN's rows is not fixed.
+        ("RETURN SORTED((FOR u IN users JOIN orders ON u._key == orders.user RETURN orders._key))", ok(json!(["o1", "o2"]))),
         ("RETURN LENGTH(FOR u IN users LEFT JOIN orders ON u._key == orders.user RETURN u._key)", ok(json!(4))),
         ("FOR u IN users JOIN nowhere ON u._key == nowhere.x RETURN u", err("nowhere")),
         ("RETURN (FOR u IN users COLLECT city = u.city WITH COUNT INTO n SORT city RETURN [city, n])", ok(json!([["Lyon", 1], ["Paris", 2]]))),

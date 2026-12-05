@@ -703,14 +703,12 @@ pub enum PathFindMode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CreateStreamClause {
     pub name: String,
-    pub if_not_exists: bool,
 }
 
 /// CREATE MATERIALIZED VIEW name [REFRESH "<interval>"] AS ...
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CreateMaterializedViewClause {
     pub name: String,
-    pub if_not_exists: bool,
     /// The query definition
     pub query: Box<Query>,
     /// Optional automatic refresh interval (e.g. "30s", "5m", "1h", "2d", or a
