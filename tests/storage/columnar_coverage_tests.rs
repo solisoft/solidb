@@ -796,7 +796,6 @@ fn the_database_columnar_api_checks_what_it_is_given() {
     let (engine, _dir) = engine();
     let db = engine.get_database("app").unwrap();
     assert_eq!(db.db_name(), "app");
-    assert!(db.list_columnar_collections().is_empty());
     assert!(format!("{:?}", db).contains("app"));
 
     // A column definition that is not one.
@@ -815,10 +814,6 @@ fn the_database_columnar_api_checks_what_it_is_given() {
     .unwrap();
     assert!(db.is_columnar_collection("sales"));
     assert!(!db.is_columnar_collection("nothing"));
-    assert!(
-        !db.list_columnar().contains(&"nothing".to_string()),
-        "only columnar collections are listed"
-    );
     assert_eq!(
         db.insert_columnar(
             "sales",

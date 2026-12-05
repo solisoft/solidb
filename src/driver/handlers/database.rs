@@ -473,9 +473,8 @@ pub fn handle_list_columnar(handler: &DriverHandler, database: String) -> Respon
     match handler.storage.get_database(&database) {
         Ok(db) => {
             // Each columnar collection is backed by `_columnar_{name}`, which
-            // is how the HTTP listing finds them. `Database::list_columnar`
-            // scans a metadata key layout this engine no longer writes, so
-            // it always answered an empty list.
+            // is how the HTTP listing finds them (the driver used to scan a
+            // metadata key layout this engine no longer writes: always []).
             let mut collections: Vec<String> = db
                 .list_collections()
                 .into_iter()

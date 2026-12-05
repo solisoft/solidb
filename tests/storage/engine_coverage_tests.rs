@@ -472,6 +472,20 @@ fn build_legacy_instance(dir: &std::path::Path) {
 
     // The remains of a 1.x database drop: its `db:` key is gone.
     kv.create_cf("gone:orphan").unwrap();
+
+    // Flipped to the shared keyspace by a run that crashed before it
+    // scheduled the old column family's drop.
+    db.create_collection("flipped".into(), None).unwrap();
+    record(
+        &kv,
+        "legacy:flipped",
+        &CollectionRecord {
+            type_: "document".into(),
+            created_ms: 7,
+            ks: Some(ks_num(901, 0)),
+            migrating_to: None,
+        },
+    );
     drop(db);
     drop(users);
     drop(big);
@@ -485,7 +499,17 @@ fn opening_a_legacy_instance_migrates_it_to_the_shared_keyspace() {
 
     {
         let engine = StorageEngine::new(dir.path()).unwrap();
-        engine.initialize().unwrap();
+        let (started, log) = crate::log_capture::logged(|| engine.initialize());
+        started.unwrap();
+        // The run says what it does, as it does it.
+        for line in [
+            "Storage migration to the shared keyspace: 5 collections",
+            "Storage migration: 5/5 collections",
+            "Storage migration done: 5 migrated, 1 skipped, 0 failed",
+            "Resuming",
+        ] {
+            assert!(log.contains(line), "{line:?} not in:\n{log}");
+        }
         let db = engine.get_database("legacy").unwrap();
         let raw = db.db_arc();
 
@@ -526,13 +550,13 @@ fn opening_a_legacy_instance_migrates_it_to_the_shared_keyspace() {
 
         let mut listed = db.list_collections();
         listed.sort();
-        assert_eq!(listed, vec!["big", "halfway", "links", "users"]);
+        assert_eq!(listed, vec!["big", "flipped", "halfway", "links", "users"]);
 
         // The instance is marked done, with a report of the run.
         assert_eq!(meta_get(&raw, "storage_format").as_deref(), Some(&b"2"[..]));
         let report: serde_json::Value =
             serde_json::from_slice(&meta_get(&raw, "migration:v2:report").unwrap()).unwrap();
-        assert_eq!(report["migrated"], 4, "{report}");
+        assert_eq!(report["migrated"], 5, "{report}");
         assert_eq!(report["skipped"], json!(["gone:orphan"]), "{report}");
         assert_eq!(report["failed"], json!([]), "{report}");
         assert!(report["keys_copied"].as_u64().unwrap() > 10_050, "{report}");
@@ -541,6 +565,12 @@ fn opening_a_legacy_instance_migrates_it_to_the_shared_keyspace() {
         // The old column family is scheduled; the doomed one is dropped by
         // the resumed dropper.
         assert!(meta_get(&raw, &format!("{MARKER_PREFIX}legacy:users")).is_some());
+        assert!(meta_get(&raw, &format!("{MARKER_PREFIX}legacy:flipped")).is_some());
+        assert_eq!(
+            collection_registry::get(&raw, "legacy:flipped").unwrap().ks,
+            Some(ks_num(901, 0)),
+            "a flipped record is kept as it is"
+        );
         wait_for(
             "the resumed drop of legacy:doomed",
             Duration::from_secs(20),
@@ -992,4 +1022,36 @@ fn exhausted_keyspace_ids_are_refused() {
     assert!(err.to_string().contains("database ids exhausted"), "{err}");
     assert!(collection_registry::get(&kv, "newdb:a").is_none());
     assert!(collection_registry::get(&kv, "full:b").is_none());
+}
+
+/// A grouped commit whose collection was dropped since it was staged is
+/// refused before anything is written, and the transaction is aborted.
+#[tokio::test]
+async fn a_grouped_commit_into_a_dropped_collection_is_aborted() {
+    use solidb::transaction::IsolationLevel;
+    let dir = TempDir::new().unwrap();
+    let engine = StorageEngine::new(dir.path()).unwrap();
+    engine.initialize().unwrap();
+    engine.initialize_transactions().unwrap();
+    engine
+        .create_collection("_system:gone".into(), None)
+        .unwrap();
+    let coll = engine.get_collection("gone").unwrap();
+    let manager = engine.transaction_manager().unwrap();
+    let id = manager.begin(IsolationLevel::ReadCommitted).unwrap();
+    {
+        let tx = manager.get(id).unwrap();
+        let mut tx = tx.write().unwrap();
+        coll.insert_tx(
+            &mut tx,
+            manager.wal(),
+            manager.lock_manager(),
+            json!({"_key": "k"}),
+        )
+        .unwrap();
+    }
+    engine.delete_collection("_system:gone").unwrap();
+    let err = engine.commit_transaction_grouped(id).await.unwrap_err();
+    assert!(err.to_string().contains("gone"), "{err}");
+    assert!(!manager.is_active(id));
 }

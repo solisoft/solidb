@@ -208,7 +208,13 @@ fn the_engine_replays_committed_wal_transactions_at_startup() {
 
     let engine = StorageEngine::new(dir.path()).unwrap();
     engine.initialize().unwrap();
-    engine.initialize_transactions().unwrap();
+    let (recovered, log) = crate::log_capture::logged(|| engine.initialize_transactions());
+    recovered.unwrap();
+    assert!(
+        log.contains("Recovering 1 committed transactions from WAL"),
+        "{log}"
+    );
+    assert!(log.contains("Transaction recovery complete"), "{log}");
     let coll = engine.get_collection("recov").unwrap();
     assert_eq!(coll.get("r1").unwrap().data["v"], 1);
     assert_eq!(coll.get("r2").unwrap().data["v"], 2);
@@ -357,7 +363,13 @@ fn schema_validators_by_mode() {
     // Lenient accepts what strict refuses (and logs it).
     let lenient = CollectionSchema::new("l".into(), schema.clone(), SchemaValidationMode::Lenient);
     let v = SchemaValidator::new(lenient).unwrap();
-    v.validate(&bad).unwrap();
+    let (checked, log) = crate::log_capture::logged(|| v.validate(&bad));
+    checked.unwrap();
+    assert!(
+        log.contains("Schema validation warning (lenient mode)"),
+        "{log}"
+    );
+    assert!(log.contains("/age"), "the warning names the path: {log}");
     assert_eq!(v.schema().validation_mode(), SchemaValidationMode::Lenient);
 
     // Off compiles nothing, so even an invalid schema is accepted.

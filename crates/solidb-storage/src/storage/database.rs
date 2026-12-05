@@ -518,22 +518,6 @@ impl Database {
         Ok(())
     }
 
-    pub fn list_columnar(&self) -> Vec<String> {
-        // Scan for metadata keys: {db}:col_meta:{name} (lock-free read)
-        let prefix = format!("{}:col_meta:", self.name);
-        let mut collections = Vec::new();
-
-        // Use default column family for metadata iteration
-        let iter = self.db.prefix_iterator(prefix.as_bytes());
-        for (key, _) in iter.flatten() {
-            let key_str = String::from_utf8_lossy(&key);
-            if let Some(name) = key_str.strip_prefix(&prefix) {
-                collections.push(name.to_string());
-            }
-        }
-        collections
-    }
-
     pub fn get_columnar(&self, name: &str) -> DbResult<ColumnarCollectionMeta> {
         let coll = ColumnarCollection::load(name.to_string(), &self.name, self.db.clone())?;
         coll.metadata()
@@ -743,16 +727,6 @@ impl Database {
         let pending = &self.pending_cf_drops;
         super::collection_registry::keyspace_of(&self.db, &cf_name, |cf| pending.contains(cf))
             .is_some()
-    }
-
-    /// List all columnar collections in this database
-    /// Note: This scans metadata keys to find columnar collections
-    pub fn list_columnar_collections(&self) -> Vec<String> {
-        // Columnar collections store their metadata in a special format
-        // We scan for the metadata key pattern: {db}:_columnar_{name}/meta
-        // For now, return empty - columnar collections are tracked separately
-        // through the columnar handlers which maintain their own list
-        vec![]
     }
 
     /// Get the database name
