@@ -9,4 +9,5 @@ mod mock_restore_tests;
 mod repl_tests;
 mod restore_formats_tests;
 mod roundtrip_tests;
+mod server_cli_tests;
 mod support;

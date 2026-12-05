@@ -1661,3 +1661,31 @@ fn catalog_functions_make_read_and_drop() {
         wrong.join("\n")
     );
 }
+
+#[test]
+fn mutations_answer_their_contract() {
+    let (engine, _tmp) = engine();
+    engine.create_collection("muts".to_string(), None).unwrap();
+    let rows: Vec<(&str, Expect)> = vec![
+        ("INSERT {_key: 'a', o: {x: 1}, n: 1} INTO muts RETURN NEW._key", ok(json!("a"))),
+        ("UPDATE {nokey: 1} WITH {v: 1} IN muts", err("selector object must have a _key field")),
+        ("UPDATE 5 WITH {v: 1} IN muts", err("selector must be a string key or an object with _key field")),
+        ("UPDATE 'a' WITH 5 IN muts", err("changes must be an object")),
+        ("REPLACE 'a' WITH 5 IN muts", err("must be an object")),
+        // keepNull false: nulls remove attributes, nested objects lose their nulls.
+        ("UPDATE 'a' WITH {o: {y: null, z: 2}, n: null} IN muts OPTIONS {keepNull: false, mergeObjects: false} RETURN UNSET(NEW, '_id', '_rev', '_created_at', '_updated_at')", ok(json!({"_key": "a", "o": {"z": 2}}))),
+        ("UPDATE 'a' WITH {o: {w: 3}} IN muts OPTIONS {mergeObjects: true} RETURN NEW.o", ok(json!({"z": 2, "w": 3}))),
+        // mergeObjects is false by default: the object is replaced.
+        ("UPDATE 'a' WITH {o: {q: null}} IN muts RETURN NEW.o", ok(json!({"q": null}))),
+        ("INSERT {_key: 'a'} INTO muts OPTIONS {overwriteMode: 'conflict'}", err("already exists")),
+        ("INSERT {_key: 'a', v: 9} INTO muts OPTIONS {overwriteMode: 'update'} RETURN [NEW.v, NEW.o]", ok(json!([9, {"q": null}]))),
+        ("INSERT {_key: 'a', v: 10} INTO muts OPTIONS {overwriteMode: 'replace'} RETURN UNSET(NEW, '_id', '_rev', '_created_at', '_updated_at')", ok(json!({"_key": "a", "v": 10}))),
+        ("INSERT {_key: 'a', v: 11} INTO muts OPTIONS {overwriteMode: 'ignore'} RETURN NEW", ok(json!(null))),
+        ("RETURN DOCUMENT('muts/a').v", ok(json!(10))),
+        ("UPDATE 'nothing' WITH {v: 1} IN muts OPTIONS {ignoreErrors: true} RETURN NEW", ok(json!(null))),
+        ("REMOVE 'nothing' IN muts OPTIONS {ignoreErrors: true} RETURN OLD", ok(json!(null))),
+        ("REMOVE {_key: 'a'} IN muts RETURN OLD.v", ok(json!(10))),
+    ];
+    let wrong = check_rows(&engine, &rows);
+    assert!(wrong.is_empty(), "{} of {} rows:\n{}", wrong.len(), rows.len(), wrong.join("\n"));
+}
