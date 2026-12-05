@@ -166,7 +166,15 @@ impl Parser {
         let mut path = String::new();
         loop {
             let name = match self.current_token() {
-                Token::Dot => match Self::token_to_field_name(self.peek_token(1)) {
+                // A keyword is read as written: `[*].order` is the field
+                // `order`, not the `sort` its token also stands for.
+                Token::Dot => match self
+                    .words
+                    .get(self.position + 1)
+                    .cloned()
+                    .flatten()
+                    .or_else(|| Self::token_to_field_name(self.peek_token(1)))
+                {
                     Some(name) => {
                         self.advance();
                         name

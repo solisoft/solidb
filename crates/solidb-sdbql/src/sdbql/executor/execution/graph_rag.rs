@@ -467,8 +467,13 @@ impl<'a> QueryExecutor<'a> {
             }
         }
 
+        // Ties in node order: the map's order changed from one call to the next.
         let mut pairs: Vec<_> = degree.into_iter().collect();
-        pairs.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+        pairs.sort_by(|a, b| {
+            b.1.partial_cmp(&a.1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(&b.0))
+        });
 
         let out: Vec<Value> = pairs
             .into_iter()

@@ -141,6 +141,8 @@ fn fill(args: &[Value]) -> SdbqlResult<Value> {
             }
             None => match mode {
                 "prev" | "locf" => last.map(|(_, v)| v).unwrap_or(0.0),
+                // As the server: the next known value (it filled 0 here).
+                "next" | "nocb" => next_known[i].map(|(_, v)| v).unwrap_or(0.0),
                 "interp" | "linear" => match (last, next_known[i]) {
                     (Some((ta, a)), Some((tb, b))) if tb != ta => {
                         // In f64: `t - ta` can overflow i64 for extreme times.

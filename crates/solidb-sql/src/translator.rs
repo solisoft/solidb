@@ -105,7 +105,7 @@ fn translate_select(stmt: &SelectStatement) -> String {
             parts.push(format!(
                 "{}FILTER {}",
                 indent,
-                translate_having_with_let(having, &alias_map)
+                translate_having_with_let(having, doc_var, &alias_map)
             ));
         }
     }
@@ -121,7 +121,7 @@ fn translate_select(stmt: &SelectStatement) -> String {
                 if is_grouped && alias_map.contains_key(&item.column) {
                     format!("{} {}", item.column, direction)
                 } else {
-                    translate_order_by_with_aliases(item, doc_var, &alias_map)
+                    translate_order_by_with_aliases(item, doc_var, &alias_map, is_grouped)
                 }
             })
             .collect();
@@ -144,6 +144,31 @@ fn translate_select(stmt: &SelectStatement) -> String {
     parts.join("\n")
 }
 
+/// The SDBQL operator for a SQL one.
+fn op_str(op: &BinaryOp) -> &'static str {
+    match op {
+        BinaryOp::Eq => "==",
+        BinaryOp::NotEq => "!=",
+        BinaryOp::Lt => "<",
+        BinaryOp::LtEq => "<=",
+        BinaryOp::Gt => ">",
+        BinaryOp::GtEq => ">=",
+        BinaryOp::And => "AND",
+        BinaryOp::Or => "OR",
+        BinaryOp::Plus => "+",
+        BinaryOp::Minus => "-",
+        BinaryOp::Multiply => "*",
+        BinaryOp::Divide => "/",
+        BinaryOp::Modulo => "%",
+        BinaryOp::Like => "LIKE",
+    }
+}
+
+/// A grouped column is the COLLECT variable of its name (`city = doc.city`).
+fn group_key(column: &str) -> &str {
+    column.rsplit('.').next().unwrap_or(column)
+}
+
 /// Translate expression used in JOIN ON clause - handles qualified columns
 fn translate_join_expr(expr: &SqlExpr, _doc_var: &str) -> String {
     match expr {
@@ -154,22 +179,7 @@ fn translate_join_expr(expr: &SqlExpr, _doc_var: &str) -> String {
         SqlExpr::BinaryOp { left, op, right } => {
             let left_str = translate_join_expr(left, _doc_var);
             let right_str = translate_join_expr(right, _doc_var);
-            let op_str = match op {
-                BinaryOp::Eq => "==",
-                BinaryOp::NotEq => "!=",
-                BinaryOp::Lt => "<",
-                BinaryOp::LtEq => "<=",
-                BinaryOp::Gt => ">",
-                BinaryOp::GtEq => ">=",
-                BinaryOp::And => "AND",
-                BinaryOp::Or => "OR",
-                BinaryOp::Plus => "+",
-                BinaryOp::Minus => "-",
-                BinaryOp::Multiply => "*",
-                BinaryOp::Divide => "/",
-                BinaryOp::Modulo => "%",
-                BinaryOp::Like => "LIKE",
-            };
+            let op_str = op_str(op);
             format!("{} {} {}", left_str, op_str, right_str)
         }
         // For other expressions, fall back to regular translation
@@ -177,111 +187,35 @@ fn translate_join_expr(expr: &SqlExpr, _doc_var: &str) -> String {
     }
 }
 
-/// Translate HAVING clause expressions - aggregates work on "group" variable
-#[allow(dead_code)]
-fn translate_having_expr(expr: &SqlExpr) -> String {
+/// HAVING, after the COLLECT: an aggregate is its SELECT alias when there
+/// is one (its LET), a column is its group key.
+fn translate_having_with_let(
+    expr: &SqlExpr,
+    doc_var: &str,
+    alias_map: &HashMap<String, String>,
+) -> String {
     match expr {
         SqlExpr::Function { name, args } => {
-            // Aggregate functions in HAVING work on the group
-            match name.to_uppercase().as_str() {
-                "COUNT" => "LENGTH(group)".to_string(),
-                "SUM" | "AVG" | "MIN" | "MAX" => {
-                    if let Some(arg) = args.first() {
-                        let arg_str = match arg {
-                            SqlExpr::QualifiedColumn { table: _, column } => {
-                                format!("group[*].{}", column)
-                            }
-                            SqlExpr::Column(col) => format!("group[*].{}", col),
-                            _ => translate_having_expr(arg),
-                        };
-                        format!("{}({})", name.to_uppercase(), arg_str)
-                    } else {
-                        format!("{}(group)", name.to_uppercase())
-                    }
-                }
-                _ => format!("{}(group)", name.to_uppercase()),
-            }
+            let agg_expr = translate_aggregate_function(name, args, doc_var, true);
+            alias_map
+                .iter()
+                .find(|(_, e)| **e == agg_expr)
+                .map(|(alias, _)| alias.clone())
+                .unwrap_or(agg_expr)
         }
-        SqlExpr::BinaryOp { left, op, right } => {
-            let left_str = translate_having_expr(left);
-            let right_str = translate_having_expr(right);
-            let op_str = match op {
-                BinaryOp::Eq => "==",
-                BinaryOp::NotEq => "!=",
-                BinaryOp::Lt => "<",
-                BinaryOp::LtEq => "<=",
-                BinaryOp::Gt => ">",
-                BinaryOp::GtEq => ">=",
-                BinaryOp::And => "AND",
-                BinaryOp::Or => "OR",
-                _ => ">",
-            };
-            format!("{} {} {}", left_str, op_str, right_str)
-        }
-        SqlExpr::Integer(n) => n.to_string(),
-        SqlExpr::Float(n) => n.to_string(),
-        _ => "true".to_string(),
-    }
-}
-
-/// Translate HAVING using LET variables when available
-fn translate_having_with_let(expr: &SqlExpr, alias_map: &HashMap<String, String>) -> String {
-    match expr {
-        SqlExpr::Function { name, args } => {
-            // Check if this exact aggregate expression has a LET variable
-            let agg_expr = translate_having_expr_to_string(name, args);
-
-            // Look for matching alias
-            for (alias_name, alias_expr) in alias_map {
-                if *alias_expr == agg_expr {
-                    return alias_name.clone();
-                }
-            }
-
-            // No matching LET variable, use the expression directly
-            agg_expr
-        }
-        SqlExpr::BinaryOp { left, op, right } => {
-            let left_str = translate_having_with_let(left, alias_map);
-            let right_str = translate_having_with_let(right, alias_map);
-            let op_str = match op {
-                BinaryOp::Eq => "==",
-                BinaryOp::NotEq => "!=",
-                BinaryOp::Lt => "<",
-                BinaryOp::LtEq => "<=",
-                BinaryOp::Gt => ">",
-                BinaryOp::GtEq => ">=",
-                BinaryOp::And => "AND",
-                BinaryOp::Or => "OR",
-                _ => ">",
-            };
-            format!("{} {} {}", left_str, op_str, right_str)
-        }
-        SqlExpr::Integer(n) => n.to_string(),
-        SqlExpr::Float(n) => n.to_string(),
-        _ => "true".to_string(),
-    }
-}
-
-/// Helper to generate the SDBQL expression for an aggregate (for matching against LET)
-fn translate_having_expr_to_string(name: &str, args: &[SqlExpr]) -> String {
-    match name.to_uppercase().as_str() {
-        "COUNT" => "LENGTH(group)".to_string(),
-        "SUM" | "AVG" | "MIN" | "MAX" => {
-            if let Some(arg) = args.first() {
-                let arg_str = match arg {
-                    SqlExpr::QualifiedColumn { table: _, column } => {
-                        format!("group[*].{}", column)
-                    }
-                    SqlExpr::Column(col) => format!("group[*].{}", col),
-                    _ => "group".to_string(),
-                };
-                format!("{}({})", name.to_uppercase(), arg_str)
-            } else {
-                format!("{}(group)", name.to_uppercase())
-            }
-        }
-        _ => format!("{}(group)", name.to_uppercase()),
+        SqlExpr::BinaryOp { left, op, right } => format!(
+            "{} {} {}",
+            translate_having_with_let(left, doc_var, alias_map),
+            op_str(op),
+            translate_having_with_let(right, doc_var, alias_map)
+        ),
+        SqlExpr::Not(inner) => format!(
+            "NOT ({})",
+            translate_having_with_let(inner, doc_var, alias_map)
+        ),
+        SqlExpr::Column(name) => group_key(name).to_string(),
+        SqlExpr::QualifiedColumn { column, .. } => column.clone(),
+        other => translate_expr(other, doc_var),
     }
 }
 
@@ -330,7 +264,9 @@ fn translate_columns(
         let fields: Vec<String> = simple_columns
             .iter()
             .map(|col| {
-                if col.contains('.') {
+                if is_grouped {
+                    format!("{0}: {0}", group_key(col))
+                } else if col.contains('.') {
                     // qualified column like table.field
                     format!("{}: {}", col.split('.').next_back().unwrap(), col)
                 } else {
@@ -417,7 +353,12 @@ fn translate_select_column(col: &SelectColumn, doc_var: &str, is_grouped: bool) 
         SelectColumn::Star => doc_var.to_string(),
         SelectColumn::Column { name, alias } => {
             // For qualified columns (table.column), extract just the column name for the key
-            let (key_name, value) = if name.contains('.') {
+            let (key_name, value) = if is_grouped {
+                (
+                    alias.as_deref().unwrap_or(group_key(name)),
+                    group_key(name).to_string(),
+                )
+            } else if name.contains('.') {
                 let col_name = name.split('.').next_back().unwrap_or(name);
                 (
                     alias.as_ref().map(|s| s.as_str()).unwrap_or(col_name),
@@ -464,10 +405,13 @@ fn translate_aggregate_function(
                     doc_var.to_string()
                 }
             } else if is_grouped {
-                format!("group[*].{}", col)
+                // Each member of the group holds the loop's variables.
+                format!("group[*].{}.{}", doc_var, col)
             } else {
                 format!("{}.{}", doc_var, col)
             }
+        } else if let (true, SqlExpr::QualifiedColumn { table, column }) = (is_grouped, &args[0]) {
+            format!("group[*].{}.{}", table, column)
         } else {
             translate_expr(&args[0], doc_var)
         }
@@ -519,7 +463,9 @@ fn build_alias_map(
                 name,
                 alias: Some(alias_name),
             } => {
-                let value = if name.contains('.') {
+                let value = if is_grouped {
+                    group_key(name).to_string()
+                } else if name.contains('.') {
                     name.clone()
                 } else {
                     format!("{}.{}", doc_var, name)
@@ -544,12 +490,16 @@ fn translate_order_by_with_aliases(
     item: &OrderByItem,
     doc_var: &str,
     alias_map: &HashMap<String, String>,
+    is_grouped: bool,
 ) -> String {
     let direction = if item.descending { "DESC" } else { "ASC" };
 
     // Check if this is an alias
     if let Some(expr) = alias_map.get(&item.column) {
         return format!("{} {}", expr, direction);
+    }
+    if is_grouped {
+        return format!("{} {}", group_key(&item.column), direction);
     }
 
     // Qualified columns (table.column) are kept as-is
@@ -583,22 +533,7 @@ fn translate_expr(expr: &SqlExpr, doc_var: &str) -> String {
         SqlExpr::BinaryOp { left, op, right } => {
             let left_str = translate_expr(left, doc_var);
             let right_str = translate_expr(right, doc_var);
-            let op_str = match op {
-                BinaryOp::Eq => "==",
-                BinaryOp::NotEq => "!=",
-                BinaryOp::Lt => "<",
-                BinaryOp::LtEq => "<=",
-                BinaryOp::Gt => ">",
-                BinaryOp::GtEq => ">=",
-                BinaryOp::And => "AND",
-                BinaryOp::Or => "OR",
-                BinaryOp::Plus => "+",
-                BinaryOp::Minus => "-",
-                BinaryOp::Multiply => "*",
-                BinaryOp::Divide => "/",
-                BinaryOp::Modulo => "%",
-                BinaryOp::Like => "LIKE",
-            };
+            let op_str = op_str(op);
             format!("{} {} {}", left_str, op_str, right_str)
         }
 

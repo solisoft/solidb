@@ -254,6 +254,15 @@ impl SqlParser {
             self.advance();
         }
 
+        // Anything left was not understood: `WHERE a = 1 b NOT LIKE 'x'`
+        // used to run as `WHERE a = 1`, dropping the rest without a word.
+        if *self.current_token() != Token::Eof {
+            return Err(DbError::ParseError(format!(
+                "Unexpected {:?} after the end of the statement",
+                self.current_token()
+            )));
+        }
+
         Ok(stmt)
     }
 
@@ -689,6 +698,20 @@ impl SqlParser {
     fn parse_comparison_expression(&mut self) -> DbResult<SqlExpr> {
         let left = self.parse_additive_expression()?;
 
+        // `a NOT LIKE p`, `a NOT IN (…)`, `a NOT BETWEEN x AND y`: the
+        // positive form, negated.
+        if *self.current_token() == Token::Not
+            && matches!(self.peek_token(1), Token::Like | Token::In | Token::Between)
+        {
+            self.advance();
+            let positive = self.parse_comparison_rest(left)?;
+            return Ok(SqlExpr::Not(Box::new(positive)));
+        }
+        self.parse_comparison_rest(left)
+    }
+
+    /// What follows the left operand of a comparison.
+    fn parse_comparison_rest(&mut self, left: SqlExpr) -> DbResult<SqlExpr> {
         // IS NULL / IS NOT NULL
         if *self.current_token() == Token::Is {
             self.advance();

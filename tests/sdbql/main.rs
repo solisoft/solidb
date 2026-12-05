@@ -14,6 +14,7 @@ mod sdbql_differential_tests;
 mod sdbql_execution_tests;
 mod sdbql_executor_coverage_tests;
 mod sdbql_explain_qualify_rollup_sample_tests;
+mod sdbql_function_contract_tests;
 mod sdbql_function_tests;
 mod sdbql_functions_test;
 mod sdbql_fuzzy_tests;

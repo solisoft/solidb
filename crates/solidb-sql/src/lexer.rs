@@ -120,6 +120,10 @@ impl SqlLexer {
         self.input.get(self.position + 1).copied()
     }
 
+    fn peek_at(&self, offset: usize) -> Option<char> {
+        self.input.get(self.position + offset).copied()
+    }
+
     fn skip_whitespace(&mut self) {
         while let Some(ch) = self.current_char {
             if ch.is_whitespace() {
@@ -175,6 +179,23 @@ impl SqlLexer {
                     }
                 } else {
                     break;
+                }
+            } else if (ch == 'e' || ch == 'E')
+                && !num_str.is_empty()
+                && match self.peek() {
+                    Some(d) if d.is_ascii_digit() => true,
+                    Some('+' | '-') => self.peek_at(2).is_some_and(|d| d.is_ascii_digit()),
+                    _ => false,
+                }
+            {
+                // An exponent: `2.5e1`, `1E-3` (read as `2.5` then an
+                // identifier `e1` before).
+                has_dot = true;
+                num_str.push('e');
+                self.advance();
+                if let Some(sign @ ('+' | '-')) = self.current_char {
+                    num_str.push(sign);
+                    self.advance();
                 }
             } else {
                 break;
