@@ -1,0 +1,125 @@
+{
+ "name": "CEIL",
+ "slug": "ceil",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Rounds a number up to the next whole number, returned as a float.",
+ "summary_html": "Rounds a number up to the next whole number, returned as a float.",
+ "signatures": [
+  {
+   "text": "CEIL(number)",
+   "html": "<span class=\"sg-fn\">CEIL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "CEILING"
+ ],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to round up."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "A whole number, as a float. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns the smallest whole number that is not below <code>number</code>. Up means towards positive infinity: <code>CEIL(4.2)</code> is <code>5.0</code> and <code>CEIL(-4.2)</code> is <code>-4.0</code>. The result is a float, also when the input is already a whole number.</p>\n<p>Reach for it when a remainder must count as a full unit: the pages of a list, the boxes for a stock, the hours billed. <a class=\"ref\" href=\"/docs/sdbql/functions/floor\"><code>FLOOR</code></a> goes the other way, <a class=\"ref\" href=\"/docs/sdbql/functions/trunc\"><code>TRUNC</code></a> drops the fraction, <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> goes to the nearest.</p>",
+ "notes_html": "<ul><li>There is no argument for decimals. To round up at a given decimal, use <code>ROUND(x, 2, \"ceil\")</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>CEIL: argument must be a number</code>. A missing attribute is <code>null</code>, so it fails too.</li><li>A value between -1 and 0 gives negative zero, written <code>-0.0</code>. It equals <code>0</code> in comparisons and <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> writes it as <code>\"0\"</code>.</li><li>A float carries its rounding error into the result: <code>(0.1 + 0.2) * 10</code> is <code>3.0000000000000004</code>, so its ceiling is <code>4.0</code>. Round to the precision you trust first, as in the fourth example.</li><li>The value goes through a 64-bit float: an integer past 2^53 comes back rounded to the nearest float.</li></ul>",
+ "examples": [
+  {
+   "title": "Round up, also below zero",
+   "text_html": "",
+   "query": "RETURN [CEIL(4.2), CEIL(-4.2), CEIL(7)]",
+   "bind": [],
+   "result": "[5.0, -4.0, 7.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "How many pages a list needs",
+   "text_html": "<p>Ten orders shown four at a time: the last page is not full, and still a page.</p>",
+   "query": "LET total = COLLECTION_COUNT(\"orders\")\nRETURN { orders: total, pages: CEIL(total / 4) }",
+   "bind": [],
+   "result": "{\"orders\": 10, \"pages\": 3.0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Boxes of six for each book in stock",
+   "text_html": "",
+   "query": "FOR b IN books\n  FILTER b.stock > 0\n  SORT b.stock DESC\n  LIMIT 4\n  RETURN { title: b.title, stock: b.stock, boxes: CEIL(b.stock / 6) }",
+   "bind": [],
+   "result": "[\n  {\"boxes\": 4.0, \"stock\": 21, \"title\": \"The Hobbit\"},\n  {\"boxes\": 3.0, \"stock\": 14, \"title\": \"Dune\"},\n  {\"boxes\": 2.0, \"stock\": 9, \"title\": \"Sapiens\"},\n  {\"boxes\": 2.0, \"stock\": 7, \"title\": \"A Wizard of Earthsea\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A float error is enough to round up",
+   "text_html": "<p>The sum is a hair above 3. Rounding it to nine decimals first removes the error.</p>",
+   "query": "RETURN [(0.1 + 0.2) * 10, CEIL((0.1 + 0.2) * 10), CEIL(ROUND((0.1 + 0.2) * 10, 9))]",
+   "bind": [],
+   "result": "[3.0000000000000004, 4.0, 3.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text is refused",
+   "text_html": "",
+   "query": "RETURN CEIL(\"4.2\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CEIL: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FLOOR",
+   "href": "/docs/sdbql/functions/floor",
+   "summary": "Rounds a number down to the previous whole number, returned as a float.",
+   "summary_html": "Rounds a number down to the previous whole number, returned as a float."
+  },
+  {
+   "name": "ROUND",
+   "href": "/docs/sdbql/functions/round",
+   "summary": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode.",
+   "summary_html": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode."
+  },
+  {
+   "name": "TRUNC",
+   "href": "/docs/sdbql/functions/trunc",
+   "summary": "Drops the fractional part of a number, rounding towards zero, and returns a float.",
+   "summary_html": "Drops the fractional part of a number, rounding towards zero, and returns a float."
+  }
+ ],
+ "prev": {
+  "name": "CBRT",
+  "href": "/docs/sdbql/functions/cbrt"
+ },
+ "next": {
+  "name": "CLAMP",
+  "href": "/docs/sdbql/functions/clamp"
+ }
+}

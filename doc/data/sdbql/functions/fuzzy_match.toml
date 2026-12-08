@@ -1,0 +1,104 @@
+name = "FUZZY_MATCH"
+category = "matching"
+signature = "FUZZY_MATCH(text, pattern, max_distance?)"
+summary = "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise."
+see_also = ["LEVENSHTEIN_MATCH", "LEVENSHTEIN", "SIMILARITY", "NGRAM_MATCH", "UNACCENT"]
+
+description = '''
+Returns `true` when the [[LEVENSHTEIN|edit distance]] between `text` and `pattern` is at most `max_distance`: that many single-character insertions, deletions or substitutions, or fewer, turn one into the other.
+
+Despite its name, `pattern` is plain text with no wildcards, and the two strings are compared whole: `FUZZY_MATCH` does not look for `pattern` inside a longer `text`. Case and accents count as edits, so lower-case both sides and fold accents with [[UNACCENT]] when the text comes from a person.
+
+`text ~= pattern` is the same test at distance 2, written as an operator (see [[operators]]). [[LEVENSHTEIN_MATCH]] is the stricter sibling: its distance is required and limited to 4, and it answers `false` for a `null` field where `FUZZY_MATCH` fails. The default of 2 is meant for text of some length: on short words it matches too much, as the third example shows.
+'''
+
+notes = '''
+- `text` or `pattern` that is `null` or not a string is an error: `FUZZY_MATCH: first argument must be a string`. In a `RETURN` or a `LET` it stops the query. Written directly in a [[filter]] it is not reported: the row is dropped, and it is dropped under `NOT FUZZY_MATCH(…)` as well, so a document without the field is in neither result.
+- The `~=` operator and [[LEVENSHTEIN_MATCH]] give `false` for such values, in any clause.
+- A `max_distance` that is not a whole number of 0 or more is not refused: it is replaced by 2. That covers `-1`, `1.5`, `"1"`, `null`, and also `0.0`, which does not mean an exact match as `0` does.
+- An input longer than 4096 characters never matches, not even an identical one, and no error is raised.
+- Two swapped letters are 2 edits.
+- No index serves it: the test runs on every document that reaches the `FILTER`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to test, usually a field of the document."
+
+[[params]]
+name = "pattern"
+type = "string"
+desc = "The text to compare it with, taken literally."
+
+[[params]]
+name = "max_distance"
+type = "number"
+optional = true
+default = "2"
+desc = "The largest edit distance that still matches, a whole number of 0 or more. `0` is plain equality."
+
+[returns]
+type = "boolean"
+desc = "`true` when the edit distance is at most `max_distance`. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "A name typed without its accents"
+text = "Two accents are two edits, within the default distance."
+query = '''
+RETURN FUZZY_MATCH("Chloé Lefèvre", "Chloe Lefevre")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "A wider distance for a worse misspelling"
+text = "`Cloe Lefebvre` is four edits away from the stored name: the default of 2 misses it, 4 finds it."
+query = '''
+FOR c IN customers
+  FILTER FUZZY_MATCH(c.name, @typed, 4)
+  RETURN c.name
+'''
+bind = '{"typed": "Cloe Lefebvre"}'
+result = '''
+["Chloé Lefèvre"]
+'''
+
+[[examples]]
+title = "Distance 2 is too wide for short words"
+text = "Nobody here is called Eva, yet two first names are within two edits of it. Pass 1 for short text, or rank with [[SIMILARITY]]."
+query = '''
+FOR c IN customers
+  LET first_name = FIRST(SPLIT(c.name, " "))
+  FILTER FUZZY_MATCH(first_name, "Eva")
+  SORT first_name
+  RETURN first_name
+'''
+result = '''
+["Ada", "Emma"]
+'''
+
+[[examples]]
+title = "A distance that is not a whole number becomes 2"
+text = "`abc` and `abd` are one edit apart. `0` asks for equality and gets `false`; `0.0` and `-1` are read as the default 2 and match."
+query = '''
+RETURN [
+  FUZZY_MATCH("abc", "abd", 0),
+  FUZZY_MATCH("abc", "abd", 0.0),
+  FUZZY_MATCH("abc", "abd", -1)
+]
+'''
+result = '''
+[false, true, true]
+'''
+
+[[examples]]
+title = "A null field is an error"
+text = "Farid has no email, and the call fails on his row. The operator form `c.email ~= \"ada@exemple.com\"` answers `false` for it. As a `FILTER` condition the same call would report nothing and drop his row."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { customer: c._key, matches: FUZZY_MATCH(c.email, "ada@exemple.com") }
+'''
+error = "Query execution error: FUZZY_MATCH: first argument must be a string"

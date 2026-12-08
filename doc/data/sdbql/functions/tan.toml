@@ -1,0 +1,75 @@
+name = "TAN"
+category = "numeric"
+signature = "TAN(angle)"
+summary = "Returns the tangent of an angle given in radians."
+see_also = ["ATAN", "ATAN2", "SIN", "COS", "RADIANS"]
+
+description = '''
+Returns the tangent of `angle`, the sine divided by the cosine, as a float. The angle is in radians; wrap an angle in degrees in [[RADIANS]].
+
+The tangent is the slope of a line that makes this angle with the horizontal: multiplied by a distance it gives a height. It grows without bound as the angle nears a quarter turn.
+'''
+
+notes = '''
+- At a quarter turn the tangent is not defined, but the function neither fails nor returns `null`: `PI() / 2` is a float slightly below the true value, and `TAN(PI() / 2)` is `1.633123935319537e+16`.
+- Float results are close, not exact: `TAN(PI() / 4)` is `0.9999999999999999`.
+- `null`, text, booleans, arrays and objects fail with `TAN: argument must be a number`.
+- To go from a slope back to an angle, use [[ATAN]], or [[ATAN2]] when you have the two sides.
+'''
+
+[[params]]
+name = "angle"
+type = "number"
+desc = "The angle, in radians."
+
+[returns]
+type = "number"
+desc = "The tangent, as a float. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Tangents of zero, 45 and 60 degrees"
+query = '''
+RETURN [TAN(0), TAN(PI() / 4), TAN(RADIANS(60))]
+'''
+result = '''
+[0.0, 0.9999999999999999, 1.7320508075688767]
+'''
+
+[[examples]]
+title = "Height of a tower seen at 30 degrees from 50 metres away"
+query = '''
+RETURN ROUND(50 * TAN(RADIANS(30)), 2)
+'''
+result = '''
+28.87
+'''
+
+[[examples]]
+title = "Place the stores on a Mercator map"
+text = "The Mercator projection keeps the longitude as `x` and stretches the latitude into `y` with a tangent and a logarithm."
+query = '''
+FOR s IN stores
+  SORT s._key
+  RETURN {
+    store: s._key,
+    x: ROUND(RADIANS(s.location.lon), 4),
+    y: ROUND(LOG(TAN(PI() / 4 + RADIANS(s.location.lat) / 2)), 4)
+  }
+'''
+result = '''
+[
+  {"store": "berlin", "x": 0.234, "y": 1.0811},
+  {"store": "lyon", "x": 0.0843, "y": 0.9002},
+  {"store": "madrid", "x": -0.0646, "y": 0.7724},
+  {"store": "paris", "x": 0.0412, "y": 0.9801}
+]
+'''
+
+[[examples]]
+title = "At 90 degrees: a huge number, not an error"
+query = '''
+RETURN [TAN(PI() / 2), TAN(RADIANS(90))]
+'''
+result = '''
+[1.633123935319537e+16, 1.633123935319537e+16]
+'''

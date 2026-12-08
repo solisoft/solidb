@@ -1,0 +1,153 @@
+{
+ "name": "MAD",
+ "slug": "mad",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the median absolute deviation of the numbers of an array or of the rows of a group: the median of their distances to the median.",
+ "summary_html": "Returns the median absolute deviation of the numbers of an array or of the rows of a group: the median of their distances to the median.",
+ "signatures": [
+  {
+   "text": "MAD(values)",
+   "html": "<span class=\"sg-fn\">MAD</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The numbers to read; <code>null</code>, text and booleans are skipped. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The median of the distances to the median, as a float. <code>null</code> when <code>values</code> is <code>null</code> or holds no number."
+ },
+ "description_html": "<p>Measures the spread of <code>values</code> the way <a class=\"ref\" href=\"/docs/sdbql/functions/median\"><code>MEDIAN</code></a> measures their center: it takes the median, the distance of every value to it, and returns the median of those distances. Half the values lie within <code>MAD</code> of the median.</p>\n<p>A few extreme values barely move it, where they pull <a class=\"ref\" href=\"/docs/sdbql/functions/stddev\"><code>STDDEV</code></a> far: in <code>[1, 2, 3, 4, 1000]</code> the deviation is close to 400, the <code>MAD</code> is <code>1.0</code>. That makes it the measure to flag outliers with when the data already holds some: a value more than three or four <code>MAD</code>s from the median stands out.</p>\n<p>The result is the raw median of the distances, in the unit of the values. It is not scaled by <code>1.4826</code>, the factor that makes it estimate the standard deviation of normally distributed data: multiply by it yourself when you want that estimate.</p>\n<p>Only numbers count: <code>null</code>, text and booleans are skipped. One number gives <code>0.0</code>; no number gives <code>null</code>. The result is always a float.</p>\n<p><code>MAD</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>MAD(array)</code>, on a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE spread = MAD(o.total)</code>, over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li><code>MAD(null)</code> is <code>null</code>. Any other value that is not an array fails with <code>MAD: expects an array of numbers</code>.</li><li>With an even count of values, the median is the mean of the two middle ones, for the values and for the distances alike.</li><li>In R, <code>mad()</code> multiplies by <code>1.4826</code> by default; <code>MAD</code> does not. <code>MAD(xs) * 1.4826</code> is R's value.</li><li>The aggregate keeps every number of the group until the end, as <code>MEDIAN</code> does, and sorts them twice. Its memory grows with the size of the group.</li><li>There is no window form: <code>MAD(x) OVER (…)</code> fails with <code>Unknown window function: MAD</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The spread of seven values",
+   "text_html": "<p>The median is 2. The distances to it are 1, 1, 0, 0, 2, 4 and 7, and their median is 1.</p>",
+   "query": "RETURN MAD([1, 1, 2, 2, 4, 6, 9])",
+   "bind": [],
+   "result": "1.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An outlier barely moves it",
+   "text_html": "<p>Replacing 5 with 1000 multiplies the standard deviation by about 280 and leaves the <code>MAD</code> where it was.</p>",
+   "query": "RETURN {\n  mad: [MAD([1, 2, 3, 4, 5]), MAD([1, 2, 3, 4, 1000])],\n  stddev: [ROUND(STDDEV([1, 2, 3, 4, 5]), 2), ROUND(STDDEV([1, 2, 3, 4, 1000]), 2)]\n}",
+   "bind": [],
+   "result": "{\"mad\": [1.0, 1.0], \"stddev\": [1.41, 399.0]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Typical order value and its spread, store by store",
+   "text_html": "<p>As an aggregate, next to the median. Madrid has one order, so nothing spreads there.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE middle = MEDIAN(o.total), spread = MAD(o.total), orders = COUNT()\n  SORT store\n  RETURN { store, orders, middle, spread: ROUND(spread, 2) }",
+   "bind": [],
+   "result": "[\n  {\"middle\": 15.45, \"orders\": 4, \"spread\": 8.15, \"store\": \"berlin\"},\n  {\"middle\": 23.15, \"orders\": 2, \"spread\": 9.15, \"store\": \"lyon\"},\n  {\"middle\": 8.9, \"orders\": 1, \"spread\": 0.0, \"store\": \"madrid\"},\n  {\"middle\": 16.5, \"orders\": 3, \"spread\": 16.4, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Orders far from the typical one",
+   "text_html": "<p>A robust z-score: the distance to the median counted in <code>MAD</code>s. Order <code>o5</code> lies more than three <code>MAD</code>s above the median.</p>",
+   "query": "LET totals = (FOR o IN orders RETURN o.total)\nLET middle = MEDIAN(totals)\nLET spread = MAD(totals)\nFOR o IN orders\n  LET score = (o.total - middle) / spread\n  FILTER ABS(score) > 1.5\n  SORT score DESC\n  RETURN { order: o._key, total: o.total, score: ROUND(score, 2) }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o5\", \"score\": 3.83, \"total\": 47.6},\n  {\"order\": \"o1\", \"score\": 2.02, \"total\": 32.3},\n  {\"order\": \"o10\", \"score\": -1.78, \"total\": 0.2},\n  {\"order\": \"o9\", \"score\": -1.79, \"total\": 0.1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "One value, none, and what is skipped",
+   "text_html": "",
+   "query": "RETURN [MAD([5]), MAD([]), MAD([1, null, \"x\", true, 2, 3]), MAD(null)]",
+   "bind": [],
+   "result": "[0.0, null, 1.0, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Something that is not an array",
+   "text_html": "",
+   "query": "RETURN MAD(3)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MAD: expects an array of numbers",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "STDDEV",
+   "href": "/docs/sdbql/functions/stddev",
+   "summary": "Returns the population standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population standard deviation of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "PERCENTILE",
+   "href": "/docs/sdbql/functions/percentile",
+   "summary": "Returns the value that p percent of the numbers of an array or of a group do not exceed.",
+   "summary_html": "Returns the value that <code>p</code> percent of the numbers of an array or of a group do not exceed."
+  },
+  {
+   "name": "SKEWNESS",
+   "href": "/docs/sdbql/functions/skewness",
+   "summary": "Returns the sample skewness of the numbers of an array or of the rows of a group: how lopsided they are around their mean.",
+   "summary_html": "Returns the sample skewness of the numbers of an array or of the rows of a group: how lopsided they are around their mean."
+  },
+  {
+   "name": "KURTOSIS",
+   "href": "/docs/sdbql/functions/kurtosis",
+   "summary": "Returns the sample excess kurtosis of the numbers of an array or of the rows of a group: how heavy their tails are next to a normal law.",
+   "summary_html": "Returns the sample excess kurtosis of the numbers of an array or of the rows of a group: how heavy their tails are next to a normal law."
+  },
+  {
+   "name": "ZSCORE",
+   "href": "/docs/sdbql/functions/zscore",
+   "summary": "Returns each value of a series as its distance from the mean, counted in standard deviations.",
+   "summary_html": "Returns each value of a series as its distance from the mean, counted in standard deviations."
+  }
+ ],
+ "prev": {
+  "name": "KURTOSIS",
+  "href": "/docs/sdbql/functions/kurtosis"
+ },
+ "next": {
+  "name": "MAX",
+  "href": "/docs/sdbql/functions/max"
+ }
+}

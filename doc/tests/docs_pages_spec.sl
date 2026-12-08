@@ -142,7 +142,7 @@ describe("Docs pages") do
   test("the sidebar carries closed groups' sub-pages for the search palette") do
     body = res_body(get("/docs/counters"))
     expect(body.include?("href=\"/docs/zones\"")).to_equal(true)
-    expect(body.include?("href=\"/docs/sdbql-functions-array\"")).to_equal(true)
+    expect(body.include?("href=\"/docs/sdbql/functions\"")).to_equal(true)
     expect(body.include?("class=\"sb-sub\" hidden")).to_equal(true)
   end
 
@@ -181,11 +181,11 @@ describe("Docs pages") do
     expect(body.include?("cannot contain")).to_equal(true)
   end
 
-  test("the aggregations page says what a COLLECT holds") do
-    response = get("/docs/sdbql-aggregations")
+  test("the COLLECT page says what a COLLECT holds") do
+    response = get("/docs/sdbql/collect")
     expect(res_status(response)).to_equal(200)
     body = res_body(response)
-    expect(body.include?("each document is grouped as it is read")).to_equal(true)
+    expect(body.include?("the documents are grouped as they are read")).to_equal(true)
     expect(body.include?("COLLECT folded into the scan")).to_equal(true)
     expect(body.include?("from the stored bytes")).to_equal(true)
     expect(body.include?("SOLIDB_SCAN_THREADS")).to_equal(true)

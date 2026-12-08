@@ -1,0 +1,128 @@
+{
+ "name": "SEMVER_SATISFIES",
+ "slug": "semver_satisfies",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Tells whether a semantic version falls inside a range written the way npm writes them.",
+ "summary_html": "Tells whether a semantic version falls inside a range written the way npm writes them.",
+ "signatures": [
+  {
+   "text": "SEMVER_SATISFIES(version, range)",
+   "html": "<span class=\"sg-fn\">SEMVER_SATISFIES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"version\">version</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"range\">range</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "version",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A full version, such as <code>\"1.4.2\"</code> or <code>\"v2.0.0-rc.1\"</code>."
+  },
+  {
+   "name": "range",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The range, in npm notation: <code>\"^1.2.0\"</code>, <code>\"&gt;=1.0.0 &lt;2.0.0\"</code>, <code>\"1.x || 3.x\"</code>."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> when the version is in the range, <code>false</code> when it is not or is not a version, <code>null</code> when <code>version</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>version</code> is inside <code>range</code>, and <code>false</code> when it is outside or is not a full <code>MAJOR.MINOR.PATCH</code> version. The range uses the notation of npm's <code>package.json</code>:</p>\n<table><thead><tr><th>Range</th><th>Versions it holds</th></tr></thead><tbody><tr><td><code>1.2.3</code>, <code>=1.2.3</code></td><td>That version only.</td></tr><tr><td><code>&gt;=1.2.0</code>, <code>&gt;1.2.0</code>, <code>&lt;2.0.0</code>, <code>&lt;=2.0.0</code></td><td>Versions on that side of the bound. A space after the operator is allowed.</td></tr><tr><td><code>&gt;=1.2.0 &lt;2.0.0</code></td><td>Several comparators separated by spaces: all must hold.</td></tr><tr><td><code>^1.2.3</code></td><td>From 1.2.3 up to, not including, the next change of the first non-zero part: <code>&lt;2.0.0</code>. <code>^0.2.3</code> stops before 0.3.0, <code>^0.0.3</code> holds 0.0.3 only.</td></tr><tr><td><code>~1.2.3</code></td><td>Patch releases: from 1.2.3 up to, not including, 1.3.0. <code>~1</code> is any 1.x. <code>~&gt;</code> is read the same way.</td></tr><tr><td><code>1.x</code>, <code>1.2.*</code>, <code>1</code>, <code>1.2</code></td><td>Any version starting with the parts given. <code>*</code> and the empty range hold every version.</td></tr><tr><td><code>1.2.3 - 2.3.4</code></td><td>From the first to the second, both included. A partial end is covered whole: <code>1.2.3 - 2.3</code> goes up to, not including, 2.4.0.</td></tr><tr><td><code>^1.2.0 || &gt;=3.0.0</code></td><td>Either side of <code>||</code>.</td></tr></tbody></table>\n<p>A pre-release is held to a stricter rule, the one npm applies. <code>1.3.0-beta</code> is not in <code>^1.2.0</code>, and not even in <code>*</code>: a version with a pre-release tag matches only when the range has a comparator on the same <code>MAJOR.MINOR.PATCH</code> that carries a pre-release itself, as in <code>&gt;=1.3.0-beta.1 &lt;2.0.0</code>. A range written for releases never lets a pre-release in by accident.</p>\n<p>The two arguments are not treated alike. A <code>version</code> that cannot be read satisfies nothing and gives <code>false</code>. A <code>range</code> that cannot be read fails the query. To compare two versions with each other, use <a class=\"ref\" href=\"/docs/sdbql/functions/semver_compare\"><code>SEMVER_COMPARE</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>version</code> gives <code>null</code>. A number, a boolean, or text that is not a full version (<code>\"1.4\"</code>, <code>\"dev\"</code>) gives <code>false</code>.</li><li><code>version</code> is read as <a class=\"ref\" href=\"/docs/sdbql/functions/semver_compare\"><code>SEMVER_COMPARE</code></a> reads it: a leading <code>v</code> or <code>=</code> is accepted, build metadata after <code>+</code> is ignored.</li><li><code>range</code> must be text: <code>null</code> or a number fails with <code>SEMVER_SATISFIES: the range is text, like \"^1.2.0\"</code>.</li><li>Not understood, and reported as <code>… is not a version range</code>: commas between comparators (<code>&gt;=1.4.2,&lt;2</code>), <code>!=</code>, and tags such as <code>latest</code>.</li><li>The range is read only when <code>version</code> is a version, and its alternatives are read from the left until one holds. A mistake in a later alternative, as in <code>\"1.4.2 || oops\"</code>, goes unnoticed for the rows that match an earlier one and fails the query on the first row that does not.</li><li>It takes exactly two arguments; otherwise the query fails with <code>SEMVER_SATISFIES requires 2 arguments: version, range</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Is 1.4.2 compatible with ^1.2.0",
+   "text_html": "",
+   "query": "RETURN SEMVER_SATISFIES(\"1.4.2\", \"^1.2.0\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Devices running a version that is no longer supported",
+   "text_html": "<p>The supported range arrives as a bind variable, the rows are written in the query. The beta is returned too: a pre-release does not satisfy a range written for releases. So is <code>dev</code>, which is not a version.</p>",
+   "query": "LET devices = [\n  { id: \"kiosk-lyon\", app: \"2.4.1\" },\n  { id: \"kiosk-paris\", app: \"2.10.0\" },\n  { id: \"till-berlin\", app: \"1.9.3\" },\n  { id: \"till-madrid\", app: \"2.5.0-beta.2\" },\n  { id: \"till-test\", app: \"dev\" }\n]\nFOR d IN devices\n  FILTER NOT SEMVER_SATISFIES(d.app, @supported)\n  RETURN d",
+   "bind": [
+    {
+     "name": "supported",
+     "value": "\"^2.4.0\""
+    }
+   ],
+   "result": "[\n  {\"app\": \"1.9.3\", \"id\": \"till-berlin\"},\n  {\"app\": \"2.5.0-beta.2\", \"id\": \"till-madrid\"},\n  {\"app\": \"dev\", \"id\": \"till-test\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Which dependencies accept version 1.3.5",
+   "text_html": "",
+   "query": "LET wanted = [\n  { by: \"checkout\", range: \"^1.3.0\" },\n  { by: \"search\", range: \"~1.2.0\" },\n  { by: \"reports\", range: \"<1.3.0 || >=2.0.0\" },\n  { by: \"admin\", range: \"1.x\" }\n]\nFOR w IN wanted\n  RETURN { by: w.by, range: w.range, accepts: SEMVER_SATISFIES(\"1.3.5\", w.range) }",
+   "bind": [],
+   "result": "[\n  {\"accepts\": true, \"by\": \"checkout\", \"range\": \"^1.3.0\"},\n  {\"accepts\": false, \"by\": \"search\", \"range\": \"~1.2.0\"},\n  {\"accepts\": false, \"by\": \"reports\", \"range\": \"<1.3.0 || >=2.0.0\"},\n  {\"accepts\": true, \"by\": \"admin\", \"range\": \"1.x\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Pre-releases need a range that names one",
+   "text_html": "",
+   "query": "RETURN {\n  in_caret_range: SEMVER_SATISFIES(\"1.3.0-beta.2\", \"^1.2.0\"),\n  in_any: SEMVER_SATISFIES(\"1.3.0-beta.2\", \"*\"),\n  named: SEMVER_SATISFIES(\"1.3.0-beta.2\", \">=1.3.0-beta.1 <2.0.0\"),\n  release: SEMVER_SATISFIES(\"1.3.0\", \"^1.2.0\")\n}",
+   "bind": [],
+   "result": "{\"in_any\": false, \"in_caret_range\": false, \"named\": true, \"release\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A range that cannot be read",
+   "text_html": "<p>npm tags are not ranges.</p>",
+   "query": "RETURN SEMVER_SATISFIES(\"1.4.2\", \"latest\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SEMVER_SATISFIES: 'latest' is not a version range (latest)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SEMVER_COMPARE",
+   "href": "/docs/sdbql/functions/semver_compare",
+   "summary": "Compares two semantic versions and returns -1, 0 or 1.",
+   "summary_html": "Compares two semantic versions and returns -1, 0 or 1."
+  },
+  {
+   "name": "CIDR_CONTAINS",
+   "href": "/docs/sdbql/functions/cidr_contains",
+   "summary": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several.",
+   "summary_html": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several."
+  },
+  {
+   "name": "REGEX_TEST",
+   "href": "/docs/sdbql/functions/regex_test",
+   "summary": "Tells whether a regular expression matches somewhere in a text.",
+   "summary_html": "Tells whether a regular expression matches somewhere in a text."
+  }
+ ],
+ "prev": {
+  "name": "SEMVER_COMPARE",
+  "href": "/docs/sdbql/functions/semver_compare"
+ },
+ "next": null
+}

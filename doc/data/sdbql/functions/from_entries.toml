@@ -1,0 +1,80 @@
+name = "FROM_ENTRIES"
+category = "object"
+signature = "FROM_ENTRIES(pairs)"
+summary = "Builds an object from an array of `[key, value]` pairs."
+since = "1.0.0"
+see_also = ["ENTRIES", "ZIP_OBJECT", "MERGE", "KEY_BY"]
+
+description = '''
+Returns an object with one key per pair: the first member of the pair is the key, the second its value. It is the reverse of [[ENTRIES]], and `FROM_ENTRIES(ENTRIES(object))` gives the object back.
+
+A subquery that returns `[key, value]` rows is an array of pairs, so `FROM_ENTRIES(FOR … RETURN [k, v])` turns rows into a lookup object. When the keys and the values are already in two separate arrays, use [[ZIP_OBJECT]].
+'''
+
+notes = '''
+- `null` gives `null`, and `[]` gives `{}`.
+- A key that appears in several pairs keeps the value of the last one.
+- A pair with no second member gives the key the value `null`. Members after the second are ignored.
+- Every key must be a string: `[1, "one"]` fails with `FROM_ENTRIES: key must be a string`. Convert with [[TO_STRING]].
+- A member that is not an array fails with `FROM_ENTRIES: each item must be [key, value]`, and an argument that is not an array with `FROM_ENTRIES: argument must be an array of pairs`.
+- The keys of the result are in alphabetical order, not in the order of the pairs.
+'''
+
+[[params]]
+name = "pairs"
+type = "array | null"
+desc = "An array of two-member arrays: a key, which must be a string, and its value."
+
+[returns]
+type = "object | null"
+desc = "The object built from the pairs. `null` when `pairs` is `null`."
+
+[[examples]]
+title = "Pairs into an object"
+query = '''
+RETURN FROM_ENTRIES([["name", "Ada"], ["city", "Lyon"], ["age", 34]])
+'''
+result = '''
+{"age": 34, "city": "Lyon", "name": "Ada"}
+'''
+
+[[examples]]
+title = "A lookup object from the rows of a query"
+text = "The price of each history book, by key."
+query = '''
+RETURN FROM_ENTRIES(
+  FOR b IN books
+    FILTER b.genre == "history"
+    RETURN [b._key, b.price]
+)
+'''
+result = '''
+{"sapiens": 14.0, "spqr": 16.5}
+'''
+
+[[examples]]
+title = "A repeated key, a missing value, a member too many"
+text = "The last `a` wins, `b` has no value and gets `null`, and the third member of the last pair is ignored."
+query = '''
+RETURN FROM_ENTRIES([["a", 1], ["b"], ["a", 3, "ignored"]])
+'''
+result = '''
+{"a": 3, "b": null}
+'''
+
+[[examples]]
+title = "There and back"
+query = '''
+LET o = { name: "Ada", tags: ["vip"], address: { city: "Lyon" } }
+RETURN FROM_ENTRIES(ENTRIES(o)) == o
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "A key that is not a string"
+query = '''
+RETURN FROM_ENTRIES([[1, "one"]])
+'''
+error = "Query execution error: FROM_ENTRIES: key must be a string"

@@ -1,0 +1,161 @@
+{
+ "name": "DATE_SERIES",
+ "slug": "date_series",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Returns every date from a start to an end, one per day, week, month or other unit.",
+ "summary_html": "Returns every date from a start to an end, one per day, week, month or other unit.",
+ "signatures": [
+  {
+   "text": "DATE_SERIES(start, end, unit, step?, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_SERIES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"start\">start</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"end\">end</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"unit\">unit</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"step\">step</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "start",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first date of the series. An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "end",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The date the series does not go past, in the same forms. It is part of the series when a step lands on it."
+  },
+  {
+   "name": "unit",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "One of the units in the table above."
+  },
+  {
+   "name": "step",
+   "type": "number",
+   "optional": true,
+   "default": "1",
+   "desc_html": "How many units between two dates. A whole number, 1 or more."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. Calendar units are then counted in that zone."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The dates in ISO 8601, in UTC with milliseconds, in increasing order. Empty when <code>start</code> is after <code>end</code>. <code>null</code> when <code>start</code> or <code>end</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns an array of dates: <code>start</code>, then <code>start</code> plus <code>step</code> units, plus twice that, and so on, up to and including <code>end</code> when the series lands on it. Iterate over it with <a href=\"/docs/sdbql/for\">FOR</a> to get one row per day, week or month, including the periods for which a collection holds nothing. That is what a report or a chart needs so that days without orders show as zero instead of being skipped.</p>\n<p>Each date is computed from <code>start</code>, not from the previous one. A monthly series that starts on the 31st gives the last day of shorter months and comes back to the 31st afterwards.</p>\n<table><thead><tr><th>Unit</th><th>Accepted spellings</th></tr></thead><tbody><tr><td>year</td><td><code>\"y\"</code>, <code>\"year\"</code>, <code>\"years\"</code></td></tr><tr><td>quarter</td><td><code>\"q\"</code>, <code>\"quarter\"</code>, <code>\"quarters\"</code></td></tr><tr><td>month</td><td><code>\"m\"</code>, <code>\"month\"</code>, <code>\"months\"</code></td></tr><tr><td>week</td><td><code>\"w\"</code>, <code>\"week\"</code>, <code>\"weeks\"</code></td></tr><tr><td>day</td><td><code>\"d\"</code>, <code>\"day\"</code>, <code>\"days\"</code></td></tr><tr><td>hour</td><td><code>\"h\"</code>, <code>\"hour\"</code>, <code>\"hours\"</code></td></tr><tr><td>minute</td><td><code>\"i\"</code>, <code>\"minute\"</code>, <code>\"minutes\"</code></td></tr><tr><td>second</td><td><code>\"s\"</code>, <code>\"second\"</code>, <code>\"seconds\"</code></td></tr><tr><td>millisecond</td><td><code>\"f\"</code>, <code>\"ms\"</code>, <code>\"millisecond\"</code>, <code>\"milliseconds\"</code></td></tr></tbody></table>\n<p>Units are not case-sensitive. <code>\"m\"</code> is a month; a minute is <code>\"i\"</code>. With a <code>timezone</code>, days and larger units are calendar units in that zone, and each date keeps the local time of <code>start</code> across a daylight-saving change.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>start</code> or <code>end</code> gives <code>null</code>. <code>null</code> for <code>step</code> is <code>1</code>, and <code>null</code> for <code>timezone</code> is UTC.</li><li>When <code>start</code> is after <code>end</code> the result is an empty array, not an error. The series never runs backward.</li><li>The series starts at <code>start</code> exactly, time of day included. To get the starts of periods, cut <code>start</code> first: <code>DATE_SERIES(DATE_TRUNC(d, \"month\"), …, \"month\")</code>.</li><li>The dates are text in UTC with milliseconds, the form <a class=\"ref\" href=\"/docs/sdbql/functions/date_trunc\"><code>DATE_TRUNC</code></a> returns, so <code>DATE_TRUNC(doc.date, \"day\") == d</code> matches the rows of a day.</li><li><code>step</code> must be a whole number of at least 1: <code>0</code> and <code>-1</code> fail with <code>DATE_SERIES: step must be a positive integer</code>, <code>1.5</code> and <code>\"2\"</code> with <code>DATE_SERIES: step must be an integer</code>.</li><li>A series holds at most 100,000 dates. Past that the query fails with <code>DATE_SERIES: more than 100000 dates; use a larger unit or step</code>.</li><li>The message for an unknown unit lists <code>y, m, w, d, h, i, s, f</code> and leaves out <code>q</code>, which is accepted here.</li><li>A date that cannot be read fails the query: <code>Invalid date string 'soon'</code>. A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.</li></ul>",
+ "examples": [
+  {
+   "title": "Every day from the 1st to the 5th",
+   "text_html": "",
+   "query": "RETURN DATE_SERIES(\"2024-12-01\", \"2024-12-05\", \"day\")",
+   "bind": [],
+   "result": "[\n  \"2024-12-01T00:00:00.000Z\",\n  \"2024-12-02T00:00:00.000Z\",\n  \"2024-12-03T00:00:00.000Z\",\n  \"2024-12-04T00:00:00.000Z\",\n  \"2024-12-05T00:00:00.000Z\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders per day, days without orders included",
+   "text_html": "<p>The series gives the six days; the subquery counts the orders of each. 4 and 5 December had none and still get a row.</p>",
+   "query": "FOR d IN DATE_SERIES(\"2024-12-01\", \"2024-12-06\", \"day\")\n  LET n = LENGTH(FOR o IN orders FILTER DATE_TRUNC(o.placed_at, \"day\") == d RETURN 1)\n  RETURN { day: LEFT(d, 10), orders: n }",
+   "bind": [],
+   "result": "[\n  {\"day\": \"2024-12-01\", \"orders\": 1},\n  {\"day\": \"2024-12-02\", \"orders\": 1},\n  {\"day\": \"2024-12-03\", \"orders\": 1},\n  {\"day\": \"2024-12-04\", \"orders\": 0},\n  {\"day\": \"2024-12-05\", \"orders\": 0},\n  {\"day\": \"2024-12-06\", \"orders\": 2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Months from the 31st, quarters, and a step of two weeks",
+   "text_html": "<p>The monthly series stops on 29 February and 30 April, then returns to the 31st.</p>",
+   "query": "RETURN {\n  monthly: DATE_SERIES(\"2024-01-31\", \"2024-05-31\", \"month\"),\n  quarters: DATE_SERIES(\"2024-01-01\", \"2024-12-31\", \"quarter\"),\n  every_two_weeks: DATE_SERIES(\"2024-12-01\", \"2024-12-31\", \"week\", 2)\n}",
+   "bind": [],
+   "result": "{\n  \"every_two_weeks\": [\n    \"2024-12-01T00:00:00.000Z\",\n    \"2024-12-15T00:00:00.000Z\",\n    \"2024-12-29T00:00:00.000Z\"\n  ],\n  \"monthly\": [\n    \"2024-01-31T00:00:00.000Z\",\n    \"2024-02-29T00:00:00.000Z\",\n    \"2024-03-31T00:00:00.000Z\",\n    \"2024-04-30T00:00:00.000Z\",\n    \"2024-05-31T00:00:00.000Z\"\n  ],\n  \"quarters\": [\n    \"2024-01-01T00:00:00.000Z\",\n    \"2024-04-01T00:00:00.000Z\",\n    \"2024-07-01T00:00:00.000Z\",\n    \"2024-10-01T00:00:00.000Z\"\n  ]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Local midnights across a clock change",
+   "text_html": "<p>Paris leaves summer time on 27 October 2024. Midnight there is 22:00 UTC before the change and 23:00 UTC after.</p>",
+   "query": "RETURN DATE_SERIES(\"2024-10-25T22:00:00Z\", \"2024-10-27T23:00:00Z\", \"day\", 1, \"Europe/Paris\")",
+   "bind": [],
+   "result": "[\n  \"2024-10-25T22:00:00.000Z\",\n  \"2024-10-26T22:00:00.000Z\",\n  \"2024-10-27T23:00:00.000Z\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Too many dates",
+   "text_html": "<p>A day holds 86,400,001 millisecond steps, far past the limit of 100,000.</p>",
+   "query": "RETURN LENGTH(DATE_SERIES(\"2024-01-01\", \"2024-01-02\", \"ms\"))",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_SERIES: more than 100000 dates; use a larger unit or step",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "DATE_END_OF",
+   "href": "/docs/sdbql/functions/date_end_of",
+   "summary": "Returns the last millisecond of the year, quarter, month, week, day, hour, minute or second that holds a date.",
+   "summary_html": "Returns the last millisecond of the year, quarter, month, week, day, hour, minute or second that holds a date."
+  },
+  {
+   "name": "DATE_ADD",
+   "href": "/docs/sdbql/functions/date_add",
+   "summary": "Adds an amount of time to a date and returns the new date.",
+   "summary_html": "Adds an amount of time to a date and returns the new date."
+  },
+  {
+   "name": "RANGE",
+   "href": "/docs/sdbql/functions/range",
+   "summary": "Returns the array of numbers from start to end, both included, step apart.",
+   "summary_html": "Returns the array of numbers from <code>start</code> to <code>end</code>, both included, <code>step</code> apart."
+  },
+  {
+   "name": "FILL",
+   "href": "/docs/sdbql/functions/fill",
+   "summary": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant.",
+   "summary_html": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant."
+  }
+ ],
+ "prev": {
+  "name": "DATE_SECOND",
+  "href": "/docs/sdbql/functions/date_second"
+ },
+ "next": {
+  "name": "DATE_SUBTRACT",
+  "href": "/docs/sdbql/functions/date_subtract"
+ }
+}

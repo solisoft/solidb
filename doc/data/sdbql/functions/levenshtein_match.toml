@@ -1,0 +1,128 @@
+name = "LEVENSHTEIN_MATCH"
+category = "matching"
+signature = "LEVENSHTEIN_MATCH(text, target, distance)"
+summary = "Tells whether two strings are within a given edit distance of each other."
+since = "1.2.1"
+see_also = ["LEVENSHTEIN", "FUZZY_MATCH", "NGRAM_MATCH", "SIMILARITY", "UNACCENT"]
+
+description = '''
+Returns `true` when `text` can be turned into `target` with at most `distance` single-character insertions, deletions or substitutions: the same count as [[LEVENSHTEIN]], compared with a maximum. `distance` is a whole number from 0 to 4.
+
+A field that is `null`, missing or not a string gives `false`, not an error, so the function is safe anywhere in a query and `NOT LEVENSHTEIN_MATCH(…)` keeps the documents without the field. [[FUZZY_MATCH]] does the same test with a distance that defaults to 2 and has no upper bound, but treats `null` as an error.
+
+The comparison is exact: case and accents count as edits. Lower-case both sides, and fold accents with [[UNACCENT]], before comparing what a person typed with what is stored. Choose `distance` from the length of the text: 1 for short codes and first names, 2 for a full name, more only for long text: at a distance of 4, any two words of four letters or fewer match.
+'''
+
+notes = '''
+- `text` or `target` that is `null` or not a string gives `false`, never an error.
+- `distance` must be a whole number from 0 to 4. `5`, `-1`, `1.5`, `2.0`, `"2"` and `null` all fail with `LEVENSHTEIN_MATCH: distance must be an integer between 0 and 4`.
+- Written directly in a [[filter]], that error is not reported: every row is dropped and the query returns nothing. When a filter matches nothing at all, run the call in a `RETURN` to see whether it fails.
+- The three arguments are required. AQL's optional `transpositions`, `maxTerms` and `prefix` arguments are not supported: a fourth argument fails, and two swapped letters always count as 2 edits.
+- When the two lengths differ by more than `distance` the answer is `false` at once, without computing anything. Otherwise two inputs longer than 4096 characters fail with `inputs longer than 4096 characters are not supported`.
+- No index serves it: the test runs on every document that reaches the `FILTER`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to test, usually a field of the document. Anything that is not a string gives `false`."
+
+[[params]]
+name = "target"
+type = "string"
+desc = "The text to compare it with."
+
+[[params]]
+name = "distance"
+type = "number"
+desc = "The largest edit distance that still matches: `0`, `1`, `2`, `3` or `4`. `0` is plain equality."
+
+[returns]
+type = "boolean"
+desc = "`true` when the edit distance is at most `distance`. `false` otherwise, and when `text` or `target` is not a string. Never `null`."
+
+[[examples]]
+title = "Two missing accents are two edits"
+query = '''
+RETURN [
+  LEVENSHTEIN_MATCH("Chloé Lefèvre", "Chloe Lefevre", 2),
+  LEVENSHTEIN_MATCH("Chloé Lefèvre", "Chloe Lefevre", 1)
+]
+'''
+result = '''
+[true, false]
+'''
+
+[[examples]]
+title = "Find a customer from a name typed without its accents"
+query = '''
+FOR c IN customers
+  FILTER LEVENSHTEIN_MATCH(c.name, @typed, 2)
+  RETURN c.name
+'''
+bind = '{"typed": "Chloe Lefevre"}'
+result = '''
+["Chloé Lefèvre"]
+'''
+
+[[examples]]
+title = "A null field does not match, and does not fail"
+text = "The email was typed with two letters swapped, which is two edits. Farid's email is `null`: his row answers `false`, where [[LEVENSHTEIN]] and [[FUZZY_MATCH]] would stop this query."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { customer: c._key, matches: LEVENSHTEIN_MATCH(c.email, "chole@example.com", 2) }
+'''
+result = '''
+[
+  {"customer": "ada", "matches": false},
+  {"customer": "ben", "matches": false},
+  {"customer": "chloe", "matches": true},
+  {"customer": "dmitri", "matches": false},
+  {"customer": "emma", "matches": false},
+  {"customer": "farid", "matches": false}
+]
+'''
+
+[[examples]]
+title = "Which distance lets each misspelling through"
+text = "The stored name against three ways of typing it. The second one drops the `h` and both accents and adds a `b`: four edits, the most this function accepts."
+query = '''
+FOR typed IN ["Chloe Lefevre", "Cloe Lefebvre", "Chloe Lefebure"]
+  RETURN {
+    typed,
+    within_1: LEVENSHTEIN_MATCH("Chloé Lefèvre", typed, 1),
+    within_2: LEVENSHTEIN_MATCH("Chloé Lefèvre", typed, 2),
+    within_4: LEVENSHTEIN_MATCH("Chloé Lefèvre", typed, 4)
+  }
+'''
+result = '''
+[
+  {
+    "typed": "Chloe Lefevre",
+    "within_1": false,
+    "within_2": true,
+    "within_4": true
+  },
+  {
+    "typed": "Cloe Lefebvre",
+    "within_1": false,
+    "within_2": false,
+    "within_4": true
+  },
+  {
+    "typed": "Chloe Lefebure",
+    "within_1": false,
+    "within_2": false,
+    "within_4": true
+  }
+]
+'''
+
+[[examples]]
+title = "A distance above 4 is refused"
+text = "For a wider net, compare [[LEVENSHTEIN]] with a number yourself, or use [[FUZZY_MATCH]]."
+query = '''
+RETURN LEVENSHTEIN_MATCH("Chloé Lefèvre", "Cloe Lefebvre", 5)
+'''
+error = "Query execution error: LEVENSHTEIN_MATCH: distance must be an integer between 0 and 4"

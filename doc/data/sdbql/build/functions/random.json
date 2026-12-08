@@ -1,0 +1,123 @@
+{
+ "name": "RANDOM",
+ "slug": "random",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a random float, at least 0 and less than 1.",
+ "summary_html": "Returns a random float, at least 0 and less than 1.",
+ "signatures": [
+  {
+   "text": "RANDOM()",
+   "html": "<span class=\"sg-fn\">RANDOM</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "RAND"
+ ],
+ "params": [],
+ "returns": {
+  "type": "number",
+  "desc_html": "A float from 0 (possible) to 1 (never reached)."
+ },
+ "description_html": "<p>Returns a new random number at every call: a float <code>x</code> with <code>0 &lt;= x &lt; 1</code>, every value as likely as any other. Called in a loop, it draws once per row.</p>\n<p>It takes no argument: there is no seed, so a sequence cannot be replayed, and no bounds. For a float between <code>a</code> and <code>b</code>, write <code>a + RANDOM() * (b - a)</code>. For a whole number, use <a class=\"ref\" href=\"/docs/sdbql/functions/random_int\"><code>RANDOM_INT</code></a>.</p>\n<p>In a query it is mostly used to put rows in random order (<code>SORT RAND()</code>) or to keep a random share of them (<code>FILTER RAND() &lt; 0.1</code>). To take a fixed number of random rows from a large collection, <code>SAMPLE</code> on the <code>FOR</code> source (<a href=\"/docs/sdbql/sample\">SAMPLE</a>) does it without sorting everything.</p>",
+ "notes_html": "<ul><li>The query cache does not know the result is random. Over the HTTP API, the same query sent twice with the default settings answers the same numbers twice, the second time with <code>\"cached\": true</code>. Send <code>\"cache\": false</code> with any query that relies on <code>RANDOM()</code>.</li><li>A value kept in a <a href=\"/docs/sdbql/let\">LET</a> is drawn once: <code>LET r = RANDOM()</code> before a <code>FOR</code> gives every row the same <code>r</code>; inside the <code>FOR</code>, one draw per row.</li><li>Any argument fails the query: <code>RANDOM(10)</code> gives <code>RANDOM: not applicable to (number)</code>.</li><li>Use <a class=\"ref\" href=\"/docs/sdbql/functions/random_token\"><code>RANDOM_TOKEN</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/uuid\"><code>UUID</code></a> for tokens and identifiers, and <a class=\"ref\" href=\"/docs/sdbql/functions/shuffle\"><code>SHUFFLE</code></a> to shuffle an array.</li></ul>",
+ "examples": [
+  {
+   "title": "A random number",
+   "text_html": "",
+   "query": "RETURN RANDOM()",
+   "bind": [],
+   "result": "0.8140015960976404",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Two customers picked at random",
+   "text_html": "<p>Sorting on <code>RAND()</code> shuffles the rows; <code>LIMIT</code> keeps the first two.</p>",
+   "query": "FOR c IN customers\n  SORT RAND()\n  LIMIT 2\n  RETURN c.name",
+   "bind": [],
+   "result": "[\"Chloé Lefèvre\", \"Dmitri Petrov\"]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Keep about half of the rows",
+   "text_html": "<p>Each order is kept with a probability of one half, so the number of rows changes from run to run.</p>",
+   "query": "FOR o IN orders\n  FILTER RAND() < 0.5\n  RETURN o._key",
+   "bind": [],
+   "result": "[\"o1\", \"o3\", \"o6\", \"o9\"]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A draw kept in a variable is not drawn again",
+   "text_html": "",
+   "query": "LET r = RANDOM()\nRETURN { reused: r == r, drawn_twice: RANDOM() == RANDOM(), in_range: r >= 0 AND r < 1 }",
+   "bind": [],
+   "result": "{\"drawn_twice\": false, \"in_range\": true, \"reused\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "It takes no argument",
+   "text_html": "",
+   "query": "RETURN RANDOM(10)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: RANDOM: not applicable to (number)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RANDOM_INT",
+   "href": "/docs/sdbql/functions/random_int",
+   "summary": "Returns a random integer between two bounds, both included.",
+   "summary_html": "Returns a random integer between two bounds, both included."
+  },
+  {
+   "name": "SHUFFLE",
+   "href": "/docs/sdbql/functions/shuffle",
+   "summary": "Returns the members of an array in random order.",
+   "summary_html": "Returns the members of an array in random order."
+  },
+  {
+   "name": "UUID",
+   "href": "/docs/sdbql/functions/uuid",
+   "summary": "Returns a new random UUID, version 4, in its 36-character lower-case form.",
+   "summary_html": "Returns a new random UUID, version 4, in its 36-character lower-case form."
+  },
+  {
+   "name": "RANDOM_TOKEN",
+   "href": "/docs/sdbql/functions/random_token",
+   "summary": "Returns a random string of length letters and digits, for codes, tokens and temporary passwords.",
+   "summary_html": "Returns a random string of <code>length</code> letters and digits, for codes, tokens and temporary passwords."
+  }
+ ],
+ "prev": {
+  "name": "RADIANS",
+  "href": "/docs/sdbql/functions/radians"
+ },
+ "next": {
+  "name": "RANDOM_INT",
+  "href": "/docs/sdbql/functions/random_int"
+ }
+}

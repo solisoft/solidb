@@ -1,0 +1,46 @@
+name = "E"
+category = "numeric"
+signature = "E()"
+summary = "Returns Euler's number e, 2.718281828459045, the base of natural logarithms."
+see_also = ["EXP", "LOG", "PI"]
+
+description = '''
+Returns the constant e as the nearest 64-bit float. It is the base of [[LOG]] and of [[EXP]]: `LOG(E())` is `1.0` and `EXP(1)` is the same value as `E()`.
+
+It takes no argument, and the parentheses are required: a bare `E` is read as the name of a variable. To raise e to a power, call [[EXP]] instead of `POW(E(), x)`: it is shorter and more exact.
+'''
+
+notes = '''
+- Arguments are not checked: `E(1)` returns the same value instead of failing.
+- The `e` in a number such as `1e3` is exponent notation for 1000 and has nothing to do with this function.
+'''
+
+[returns]
+type = "number"
+desc = "The float `2.718281828459045`."
+
+[[examples]]
+title = "The constant"
+query = '''
+RETURN E()
+'''
+result = '''
+2.718281828459045
+'''
+
+[[examples]]
+title = "EXP is the better way to raise e to a power"
+text = "The same value as `EXP(1)`, the base of `LOG`, and two ways to square it that differ in the last digit."
+query = '''
+RETURN [E() == EXP(1), LOG(E()), POW(E(), 2), EXP(2)]
+'''
+result = '''
+[true, 1.0, 7.3890560989306495, 7.38905609893065]
+'''
+
+[[examples]]
+title = "Without parentheses it is a variable"
+query = '''
+RETURN E
+'''
+error = "Query execution error: Variable 'E' not found"

@@ -1,0 +1,114 @@
+name = "HUMAN_BYTES"
+category = "string"
+signature = "HUMAN_BYTES(bytes, binary?, decimals?)"
+summary = "Writes a number of bytes as a readable size, such as `1.5 MB`."
+since = "1.3.0"
+see_also = ["BYTE_LENGTH", "NUMBER_FORMAT", "ROUND", "HUMAN_TIME"]
+
+description = '''
+Returns a size the way a file manager shows it: the number in the largest unit that keeps it at 1 or more, a space, and the unit. By default the units are powers of 1000: `B`, `kB`, `MB`, `GB`, `TB`, `PB`, `EB`. With `binary` set to `true` they are powers of 1024 and carry the IEC names: `B`, `KiB`, `MiB`, `GiB`, `TiB`, `PiB`, `EiB`.
+
+The number is written with one decimal, or with as many as `decimals` asks for. Zeros at the end are dropped, so two million bytes are `"2 MB"`, not `"2.0 MB"`. A size under one kilobyte is written in whole bytes.
+'''
+
+notes = '''
+- `null` for `bytes` gives `null`. A `null` `binary` or `decimals` means its default.
+- `bytes` must be a number: text such as `"1024"` fails with `HUMAN_BYTES: bytes must be a number`. `binary` must be `true` or `false`, and `decimals` a whole number from 0 to 6.
+- A value that rounding would bring to 1000 of a unit, or 1024 in binary, moves to the next unit: 999960 bytes are `"1 MB"`, not `"1000 kB"`.
+- A negative number keeps its sign: `-2048` gives `"-2 kB"`.
+- A value that falls exactly between two results is not always rounded up: 1250 bytes are `"1.2 kB"` and 1150 bytes `"1.1 kB"`, while 1350 bytes are `"1.4 kB"`.
+- A number of bytes with a fraction is rounded to a whole number when it is shown in bytes, and the step to the next unit is not applied there: `999.6` gives `"1000 B"`.
+- The largest unit is the exabyte. A larger size is written as a large number of `EB` or `EiB`.
+'''
+
+[[params]]
+name = "bytes"
+type = "number"
+desc = "The size, in bytes."
+
+[[params]]
+name = "binary"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to count in powers of 1024 with the units `KiB`, `MiB`, `GiB`. `false` for powers of 1000 with `kB`, `MB`, `GB`."
+
+[[params]]
+name = "decimals"
+type = "number"
+optional = true
+default = "1"
+desc = "The largest number of decimals to write, from 0 to 6."
+
+[returns]
+type = "string | null"
+desc = "The size with its unit. `null` when `bytes` is `null`."
+
+[[examples]]
+title = "A size in megabytes"
+query = '''
+RETURN HUMAN_BYTES(1536000)
+'''
+result = '''
+"1.5 MB"
+'''
+
+[[examples]]
+title = "Powers of 1000 or powers of 1024"
+text = "The same number of bytes in both systems."
+query = '''
+RETURN [HUMAN_BYTES(1572864), HUMAN_BYTES(1572864, true)]
+'''
+result = '''
+["1.6 MB", "1.5 MiB"]
+'''
+
+[[examples]]
+title = "A list of files with their sizes"
+query = '''
+LET files = [
+  { name: "cover.jpg", size: 482133 },
+  { name: "earthsea.epub", size: 3145728 },
+  { name: "notes.txt", size: 512 }
+]
+FOR f IN files
+  SORT f.size DESC
+  RETURN { name: f.name, size: HUMAN_BYTES(f.size) }
+'''
+result = '''
+[
+  {"name": "earthsea.epub", "size": "3.1 MB"},
+  {"name": "cover.jpg", "size": "482.1 kB"},
+  {"name": "notes.txt", "size": "512 B"}
+]
+'''
+
+[[examples]]
+title = "More decimals, or none"
+text = "`decimals` is a ceiling: the last call asks for three and writes none, because they would all be zeros."
+query = '''
+RETURN [
+  HUMAN_BYTES(1234567, false, 0),
+  HUMAN_BYTES(1234567),
+  HUMAN_BYTES(1234567, false, 3),
+  HUMAN_BYTES(2000000, false, 3)
+]
+'''
+result = '''
+["1 MB", "1.2 MB", "1.235 MB", "2 MB"]
+'''
+
+[[examples]]
+title = "Bytes, the step to the next unit, a negative size, null"
+query = '''
+RETURN [
+  HUMAN_BYTES(999),
+  HUMAN_BYTES(1000),
+  HUMAN_BYTES(999960),
+  HUMAN_BYTES(-2048),
+  HUMAN_BYTES(null)
+]
+'''
+result = '''
+["999 B", "1 kB", "1 MB", "-2 kB", null]
+'''

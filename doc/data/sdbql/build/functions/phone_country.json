@@ -1,0 +1,122 @@
+{
+ "name": "PHONE_COUNTRY",
+ "slug": "phone_country",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns the ISO code of the country a valid phone number belongs to.",
+ "summary_html": "Returns the ISO code of the country a valid phone number belongs to.",
+ "signatures": [
+  {
+   "text": "PHONE_COUNTRY(text, country?)",
+   "html": "<span class=\"sg-fn\">PHONE_COUNTRY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"country\">country</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The phone number as it was typed or stored."
+  },
+  {
+   "name": "country",
+   "type": "string",
+   "optional": true,
+   "default": "null",
+   "desc_html": "The ISO 3166 code (<code>\"FR\"</code>, <code>\"de\"</code>) of the country whose rules read a number written without <code>+</code>."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The country's ISO 3166 code in upper case. <code>null</code> when <code>text</code> is <code>null</code>, is not a valid number, or belongs to no country."
+ },
+ "description_html": "<p>Reads <code>text</code> as a phone number, as <a class=\"ref\" href=\"/docs/sdbql/functions/normalize_phone\"><code>NORMALIZE_PHONE</code></a> does, and returns the two-letter ISO 3166 code of its country: <code>\"GB\"</code> for <code>+44 20 7946 0958</code>. A number that is not valid gives <code>null</code>.</p>\n<p>The answer comes from the whole number, not only from the country code. Several countries share one code, and the digits that follow tell them apart: <code>+1</code> is the United States, Canada and most of the Caribbean, <code>+7</code> is Russia and Kazakhstan, <code>+44</code> covers Guernsey and Jersey as well as the United Kingdom.</p>\n<p><code>country</code> only helps to read a number written without <code>+</code>. The result for such a number is then that country. It says where the number is registered, not where its owner is: a mobile keeps its country abroad.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> gives <code>null</code>. So does a boolean, an array, an object, and any text that is not a valid number.</li><li>When <code>text</code> starts with <code>+</code>, <code>country</code> is not used: <code>PHONE_COUNTRY(\"+33 6 12 34 56 78\", \"US\")</code> is <code>\"FR\"</code>.</li><li>A valid number without a country gives <code>null</code>: the international freephone code <code>+800</code> belongs to no country, although <a class=\"ref\" href=\"/docs/sdbql/functions/is_phone\"><code>IS_PHONE</code></a> accepts it.</li><li>French overseas departments have their own codes: <code>+262 262 12 34 56</code> is <code>\"RE\"</code>, not <code>\"FR\"</code>.</li><li><code>country</code> is a two-letter ISO 3166 code in any case. An unknown one fails the query with <code>PHONE_COUNTRY: 'ZZ' is not a country code (ISO 3166, like \"FR\")</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The country of a number",
+   "text_html": "",
+   "query": "RETURN PHONE_COUNTRY(\"+44 20 7946 0958\")",
+   "bind": [],
+   "result": "\"GB\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Where the customers' numbers are from",
+   "text_html": "<p>Each customer's country reads the numbers written without <code>+</code>. The <code>null</code> group is Dmitri, who has no phone.</p>",
+   "query": "FOR c IN customers\n  COLLECT phone_country = PHONE_COUNTRY(c.phone, c.country) WITH COUNT INTO customers_count\n  SORT phone_country\n  RETURN { phone_country, customers_count }",
+   "bind": [],
+   "result": "[\n  {\"customers_count\": 1, \"phone_country\": null},\n  {\"customers_count\": 2, \"phone_country\": \"DE\"},\n  {\"customers_count\": 3, \"phone_country\": \"FR\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "One country code, several countries",
+   "text_html": "",
+   "query": "RETURN {\n  washington: PHONE_COUNTRY(\"+1 202 555 0143\"),\n  toronto: PHONE_COUNTRY(\"+1 416 555 0143\"),\n  moscow: PHONE_COUNTRY(\"+7 495 123 45 67\"),\n  almaty: PHONE_COUNTRY(\"+7 727 250 12 34\"),\n  guernsey: PHONE_COUNTRY(\"+44 1481 256789\"),\n  reunion: PHONE_COUNTRY(\"+262 262 12 34 56\")\n}",
+   "bind": [],
+   "result": "{\n  \"almaty\": \"KZ\",\n  \"guernsey\": \"GG\",\n  \"moscow\": \"RU\",\n  \"reunion\": \"RE\",\n  \"toronto\": \"CA\",\n  \"washington\": \"US\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "With and without the hint",
+   "text_html": "<p>A national number has no country until you name one. A number with <code>+</code> ignores the hint.</p>",
+   "query": "RETURN {\n  national: PHONE_COUNTRY(\"06 12 34 56 78\"),\n  national_with_hint: PHONE_COUNTRY(\"06 12 34 56 78\", \"FR\"),\n  plus_with_wrong_hint: PHONE_COUNTRY(\"+33 6 12 34 56 78\", \"US\")\n}",
+   "bind": [],
+   "result": "{\"national\": null, \"national_with_hint\": \"FR\", \"plus_with_wrong_hint\": \"FR\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Numbers without a country",
+   "text_html": "<p>Text that is not a number has none. Neither has the international freephone code, though the number is valid.</p>",
+   "query": "RETURN {\n  not_a_number: PHONE_COUNTRY(\"call me\"),\n  missing: PHONE_COUNTRY(null),\n  freephone: PHONE_COUNTRY(\"+800 1234 5678\"),\n  freephone_is_valid: IS_PHONE(\"+800 1234 5678\")\n}",
+   "bind": [],
+   "result": "{\n  \"freephone\": null,\n  \"freephone_is_valid\": true,\n  \"missing\": null,\n  \"not_a_number\": null\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "NORMALIZE_PHONE",
+   "href": "/docs/sdbql/functions/normalize_phone",
+   "summary": "Rewrites a phone number in one standard form, E.164 by default, or returns null when it is not a valid number.",
+   "summary_html": "Rewrites a phone number in one standard form, E.164 by default, or returns <code>null</code> when it is not a valid number."
+  },
+  {
+   "name": "IS_PHONE",
+   "href": "/docs/sdbql/functions/is_phone",
+   "summary": "Tells whether a value is a valid phone number under its country's numbering plan.",
+   "summary_html": "Tells whether a value is a valid phone number under its country's numbering plan."
+  }
+ ],
+ "prev": {
+  "name": "PARSE_USER_AGENT",
+  "href": "/docs/sdbql/functions/parse_user_agent"
+ },
+ "next": {
+  "name": "QUERY_STRING",
+  "href": "/docs/sdbql/functions/query_string"
+ }
+}

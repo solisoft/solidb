@@ -1,0 +1,141 @@
+name = "PARSE_USER_AGENT"
+category = "validation"
+signature = "PARSE_USER_AGENT(text)"
+summary = "Reads the browser, the system, the kind of device and whether it is a robot from a `User-Agent` header."
+see_also = ["PARSE_URL", "IS_IP", "REGEX_TEST", "CONTAINS"]
+
+description = '''
+Returns an object with the same six keys for any text:
+
+| Key | Holds |
+|-----|-------|
+| `browser` | `"Chrome"`, `"Firefox"`, `"Safari"`, `"Edge"`, `"Opera"`, `"Samsung Internet"`, `"Yandex Browser"`, `"Vivaldi"`, `"Internet Explorer"`; for a robot, its name. `null` when none is recognised. |
+| `browser_version` | The version written after the browser's token, as text (`"120.0.2210.91"`); `null` for a robot. |
+| `os` | `"Windows"`, `"iOS"`, `"Android"`, `"ChromeOS"`, `"macOS"`, `"Linux"`, or `null`. |
+| `os_version` | `"10"`, `"7"`, `"XP"` for Windows, the dotted version for iOS, Android and macOS (`"10.15.7"`), `null` for ChromeOS and Linux. |
+| `device` | `"desktop"`, `"mobile"`, `"tablet"`, or `"bot"` for a robot. `null` when the header names no known browser and no known system. |
+| `bot` | `true` for a robot, `false` otherwise. |
+
+The header is read by the tokens browsers have written for years, in the order that tells them apart: Edge and Opera also write `Chrome/`, Chrome also writes `Safari/`. Use it to count visits by browser or to separate phones from desktops in stored request logs.
+
+There is no database of devices behind it. The model of a phone is not given, and a browser that pretends to be another one is taken at its word.
+'''
+
+notes = '''
+- Windows 11 sends the same header as Windows 10: both give `os_version: "10"`.
+- A robot is recognised by its token (`Googlebot`, `bingbot`, `GPTBot`, `ClaudeBot`, `HeadlessChrome`, `curl/`, `python-requests`… about twenty), or by a product name that ends with `bot`, `crawler`, `spider`, `slurp` or `scraper`, in any case: the word must not be followed by a letter, a digit or a space. `SomeSpider/1.0` and `AdsBot-Google-Mobile` are robots; the phone `CUBOT X30` and the word `Bottle` are not.
+- An unknown robot is named by the product that holds the word, as written: `"SomeSpider"`, `"AdsBot-Google-Mobile"`.
+- An Android header without `Mobile` is a tablet. An iPad that asks for desktop sites sends the header of a Mac and reads as `macOS`.
+- Text that names no known browser and no known system gives `null` for every key but `bot`, which is `false`; `device` is `null` too. With a known system and no known browser, `device` is still given: `Mozilla/5.0 (X11; Linux x86_64)` is a `"desktop"`.
+- `null` gives `null`. Any other value that is not text fails with `PARSE_USER_AGENT: expects text, not number` (or the type given).
+- It takes exactly one argument; otherwise the query fails with `PARSE_USER_AGENT requires 1 argument: the text of a User-Agent header`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The value of a `User-Agent` header."
+
+[returns]
+type = "object | null"
+desc = "An object with the keys `browser`, `browser_version`, `os`, `os_version`, `device` and `bot`. `null` when `text` is `null`."
+
+[[examples]]
+title = "Read a desktop browser"
+text = "Edge writes `Chrome/` and `Safari/` too; its own token wins."
+query = '''
+RETURN PARSE_USER_AGENT("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.2210.91")
+'''
+result = '''
+{
+  "bot": false,
+  "browser": "Edge",
+  "browser_version": "120.0.2210.91",
+  "device": "desktop",
+  "os": "Windows",
+  "os_version": "10"
+}
+'''
+
+[[examples]]
+title = "A phone"
+query = '''
+RETURN PARSE_USER_AGENT("Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1")
+'''
+result = '''
+{
+  "bot": false,
+  "browser": "Safari",
+  "browser_version": "17.2",
+  "device": "mobile",
+  "os": "iOS",
+  "os_version": "17.2"
+}
+'''
+
+[[examples]]
+title = "Visits by kind of device, robots apart"
+text = "The rows are written in the query; a request log stored in a collection works the same way."
+query = '''
+LET visits = [
+  { ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" },
+  { ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15" },
+  { ua: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.144 Mobile Safari/537.36" },
+  { ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1" },
+  { ua: "Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/23.0 Chrome/115.0.0.0 Safari/537.36" },
+  { ua: "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" },
+  { ua: "curl/8.4.0" }
+]
+FOR v IN visits
+  COLLECT device = PARSE_USER_AGENT(v.ua).device WITH COUNT INTO visits_count
+  SORT visits_count DESC, device
+  RETURN { device, visits_count }
+'''
+result = '''
+[
+  {"device": "bot", "visits_count": 2},
+  {"device": "desktop", "visits_count": 2},
+  {"device": "mobile", "visits_count": 2},
+  {"device": "tablet", "visits_count": 1}
+]
+'''
+
+[[examples]]
+title = "Robots, known and unknown"
+text = "The last one is a phone whose model name holds `bot`."
+query = '''
+FOR ua IN [
+  "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+  "MyCrawler/1.0 (+https://example.com)",
+  "Mozilla/5.0 (compatible; SomeSpider/1.0; +https://example.com)",
+  "AdsBot-Google-Mobile (+http://www.google.com/mobile/adsbot.html)",
+  "Mozilla/5.0 (Linux; Android 10; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+]
+  RETURN KEEP(PARSE_USER_AGENT(ua), "browser", "device", "bot")
+'''
+result = '''
+[
+  {"bot": true, "browser": "Googlebot", "device": "bot"},
+  {"bot": true, "browser": "MyCrawler", "device": "bot"},
+  {"bot": true, "browser": "SomeSpider", "device": "bot"},
+  {"bot": true, "browser": "AdsBot-Google-Mobile", "device": "bot"},
+  {"bot": false, "browser": "Chrome", "device": "mobile"}
+]
+'''
+
+[[examples]]
+title = "Empty, unknown and null"
+query = '''
+RETURN {
+  empty: PARSE_USER_AGENT("").device,
+  unknown: KEEP(PARSE_USER_AGENT("SomethingElse"), "browser", "device"),
+  missing: PARSE_USER_AGENT(null)
+}
+'''
+result = '''
+{
+  "empty": null,
+  "missing": null,
+  "unknown": {"browser": null, "device": null}
+}
+'''

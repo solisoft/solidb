@@ -38,18 +38,17 @@
             SQL Compatibility Layer
           </h1>
           <p class="text-xl text-gray-300 max-w-3xl leading-relaxed">
-            Write familiar SQL queries that are automatically translated to SDBQL.
-            Perfect for developers transitioning from traditional databases.
+            Send SQL and SoliDB runs it: each statement is translated to SDBQL, with SQL's meaning
+            kept &mdash; parentheses, <code class="text-cyan-300">NULL</code> comparisons, <code class="text-cyan-300">LEFT JOIN</code> rows without a match, empty sums.
           </p>
         </div>
       </div>
 
-      <!-- Overview -->
       <section id="overview" class="scroll-mt-24">
         <div
           class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl"
         >
-          <div class="p-8 border-b border-white/5 bg-white/5">
+          <div class="p-8 border-b border-white/5 bg-indigo-500/5">
             <h2 class="text-2xl font-bold text-white flex items-center">
               <svg
                 class="w-6 h-6 mr-3 text-indigo-400"
@@ -68,34 +67,29 @@
             </h2>
           </div>
           <div class="p-8 space-y-6">
-            <p class="text-gray-300 leading-relaxed">
-              SoliDB provides a SQL compatibility layer that translates standard SQL syntax into SDBQL.
-              This allows you to use familiar SQL statements while leveraging SoliDB's document-oriented storage.
-            </p>
-
+            <p class="text-gray-300 leading-relaxed">One statement per request: <code class="text-cyan-300">SELECT</code> (with <code class="text-cyan-300">WITH</code>, <code class="text-cyan-300">UNION</code>, <code class="text-cyan-300">INTERSECT</code>, <code class="text-cyan-300">EXCEPT</code> and <code class="text-cyan-300">VALUES</code>), <code class="text-cyan-300">INSERT</code>, <code class="text-cyan-300">UPDATE</code>, <code class="text-cyan-300">DELETE</code> and <code class="text-cyan-300">EXPLAIN</code>. A table is a collection of the database in the URL; a column is a field of its documents, and <code class="text-cyan-300">address.city</code> reads a nested one.</p>
+            <p class="text-gray-300 leading-relaxed">Where SQL and documents part ways, the translation refuses the statement and says why, rather than running something else. <code class="text-cyan-300">/_api/sql/translate</code> and <code class="text-cyan-300">"dry_run": true</code> show the SDBQL of a statement without running it.</p>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div class="bg-gray-800/30 rounded-xl p-5 border border-white/5">
-                <h3 class="text-white font-bold mb-3 flex items-center">
-                  <span class="bg-green-500/20 text-green-400 p-1.5 rounded mr-2 text-xs">✓</span>
-                  Supported Statements
-                </h3>
+                <h3 class="text-white font-bold mb-3">Reading</h3>
                 <ul class="text-sm text-gray-400 space-y-1">
-                  <li>• SELECT with columns and *</li>
-                  <li>• INSERT INTO ... VALUES</li>
-                  <li>• UPDATE ... SET ... WHERE</li>
-                  <li>• DELETE FROM ... WHERE</li>
+                  <li>&bull; Expressions and functions anywhere, any SDBQL function by its name</li>
+                  <li>&bull; <code>JOIN</code>, <code>LEFT</code>, <code>RIGHT</code>, <code>FULL</code> and <code>CROSS JOIN</code>, <code>USING</code></li>
+                  <li>&bull; <code>GROUP BY</code> (with <code>ROLLUP</code>, <code>CUBE</code>, <code>GROUPING SETS</code>), <code>HAVING</code>, aggregates with <code>DISTINCT</code>, <code>FILTER</code> and <code>ORDER BY</code></li>
+                  <li>&bull; Subqueries: <code>IN</code>, <code>EXISTS</code>, scalar, in <code>FROM</code>; <code>WITH</code>, <code>WITH RECURSIVE</code></li>
+                  <li>&bull; Window functions, <code>DISTINCT</code>, <code>DISTINCT ON</code>, <code>UNION</code> / <code>INTERSECT</code> / <code>EXCEPT</code></li>
+                  <li>&bull; <code>ORDER BY</code> a position or an alias, <code>NULLS FIRST</code> / <code>LAST</code>, <code>LIMIT</code>, <code>OFFSET</code>, <code>FETCH FIRST</code></li>
                 </ul>
               </div>
               <div class="bg-gray-800/30 rounded-xl p-5 border border-white/5">
-                <h3 class="text-white font-bold mb-3 flex items-center">
-                  <span class="bg-blue-500/20 text-blue-400 p-1.5 rounded mr-2 text-xs">✓</span>
-                  Supported Clauses
-                </h3>
+                <h3 class="text-white font-bold mb-3">Writing</h3>
                 <ul class="text-sm text-gray-400 space-y-1">
-                  <li>• WHERE with conditions</li>
-                  <li>• ORDER BY (ASC/DESC)</li>
-                  <li>• LIMIT / OFFSET</li>
-                  <li>• GROUP BY / HAVING</li>
+                  <li>&bull; <code>INSERT … VALUES</code>, <code>INSERT … SELECT</code></li>
+                  <li>&bull; <code>ON CONFLICT (…) DO UPDATE SET … EXCLUDED.col</code>, <code>DO NOTHING</code></li>
+                  <li>&bull; <code>UPDATE … SET … FROM</code>, <code>DELETE … USING</code></li>
+                  <li>&bull; <code>RETURNING</code>; without it a write returns the documents it wrote</li>
+                  <li>&bull; Nested columns: <code>SET address.city = 'Lyon'</code> keeps the rest of <code>address</code></li>
+                  <li>&bull; Parameters: <code>?</code>, <code>$1</code>, <code>:name</code>, <code>@name</code></li>
                 </ul>
               </div>
             </div>
@@ -103,7 +97,6 @@
         </div>
       </section>
 
-      <!-- SELECT -->
       <section id="select" class="scroll-mt-24">
         <div
           class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl"
@@ -123,69 +116,17 @@
                   d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
                 ></path>
               </svg>
-              SELECT Queries
+              SELECT
             </h2>
           </div>
           <div class="p-8 space-y-6">
-            <h3 class="text-lg font-semibold text-white">Basic SELECT</h3>
+            <h3 class="text-lg font-semibold text-white mt-8">Filter, sort, page</h3>
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
                 <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
-                  <pre><code class="language-sql text-sm">SELECT * FROM users</code></pre>
-                </div>
-              </div>
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
-                  <pre><code class="language-sdbql text-sm">FOR doc IN users
-  RETURN doc</code></pre>
-                </div>
-              </div>
-            </div>
-
-            <h3 class="text-lg font-semibold text-white mt-8">Selecting Columns</h3>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
-                  <pre><code class="language-sql text-sm">SELECT name, age FROM users</code></pre>
-                </div>
-              </div>
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
-                  <pre><code class="language-sdbql text-sm">FOR doc IN users
-  RETURN { name: doc.name, age: doc.age }</code></pre>
-                </div>
-              </div>
-            </div>
-
-            <h3 class="text-lg font-semibold text-white mt-8">WHERE Clause</h3>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
-                  <pre><code class="language-sql text-sm">SELECT * FROM users
-WHERE age > 18 AND status = 'active'</code></pre>
-                </div>
-              </div>
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
-                  <pre><code class="language-sdbql text-sm">FOR doc IN users
-  FILTER doc.age > 18 AND doc.status == "active"
-  RETURN doc</code></pre>
-                </div>
-              </div>
-            </div>
-
-            <h3 class="text-lg font-semibold text-white mt-8">ORDER BY, LIMIT, OFFSET</h3>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
-                  <pre><code class="language-sql text-sm">SELECT * FROM users
+                  <pre><code class="language-sql text-sm">SELECT name, age FROM users
+WHERE age &gt; 18 AND (city = 'Paris' OR city IS NULL)
 ORDER BY name DESC
 LIMIT 10 OFFSET 20</code></pre>
                 </div>
@@ -193,10 +134,53 @@ LIMIT 10 OFFSET 20</code></pre>
               <div>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
                 <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
-                  <pre><code class="language-sdbql text-sm">FOR doc IN users
-  SORT doc.name DESC
+                  <pre><code class="language-sdbql text-sm">FOR u IN users
+  FILTER (u.age &gt; 18) AND ((u.city == "Paris") OR (u.city == null))
+  SORT u.name DESC
   LIMIT 20, 10
-  RETURN doc</code></pre>
+  RETURN { name: u.name, age: u.age }</code></pre>
+                </div>
+              </div>
+            </div>
+            <h3 class="text-lg font-semibold text-white mt-8">Comparisons leave nulls out</h3>
+            <p class="text-sm text-gray-400">In SDBQL <code>null</code> is smaller than any number, so <code>age &lt; 18</code> would match a document without an age. In SQL a comparison with <code>NULL</code> is not true: the translation adds the test. The same holds for <code>&lt;&gt;</code>, <code>NOT IN</code>, <code>NOT LIKE</code> and <code>NOT (…)</code>. Arithmetic and <code>||</code> on a null give null.</p>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
+                  <pre><code class="language-sql text-sm">SELECT name FROM users WHERE age &lt; ? AND city = :city</code></pre>
+                </div>
+              </div>
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
+                  <pre><code class="language-sdbql text-sm">FOR u IN users
+  FILTER (u.age != null AND u.age &lt; @p1) AND (u.city != null AND u.city == @city)
+  RETURN { name: u.name }</code></pre>
+                </div>
+              </div>
+            </div>
+            <p class="text-gray-300 leading-relaxed">A column of a single table needs no table name. With several tables, write it: documents have no fixed columns, so <code class="text-cyan-300">total</code> could be a field of either, and the translation refuses to guess (<code class="text-cyan-300">column `total` is ambiguous … name the table: u.total or o.total</code>).</p>
+            <h3 class="text-lg font-semibold text-white mt-8">Parameters</h3>
+            <p class="text-sm text-gray-400"><code>bind_vars</code> is an array for <code>?</code> and <code>$n</code>, in order, or an object: a key <code>"1"</code> fills <code>$1</code>, any other key the parameter of its name.</p>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
+                  <pre><code class="language-sql text-sm">{
+  "query": "SELECT name FROM users WHERE age &lt; ? AND city = ?",
+  "bind_vars": [18, "Paris"]
+}</code></pre>
+                </div>
+              </div>
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
+                  <pre><code class="language-sdbql text-sm">// ? and $1 are @p1, @p2…; :name and @name are @name
+{
+  "query": "SELECT name FROM users WHERE age &lt; $1 AND city = :city",
+  "bind_vars": { "1": 18, "city": "Paris" }
+}</code></pre>
                 </div>
               </div>
             </div>
@@ -204,7 +188,66 @@ LIMIT 10 OFFSET 20</code></pre>
         </div>
       </section>
 
-      <!-- JOIN -->
+      <section id="group-by" class="scroll-mt-24">
+        <div
+          class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl"
+        >
+          <div class="p-8 border-b border-white/5 bg-amber-500/5">
+            <h2 class="text-2xl font-bold text-white flex items-center">
+              <svg
+                class="w-6 h-6 mr-3 text-amber-400"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"
+                ></path>
+              </svg>
+              Aggregates and GROUP BY
+            </h2>
+          </div>
+          <div class="p-8 space-y-6">
+            <h3 class="text-lg font-semibold text-white mt-8">GROUP BY and HAVING</h3>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
+                  <pre><code class="language-sql text-sm">SELECT city, COUNT(*) AS n, AVG(age) AS avg_age
+FROM users
+GROUP BY city
+HAVING n &gt; 1
+ORDER BY n DESC</code></pre>
+                </div>
+              </div>
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
+                  <pre><code class="language-sdbql text-sm">FOR u IN users
+  COLLECT city = u.city AGGREGATE _a1 = COUNT(), _a2 = AVG(u.age)
+  FILTER _a1 &gt; 1
+  SORT _a1 DESC
+  RETURN { city: city, n: _a1, avg_age: _a2 }</code></pre>
+                </div>
+              </div>
+            </div>
+            <ul class="text-sm text-gray-400 space-y-2 list-disc list-inside">
+              <li><code class="text-cyan-300">COUNT(*)</code> counts rows, <code class="text-cyan-300">COUNT(col)</code> the non-null values, <code class="text-cyan-300">COUNT(DISTINCT col)</code> the distinct ones.</li>
+              <li><code class="text-cyan-300">SUM</code> of no value is <code class="text-cyan-300">NULL</code>; <code class="text-cyan-300">COALESCE(SUM(x), 0)</code> gives 0.</li>
+              <li>An aggregate without <code class="text-cyan-300">GROUP BY</code> gives one row, even on no document: <code class="text-cyan-300">SELECT COUNT(*) FROM t</code>.</li>
+              <li><code class="text-cyan-300">COUNT(*) FILTER (WHERE age &gt; 18)</code>, <code class="text-cyan-300">STRING_AGG(name, ', ' ORDER BY name)</code>, <code class="text-cyan-300">ARRAY_AGG</code>, <code class="text-cyan-300">BOOL_AND</code> / <code class="text-cyan-300">BOOL_OR</code>, <code class="text-cyan-300">STDDEV</code>, <code class="text-cyan-300">VARIANCE</code>, <code class="text-cyan-300">MEDIAN</code>, <code class="text-cyan-300">PERCENTILE</code>, <code class="text-cyan-300">CORR(y, x)</code> and the other aggregates of SDBQL. <code class="text-cyan-300">LENGTH</code>, <code class="text-cyan-300">FIRST</code> and <code class="text-cyan-300">UNIQUE</code> keep their row meaning: <code class="text-cyan-300">LENGTH(name)</code> is the length of a text.</li>
+              <li><code class="text-cyan-300">GROUP BY 1</code> and <code class="text-cyan-300">GROUP BY alias</code> name a column of the <code class="text-cyan-300">SELECT</code>; <code class="text-cyan-300">HAVING</code> may name one by its alias.</li>
+              <li>A column neither in <code class="text-cyan-300">GROUP BY</code> nor inside an aggregate is refused.</li>
+              <li><code class="text-cyan-300">GROUP BY ROLLUP (a, b)</code> groups by <code class="text-cyan-300">(a, b)</code>, <code class="text-cyan-300">(a)</code> and <code class="text-cyan-300">()</code>; <code class="text-cyan-300">CUBE</code> by every subset of its keys; <code class="text-cyan-300">GROUPING SETS</code> by the sets listed, and MySQL's <code class="text-cyan-300">WITH ROLLUP</code> is a <code class="text-cyan-300">ROLLUP</code>. The keys a grouping leaves out are <code class="text-cyan-300">NULL</code>. A lone <code class="text-cyan-300">ROLLUP</code> or <code class="text-cyan-300">CUBE</code> (or <code class="text-cyan-300">WITH ROLLUP</code>) becomes SDBQL's <code class="text-cyan-300">COLLECT … ROLLUP</code> / <code class="text-cyan-300">CUBE</code>, which reads the rows once; <code class="text-cyan-300">GROUPING SETS</code> and mixed forms are one <code class="text-cyan-300">COLLECT</code> per grouping joined by <code class="text-cyan-300">UNION ALL</code> (64 at most). <code class="text-cyan-300">GROUPING(a, b)</code> gives a bit per key, 1 where the grouping leaves the key out.</li>
+              <li><code class="text-cyan-300">SELECT DISTINCT ON (city) …  ORDER BY city, age DESC</code> keeps the first row of each city in the <code class="text-cyan-300">ORDER BY</code> order: <code class="text-cyan-300">QUALIFY ROW_NUMBER() OVER (PARTITION BY u.city ORDER BY …) == 1</code>.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
       <section id="joins" class="scroll-mt-24">
         <div
           class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl"
@@ -224,96 +267,12 @@ LIMIT 10 OFFSET 20</code></pre>
                   d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"
                 ></path>
               </svg>
-              JOIN Queries
-              <span class="ml-3 px-2 py-1 text-xs font-bold text-teal-400 bg-teal-500/20 rounded-full border border-teal-500/30">NEW</span>
+              Joins, subqueries and WITH
             </h2>
           </div>
           <div class="p-8 space-y-6">
-            <p class="text-gray-300 leading-relaxed">
-              Join tables together to combine related data. JOINs are translated to nested FOR loops in SDBQL.
-            </p>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-              <div class="bg-gray-800/30 rounded-xl p-4 border border-white/5 text-center">
-                <code class="text-teal-400 text-sm">JOIN</code>
-                <p class="text-xs text-gray-400 mt-1">Inner Join</p>
-              </div>
-              <div class="bg-gray-800/30 rounded-xl p-4 border border-white/5 text-center">
-                <code class="text-teal-400 text-sm">LEFT JOIN</code>
-                <p class="text-xs text-gray-400 mt-1">Left Outer Join</p>
-              </div>
-              <div class="bg-gray-800/30 rounded-xl p-4 border border-white/5 text-center">
-                <code class="text-teal-400 text-sm">RIGHT JOIN</code>
-                <p class="text-xs text-gray-400 mt-1">Right Outer Join</p>
-              </div>
-            </div>
-
-            <h3 class="text-lg font-semibold text-white">Basic JOIN</h3>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
-                  <pre><code class="language-sql text-sm">SELECT u.name, o.total
-FROM users u
-JOIN orders o ON o.user_id = u._key</code></pre>
-                </div>
-              </div>
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
-                  <pre><code class="language-sdbql text-sm">FOR u IN users
-  FOR o IN orders
-    FILTER o.user_id == u._key
-    RETURN { name: u.name, total: o.total }</code></pre>
-                </div>
-              </div>
-            </div>
-
-            <h3 class="text-lg font-semibold text-white mt-8">JOIN with SELECT *</h3>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
-                  <pre><code class="language-sql text-sm">SELECT * FROM users
-INNER JOIN orders ON orders.user_id = users._key</code></pre>
-                </div>
-              </div>
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
-                  <pre><code class="language-sdbql text-sm">FOR doc IN users
-  FOR j0 IN orders
-    FILTER orders.user_id == doc._key
-    RETURN MERGE(doc, j0)</code></pre>
-                </div>
-              </div>
-            </div>
-
-            <h3 class="text-lg font-semibold text-white mt-8">Multiple JOINs</h3>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
-                  <pre><code class="language-sql text-sm">SELECT u.name, o.total, p.title
-FROM users u
-JOIN orders o ON o.user_id = u._key
-JOIN products p ON p._key = o.product_id</code></pre>
-                </div>
-              </div>
-              <div>
-                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
-                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
-                  <pre><code class="language-sdbql text-sm">FOR u IN users
-  FOR o IN orders
-    FILTER o.user_id == u._key
-    FOR p IN products
-      FILTER p._key == o.product_id
-      RETURN { name: u.name, total: o.total, title: p.title }</code></pre>
-                </div>
-              </div>
-            </div>
-
             <h3 class="text-lg font-semibold text-white mt-8">LEFT JOIN</h3>
+            <p class="text-sm text-gray-400">A user without an order comes back once, with <code>total: null</code>. <code>JOIN</code> is a nested loop with the condition as a <code>FILTER</code>; <code>RIGHT JOIN</code> is the <code>LEFT JOIN</code> of the two tables swapped when it is the first join. Later, and for a <code>FULL JOIN</code>, the rows joined so far are gathered in a list: a <code>RIGHT JOIN</code> reads its table and the rows of the list it matches, or nulls; a <code>FULL JOIN</code> is the <code>LEFT JOIN</code> of the list, then the rows of the table that match none of it. <code>RIGHT</code> and <code>FULL JOIN</code> are refused in the <code>FROM</code> of an <code>UPDATE</code> or a <code>DELETE</code>.</p>
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
@@ -327,30 +286,55 @@ LEFT JOIN orders o ON o.user_id = u._key</code></pre>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
                 <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
                   <pre><code class="language-sdbql text-sm">FOR u IN users
-  FOR o IN orders
-    FILTER o.user_id == u._key
+  LET _m1 = (FOR o IN orders FILTER o.user_id != null AND o.user_id == u._key RETURN o)
+  FOR o IN (LENGTH(_m1) &gt; 0 ? _m1 : [null])
     RETURN { name: u.name, total: o.total }</code></pre>
                 </div>
               </div>
             </div>
-
-            <h3 class="text-lg font-semibold text-white mt-8">RIGHT JOIN</h3>
+            <h3 class="text-lg font-semibold text-white mt-8">Subqueries</h3>
+            <p class="text-sm text-gray-400">A subquery that reads nothing of the outer row is computed once, in a <code>LET</code> before the loop. A subquery used as a value returns its first row.</p>
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
                 <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
-                  <pre><code class="language-sql text-sm">SELECT o.total, p.name
-FROM orders o
-RIGHT JOIN products p ON p._key = o.product_id</code></pre>
+                  <pre><code class="language-sql text-sm">SELECT name FROM users u
+WHERE NOT EXISTS (
+  SELECT 1 FROM orders o WHERE o.user_id = u._key
+)</code></pre>
                 </div>
               </div>
               <div>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
                 <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
-                  <pre><code class="language-sdbql text-sm">FOR o IN orders
-  FOR p IN products
-    FILTER p._key == o.product_id
-    RETURN { total: o.total, name: p.name }</code></pre>
+                  <pre><code class="language-sdbql text-sm">FOR u IN users
+  FILTER LENGTH((FOR o IN orders FILTER o.user_id != null AND o.user_id == u._key LIMIT 1 RETURN 1)) == 0
+  RETURN { name: u.name }</code></pre>
+                </div>
+              </div>
+            </div>
+            <h3 class="text-lg font-semibold text-white mt-8">WITH</h3>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
+                  <pre><code class="language-sql text-sm">WITH spent AS (
+  SELECT user_id, SUM(total) AS s FROM orders GROUP BY user_id
+)
+SELECT u.name, spent.s
+FROM users u JOIN spent ON spent.user_id = u._key
+ORDER BY spent.s DESC</code></pre>
+                </div>
+              </div>
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
+                  <pre><code class="language-sdbql text-sm">WITH spent AS (FOR o IN orders COLLECT user_id = o.user_id AGGREGATE _a1 = SUM(o.total), _a2 = COUNT(o.total) RETURN { user_id: user_id, s: (_a2 == 0 ? null : _a1) })
+FOR u IN users
+  FOR s IN spent
+    FILTER s.user_id != null AND s.user_id == u._key
+    SORT s.s DESC
+    RETURN { name: u.name, s: s.s }</code></pre>
                 </div>
               </div>
             </div>
@@ -358,8 +342,75 @@ RIGHT JOIN products p ON p._key = o.product_id</code></pre>
         </div>
       </section>
 
-      <!-- INSERT -->
-      <section id="insert" class="scroll-mt-24">
+      <section id="composed" class="scroll-mt-24">
+        <div
+          class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl"
+        >
+          <div class="p-8 border-b border-white/5 bg-violet-500/5">
+            <h2 class="text-2xl font-bold text-white flex items-center">
+              <svg
+                class="w-6 h-6 mr-3 text-violet-400"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
+                ></path>
+              </svg>
+              Window functions and set operations
+            </h2>
+          </div>
+          <div class="p-8 space-y-6">
+            <h3 class="text-lg font-semibold text-white mt-8">Window functions</h3>
+            <p class="text-sm text-gray-400">The 16 window functions of SDBQL, with <code>PARTITION BY</code>, <code>ORDER BY</code> and a frame. They are computed before <code>ORDER BY</code> and <code>LIMIT</code>, as in SQL.</p>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
+                  <pre><code class="language-sql text-sm">SELECT name,
+  RANK() OVER (PARTITION BY city ORDER BY age DESC) AS r
+FROM users</code></pre>
+                </div>
+              </div>
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
+                  <pre><code class="language-sdbql text-sm">FOR u IN users
+  LET _w1 = RANK() OVER (PARTITION BY u.city ORDER BY u.age DESC)
+  RETURN { name: u.name, r: _w1 }</code></pre>
+                </div>
+              </div>
+            </div>
+            <h3 class="text-lg font-semibold text-white mt-8">UNION, INTERSECT, EXCEPT</h3>
+            <p class="text-sm text-gray-400">Columns are matched by position and named after the first query. <code>UNION ALL</code> keeps the duplicates; <code>ORDER BY</code> and <code>LIMIT</code> apply to the whole.</p>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
+                  <pre><code class="language-sql text-sm">SELECT city FROM users
+UNION
+SELECT city FROM shops
+ORDER BY 1</code></pre>
+                </div>
+              </div>
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
+                  <pre><code class="language-sdbql text-sm">FOR _r1 IN (FOR u IN users RETURN { city: u.city } UNION FOR s IN shops RETURN { city: s.city })
+  SORT _r1.city ASC
+  RETURN _r1</code></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="writes" class="scroll-mt-24">
         <div
           class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl"
         >
@@ -378,122 +429,89 @@ RIGHT JOIN products p ON p._key = o.product_id</code></pre>
                   d="M12 6v6m0 0v6m0-6h6m-6 0H6"
                 ></path>
               </svg>
-              INSERT Statements
+              INSERT, UPDATE, DELETE
             </h2>
           </div>
           <div class="p-8 space-y-6">
+            <h3 class="text-lg font-semibold text-white mt-8">INSERT</h3>
+            <p class="text-sm text-gray-400"><code>VALUES</code> needs the column list: documents have no column order. <code>INSERT INTO t (a, b) SELECT …</code> names the fields of the rows a query returns; without a list they keep the query's column names.</p>
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
                 <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
-                  <pre><code class="language-sql text-sm">INSERT INTO users (name, age, email)
-VALUES ('Alice', 30, 'alice@example.com')</code></pre>
+                  <pre><code class="language-sql text-sm">INSERT INTO users (name, age, address.city)
+VALUES ('Ann', 30, 'Lyon'), ('Bob', 20, 'Nice')
+RETURNING _key, name</code></pre>
                 </div>
               </div>
               <div>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
                 <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
-                  <pre><code class="language-sdbql text-sm">INSERT {
-  name: "Alice",
-  age: 30,
-  email: "alice@example.com"
-} INTO users
-RETURN NEW</code></pre>
+                  <pre><code class="language-sdbql text-sm">FOR _r1 IN [{ name: "Ann", age: 30, address: { city: "Lyon" } }, { name: "Bob", age: 20, address: { city: "Nice" } }]
+  INSERT _r1 INTO users
+  RETURN { _key: NEW._key, name: NEW.name }</code></pre>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- UPDATE -->
-      <section id="update" class="scroll-mt-24">
-        <div
-          class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl"
-        >
-          <div class="p-8 border-b border-white/5 bg-orange-500/5">
-            <h2 class="text-2xl font-bold text-white flex items-center">
-              <svg
-                class="w-6 h-6 mr-3 text-orange-400"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                ></path>
-              </svg>
-              UPDATE Statements
-            </h2>
-          </div>
-          <div class="p-8 space-y-6">
+            <h3 class="text-lg font-semibold text-white mt-8">ON CONFLICT</h3>
+            <p class="text-sm text-gray-400">The conflict columns find the document; <code>EXCLUDED</code> is the row proposed, the table's name the document already there. <code>DO NOTHING</code> inserts the rows no document matches, and <code>RETURNING</code> gives those only.</p>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
+                  <pre><code class="language-sql text-sm">INSERT INTO counters (_key, hits) VALUES ('home', 1)
+ON CONFLICT (_key) DO UPDATE
+SET hits = counters.hits + EXCLUDED.hits</code></pre>
+                </div>
+              </div>
+              <div>
+                <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
+                <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
+                  <pre><code class="language-sdbql text-sm">FOR _r1 IN [{ _key: "home", hits: 1 }]
+  UPSERT { _key: _r1._key } INSERT _r1 UPDATE { hits: ((OLD.hits == null OR _r1.hits == null) ? null : (OLD.hits + _r1.hits)) } IN counters
+  RETURN NEW</code></pre>
+                </div>
+              </div>
+            </div>
+            <h3 class="text-lg font-semibold text-white mt-8">UPDATE</h3>
+            <p class="text-sm text-gray-400">A nested column is merged into its object: the other fields of <code>address</code> stay. <code>_key</code>, <code>_id</code> and <code>_rev</code> cannot be set. <code>UPDATE … FROM other</code> and <code>DELETE … USING other</code> read another collection.</p>
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
                 <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
                   <pre><code class="language-sql text-sm">UPDATE users
-SET age = 31, status = 'verified'
-WHERE name = 'Alice'</code></pre>
+SET age = age + 1, address.city = 'Paris'
+WHERE name = 'Ann'
+RETURNING name, age</code></pre>
                 </div>
               </div>
               <div>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
                 <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
-                  <pre><code class="language-sdbql text-sm">FOR doc IN users
-  FILTER doc.name == "Alice"
-  UPDATE doc WITH {
-    age: 31,
-    status: "verified"
-  } IN users
-  RETURN NEW</code></pre>
+                  <pre><code class="language-sdbql text-sm">FOR u IN users
+  FILTER u.name == "Ann"
+  UPDATE u WITH { age: (u.age == null ? null : (u.age + 1)), address: MERGE(u.address, { city: "Paris" }) } IN users
+  RETURN { name: NEW.name, age: NEW.age }</code></pre>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- DELETE -->
-      <section id="delete" class="scroll-mt-24">
-        <div
-          class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl"
-        >
-          <div class="p-8 border-b border-white/5 bg-red-500/5">
-            <h2 class="text-2xl font-bold text-white flex items-center">
-              <svg
-                class="w-6 h-6 mr-3 text-red-400"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                ></path>
-              </svg>
-              DELETE Statements
-            </h2>
-          </div>
-          <div class="p-8 space-y-6">
+            <h3 class="text-lg font-semibold text-white mt-8">DELETE</h3>
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SQL</p>
                 <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
-                  <pre><code class="language-sql text-sm">DELETE FROM users WHERE age < 18</code></pre>
+                  <pre><code class="language-sql text-sm">DELETE FROM sessions
+WHERE expires_at &lt; NOW()
+RETURNING _key</code></pre>
                 </div>
               </div>
               <div>
                 <p class="text-xs text-gray-500 mb-2 uppercase tracking-wider">SDBQL</p>
                 <div class="bg-gray-950/50 rounded-xl border border-green-500/20 p-4">
-                  <pre><code class="language-sdbql text-sm">FOR doc IN users
-  FILTER doc.age < 18
-  REMOVE doc IN users
-  RETURN OLD</code></pre>
+                  <pre><code class="language-sdbql text-sm">FOR s IN sessions
+  FILTER s.expires_at != null AND s.expires_at &lt; NOW_ISO()
+  REMOVE s IN sessions
+  RETURN { _key: OLD._key }</code></pre>
                 </div>
               </div>
             </div>
@@ -501,8 +519,7 @@ WHERE name = 'Alice'</code></pre>
         </div>
       </section>
 
-      <!-- Operators -->
-      <section id="operators" class="scroll-mt-24">
+      <section id="functions" class="scroll-mt-24">
         <div
           class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl"
         >
@@ -521,63 +538,70 @@ WHERE name = 'Alice'</code></pre>
                   d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"
                 ></path>
               </svg>
-              Supported Operators
+              Functions
             </h2>
           </div>
-          <div class="p-8">
+          <div class="p-8 space-y-6">
+            <p class="text-gray-300 leading-relaxed">Functions whose SQL name or meaning differs are mapped; every other name is passed to SDBQL, so its whole library is callable from SQL.</p>
             <div class="overflow-x-auto">
               <table class="w-full text-sm">
                 <thead>
-                  <tr class="text-left border-b border-white/10">
-                    <th class="pb-3 text-gray-400 font-semibold">SQL Operator</th>
-                    <th class="pb-3 text-gray-400 font-semibold">SDBQL Equivalent</th>
-                    <th class="pb-3 text-gray-400 font-semibold">Example</th>
-                  </tr>
+                  <tr class="text-left border-b border-white/10"><th class="pb-3 pr-4 text-gray-400 font-semibold">SQL</th><th class="pb-3 pr-4 text-gray-400 font-semibold">SDBQL</th><th class="pb-3 pr-4 text-gray-400 font-semibold">Note</th></tr>
                 </thead>
                 <tbody class="divide-y divide-white/5">
-                  <tr>
-                    <td class="py-3 text-white"><code>=</code></td>
-                    <td class="py-3 text-green-400"><code>==</code></td>
-                    <td class="py-3 text-gray-400"><code>name = 'Alice'</code></td>
-                  </tr>
-                  <tr>
-                    <td class="py-3 text-white"><code>!=</code> / <code>&lt;&gt;</code></td>
-                    <td class="py-3 text-green-400"><code>!=</code></td>
-                    <td class="py-3 text-gray-400"><code>status != 'deleted'</code></td>
-                  </tr>
-                  <tr>
-                    <td class="py-3 text-white"><code>LIKE</code></td>
-                    <td class="py-3 text-green-400"><code>LIKE</code></td>
-                    <td class="py-3 text-gray-400"><code>name LIKE 'A%'</code></td>
-                  </tr>
-                  <tr>
-                    <td class="py-3 text-white"><code>IN (...)</code></td>
-                    <td class="py-3 text-green-400"><code>IN [...]</code></td>
-                    <td class="py-3 text-gray-400"><code>status IN ('active', 'pending')</code></td>
-                  </tr>
-                  <tr>
-                    <td class="py-3 text-white"><code>BETWEEN</code></td>
-                    <td class="py-3 text-green-400"><code>&gt;= AND &lt;=</code></td>
-                    <td class="py-3 text-gray-400"><code>age BETWEEN 18 AND 65</code></td>
-                  </tr>
-                  <tr>
-                    <td class="py-3 text-white"><code>IS NULL</code></td>
-                    <td class="py-3 text-green-400"><code>== null</code></td>
-                    <td class="py-3 text-gray-400"><code>email IS NULL</code></td>
-                  </tr>
-                  <tr>
-                    <td class="py-3 text-white"><code>IS NOT NULL</code></td>
-                    <td class="py-3 text-green-400"><code>!= null</code></td>
-                    <td class="py-3 text-gray-400"><code>email IS NOT NULL</code></td>
-                  </tr>
-                  <tr>
-                    <td class="py-3 text-white"><code>AND</code> / <code>OR</code></td>
-                    <td class="py-3 text-green-400"><code>AND</code> / <code>OR</code></td>
-                    <td class="py-3 text-gray-400"><code>age > 18 AND active = true</code></td>
-                  </tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">LENGTH(s)</code>, <code class="text-cyan-300">CHAR_LENGTH</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">CHAR_LENGTH(s)</code></td><td class="py-2 pr-4 text-gray-400">characters, not bytes</td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">SUBSTRING(s, 2, 3)</code>, <code class="text-cyan-300">SUBSTRING(s FROM 2 FOR 3)</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">SUBSTRING(s, 1, 3)</code></td><td class="py-2 pr-4 text-gray-400">positions from 1</td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">POSITION('l' IN s)</code>, <code class="text-cyan-300">STRPOS(s, 'l')</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">FIND_FIRST(s, "l") + 1</code></td><td class="py-2 pr-4 text-gray-400">0 when absent</td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">a || b</code>, <code class="text-cyan-300">CONCAT_WS</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">CONCAT</code>, <code class="text-cyan-300">CONCAT_SEPARATOR</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">||</code> with a null is null</td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">LPAD</code>, <code class="text-cyan-300">RPAD</code>, <code class="text-cyan-300">INITCAP</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">PAD_LEFT</code>, <code class="text-cyan-300">PAD_RIGHT</code>, <code class="text-cyan-300">TITLE_CASE</code></td><td class="py-2 pr-4 text-gray-400"></td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">LOG(x)</code>, <code class="text-cyan-300">LN(x)</code>, <code class="text-cyan-300">MOD(a, b)</code>, <code class="text-cyan-300">POWER</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">LOG10</code>, <code class="text-cyan-300">LOG</code>, <code class="text-cyan-300">a % b</code>, <code class="text-cyan-300">POW</code></td><td class="py-2 pr-4 text-gray-400"></td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">CAST(x AS INTEGER)</code>, <code class="text-cyan-300">x::int</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">TO_NUMBER</code> rounded</td><td class="py-2 pr-4 text-gray-400">also <code class="text-cyan-300">TEXT</code>, <code class="text-cyan-300">NUMERIC</code>, <code class="text-cyan-300">BOOLEAN</code>, <code class="text-cyan-300">DATE</code>, <code class="text-cyan-300">TIMESTAMP</code>, <code class="text-cyan-300">JSON</code></td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">NOW()</code>, <code class="text-cyan-300">CURRENT_DATE</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">NOW_ISO()</code>, <code class="text-cyan-300">LEFT(NOW_ISO(), 10)</code></td><td class="py-2 pr-4 text-gray-400">ISO 8601 text</td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">EXTRACT(YEAR FROM d)</code>, <code class="text-cyan-300">DATE_PART</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">DATE_YEAR(d)</code>…</td><td class="py-2 pr-4 text-gray-400"></td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">DATE_TRUNC('month', d)</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">DATE_TRUNC(d, "month")</code></td><td class="py-2 pr-4 text-gray-400"></td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">d + INTERVAL '1 day'</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">DATE_ADD(d, 1, "day")</code></td><td class="py-2 pr-4 text-gray-400"></td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">doc -&gt; 'k'</code>, <code class="text-cyan-300">doc -&gt;&gt; 'k'</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">doc["k"]</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">-&gt;&gt;</code> gives text</td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">x ~ 'regex'</code>, <code class="text-cyan-300">~*</code>, <code class="text-cyan-300">ILIKE</code></td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">REGEX_TEST</code>, <code class="text-cyan-300">LIKE(x, p, true)</code></td><td class="py-2 pr-4 text-gray-400"></td></tr>
+                  <tr><td class="py-2 pr-4 text-white"><code class="text-cyan-300">IFNULL</code>, <code class="text-cyan-300">NVL</code>, <code class="text-cyan-300">COALESCE</code>, <code class="text-cyan-300">NULLIF</code>, <code class="text-cyan-300">GREATEST</code>, <code class="text-cyan-300">LEAST</code></td><td class="py-2 pr-4 text-gray-400">the same</td><td class="py-2 pr-4 text-gray-400"></td></tr>
+                  <tr><td class="py-2 pr-4 text-white">any other name</td><td class="py-2 pr-4 text-gray-400">the SDBQL function of that name</td><td class="py-2 pr-4 text-gray-400"><code class="text-cyan-300">SELECT GEO_DISTANCE(…)</code>, <code class="text-cyan-300">VECTOR_SIMILARITY</code>…</td></tr>
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="differences" class="scroll-mt-24">
+        <div
+          class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl"
+        >
+          <div class="p-8 border-b border-white/5 bg-rose-500/5">
+            <h2 class="text-2xl font-bold text-white flex items-center">
+              <svg
+                class="w-6 h-6 mr-3 text-rose-400"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+                ></path>
+              </svg>
+              Differences from PostgreSQL
+            </h2>
+          </div>
+          <div class="p-8 space-y-6">
+            <ul class="text-sm text-gray-400 space-y-2 list-disc list-inside">
+              <li><code class="text-cyan-300">7 / 2</code> is <code class="text-cyan-300">3.5</code>: numbers are not typed as integers. Write <code class="text-cyan-300">FLOOR(7 / 2)</code> for the integer quotient.</li>
+              <li>Nulls sort first going up and last going down, as in MySQL (PostgreSQL does the reverse). Write <code class="text-cyan-300">NULLS FIRST</code> or <code class="text-cyan-300">NULLS LAST</code> to choose.</li>
+              <li><code class="text-cyan-300">SELECT *</code> over a join merges the documents: a field both have, such as <code class="text-cyan-300">_key</code>, keeps the last table's value. Name the columns.</li>
+              <li>A table is a collection of the database in the URL, without a schema: <code class="text-cyan-300">public.users</code> is refused.</li>
+              <li>Refused, with the reason: <code class="text-cyan-300">NATURAL JOIN</code>, <code class="text-cyan-300">WITH TOTALS</code>, <code class="text-cyan-300">ON DUPLICATE KEY UPDATE</code>, several statements, and <code class="text-cyan-300">CREATE</code> / <code class="text-cyan-300">ALTER</code> / <code class="text-cyan-300">DROP</code> (collections and indexes are made with the HTTP API or SDBQL).</li>
+              <li>A write runs as one SDBQL query, under the same 30-second limit as <code class="text-cyan-300">/cursor</code>; a viewer may read, not write.</li>
+            </ul>
           </div>
         </div>
       </section>
@@ -614,8 +638,8 @@ WHERE name = 'Alice'</code></pre>
               </div>
               <div class="bg-gray-950/50 rounded-xl border border-white/5 p-4">
                 <pre><code class="language-json text-sm">{
-  "query": "SELECT * FROM users WHERE age > 18",
-  "bind_vars": {},
+  "query": "SELECT * FROM users WHERE age > ?",
+  "bind_vars": [18],
   "dry_run": false
 }</code></pre>
               </div>

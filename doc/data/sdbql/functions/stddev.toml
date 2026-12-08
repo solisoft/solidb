@@ -1,0 +1,102 @@
+name = "STDDEV"
+category = "statistics"
+signature = "STDDEV(values)"
+summary = "Returns the population standard deviation of the numbers of an array or of the rows of a group."
+aliases = ["STDDEV_POP", "STDDEV_POPULATION"]
+forms = ["function", "aggregate"]
+see_also = ["STDDEV_SAMPLE", "VARIANCE", "AVG", "MEDIAN"]
+
+description = '''
+Measures how far the numbers in `values` lie from their mean, in the unit of the values themselves: the square root of [[VARIANCE]]. A small deviation means the values sit close to the mean; `0.0` means they are all equal.
+
+This is the population formula, which divides by the count `n`. It is the right one when `values` holds every value you want to describe: all the orders of a store, all the readings of a day. When the values are a sample from which you estimate the spread of something larger, use [[STDDEV_SAMPLE]], which divides by `n - 1`.
+
+Only numbers count: `null`, text and booleans are skipped. One number gives `0.0`; no number gives `null`. The result is always a float.
+
+`STDDEV` comes in two forms:
+
+- **Function**: `STDDEV(array)`, on a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE spread = STDDEV(o.total)`, over the rows of each group. See [[collect]].
+'''
+
+notes = '''
+- The function form takes an array and nothing else: `STDDEV(null)` and `STDDEV(5)` fail with `STDDEV: not applicable to (…)`.
+- `STDDEV` is the population deviation, as in AQL and MySQL. In PostgreSQL the function of that name is the sample deviation: when porting a query from there, use [[STDDEV_SAMPLE]].
+- There is no window form: `STDDEV(x) OVER (…)` fails with `Unknown window function: STDDEV`.
+- The result does not depend on the order of the values: it is computed from their exact sum and the exact sum of their squares, and rounded once.
+- When the squares of the values leave the range of a float (values around `1e200`), the result is `null`.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[returns]
+type = "number | null"
+desc = "The population standard deviation, as a float. `null` when `values` holds no number."
+
+[[examples]]
+title = "The deviation of eight values"
+text = "The mean of these values is 5, and their deviation from it is 2."
+query = '''
+RETURN STDDEV([2, 4, 4, 4, 5, 5, 7, 9])
+'''
+result = '''
+2.0
+'''
+
+[[examples]]
+title = "How much order values vary in each store"
+text = "As an aggregate. Madrid has one order, so nothing varies there."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE mean = AVG(o.total), spread = STDDEV(o.total), orders = COUNT()
+  SORT store
+  RETURN { store, orders, mean: ROUND(mean, 2), spread: ROUND(spread, 2) }
+'''
+result = '''
+[
+  {"mean": 14.23, "orders": 4, "spread": 10.06, "store": "berlin"},
+  {"mean": 23.15, "orders": 2, "spread": 9.15, "store": "lyon"},
+  {"mean": 8.9, "orders": 1, "spread": 0.0, "store": "madrid"},
+  {"mean": 21.4, "orders": 3, "spread": 19.7, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "Orders that stand out"
+text = "A z-score says how many deviations an order lies from the mean. The function form reads the totals from a subquery."
+query = '''
+LET totals = (FOR o IN orders RETURN o.total)
+LET mean = AVG(totals)
+LET spread = STDDEV(totals)
+FOR o IN orders
+  SORT o.total DESC
+  LIMIT 3
+  RETURN { order: o._key, total: o.total, z: ROUND((o.total - mean) / spread, 2) }
+'''
+result = '''
+[
+  {"order": "o5", "total": 47.6, "z": 2.14},
+  {"order": "o1", "total": 32.3, "z": 1.05},
+  {"order": "o7", "total": 25.8, "z": 0.58}
+]
+'''
+
+[[examples]]
+title = "One value, no value, and what is skipped"
+query = '''
+RETURN [STDDEV([7]), STDDEV([]), STDDEV([1, null, "x", 3])]
+'''
+result = '''
+[0.0, null, 1.0]
+'''
+
+[[examples]]
+title = "Something that is not an array"
+query = '''
+RETURN STDDEV(null)
+'''
+error = "Query execution error: STDDEV: not applicable to (null)"

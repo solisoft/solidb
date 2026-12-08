@@ -1,0 +1,133 @@
+{
+ "name": "VALUES",
+ "slug": "values",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the top-level values of an object, as an array.",
+ "summary_html": "Returns the top-level values of an object, as an array.",
+ "signatures": [
+  {
+   "text": "VALUES(object, removeInternal?)",
+   "html": "<span class=\"sg-fn\">VALUES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"removeInternal\">removeInternal</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object whose values to list, or an array of objects."
+  },
+  {
+   "name": "removeInternal",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> leaves out the value of every key that starts with <code>_</code>, which includes the system fields of a stored document."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The values, in the alphabetical order of their keys. <code>[]</code> for an empty object, <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the values of <code>object</code>, one per top-level key, without the keys. A nested object or an array is one value: it is not opened.</p>\n<p>The values follow the alphabetical order of their keys, the order <a class=\"ref\" href=\"/docs/sdbql/functions/keys\"><code>KEYS</code></a> returns, not the order the object was written in. <code>VALUES({b: 1, a: 2})</code> is <code>[2, 1]</code>, so <code>KEYS(o)[i]</code> and <code>VALUES(o)[i]</code> always belong together.</p>\n<p>On a stored document the values of <code>_created_at</code>, <code>_id</code>, <code>_key</code>, <code>_rev</code> and <code>_updated_at</code> are included; pass <code>true</code> as <code>removeInternal</code> to leave them out. Given an array of objects, it returns the values of each object one after the other.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. A string, a number or a boolean fails with <code>VALUES: argument must be an object or array of objects</code>.</li><li><code>removeInternal</code> drops the value of every key that starts with <code>_</code>, not only the system fields.</li><li>A value that is <code>null</code> is kept: the array has as many members as the object has keys.</li><li>In an array, members that are not objects are skipped.</li><li><code>removeInternal</code> must be a boolean or <code>null</code>: <code>VALUES(doc, 1)</code> fails with <code>VALUES: removeInternal must be a boolean</code>.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/to_array\"><code>TO_ARRAY</code></a> of an object gives the same array as <code>VALUES(object)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The values follow the order of the keys, not the order written",
+   "text_html": "<p><code>a</code> sorts before <code>b</code> and <code>c</code>, so its value comes first.</p>",
+   "query": "RETURN VALUES({ b: 1, a: 2, c: [3, 4] })",
+   "bind": [],
+   "result": "[2, 1, [3, 4]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Add up the counters of an object",
+   "text_html": "",
+   "query": "RETURN SUM(VALUES({ q1: 10, q2: 20, q3: 5 }))",
+   "bind": [],
+   "result": "35",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a value whatever field holds it",
+   "text_html": "<p>Customers that have <code>\"Paris\"</code> as the value of any top-level field.</p>",
+   "query": "FOR c IN customers\n  FILTER \"Paris\" IN VALUES(c)\n  SORT c._key\n  RETURN c.name",
+   "bind": [],
+   "result": "[\"Chloé Lefèvre\", \"Farid Haddad\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A stored document without its system fields",
+   "text_html": "<p>The values of <code>city</code>, <code>country</code>, <code>location</code>, <code>name</code> and <code>opened</code>, in that order.</p>",
+   "query": "FOR s IN stores\n  FILTER s._key == \"lyon\"\n  RETURN VALUES(s, true)",
+   "bind": [],
+   "result": "[\n  [\n    \"Lyon\",\n    \"FR\",\n    {\"lat\": 45.7578, \"lon\": 4.832},\n    \"Lyon Bellecour\",\n    \"2019-04-01\"\n  ]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A number has no values",
+   "text_html": "",
+   "query": "RETURN VALUES(42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: VALUES: argument must be an object or array of objects",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "KEYS",
+   "href": "/docs/sdbql/functions/keys",
+   "summary": "Returns the names of the top-level keys of an object, as an array.",
+   "summary_html": "Returns the names of the top-level keys of an object, as an array."
+  },
+  {
+   "name": "ENTRIES",
+   "href": "/docs/sdbql/functions/entries",
+   "summary": "Turns an object into an array of [key, value] pairs.",
+   "summary_html": "Turns an object into an array of <code>[key, value]</code> pairs."
+  },
+  {
+   "name": "TO_ARRAY",
+   "href": "/docs/sdbql/functions/to_array",
+   "summary": "Wraps a value in an array: null gives an empty array, an array comes back as it is, an object gives its values.",
+   "summary_html": "Wraps a value in an array: null gives an empty array, an array comes back as it is, an object gives its values."
+  },
+  {
+   "name": "ZIP_OBJECT",
+   "href": "/docs/sdbql/functions/zip_object",
+   "summary": "Builds an object from an array of attribute names and an array of values.",
+   "summary_html": "Builds an object from an array of attribute names and an array of values."
+  }
+ ],
+ "prev": {
+  "name": "VALUE",
+  "href": "/docs/sdbql/functions/value"
+ },
+ "next": null
+}

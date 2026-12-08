@@ -1,0 +1,87 @@
+name = "URL_DECODE"
+category = "string"
+signature = "URL_DECODE(text)"
+summary = "Decodes a form-encoded text: percent escapes, and `+` as a space."
+see_also = ["DECODE_URI", "ENCODE_URI", "PARSE_URL", "QUERY_STRING", "SPLIT"]
+
+description = '''
+Returns `text` with every `+` turned into a space and every `%` followed by two hexadecimal digits replaced by the byte they write, the bytes being read as UTF-8. This is the decoding of form data (`application/x-www-form-urlencoded`): what a browser sends for a form, and what most query strings carry.
+
+It differs from [[DECODE_URI]] by the plus sign alone: `DECODE_URI("a+b")` is `"a+b"`, `URL_DECODE("a+b")` is `"a b"`. A real plus sign must arrive as `%2B`.
+
+It is not the mirror of `URL_ENCODE`. That name is an alias of [[ENCODE_URI]], which writes a space as `%20` and never produces a `+`. `URL_DECODE` reads both spellings.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A value that is not text fails with `DECODE_URI requires a string argument`: the message names the other function.
+- A text that is not well encoded never fails. A `%` that is not followed by two hexadecimal digits is kept as it is.
+- Bytes that are not valid UTF-8 come out as the replacement character `�`.
+- Split a query string on `&` and `=` before decoding its pieces. Decoded first, an encoded `%26` or `%3D` inside a value turns into a separator.
+- For a whole URL, `PARSE_URL(url).params` returns the parameters already decoded.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The form-encoded text, usually the name or the value of one parameter."
+
+[returns]
+type = "string | null"
+desc = "The decoded text. `null` when `text` is `null`."
+
+[[examples]]
+title = "Plus signs, percent escapes, and an encoded plus"
+query = '''
+RETURN [URL_DECODE("science+fiction"), URL_DECODE("caf%C3%A9+cr%C3%A8me"), URL_DECODE("1%2B1")]
+'''
+result = '''
+["science fiction", "café crème", "1+1"]
+'''
+
+[[examples]]
+title = "Books of the genre a form sent"
+text = "The value arrives as `science+fiction`, the way a browser encodes the space of a form field."
+query = '''
+FOR b IN books
+  FILTER b.genre == URL_DECODE(@genre)
+  SORT b.title
+  RETURN b.title
+'''
+bind = '{"genre": "science+fiction"}'
+result = '''
+["Dune", "Foundation"]
+'''
+
+[[examples]]
+title = "Reading a query string"
+text = "Split first, decode after: the `%2F` of the last value becomes a slash without disturbing the split."
+query = '''
+FOR pair IN SPLIT(@query, "&")
+  LET parts = SPLIT(pair, "=")
+  RETURN { name: URL_DECODE(parts[0]), value: URL_DECODE(parts[1]) }
+'''
+bind = '{"query": "q=science+fiction&author=Ursula+K.+Le+Guin&tag=sci-fi%2Fspace"}'
+result = '''
+[
+  {"name": "q", "value": "science fiction"},
+  {"name": "author", "value": "Ursula K. Le Guin"},
+  {"name": "tag", "value": "sci-fi/space"}
+]
+'''
+
+[[examples]]
+title = "Badly encoded text is not an error"
+query = '''
+RETURN [URL_DECODE("100%"), URL_DECODE("%zz+ok")]
+'''
+result = '''
+["100%", "%zz ok"]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN URL_DECODE(42)
+'''
+error = "Query execution error: DECODE_URI requires a string argument"

@@ -1,0 +1,151 @@
+{
+ "name": "RETENTION",
+ "slug": "retention",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Groups actors into cohorts by the day, week or month of their first event and counts how many of each cohort are active in the periods that follow.",
+ "summary_html": "Groups actors into cohorts by the day, week or month of their first event and counts how many of each cohort are active in the periods that follow.",
+ "signatures": [
+  {
+   "text": "RETENTION(events, period, options)",
+   "html": "<span class=\"sg-fn\">RETENTION</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"events\">events</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"period\">period</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"options\">options</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "events",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The events, objects with a time and an actor."
+  },
+  {
+   "name": "period",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The width of a cohort and of a step in time: <code>\"day\"</code>, <code>\"week\"</code> or <code>\"month\"</code>."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "<code>{ by, time, timezone, first, returning, field, periods }</code>. <code>by</code>, the path of the actor, is required."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "<code>[{ cohort, size, retained, rates }, …]</code>, one object per cohort, in time order. <code>[]</code> when <code>events</code> is empty or no event has an actor; <code>null</code> when <code>events</code> is <code>null</code>."
+ },
+ "description_html": "<p>Puts each actor in the cohort of the period of its first event, then counts how many actors of each cohort are active in that period and in each of the following ones. Returns one object per cohort, in time order:</p>\n<table><thead><tr><th>Field</th><th>Holds</th></tr></thead><tbody><tr><td><code>cohort</code></td><td>the first day of the cohort's period, such as <code>\"2026-01-05\"</code></td></tr><tr><td><code>size</code></td><td>the number of actors in the cohort</td></tr><tr><td><code>retained</code></td><td>an array: <code>retained[k]</code> is the number of actors active <code>k</code> periods after their first</td></tr><tr><td><code>rates</code></td><td>an array: <code>retained[k]</code> over <code>size</code></td></tr></tbody></table>\n<p><code>period</code> is <code>\"day\"</code>, <code>\"week\"</code> or <code>\"month\"</code>, cut on the calendar: a week starts on Monday, a month on its first day. <code>retained</code> and <code>rates</code> stop at the last period that any event reaches, since nothing is known of the ones after: an older cohort has longer arrays than a recent one, and a cohort that starts in the last period has one entry.</p>\n<p><code>events</code> is an array of objects, not a collection: gather the documents with a subquery, <code>LET evs = (FOR e IN events RETURN e)</code>. <code>options</code> is required, because it names the actor:</p>\n<table><thead><tr><th>Option</th><th>Meaning</th></tr></thead><tbody><tr><td><code>by</code></td><td>The path of the actor, such as <code>\"user\"</code> or <code>\"account.id\"</code>. Required.</td></tr><tr><td><code>time</code></td><td>The path of the event's time. By default the first of <code>t</code>, <code>ts</code>, <code>time</code> and <code>at</code> that holds a value. A number is milliseconds; text is read as a date.</td></tr><tr><td><code>timezone</code></td><td>The IANA time zone whose calendar cuts the periods, such as <code>\"Europe/Paris\"</code>. UTC by default.</td></tr><tr><td><code>first</code></td><td>The step that puts an actor in a cohort. By default its first event.</td></tr><tr><td><code>returning</code></td><td>The step that counts as activity. By default any event.</td></tr><tr><td><code>field</code></td><td>The path a text step is compared with. <code>\"type\"</code> by default.</td></tr><tr><td><code>periods</code></td><td>How many periods to report after the first, from 1 to 366. 12 by default.</td></tr></tbody></table>\n<p>A step is written as in <a class=\"ref\" href=\"/docs/sdbql/functions/funnel\"><code>FUNNEL</code></a>: text, the type of the event, or an object of fields the event must hold, such as <code>{ status: \"paid\" }</code>.</p>",
+ "notes_html": "<ul><li>Without <code>returning</code>, <code>retained[0]</code> is the size of the cohort: the first event is activity. With <code>returning</code>, it counts the actors who did that in their first period, and can be <code>0</code>.</li><li>With <code>first</code>, an actor that never matches it is in no cohort, and what an actor did before its match is not counted.</li><li>An actor counts once in a period, however many events it has there. Each row holds at most <code>periods + 1</code> entries.</li><li><code>RETENTION(null, …)</code> is <code>null</code>; an empty array gives <code>[]</code>. Another first argument fails with <code>RETENTION: expects an array of events</code>, and an item that is neither an object nor <code>null</code> with <code>RETENTION: event 0 is not an object but number</code>.</li><li>An event without a time is left out. When no event has one, the time is not where the function looks and the call fails: <code>RETENTION: no event has a time at t, ts, time, at: name its field with the option 'time'</code>, or <code>RETENTION: no event has a time at 'meta.at'</code> when <code>time</code> is given.</li><li>An event without an actor at <code>by</code> is left out as well, and that never fails: a <code>by</code> that no event has gives <code>[]</code>.</li><li>A number is always milliseconds: multiply seconds by 1000 first. A time that is neither a number nor a date fails with <code>RETENTION: event 0 has a time that is neither milliseconds nor a date: \"soon\"</code>.</li><li><code>cohort</code> is a calendar date in <code>timezone</code>, without a time. An unknown zone fails with <code>RETENTION: unknown timezone 'Mars/Base'</code>.</li><li><code>period</code> also takes <code>\"days\"</code>, <code>\"weeks\"</code> and <code>\"months\"</code>, in any case. Anything else, an interval such as <code>\"7d\"</code> included, fails with <code>RETENTION: the period is \"day\", \"week\" or \"month\"</code>.</li><li><code>options</code> without <code>by</code> fails with <code>RETENTION: the option 'by' (the actor's path, like \"user_id\") is required</code>, and a path that is empty or not text with <code>RETENTION: option 'by' must be the name of a field, as text</code>. A key that is not in the table fails with a message that lists them: <code>RETENTION: unknown option 'tz' (known: by, time, timezone, first, returning, field, periods)</code>.</li><li><code>periods</code> outside 1 to 366, or with a fraction, fails with <code>RETENTION: option 'periods' must be an integer from 1 to 366</code>.</li><li>Actors are told apart by value and type: the user <code>1</code> and the user <code>\"1\"</code> are two actors.</li><li>The whole array is held in memory and read once. Before a table over many documents, keep only the fields it reads: <code>RETURN KEEP(e, \"user\", \"ts\")</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Weekly cohorts",
+   "text_html": "<p>Ada and Ben arrive in the week of 5 January: Ada is back the week after, Ben two weeks after. Chloé arrives in the week of 12 January and is not seen the next week, the last one the events reach.</p>",
+   "query": "RETURN RETENTION([\n  { user: \"ada\", at: \"2026-01-05T10:00:00Z\" },\n  { user: \"ada\", at: \"2026-01-13T10:00:00Z\" },\n  { user: \"ben\", at: \"2026-01-06T10:00:00Z\" },\n  { user: \"ben\", at: \"2026-01-20T10:00:00Z\" },\n  { user: \"chloe\", at: \"2026-01-14T10:00:00Z\" }\n], \"week\", { by: \"user\" })",
+   "bind": [],
+   "result": "[\n  {\n    \"cohort\": \"2026-01-05\",\n    \"rates\": [1.0, 0.5, 0.5],\n    \"retained\": [2, 1, 1],\n    \"size\": 2\n  },\n  {\n    \"cohort\": \"2026-01-12\",\n    \"rates\": [1.0, 0.0],\n    \"retained\": [1, 0],\n    \"size\": 1\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers by the week of their first order",
+   "text_html": "<p>The orders of the sample shop stand for events: the customer is the actor and <code>placed_at</code> the time. Three customers first ordered in the week of 4 November; two of them ordered again two weeks later, and two four weeks later.</p>",
+   "query": "LET placed = (FOR o IN orders RETURN { customer: o.customer, placed_at: o.placed_at })\nFOR c IN RETENTION(placed, \"week\", { by: \"customer\", time: \"placed_at\" })\n  RETURN { week: c.cohort, customers: c.size, back: c.retained }",
+   "bind": [],
+   "result": "[\n  {\"back\": [3, 0, 2, 0, 2], \"customers\": 3, \"week\": \"2024-11-04\"},\n  {\"back\": [1, 0], \"customers\": 1, \"week\": \"2024-11-25\"},\n  {\"back\": [1], \"customers\": 1, \"week\": \"2024-12-02\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "From a signup to an order",
+   "text_html": "<p><code>first</code> starts the cohort at the signup and <code>returning</code> counts orders only. Nobody orders on the day of the signup; one user orders the day after, the other two days after.</p>",
+   "query": "RETURN RETENTION([\n  { user: 1, type: \"signup\", ts: \"2026-03-01T08:00:00Z\" },\n  { user: 1, type: \"order\", ts: \"2026-03-02T08:00:00Z\" },\n  { user: 2, type: \"signup\", ts: \"2026-03-01T09:00:00Z\" },\n  { user: 2, type: \"visit\", ts: \"2026-03-02T09:00:00Z\" },\n  { user: 2, type: \"order\", ts: \"2026-03-03T09:00:00Z\" }\n], \"day\", { by: \"user\", first: \"signup\", returning: \"order\" })",
+   "bind": [],
+   "result": "[\n  {\n    \"cohort\": \"2026-03-01\",\n    \"rates\": [0.0, 0.5, 0.5],\n    \"retained\": [0, 1, 1],\n    \"size\": 2\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The same clicks on another calendar",
+   "text_html": "<p>In UTC the clicks of the sample shop all fall on 6 December. In Auckland, thirteen hours ahead, those after 11:00 UTC fall on the 7th: Ben and Emma come back the next day.</p>",
+   "query": "LET evs = (FOR e IN events RETURN e)\nRETURN {\n  utc: RETENTION(evs, \"day\", { by: \"user\" })[*].retained,\n  auckland: RETENTION(evs, \"day\", { by: \"user\", timezone: \"Pacific/Auckland\" })[*].retained\n}",
+   "bind": [],
+   "result": "{\"auckland\": [[3, 2]], \"utc\": [[3]]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "Without the options",
+   "text_html": "<p>The third argument is not optional: the actor has no default.</p>",
+   "query": "LET evs = (FOR e IN events RETURN e)\nRETURN RETENTION(evs, \"day\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: RETENTION requires 3 arguments: events, period (\"day\", \"week\", \"month\"), options ({by: \"user_id\"} at least)",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FUNNEL",
+   "href": "/docs/sdbql/functions/funnel",
+   "summary": "Counts how many actors reach each step of a sequence of events, in order and within a time window.",
+   "summary_html": "Counts how many actors reach each step of a sequence of events, in order and within a time window."
+  },
+  {
+   "name": "SESSIONIZE",
+   "href": "/docs/sdbql/functions/sessionize",
+   "summary": "Cuts a list of events into sessions wherever more than gap passes between two of them.",
+   "summary_html": "Cuts a list of events into sessions wherever more than <code>gap</code> passes between two of them."
+  },
+  {
+   "name": "TIME_BUCKET",
+   "href": "/docs/sdbql/functions/time_bucket",
+   "summary": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month.",
+   "summary_html": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month."
+  },
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "RESAMPLE",
+  "href": "/docs/sdbql/functions/resample"
+ },
+ "next": {
+  "name": "SESSIONIZE",
+  "href": "/docs/sdbql/functions/sessionize"
+ }
+}

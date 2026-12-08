@@ -1,0 +1,129 @@
+{
+ "name": "ASSERT",
+ "slug": "assert",
+ "category": "logic",
+ "category_title": "Conditions and null handling",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Stops the query with an error when the condition is false or null, and returns true otherwise.",
+ "summary_html": "Stops the query with an error when the condition is false or null, and returns true otherwise.",
+ "signatures": [
+  {
+   "text": "ASSERT(condition, message?)",
+   "html": "<span class=\"sg-fn\">ASSERT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"message\">message</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The assumption. Only <code>false</code> and <code>null</code> make it fail."
+  },
+  {
+   "name": "message",
+   "type": "string",
+   "optional": true,
+   "default": "\"Assertion failed\"",
+   "desc_html": "The text of the error, after <code>ASSERT: </code>."
+  }
+ ],
+ "returns": {
+  "type": "bool",
+  "desc_html": "<code>true</code>, when the query goes on. Otherwise there is no result: the query fails."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>condition</code> holds. When <code>condition</code> is <code>false</code> or <code>null</code>, the query stops and fails with <code>ASSERT: </code> followed by <code>message</code>, or <code>ASSERT: Assertion failed</code> without one. No row is returned.</p>\n<p>Use it to make a query refuse data that breaks an assumption, rather than return a wrong answer quietly: a bind variable out of range, a document that should exist, a total that should balance. Put it in a <a href=\"/docs/sdbql/let\">LET</a> (<code>LET ok = ASSERT(…)</code>) or in a <a href=\"/docs/sdbql/filter\">FILTER</a>, where its <code>true</code> keeps every row.</p>\n<p>The condition is read more strictly than by <a href=\"/docs/sdbql/filter\">FILTER</a> and <a class=\"ref\" href=\"/docs/sdbql/functions/if\"><code>IF</code></a>: only <code>false</code> and <code>null</code> fail. <code>0</code>, <code>\"\"</code>, <code>[]</code> and any other value pass. Compare explicitly (<code>x != 0</code>, <code>LENGTH(x) &gt; 0</code>) to assert on those.</p>",
+ "notes_html": "<ul><li><code>ASSERT(0)</code> and <code>ASSERT(\"\")</code> pass, though <code>0</code> and <code>\"\"</code> are false for <a href=\"/docs/sdbql/filter\">FILTER</a> and <a class=\"ref\" href=\"/docs/sdbql/functions/to_bool\"><code>TO_BOOL</code></a>.</li><li>A <code>message</code> that is not text is ignored: <code>ASSERT(false, 42)</code> fails with <code>ASSERT: Assertion failed</code>. Build the text with <a class=\"ref\" href=\"/docs/sdbql/functions/concat\"><code>CONCAT</code></a> to name the offending value. Arguments after <code>message</code> are ignored.</li><li>Without an argument the query fails with <code>ASSERT requires at least 1 argument</code>.</li><li>In a loop, the first row that fails stops the query; the rows after it are not checked.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> catches the failure: <code>TRY(ASSERT(x &gt; 0, \"…\"), fallback)</code> returns <code>fallback</code> instead of stopping.</li></ul>",
+ "examples": [
+  {
+   "title": "A broken assumption stops the query",
+   "text_html": "<p>Every customer is expected to have a phone number. Dmitri has none.</p>",
+   "query": "FOR c IN customers\n  LET ok = ASSERT(c.phone != null, CONCAT(\"no phone number for \", c._key))\n  RETURN c.phone",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ASSERT: no phone number for dmitri",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Check a bind variable before using it",
+   "text_html": "",
+   "query": "LET ok = ASSERT(@limit >= 1 AND @limit <= 100, \"limit must be between 1 and 100\")\nFOR b IN books\n  SORT b.price DESC\n  LIMIT @limit\n  RETURN b.title",
+   "bind": [
+    {
+     "name": "limit",
+     "value": "500"
+    }
+   ],
+   "result": "",
+   "error": "Query execution error: ASSERT: limit must be between 1 and 100",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Only false and null fail",
+   "text_html": "<p>Unlike <a href=\"/docs/sdbql/filter\">FILTER</a>, <code>ASSERT</code> lets <code>0</code> and <code>\"\"</code> through.</p>",
+   "query": "RETURN [ASSERT(true), ASSERT(0), ASSERT(\"\"), ASSERT([])]",
+   "bind": [],
+   "result": "[true, true, true, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "When the assumption holds",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER ASSERT(o.total >= 0, CONCAT(\"negative total in \", o._key))\n  FILTER o.customer == \"ben\"\n  SORT o._key\n  RETURN {order: o._key, total: o.total}",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o10\", \"total\": 0.2},\n  {\"order\": \"o3\", \"total\": 21.4}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TRY",
+   "href": "/docs/sdbql/functions/try",
+   "summary": "Evaluates an expression and returns fallback, or null, when it fails, instead of stopping the query.",
+   "summary_html": "Evaluates an expression and returns <code>fallback</code>, or null, when it fails, instead of stopping the query."
+  },
+  {
+   "name": "IF",
+   "href": "/docs/sdbql/functions/if",
+   "summary": "Returns then when the condition is true and otherwise when it is not, evaluating only the branch it returns.",
+   "summary_html": "Returns <code>then</code> when the condition is true and <code>otherwise</code> when it is not, evaluating only the branch it returns."
+  },
+  {
+   "name": "IS_NULL",
+   "href": "/docs/sdbql/functions/is_null",
+   "summary": "Returns true when the value is null, which includes a field the document does not have.",
+   "summary_html": "Returns true when the value is null, which includes a field the document does not have."
+  },
+  {
+   "name": "TO_BOOL",
+   "href": "/docs/sdbql/functions/to_bool",
+   "summary": "Converts a value to true or false with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true.",
+   "summary_html": "Converts a value to <code>true</code> or <code>false</code> with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "BLANK_TO_NULL",
+  "href": "/docs/sdbql/functions/blank_to_null"
+ }
+}

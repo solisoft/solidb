@@ -1,0 +1,142 @@
+{
+ "name": "SOME",
+ "slug": "some",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a function answers true for at least one element of an array.",
+ "summary_html": "Tells whether a function answers true for at least one element of an array.",
+ "signatures": [
+  {
+   "text": "SOME(array, predicate)",
+   "html": "<span class=\"sg-fn\">SOME</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to test."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of one element, written <code>x -&gt; condition</code>."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when at least one element passes, <code>false</code> when none does or <code>array</code> is empty."
+ },
+ "description_html": "<p>Returns <code>true</code> as soon as <code>predicate</code> is truthy for an element of <code>array</code>, and <code>false</code> when it is truthy for none. An empty array gives <code>false</code>. <code>null</code>, <code>false</code>, <code>0</code> and <code>\"\"</code> are falsy; anything else is truthy. The predicate is a lambda of one parameter, <code>x -&gt; condition</code>: see <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p><code>SOME</code> is the name to call. <a class=\"ref\" href=\"/docs/sdbql/functions/any\"><code>ANY</code></a> runs the same test, but <code>ANY</code> is a keyword: <code>ANY(array, x -&gt; …)</code> does not parse, and the test is then written <code>ANY x IN array SATISFIES …</code>.</p>\n<p>To test for one given value, <code>value IN array</code> is shorter. For the matching element instead of a yes or no, use <a class=\"ref\" href=\"/docs/sdbql/functions/find_first\"><code>FIND_FIRST</code></a>; for all the matching elements, <a class=\"ref\" href=\"/docs/sdbql/functions/filter\"><code>FILTER</code></a>. <a class=\"ref\" href=\"/docs/sdbql/functions/all\"><code>ALL</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/none\"><code>NONE</code></a> are the two other tests of the family.</p>",
+ "notes_html": "<ul><li>The search stops at the first match. Later elements are not evaluated, so an error they would raise does not surface.</li><li><code>array</code> must be an array. <code>null</code> fails with <code>SOME expects an array as first argument, got Null</code>. In a <a href=\"/docs/sdbql/filter\">FILTER</a> clause that error does not stop the query: the row is dropped. Write <code>SOME(doc.tags ?? [], …)</code> to treat a missing array as empty.</li><li>Without a lambda the call fails with <code>Unknown function: SOME</code>.</li><li><code>SOME</code> is not a <a href=\"/docs/sdbql/collect\">COLLECT</a> aggregate: <code>AGGREGATE x = SOME(…)</code> fails with <code>Unknown aggregate function: SOME</code>. Over the rows of a group, use <a class=\"ref\" href=\"/docs/sdbql/functions/bool_or\"><code>BOOL_OR</code></a>.</li><li>In a pipeline it reads <code>array |&gt; SOME(x -&gt; x &gt; 2)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Is there a number above a threshold",
+   "text_html": "<p>One match, no match, and an empty array.</p>",
+   "query": "RETURN [\n  SOME([1, 2, 3], x -> x > 2),\n  SOME([1, 2, 3], x -> x > 5),\n  SOME([], x -> true)\n]",
+   "bind": [],
+   "result": "[true, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders with a line of several units",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER SOME(o.items, i -> i.qty > 1)\n  SORT o._key\n  RETURN { order: o._key, quantities: o.items[*].qty }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o10\", \"quantities\": [2]},\n  {\"order\": \"o5\", \"quantities\": [4]},\n  {\"order\": \"o7\", \"quantities\": [2]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A flag per customer, on a field that may be null",
+   "text_html": "<p>Farid's <code>tags</code> is <code>null</code>; <code>?? []</code> reads it as an empty array, for which the answer is <code>false</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { customer: c._key, vip: SOME(c.tags ?? [], t -> t == \"vip\") }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"vip\": true},\n  {\"customer\": \"ben\", \"vip\": false},\n  {\"customer\": \"chloe\", \"vip\": true},\n  {\"customer\": \"dmitri\", \"vip\": false},\n  {\"customer\": \"emma\", \"vip\": false},\n  {\"customer\": \"farid\", \"vip\": false}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "The search stops at the first match",
+   "text_html": "<p><code>UPPER(1)</code> would fail, but the first element already answers the question.</p>",
+   "query": "RETURN SOME([\"a\", 1], x -> UPPER(x) == \"A\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null is not an empty array",
+   "text_html": "",
+   "query": "RETURN SOME(null, x -> x > 1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SOME expects an array as first argument, got Null",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ANY",
+   "href": "/docs/sdbql/functions/any",
+   "summary": "Tells whether at least one element of an array satisfies a condition.",
+   "summary_html": "Tells whether at least one element of an array satisfies a condition."
+  },
+  {
+   "name": "ALL",
+   "href": "/docs/sdbql/functions/all",
+   "summary": "Tells whether a function answers true for every element of an array.",
+   "summary_html": "Tells whether a function answers true for every element of an array."
+  },
+  {
+   "name": "NONE",
+   "href": "/docs/sdbql/functions/none",
+   "summary": "Tells whether a function answers true for no element of an array.",
+   "summary_html": "Tells whether a function answers true for no element of an array."
+  },
+  {
+   "name": "FIND_FIRST",
+   "href": "/docs/sdbql/functions/find_first",
+   "summary": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test.",
+   "summary_html": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test."
+  },
+  {
+   "name": "FILTER",
+   "href": "/docs/sdbql/functions/filter",
+   "summary": "Returns the elements of an array for which a function answers true.",
+   "summary_html": "Returns the elements of an array for which a function answers true."
+  }
+ ],
+ "prev": {
+  "name": "SCAN",
+  "href": "/docs/sdbql/functions/scan"
+ },
+ "next": {
+  "name": "SORT_BY",
+  "href": "/docs/sdbql/functions/sort_by"
+ }
+}

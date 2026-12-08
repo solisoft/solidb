@@ -1,0 +1,130 @@
+{
+ "name": "SESSIONIZE",
+ "slug": "sessionize",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Cuts a list of events into sessions wherever more than gap passes between two of them.",
+ "summary_html": "Cuts a list of events into sessions wherever more than <code>gap</code> passes between two of them.",
+ "signatures": [
+  {
+   "text": "SESSIONIZE(events, gap, time_path?)",
+   "html": "<span class=\"sg-fn\">SESSIONIZE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"events\">events</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"gap\">gap</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"time_path\">time_path</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "events",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The events, objects with a time."
+  },
+  {
+   "name": "gap",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The longest pause within a session: an interval such as <code>\"30m\"</code>, or milliseconds."
+  },
+  {
+   "name": "time_path",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "Where each event keeps its time, as a dotted path. By default the first of <code>t</code>, <code>ts</code>, <code>time</code> and <code>at</code>."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "<code>[{ start, end, duration, count, events }, …]</code> in time order. <code>[]</code> when no event has a time; <code>null</code> when <code>events</code> is <code>null</code>."
+ },
+ "description_html": "<p>Sorts <code>events</code> by time and starts a new session wherever the time since the previous event is more than <code>gap</code>. Returns one object per session, in time order:</p>\n<table><thead><tr><th>Field</th><th>Holds</th></tr></thead><tbody><tr><td><code>start</code></td><td>the time of the first event, as stored</td></tr><tr><td><code>end</code></td><td>the time of the last event, as stored</td></tr><tr><td><code>duration</code></td><td><code>end</code> minus <code>start</code>, in milliseconds</td></tr><tr><td><code>count</code></td><td>the number of events</td></tr><tr><td><code>events</code></td><td>the events themselves, in time order</td></tr></tbody></table>\n<p><code>gap</code> is an interval (<code>\"30m\"</code>, <code>\"1h\"</code>, <code>\"45s\"</code>) or a number of milliseconds. Two events exactly <code>gap</code> apart stay in the same session.</p>\n<p>The time of an event is read at <code>time_path</code>, a dotted path such as <code>\"meta.at\"</code>; without it, at the first of <code>t</code>, <code>ts</code>, <code>time</code> and <code>at</code> that the event has. A number is milliseconds; text is read as a date.</p>\n<p>The function cuts one list. For sessions per user, gather each user's events with <a href=\"/docs/sdbql/collect\">COLLECT</a> <code>… INTO</code> and call <code>SESSIONIZE</code> on each group.</p>",
+ "notes_html": "<ul><li>An event without a time (no field, or <code>null</code>) is left out of every session.</li><li>A time that is neither a number nor a date fails: <code>SESSIONIZE: event 0 has a time that is neither milliseconds nor a date: \"yesterday\"</code>.</li><li>Events at the same time keep their order in the array.</li><li><code>SESSIONIZE(null, …)</code> is <code>null</code>; <code>[]</code> gives <code>[]</code>. Another first argument fails with <code>SESSIONIZE: expects an array of events</code>.</li><li><code>gap</code> may be <code>0</code>, which splits at every change of time. A negative number fails with <code>SESSIONIZE: the gap is an interval like '30m' or milliseconds &gt;= 0</code>; an interval of months or years is refused.</li><li><code>events</code> holds the whole events: when they are documents, project them first (<code>KEEP(e, \"type\", \"ts\")</code>) or read only the fields you need from each session.</li></ul>",
+ "examples": [
+  {
+   "title": "Split where the pause is longer than five seconds",
+   "text_html": "",
+   "query": "RETURN SESSIONIZE([{ t: 0 }, { t: 1000 }, { t: 9000 }], \"5s\")",
+   "bind": [],
+   "result": "[\n  {\n    \"count\": 2,\n    \"duration\": 1000,\n    \"end\": 1000,\n    \"events\": [{\"t\": 0}, {\"t\": 1000}],\n    \"start\": 0\n  },\n  {\n    \"count\": 1,\n    \"duration\": 0,\n    \"end\": 9000,\n    \"events\": [{\"t\": 9000}],\n    \"start\": 9000\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Visits per user",
+   "text_html": "<p>The clickstream of the sample shop, cut after 30 minutes without a click. Ben came back an hour later to fill his cart; Emma came back to buy something else.</p>",
+   "query": "FOR e IN events\n  COLLECT user = e.user INTO clicks = e\n  SORT user\n  RETURN {\n    user,\n    visits: (\n      FOR s IN SESSIONIZE(clicks, \"30m\")\n        RETURN { minutes: s.duration / 60000, steps: s.events[*].type }\n    )\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"user\": \"ada\",\n    \"visits\": [{\"minutes\": 5, \"steps\": [\"view\", \"add_to_cart\", \"checkout\"]}]\n  },\n  {\n    \"user\": \"ben\",\n    \"visits\": [\n      {\"minutes\": 0.5, \"steps\": [\"view\", \"view\"]},\n      {\"minutes\": 0, \"steps\": [\"add_to_cart\"]}\n    ]\n  },\n  {\n    \"user\": \"emma\",\n    \"visits\": [\n      {\"minutes\": 0.25, \"steps\": [\"view\", \"add_to_cart\"]},\n      {\"minutes\": 1, \"steps\": [\"view\", \"checkout\"]}\n    ]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "Dates as text, at a path of your choice",
+   "text_html": "<p>The time is read at <code>at</code>, a date in text; <code>start</code> and <code>end</code> give it back as stored. The last event has no time and belongs to no session.</p>",
+   "query": "RETURN SESSIONIZE([\n  { at: \"2024-12-06T09:00:00Z\", page: \"home\" },\n  { at: \"2024-12-06T09:20:00Z\", page: \"cart\" },\n  { at: \"2024-12-06T10:30:00Z\", page: \"home\" },\n  { page: \"lost\" }\n], \"30m\", \"at\")[* RETURN { start: CURRENT.start, count: CURRENT.count }]",
+   "bind": [],
+   "result": "[\n  {\"count\": 2, \"start\": \"2024-12-06T09:00:00Z\"},\n  {\"count\": 1, \"start\": \"2024-12-06T10:30:00Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A time that is not a date",
+   "text_html": "",
+   "query": "RETURN SESSIONIZE([{ t: \"yesterday\" }], \"5m\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SESSIONIZE: event 0 has a time that is neither milliseconds nor a date: \"yesterday\"",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MATCH_SEQ",
+   "href": "/docs/sdbql/functions/match_seq",
+   "summary": "Finds, for each user or other key, the events that follow a sequence of steps in order, each within a time limit of the one before.",
+   "summary_html": "Finds, for each user or other key, the events that follow a sequence of steps in order, each within a time limit of the one before."
+  },
+  {
+   "name": "TIME_BUCKET",
+   "href": "/docs/sdbql/functions/time_bucket",
+   "summary": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month.",
+   "summary_html": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  },
+  {
+   "name": "WINDOW_BY",
+   "href": "/docs/sdbql/functions/window_by",
+   "summary": "Sorts an array, within partitions if asked, and numbers its elements in a row_number field.",
+   "summary_html": "Sorts an array, within partitions if asked, and numbers its elements in a <code>row_number</code> field."
+  }
+ ],
+ "prev": {
+  "name": "RETENTION",
+  "href": "/docs/sdbql/functions/retention"
+ },
+ "next": {
+  "name": "TIME_BUCKET",
+  "href": "/docs/sdbql/functions/time_bucket"
+ }
+}

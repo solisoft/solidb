@@ -1,0 +1,142 @@
+{
+ "name": "DEC_ADD",
+ "slug": "dec_add",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function"
+ ],
+ "since": "3.2.0",
+ "summary": "Adds two or more decimals written as text, exactly, and returns the sum as text.",
+ "summary_html": "Adds two or more decimals written as text, exactly, and returns the sum as text.",
+ "signatures": [
+  {
+   "text": "DEC_ADD(a, b, …)",
+   "html": "<span class=\"sg-fn\">DEC_ADD</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first decimal: text such as <code>\"19.90\"</code>, or an integer."
+  },
+  {
+   "name": "b",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to add. Any number of further decimals may follow."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The sum, as text. <code>null</code> when an argument is <code>null</code>."
+ },
+ "description_html": "<p>Returns the exact sum of its arguments, as text. A decimal is written as text (<code>\"19.90\"</code>) or as an integer, never as a float: the digits are added as on paper, so <code>DEC_ADD(\"0.1\", \"0.2\")</code> is <code>\"0.3\"</code> where <code>0.1 + 0.2</code> is <code>0.30000000000000004</code>.</p>\n<p>The sum has as many digits after the point as the operand that has the most: <code>\"19.90\"</code> plus <code>\"0.10\"</code> is <code>\"20.00\"</code>, not <code>\"20\"</code>. Nothing is rounded.</p>\n<p>Use it for money, and for any quantity where a cent must not appear or vanish. <code>+</code> and <a class=\"ref\" href=\"/docs/sdbql/functions/sum\"><code>SUM</code></a> do the same job on floats, which hold <code>0.1</code> only approximately. To add the members of an array or the rows of a group, use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum\"><code>DEC_SUM</code></a>.</p>",
+ "notes_html": "<ul><li>A <code>null</code> argument makes the result <code>null</code>. The operator <code>+</code> reads <code>null</code> as <code>0</code> instead: <code>1 + null</code> is <code>1</code>.</li><li>A float is refused, even one that looks harmless: <code>DEC_ADD(0.1, \"1\")</code> fails. For a value stored as a float, <code>TO_STRING(doc.price)</code> gives its shortest decimal form (<code>12.9</code> becomes <code>\"12.9\"</code>), which is what was typed in most cases.</li><li>Text is read as a decimal when it is made of digits with at most one point, an optional sign in front and an optional exponent: <code>\"19.90\"</code>, <code>\"-3\"</code>, <code>\"+0.5\"</code>, <code>\".5\"</code>, <code>\"1.5e3\"</code>. Spaces around it are ignored. Anything else fails with <code>'…' is not a decimal</code>: <code>\"1,5\"</code>, <code>\"1 000\"</code>, <code>\"$5\"</code>, an empty string. Booleans, arrays and objects fail too.</li><li>An operand equal to zero does not count for the number of digits: <code>DEC_ADD(\"0.00\", \"5\")</code> is <code>\"5\"</code>, not <code>\"5.00\"</code>. Pass the sum to <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> when the number of decimals matters.</li><li>A decimal holds 28 significant digits, at most 28 of them after the point. A sum whose whole part is too large for that fails with <code>the result needs more than 28 significant digits</code>. A sum that only has too many digits after the point loses the last ones, without an error: <code>DEC_ADD(\"1000000000000000000000000000\", \"0.001\")</code> is <code>\"1000000000000000000000000000.0\"</code>.</li><li>The result is text. Compare two results with <a class=\"ref\" href=\"/docs/sdbql/functions/dec_cmp\"><code>DEC_CMP</code></a> and sort them with <a class=\"ref\" href=\"/docs/sdbql/functions/dec_key\"><code>DEC_KEY</code></a>: as text, <code>\"100.00\"</code> comes before <code>\"9.00\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Ten cents and twenty cents",
+   "text_html": "<p>The same addition on decimals and on floats.</p>",
+   "query": "RETURN [DEC_ADD(\"0.1\", \"0.2\"), 0.1 + 0.2]",
+   "bind": [],
+   "result": "[\"0.3\", 0.30000000000000004]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Add a delivery fee to each order",
+   "text_html": "<p><code>amount</code> is the order total kept as decimal text. The result keeps its two decimals, also when it is a whole number.</p>",
+   "query": "FOR o IN orders\n  FILTER o.customer == \"ada\"\n  SORT o.placed_at\n  RETURN { order: o._key, amount: o.amount, with_delivery: DEC_ADD(o.amount, \"3.90\") }",
+   "bind": [],
+   "result": "[\n  {\"amount\": \"32.30\", \"order\": \"o1\", \"with_delivery\": \"36.20\"},\n  {\"amount\": \"14.00\", \"order\": \"o2\", \"with_delivery\": \"17.90\"},\n  {\"amount\": \"0.10\", \"order\": \"o9\", \"with_delivery\": \"4.00\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Several operands, integers and null",
+   "text_html": "<p>The sum takes the longest scale among its operands. An integer needs no quotes. One <code>null</code> gives <code>null</code>.</p>",
+   "query": "RETURN [\n  DEC_ADD(\"19.90\", \"0.10\"),\n  DEC_ADD(\"1\", 2, \"-0.5\"),\n  DEC_ADD(\"1.5e3\", \"+1\"),\n  DEC_ADD(\"1\", null)\n]",
+   "bind": [],
+   "result": "[\"20.00\", \"2.5\", \"1501\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A total stored as a float",
+   "text_html": "<p><code>total</code> holds the same sums as <code>amount</code>, as floats. <code>TO_STRING</code> turns each one into the decimal a person reads.</p>",
+   "query": "LET a = DOCUMENT(\"orders/o9\"), b = DOCUMENT(\"orders/o10\")\nRETURN {\n  floats: a.total + b.total,\n  from_floats: DEC_ADD(TO_STRING(a.total), TO_STRING(b.total)),\n  from_text: DEC_ADD(a.amount, b.amount)\n}",
+   "bind": [],
+   "result": "{\"floats\": 0.30000000000000004, \"from_floats\": \"0.3\", \"from_text\": \"0.30\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A float is refused",
+   "text_html": "",
+   "query": "RETURN DEC_ADD(0.1, \"1\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_ADD: 0.1 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(0.1) to take the float's shortest form",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_SUB",
+   "href": "/docs/sdbql/functions/dec_sub",
+   "summary": "Subtracts one decimal written as text from another, exactly, and returns the difference as text.",
+   "summary_html": "Subtracts one decimal written as text from another, exactly, and returns the difference as text."
+  },
+  {
+   "name": "DEC_SUM",
+   "href": "/docs/sdbql/functions/dec_sum",
+   "summary": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+   "summary_html": "Adds up decimals written as text, exactly: the members of an array or the rows of a group."
+  },
+  {
+   "name": "DEC_MUL",
+   "href": "/docs/sdbql/functions/dec_mul",
+   "summary": "Multiplies two or more decimals written as text, exactly, and returns the product as text.",
+   "summary_html": "Multiplies two or more decimals written as text, exactly, and returns the product as text."
+  },
+  {
+   "name": "DEC_ROUND",
+   "href": "/docs/sdbql/functions/dec_round",
+   "summary": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given.",
+   "summary_html": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given."
+  },
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  }
+ ],
+ "prev": {
+  "name": "DEC_ABS",
+  "href": "/docs/sdbql/functions/dec_abs"
+ },
+ "next": {
+  "name": "DEC_AVG",
+  "href": "/docs/sdbql/functions/dec_avg"
+ }
+}

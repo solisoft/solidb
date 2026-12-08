@@ -1,0 +1,127 @@
+{
+ "name": "BIT_NOT",
+ "slug": "bit_not",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Flips every bit of an integer.",
+ "summary_html": "Flips every bit of an integer.",
+ "signatures": [
+  {
+   "text": "BIT_NOT(value)",
+   "html": "<span class=\"sg-fn\">BIT_NOT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "BIT_NEGATE"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An integer."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The integer with every bit flipped, equal to <code>-value - 1</code>. <code>null</code> when <code>value</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the integer whose bits are the opposite of those of <code>value</code>: every 1 becomes 0 and every 0 becomes 1, over the 64 bits of a signed integer.</p>\n<p>Read as a number, the result is <code>-value - 1</code>: <code>BIT_NOT(5)</code> is <code>-6</code>, <code>BIT_NOT(0)</code> is <code>-1</code>, and applying it twice gives the value back.</p>\n<p>On its own the result is rarely what you want. It is the mask that clears bits: <code>BIT_AND(perms, BIT_NOT(2))</code> removes the flag worth 2 from <code>perms</code> and keeps all the others. To get the complement within a few bits only, mask the result: <code>BIT_AND(BIT_NOT(5), 255)</code> is <code>250</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A fraction or text fails the query. The message names the function <code>BIT_NEGATE</code> whichever name was used: <code>BIT_NEGATE: argument must be an integer</code>.</li><li>A float with no fractional part, such as <code>5.0</code>, is read as the integer.</li><li>It is a function only. In <code>COLLECT … AGGREGATE</code> it fails with <code>Unknown aggregate function: BIT_NOT</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Flip the bits of a number",
+   "text_html": "",
+   "query": "RETURN BIT_NOT(5)",
+   "bind": [],
+   "result": "-6",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Revoke a permission",
+   "text_html": "<p>Permissions kept as one number: 1 to read, 2 to write, 4 to administer. <code>BIT_NOT(2)</code> has every bit set except the write bit, so <code>BIT_AND</code> with it clears that bit and nothing else.</p>",
+   "query": "LET staff = [\n  { name: \"Ada\", perms: 7 },\n  { name: \"Ben\", perms: 3 },\n  { name: \"Dmitri\", perms: 5 }\n]\nFOR s IN staff\n  RETURN { name: s.name, before: s.perms, after: BIT_AND(s.perms, BIT_NOT(2)) }",
+   "bind": [],
+   "result": "[\n  {\"after\": 5, \"before\": 7, \"name\": \"Ada\"},\n  {\"after\": 1, \"before\": 3, \"name\": \"Ben\"},\n  {\"after\": 5, \"before\": 5, \"name\": \"Dmitri\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The complement within one byte",
+   "text_html": "<p>Masked with 255, only the low eight bits of the result remain.</p>",
+   "query": "RETURN BIT_AND(BIT_NOT(5), 255)",
+   "bind": [],
+   "result": "250",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Zero, minus one, twice in a row, and null",
+   "text_html": "",
+   "query": "RETURN [BIT_NOT(0), BIT_NOT(-1), BIT_NOT(BIT_NOT(42)), BIT_NOT(null)]",
+   "bind": [],
+   "result": "[-1, 0, 42, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A fraction is refused, under the name BIT_NEGATE",
+   "text_html": "",
+   "query": "RETURN BIT_NOT(1.5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: BIT_NEGATE: argument must be an integer",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BIT_AND",
+   "href": "/docs/sdbql/functions/bit_and",
+   "summary": "Returns the bits set in both of two integers, or in every integer of a group.",
+   "summary_html": "Returns the bits set in both of two integers, or in every integer of a group."
+  },
+  {
+   "name": "BIT_OR",
+   "href": "/docs/sdbql/functions/bit_or",
+   "summary": "Returns the bits set in either of two integers, or in any integer of a group.",
+   "summary_html": "Returns the bits set in either of two integers, or in any integer of a group."
+  },
+  {
+   "name": "BIT_XOR",
+   "href": "/docs/sdbql/functions/bit_xor",
+   "summary": "Returns the bits set in exactly one of two integers, or in an odd number of the integers of a group.",
+   "summary_html": "Returns the bits set in exactly one of two integers, or in an odd number of the integers of a group."
+  },
+  {
+   "name": "BIT_SHIFT_LEFT",
+   "href": "/docs/sdbql/functions/bit_shift_left",
+   "summary": "Moves the bits of an integer to the left, which multiplies it by a power of two.",
+   "summary_html": "Moves the bits of an integer to the left, which multiplies it by a power of two."
+  }
+ ],
+ "prev": {
+  "name": "BIT_AND",
+  "href": "/docs/sdbql/functions/bit_and"
+ },
+ "next": {
+  "name": "BIT_OR",
+  "href": "/docs/sdbql/functions/bit_or"
+ }
+}

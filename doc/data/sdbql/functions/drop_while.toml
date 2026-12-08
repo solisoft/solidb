@@ -1,0 +1,106 @@
+name = "DROP_WHILE"
+category = "lambda"
+signature = "DROP_WHILE(array, predicate)"
+summary = "Returns an array without its leading elements, starting at the first one for which a function answers false."
+see_also = ["TAKE_WHILE", "FIND_INDEX", "DROP", "FILTER", "SLICE"]
+
+description = '''
+Calls `predicate` on the elements of `array` in order and leaves them out as long as the result is truthy. The first element for which it is falsy is returned with everything after it, whatever the predicate would say of those later elements: it is not called on them. `null`, `false`, `0` and `""` are falsy; anything else is truthy, an empty array or object included. The predicate is a lambda of one parameter, `x -> condition`: see [[lambdas]].
+
+It is the other half of [[TAKE_WHILE]], which returns the elements `DROP_WHILE` leaves out: the two results, one after the other, are the array again. Like it, `DROP_WHILE` is for arrays whose order means something: the events of a visit from the first add to cart on, the lines of a file after its header, the readings of a sensor once it has warmed up.
+
+It is not [[FILTER]] with the condition reversed. `FILTER(array, x -> NOT (x < 3))` removes every element below 3; `DROP_WHILE(array, x -> x < 3)` removes the leading ones only and keeps those that come later. [[DROP]] leaves out a number of elements instead of deciding on a condition. In a pipeline it reads `array |> DROP_WHILE(x -> x < 3)`.
+'''
+
+notes = '''
+- `array` must be an array. `null` fails with `DROP_WHILE expects an array as first argument, got Null`, a text with `DROP_WHILE expects an array as first argument, got String("abc")`. In a [[filter]] clause that error does not stop the query: the row is dropped. Give an attribute that may be missing a fallback: `DROP_WHILE(doc.tags ?? [], …)`.
+- Without a lambda the call fails with `DROP_WHILE takes an array and a lambda: DROP_WHILE(array, x -> condition)`. To leave out the first `n` elements, use [[DROP]].
+- An empty array gives `[]`. When every element passes the test the result is `[]`; when the first one fails it, the whole array comes back.
+- The predicate is not called after the first element that fails the test, so an error it would raise further on does not surface. An error raised before that point fails the call.
+- The predicate receives the element and nothing else: there is no parameter for the position.
+- The elements come back as they are, and `array` is not modified.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to read from its start. `null` is refused."
+
+[[params]]
+name = "predicate"
+type = "lambda"
+desc = "A function of one element, written `x -> condition`. Elements are left out while the result is truthy."
+
+[returns]
+type = "array"
+desc = "The first element that fails the test and all those after it, in the order of `array`. Empty when every element passes. Never `null`."
+
+[[examples]]
+title = "Everything from the first number that is not below 3"
+text = "The `1` and the `2` at the end stay: once an element has failed the test, nothing more is left out."
+query = '''
+RETURN DROP_WHILE([1, 2, 5, 1, 2], x -> x < 3)
+'''
+result = '''
+[5, 1, 2]
+'''
+
+[[examples]]
+title = "Skip the comment lines at the top of a file"
+text = "The lines of a pasted export. The comment further down is data by then, and stays."
+query = '''
+LET lines = ["# exported 2024-12-06", "# shop: lyon", "sku,qty", "dune,1", "# returned", "hobbit,2"]
+RETURN DROP_WHILE(lines, l -> STARTS_WITH(l, "#"))
+'''
+result = '''
+["sku,qty", "dune,1", "# returned", "hobbit,2"]
+'''
+
+[[examples]]
+title = "What each visitor did from the first add to cart on"
+text = "The clickstream of the sample shop, one visitor at a time, in the order of the events."
+query = '''
+FOR user IN ["ada", "ben", "emma"]
+  LET steps = (FOR e IN events FILTER e.user == user SORT e.ts RETURN e.type)
+  RETURN { user, steps, from_cart: DROP_WHILE(steps, t -> t != "add_to_cart") }
+'''
+result = '''
+[
+  {
+    "from_cart": ["add_to_cart", "checkout"],
+    "steps": ["view", "add_to_cart", "checkout"],
+    "user": "ada"
+  },
+  {
+    "from_cart": ["add_to_cart"],
+    "steps": ["view", "view", "add_to_cart"],
+    "user": "ben"
+  },
+  {
+    "from_cart": ["add_to_cart", "view", "checkout"],
+    "steps": ["view", "add_to_cart", "view", "checkout"],
+    "user": "emma"
+  }
+]
+'''
+
+[[examples]]
+title = "The two halves make the array again"
+text = "`TAKE_WHILE` returns the head and `DROP_WHILE` the tail, cut at the same element."
+query = '''
+LET a = [1, 2, 5, 1, 2]
+LET head = TAKE_WHILE(a, x -> x < 3)
+LET tail = DROP_WHILE(a, x -> x < 3)
+RETURN { head, tail, whole_again: APPEND(head, tail) == a }
+'''
+result = '''
+{"head": [1, 2], "tail": [5, 1, 2], "whole_again": true}
+'''
+
+[[examples]]
+title = "A number is not a condition"
+text = "To leave out the first two elements, that is `DROP(array, 2)`."
+query = '''
+RETURN DROP_WHILE([1, 2, 3], 2)
+'''
+error = "Query execution error: DROP_WHILE takes an array and a lambda: DROP_WHILE(array, x -> condition)"

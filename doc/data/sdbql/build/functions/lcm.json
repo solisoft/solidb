@@ -1,0 +1,126 @@
+{
+ "name": "LCM",
+ "slug": "lcm",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Returns the least common multiple of two or more integers.",
+ "summary_html": "Returns the least common multiple of two or more integers.",
+ "signatures": [
+  {
+   "text": "LCM(a, b, …)",
+   "html": "<span class=\"sg-fn\">LCM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An integer. Its sign is ignored."
+  },
+  {
+   "name": "b",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A second integer. Any number of further integers may follow."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The least common multiple, as a non-negative integer. <code>0</code> when an argument is <code>0</code>, <code>null</code> when an argument is <code>null</code>."
+ },
+ "description_html": "<p>Returns the smallest positive integer that every argument divides. Signs are ignored: <code>LCM(-4, 6)</code> is <code>12</code>. As soon as one argument is <code>0</code>, the result is <code>0</code>.</p>\n<p>Use it to find when cycles of different lengths meet again, or the common denominator of several fractions.</p>",
+ "notes_html": "<ul><li>A <code>null</code> argument gives <code>null</code>.</li><li>A fraction, text or a boolean fails the query with <code>LCM: arguments must be integers</code>. A float with no fractional part, such as <code>2.0</code>, is read as the integer.</li><li>The result grows fast. It may go up to 18446744073709551615 (64 bits, unsigned): <code>LCM(4294967296, 4294967295)</code> is <code>18446744069414584320</code>. Beyond that the query fails with <code>LCM: result overflows</code>.</li><li>A result above 9223372036854775807 comes back exact, but it is the end of the road: arithmetic turns it into a float, and the integer functions (<a class=\"ref\" href=\"/docs/sdbql/functions/gcd\"><code>GCD</code></a>, <code>LCM</code> itself, the <code>BIT_</code> functions) read it as 9223372036854775807.</li><li>It needs at least two arguments. An array is one argument, not a list of values: fold it with <code>REDUCE(periods, (acc, x) -&gt; LCM(acc, x), 1)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The least common multiple of two numbers",
+   "text_html": "",
+   "query": "RETURN LCM(4, 6)",
+   "bind": [],
+   "result": "12",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "When two schedules fall on the same day again",
+   "text_html": "<p>A supplier delivers every 6 days and the shop counts its stock every 10 days. Both happened on 6 December.</p>",
+   "query": "LET every = LCM(6, 10)\nRETURN { every_days: every, next: DATE_ADD(\"2024-12-06T00:00:00Z\", every, \"days\") }",
+   "bind": [],
+   "result": "{\"every_days\": 30, \"next\": \"2025-01-05T00:00:00.000Z\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A common denominator to add two fractions",
+   "text_html": "<p>1/4 + 1/6, with both fractions brought to the denominator <code>LCM(4, 6)</code>.</p>",
+   "query": "LET d = LCM(4, 6)\nRETURN CONCAT(d / 4 + d / 6, \"/\", d)",
+   "bind": [],
+   "result": "\"5/12\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "More than two values, zero, a negative number and null",
+   "text_html": "",
+   "query": "RETURN [LCM(4, 6, 10), LCM(0, 6), LCM(-4, 6), LCM(4, null)]",
+   "bind": [],
+   "result": "[60, 0, 12, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A result that does not fit in 64 bits",
+   "text_html": "",
+   "query": "RETURN LCM(9223372036854775807, 9223372036854775806)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: LCM: result overflows",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GCD",
+   "href": "/docs/sdbql/functions/gcd",
+   "summary": "Returns the greatest common divisor of two or more integers.",
+   "summary_html": "Returns the greatest common divisor of two or more integers."
+  },
+  {
+   "name": "MOD",
+   "href": "/docs/sdbql/functions/mod",
+   "summary": "Returns the remainder of dividing one number by another, as a float.",
+   "summary_html": "Returns the remainder of dividing one number by another, as a float."
+  },
+  {
+   "name": "REDUCE",
+   "href": "/docs/sdbql/functions/reduce",
+   "summary": "Folds an array into one value by applying a function to an accumulator and each element in turn.",
+   "summary_html": "Folds an array into one value by applying a function to an accumulator and each element in turn."
+  }
+ ],
+ "prev": {
+  "name": "IN_RANGE",
+  "href": "/docs/sdbql/functions/in_range"
+ },
+ "next": {
+  "name": "LEAST",
+  "href": "/docs/sdbql/functions/least"
+ }
+}

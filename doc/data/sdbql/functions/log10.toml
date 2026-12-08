@@ -1,0 +1,69 @@
+name = "LOG10"
+category = "numeric"
+signature = "LOG10(number)"
+summary = "Returns the base-10 logarithm of a positive number."
+see_also = ["LOG", "LOG2", "POW", "WIDTH_BUCKET"]
+
+description = '''
+Returns the power 10 must be raised to in order to give `number`, as a float: `LOG10(1000)` is `3.0` and `LOG10(0.001)` is `-3.0`. Its whole part is the order of magnitude of the value, so `FLOOR(LOG10(n)) + 1` is the number of digits of a positive whole number.
+
+On an exact power of ten the result is exact. `LOG(1000) / LOG(10)` is not: it gives `2.9999999999999996`, and a [[FLOOR]] on it lands one magnitude too low.
+'''
+
+notes = '''
+- Zero and negative numbers fail with `LOG10: argument must be positive`.
+- `null`, text, booleans, arrays and objects fail with `LOG10: argument must be a number`.
+- `POW(10, x)` undoes it.
+- This is what PostgreSQL calls `LOG(x)`. Here [[LOG]] is the natural logarithm.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "A number above zero."
+
+[returns]
+type = "number"
+desc = "The base-10 logarithm, as a float. Never `null`: `null`, zero and negative arguments are errors."
+
+[[examples]]
+title = "Powers of ten, and a value between them"
+query = '''
+RETURN [LOG10(1000), LOG10(1), LOG10(0.001), LOG10(2)]
+'''
+result = '''
+[3.0, 0.0, -3.0, 0.3010299956639812]
+'''
+
+[[examples]]
+title = "Orders by order of magnitude"
+text = "Magnitude -1 holds the totals in tenths, 0 the totals from 1 to 9.99, 1 the totals from 10 to 99.99."
+query = '''
+FOR o IN orders
+  COLLECT magnitude = FLOOR(LOG10(o.total)) WITH COUNT INTO n
+  SORT magnitude
+  RETURN { magnitude, orders: n }
+'''
+result = '''
+[
+  {"magnitude": -1.0, "orders": 2},
+  {"magnitude": 0.0, "orders": 2},
+  {"magnitude": 1.0, "orders": 6}
+]
+'''
+
+[[examples]]
+title = "Exact on a power of ten, where dividing two logarithms is not"
+query = '''
+RETURN [LOG10(1000), LOG(1000) / LOG(10), FLOOR(LOG(1000) / LOG(10))]
+'''
+result = '''
+[3.0, 2.9999999999999996, 2.0]
+'''
+
+[[examples]]
+title = "A negative number fails the query"
+query = '''
+RETURN LOG10(-5)
+'''
+error = "Query execution error: LOG10: argument must be positive"

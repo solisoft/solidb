@@ -1,0 +1,122 @@
+{
+ "name": "DEGREES",
+ "slug": "degrees",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Converts an angle from radians to degrees.",
+ "summary_html": "Converts an angle from radians to degrees.",
+ "signatures": [
+  {
+   "text": "DEGREES(radians)",
+   "html": "<span class=\"sg-fn\">DEGREES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"radians\">radians</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "DEG"
+ ],
+ "params": [
+  {
+   "name": "radians",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An angle in radians."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The angle in degrees, as a float. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns <code>radians</code> multiplied by 180 / π, as a float: <code>DEGREES(PI())</code> is <code>180.0</code>. One radian is about 57.3 degrees.</p>\n<p>The inverse trigonometric functions (<a class=\"ref\" href=\"/docs/sdbql/functions/asin\"><code>ASIN</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/acos\"><code>ACOS</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/atan\"><code>ATAN</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/atan2\"><code>ATAN2</code></a>) answer in radians. <code>DEGREES</code> is the last step that turns their answer into an angle people read.</p>",
+ "notes_html": "<ul><li>The result is not brought back into a turn: <code>DEGREES(3 * PI())</code> is <code>540.0</code>. Use <code>MOD(angle, 360)</code> for that.</li><li>A conversion can leave float noise in the last digit: <code>DEGREES(PI() / 6)</code> is <code>29.999999999999996</code>. Round the result for display.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>DEGREES: argument must be a number</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Half a turn, a quarter turn, one radian",
+   "text_html": "",
+   "query": "RETURN [DEGREES(PI()), DEGREES(PI() / 2), DEGREES(1)]",
+   "bind": [],
+   "result": "[180.0, 90.0, 57.29577951308232]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Read the answer of an inverse function",
+   "text_html": "<p>The angle whose sine is 0.5 is 30 degrees, give or take the last digit of a float.</p>",
+   "query": "RETURN [DEGREES(ATAN2(1, 1)), DEGREES(ASIN(0.5)), ROUND(DEGREES(ASIN(0.5)), 9)]",
+   "bind": [],
+   "result": "[45.0, 30.000000000000004, 30.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "More than a turn stays more than 360",
+   "text_html": "",
+   "query": "RETURN [DEGREES(3 * PI()), MOD(DEGREES(3 * PI()), 360), DEGREES(-PI())]",
+   "bind": [],
+   "result": "[540.0, 180.0, -180.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text is refused",
+   "text_html": "",
+   "query": "RETURN DEGREES(\"3.14\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEGREES: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RADIANS",
+   "href": "/docs/sdbql/functions/radians",
+   "summary": "Converts an angle from degrees to radians.",
+   "summary_html": "Converts an angle from degrees to radians."
+  },
+  {
+   "name": "PI",
+   "href": "/docs/sdbql/functions/pi",
+   "summary": "Returns the constant π, 3.141592653589793.",
+   "summary_html": "Returns the constant π, 3.141592653589793."
+  },
+  {
+   "name": "ATAN2",
+   "href": "/docs/sdbql/functions/atan2",
+   "summary": "Returns the angle, in radians, of the point (x, y) seen from the origin.",
+   "summary_html": "Returns the angle, in radians, of the point (x, y) seen from the origin."
+  },
+  {
+   "name": "ASIN",
+   "href": "/docs/sdbql/functions/asin",
+   "summary": "Returns the angle, in radians, whose sine is the given number.",
+   "summary_html": "Returns the angle, in radians, whose sine is the given number."
+  },
+  {
+   "name": "ACOS",
+   "href": "/docs/sdbql/functions/acos",
+   "summary": "Returns the angle, in radians, whose cosine is the given number.",
+   "summary_html": "Returns the angle, in radians, whose cosine is the given number."
+  }
+ ],
+ "prev": {
+  "name": "DECAY_LINEAR",
+  "href": "/docs/sdbql/functions/decay_linear"
+ },
+ "next": {
+  "name": "E",
+  "href": "/docs/sdbql/functions/e"
+ }
+}

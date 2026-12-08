@@ -1,0 +1,142 @@
+{
+ "name": "STRIP_HTML",
+ "slug": "strip_html",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the text of an HTML fragment as a browser would show it: tags removed, character references decoded, blocks on lines of their own.",
+ "summary_html": "Returns the text of an HTML fragment as a browser would show it: tags removed, character references decoded, blocks on lines of their own.",
+ "signatures": [
+  {
+   "text": "STRIP_HTML(html)",
+   "html": "<span class=\"sg-fn\">STRIP_HTML</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"html\">html</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "html",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The HTML to read: a fragment or a whole document."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text, its lines separated by <code>\\n</code>. <code>null</code> when <code>html</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the text of <code>html</code> without its markup. Character references are decoded: <code>&amp;amp;</code> becomes <code>&amp;</code>, <code>&amp;eacute;</code> and <code>&amp;#233;</code> become <code>é</code>, <code>&amp;nbsp;</code> becomes a plain space. The layout of the page becomes line breaks:</p>\n<table><thead><tr><th>In the HTML</th><th>In the text</th></tr></thead><tbody><tr><td><code>p</code>, <code>h1</code> to <code>h6</code>, <code>blockquote</code>, <code>pre</code>, <code>ul</code>, <code>ol</code>, <code>dl</code>, <code>table</code>, <code>section</code>, <code>article</code></td><td>Lines of their own, with an empty line after them.</td></tr><tr><td><code>div</code>, <code>li</code>, <code>tr</code>, <code>dt</code>, <code>dd</code>, <code>hr</code>, <code>header</code>, <code>footer</code>, <code>nav</code>, <code>aside</code>, <code>main</code>, <code>figure</code>, <code>figcaption</code>, <code>form</code>, <code>fieldset</code>, <code>legend</code>, <code>address</code>, <code>details</code>, <code>summary</code>, <code>option</code>, <code>caption</code>, <code>thead</code>, <code>tbody</code>, <code>tfoot</code>, <code>title</code>, <code>head</code>, <code>body</code>, <code>html</code></td><td>Lines of their own.</td></tr><tr><td><code>br</code></td><td>A line break.</td></tr><tr><td><code>td</code>, <code>th</code></td><td>A space before the next cell.</td></tr><tr><td><code>script</code>, <code>style</code>, a comment</td><td>Nothing. The content goes with the tag.</td></tr><tr><td>Any other tag</td><td>Nothing. The tag goes and its content stays.</td></tr></tbody></table>\n<p>Whitespace in the source counts as it does in a browser: a line break is a space, and a run of spaces is one space. The result has no space at either end of a line, never two empty lines in a row, and no empty line at its start or end.</p>\n<p>Use it to get the text to search or count, to cut with <a class=\"ref\" href=\"/docs/sdbql/functions/text_chunk\"><code>TEXT_CHUNK</code></a> before computing embeddings, or to show as a preview with <a class=\"ref\" href=\"/docs/sdbql/functions/truncate_text\"><code>TRUNCATE_TEXT</code></a>.</p>\n<div class=\"ref-note\"><p><code>STRIP_HTML</code> reads HTML; it does not make text safe to show. Its result is plain text in which <code>&amp;lt;script&amp;gt;</code> has become <code>&lt;script&gt;</code>. Text that goes into a page is escaped with <code>SANITIZE(text, \"html\")</code>: see <a class=\"ref\" href=\"/docs/sdbql/functions/sanitize\"><code>SANITIZE</code></a>.</p></div>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. An empty text gives <code>\"\"</code>.</li><li>A value that is not text fails with <code>STRIP_HTML: the argument must be text, not number</code>.</li><li>A tag that is never closed takes the rest of the text with it: <code>STRIP_HTML(\"Total: 5 &lt;b\")</code> is <code>\"Total: 5\"</code>. So does a comment or a <code>script</code> element left open.</li><li>A <code>&lt;</code> opens a tag only when a letter, <code>/</code>, <code>!</code> or <code>?</code> follows it. <code>1 &lt; 2</code> is kept as written; <code>a&lt;b and c&gt;d</code> loses <code>&lt;b and c&gt;</code>.</li><li>118 named references are known: the accented Latin letters, quotes and dashes, currency signs, common symbols and arrows. Their names are case-sensitive. Any other name stays as written (<code>&amp;hearts;</code>, <code>&amp;AMP;</code>), and so does a reference without its semicolon (<code>&amp;amp</code>). A numeric reference reaches every character: <code>&amp;#9829;</code> gives <code>♥</code>.</li><li>References are decoded once: <code>&amp;amp;lt;</code> gives <code>&amp;lt;</code>.</li><li>Attributes go with their tag. The <code>alt</code> of an image and the <code>href</code> of a link leave nothing in the text.</li><li>Only <code>script</code>, <code>style</code> and comments lose their content. The text of <code>title</code>, <code>textarea</code>, <code>noscript</code> and <code>template</code> is kept, although a browser does not show all of them.</li><li>Line breaks inside <code>pre</code> become spaces, as anywhere else: <code>STRIP_HTML(\"&lt;pre&gt;line 1\\n  line 2&lt;/pre&gt;\")</code> is <code>\"line 1 line 2\"</code>.</li><li>A tag that is not in the table leaves no space behind: <code>&lt;p&gt;Hello&lt;span&gt;World&lt;/span&gt;&lt;/p&gt;</code> gives <code>\"HelloWorld\"</code>.</li><li>The <code>\"strip_html\"</code> option of <a class=\"ref\" href=\"/docs/sdbql/functions/sanitize\"><code>SANITIZE</code></a> removes the tags and does nothing else: it keeps the content of <code>script</code> and <code>style</code>, decodes no reference and adds no line break.</li></ul>",
+ "examples": [
+  {
+   "title": "The text of a fragment",
+   "text_html": "<p>The paragraph is followed by an empty line, each list item is a line, and the script leaves nothing.</p>",
+   "query": "RETURN STRIP_HTML(\"<p>Hello <b>world</b> &amp; co.</p><script>alert(1)</script><ul><li>one</li><li>two</li></ul>\")",
+   "bind": [],
+   "result": "\"Hello world & co.\\n\\none\\ntwo\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "From stored pages to pieces ready to embed",
+   "text_html": "<p>The empty lines that <code>STRIP_HTML</code> leaves after headings and paragraphs are the paragraph breaks <a class=\"ref\" href=\"/docs/sdbql/functions/text_chunk\"><code>TEXT_CHUNK</code></a> prefers to cut at.</p>",
+   "query": "LET pages = [\n  { slug: \"returns\", html: \"<h1>Returns</h1><p>Send it back within <b>30&nbsp;days</b>.</p><ul><li>Unread books</li><li>Original receipt</li></ul>\" },\n  { slug: \"contact\", html: \"<h1>Contact</h1><p>Write to us:<br>hello@example.com</p><script>track('contact')</script>\" }\n]\nFOR p IN pages\n  LET text = STRIP_HTML(p.html)\n  RETURN { slug: p.slug, words: WORD_COUNT(text), pieces: TEXT_CHUNK(text, 40) }",
+   "bind": [],
+   "result": "[\n  {\n    \"pieces\": [\n      \"Returns\\n\\nSend it back within 30 days.\",\n      \"Unread books\\nOriginal receipt\"\n    ],\n    \"slug\": \"returns\",\n    \"words\": 11\n  },\n  {\n    \"pieces\": [\"Contact\\n\\nWrite to us:\\nhello@example.com\"],\n    \"slug\": \"contact\",\n    \"words\": 5\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Character references, known and unknown",
+   "text_html": "<p>Named, decimal and hexadecimal references are decoded. A reference without its semicolon and a name the function does not know stay as written.</p>",
+   "query": "RETURN [\n  STRIP_HTML(\"caf&eacute; &#233; &#xE9;, &euro;5&nbsp;each\"),\n  STRIP_HTML(\"R&amp;D, R&amp D, &hearts;\")\n]",
+   "bind": [],
+   "result": "[\"café é é, €5 each\", \"R&D, R&amp D, &hearts;\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Markup that is not well formed",
+   "text_html": "<p>A tag that is never closed drops the rest of the text. A <code>&lt;</code> followed by a space is text; followed by a letter, it opens a tag that runs to the next <code>&gt;</code>.</p>",
+   "query": "RETURN [\n  STRIP_HTML(\"Total: 5 <b\"),\n  STRIP_HTML(\"1 < 2 and 3 > 2\"),\n  STRIP_HTML(\"if a<b and c>d\")\n]",
+   "bind": [],
+   "result": "[\"Total: 5\", \"1 < 2 and 3 > 2\", \"if ad\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The result is text, not safe HTML",
+   "text_html": "<p>The escaped tag of the source comes out as a real one. Escape the text again with <a class=\"ref\" href=\"/docs/sdbql/functions/sanitize\"><code>SANITIZE</code></a> before it goes into a page.</p>",
+   "query": "LET text = STRIP_HTML(\"<p>Write &lt;b&gt;bold&lt;/b&gt; like this</p>\")\nRETURN { text, escaped: SANITIZE(text, \"html\") }",
+   "bind": [],
+   "result": "{\n  \"escaped\": \"Write &lt;b&gt;bold&lt;/b&gt; like this\",\n  \"text\": \"Write <b>bold</b> like this\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN STRIP_HTML(12)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: STRIP_HTML: the argument must be text, not number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SANITIZE",
+   "href": "/docs/sdbql/functions/sanitize",
+   "summary": "Cleans a text with one or more named operations: trim, change case, keep some characters, escape or strip HTML.",
+   "summary_html": "Cleans a text with one or more named operations: trim, change case, keep some characters, escape or strip HTML."
+  },
+  {
+   "name": "TEXT_CHUNK",
+   "href": "/docs/sdbql/functions/text_chunk",
+   "summary": "Cuts a text into pieces of at most size characters, each ending at a paragraph, a line, a sentence or a word where it can.",
+   "summary_html": "Cuts a text into pieces of at most <code>size</code> characters, each ending at a paragraph, a line, a sentence or a word where it can."
+  },
+  {
+   "name": "TRUNCATE_TEXT",
+   "href": "/docs/sdbql/functions/truncate_text",
+   "summary": "Shortens a text to at most length characters and marks the cut with a suffix.",
+   "summary_html": "Shortens a text to at most <code>length</code> characters and marks the cut with a suffix."
+  },
+  {
+   "name": "WORD_COUNT",
+   "href": "/docs/sdbql/functions/word_count",
+   "summary": "Returns the number of words in a text, counting what stands between whitespace.",
+   "summary_html": "Returns the number of words in a text, counting what stands between whitespace."
+  },
+  {
+   "name": "REGEX_REPLACE",
+   "href": "/docs/sdbql/functions/regex_replace",
+   "summary": "Replaces every match of a regular expression in a text.",
+   "summary_html": "Replaces every match of a regular expression in a text."
+  }
+ ],
+ "prev": {
+  "name": "STARTS_WITH",
+  "href": "/docs/sdbql/functions/starts_with"
+ },
+ "next": {
+  "name": "SUBSTITUTE",
+  "href": "/docs/sdbql/functions/substitute"
+ }
+}

@@ -1,0 +1,105 @@
+name = "IS_POSTCODE"
+category = "validation"
+signature = "IS_POSTCODE(value, country)"
+summary = "Tells whether a value has the form of a postal code of the given country."
+see_also = ["IS_IBAN", "IS_VAT", "IS_PHONE", "REGEX_TEST", "UPPER"]
+
+description = '''
+Returns `true` when `value` is written as the postal codes of `country` are: five digits in France and Germany, `SW1A 1AA` in the United Kingdom, `K1A 0B1` in Canada, `90210` or `90210-1234` in the United States. `country` is a two-letter ISO code, in either case.
+
+Letters may be in either case and white space around the code is ignored. Inside the code, the space or hyphen the country uses may be written or left out where people commonly leave it out (`1012 AB` and `1012ab` in the Netherlands, `00-950` and `00950` in Poland), and a run of spaces counts as one (`SW1A  1AA` passes for `GB`). A space where the country writes none makes the code invalid: `75 011` is not a French code.
+
+Only the form is checked, with what the form tells: no French code starts with `00` or `99`, no Spanish province is above 52, a Dutch code never ends in `SA`, `SD` or `SS`. Whether a code is given to a place is for the postal service to say.
+'''
+
+notes = '''
+- Known countries: `AT`, `AU`, `BE`, `BR`, `CA`, `CH`, `CZ`, `DE`, `DK`, `ES`, `FI`, `FR`, `GB`, `GR`, `IE`, `IN`, `IT`, `JP`, `LU`, `NL`, `NO`, `PL`, `PT`, `SE`, `SK`, `US`. The United Kingdom is `GB`, not `UK`.
+- Any other country fails the query with `IS_POSTCODE: no postal code format for 'XX' (known: …)`, the list following. This differs from [[IS_VAT]], which answers `false` for a country it does not know.
+- A `country` that is not text fails with `IS_POSTCODE: the country is a two-letter code, like "FR"`. A `null` country gives `false`.
+- `null`, a number, a boolean, an array or an object for `value` gives `false`, never an error. A postal code stored as a number is `false`, and may have lost a leading zero (`01000` is `1000`): keep postal codes as text.
+- Luxembourg codes may be written with their `L-` prefix.
+- It takes exactly two arguments; otherwise the query fails with `IS_POSTCODE requires 2 arguments: value, country`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be a postal code."
+
+[[params]]
+name = "country"
+type = "string"
+desc = "The two-letter ISO code of the country, such as `\"FR\"` or `\"gb\"`."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is text in the form of a postal code of `country`; `false` otherwise, and when `country` is `null`."
+
+[[examples]]
+title = "Check a postal code"
+query = '''
+RETURN [IS_POSTCODE("75011", "FR"), IS_POSTCODE("7501", "FR")]
+'''
+result = '''
+[true, false]
+'''
+
+[[examples]]
+title = "Codes with letters, spaces and hyphens"
+query = '''
+RETURN {
+  london: IS_POSTCODE("SW1A 1AA", "GB"),
+  london_typed: IS_POSTCODE("sw1a1aa", "gb"),
+  ottawa: IS_POSTCODE("K1A 0B1", "CA"),
+  amsterdam: IS_POSTCODE("1012 AB", "NL"),
+  lisbon: IS_POSTCODE("1000-001", "PT"),
+  luxembourg: IS_POSTCODE("L-1611", "LU"),
+  beverly_hills: IS_POSTCODE("90210-1234", "US")
+}
+'''
+result = '''
+{
+  "amsterdam": true,
+  "beverly_hills": true,
+  "lisbon": true,
+  "london": true,
+  "london_typed": true,
+  "luxembourg": true,
+  "ottawa": true
+}
+'''
+
+[[examples]]
+title = "Addresses whose postal code does not fit their country"
+text = "The rows are written in the query; a collection works the same way. The Paris code was given a Belgian country, the Madrid one has a province above 52, the Berlin one was stored as a number."
+query = '''
+LET addresses = [
+  { city: "Lyon", postcode: "69002", country: "FR" },
+  { city: "Paris", postcode: "75011", country: "BE" },
+  { city: "Madrid", postcode: "53000", country: "ES" },
+  { city: "Berlin", postcode: 10115, country: "DE" },
+  { city: "Manchester", postcode: "M1 1AE", country: "GB" }
+]
+FOR a IN addresses
+  FILTER NOT IS_POSTCODE(a.postcode, a.country)
+  RETURN a.city
+'''
+result = '''
+["Paris", "Madrid", "Berlin"]
+'''
+
+[[examples]]
+title = "Spaces around, doubled, and where the country writes none"
+query = '''
+RETURN [IS_POSTCODE(" 75011 ", "FR"), IS_POSTCODE("SW1A  1AA", "GB"), IS_POSTCODE("75 011", "FR")]
+'''
+result = '''
+[true, true, false]
+'''
+
+[[examples]]
+title = "A country without a known format"
+query = '''
+RETURN IS_POSTCODE("EC1A 1BB", "UK")
+'''
+error = "Query execution error: IS_POSTCODE: no postal code format for 'UK' (known: AT AU BE BR CA CH CZ DE DK ES FI FR GB GR IE IN IT JP LU NL NO PL PT SE SK US)"

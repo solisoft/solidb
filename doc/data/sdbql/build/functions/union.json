@@ -1,0 +1,137 @@
+{
+ "name": "UNION",
+ "slug": "union",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns every different value found in any of several arrays.",
+ "summary_html": "Returns every different value found in any of several arrays.",
+ "signatures": [
+  {
+   "text": "UNION(array…)",
+   "html": "<span class=\"sg-fn\">UNION</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "UNION_DISTINCT"
+ ],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "An array to read. Pass as many as needed; their order decides the order of the result."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Each different value once, in order of first appearance. <code>[]</code> when every array is empty. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns one array that holds each value occurring in at least one of the arrays, once. The values come in the order in which they are first met, reading the arrays from left to right and each array from its start: the result is not sorted.</p>\n<p>Repeats are removed whether they come from two arrays or from inside one. <code>UNION(a)</code> on its own is <code>UNIQUE(a)</code>, and <code>UNION(a, b)</code> is <code>UNIQUE(APPEND(a, b))</code>. To put arrays end to end and keep the repeats, use <a class=\"ref\" href=\"/docs/sdbql/functions/append\"><code>APPEND</code></a>.</p>\n<p>Values are compared as <code>==</code> compares them. <code>1</code> and <code>1.0</code> are one value, <code>1</code> and <code>\"1\"</code> are two, and text is case-sensitive. Arrays are compared member by member, and objects by their attributes, in whatever order these were written. <code>null</code> inside an array is a value like any other.</p>\n<p>This page is about the function on arrays. <code>UNION</code> is also the operator that combines the results of two whole queries, <code>query UNION query</code>; see <a href=\"/docs/sdbql/set-operations\">UNION, INTERSECT, EXCEPT</a>.</p>",
+ "notes_html": "<ul><li>Every argument must be an array. <code>null</code> is refused like any other value, with <code>UNION: all arguments must be arrays</code>: give an attribute that may be missing a fallback, <code>UNION(doc.tags ?? [], extra)</code>.</li><li>It takes any number of arrays. With no argument at all the result is <code>[]</code>.</li><li><code>UNION_DISTINCT</code> is the name AQL gives this function. In AQL, <code>UNION</code> keeps repeated values; in SDBQL it removes them, and the function that keeps them is <a class=\"ref\" href=\"/docs/sdbql/functions/append\"><code>APPEND</code></a>.</li><li>When <code>1</code> and <code>1.0</code> both occur, the first one met is kept: <code>UNION([1.0], [1])</code> is <code>[1.0]</code>.</li><li>For a sorted result, wrap it: <code>SORTED(UNION(a, b))</code>.</li><li>Values are hashed, so the cost grows in step with the total number of members, also when they are objects.</li></ul>",
+ "examples": [
+  {
+   "title": "Two arrays, each value once",
+   "text_html": "<p><code>APPEND</code> on the same arrays keeps every repeat.</p>",
+   "query": "RETURN {\n  union: UNION([1, 2, 2], [2, 3]),\n  append: APPEND([1, 2, 2], [2, 3])\n}",
+   "bind": [],
+   "result": "{\"append\": [1, 2, 2, 2, 3], \"union\": [1, 2, 3]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The order is that of first appearance",
+   "text_html": "<p>Three arrays, read from left to right. <code>3</code> and <code>1</code> keep the place where they were first met.</p>",
+   "query": "RETURN UNION([3, 1, 1], [2, 3], [5, 4, 1])",
+   "bind": [],
+   "result": "[3, 1, 2, 5, 4]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Everything Ada or Ben ordered",
+   "text_html": "<p>Each customer's order lines, flattened to one list of skus. The bookmark, which both ordered and Ada twice, is there once.</p>",
+   "query": "LET ada = FLATTEN(FOR o IN orders FILTER o.customer == \"ada\" SORT o.placed_at RETURN o.items[*].sku)\nLET ben = FLATTEN(FOR o IN orders FILTER o.customer == \"ben\" SORT o.placed_at RETURN o.items[*].sku)\nRETURN UNION(ada, ben)",
+   "bind": [],
+   "result": "[\"dune\", \"foundation\", \"earthsea\", \"bookmark\", \"sapiens\", \"hobbit\", \"gene\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "What counts as the same value",
+   "text_html": "<p><code>1</code> and <code>1.0</code> are one value, <code>1</code> and <code>\"1\"</code> are two. The two objects are equal although their attributes are written in a different order; the two arrays are not.</p>",
+   "query": "RETURN UNION(\n  [1, \"1\", null],\n  [1.0, null, { a: 1, b: 2 }],\n  [{ b: 2, a: 1 }, [1, 2], [2, 1]]\n)",
+   "bind": [],
+   "result": "[1, \"1\", null, {\"a\": 1, \"b\": 2}, [1, 2], [2, 1]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An attribute that is null on one document",
+   "text_html": "<p>Farid's <code>tags</code> are <code>null</code>, and <code>null</code> is not an array. Write <code>UNION(c.tags ?? [], [\"customer\"])</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, tags: UNION(c.tags, [\"customer\"]) }",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UNION: all arguments must be arrays",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "INTERSECTION",
+   "href": "/docs/sdbql/functions/intersection",
+   "summary": "Returns the values that every one of several arrays holds.",
+   "summary_html": "Returns the values that every one of several arrays holds."
+  },
+  {
+   "name": "MINUS",
+   "href": "/docs/sdbql/functions/minus",
+   "summary": "Returns the values of an array that none of the other arrays hold.",
+   "summary_html": "Returns the values of an array that none of the other arrays hold."
+  },
+  {
+   "name": "OUTERSECTION",
+   "href": "/docs/sdbql/functions/outersection",
+   "summary": "Returns the values that occur exactly once across several arrays.",
+   "summary_html": "Returns the values that occur exactly once across several arrays."
+  },
+  {
+   "name": "APPEND",
+   "href": "/docs/sdbql/functions/append",
+   "summary": "Adds the members of one or more arrays at the end of an array.",
+   "summary_html": "Adds the members of one or more arrays at the end of an array."
+  },
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  }
+ ],
+ "prev": {
+  "name": "TRANSPOSE",
+  "href": "/docs/sdbql/functions/transpose"
+ },
+ "next": {
+  "name": "UNIQUE",
+  "href": "/docs/sdbql/functions/unique"
+ }
+}

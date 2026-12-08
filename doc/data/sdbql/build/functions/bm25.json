@@ -1,0 +1,137 @@
+{
+ "name": "BM25",
+ "slug": "bm25",
+ "category": "search",
+ "category_title": "Full-text search",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection.",
+ "summary_html": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection.",
+ "signatures": [
+  {
+   "text": "BM25(field, query)",
+   "html": "<span class=\"sg-fn\">BM25</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"field\">field</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"query\">query</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "field",
+   "type": "string | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to score, usually a document field such as <code>b.description</code>."
+  },
+  {
+   "name": "query",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The words to look for."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "<code>0</code> or more: <code>0</code> when the text holds none of the words, or when <code>field</code> is <code>null</code>."
+ },
+ "description_html": "<p>Scores how well the text of <code>field</code> answers <code>query</code>, with the BM25 formula: each query word the text holds adds to the score, a rare word more than a common one, a repeated word less and less, and a long text less than a short one with the same matches. A text that holds none of the words scores <code>0</code>.</p>\n<p>When <code>field</code> is read from a document of the loop (<code>BM25(b.description, q)</code> inside <code>FOR b IN books</code>), the rarity of each word comes from that document's collection: how many of its documents hold the field as text, their average length, and how many hold each query word. These counts are read once per query, on a scan of the collection, and give the same scores as <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/search_index\"><code>SEARCH_INDEX</code></a> with exact words. Given any other text (a literal, a <a href=\"/docs/sdbql/let\">LET</a> variable), the collection is unknown and every word weighs the same.</p>\n<p><code>BM25</code> needs no index: use it to rank the rows a <a href=\"/docs/sdbql/filter\">FILTER</a> already narrowed, or as the expression of a <a href=\"/docs/sdbql/search\">SEARCH</a> clause, whose <a class=\"ref\" href=\"/docs/sdbql/functions/search_score\"><code>SEARCH_SCORE</code></a> then holds it. On a large collection, <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a> reads a fulltext index instead of scoring every document.</p>",
+ "notes_html": "<ul><li>Words are split as a fulltext index splits them: on anything that is not a letter or a digit, lowercased, with no stemming and no stop-word list. <code>empire</code> does not match <code>empires</code>, and accents count.</li><li><code>null</code> for <code>field</code>, a missing field, gives <code>0</code>. A number or any other non-text <code>field</code> fails with <code>BM25: field must be a string</code>; a non-text <code>query</code> fails with <code>BM25: query must be a string</code>.</li><li>Scores are not on a fixed scale: compare them within one query only.</li><li>Read from a document, the score depends on the whole collection, so it changes when documents are added or edited, even ones the query does not return.</li><li>The collection is scanned once per query and per field and query text. A query that calls <code>BM25</code> on a small filtered set of a very large collection still pays for that scan.</li></ul>",
+ "examples": [
+  {
+   "title": "Rank books by relevance",
+   "text_html": "",
+   "query": "FOR b IN books\n  LET score = BM25(b.description, \"empire history\")\n  FILTER score > 0\n  SORT score DESC\n  RETURN { title: b.title, score: ROUND(score, 3) }",
+   "bind": [],
+   "result": "[\n  {\"score\": 2.583, \"title\": \"SPQR\"},\n  {\"score\": 1.263, \"title\": \"Sapiens\"},\n  {\"score\": 1.237, \"title\": \"Foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "As the expression of a SEARCH clause",
+   "text_html": "<p><a href=\"/docs/sdbql/search\">SEARCH</a> keeps the rows with a score above zero, and <a class=\"ref\" href=\"/docs/sdbql/functions/search_score\"><code>SEARCH_SCORE</code></a> reads the score back.</p>",
+   "query": "FOR b IN books\n  SEARCH BM25(b.title, \"the\")\n  SORT SEARCH_SCORE() DESC\n  RETURN { title: b.title, score: ROUND(SEARCH_SCORE(), 3) }",
+   "bind": [],
+   "result": "[\n  {\"score\": 1.204, \"title\": \"The Hobbit\"},\n  {\"score\": 0.969, \"title\": \"The Selfish Gene\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "No stemming",
+   "text_html": "<p>Only Sapiens says <em>empires</em>. SPQR and Foundation, which say <em>empire</em>, score nothing.</p>",
+   "query": "FOR b IN books\n  LET score = BM25(b.description, \"empires\")\n  FILTER score > 0\n  RETURN { title: b.title, score: ROUND(score, 3) }",
+   "bind": [],
+   "result": "[\n  {\"score\": 1.767, \"title\": \"Sapiens\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Text that is not from a document",
+   "text_html": "<p>Without a collection to count words in, every word weighs the same, so the scores are not those of the same text read from a document.</p>",
+   "query": "RETURN [BM25(\"A history of empires\", \"history\"), BM25(null, \"history\")]",
+   "bind": [],
+   "result": "[4.046825795450863, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "FOR b IN books\n  FILTER b._key == \"dune\"\n  RETURN BM25(b.year, \"1965\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: BM25: field must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  },
+  {
+   "name": "SEARCH_INDEX",
+   "href": "/docs/sdbql/functions/search_index",
+   "summary": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first."
+  },
+  {
+   "name": "SEARCH_SCORE",
+   "href": "/docs/sdbql/functions/search_score",
+   "summary": "Returns the score that the SEARCH clause gave the current row, or 0 outside one.",
+   "summary_html": "Returns the score that the SEARCH clause gave the current row, or 0 outside one."
+  },
+  {
+   "name": "TOKENS",
+   "href": "/docs/sdbql/functions/tokens",
+   "summary": "Splits text into lowercase words and drops a few English stop words, as PHRASE compares them.",
+   "summary_html": "Splits text into lowercase words and drops a few English stop words, as PHRASE compares them."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "BOOST",
+  "href": "/docs/sdbql/functions/boost"
+ }
+}

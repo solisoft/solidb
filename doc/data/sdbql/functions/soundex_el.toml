@@ -1,0 +1,104 @@
+name = "SOUNDEX_EL"
+category = "matching"
+signature = "SOUNDEX_EL(text)"
+summary = "Returns a Soundex code for Greek names, the same whether they are written in Greek letters or in Latin ones."
+see_also = ["SOUNDEX", "SOUNDEX_JA", "UNACCENT", "SIMILARITY", "LEVENSHTEIN"]
+
+description = '''
+Returns a code of four characters, a letter and three digits like [[SOUNDEX]]. The text is first written in Latin letters the way modern Greek is pronounced: `η`, `ι`, `υ`, `ει` and `οι` are `i`, `αι` is `e`, `ου` is `u`, `β` is `v`, `μπ` is `b`, `ντ` is `d`, `γκ` is `g`, `θ` is `th`, `χ` is `ch`, `ξ` is `ks`, `ψ` is `ps`, and the accent marks are ignored. Latin letters in the text are kept as they are. Then `th` becomes `t`, `ch` becomes `k`, `ks` and `ps` become `s`, a doubled consonant counts once, and the digits are assigned.
+
+A name therefore gets one code in both alphabets: `Παπαδόπουλος` and `Papadopoulos` both give `P131`. Plain [[SOUNDEX]] reads the letters `a` to `z` only and returns an empty string for anything in Greek script. `SOUNDEX(text, "el")` is the same call.
+
+The first character of the code is the first letter of the Latin form. The digits are not those of English Soundex: `b p` are 1, `g k` are 2, `d t` are 3, `l` is 4, `m n` are 5, `r` is 6, `s z` are 7 and `f v` are 8.
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, never an error. Text without a Greek or Latin letter gives an empty string.
+- The Latin letters `c`, `j`, `q`, `x`, `h`, `w` and `y` have no digit. `Nikos` matches `Νίκος` (`N270`) and `Nicos` does not (`N700`); `Christos` is safe, since `ch` is read as `k`.
+- `ντ`, `μπ` and `γκ` are read as `d`, `b` and `g` in Greek script only: `Αντώνης` gives `A357`, like `Adonis`, and the usual Latin spelling `Antonis` gives `A535`.
+- The first character follows the pronunciation: `Βασίλης` gives `V747`, like `Vasilis`, and not `B747` like `Basilis`.
+- The whole text is one word and only its first four sounds count: encode each word of a full name on its own.
+- Case does not count, and a final `ς` is read as `σ`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The name to encode, in Greek or Latin letters, read as a single word."
+
+[returns]
+type = "string | null"
+desc = "The code: a Latin letter and three digits. An empty string when `text` has no letter, `null` when `text` is not a string."
+
+[[examples]]
+title = "One code in both alphabets"
+text = "English [[SOUNDEX]] has nothing to read in the Greek spelling and returns an empty string."
+query = '''
+RETURN {
+  soundex: [SOUNDEX("Παπαδόπουλος"), SOUNDEX("Papadopoulos")],
+  soundex_el: [SOUNDEX_EL("Παπαδόπουλος"), SOUNDEX_EL("Papadopoulos")]
+}
+'''
+result = '''
+{"soundex": ["", "P131"], "soundex_el": ["P131", "P131"]}
+'''
+
+[[examples]]
+title = "Find a person stored in Greek from a name typed in Latin letters"
+text = "The list stands for a collection of people."
+query = '''
+LET people = ["Γιώργος Παπαδόπουλος", "Ελένη Δημητρίου", "Νίκος Θεοδωράκης", "Χρήστος Βασιλείου"]
+FOR name IN people
+  LET last_name = LAST(SPLIT(name, " "))
+  FILTER SOUNDEX_EL(last_name) == SOUNDEX_EL(@typed)
+  RETURN name
+'''
+bind = '{"typed": "Theodorakis"}'
+result = '''
+["Νίκος Θεοδωράκης"]
+'''
+
+[[examples]]
+title = "Group first names written in either alphabet"
+query = '''
+LET names = ["Γιώργος", "Giorgos", "Ελένη", "Eleni", "Χρήστος", "Christos", "Kristos", "Δημήτρης", "Dimitris", "Μπάμπης", "Babis"]
+FOR name IN names
+  COLLECT code = SOUNDEX_EL(name) INTO spellings = name
+  RETURN { code, spellings }
+'''
+result = '''
+[
+  {"code": "B170", "spellings": ["Μπάμπης", "Babis"]},
+  {"code": "D536", "spellings": ["Δημήτρης", "Dimitris"]},
+  {"code": "E450", "spellings": ["Ελένη", "Eleni"]},
+  {"code": "G627", "spellings": ["Γιώργος", "Giorgos"]},
+  {"code": "K673", "spellings": ["Χρήστος", "Christos", "Kristos"]}
+]
+'''
+
+[[examples]]
+title = "Latin spellings that do not match"
+text = "A Latin `c` has no digit. `ντ` is a `d` in Greek script, but `nt` stays `n` and `t`. `Β` is a `v`, so a transliteration with `B` gets another first character."
+query = '''
+RETURN {
+  latin_c: [SOUNDEX_EL("Νίκος"), SOUNDEX_EL("Nikos"), SOUNDEX_EL("Nicos")],
+  nt: [SOUNDEX_EL("Αντώνης"), SOUNDEX_EL("Adonis"), SOUNDEX_EL("Antonis")],
+  beta: [SOUNDEX_EL("Βασίλης"), SOUNDEX_EL("Vasilis"), SOUNDEX_EL("Basilis")]
+}
+'''
+result = '''
+{
+  "beta": ["V747", "V747", "B747"],
+  "latin_c": ["N270", "N270", "N700"],
+  "nt": ["A357", "A357", "A535"]
+}
+'''
+
+[[examples]]
+title = "What is not text, and text without letters"
+query = '''
+RETURN [SOUNDEX_EL(null), SOUNDEX_EL(42), SOUNDEX_EL("42")]
+'''
+result = '''
+[null, null, ""]
+'''

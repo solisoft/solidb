@@ -1,0 +1,134 @@
+name = "APPEND"
+category = "array"
+signatures = ["APPEND(array, values, unique?)", "APPEND(array, values, more…)"]
+summary = "Adds the members of one or more arrays at the end of an array."
+see_also = ["PUSH", "UNSHIFT", "UNION", "FLATTEN", "REMOVE_VALUES"]
+
+description = '''
+Returns a new array: the members of `array`, then the members of `values`. It joins two arrays end to end, keeping every member and the order. When `values` is not an array it is added as a single member, as [[PUSH]] would add it.
+
+That is the difference with [[PUSH]]: `PUSH([1, 2], [3, 4])` adds one member, the array `[3, 4]`; `APPEND([1, 2], [3, 4])` adds two, `3` and `4`. Only one level is opened: an array nested inside `values` stays an array.
+
+With `unique` set to `true`, the result holds each value once. The duplicates are removed from the whole result, those that `array` already had included, and the first occurrence keeps its place.
+
+With more arguments, each one after `array` is appended in turn, an array by its members and anything else as one member: `APPEND(a, b, c)` joins three arrays.
+'''
+
+notes = '''
+- A boolean in third position is always the `unique` flag, never a value: `APPEND([1], [2], true)` is `[1, 2]`. To append a boolean, put it inside `values`: `APPEND([1], [2, true])`.
+- Only a boolean is the flag. Any other third argument is a value to append: `APPEND([1, 2], [2], 1)` is `[1, 2, 2, 1]`, not a deduplicated array. [[PUSH]] is looser and reads `1` as `true`.
+- With four arguments or more there is no flag at all, and a boolean among them is appended as a value.
+- `null` for `array` fails with `APPEND: first argument must be an array`, as does a text. A `null` in `values` is not skipped: it is appended as a `null` member. On attributes that may be `null`, fall back to an empty array on both sides: `APPEND(NOT_NULL(doc.tags, []), NOT_NULL(@more, []))`.
+- An empty array adds nothing, on either side: `APPEND([], [1])` is `[1]` and `APPEND([], [])` is `[]`.
+- Members are compared whole, with their type: `1` equals `1.0`, but `1` does not equal `"1"`.
+- [[UNION]] also joins arrays, but always removes duplicates. [[FLATTEN]] opens an array of arrays.
+- `APPEND` changes nothing that is stored: write the result back with [[update]] to keep it.
+- The form with more than three arguments is SoliDB's own; AQL's `APPEND` stops at `unique`.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to add to. `null` is refused."
+
+[[params]]
+name = "values"
+type = "array | any"
+desc = "The array whose members are added. A value that is not an array is added as one member."
+
+[[params]]
+name = "unique"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to keep each value once in the result. Read as a flag only when it is the third and last argument, and a boolean."
+
+[[params]]
+name = "more"
+type = "array | any"
+optional = true
+desc = "Further arrays or values, appended in the order written."
+
+[returns]
+type = "array"
+desc = "A new array. Never `null`."
+
+[[examples]]
+title = "Join two arrays"
+query = '''
+RETURN APPEND(["dune", "hobbit"], ["sapiens", "spqr"])
+'''
+result = '''
+["dune", "hobbit", "sapiens", "spqr"]
+'''
+
+[[examples]]
+title = "APPEND opens the array, PUSH does not"
+text = "A value that is not an array is added the same way by both."
+query = '''
+RETURN {
+  append: APPEND([1, 2], [3, 4]),
+  push: PUSH([1, 2], [3, 4]),
+  append_one: APPEND([1, 2], 3)
+}
+'''
+result = '''
+{"append": [1, 2, 3, 4], "append_one": [1, 2, 3], "push": [1, 2, [3, 4]]}
+'''
+
+[[examples]]
+title = "Each value once"
+text = "The flag removes every duplicate, also the ones the first array already had. Without it, nothing is removed."
+query = '''
+RETURN [APPEND([1, 2], [2, 3, 3], true), APPEND([1, 1, 2], [3], true), APPEND([1, 2], [2, 3])]
+'''
+result = '''
+[[1, 2, 3], [1, 2, 3], [1, 2, 2, 3]]
+'''
+
+[[examples]]
+title = "Add two tags to the newsletter subscribers"
+text = "Customers who already have `vip` keep one copy of it, where it was."
+query = '''
+FOR c IN customers
+  FILTER "newsletter" IN c.tags
+  SORT c._key
+  RETURN { name: c.name, tags: APPEND(c.tags, ["vip", "early-access"], true) }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "tags": ["vip", "newsletter", "early-access"]},
+  {"name": "Ben Okafor", "tags": ["newsletter", "vip", "early-access"]},
+  {
+    "name": "Emma Schmidt",
+    "tags": ["newsletter", "student", "vip", "early-access"]
+  }
+]
+'''
+
+[[examples]]
+title = "Several arrays and values at once"
+text = "Each argument is appended in turn. An array nested in an argument stays nested."
+query = '''
+RETURN [APPEND([1], [2], [3, 4], 5), APPEND([1], [[2, 3]])]
+'''
+result = '''
+[[1, 2, 3, 4, 5], [1, [2, 3]]]
+'''
+
+[[examples]]
+title = "A boolean in third place is the flag, and nothing else is"
+text = "`true` is not appended in the first call. In the last one, `1` is not a flag: it is appended, and the duplicate `2` stays."
+query = '''
+RETURN [APPEND([1], [2], true), APPEND([1], [2, true]), APPEND([1, 2], [2], 1)]
+'''
+result = '''
+[[1, 2], [1, 2, true], [1, 2, 2, 1]]
+'''
+
+[[examples]]
+title = "A null array is refused"
+query = '''
+RETURN APPEND(null, [1])
+'''
+error = "Query execution error: APPEND: first argument must be an array"

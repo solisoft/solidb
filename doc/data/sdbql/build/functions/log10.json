@@ -1,0 +1,116 @@
+{
+ "name": "LOG10",
+ "slug": "log10",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the base-10 logarithm of a positive number.",
+ "summary_html": "Returns the base-10 logarithm of a positive number.",
+ "signatures": [
+  {
+   "text": "LOG10(number)",
+   "html": "<span class=\"sg-fn\">LOG10</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A number above zero."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The base-10 logarithm, as a float. Never <code>null</code>: <code>null</code>, zero and negative arguments are errors."
+ },
+ "description_html": "<p>Returns the power 10 must be raised to in order to give <code>number</code>, as a float: <code>LOG10(1000)</code> is <code>3.0</code> and <code>LOG10(0.001)</code> is <code>-3.0</code>. Its whole part is the order of magnitude of the value, so <code>FLOOR(LOG10(n)) + 1</code> is the number of digits of a positive whole number.</p>\n<p>On an exact power of ten the result is exact. <code>LOG(1000) / LOG(10)</code> is not: it gives <code>2.9999999999999996</code>, and a <a class=\"ref\" href=\"/docs/sdbql/functions/floor\"><code>FLOOR</code></a> on it lands one magnitude too low.</p>",
+ "notes_html": "<ul><li>Zero and negative numbers fail with <code>LOG10: argument must be positive</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>LOG10: argument must be a number</code>.</li><li><code>POW(10, x)</code> undoes it.</li><li>This is what PostgreSQL calls <code>LOG(x)</code>. Here <a class=\"ref\" href=\"/docs/sdbql/functions/log\"><code>LOG</code></a> is the natural logarithm.</li></ul>",
+ "examples": [
+  {
+   "title": "Powers of ten, and a value between them",
+   "text_html": "",
+   "query": "RETURN [LOG10(1000), LOG10(1), LOG10(0.001), LOG10(2)]",
+   "bind": [],
+   "result": "[3.0, 0.0, -3.0, 0.3010299956639812]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders by order of magnitude",
+   "text_html": "<p>Magnitude -1 holds the totals in tenths, 0 the totals from 1 to 9.99, 1 the totals from 10 to 99.99.</p>",
+   "query": "FOR o IN orders\n  COLLECT magnitude = FLOOR(LOG10(o.total)) WITH COUNT INTO n\n  SORT magnitude\n  RETURN { magnitude, orders: n }",
+   "bind": [],
+   "result": "[\n  {\"magnitude\": -1.0, \"orders\": 2},\n  {\"magnitude\": 0.0, \"orders\": 2},\n  {\"magnitude\": 1.0, \"orders\": 6}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Exact on a power of ten, where dividing two logarithms is not",
+   "text_html": "",
+   "query": "RETURN [LOG10(1000), LOG(1000) / LOG(10), FLOOR(LOG(1000) / LOG(10))]",
+   "bind": [],
+   "result": "[3.0, 2.9999999999999996, 2.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A negative number fails the query",
+   "text_html": "",
+   "query": "RETURN LOG10(-5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: LOG10: argument must be positive",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LOG",
+   "href": "/docs/sdbql/functions/log",
+   "summary": "Returns the natural logarithm of a positive number.",
+   "summary_html": "Returns the natural logarithm of a positive number."
+  },
+  {
+   "name": "LOG2",
+   "href": "/docs/sdbql/functions/log2",
+   "summary": "Returns the base-2 logarithm of a positive number.",
+   "summary_html": "Returns the base-2 logarithm of a positive number."
+  },
+  {
+   "name": "POW",
+   "href": "/docs/sdbql/functions/pow",
+   "summary": "Raises a number to a power, or returns null when the result is not a finite number.",
+   "summary_html": "Raises a number to a power, or returns <code>null</code> when the result is not a finite number."
+  },
+  {
+   "name": "WIDTH_BUCKET",
+   "href": "/docs/sdbql/functions/width_bucket",
+   "summary": "Returns the number of the bucket a value falls in, among count equal buckets from low to high.",
+   "summary_html": "Returns the number of the bucket a value falls in, among <code>count</code> equal buckets from <code>low</code> to <code>high</code>."
+  }
+ ],
+ "prev": {
+  "name": "LOG",
+  "href": "/docs/sdbql/functions/log"
+ },
+ "next": {
+  "name": "LOG2",
+  "href": "/docs/sdbql/functions/log2"
+ }
+}

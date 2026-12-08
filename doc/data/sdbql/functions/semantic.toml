@@ -1,0 +1,96 @@
+name = "SEMANTIC"
+category = "matching"
+signature = "SEMANTIC(doc, query, options?)"
+summary = "Scores how alike a text and a query are by their three-character sequences, and says whether they match."
+since = "1.0.0"
+see_also = ["SIMILARITY", "NGRAM_SIMILARITY", "FUZZY_MATCH", "VECTOR_SEARCH"]
+
+description = '''
+Despite its name, `SEMANTIC` does not read meaning and calls no embedding model: it compares spelling. It returns an object `{score, match, field}`: `score` is the share of three-character sequences that the text and `query` have in common (their Jaccard index, from 0 to 1), `match` is `true` when the score is 0.45 or more, and `field` is the field that was read.
+
+`doc` is either the text itself or a document; for a document, the text is its `body` field, or the field named in `options.field`. The comparison is case-sensitive: `"Database"` and `"database"` score 0.5, not 1.
+
+It is the function form of the `~` operator ([[operators]]): `a ~ b` is `SEMANTIC(a, b).match` for two texts. Use it to tolerate a typo in a short value, such as a title or a name. For meaning, search a vector index with [[VECTOR_SEARCH]]; for a case-insensitive trigram score, [[SIMILARITY]].
+'''
+
+notes = '''
+- A `doc` that is neither text nor an object, a field that is missing or not text, or a `query` that is not text counts as empty: the score is `0.0` and `match` is `false`, unless both sides are empty, which scores `1.0`.
+- Two equal texts score `1.0`.
+- A third argument that is not an object is ignored, and `field` is then `"body"`.
+- Fewer than two arguments fail with `SEMANTIC requires doc, query, [options]`.
+- The 0.45 threshold is fixed.
+'''
+
+[[params]]
+name = "doc"
+type = "string | object"
+desc = "The text to compare, or a document whose field holds it."
+
+[[params]]
+name = "query"
+type = "string"
+desc = "The text to compare it with."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`field`: the field of `doc` that holds the text. Default `\"body\"`."
+
+[returns]
+type = "object"
+desc = "`{score, match, field}`: the similarity from 0 to 1, whether it reaches 0.45, and the field read."
+
+[[examples]]
+title = "A typo still matches"
+query = '''
+RETURN SEMANTIC("database", "databse")
+'''
+result = '''
+{"field": "body", "match": true, "score": 0.5454545454545454}
+'''
+
+[[examples]]
+title = "Find a book by a misspelt title"
+query = '''
+FOR b IN books
+  LET s = SEMANTIC(b, "Foundaton", { field: "title" })
+  FILTER s.match
+  RETURN { title: b.title, score: ROUND(s.score, 3) }
+'''
+result = '''
+[
+  {"score": 0.615, "title": "Foundation"}
+]
+'''
+
+[[examples]]
+title = "Case counts"
+text = "The capital letter changes three of the nine sequences of each word. With the `~` operator, the same comparison is a boolean."
+query = '''
+RETURN [SEMANTIC("Database", "database").score, "Foundation" ~ "Foundaton", "Foundation" ~ "fondation"]
+'''
+result = '''
+[0.5, true, false]
+'''
+
+[[examples]]
+title = "A document without the field"
+text = "The sample books have no `body` field, the default: every score is 0."
+query = '''
+FOR b IN books
+  FILTER b._key == "dune"
+  RETURN SEMANTIC(b, "Dune")
+'''
+result = '''
+[
+  {"field": "body", "match": false, "score": 0.0}
+]
+'''
+
+[[examples]]
+title = "No query"
+query = '''
+RETURN SEMANTIC("database")
+'''
+error = "Query execution error: SEMANTIC requires doc, query, [options]"

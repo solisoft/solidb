@@ -1,0 +1,147 @@
+{
+ "name": "SET_PATH",
+ "slug": "set_path",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.2.2",
+ "summary": "Returns a copy of an object with one nested value set, creating the levels that are missing.",
+ "summary_html": "Returns a copy of an object with one nested value set, creating the levels that are missing.",
+ "signatures": [
+  {
+   "text": "SET_PATH(object, path, value)",
+   "html": "<span class=\"sg-fn\">SET_PATH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"path\">path</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to copy and change."
+  },
+  {
+   "name": "path",
+   "type": "string | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Where to write: keys and array positions separated by dots, or an array of segments."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to write there."
+  }
+ ],
+ "returns": {
+  "type": "object | array",
+  "desc_html": "The changed copy. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>object</code> with <code>value</code> written at <code>path</code>. The original is not changed. <code>path</code> is a dotted string like <a class=\"ref\" href=\"/docs/sdbql/functions/get\"><code>GET</code></a>'s (<code>\"address.zip\"</code>, <code>\"items.0.qty\"</code>), or an array of segments (<code>[\"meta\", \"v1.2\"]</code>) for keys that hold a dot.</p>\n<p>A level that is missing, or that holds <code>null</code>, is created as an object. A segment that meets an array must be a position in it: an existing position is replaced, and the position equal to the array's length appends. A missing level is never created as an array: <code>SET_PATH({}, \"list.0\", \"x\")</code> gives <code>{list: {\"0\": \"x\"}}</code>.</p>\n<p>Its main use is in <a href=\"/docs/sdbql/update\">UPDATE</a>. <code>UPDATE doc WITH { address: { zip: \"69002\" } }</code> replaces the whole <code>address</code>, and an array in the patch replaces the whole array. <code>SET_PATH</code> builds the nested value with one thing changed, so the rest is kept.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>object</code> starts from an empty object: <code>SET_PATH(null, \"a\", 1)</code> is <code>{a: 1}</code>.</li><li>Walking through text, a number or a boolean is an error, not an overwrite: <code>SET_PATH: 'address' is a string, not an object or array</code>.</li><li>A position past the end of an array, or a segment that is not a number where an array stands, fails with <code>SET_PATH: 'tags.5' is not an index into an array of length 2</code>. Negative positions are refused.</li><li>Setting <code>null</code> keeps the key, with the value <code>null</code>. To remove it, use <a class=\"ref\" href=\"/docs/sdbql/functions/unset_path\"><code>UNSET_PATH</code></a>.</li><li><code>object</code> may be an array: <code>SET_PATH([1, 2], \"0\", 9)</code> is <code>[9, 2]</code>.</li><li>An empty path fails with <code>SET_PATH: path is empty</code>; a path that is neither a string nor an array with <code>SET_PATH: path must be a string or an array</code>. Segments of an array path are strings or non-negative whole numbers.</li><li>To set several nested values at once, <a class=\"ref\" href=\"/docs/sdbql/functions/deep_merge\"><code>DEEP_MERGE</code></a> with a partial object is shorter, as long as no array is involved.</li></ul>",
+ "examples": [
+  {
+   "title": "Add a field inside a nested object",
+   "text_html": "",
+   "query": "RETURN SET_PATH({ name: \"Ada\", address: { city: \"Lyon\" } }, \"address.zip\", \"69002\")",
+   "bind": [],
+   "result": "{\"address\": {\"city\": \"Lyon\", \"zip\": \"69002\"}, \"name\": \"Ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Change one line of an order in an UPDATE",
+   "text_html": "<p>The patch is the whole <code>items</code> array with the quantity of its second line changed. The other lines, and the other fields of that line, stay as they were.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o1\"\n  UPDATE o WITH { items: SET_PATH(o.items, \"1.qty\", 2) } IN orders\n  RETURN NEW.items[1]",
+   "bind": [],
+   "result": "[\n  {\"price\": 9.5, \"qty\": 2, \"sku\": \"foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "In an array: replace a position, or append at the end",
+   "text_html": "",
+   "query": "LET doc = { tags: [\"a\", \"b\"] }\nRETURN { replaced: SET_PATH(doc, \"tags.1\", \"z\"), appended: SET_PATH(doc, \"tags.2\", \"c\") }",
+   "bind": [],
+   "result": "{\"appended\": {\"tags\": [\"a\", \"b\", \"c\"]}, \"replaced\": {\"tags\": [\"a\", \"z\"]}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Missing levels, null levels, and a key that holds a dot",
+   "text_html": "<p>Levels are created as objects, also where the segment is a number.</p>",
+   "query": "RETURN {\n  deep: SET_PATH({}, \"a.b.c\", 1),\n  from_null: SET_PATH(null, \"a\", 1),\n  through_null: SET_PATH({ a: null }, \"a.b\", 1),\n  not_an_array: SET_PATH({}, \"list.0\", \"x\"),\n  dotted_key: SET_PATH({ meta: {} }, [\"meta\", \"v1.2\"], true)\n}",
+   "bind": [],
+   "result": "{\n  \"deep\": {\"a\": {\"b\": {\"c\": 1}}},\n  \"dotted_key\": {\"meta\": {\"v1.2\": true}},\n  \"from_null\": {\"a\": 1},\n  \"not_an_array\": {\"list\": {\"0\": \"x\"}},\n  \"through_null\": {\"a\": {\"b\": 1}}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The path goes through text",
+   "text_html": "",
+   "query": "RETURN SET_PATH({ address: \"Lyon\" }, \"address.city\", \"Paris\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SET_PATH: 'address' is a string, not an object or array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UNSET_PATH",
+   "href": "/docs/sdbql/functions/unset_path",
+   "summary": "Returns a copy of an object without the value at a nested path.",
+   "summary_html": "Returns a copy of an object without the value at a nested path."
+  },
+  {
+   "name": "GET",
+   "href": "/docs/sdbql/functions/get",
+   "summary": "Reads a nested value by a dotted path, with a default for a path that leads nowhere.",
+   "summary_html": "Reads a nested value by a dotted path, with a default for a path that leads nowhere."
+  },
+  {
+   "name": "DEEP_MERGE",
+   "href": "/docs/sdbql/functions/deep_merge",
+   "summary": "Merges objects into one, merging nested objects key by key instead of replacing them.",
+   "summary_html": "Merges objects into one, merging nested objects key by key instead of replacing them."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  },
+  {
+   "name": "JSON_PATCH",
+   "href": "/docs/sdbql/functions/json_patch",
+   "summary": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value.",
+   "summary_html": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value."
+  }
+ ],
+ "prev": {
+  "name": "RENAME_KEYS",
+  "href": "/docs/sdbql/functions/rename_keys"
+ },
+ "next": {
+  "name": "TRANSLATE",
+  "href": "/docs/sdbql/functions/translate"
+ }
+}

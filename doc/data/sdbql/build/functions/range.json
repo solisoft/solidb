@@ -1,0 +1,145 @@
+{
+ "name": "RANGE",
+ "slug": "range",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the array of numbers from start to end, both included, step apart.",
+ "summary_html": "Returns the array of numbers from <code>start</code> to <code>end</code>, both included, <code>step</code> apart.",
+ "signatures": [
+  {
+   "text": "RANGE(end)",
+   "html": "<span class=\"sg-fn\">RANGE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"end\">end</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "RANGE(start, end, step?)",
+   "html": "<span class=\"sg-fn\">RANGE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"start\">start</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"end\">end</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"step\">step</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "start",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first member. The one-argument form has none and starts at <code>0</code>."
+  },
+  {
+   "name": "end",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Where to stop. It is included when a step lands on it."
+  },
+  {
+   "name": "step",
+   "type": "number",
+   "optional": true,
+   "default": "1, or -1 when start > end",
+   "desc_html": "The distance between two members. Negative to count down, a fraction for a float range. Not <code>0</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The numbers of the range, in order. Empty when <code>step</code> leads away from <code>end</code>."
+ },
+ "description_html": "<p>Builds the array <code>[start, start + step, start + 2 × step, …]</code> and stops at <code>end</code>, which is part of the result when a step lands on it.</p>\n<p>Without a <code>step</code> it counts by 1, and counts down when <code>start</code> is greater than <code>end</code>: <code>RANGE(5, 1)</code> is <code>[5, 4, 3, 2, 1]</code>. With one argument it starts at 0, and since the end is included, <code>RANGE(3)</code> has four members: <code>[0, 1, 2, 3]</code>.</p>\n<p>Whole numbers give integers. As soon as <code>start</code> or <code>step</code> has a fractional part, every member is a float: <code>RANGE(1, 2, 0.5)</code> is <code>[1.0, 1.5, 2.0]</code>.</p>\n<p><code>RANGE(1, 5)</code> is what the range operator <code>1..5</code> gives (see <a href=\"/docs/sdbql/operators\">Operators</a>). The function adds the step and the countdown: <code>5..1</code> is empty. Its main use is to make rows out of nothing, with <code>FOR i IN RANGE(…)</code>: a scale to count against, slots to fill, test data. For a list of dates, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_series\"><code>DATE_SERIES</code></a>.</p>",
+ "notes_html": "<ul><li>A <code>step</code> that points away from <code>end</code> gives an empty array, not an error: <code>RANGE(5, 1, 1)</code> and <code>RANGE(1, 5, -1)</code> are <code>[]</code>.</li><li>A <code>step</code> of <code>0</code> fails the query: <code>RANGE: step cannot be 0</code>.</li><li><code>null</code> or text for any argument fails with <code>RANGE: arguments must be numbers</code>. <code>null</code> does not give <code>null</code> here.</li><li>The result holds at most 1,000,000 members. Beyond that the query fails before building anything: <code>RANGE: result would have 2000000 elements (max 1000000)</code>.</li><li>A float with no fractional part counts as an integer: <code>RANGE(2.0, 4.0)</code> is <code>[2, 3, 4]</code>.</li><li>In a float range each member is computed from <code>start</code>, so rounding does not pile up, but a member can still carry the usual float error: <code>RANGE(0, 0.3, 0.1)</code> ends with <code>0.30000000000000004</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The whole numbers from 1 to 5",
+   "text_html": "",
+   "query": "RETURN RANGE(1, 5)",
+   "bind": [],
+   "result": "[1, 2, 3, 4, 5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One argument, a step, a countdown, and the operator",
+   "text_html": "<p><code>RANGE(3)</code> starts at 0. <code>RANGE(5, 1)</code> counts down on its own; the <code>..</code> operator and a step in the wrong direction give nothing.</p>",
+   "query": "RETURN {\n  one_argument: RANGE(3),\n  with_step: RANGE(0, 10, 5),\n  counting_down: RANGE(5, 1),\n  operator_5_to_1: 5..1,\n  step_the_wrong_way: RANGE(5, 1, 1)\n}",
+   "bind": [],
+   "result": "{\n  \"counting_down\": [5, 4, 3, 2, 1],\n  \"one_argument\": [0, 1, 2, 3],\n  \"operator_5_to_1\": [],\n  \"step_the_wrong_way\": [],\n  \"with_step\": [0, 5, 10]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Count books per price band, empty bands included",
+   "text_html": "<p>The bands come from <code>RANGE</code>, not from the data, so the band with no book is still in the result. A <code>COLLECT</code> on the books would leave it out.</p>",
+   "query": "FOR low IN RANGE(4, 16, 4)\n  LET n = LENGTH(FOR b IN books FILTER b.price >= low AND b.price < low + 4 RETURN 1)\n  RETURN { from: low, to: low + 4, books: n }",
+   "bind": [],
+   "result": "[\n  {\"books\": 0, \"from\": 4, \"to\": 8},\n  {\"books\": 5, \"from\": 8, \"to\": 12},\n  {\"books\": 2, \"from\": 12, \"to\": 16},\n  {\"books\": 1, \"from\": 16, \"to\": 20}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Fractional steps give floats",
+   "text_html": "",
+   "query": "RETURN [RANGE(1, 2, 0.5), RANGE(0, 0.3, 0.1), RANGE(2.0, 4.0)]",
+   "bind": [],
+   "result": "[[1.0, 1.5, 2.0], [0.0, 0.1, 0.2, 0.30000000000000004], [2, 3, 4]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "More than a million members",
+   "text_html": "",
+   "query": "RETURN RANGE(1, 2000000)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: RANGE: result would have 2000000 elements (max 1000000)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_SERIES",
+   "href": "/docs/sdbql/functions/date_series",
+   "summary": "Returns every date from a start to an end, one per day, week, month or other unit.",
+   "summary_html": "Returns every date from a start to an end, one per day, week, month or other unit."
+  },
+  {
+   "name": "RANDOM_INT",
+   "href": "/docs/sdbql/functions/random_int",
+   "summary": "Returns a random integer between two bounds, both included.",
+   "summary_html": "Returns a random integer between two bounds, both included."
+  },
+  {
+   "name": "WIDTH_BUCKET",
+   "href": "/docs/sdbql/functions/width_bucket",
+   "summary": "Returns the number of the bucket a value falls in, among count equal buckets from low to high.",
+   "summary_html": "Returns the number of the bucket a value falls in, among <code>count</code> equal buckets from <code>low</code> to <code>high</code>."
+  },
+  {
+   "name": "SLICE",
+   "href": "/docs/sdbql/functions/slice",
+   "summary": "Returns a run of consecutive members of an array, from a start position and for a given length.",
+   "summary_html": "Returns a run of consecutive members of an array, from a start position and for a given length."
+  }
+ ],
+ "prev": {
+  "name": "PUSH",
+  "href": "/docs/sdbql/functions/push"
+ },
+ "next": {
+  "name": "REMOVE_NTH",
+  "href": "/docs/sdbql/functions/remove_nth"
+ }
+}

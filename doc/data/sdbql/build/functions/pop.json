@@ -1,0 +1,144 @@
+{
+ "name": "POP",
+ "slug": "pop",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns an array without its last member.",
+ "summary_html": "Returns an array without its last member.",
+ "signatures": [
+  {
+   "text": "POP(array)",
+   "html": "<span class=\"sg-fn\">POP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to shorten. <code>null</code> is refused."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "A new array without the last member. <code>[]</code> when <code>array</code> has one member or none. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns a new array holding every member of <code>array</code> but the last. An empty array stays empty.</p>\n<p>Unlike the <code>pop</code> of most programming languages, it does not give you the member it removed, and it does not change <code>array</code>: nothing in SDBQL changes a value in place. The member itself is <a class=\"ref\" href=\"/docs/sdbql/functions/last\"><code>LAST</code></a>; <code>POP</code> is the rest.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/shift\"><code>SHIFT</code></a> is the same operation at the other end: it removes the first member. To remove several members from the end, use <a class=\"ref\" href=\"/docs/sdbql/functions/slice\"><code>SLICE</code></a> with a negative length, <code>SLICE(array, 0, -n)</code>; to remove a member in the middle, <a class=\"ref\" href=\"/docs/sdbql/functions/remove_nth\"><code>REMOVE_NTH</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> fails with <code>POP: argument must be an array</code>, as does a text. <a class=\"ref\" href=\"/docs/sdbql/functions/shift\"><code>SHIFT</code></a> does not behave the same: it returns <code>null</code> for a <code>null</code> array. On an attribute that may be <code>null</code>, write <code>POP(NOT_NULL(doc.tags, []))</code>.</li><li>Inside a <a href=\"/docs/sdbql/filter\">FILTER</a> the error does not stop the query: the row is dropped without a word. <code>FILTER POP(c.tags) == []</code> on the sample customers leaves out Farid, whose <code>tags</code> is <code>null</code>.</li><li>It takes one argument: <code>POP requires 1 argument(s)</code>.</li><li><code>POP</code> changes nothing that is stored: write the result back with <a href=\"/docs/sdbql/update\">UPDATE</a> to keep it.</li></ul>",
+ "examples": [
+  {
+   "title": "Everything but the last member",
+   "text_html": "",
+   "query": "RETURN POP([1, 2, 3])",
+   "bind": [],
+   "result": "[1, 2]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The member and the rest",
+   "text_html": "<p><code>LAST</code> reads the member that <code>POP</code> leaves out.</p>",
+   "query": "LET stack = [\"cart\", \"address\", \"payment\"]\nRETURN { top: LAST(stack), rest: POP(stack) }",
+   "bind": [],
+   "result": "{\"rest\": [\"cart\", \"address\"], \"top\": \"payment\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The parent of a path",
+   "text_html": "<p>Split the path, drop its last segment, join it again.</p>",
+   "query": "RETURN JOIN(POP(SPLIT(\"shop/books/fiction/dune\", \"/\")), \"/\")",
+   "bind": [],
+   "result": "\"shop/books/fiction\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Store the result: remove a customer's last tag",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c._key == \"emma\"\n  UPDATE c WITH { tags: POP(c.tags) } IN customers\n  RETURN { before: OLD.tags, after: NEW.tags }",
+   "bind": [],
+   "result": "[\n  {\"after\": [\"newsletter\"], \"before\": [\"newsletter\", \"student\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "One member, or none",
+   "text_html": "",
+   "query": "RETURN [POP([\"only\"]), POP([])]",
+   "bind": [],
+   "result": "[[], []]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null array is refused",
+   "text_html": "<p><code>SHIFT(null)</code> is <code>null</code>; <code>POP(null)</code> is an error.</p>",
+   "query": "RETURN POP(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: POP: argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SHIFT",
+   "href": "/docs/sdbql/functions/shift",
+   "summary": "Returns an array without its first member.",
+   "summary_html": "Returns an array without its first member."
+  },
+  {
+   "name": "LAST",
+   "href": "/docs/sdbql/functions/last",
+   "summary": "Returns the last member of an array, or the value on the last row of a group.",
+   "summary_html": "Returns the last member of an array, or the value on the last row of a group."
+  },
+  {
+   "name": "PUSH",
+   "href": "/docs/sdbql/functions/push",
+   "summary": "Adds one value at the end of an array, or gathers the values of a group into an array.",
+   "summary_html": "Adds one value at the end of an array, or gathers the values of a group into an array."
+  },
+  {
+   "name": "REMOVE_NTH",
+   "href": "/docs/sdbql/functions/remove_nth",
+   "summary": "Returns an array without the member at a given position.",
+   "summary_html": "Returns an array without the member at a given position."
+  },
+  {
+   "name": "SLICE",
+   "href": "/docs/sdbql/functions/slice",
+   "summary": "Returns a run of consecutive members of an array, from a start position and for a given length.",
+   "summary_html": "Returns a run of consecutive members of an array, from a start position and for a given length."
+  }
+ ],
+ "prev": {
+  "name": "PAIRWISE",
+  "href": "/docs/sdbql/functions/pairwise"
+ },
+ "next": {
+  "name": "POSITION",
+  "href": "/docs/sdbql/functions/position"
+ }
+}

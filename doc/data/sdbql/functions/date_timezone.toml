@@ -1,0 +1,60 @@
+name = "DATE_TIMEZONE"
+category = "date"
+signature = "DATE_TIMEZONE()"
+summary = "Returns the name of the time zone the server runs in."
+see_also = ["DATE_TIMEZONES", "DATE_UTCTOLOCAL", "DATE_LOCALTOUTC", "DATE_FORMAT"]
+
+description = '''
+Returns the IANA name of the server's time zone, such as `"Europe/Paris"` or `"UTC"`. The server reads it once, when the function is first called: from the `TZ` environment variable, else from `/etc/timezone`, else from where `/etc/localtime` points. When none of them names a zone it knows, the answer is `"UTC"`.
+
+The date functions do not use this zone. They work in UTC unless you pass them a `timezone`, on every server. `DATE_TIMEZONE()` is there for the queries that want the server's local time: pass its result as that argument.
+'''
+
+notes = '''
+- The answer depends on the machine, not on the data: the same query gives `"UTC"` in a container and `"Europe/Paris"` on a workstation. Do not rely on it for what users see; store each user's zone and pass that.
+- The value is read once per server process. Changing the machine's zone takes effect at the next restart.
+- It takes no argument: `DATE_TIMEZONE("x")` fails with `DATE_TIMEZONE requires 0 argument(s)`.
+- The name is always one that [[DATE_TIMEZONES]] lists, so it can be passed to any `timezone` argument.
+'''
+
+[returns]
+type = "string"
+desc = "An IANA time zone name. Never `null`."
+
+[[examples]]
+title = "The zone of this server"
+text = "The answer shown here is that of the machine that built this page."
+query = '''
+RETURN DATE_TIMEZONE()
+'''
+volatile = true
+result = '''
+"Europe/Paris"
+'''
+
+[[examples]]
+title = "The server's local time"
+text = "The zone goes where a date function takes a `timezone`."
+query = '''
+RETURN DATE_FORMAT(DATE_NOW(), "%H:%M %Z", DATE_TIMEZONE())
+'''
+volatile = true
+result = '''
+"22:15 CET"
+'''
+
+[[examples]]
+title = "It is always a name the date functions accept"
+query = '''
+RETURN DATE_TIMEZONE() IN DATE_TIMEZONES()
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "It takes no argument"
+query = '''
+RETURN DATE_TIMEZONE("Europe/Paris")
+'''
+error = "Query execution error: DATE_TIMEZONE requires 0 argument(s)"

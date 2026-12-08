@@ -1,0 +1,156 @@
+{
+ "name": "ANY",
+ "slug": "any",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether at least one element of an array satisfies a condition.",
+ "summary_html": "Tells whether at least one element of an array satisfies a condition.",
+ "signatures": [
+  {
+   "text": "ANY element IN array SATISFIES condition",
+   "html": "<span class=\"sg-fn\">ANY</span> <span class=\"sg-p\" data-p=\"element\">element</span> <span class=\"sg-kw\">IN</span> <span class=\"sg-p\" data-p=\"array\">array</span> <span class=\"sg-kw\">SATISFIES</span> <span class=\"sg-p\" data-p=\"condition\">condition</span>"
+  },
+  {
+   "text": "array |> ANY(predicate)",
+   "html": "<span class=\"sg-p\" data-p=\"array\">array</span> <span class=\"sg-pt\">|</span><span class=\"sg-pt\">&gt;</span> <span class=\"sg-fn\">ANY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "element",
+   "type": "name",
+   "optional": false,
+   "default": null,
+   "desc_html": "A variable name of your choice. It holds the current element inside <code>condition</code>."
+  },
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to test."
+  },
+  {
+   "name": "condition",
+   "type": "expression",
+   "optional": false,
+   "default": null,
+   "desc_html": "What an element must satisfy. It can read <code>element</code> and every variable of the query."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "In the pipeline form, a function of one element, written <code>x -&gt; condition</code>."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when at least one element satisfies the condition, <code>false</code> when none does or <code>array</code> is empty."
+ },
+ "description_html": "<p><code>ANY</code> is a keyword, not a function called with parentheses. It tells whether at least one element of <code>array</code> satisfies a condition, and is written in one of two ways:</p>\n<ul><li>as a quantifier, <code>ANY element IN array SATISFIES condition</code>, where <code>element</code> names each element in turn inside <code>condition</code>;</li><li>as a step of a pipeline, <code>array |&gt; ANY(x -&gt; condition)</code>, with a <a href=\"/docs/sdbql/lambdas\">lambda</a>.</li></ul>\n<p>Both run the same test as <a class=\"ref\" href=\"/docs/sdbql/functions/some\"><code>SOME</code></a>: <code>true</code> as soon as the condition is truthy for an element, <code>false</code> when it is truthy for none, and <code>false</code> for an empty array.</p>\n<p>The call <code>ANY(array, x -&gt; …)</code> does not parse. The parser reads <code>ANY</code> as the start of a quantifier and answers <code>Expected variable name after quantifier</code>. Where a call is wanted, write <code>SOME(array, x -&gt; …)</code>.</p>\n<p><a href=\"/docs/sdbql/operators\">Operators</a> documents the quantifiers, and the shorter ways to look for one given value: <code>value IN array</code> and <code>array ANY == value</code>.</p>",
+ "notes_html": "<ul><li><code>SATISFIES</code> takes everything to its right. <code>ANY t IN c.tags SATISFIES t == \"vip\" OR c.age &gt; 50</code> tests each tag against the whole <code>OR</code>. Put the quantifier in parentheses to end it sooner: <code>(ANY t IN c.tags SATISFIES t == \"vip\") OR c.age &gt; 50</code>.</li><li>Without <code>SATISFIES</code>, <code>ANY x IN array</code> is <code>true</code> when the array has at least one element.</li><li><code>array</code> must be an array. <code>null</code> fails with <code>ANY expects an array as first argument, got Null</code>. In a <a href=\"/docs/sdbql/filter\">FILTER</a> clause that error does not stop the query: the row is dropped. Write <code>ANY t IN c.tags ?? [] SATISFIES …</code> to treat a missing array as empty.</li><li>The parenthesised quantifier that <a class=\"ref\" href=\"/docs/sdbql/functions/none\"><code>NONE</code></a> accepts, <code>NONE(x IN array SATISFIES …)</code>, is refused for <code>ANY</code>.</li><li>There is no <code>ALL x IN array SATISFIES …</code>: see <a class=\"ref\" href=\"/docs/sdbql/functions/all\"><code>ALL</code></a>.</li><li>In a graph traversal <code>ANY</code> is a direction (<code>FOR v IN 1..2 ANY start edges</code>), unrelated to this test: see <a href=\"/docs/sdbql/traversals\">Graph traversals</a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Is there a number above a threshold",
+   "text_html": "<p>One match, no match, and an empty array.</p>",
+   "query": "RETURN [\n  (ANY x IN [1, 2, 3] SATISFIES x > 2),\n  (ANY x IN [1, 2, 3] SATISFIES x > 5),\n  (ANY x IN [] SATISFIES true)\n]",
+   "bind": [],
+   "result": "[true, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers tagged vip",
+   "text_html": "<p>Farid's <code>tags</code> is <code>null</code>. In a <code>FILTER</code> that is not an error: his row is dropped.</p>",
+   "query": "FOR c IN customers\n  FILTER ANY t IN c.tags SATISFIES t == \"vip\"\n  SORT c.name\n  RETURN c.name",
+   "bind": [],
+   "result": "[\"Ada Morel\", \"Chloé Lefèvre\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A flag per customer, on a field that may be null",
+   "text_html": "<p>Outside a <code>FILTER</code> a <code>null</code> array fails the query, so the array gets a fallback.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { customer: c._key, vip: (ANY t IN c.tags ?? [] SATISFIES t == \"vip\") }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"vip\": true},\n  {\"customer\": \"ben\", \"vip\": false},\n  {\"customer\": \"chloe\", \"vip\": true},\n  {\"customer\": \"dmitri\", \"vip\": false},\n  {\"customer\": \"emma\", \"vip\": false},\n  {\"customer\": \"farid\", \"vip\": false}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "As a step of a pipeline",
+   "text_html": "<p>Orders with a line of several units.</p>",
+   "query": "FOR o IN orders\n  FILTER o.items |> ANY(i -> i.qty > 1)\n  SORT o._key\n  RETURN { order: o._key, quantities: o.items[*].qty }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o10\", \"quantities\": [2]},\n  {\"order\": \"o5\", \"quantities\": [4]},\n  {\"order\": \"o7\", \"quantities\": [2]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "ANY cannot be called like a function",
+   "text_html": "<p>The same test as a call is <code>SOME([1, 2, 3], x -&gt; x &gt; 2)</code>.</p>",
+   "query": "RETURN ANY([1, 2, 3], x -> x > 2)",
+   "bind": [],
+   "result": "",
+   "error": "Expected variable name after quantifier",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SOME",
+   "href": "/docs/sdbql/functions/some",
+   "summary": "Tells whether a function answers true for at least one element of an array.",
+   "summary_html": "Tells whether a function answers true for at least one element of an array."
+  },
+  {
+   "name": "NONE",
+   "href": "/docs/sdbql/functions/none",
+   "summary": "Tells whether a function answers true for no element of an array.",
+   "summary_html": "Tells whether a function answers true for no element of an array."
+  },
+  {
+   "name": "ALL",
+   "href": "/docs/sdbql/functions/all",
+   "summary": "Tells whether a function answers true for every element of an array.",
+   "summary_html": "Tells whether a function answers true for every element of an array."
+  },
+  {
+   "name": "FIND_FIRST",
+   "href": "/docs/sdbql/functions/find_first",
+   "summary": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test.",
+   "summary_html": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test."
+  }
+ ],
+ "prev": {
+  "name": "ALL",
+  "href": "/docs/sdbql/functions/all"
+ },
+ "next": {
+  "name": "APPLY",
+  "href": "/docs/sdbql/functions/apply"
+ }
+}

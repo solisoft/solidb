@@ -1,0 +1,121 @@
+name = "PHONE_COUNTRY"
+category = "validation"
+signature = "PHONE_COUNTRY(text, country?)"
+summary = "Returns the ISO code of the country a valid phone number belongs to."
+since = "3.3.0"
+see_also = ["NORMALIZE_PHONE", "IS_PHONE"]
+
+description = '''
+Reads `text` as a phone number, as [[NORMALIZE_PHONE]] does, and returns the two-letter ISO 3166 code of its country: `"GB"` for `+44 20 7946 0958`. A number that is not valid gives `null`.
+
+The answer comes from the whole number, not only from the country code. Several countries share one code, and the digits that follow tell them apart: `+1` is the United States, Canada and most of the Caribbean, `+7` is Russia and Kazakhstan, `+44` covers Guernsey and Jersey as well as the United Kingdom.
+
+`country` only helps to read a number written without `+`. The result for such a number is then that country. It says where the number is registered, not where its owner is: a mobile keeps its country abroad.
+'''
+
+notes = '''
+- `null` for `text` gives `null`. So does a boolean, an array, an object, and any text that is not a valid number.
+- When `text` starts with `+`, `country` is not used: `PHONE_COUNTRY("+33 6 12 34 56 78", "US")` is `"FR"`.
+- A valid number without a country gives `null`: the international freephone code `+800` belongs to no country, although [[IS_PHONE]] accepts it.
+- French overseas departments have their own codes: `+262 262 12 34 56` is `"RE"`, not `"FR"`.
+- `country` is a two-letter ISO 3166 code in any case. An unknown one fails the query with `PHONE_COUNTRY: 'ZZ' is not a country code (ISO 3166, like "FR")`.
+'''
+
+[[params]]
+name = "text"
+type = "string | number"
+desc = "The phone number as it was typed or stored."
+
+[[params]]
+name = "country"
+type = "string"
+optional = true
+default = "null"
+desc = "The ISO 3166 code (`\"FR\"`, `\"de\"`) of the country whose rules read a number written without `+`."
+
+[returns]
+type = "string | null"
+desc = "The country's ISO 3166 code in upper case. `null` when `text` is `null`, is not a valid number, or belongs to no country."
+
+[[examples]]
+title = "The country of a number"
+query = '''
+RETURN PHONE_COUNTRY("+44 20 7946 0958")
+'''
+result = '''
+"GB"
+'''
+
+[[examples]]
+title = "Where the customers' numbers are from"
+text = "Each customer's country reads the numbers written without `+`. The `null` group is Dmitri, who has no phone."
+query = '''
+FOR c IN customers
+  COLLECT phone_country = PHONE_COUNTRY(c.phone, c.country) WITH COUNT INTO customers_count
+  SORT phone_country
+  RETURN { phone_country, customers_count }
+'''
+result = '''
+[
+  {"customers_count": 1, "phone_country": null},
+  {"customers_count": 2, "phone_country": "DE"},
+  {"customers_count": 3, "phone_country": "FR"}
+]
+'''
+
+[[examples]]
+title = "One country code, several countries"
+query = '''
+RETURN {
+  washington: PHONE_COUNTRY("+1 202 555 0143"),
+  toronto: PHONE_COUNTRY("+1 416 555 0143"),
+  moscow: PHONE_COUNTRY("+7 495 123 45 67"),
+  almaty: PHONE_COUNTRY("+7 727 250 12 34"),
+  guernsey: PHONE_COUNTRY("+44 1481 256789"),
+  reunion: PHONE_COUNTRY("+262 262 12 34 56")
+}
+'''
+result = '''
+{
+  "almaty": "KZ",
+  "guernsey": "GG",
+  "moscow": "RU",
+  "reunion": "RE",
+  "toronto": "CA",
+  "washington": "US"
+}
+'''
+
+[[examples]]
+title = "With and without the hint"
+text = "A national number has no country until you name one. A number with `+` ignores the hint."
+query = '''
+RETURN {
+  national: PHONE_COUNTRY("06 12 34 56 78"),
+  national_with_hint: PHONE_COUNTRY("06 12 34 56 78", "FR"),
+  plus_with_wrong_hint: PHONE_COUNTRY("+33 6 12 34 56 78", "US")
+}
+'''
+result = '''
+{"national": null, "national_with_hint": "FR", "plus_with_wrong_hint": "FR"}
+'''
+
+[[examples]]
+title = "Numbers without a country"
+text = "Text that is not a number has none. Neither has the international freephone code, though the number is valid."
+query = '''
+RETURN {
+  not_a_number: PHONE_COUNTRY("call me"),
+  missing: PHONE_COUNTRY(null),
+  freephone: PHONE_COUNTRY("+800 1234 5678"),
+  freephone_is_valid: IS_PHONE("+800 1234 5678")
+}
+'''
+result = '''
+{
+  "freephone": null,
+  "freephone_is_valid": true,
+  "missing": null,
+  "not_a_number": null
+}
+'''

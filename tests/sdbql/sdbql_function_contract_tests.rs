@@ -1367,7 +1367,7 @@ fn sql_queries_answer_once_translated() {
         ("SELECT name FROM people WHERE age <= 25 OR age < 0", ok(json!({"name": "Bob"}))),
         ("SELECT name FROM people WHERE NOT (age != 35)", ok(json!({"name": "Cid"}))),
         ("SELECT name FROM people WHERE age + 1 = 26 AND age - 1 = 24 AND age * 2 = 50 AND age / 5 = 5 AND age % 7 = 4", ok(json!({"name": "Bob"}))),
-        ("SELECT name FROM people WHERE age = 25 name", err("after the end of the statement")),
+        ("SELECT name FROM people WHERE age = 25 name", err("Expected: end of statement")),
         ("SELECT name FROM people WHERE name NOT IN ('Ann', 'Bob') AND age NOT BETWEEN 36 AND 99", ok(json!({"name": "Cid"}))),
         ("SELECT name FROM people WHERE age = 250E-1;", ok(json!({"name": "Bob"}))),
         ("SELECT city, COUNT(*) AS n FROM people GROUP BY city ORDER BY city LIMIT 1", ok(json!({"city": "Lyon", "n": 1}))),
@@ -1389,7 +1389,7 @@ fn sql_queries_answer_once_translated() {
         ("SELECT name FROM people WHERE age > ", err("")),
         ("SELECT name FROM people WHERE name = 'unterminated", err("Unterminated string")),
         ("SELECT name FROM people WHERE \"unterminated", err("")),
-        ("SELECT name FROM people WHERE age # 3", err("Unexpected character")),
+        ("SELECT name FROM people WHERE age # 3", err("No infix parser for token Sharp")),
         ("CREATE TABLE t (a INT)", err("")),
         ("SELECT FROM", err("")),
     ];

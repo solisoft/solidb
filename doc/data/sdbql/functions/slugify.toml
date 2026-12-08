@@ -1,0 +1,87 @@
+name = "SLUGIFY"
+category = "string"
+signature = "SLUGIFY(text)"
+summary = "Turns a text into a URL slug: lower-case ASCII words joined by hyphens."
+see_also = ["UNACCENT", "LOWER", "SANITIZE", "ENCODE_URI", "REGEX_REPLACE"]
+
+description = '''
+Returns `text` in lower case, without accents, with every run of characters that are not letters or digits replaced by a single hyphen. No hyphen is left at the start or at the end. The result holds only `a` to `z`, `0` to `9` and `-`, so it fits in a URL path, a file name or a document `_key`.
+
+Letters outside ASCII are transliterated, not dropped: `"Straße"` gives `"strasse"` and `"Привет мир"` gives `"privet-mir"`.
+
+Compute the slug once, when the document is written, and store it: a slug is something you look up by, and a stored field can have an index. To strip accents and keep the rest of the text readable, use [[UNACCENT]].
+'''
+
+notes = '''
+- `null` gives `null`.
+- A value that is not text fails with `SLUGIFY requires a string argument`.
+- A text without any letter or digit gives `""`. Check for it before using the slug as a key.
+- Different texts can give the same slug: `"C++"` and `"C#"` are both `"c"`, `"Café"` and `"cafe"` both `"cafe"`. A slug is not unique by itself; add a suffix, or put a unique index on the field and handle the conflict.
+- An apostrophe, an underscore and a dot are separators like any other: `"don't"` gives `"don-t"`, `"snake_case"` gives `"snake-case"`, `"3.14"` gives `"3-14"`.
+- Chinese characters are written in their Mandarin reading, whatever the language of the text: `"日本語"` gives `"ri-ben-yu"`. An emoji is written by its name: `"🚀 launch"` gives `"rocket-launch"`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to turn into a slug, usually a title or a name."
+
+[returns]
+type = "string | null"
+desc = "The slug, possibly empty. `null` when `text` is `null`."
+
+[[examples]]
+title = "Titles into slugs"
+query = '''
+RETURN [SLUGIFY("Hello World!"), SLUGIFY("Café & Restaurant"), SLUGIFY("  Product #42: 50% off  ")]
+'''
+result = '''
+["hello-world", "cafe-restaurant", "product-42-50-off"]
+'''
+
+[[examples]]
+title = "A page address for each book"
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 4
+  RETURN CONCAT("/books/", SLUGIFY(CONCAT(b.author, " ", b.title)))
+'''
+result = '''
+[
+  "/books/carl-sagan-cosmos",
+  "/books/frank-herbert-dune",
+  "/books/ursula-k-le-guin-a-wizard-of-earthsea",
+  "/books/isaac-asimov-foundation"
+]
+'''
+
+[[examples]]
+title = "Storing the slug when the document is created"
+text = "The slug becomes the `_key` of the new book."
+query = '''
+INSERT { _key: SLUGIFY(@title), title: @title } INTO books
+RETURN NEW._key
+'''
+bind = '{"title": "The Left Hand of Darkness"}'
+result = '''
+"the-left-hand-of-darkness"
+'''
+
+[[examples]]
+title = "Other scripts are transliterated"
+query = '''
+RETURN [SLUGIFY("Straße"), SLUGIFY("Привет мир"), SLUGIFY("日本語"), SLUGIFY("🚀 launch")]
+'''
+result = '''
+["strasse", "privet-mir", "ri-ben-yu", "rocket-launch"]
+'''
+
+[[examples]]
+title = "Two texts, one slug, and a text that leaves nothing"
+query = '''
+RETURN [SLUGIFY("C++"), SLUGIFY("C#"), SLUGIFY("!!!")]
+'''
+result = '''
+["c", "c", ""]
+'''

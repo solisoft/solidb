@@ -1,0 +1,111 @@
+name = "TRUNCATE_TEXT"
+category = "string"
+signature = "TRUNCATE_TEXT(text, length, suffix?)"
+summary = "Shortens a text to at most `length` characters and marks the cut with a suffix."
+aliases = ["ELLIPSIS"]
+see_also = ["LEFT", "SUBSTRING", "PAD_RIGHT", "CHAR_LENGTH", "WORD_COUNT"]
+
+description = '''
+Returns `text` unchanged when it has `length` characters or fewer. A longer text is cut and `suffix` is added, three dots by default. The suffix counts in `length`: the result as a whole is never longer than `length` characters.
+
+The cut falls after a character, not after a word, so a word can be cut in the middle. Whitespace left at the end of the cut text is removed before the suffix is added, which can make the result a little shorter than `length`.
+
+Use it for previews and list views. [[LEFT]] cuts without marking the cut.
+'''
+
+notes = '''
+- `null` for `text` gives `null`. A `null` `suffix` means the default, `"..."`.
+- A `null` `length`, or one that is not a number, reads as `0` and gives an empty string, not `null`.
+- When `length` is not larger than the suffix, the result is the first `length` characters of the suffix: `TRUNCATE_TEXT("Hello World", 2)` is `".."`.
+- The one-character `"…"` leaves two more characters of text than the default. An empty suffix cuts with no mark.
+- `text` must be a string: a number fails with `TRUNCATE_TEXT: argument 1 must be a string`. A `suffix` that is not text is written as text.
+- Characters are counted, not bytes.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to shorten."
+
+[[params]]
+name = "length"
+type = "number"
+desc = "The largest number of characters the result may have, suffix included."
+
+[[params]]
+name = "suffix"
+type = "string"
+optional = true
+default = '"..."'
+desc = "What to end a shortened text with."
+
+[returns]
+type = "string | null"
+desc = "The text, shortened when it was longer than `length`. `null` when `text` is `null`."
+
+[[examples]]
+title = "Shorten a text to eight characters"
+text = "Five characters of text and the three dots."
+query = '''
+RETURN TRUNCATE_TEXT("Hello World", 8)
+'''
+result = '''
+"Hello..."
+'''
+
+[[examples]]
+title = "A teaser for each book"
+query = '''
+FOR b IN books
+  SORT b.title
+  LIMIT 3
+  RETURN { title: b.title, teaser: TRUNCATE_TEXT(b.description, 40, "…") }
+'''
+result = '''
+[
+  {
+    "teaser": "A gifted boy from a remote island studi…",
+    "title": "A Wizard of Earthsea"
+  },
+  {"teaser": "A journey through space and time that e…", "title": "Cosmos"},
+  {"teaser": "On the desert planet Arrakis, a young h…", "title": "Dune"}
+]
+'''
+
+[[examples]]
+title = "The suffix counts in the length"
+text = "The same limit of eight with the default suffix, a one-character suffix, and none."
+query = '''
+RETURN [
+  TRUNCATE_TEXT("Hello World", 8),
+  TRUNCATE_TEXT("Hello World", 8, "…"),
+  TRUNCATE_TEXT("Hello World", 8, "")
+]
+'''
+result = '''
+["Hello...", "Hello W…", "Hello Wo"]
+'''
+
+[[examples]]
+title = "A text that fits, a limit shorter than the suffix, a space at the cut"
+text = "In the last call the cut falls after the space: it is dropped, and the result is eight characters long, not nine."
+query = '''
+RETURN [
+  TRUNCATE_TEXT("short", 10),
+  TRUNCATE_TEXT("Hello World", 2),
+  TRUNCATE_TEXT("Hello World", 9)
+]
+'''
+result = '''
+["short", "..", "Hello..."]
+'''
+
+[[examples]]
+title = "A missing text, a missing length"
+text = "A `null` text gives `null`. A `null` length reads as zero and gives an empty string."
+query = '''
+RETURN [TRUNCATE_TEXT(null, 5), TRUNCATE_TEXT("Hello World", null)]
+'''
+result = '''
+[null, ""]
+'''

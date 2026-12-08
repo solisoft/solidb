@@ -510,9 +510,12 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             ))))
         }
         "DATE_FORMAT" => {
-            if args.len() < 2 || args.len() > 3 {
-                return Err(arity(name, "2-3: date, format, [timezone]"));
+            if args.len() < 2 || args.len() > 4 {
+                return Err(arity(name, "2-4: date, format, [timezone], [locale]"));
             }
+            // The locale is checked before a null date returns, as in
+            // HUMAN_TIME: a misspelt one shows on the first row.
+            let lang = super::locale::language(name, args.get(3))?;
             if args[0].is_null() {
                 return Ok(Some(Value::Null));
             }
@@ -521,11 +524,20 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 DbError::ExecutionError("DATE_FORMAT: format must be a string".to_string())
             })?;
             let tz = opt_tz(name, args, 2)?;
+            let local = dt.with_timezone(&tz);
+            // Month and day names in the language asked for; chrono writes
+            // the rest of the pattern.
+            let pattern = super::locale::localize_pattern(
+                fmt,
+                lang,
+                chrono::Datelike::month(&local),
+                chrono::Datelike::weekday(&local).num_days_from_monday() as usize,
+            );
             // `to_string()` panics when the format string holds an invalid
             // specifier (the Display impl returns an error); write instead.
             use std::fmt::Write as _;
             let mut out = String::new();
-            write!(out, "{}", dt.with_timezone(&tz).format(fmt)).map_err(|_| {
+            write!(out, "{}", local.format(&pattern)).map_err(|_| {
                 DbError::ExecutionError(format!("DATE_FORMAT: invalid format string '{}'", fmt))
             })?;
             Ok(Some(Value::String(out)))
@@ -1275,9 +1287,10 @@ fn time_bucket_ms(v: &Value) -> DbResult<i64> {
 /// `HUMAN_TIME(date, [now])`. Both arguments are dates in any accepted form
 /// (the same seconds/milliseconds rule applies to both).
 fn human_time(args: &[Value]) -> DbResult<Option<Value>> {
-    if args.is_empty() || args.len() > 2 {
-        return Err(arity("HUMAN_TIME", "1-2: date, [now]"));
+    if args.is_empty() || args.len() > 3 {
+        return Err(arity("HUMAN_TIME", "1-3: date, [now], [locale]"));
     }
+    let lang = super::locale::language("HUMAN_TIME", args.get(2))?;
     if args[0].is_null() {
         return Ok(Some(Value::Null));
     }
@@ -1293,7 +1306,9 @@ fn human_time(args: &[Value]) -> DbResult<Option<Value>> {
     let future = diff_secs < 0;
     let abs = diff_secs.abs();
     let phrase = if abs < 60 {
-        "just now".to_string()
+        super::locale::just_now(lang)
+            .unwrap_or("just now")
+            .to_string()
     } else {
         let (n, unit) = if abs < 3600 {
             (abs / 60, "minute")
@@ -1307,7 +1322,9 @@ fn human_time(args: &[Value]) -> DbResult<Option<Value>> {
             (abs / 31_536_000, "year")
         };
         let plural = if n == 1 { "" } else { "s" };
-        if future {
+        if let Some(words) = super::locale::relative(lang, n, unit, future) {
+            words
+        } else if future {
             format!("in {} {}{}", n, unit, plural)
         } else {
             format!("{} {}{} ago", n, unit, plural)

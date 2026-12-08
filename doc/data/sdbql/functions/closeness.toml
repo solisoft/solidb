@@ -1,0 +1,117 @@
+name = "CLOSENESS"
+category = "graph"
+signature = "CLOSENESS(edge_collection, options?)"
+summary = "Scores each vertex of an edge collection by closeness centrality: how few steps it is from the vertices it reaches, scaled by the share of the graph it reaches."
+see_also = ["BETWEENNESS", "PAGERANK", "DEGREE_CENTRALITY", "CONNECTED_COMPONENTS", "TRIANGLE_COUNT", "DOCUMENT"]
+
+description = '''
+Reads every edge of `edge_collection`, measures the distance in edges from each vertex to every vertex it can reach, and returns `[{node, score}, …]`, highest score first, equal scores in the order of `node`. The score goes from 0, for a vertex that reaches no other, to 1, for a vertex one step away from every other.
+
+The score is the product of two ratios. Take a vertex that reaches `r` others at a total distance of `d`, in a graph of `n` vertices:
+
+- `r / d` is the inverse of its average distance to the vertices it reaches, the usual closeness;
+- `r / (n - 1)` is the share of the other vertices it reaches, the correction of Wasserman and Faust.
+
+The second ratio keeps scores comparable in a graph that is not in one piece. Without it, a vertex of a two-vertex island, one step from all it reaches, would score 1 and outrank the centre of the main component. Where every vertex reaches every other, the second ratio is 1 and the score is the inverse of the average distance.
+
+By default distances follow the edges out of the vertex, from `_from` to `_to`: the score says how fast a vertex reaches the others, not how fast they reach it, and a vertex with no outgoing edge scores 0. With `directed: false` an edge is walked both ways.
+
+Use it to find the vertices from which the rest of the graph is nearest. [[BETWEENNESS]] scores the vertices that paths pass through, [[PAGERANK]] weighs who points to a vertex, and [[DEGREE_CENTRALITY]] counts its edges. `node` is an id as the edges hold it: read the document with [[DOCUMENT]]. [Graphs](/docs/graphs) covers the rest of the graph features.
+'''
+
+notes = '''
+- There is no `sample` and no `normalized` option: distances are measured from every vertex, and the score is already between 0 and 1. Any key other than `directed` and `limit` fails, as the last example shows. So does a value of the wrong type (`CLOSENESS: option 'directed' must be a boolean`, `CLOSENESS: option 'limit' must be a non-negative integer`) and an `options` argument that is not an object (`CLOSENESS: options must be an object`). `null`, as `options` or as the value of an option, means the default.
+- The work is counted as vertices × (vertices + edges), an edge counting twice with `directed: false`, and a call may not exceed 2,000,000,000. Past that it fails before measuring anything: `CLOSENESS: a graph of 40006 nodes and 40007 edges is too large: the distances from every node are more work than a query may do`.
+- `n` counts every id that appears in an edge. A vertex whose only edge goes from itself to itself is one of them: it reaches nothing, scores 0, and lowers the score of every other vertex.
+- An edge from a vertex to itself is otherwise ignored, several edges between the same two vertices count as one, and a `weight` field is not read: every edge is one step.
+- `limit` shortens the result, not the work: every vertex is scored first. Without `limit` every vertex is returned, where [[PAGERANK]] stops at 100 by default.
+- Scores are fractions: round them for display with [[ROUND]], after the call, as the fourth example does.
+- `node` is the id as the edge holds it. When edges hold the short form, as the sample data does, it differs from a document's stored `_id`, which has the database in front (`bookshop:customers/ada`): `FILTER c._id == row.node` matches nothing. [[DOCUMENT]] accepts both forms.
+- The whole edge collection is read on every call, within the query's row ceiling. Inside a [[for]] loop the call runs again for every row: compute it once with [[let]] before the loop.
+- A first argument that is not a string fails with `CLOSENESS: edge_collection must be string`: the edges must be stored, a list of edges is not accepted. A collection that does not exist fails with a not-found error (HTTP 404) whose message is the collection's name. A collection whose documents have no `_from` and `_to` gives `[]`.
+'''
+
+[[params]]
+name = "edge_collection"
+type = "string"
+desc = "The name of the edge collection whose edges form the graph."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`directed` (`true`): measure distances along the edges, from `_from` to `_to`; `false` walks each edge both ways. `limit`: how many vertices to return; all of them by default."
+
+[returns]
+type = "array"
+desc = "Objects `{node, score}`, one per vertex, `score` from 0 to 1, highest first, then by `node`, at most `limit` of them. `[]` for a collection without edges."
+
+[[examples]]
+title = "Who reaches the others in the fewest steps"
+text = "Ada reaches the five others in 1, 1, 2, 2 and 3 steps: 5 / 9. Chloé does as well. Dmitri follows no one and scores 0."
+query = '''
+RETURN CLOSENESS("follows")
+'''
+result = '''
+[
+  {"node": "customers/ada", "score": 0.5555555555555556},
+  {"node": "customers/chloe", "score": 0.5555555555555556},
+  {"node": "customers/emma", "score": 0.4166666666666667},
+  {"node": "customers/ben", "score": 0.3333333333333333},
+  {"node": "customers/farid", "score": 0.2},
+  {"node": "customers/dmitri", "score": 0.0}
+]
+'''
+
+[[examples]]
+title = "Links that count both ways, with names"
+text = "Compute once before the loop, then read each customer. Farid follows Dmitri alone and was fifth; walked both ways, his links put him third."
+query = '''
+LET scores = CLOSENESS("follows", { directed: false, limit: 3 })
+FOR s IN scores
+  RETURN { name: DOCUMENT(s.node).name, score: s.score }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "score": 0.625},
+  {"name": "Chloé Lefèvre", "score": 0.625},
+  {"name": "Farid Haddad", "score": 0.5}
+]
+'''
+
+[[examples]]
+title = "Split the graph in two"
+text = "Chloé following Farid, edge `f5`, is all that joins Farid and Dmitri to the four others. Remove it. The next example scores the collection without it."
+query = '''
+REMOVE "f5" IN follows
+'''
+keep = true
+result = '''
+[]
+'''
+
+[[examples]]
+title = "A small group does not outrank the large one"
+text = "Dmitri and Farid are one step from all they reach, as Ada is. They reach one customer of five where she reaches three: 0.2 against 0.6. On the average distance alone, all three would score 1."
+query = '''
+FOR s IN CLOSENESS("follows", { directed: false })
+  RETURN { node: s.node, score: ROUND(s.score, 2) }
+'''
+result = '''
+[
+  {"node": "customers/ada", "score": 0.6},
+  {"node": "customers/ben", "score": 0.45},
+  {"node": "customers/emma", "score": 0.45},
+  {"node": "customers/chloe", "score": 0.36},
+  {"node": "customers/dmitri", "score": 0.2},
+  {"node": "customers/farid", "score": 0.2}
+]
+'''
+
+[[examples]]
+title = "No sampling: every vertex is measured"
+text = "`sample` belongs to [[BETWEENNESS]]."
+query = '''
+RETURN CLOSENESS("follows", { sample: 2 })
+'''
+error = "CLOSENESS: unknown option 'sample'"

@@ -1,0 +1,106 @@
+{
+ "name": "DATE_TIMEZONE",
+ "slug": "date_timezone",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the name of the time zone the server runs in.",
+ "summary_html": "Returns the name of the time zone the server runs in.",
+ "signatures": [
+  {
+   "text": "DATE_TIMEZONE()",
+   "html": "<span class=\"sg-fn\">DATE_TIMEZONE</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "string",
+  "desc_html": "An IANA time zone name. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns the IANA name of the server's time zone, such as <code>\"Europe/Paris\"</code> or <code>\"UTC\"</code>. The server reads it once, when the function is first called: from the <code>TZ</code> environment variable, else from <code>/etc/timezone</code>, else from where <code>/etc/localtime</code> points. When none of them names a zone it knows, the answer is <code>\"UTC\"</code>.</p>\n<p>The date functions do not use this zone. They work in UTC unless you pass them a <code>timezone</code>, on every server. <code>DATE_TIMEZONE()</code> is there for the queries that want the server's local time: pass its result as that argument.</p>",
+ "notes_html": "<ul><li>The answer depends on the machine, not on the data: the same query gives <code>\"UTC\"</code> in a container and <code>\"Europe/Paris\"</code> on a workstation. Do not rely on it for what users see; store each user's zone and pass that.</li><li>The value is read once per server process. Changing the machine's zone takes effect at the next restart.</li><li>It takes no argument: <code>DATE_TIMEZONE(\"x\")</code> fails with <code>DATE_TIMEZONE requires 0 argument(s)</code>.</li><li>The name is always one that <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> lists, so it can be passed to any <code>timezone</code> argument.</li></ul>",
+ "examples": [
+  {
+   "title": "The zone of this server",
+   "text_html": "<p>The answer shown here is that of the machine that built this page.</p>",
+   "query": "RETURN DATE_TIMEZONE()",
+   "bind": [],
+   "result": "\"Europe/Paris\"",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The server's local time",
+   "text_html": "<p>The zone goes where a date function takes a <code>timezone</code>.</p>",
+   "query": "RETURN DATE_FORMAT(DATE_NOW(), \"%H:%M %Z\", DATE_TIMEZONE())",
+   "bind": [],
+   "result": "\"22:15 CET\"",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "It is always a name the date functions accept",
+   "text_html": "",
+   "query": "RETURN DATE_TIMEZONE() IN DATE_TIMEZONES()",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "It takes no argument",
+   "text_html": "",
+   "query": "RETURN DATE_TIMEZONE(\"Europe/Paris\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_TIMEZONE requires 0 argument(s)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_TIMEZONES",
+   "href": "/docs/sdbql/functions/date_timezones",
+   "summary": "Returns the names of every time zone the date functions accept.",
+   "summary_html": "Returns the names of every time zone the date functions accept."
+  },
+  {
+   "name": "DATE_UTCTOLOCAL",
+   "href": "/docs/sdbql/functions/date_utctolocal",
+   "summary": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset.",
+   "summary_html": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset."
+  },
+  {
+   "name": "DATE_LOCALTOUTC",
+   "href": "/docs/sdbql/functions/date_localtoutc",
+   "summary": "Reads a date as a local time in a time zone and returns the instant in UTC.",
+   "summary_html": "Reads a date as a local time in a time zone and returns the instant in UTC."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  }
+ ],
+ "prev": {
+  "name": "DATE_TIMESTAMP",
+  "href": "/docs/sdbql/functions/date_timestamp"
+ },
+ "next": {
+  "name": "DATE_TIMEZONES",
+  "href": "/docs/sdbql/functions/date_timezones"
+ }
+}

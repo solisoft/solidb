@@ -1,0 +1,241 @@
+{
+ "name": "DOCUMENT",
+ "slug": "document",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+ "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+ "signatures": [
+  {
+   "text": "DOCUMENT(id)",
+   "html": "<span class=\"sg-fn\">DOCUMENT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"id\">id</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "DOCUMENT(collection, key)",
+   "html": "<span class=\"sg-fn\">DOCUMENT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "DOCUMENT(ids)",
+   "html": "<span class=\"sg-fn\">DOCUMENT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"ids\">ids</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "DOCUMENT(collection, keys)",
+   "html": "<span class=\"sg-fn\">DOCUMENT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"keys\">keys</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "id",
+   "type": "string | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "A document id: <code>\"collection/key\"</code>, or a stored <code>_id</code> with the database in front."
+  },
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the collection, as text."
+  },
+  {
+   "name": "key",
+   "type": "string | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The <code>_key</code> of the document in that collection."
+  },
+  {
+   "name": "ids",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Several ids, which may name different collections."
+  },
+  {
+   "name": "keys",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Several keys of the same collection."
+  }
+ ],
+ "returns": {
+  "type": "object | array | null",
+  "desc_html": "The document, or <code>null</code> when it does not exist or the id is <code>null</code>. With an array of ids or keys: an array of the documents found, <code>[]</code> when none is."
+ },
+ "description_html": "<p>Returns the document that has the given key, with its system fields (<code>_id</code>, <code>_key</code>, <code>_rev</code>, <code>_created_at</code>, <code>_updated_at</code>), or <code>null</code> when there is none. It is a direct read by key: no scan, no index, and the cost does not depend on the size of the collection.</p>\n<p>There are two ways to say which document:</p>\n<ul><li>one id, <code>\"collection/key\"</code>: <code>DOCUMENT(\"customers/ada\")</code>;</li><li>the collection and the key apart: <code>DOCUMENT(\"customers\", \"ada\")</code>. This is the form to use when a field holds a bare key, as <code>o.customer</code> does in the sample orders.</li></ul>\n<p>Both take an array in place of the id or the key and return an array of documents: <code>DOCUMENT([\"customers/ada\", \"books/dune\"])</code>, <code>DOCUMENT(\"customers\", [\"ada\", \"ben\"])</code>.</p>\n<p><strong>Ids.</strong> The <code>_id</code> stored on a document has the database in front: <code>\"bookshop:customers/ada\"</code>. <code>DOCUMENT</code> accepts that form and the short one, <code>\"customers/ada\"</code>, which is also what the <code>_from</code> and <code>_to</code> of an edge hold. The prefix must name the database the query runs in; there is no reading from another database.</p>\n<p><strong>Joins.</strong> <code>LET c = DOCUMENT(\"customers\", o.customer)</code> inside a <code>FOR</code> is the join by key: one read per row, and <code>c</code> is <code>null</code> for a row whose reference leads nowhere, so the row is kept, as in a left join. See <a href=\"/docs/sdbql/joins\">Joins</a> for the other ways to join.</p>\n<p>Read a field straight from the call when that is all you need: <code>DOCUMENT(\"customers/ada\").name</code>.</p>",
+ "notes_html": "<ul><li>A key that no document has gives <code>null</code>. A <code>null</code> id or key gives <code>null</code> too, so a reference that is not set needs no test before the call. A field read from that <code>null</code> is <code>null</code>.</li><li>A collection that does not exist fails the query with a <code>CollectionNotFound</code> error whose message is the collection's name. Names are case-sensitive: <code>\"Customers/ada\"</code> is another collection.</li><li>An id with no <code>/</code> fails with <code>DOCUMENT: id must be in format 'collection/key'</code>.</li><li>With two arguments, the second is a key, never an id: <code>DOCUMENT(\"customers\", \"customers/ada\")</code> looks for the key <code>customers/ada</code> and returns <code>null</code>.</li><li>The array forms return the documents found, in the order asked, and leave out the ones that do not exist: the result can be shorter than the input, so positions do not line up. A key given twice is returned twice. Members that are not strings are skipped, and in an array of ids so are ids without a <code>/</code> or naming a collection that does not exist.</li><li>An id whose prefix names another database fails like a collection that does not exist.</li><li>The collection is a string, not a bare name: <code>DOCUMENT(customers, \"ada\")</code> fails with <code>Variable 'customers' not found</code>. Being a string, it can be a bind variable.</li><li>A number or an object as id fails with <code>DOCUMENT: first argument must be a string or array</code>; as key, with <code>DOCUMENT: key must be a string or array</code>.</li><li>A filter on <code>_id</code> must use the stored form: <code>FILTER c._id == \"customers/ada\"</code> matches nothing. Filter on <code>_key</code>, or fetch with <code>DOCUMENT</code>.</li><li>A document that a row policy hides from the caller reads as <code>null</code>, the same answer as a missing one. Inside a transaction, <code>DOCUMENT</code> sees what the transaction has written.</li><li>For the version of a document at a past instant, use <a class=\"ref\" href=\"/docs/sdbql/functions/doc_as_of\"><code>DOC_AS_OF</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "One document by its id",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a> shows four of its fields. The <code>_id</code> that comes back has the database in front.</p>",
+   "query": "RETURN KEEP(DOCUMENT(\"customers/ada\"), \"_id\", \"_key\", \"name\", \"city\")",
+   "bind": [],
+   "result": "{\n  \"_id\": \"bookshop:customers/ada\",\n  \"_key\": \"ada\",\n  \"city\": \"Lyon\",\n  \"name\": \"Ada Morel\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Collection and key as two arguments, from bind variables",
+   "text_html": "",
+   "query": "RETURN KEEP(DOCUMENT(@collection, @key), \"title\", \"author\")",
+   "bind": [
+    {
+     "name": "collection",
+     "value": "\"books\""
+    },
+    {
+     "name": "key",
+     "value": "\"dune\""
+    }
+   ],
+   "result": "{\"author\": \"Frank Herbert\", \"title\": \"Dune\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A join by key: the customer of each order",
+   "text_html": "<p><code>o.customer</code> holds a customer's key. One read per order fetches the customer.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 3\n  LET c = DOCUMENT(\"customers\", o.customer)\n  RETURN { order: o._key, customer: c.name, city: c.city, total: o.total }",
+   "bind": [],
+   "result": "[\n  {\"city\": \"Lyon\", \"customer\": \"Ada Morel\", \"order\": \"o1\", \"total\": 32.3},\n  {\"city\": \"Berlin\", \"customer\": \"Ben Okafor\", \"order\": \"o3\", \"total\": 21.4},\n  {\n    \"city\": \"Paris\",\n    \"customer\": \"Chloé Lefèvre\",\n    \"order\": \"o4\",\n    \"total\": 16.5\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "Both ends of an edge",
+   "text_html": "<p><code>_from</code> and <code>_to</code> hold short ids, which is what the one-argument form takes.</p>",
+   "query": "FOR f IN follows\n  SORT f._key\n  LIMIT 3\n  RETURN { from: DOCUMENT(f._from).name, to: DOCUMENT(f._to).name }",
+   "bind": [],
+   "result": "[\n  {\"from\": \"Ada Morel\", \"to\": \"Ben Okafor\"},\n  {\"from\": \"Ada Morel\", \"to\": \"Chloé Lefèvre\"},\n  {\"from\": \"Ben Okafor\", \"to\": \"Emma Schmidt\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Several documents in one call: the books on each order",
+   "text_html": "<p><code>o.items[*].sku</code> is an array of keys. Order <code>o1</code> has four lines and three titles: the bookmark is not a book, and a key that is not found is left out.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key IN [\"o1\", \"o3\"]\n  SORT o._key\n  RETURN { order: o._key, books: DOCUMENT(\"books\", o.items[*].sku)[*].title }",
+   "bind": [],
+   "result": "[\n  {\"books\": [\"Dune\", \"Foundation\", \"A Wizard of Earthsea\"], \"order\": \"o1\"},\n  {\"books\": [\"The Hobbit\", \"The Selfish Gene\"], \"order\": \"o3\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books",
+    "orders"
+   ]
+  },
+  {
+   "title": "A stored _id goes back in as it is",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c.tier == \"gold\"\n  SORT c._key\n  RETURN { id: c._id, name: DOCUMENT(c._id).name }",
+   "bind": [],
+   "result": "[\n  {\"id\": \"bookshop:customers/ada\", \"name\": \"Ada Morel\"},\n  {\"id\": \"bookshop:customers/chloe\", \"name\": \"Chloé Lefèvre\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Ids from several collections; the missing one is left out",
+   "text_html": "",
+   "query": "RETURN DOCUMENT([\"customers/ada\", \"books/dune\", \"customers/nobody\"])[*]._id",
+   "bind": [],
+   "result": "[\"bookshop:customers/ada\", \"bookshop:books/dune\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "books"
+   ]
+  },
+  {
+   "title": "A document that does not exist",
+   "text_html": "<p>A key nobody has, a <code>null</code> key, a <code>null</code> id, and a field read from a missing document.</p>",
+   "query": "RETURN [\n  DOCUMENT(\"customers/nobody\"),\n  DOCUMENT(\"customers\", null),\n  DOCUMENT(null),\n  DOCUMENT(\"customers/nobody\").name\n]",
+   "bind": [],
+   "result": "[null, null, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A collection that does not exist",
+   "text_html": "<p>The query fails, and the message is the name of the collection.</p>",
+   "query": "RETURN DOCUMENT(\"nowhere/ada\")",
+   "bind": [],
+   "result": "",
+   "error": "nowhere",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_IDENTIFIER",
+   "href": "/docs/sdbql/functions/parse_identifier",
+   "summary": "Splits a document id into its collection and its key.",
+   "summary_html": "Splits a document id into its collection and its key."
+  },
+  {
+   "name": "EXISTS",
+   "href": "/docs/sdbql/functions/exists",
+   "summary": "Tells whether a field is present on a document, even with the value null, and optionally of a given type.",
+   "summary_html": "Tells whether a field is present on a document, even with the value <code>null</code>, and optionally of a given type."
+  },
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  },
+  {
+   "name": "DOC_AS_OF",
+   "href": "/docs/sdbql/functions/doc_as_of",
+   "summary": "Returns a document of a versioned collection as it was at an instant.",
+   "summary_html": "Returns a document of a versioned collection as it was at an instant."
+  }
+ ],
+ "prev": {
+  "name": "DIFF",
+  "href": "/docs/sdbql/functions/diff"
+ },
+ "next": {
+  "name": "ENTRIES",
+  "href": "/docs/sdbql/functions/entries"
+ }
+}

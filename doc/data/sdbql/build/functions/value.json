@@ -1,0 +1,134 @@
+{
+ "name": "VALUE",
+ "slug": "value",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Reads a nested value by a path given as an array of keys and array positions.",
+ "summary_html": "Reads a nested value by a path given as an array of keys and array positions.",
+ "signatures": [
+  {
+   "text": "VALUE(document, path)",
+   "html": "<span class=\"sg-fn\">VALUE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"document\">document</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"path\">path</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "document",
+   "type": "object | array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object or array to read from."
+  },
+  {
+   "name": "path",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The steps: strings for keys, numbers for array positions, counted from 0, or from the end when negative."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The value at the end of the path, or <code>null</code> when a step finds nothing."
+ },
+ "description_html": "<p>Follows <code>path</code> into <code>document</code>, one step per member: a string is a key of an object, a number is a position in an array. <code>VALUE(order, [\"items\", 0, \"sku\"])</code> is the <code>sku</code> of the first line. A step that finds nothing ends the walk, and the result is <code>null</code>.</p>\n<p>It reads what <a class=\"ref\" href=\"/docs/sdbql/functions/get\"><code>GET</code></a> reads, with the path as an array instead of dotted text. That makes two things possible: a key may hold a dot (<code>[\"meta\", \"v1.2\"]</code>), and a position may be negative to count from the end (<code>-1</code> is the last member). <code>GET</code>, for its part, takes a default.</p>",
+ "notes_html": "<ul><li>The type of a step must fit what it meets: a string against an array, or a number against an object, finds nothing. <code>VALUE(doc, [\"items\", \"0\"])</code> is <code>null</code>, and so is a number used on an object whose key is <code>\"0\"</code>.</li><li>A position that is not a whole number finds nothing.</li><li>An empty path returns <code>document</code> itself.</li><li><code>null</code> for <code>document</code> gives <code>null</code>.</li><li><code>path</code> must be an array: text fails with <code>VALUE: path must be an array of attribute names and indexes</code>. A member that is neither a string nor a number (a boolean, <code>null</code>) fails with <code>VALUE: path elements must be strings or numbers</code>.</li><li>There is no default: wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/coalesce\"><code>NOT_NULL</code></a> to give one.</li></ul>",
+ "examples": [
+  {
+   "title": "Keys and positions",
+   "text_html": "",
+   "query": "RETURN VALUE({ user: { roles: [\"admin\", \"editor\"] } }, [\"user\", \"roles\", 0])",
+   "bind": [],
+   "result": "\"admin\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The last line of an order",
+   "text_html": "<p><code>-1</code> is the last member of <code>items</code>, however many there are.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o1\"\n  RETURN VALUE(o, [\"items\", -1, \"sku\"])",
+   "bind": [],
+   "result": "[\"bookmark\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A key that holds a dot",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/get\"><code>GET</code></a> splits <code>\"meta.v1.2\"</code> at both dots and finds nothing.</p>",
+   "query": "LET doc = { meta: { \"v1.2\": \"beta\" } }\nRETURN [VALUE(doc, [\"meta\", \"v1.2\"]), GET(doc, \"meta.v1.2\")]",
+   "bind": [],
+   "result": "[\"beta\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Steps that find nothing",
+   "text_html": "<p>A position past the end, a string where a position is needed, a missing key, and <code>null</code> to read from.</p>",
+   "query": "LET doc = { items: [\"a\", \"b\"] }\nRETURN [\n  VALUE(doc, [\"items\", 5]),\n  VALUE(doc, [\"items\", \"0\"]),\n  VALUE(doc, [\"nothing\", \"here\"]),\n  VALUE(null, [\"a\"])\n]",
+   "bind": [],
+   "result": "[null, null, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A dotted string is not a path here",
+   "text_html": "",
+   "query": "RETURN VALUE({ a: { b: 1 } }, \"a.b\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: VALUE: path must be an array of attribute names and indexes",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GET",
+   "href": "/docs/sdbql/functions/get",
+   "summary": "Reads a nested value by a dotted path, with a default for a path that leads nowhere.",
+   "summary_html": "Reads a nested value by a dotted path, with a default for a path that leads nowhere."
+  },
+  {
+   "name": "HAS",
+   "href": "/docs/sdbql/functions/has",
+   "summary": "Tells whether an object has a key, even when the value of that key is null.",
+   "summary_html": "Tells whether an object has a key, even when the value of that key is <code>null</code>."
+  },
+  {
+   "name": "JSON_POINTER",
+   "href": "/docs/sdbql/functions/json_pointer",
+   "summary": "Reads the part of a value that an RFC 6901 JSON Pointer such as /lines/0/sku designates.",
+   "summary_html": "Reads the part of a value that an RFC 6901 JSON Pointer such as <code>/lines/0/sku</code> designates."
+  },
+  {
+   "name": "NTH",
+   "href": "/docs/sdbql/functions/nth",
+   "summary": "Returns the member of an array at a position counted from 0, or from the end when negative.",
+   "summary_html": "Returns the member of an array at a position counted from 0, or from the end when negative."
+  }
+ ],
+ "prev": {
+  "name": "UNSET_RECURSIVE",
+  "href": "/docs/sdbql/functions/unset_recursive"
+ },
+ "next": {
+  "name": "VALUES",
+  "href": "/docs/sdbql/functions/values"
+ }
+}

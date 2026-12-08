@@ -1,0 +1,127 @@
+{
+ "name": "BASE64_ENCODE",
+ "slug": "base64_encode",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Encodes the UTF-8 bytes of a text in standard Base64, with padding.",
+ "summary_html": "Encodes the UTF-8 bytes of a text in standard Base64, with padding.",
+ "signatures": [
+  {
+   "text": "BASE64_ENCODE(value)",
+   "html": "<span class=\"sg-fn\">BASE64_ENCODE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "TO_BASE64"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to encode. Other values are turned into text first."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The Base64 text, padded with <code>=</code>. <code>null</code> when <code>value</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the standard Base64 form (RFC 4648) of the UTF-8 bytes of <code>value</code>: the alphabet <code>A–Z a–z 0–9 + /</code>, padded with <code>=</code> to a multiple of four characters, on one line.</p>\n<p>Text is encoded as it is. Any other value is first turned into text: a number as <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> writes it, a boolean as <code>\"true\"</code> or <code>\"false\"</code>, an array or object as compact JSON with sorted keys. <a class=\"ref\" href=\"/docs/sdbql/functions/base64_decode\"><code>BASE64_DECODE</code></a> turns the result back into the text.</p>\n<p>Use it to build an HTTP Basic <code>Authorization</code> header, a <code>data:</code> URL, or to carry text with quotes and line breaks through a channel that mangles them. Base64 hides nothing: anyone can decode it.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. The empty string gives <code>\"\"</code>.</li><li>There is no URL-safe variant and no option to drop the padding. For a URL, replace the characters with <a class=\"ref\" href=\"/docs/sdbql/functions/translate\"><code>TRANSLATE</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/substitute\"><code>SUBSTITUTE</code></a>: <code>+</code> to <code>-</code>, <code>/</code> to <code>_</code>, and remove the <code>=</code>.</li><li>The input is always text: there is no binary value in SDBQL, so it cannot encode raw bytes such as a digest. <code>BASE64_ENCODE(SHA256(x))</code> encodes the 64 hexadecimal characters.</li><li><code>TO_BASE64</code> is the same function under another name.</li></ul>",
+ "examples": [
+  {
+   "title": "Encode a text",
+   "text_html": "",
+   "query": "RETURN BASE64_ENCODE(\"Hello World\")",
+   "bind": [],
+   "result": "\"SGVsbG8gV29ybGQ=\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An HTTP Basic Authorization header",
+   "text_html": "",
+   "query": "RETURN CONCAT(\"Basic \", BASE64_ENCODE(CONCAT(@user, \":\", @password)))",
+   "bind": [
+    {
+     "name": "user",
+     "value": "\"ada\""
+    },
+    {
+     "name": "password",
+     "value": "\"s3cret\""
+    }
+   ],
+   "result": "\"Basic YWRhOnMzY3JldA==\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Accents, an object, and the standard alphabet",
+   "text_html": "<p><code>é</code> is two bytes in UTF-8. The last value shows <code>+</code> from the standard alphabet, where URL-safe Base64 would write <code>-</code>.</p>",
+   "query": "RETURN [BASE64_ENCODE(\"é\"), BASE64_ENCODE({ a: 1 }), BASE64_ENCODE(\"??>>\"), BASE64_ENCODE(null)]",
+   "bind": [],
+   "result": "[\"w6k=\", \"eyJhIjoxfQ==\", \"Pz8+Pg==\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Encode a field of each customer",
+   "text_html": "",
+   "query": "FOR c IN customers\n  SORT c._key\n  LIMIT 3\n  RETURN { customer: c._key, token: BASE64_ENCODE(c.email) }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"token\": \"YWRhQGV4YW1wbGUuY29t\"},\n  {\"customer\": \"ben\", \"token\": \"YmVuQGV4YW1wbGUub3Jn\"},\n  {\"customer\": \"chloe\", \"token\": \"Y2hsb2VAZXhhbXBsZS5jb20=\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BASE64_DECODE",
+   "href": "/docs/sdbql/functions/base64_decode",
+   "summary": "Decodes standard Base64 back into the text it encodes.",
+   "summary_html": "Decodes standard Base64 back into the text it encodes."
+  },
+  {
+   "name": "HEX_ENCODE",
+   "href": "/docs/sdbql/functions/hex_encode",
+   "summary": "Writes the UTF-8 bytes of a text as lower-case hexadecimal, two digits per byte.",
+   "summary_html": "Writes the UTF-8 bytes of a text as lower-case hexadecimal, two digits per byte."
+  },
+  {
+   "name": "ENCODE_URI",
+   "href": "/docs/sdbql/functions/encode_uri",
+   "summary": "Percent-encodes a text so that it can be placed inside a URL.",
+   "summary_html": "Percent-encodes a text so that it can be placed inside a URL."
+  },
+  {
+   "name": "JSON_STRINGIFY",
+   "href": "/docs/sdbql/functions/json_stringify",
+   "summary": "Writes any value as compact JSON text.",
+   "summary_html": "Writes any value as compact JSON text."
+  }
+ ],
+ "prev": {
+  "name": "BASE64_DECODE",
+  "href": "/docs/sdbql/functions/base64_decode"
+ },
+ "next": {
+  "name": "BCRYPT_VERIFY",
+  "href": "/docs/sdbql/functions/bcrypt_verify"
+ }
+}

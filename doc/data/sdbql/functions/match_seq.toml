@@ -1,0 +1,123 @@
+name = "MATCH_SEQ"
+category = "timeseries"
+signature = "MATCH_SEQ(events, key_field, steps)"
+summary = "Finds, for each user or other key, the events that follow a sequence of steps in order, each within a time limit of the one before."
+since = "1.0.0"
+see_also = ["SESSIONIZE", "COUNT_IF", "JSON_PARSE", "DATE_DIFF"]
+
+description = '''
+Groups `events` by the value of `key_field`, sorts each group by time, and looks in it for one event per step, in the order of `steps`. Returns one object per key whose events complete every step:
+
+```sdbql
+{ key: "\"ada\"", steps: [ { as: "seen", event: {…}, ts: 1733479200000 }, … ] }
+```
+
+Each step is an object; every field is optional:
+
+| Field | Meaning |
+|-------|---------|
+| `type` | The event's `type` (or, when it has none, its `kind`) must be this text. |
+| `field`, `equals` | The event's `field` must equal `equals`. Both are needed. |
+| `within` | An interval (`"10m"`, `"7d"`): the event must come at most this long after the event of the step before. |
+| `as` | The name of the step in the result. `"step"` by default. |
+
+The events of a step need not follow each other: anything in between is skipped. The time of an event is its `ts`, `t` or `time`, a whole number of milliseconds.
+
+Use it for funnels and journeys: who viewed then bought within the hour, who signed up and paid within a week. To count how many keys went through, take the `LENGTH` of the result; to cut the events into visits first, see [[SESSIONIZE]].
+'''
+
+notes = '''
+- `key` is the key's value written as JSON: a user name `"ada"` comes back as the text `"\"ada\""`, a number `1` as `"1"`, a missing field as `"null"`. [[JSON_PARSE]] gives the value back.
+- The keys come back in no particular order: add `SORT` (`FOR m IN MATCH_SEQ(…) SORT m.key RETURN m`).
+- The search is greedy and does not go back. Each step takes the first event after the previous step's that matches; if that event is too late for `within`, the key fails, even when a later event would have started a sequence in time. Example 3 shows it.
+- A time that is not a whole number (text such as `"2024-12-06T10:00:00Z"`, or `1.5`) is read as `0`: the events keep their order in the array and `within` never fails. Convert dates with [[DATE_TIMESTAMP]] first.
+- A `within` that is not a valid interval (`"soon"`) is ignored, without an error.
+- An empty `steps` gives `[]`. `events` that is not an array fails with `MATCH_SEQ: events must be an array`; `key_field` must be text and `steps` an array.
+'''
+
+[[params]]
+name = "events"
+type = "array"
+desc = "The events, objects with a time in `ts`, `t` or `time` (milliseconds) and the field that groups them."
+
+[[params]]
+name = "key_field"
+type = "string"
+desc = "The field whose value groups the events, such as `\"user\"`. A top-level field name, not a path."
+
+[[params]]
+name = "steps"
+type = "array"
+desc = "The steps to find in order, each `{ type?, field?, equals?, within?, as? }`."
+
+[returns]
+type = "array"
+desc = "`[{ key, steps: [{ as, event, ts }, …] }, …]`, one object per key that completes every step, `key` written as JSON."
+
+[[examples]]
+title = "Viewed, added to the cart, then paid, ten minutes apart at most"
+text = "Only Ada went from a view to a checkout in the clickstream with no pause longer than ten minutes."
+query = '''
+FOR m IN MATCH_SEQ(
+  (FOR e IN events RETURN KEEP(e, "user", "type", "sku", "ts")),
+  "user",
+  [
+    { type: "view", as: "seen" },
+    { type: "add_to_cart", as: "carted", within: "10m" },
+    { type: "checkout", as: "paid", within: "10m" }
+  ]
+)
+  SORT m.key
+  RETURN { key: m.key, user: JSON_PARSE(m.key), path: m.steps[* RETURN [CURRENT.as, CURRENT.event.sku]] }
+'''
+result = '''
+[
+  {
+    "key": "\"ada\"",
+    "path": [["seen", "dune"], ["carted", "dune"], ["paid", null]],
+    "user": "ada"
+  }
+]
+'''
+
+[[examples]]
+title = "A step on another field"
+text = "Who looked at `cosmos`, then checked out, at any later time?"
+query = '''
+FOR m IN MATCH_SEQ(
+  (FOR e IN events RETURN KEEP(e, "user", "type", "sku", "ts")),
+  "user",
+  [{ type: "view", field: "sku", equals: "cosmos", as: "seen" }, { type: "checkout", as: "paid" }]
+)
+  RETURN { user: JSON_PARSE(m.key), minutes: (m.steps[1].ts - m.steps[0].ts) / 60000 }
+'''
+result = '''
+[
+  {"minutes": 120.5, "user": "emma"}
+]
+'''
+
+[[examples]]
+title = "The first match is kept, even when it is too early"
+text = "The second view comes a minute before the cart, but the first view was taken for the first step, and the cart is too late after it: no match."
+query = '''
+RETURN MATCH_SEQ(
+  [
+    { user: "ivy", type: "view", ts: 0 },
+    { user: "ivy", type: "view", ts: 1000000 },
+    { user: "ivy", type: "add_to_cart", ts: 1060000 }
+  ],
+  "user",
+  [{ type: "view" }, { type: "add_to_cart", within: "5m" }]
+)
+'''
+result = '''
+[]
+'''
+
+[[examples]]
+title = "Events that are not an array"
+query = '''
+RETURN MATCH_SEQ(null, "user", [{ type: "view" }])
+'''
+error = "Query execution error: MATCH_SEQ: events must be an array"

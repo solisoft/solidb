@@ -1,0 +1,166 @@
+{
+ "name": "NGRAM_MATCH",
+ "slug": "ngram_match",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": "1.2.1",
+ "summary": "Tells whether two strings share enough n-grams: whether their n-gram similarity reaches a threshold.",
+ "summary_html": "Tells whether two strings share enough n-grams: whether their n-gram similarity reaches a threshold.",
+ "signatures": [
+  {
+   "text": "NGRAM_MATCH(text, target, threshold?, ngramSize?)",
+   "html": "<span class=\"sg-fn\">NGRAM_MATCH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"target\">target</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"threshold\">threshold</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"ngramSize\">ngramSize</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to test, usually a field of the document. Anything that is not a string gives <code>false</code>."
+  },
+  {
+   "name": "target",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to compare it with."
+  },
+  {
+   "name": "threshold",
+   "type": "number",
+   "optional": true,
+   "default": "0.7",
+   "desc_html": "The lowest similarity that still matches, from 0 to 1."
+  },
+  {
+   "name": "ngramSize",
+   "type": "number",
+   "optional": true,
+   "default": "3",
+   "desc_html": "How many characters an n-gram has, from 1 to 16."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when the similarity is at least <code>threshold</code>. <code>false</code> otherwise, and when <code>text</code> or <code>target</code> is not a string. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when the two strings, cut into n-grams of <code>ngramSize</code> characters, have a <a class=\"ref\" href=\"/docs/sdbql/functions/jaccard\"><code>Jaccard index</code></a> of at least <code>threshold</code>: n-grams found in both, divided by n-grams found in either. With the default size of 3 the score is the one <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a> returns, so <code>NGRAM_MATCH(a, b, t)</code> is <code>SIMILARITY(a, b) &gt;= t</code>.</p>\n<p>Both strings get the same clean-up as in <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a>: lower case, punctuation removed, runs of white space reduced to one space. Accents are kept, so fold them with <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> first. Despite the name, this is not the score of <a class=\"ref\" href=\"/docs/sdbql/functions/ngram_similarity\"><code>NGRAM_SIMILARITY</code></a>, which keeps the order of the n-grams and treats its two arguments differently.</p>\n<p>The default threshold of <code>0.7</code> is strict: one letter missing from an eight-letter word scores <code>0.375</code> and does not match. For typing mistakes in single words, a threshold between 0.3 and 0.5, or bigrams (<code>ngramSize</code> 2), finds more. Print <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a> for a few real pairs before choosing. A field that is <code>null</code> or not a string gives <code>false</code>, which makes the function safe in a <a href=\"/docs/sdbql/filter\">FILTER</a>.</p>",
+ "notes_html": "<ul><li><code>text</code> or <code>target</code> that is <code>null</code> or not a string gives <code>false</code>, never an error.</li><li><code>threshold</code> must be a number from 0 to 1; <code>null</code> means the default <code>0.7</code>. Anything else, such as <code>70</code> or <code>\"0.5\"</code>, fails with <code>NGRAM_MATCH: threshold must be a number between 0 and 1</code>. A threshold of <code>0</code> matches any two strings.</li><li><code>ngramSize</code> must be a whole number from 1 to 16; <code>null</code> means the default <code>3</code>. Anything else fails with <code>NGRAM_MATCH: ngramSize must be an integer between 1 and 16</code>.</li><li>To set <code>ngramSize</code> and keep the default threshold, pass <code>null</code> third: <code>NGRAM_MATCH(a, b, null, 2)</code>.</li><li>Text shorter than <code>ngramSize</code> is kept whole as its only n-gram, so two short strings match only when they are equal after the clean-up. Short non-ASCII text is the exception described for <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a>: <code>NGRAM_MATCH(\"éé\", \"àà\")</code> is <code>true</code>.</li><li>Written directly in a <a href=\"/docs/sdbql/filter\">FILTER</a>, those errors are not reported: every row is dropped and the query returns nothing. Run the call in a <code>RETURN</code> to see the message.</li><li>In AQL the fourth argument of <code>NGRAM_MATCH</code> names an analyzer. Here it is the size of the n-grams.</li><li>No index serves it: the test runs on every document that reaches it.</li></ul>",
+ "examples": [
+  {
+   "title": "The default threshold misses a one-letter typo",
+   "text_html": "<p><code>databse</code> shares three trigrams out of eight with <code>database</code>. The third value is the score the first two are compared with.</p>",
+   "query": "RETURN [\n  NGRAM_MATCH(\"database\", \"databse\"),\n  NGRAM_MATCH(\"database\", \"databse\", 0.3),\n  SIMILARITY(\"database\", \"databse\")\n]",
+   "bind": [],
+   "result": "[false, true, 0.375]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a book from a title typed with a mistake",
+   "text_html": "<p>Case does not count: the title is stored as <code>The Hobbit</code>.</p>",
+   "query": "FOR b IN books\n  FILTER NGRAM_MATCH(b.title, @typed, 0.5)\n  RETURN b.title",
+   "bind": [
+    {
+     "name": "typed",
+     "value": "\"the hobit\""
+    }
+   ],
+   "result": "[\"The Hobbit\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Find a customer from a misspelled name",
+   "text_html": "<p>The typed name has no accents, so the stored one is folded with <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> first. The pair scores 0.47: a threshold of 0.4 keeps it, the default would not.</p>",
+   "query": "FOR c IN customers\n  FILTER NGRAM_MATCH(UNACCENT(c.name), @typed, 0.4)\n  RETURN c.name",
+   "bind": [
+    {
+     "name": "typed",
+     "value": "\"Cloe Lefebvre\""
+    }
+   ],
+   "result": "[\"Chloé Lefèvre\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Bigrams for short words, and a value that is not text",
+   "text_html": "<p><code>Lyon</code> and <code>Lyons</code> share two trigrams out of three, under the default threshold, and three bigrams out of four, over it. A <code>null</code> is not a match.</p>",
+   "query": "RETURN [\n  NGRAM_MATCH(\"Lyon\", \"Lyons\"),\n  NGRAM_MATCH(\"Lyon\", \"Lyons\", null, 2),\n  NGRAM_MATCH(null, \"Lyons\")\n]",
+   "bind": [],
+   "result": "[false, true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The threshold is a share, not a percentage",
+   "text_html": "",
+   "query": "RETURN NGRAM_MATCH(\"database\", \"databse\", 70)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: NGRAM_MATCH: threshold must be a number between 0 and 1",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "NGRAM_SIMILARITY",
+   "href": "/docs/sdbql/functions/ngram_similarity",
+   "summary": "Returns the share of the n-grams of target that are found, in the same order, in input.",
+   "summary_html": "Returns the share of the n-grams of <code>target</code> that are found, in the same order, in <code>input</code>."
+  },
+  {
+   "name": "LEVENSHTEIN_MATCH",
+   "href": "/docs/sdbql/functions/levenshtein_match",
+   "summary": "Tells whether two strings are within a given edit distance of each other.",
+   "summary_html": "Tells whether two strings are within a given edit distance of each other."
+  },
+  {
+   "name": "FUZZY_MATCH",
+   "href": "/docs/sdbql/functions/fuzzy_match",
+   "summary": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise.",
+   "summary_html": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": {
+  "name": "MINHASH_ERROR",
+  "href": "/docs/sdbql/functions/minhash_error"
+ },
+ "next": {
+  "name": "NGRAM_POSITIONAL_SIMILARITY",
+  "href": "/docs/sdbql/functions/ngram_positional_similarity"
+ }
+}

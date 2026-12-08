@@ -1,0 +1,86 @@
+name = "DELTA"
+category = "timeseries"
+signature = "DELTA(series)"
+summary = "Returns the change between each point of a series and the one before it."
+since = "1.0.0"
+see_also = ["RATE", "PCT_CHANGE", "CUMULATIVE_SUM", "FILL", "LAG"]
+
+description = '''
+Returns one `{ t, v }` object per point after the first: `t` is the time of the point, `v` its value minus the value of the point before. A series of `n` points gives `n - 1` changes; a series of fewer than two points gives `[]`.
+
+`series` is an array of numbers or of `{ t, v }` objects. A bare number's time is its position in the array (0, 1, 2…). An object takes its time from `t`, `ts` or `time` (milliseconds, a number) and its value from `v` or `value`. The points are put in time order before the changes are taken, so the array need not be sorted.
+
+`v` in the result is always a float (`3.0`). To divide each change by the time it took, use [[RATE]]; to get it in percent of the value before, [[PCT_CHANGE]]. A counter that resets gives a negative change: `DELTA` does not detect resets.
+'''
+
+notes = '''
+- A `null` item of the array is skipped, and the next point is compared with the last one that had a value.
+- An object whose value is `null` or missing fails with `time-series object needs numeric v/value`: drop those points, or fill them with [[FILL]] first.
+- The time must be a number. A time written as text (`"2024-12-06T10:00:00Z"`) is not read, and the point's position is used instead without an error: convert it with [[DATE_TIMESTAMP]].
+- `DELTA(null)` and any argument that is not an array fail with `time-series function expects an array`. Text or booleans in the array fail with `time-series items must be numbers or {t,v} objects`.
+- `DELTA` works on an array. To compare each row of a collection with the row before it as the rows are read, use the window function [[LAG]]: `f.visitors - LAG(f.visitors) OVER (ORDER BY f.ts)`. See [[window-functions]].
+'''
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Numbers, or objects with a time in `t`, `ts` or `time` (milliseconds) and a value in `v` or `value`."
+
+[returns]
+type = "array"
+desc = "`[{ t, v }, …]`, one per point after the first, in time order, `v` a float. `[]` for fewer than two points."
+
+[[examples]]
+title = "Changes between numbers"
+text = "Without times, `t` is the position of the point in the array."
+query = '''
+RETURN DELTA([5, 8, 6, 10])
+'''
+result = '''
+[{"t": 1, "v": 3.0}, {"t": 2, "v": -2.0}, {"t": 3, "v": 4.0}]
+'''
+
+[[examples]]
+title = "Hour-to-hour change in visitors"
+text = "The Paris store's hourly counts, as `{ t, v }` points with `t` in milliseconds."
+query = '''
+LET series = (
+  FOR f IN footfall
+    FILTER f.store == "paris"
+    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors }
+)
+FOR d IN DELTA(series)
+  RETURN { hour: DATE_FORMAT(d.t, "%H:%M"), change: d.v }
+'''
+result = '''
+[
+  {"change": 12.0, "hour": "10:00"},
+  {"change": 9.0, "hour": "11:00"},
+  {"change": -3.0, "hour": "12:00"},
+  {"change": -9.0, "hour": "13:00"},
+  {"change": -14.0, "hour": "14:00"}
+]
+'''
+
+[[examples]]
+title = "Points out of order, and a counter reset"
+text = "The points are sorted by time first. The drop from 12 to 2 is a reset of the counter, reported as a change of -10."
+query = '''
+RETURN DELTA([{ t: 2000, v: 12 }, { t: 0, v: 5 }, { t: 1000, v: 9 }, { t: 3000, v: 2 }])
+'''
+result = '''
+[{"t": 1000, "v": 4.0}, {"t": 2000, "v": 3.0}, {"t": 3000, "v": -10.0}]
+'''
+
+[[examples]]
+title = "A point whose value is null"
+text = "The Lyon store has no reading at 11:00. A `null` value inside an object stops the query."
+query = '''
+LET series = (
+  FOR f IN footfall
+    FILTER f.store == "lyon"
+    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors }
+)
+RETURN DELTA(series)
+'''
+error = "Query execution error: time-series object needs numeric v/value"

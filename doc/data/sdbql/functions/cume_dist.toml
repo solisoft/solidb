@@ -1,0 +1,89 @@
+name = "CUME_DIST"
+category = "window"
+signature = "CUME_DIST() OVER (PARTITION BY …? ORDER BY …)"
+summary = "Returns the share of the partition's rows that come before or tie with each row."
+forms = ["window"]
+see_also = ["PERCENT_RANK", "RANK", "NTILE", "PERCENTILE"]
+
+description = '''
+`CUME_DIST() OVER (ORDER BY …)` is the number of rows up to and including the current row's last peer, divided by the number of rows of the partition. Peers are the rows with the same `ORDER BY` value: they share one value, the share up to the last of them.
+
+Read it as "this row is at or below the top X of the partition": a customer of 34 with `CUME_DIST() OVER (ORDER BY c.age)` of `0.5` is as old as or younger than half of the customers. The last row always gets `1.0`, and the result is never `0`.
+
+Without `ORDER BY`, every row is a peer of every other and gets `1.0`. [[PERCENT_RANK]] counts only the rows strictly before, from `0` to `1`. See [[window-functions]].
+'''
+
+notes = '''
+- `CUME_DIST` exists only with `OVER`: `RETURN CUME_DIST()` fails with `Unknown function: CUME_DIST`. Arguments and a frame are ignored.
+- The result is a binary float: round it for display with [[ROUND]].
+- `CUME_DIST() <= 0.25` keeps the first quarter of the rows, ties included. [[NTILE]] cuts into groups of equal size and splits ties.
+'''
+
+[returns]
+type = "number"
+desc = "A float greater than `0.0`, at most `1.0`."
+
+[[examples]]
+title = "The share of customers at or below each age"
+query = '''
+FOR c IN customers
+  SORT c.age
+  RETURN { name: c.name, age: c.age, share: ROUND(CUME_DIST() OVER (ORDER BY c.age), 3) }
+'''
+result = '''
+[
+  {"age": 23, "name": "Emma Schmidt", "share": 0.167},
+  {"age": 29, "name": "Chloé Lefèvre", "share": 0.333},
+  {"age": 34, "name": "Ada Morel", "share": 0.5},
+  {"age": 38, "name": "Farid Haddad", "share": 0.667},
+  {"age": 41, "name": "Ben Okafor", "share": 0.833},
+  {"age": 52, "name": "Dmitri Petrov", "share": 1.0}
+]
+'''
+
+[[examples]]
+title = "Ties count up to the last peer"
+text = "Three customers tied at two orders: all three get 4 / 5, where `PERCENT_RANK` gives them the place of the first."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer WITH COUNT INTO orders
+  SORT orders DESC, customer
+  RETURN {
+    customer,
+    orders,
+    cume: CUME_DIST() OVER (ORDER BY orders DESC),
+    pct: PERCENT_RANK() OVER (ORDER BY orders DESC)
+  }
+'''
+result = '''
+[
+  {"cume": 0.2, "customer": "ada", "orders": 3, "pct": 0.0},
+  {"cume": 0.8, "customer": "ben", "orders": 2, "pct": 0.25},
+  {"cume": 0.8, "customer": "chloe", "orders": 2, "pct": 0.25},
+  {"cume": 0.8, "customer": "emma", "orders": 2, "pct": 0.25},
+  {"cume": 1.0, "customer": "dmitri", "orders": 1, "pct": 1.0}
+]
+'''
+
+[[examples]]
+title = "Per partition, and without ORDER BY"
+query = '''
+FOR o IN orders
+  FILTER o.store IN ["paris", "lyon"]
+  SORT o.store, o.total
+  RETURN {
+    store: o.store,
+    total: o.total,
+    cume: ROUND(CUME_DIST() OVER (PARTITION BY o.store ORDER BY o.total), 3),
+    unordered: CUME_DIST() OVER (PARTITION BY o.store)
+  }
+'''
+result = '''
+[
+  {"cume": 0.5, "store": "lyon", "total": 14.0, "unordered": 1.0},
+  {"cume": 1.0, "store": "lyon", "total": 32.3, "unordered": 1.0},
+  {"cume": 0.333, "store": "paris", "total": 0.1, "unordered": 1.0},
+  {"cume": 0.667, "store": "paris", "total": 16.5, "unordered": 1.0},
+  {"cume": 1.0, "store": "paris", "total": 47.6, "unordered": 1.0}
+]
+'''

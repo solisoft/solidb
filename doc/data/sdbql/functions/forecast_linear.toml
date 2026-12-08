@@ -1,0 +1,104 @@
+name = "FORECAST_LINEAR"
+category = "timeseries"
+signature = "FORECAST_LINEAR(series, at)"
+summary = "Returns the value the least-squares line through a series gives at a time, or at each time of an array."
+see_also = ["REGR_SLOPE", "REGR_INTERCEPT", "MOVING_AVG", "EMA", "ZSCORE"]
+
+description = '''
+Draws the straight line that fits the points of `series` best, by least squares, and reads it at `at`. Past the last point it extends the trend: the visitors expected in the next hour, the stock left at the end of the week. Before the first point or between two points it gives the value of the line there.
+
+`series` is an array of numbers or of `{ t, v }` objects, and `at` is on the same axis:
+
+- **Numbers**: a number's time is its position, from 0. The next point after a series of `n` values is `at = n`.
+- **Objects**: the time is read from `t`, `ts` or `time`, in milliseconds or as a date in text (`"2024-12-06T15:00:00Z"`, as documents keep them); the value from `v` or `value`. `at` is then milliseconds or a date.
+
+`at` is one time, which gives one number, or an array of times, which gives an array of numbers in the same order.
+
+Points whose value is `null` are left out of the fit. The result is `null` when fewer than two points have a value, or when they all share one time: no line can be drawn.
+'''
+
+notes = '''
+- `null` as `series` or as `at` gives `null`. A `series` that is not an array fails with `FORECAST_LINEAR: expects an array of numbers or of {t, v} objects`; text or booleans in it fail with `FORECAST_LINEAR: series items must be numbers or {t, v} objects`.
+- A point's time that is text but no date fails with `FORECAST_LINEAR: a point's time is neither milliseconds nor a date: "soon"`.
+- For a series of bare numbers, `at` is a position: text there fails with `FORECAST_LINEAR: the series is an array of numbers, so a time to forecast is a position (0 for the first value), not text`. A series that mixes bare numbers and `{t, v}` points fails with `FORECAST_LINEAR: the series mixes bare numbers and {t, v} points; use one or the other`. An empty series, or one of nulls only, gives `null` whatever `at` is. For a series of objects, text in `at` that is no date fails with `FORECAST_LINEAR: a time to forecast is a number (milliseconds, or a position for an array of numbers) or a date`, as does a boolean anywhere.
+- A `null` inside an array of times gives `null` in its slot: `FORECAST_LINEAR([1, 2], [3, null])` is `[4.0, null]`.
+- The forecast is a straight line through all the points. It does not see a daily or weekly cycle, and the further `at` lies from the data, the less it can be trusted.
+- [[REGR_SLOPE]] and [[REGR_INTERCEPT]] give the same line from two arrays of numbers. They do not read dates: pass `DATE_TIMESTAMP(f.ts)` as `x`. `FORECAST_LINEAR` reads the dates itself.
+- Times are measured from the first point inside the computation, so millisecond times since 1970 keep their precision.
+'''
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Numbers and `null`s, or objects with a time in `t`, `ts` or `time` (milliseconds or a date) and a value in `v` or `value`."
+
+[[params]]
+name = "at"
+type = "number | string | array"
+desc = "Where to read the line: a position for a series of numbers, milliseconds or a date for a series of objects; or an array of them."
+
+[returns]
+type = "number | array | null"
+desc = "The value of the line at `at`, as a float, or an array of them when `at` is an array. `null` when fewer than two points have a value or they share one time, and when `series` or `at` is `null`."
+
+[[examples]]
+title = "The next two values of a steady rise"
+text = "Four values at positions 0 to 3, each 2 more than the last. Positions 4 and 5 come next."
+query = '''
+RETURN FORECAST_LINEAR([10, 12, 14, 16], [4, 5])
+'''
+result = '''
+[18.0, 20.0]
+'''
+
+[[examples]]
+title = "A series with dates"
+text = "One more each day. The line reads a week later at 10."
+query = '''
+RETURN FORECAST_LINEAR([
+  { t: "2026-01-01T00:00:00Z", v: 1 },
+  { t: "2026-01-02T00:00:00Z", v: 2 },
+  { t: "2026-01-03T00:00:00Z", v: 3 }
+], "2026-01-10T00:00:00Z")
+'''
+result = '''
+10.0
+'''
+
+[[examples]]
+title = "Visitors expected at 15:00 in each store"
+text = "The hourly readings of each store, grouped with `INTO`, and the line read one hour after the last. Lyon's 11:00 reading is `null` and left out. Both stores peak around noon; the line through Lyon's day still rises, the one through Paris's falls."
+query = '''
+FOR f IN footfall
+  COLLECT store = f.store INTO readings = { t: f.ts, v: f.visitors }
+  SORT store
+  RETURN { store, at_15h: ROUND(FORECAST_LINEAR(readings, "2024-12-06T15:00:00Z"), 1) }
+'''
+result = '''
+[
+  {"at_15h": 30.5, "store": "lyon"},
+  {"at_15h": 45.5, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "Too few points for a line"
+text = "One value; then two points at the same time; then a `null` that is left out of a series whose line still exists."
+query = '''
+RETURN [
+  FORECAST_LINEAR([5], 1),
+  FORECAST_LINEAR([{ t: 1, v: 1 }, { t: 1, v: 2 }], 2),
+  FORECAST_LINEAR([1, null, 3], 3)
+]
+'''
+result = '''
+[null, null, 4.0]
+'''
+
+[[examples]]
+title = "A date for a series of bare numbers"
+text = "The values of an array of numbers have positions, not dates: give the series times, `{ t, v }`, to forecast at a date."
+query = '''
+RETURN FORECAST_LINEAR([10, 12, 14], "2026-01-10T00:00:00Z")
+'''
+error = "Query execution error: FORECAST_LINEAR: the series is an array of numbers, so a time to forecast is a position (0 for the first value), not text"

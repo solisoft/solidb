@@ -1,0 +1,125 @@
+name = "REGEX_REPLACE"
+category = "string"
+signature = "REGEX_REPLACE(text, pattern, replacement, caseInsensitive?)"
+summary = "Replaces every match of a regular expression in a text."
+see_also = ["REPLACE", "SUBSTITUTE", "REGEX_EXTRACT", "REGEX_TEST", "REGEX_SPLIT"]
+
+description = '''
+Returns `text` with every match of `pattern` replaced by `replacement`. Matches are taken from left to right and do not overlap. The pattern syntax is described on the page of [[REGEX_TEST]].
+
+`replacement` can refer to what the match caught:
+
+| In `replacement` | Stands for |
+|---|---|
+| `$0` | The whole match. |
+| `$1`, `$2`, … | The capture group of that number. |
+| `$name` | The group written `(?P<name>…)`. |
+| `${1}`, `${name}` | The same, when a letter, a digit or an underscore follows. |
+| `$$` | A dollar sign. |
+
+The braces matter: `$1EUR` is read as a group called `1EUR`, which does not exist, and is replaced by nothing.
+
+For a literal text, [[REPLACE]] and [[SUBSTITUTE]] do the same work without any character to escape.
+'''
+
+notes = '''
+- `null` for `text`, `pattern` or `replacement` gives `null`.
+- All three must be strings: a number fails with `REGEX_REPLACE: argument 1 must be a string` (or `argument 2`, `argument 3`).
+- A reference to a group the pattern does not have is replaced by nothing, without an error.
+- An empty `pattern` leaves the text unchanged. A pattern that can match nothing, such as `x*`, matches between every character: `REGEX_REPLACE("abc", "x*", "-")` is `"-a-b-c-"`.
+- Every match is replaced; there is no limit argument. To change the first occurrence only, catch what precedes it: `REGEX_REPLACE("banana", "^(.*?)a", "${1}o")` is `"bonana"`.
+- The result may be at most 1 MiB longer than `text`. Past that the query fails with `REGEX_REPLACE: result would grow the input by more than 1048576 bytes`.
+- In a query string every backslash of the pattern is written twice: `"\\s+"`.
+- No look-around, no back-references, and a pattern of 1024 bytes at most: the limits are those of [[REGEX_TEST]]. Patterns are compiled once and cached.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to change."
+
+[[params]]
+name = "pattern"
+type = "string"
+desc = "The regular expression to look for."
+
+[[params]]
+name = "replacement"
+type = "string"
+desc = "What to put in place of each match. `$1`, `$name` and `$0` insert what the match caught."
+
+[[params]]
+name = "caseInsensitive"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to ignore the difference between upper and lower case."
+
+[returns]
+type = "string | null"
+desc = "The text after replacement. `null` when `text`, `pattern` or `replacement` is `null`."
+
+[[examples]]
+title = "Collapse runs of spaces, and hide the digits"
+query = '''
+RETURN [
+  REGEX_REPLACE("too   many    spaces", "\\s+", " "),
+  REGEX_REPLACE("card 4111 1111", "\\d", "#")
+]
+'''
+result = '''
+["too many spaces", "card #### ####"]
+'''
+
+[[examples]]
+title = "Order dates rewritten as day/month/year"
+text = "Three groups catch the year, the month and the day; the replacement puts them back in another order and drops the time."
+query = '''
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 3
+  RETURN { order: o._key, placed: REGEX_REPLACE(o.placed_at, "^(\\d{4})-(\\d{2})-(\\d{2}).*$", "$3/$2/$1") }
+'''
+result = '''
+[
+  {"order": "o1", "placed": "04/11/2024"},
+  {"order": "o3", "placed": "05/11/2024"},
+  {"order": "o4", "placed": "07/11/2024"}
+]
+'''
+
+[[examples]]
+title = "Authors as \"Last, First\""
+query = '''
+FOR b IN books
+  FILTER b.genre == "science"
+  SORT b._key
+  RETURN REGEX_REPLACE(b.author, "^(.+) (\\S+)$", "$2, $1")
+'''
+result = '''
+["Sagan, Carl", "Dawkins, Richard"]
+'''
+
+[[examples]]
+title = "A group followed by a letter needs braces"
+text = "`$1EUR` names a group that does not exist, so the match is replaced by nothing. `$$` writes a dollar sign."
+query = '''
+RETURN [
+  REGEX_REPLACE("12", "(\\d+)", "$1EUR"),
+  REGEX_REPLACE("12", "(\\d+)", "${1}EUR"),
+  REGEX_REPLACE("12", "(\\d+)", "$$$1")
+]
+'''
+result = '''
+["", "12EUR", "$12"]
+'''
+
+[[examples]]
+title = "A pattern that can match nothing"
+text = "The empty pattern is left alone. `x*` matches the empty text before, between and after the letters."
+query = '''
+RETURN [REGEX_REPLACE("abc", "", "-"), REGEX_REPLACE("abc", "x*", "-")]
+'''
+result = '''
+["abc", "-a-b-c-"]
+'''

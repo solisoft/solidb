@@ -1,0 +1,137 @@
+name = "GRAPH_RAG"
+category = "graph"
+signature = "GRAPH_RAG(seed_collection, vector_index, edge_collection, query, options?)"
+summary = "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list."
+see_also = ["VECTOR_SEARCH", "NEIGHBORS", "HYBRID_SEARCH", "RAG_PIPELINE", "EMBED"]
+
+description = '''
+Runs in two steps, the retrieve-then-expand of graph RAG:
+
+1. **Seeds.** Searches `vector_index` of `seed_collection` for the `seed_limit` documents nearest to `query` (10 by default), as [[VECTOR_SEARCH]] does; with `seed_mode: "hybrid"`, by vector and full-text together, as [[HYBRID_SEARCH]] does.
+2. **Expansion.** Walks `edge_collection` from every seed, as [[NEIGHBORS]] does with the seeds' scores as weights, and returns seeds and reached documents in one list, highest `score` first, cut at `limit` (20).
+
+The rows have the shape of [[NEIGHBORS]]: `{doc, id, hops, score, seed, seed_score, via}`. Every option of [[NEIGHBORS]] applies (`hops`, `direction`, `decay`, `combine`, `include_seeds`, `max_frontier`, `limit`), except `seed_collection`.
+
+A seed's weight is not the raw search score: it is mapped so that higher is always better and always positive, and a neighbour's score (`weight × decay^hops`) keeps that meaning. On a cosine index the weight is `(similarity + 1) / 2`, so the closest book scores 1 and one at similarity 0.969 scores 0.984; on a Euclidean index `1 / (1 + distance)`; on a dot-product index `1 / (1 + e^-dot)`. Hybrid seeds keep the fused score of the hybrid search.
+
+`GRAPH_RAG` itself calls no LLM or embedding provider: `query` must be a vector. To start from a question in words, embed it first with [[EMBED]], or put the question in `text_query` with `seed_mode: "hybrid"`. [Graph RAG](/docs/graph-rag) walks through the whole pipeline.
+'''
+
+notes = '''
+- `query` must be an array of numbers of the index's dimension: a text fails with `GRAPH_RAG: query_vector must be an array` (unlike [[VECTOR_SEARCH]], which can embed a text itself), a vector of the wrong length with `Query vector dimension mismatch: expected 4, got 3`.
+- `seed_mode: "hybrid"` requires `fulltext_field` and `text_query`; it also reads `vector_weight` and `text_weight` (0.5 each) and `fusion` (`"weighted"` or `"rrf"`). An unknown `seed_mode` fails.
+- Options are checked strictly: an unknown key or a value of the wrong type fails the query. `seed_limit` and `ef` are capped at 10,000.
+- An unknown vector index fails with `GRAPH_RAG: unknown vector index 'name'`.
+- The seeds' ids are built as `seed_collection/key`: the edges must point at that collection for the expansion to find anything. Expanded vertices may live in any collection.
+- When no seed is found the result is `[]`, not an error.
+'''
+
+[[params]]
+name = "seed_collection"
+type = "string"
+desc = "The collection searched for seeds."
+
+[[params]]
+name = "vector_index"
+type = "string"
+desc = "The vector index of `seed_collection` to search."
+
+[[params]]
+name = "edge_collection"
+type = "string"
+desc = "The edge collection to expand over."
+
+[[params]]
+name = "query"
+type = "array"
+desc = "The query vector, of the index's dimension."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "Seed retrieval: `seed_limit` (10), `ef`, `seed_mode` (`\"vector\"` or `\"hybrid\"`), and for hybrid `fulltext_field`, `text_query`, `vector_weight`, `text_weight`, `fusion`. Expansion: `hops` (2), `direction`, `decay` (0.6), `combine`, `include_seeds`, `max_frontier`, `limit` (20)."
+
+[returns]
+type = "array"
+desc = "Objects `{doc, id, hops, score, seed, seed_score, via}`, highest `score` first. `[]` when no seed is found."
+
+[[examples]]
+title = "Seeds alone"
+text = "The sample's `follows` edges link customers, not books, so nothing is added to the seeds. Their scores are the mapped cosine similarities: Foundation's 0.969 becomes 0.984."
+query = '''
+FOR h IN GRAPH_RAG("books", "books_embedding", "follows", [0.9, 0.2, 0.1, 0.3], { seed_limit: 3 })
+  RETURN { id: h.id, score: h.score, hops: h.hops, seed: h.seed }
+'''
+result = '''
+[
+  {"hops": 0, "id": "books/dune", "score": 1.0, "seed": true},
+  {
+    "hops": 0,
+    "id": "books/foundation",
+    "score": 0.9844882488250732,
+    "seed": true
+  },
+  {
+    "hops": 0,
+    "id": "books/cosmos",
+    "score": 0.8511680662631989,
+    "seed": true
+  }
+]
+'''
+
+[[examples]]
+title = "Link some books"
+text = "Any edge collection can link any documents. Two \"read next\" edges between books, written into `follows` for the next example."
+query = '''
+FOR e IN [
+  { _from: "books/dune", _to: "books/spqr" },
+  { _from: "books/foundation", _to: "books/sapiens" }
+]
+  INSERT e INTO follows
+'''
+keep = true
+result = '''
+[]
+'''
+
+[[examples]]
+title = "Retrieve, then expand one hop"
+text = "Dune and Foundation are the seeds; SPQR and Sapiens come in through the new edges, at the seed's weight times 0.6."
+query = '''
+FOR h IN GRAPH_RAG("books", "books_embedding", "follows", [0.9, 0.2, 0.1, 0.3], { seed_limit: 2, hops: 1 })
+  RETURN { book: h.doc.title, score: ROUND(h.score, 4), hops: h.hops, via: h.via }
+'''
+result = '''
+[
+  {"book": "Dune", "hops": 0, "score": 1.0, "via": null},
+  {"book": "Foundation", "hops": 0, "score": 0.9845, "via": null},
+  {"book": "SPQR", "hops": 1, "score": 0.6, "via": "books/dune"},
+  {"book": "Sapiens", "hops": 1, "score": 0.5907, "via": "books/foundation"}
+]
+'''
+
+[[examples]]
+title = "Hybrid seeds: a vector and words"
+text = "The books' full-text index on `description` joins the vector search, half and half. The vector is Sapiens' own, yet SPQR comes first: its description says \"empire\", Sapiens' says \"empires\", so Sapiens scores on the vector half only. Hybrid scores are the fused scores, not mapped."
+query = '''
+FOR h IN GRAPH_RAG("books", "books_embedding", "follows", [0.2, 0.05, 0.9, 0.5], {
+  seed_mode: "hybrid", fulltext_field: "description", text_query: "empire", seed_limit: 3
+})
+  RETURN { book: h.doc.title, score: ROUND(h.score, 4) }
+'''
+result = '''
+[
+  {"book": "SPQR", "score": 0.9703},
+  {"book": "Sapiens", "score": 0.5},
+  {"book": "Cosmos", "score": 0.3649}
+]
+'''
+
+[[examples]]
+title = "A question in words is not a vector"
+query = '''
+RETURN GRAPH_RAG("books", "books_embedding", "follows", "a war on a desert planet")
+'''
+error = "Query execution error: GRAPH_RAG: query_vector must be an array"

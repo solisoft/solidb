@@ -1,0 +1,153 @@
+{
+ "name": "NEIGHBORS",
+ "slug": "neighbors",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance.",
+ "summary_html": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance.",
+ "signatures": [
+  {
+   "text": "NEIGHBORS(edge_collection, seeds, options?)",
+   "html": "<span class=\"sg-fn\">NEIGHBORS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"edge_collection\">edge_collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"seeds\">seeds</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "edge_collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The edge collection to walk."
+  },
+  {
+   "name": "seeds",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The starting vertices: ids <code>\"collection/key\"</code>, objects <code>{id, score}</code> (or <code>{_id, score}</code>), or bare keys with <code>seed_collection</code>."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>hops</code> (2), <code>direction</code> (<code>\"outbound\"</code>, <code>\"inbound\"</code>, <code>\"any\"</code>), <code>decay</code> (0.6, in (0, 1]), <code>combine</code> (<code>\"max\"</code> or <code>\"sum\"</code>), <code>include_seeds</code> (true), <code>limit</code> (20), <code>max_frontier</code> (10,000), <code>seed_collection</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Objects <code>{doc, id, hops, score, seed, seed_score, via}</code>, highest <code>score</code> first. <code>[]</code> when nothing is reached."
+ },
+ "description_html": "<p>Walks <code>edge_collection</code> outward from every seed, breadth first, up to <code>hops</code> edges away, and returns each vertex it reaches once, best first. A row is an object:</p>\n<table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td><code>doc</code></td><td>The reached document.</td></tr><tr><td><code>id</code></td><td>Its id, <code>\"collection/key\"</code>.</td></tr><tr><td><code>hops</code></td><td>Its smallest distance from any seed; 0 for a seed.</td></tr><tr><td><code>score</code></td><td><code>seed score × decay^hops</code>, combined over the seeds that reach it (see <code>combine</code>).</td></tr><tr><td><code>seed</code></td><td><code>true</code> for a seed.</td></tr><tr><td><code>seed_score</code></td><td>The seed's own score, <code>null</code> for a vertex that is only reached.</td></tr><tr><td><code>via</code></td><td>The seed that gave the strongest contribution, <code>null</code> for a seed.</td></tr></tbody></table>\n<p>A seed is an id (<code>\"customers/ada\"</code>, weight 1) or an object <code>{id, score}</code> carrying its own weight; bare keys are qualified with <code>options.seed_collection</code>. Rows are sorted by <code>score</code>, ties by <code>id</code>, and cut at <code>limit</code> (20 by default).</p>\n<p>Reach for <code>NEIGHBORS</code> when you want <em>the set</em> of what lies near some documents, deduplicated and ranked, typically to widen the context of a retrieval: it is the expansion step of <a class=\"ref\" href=\"/docs/sdbql/functions/graph_rag\"><code>GRAPH_RAG</code></a>. When you need the paths, the edges, or a condition on them (<a href=\"/docs/sdbql/filter\">FILTER</a>, <code>PRUNE</code>), write a traversal: <code>FOR v, e, p IN 1..2 OUTBOUND \"customers/ada\" follows</code> (see <a href=\"/docs/sdbql/traversals\">Graph traversals</a>, <a href=\"/docs/sdbql/shortest-path\">Shortest paths</a> and <a href=\"/docs/sdbql/match\">MATCH</a>). <a href=\"/docs/graph-rag\">Graph RAG</a> shows the two together.</p>",
+ "notes_html": "<ul><li>A seed written as a bare key without <code>seed_collection</code> is looked up as given, finds no edges and no document, and the result is <code>[]</code>: no error.</li><li>A reached id whose document does not exist, or is hidden by a row policy, is skipped and does not take a <code>limit</code> slot.</li><li>Options are checked strictly: an unknown key fails (<code>NEIGHBORS: unknown option 'hop'</code>), so does a value of the wrong type, a <code>decay</code> outside (0, 1], an unknown <code>direction</code> or <code>combine</code>, and <code>options</code> that is not an object.</li><li><code>seeds</code> must be an array: <code>NEIGHBORS: seeds must be an array</code>. An empty array returns <code>[]</code>.</li><li><code>max_frontier</code> (10,000 by default) caps the vertices visited from each seed, a guard on graphs where a few vertices have very many edges.</li><li>The edge collection's <code>_from</code> and <code>_to</code> are indexed automatically, so each step is an index lookup, not a scan.</li></ul>",
+ "examples": [
+  {
+   "title": "Who is within two hops of Ada",
+   "text_html": "<p>Following the <code>follows</code> edges outward: Ada follows Ben and Chloé (one hop), who follow Emma and Farid (two hops). Each hop multiplies the score by the default decay, 0.6.</p>",
+   "query": "FOR n IN NEIGHBORS(\"follows\", [\"customers/ada\"])\n  RETURN { name: n.doc.name, hops: n.hops, score: n.score, seed: n.seed, via: n.via }",
+   "bind": [],
+   "result": "[\n  {\"hops\": 0, \"name\": \"Ada Morel\", \"score\": 1.0, \"seed\": true, \"via\": null},\n  {\n    \"hops\": 1,\n    \"name\": \"Ben Okafor\",\n    \"score\": 0.6,\n    \"seed\": false,\n    \"via\": \"customers/ada\"\n  },\n  {\n    \"hops\": 1,\n    \"name\": \"Chloé Lefèvre\",\n    \"score\": 0.6,\n    \"seed\": false,\n    \"via\": \"customers/ada\"\n  },\n  {\n    \"hops\": 2,\n    \"name\": \"Emma Schmidt\",\n    \"score\": 0.36,\n    \"seed\": false,\n    \"via\": \"customers/ada\"\n  },\n  {\n    \"hops\": 2,\n    \"name\": \"Farid Haddad\",\n    \"score\": 0.36,\n    \"seed\": false,\n    \"via\": \"customers/ada\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "follows"
+   ]
+  },
+  {
+   "title": "Who follows Ada",
+   "text_html": "<p>Inbound, one hop. The seed is a bare key, qualified by <code>seed_collection</code>.</p>",
+   "query": "FOR n IN NEIGHBORS(\"follows\", [\"ada\"], { seed_collection: \"customers\", direction: \"inbound\", hops: 1 })\n  RETURN { id: n.id, hops: n.hops, score: n.score }",
+   "bind": [],
+   "result": "[\n  {\"hops\": 0, \"id\": \"customers/ada\", \"score\": 1.0},\n  {\"hops\": 1, \"id\": \"customers/chloe\", \"score\": 0.6},\n  {\"hops\": 1, \"id\": \"customers/emma\", \"score\": 0.6}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "follows"
+   ]
+  },
+  {
+   "title": "Two weighted seeds, seeds left out",
+   "text_html": "<p>Farid's weight of 0.5 halves what he passes on. <code>combine: \"sum\"</code> would add the contributions of a vertex reached from both seeds; <code>include_seeds: false</code> keeps only the neighbours.</p>",
+   "query": "FOR n IN NEIGHBORS(\"follows\", [\"customers/ada\", { id: \"customers/farid\", score: 0.5 }],\n                   { hops: 1, combine: \"sum\", include_seeds: false })\n  RETURN { id: n.id, score: n.score, via: n.via }",
+   "bind": [],
+   "result": "[\n  {\"id\": \"customers/ben\", \"score\": 0.6, \"via\": \"customers/ada\"},\n  {\"id\": \"customers/chloe\", \"score\": 0.6, \"via\": \"customers/ada\"},\n  {\"id\": \"customers/dmitri\", \"score\": 0.3, \"via\": \"customers/farid\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "follows"
+   ]
+  },
+  {
+   "title": "A bare key without seed_collection",
+   "text_html": "<p><code>\"ada\"</code> is not an id, so nothing is reached, and nothing says so.</p>",
+   "query": "RETURN NEIGHBORS(\"follows\", [\"ada\"])",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "A misspelt option",
+   "text_html": "",
+   "query": "RETURN NEIGHBORS(\"follows\", [\"customers/ada\"], { hop: 1 })",
+   "bind": [],
+   "result": "",
+   "error": "NEIGHBORS: unknown option 'hop'",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "follows"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GRAPH_RAG",
+   "href": "/docs/sdbql/functions/graph_rag",
+   "summary": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list.",
+   "summary_html": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list."
+  },
+  {
+   "name": "PAGERANK",
+   "href": "/docs/sdbql/functions/pagerank",
+   "summary": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one.",
+   "summary_html": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one."
+  },
+  {
+   "name": "DEGREE_CENTRALITY",
+   "href": "/docs/sdbql/functions/degree_centrality",
+   "summary": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together.",
+   "summary_html": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "LLM",
+  "href": "/docs/sdbql/functions/llm"
+ },
+ "next": {
+  "name": "PAGERANK",
+  "href": "/docs/sdbql/functions/pagerank"
+ }
+}

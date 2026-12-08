@@ -1,0 +1,126 @@
+{
+ "name": "BYTE_LENGTH",
+ "slug": "byte_length",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the number of bytes a text takes when encoded in UTF-8.",
+ "summary_html": "Returns the number of bytes a text takes when encoded in UTF-8.",
+ "signatures": [
+  {
+   "text": "BYTE_LENGTH(text)",
+   "html": "<span class=\"sg-fn\">BYTE_LENGTH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to measure."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The number of bytes, a whole number. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Counts the bytes of <code>text</code> in UTF-8, the encoding SoliDB stores text in. A letter of the basic Latin alphabet takes one byte, an accented letter two, most other scripts and the euro sign three, an emoji four. <code>BYTE_LENGTH(\"Chloé\")</code> is 6 where <a class=\"ref\" href=\"/docs/sdbql/functions/char_length\"><code>CHAR_LENGTH</code></a> counts 5 characters.</p>\n<p>Use it when a limit is expressed in bytes: the size of a payload, a column of another system, a message with a byte budget. To count what a reader sees, use <a class=\"ref\" href=\"/docs/sdbql/functions/char_length\"><code>CHAR_LENGTH</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. An empty string gives <code>0</code>.</li><li>A number, a boolean, an array or an object fails with <code>BYTE_LENGTH: argument 1 must be a string</code>.</li><li>The byte offsets of <a class=\"ref\" href=\"/docs/sdbql/functions/substring_bytes\"><code>SUBSTRING_BYTES</code></a> are counted the same way.</li><li>The two counts are equal exactly when the text is plain ASCII, which makes <code>BYTE_LENGTH(x) != CHAR_LENGTH(x)</code> a test for text that holds anything else.</li></ul>",
+ "examples": [
+  {
+   "title": "Bytes and characters of the same name",
+   "text_html": "<p>Five characters, six bytes: the <code>é</code> takes two.</p>",
+   "query": "RETURN [BYTE_LENGTH(\"Chloé\"), CHAR_LENGTH(\"Chloé\")]",
+   "bind": [],
+   "result": "[6, 5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One to four bytes per character",
+   "text_html": "",
+   "query": "RETURN [BYTE_LENGTH(\"a\"), BYTE_LENGTH(\"é\"), BYTE_LENGTH(\"€\"), BYTE_LENGTH(\"👍\")]",
+   "bind": [],
+   "result": "[1, 2, 3, 4]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find the names that are not plain ASCII",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER BYTE_LENGTH(c.name) != CHAR_LENGTH(c.name)\n  SORT c.name\n  RETURN { name: c.name, bytes: BYTE_LENGTH(c.name), chars: CHAR_LENGTH(c.name) }",
+   "bind": [],
+   "result": "[\n  {\"bytes\": 15, \"chars\": 13, \"name\": \"Chloé Lefèvre\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Descriptions that do not fit in 115 bytes",
+   "text_html": "",
+   "query": "FOR b IN books\n  FILTER BYTE_LENGTH(b.description) > 115\n  SORT b.title\n  RETURN { title: b.title, size: HUMAN_BYTES(BYTE_LENGTH(b.description)) }",
+   "bind": [],
+   "result": "[\n  {\"size\": \"124 B\", \"title\": \"Foundation\"},\n  {\"size\": \"120 B\", \"title\": \"Sapiens\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN BYTE_LENGTH(12345)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: BYTE_LENGTH: argument 1 must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CHAR_LENGTH",
+   "href": "/docs/sdbql/functions/char_length",
+   "summary": "Returns the number of characters in a text.",
+   "summary_html": "Returns the number of characters in a text."
+  },
+  {
+   "name": "LENGTH",
+   "href": "/docs/sdbql/functions/length",
+   "summary": "Counts the members of an array, the attributes of an object or the characters of a text.",
+   "summary_html": "Counts the members of an array, the attributes of an object or the characters of a text."
+  },
+  {
+   "name": "SUBSTRING_BYTES",
+   "href": "/docs/sdbql/functions/substring_bytes",
+   "summary": "Returns the part of a text between two byte offsets of its UTF-8 encoding.",
+   "summary_html": "Returns the part of a text between two byte offsets of its UTF-8 encoding."
+  },
+  {
+   "name": "HUMAN_BYTES",
+   "href": "/docs/sdbql/functions/human_bytes",
+   "summary": "Writes a number of bytes as a readable size, such as 1.5 MB.",
+   "summary_html": "Writes a number of bytes as a readable size, such as <code>1.5 MB</code>."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "CAMEL_CASE",
+  "href": "/docs/sdbql/functions/camel_case"
+ }
+}

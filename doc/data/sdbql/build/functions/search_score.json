@@ -1,0 +1,114 @@
+{
+ "name": "SEARCH_SCORE",
+ "slug": "search_score",
+ "category": "search",
+ "category_title": "Full-text search",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the score that the SEARCH clause gave the current row, or 0 outside one.",
+ "summary_html": "Returns the score that the SEARCH clause gave the current row, or 0 outside one.",
+ "signatures": [
+  {
+   "text": "SEARCH_SCORE()",
+   "html": "<span class=\"sg-fn\">SEARCH_SCORE</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "number",
+  "desc_html": "The current row's search score, or <code>0.0</code> outside a <code>SEARCH</code> clause."
+ },
+ "description_html": "<p>Reads back the score of the current row, set by the last <a href=\"/docs/sdbql/search\">SEARCH</a> clause it went through: the number the search expression gave, or <code>1.0</code> when it gave <code>true</code> or some other true value. Use it after <code>SEARCH</code> to sort the best rows first, to keep only the good ones, or to return the score.</p>\n<p>Outside a <code>SEARCH</code>, in a query with no such clause or before it, <code>SEARCH_SCORE()</code> is <code>0.0</code>: it does not fail, so a misplaced call goes unnoticed. <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/search_index\"><code>SEARCH_INDEX</code></a> do not set it either: their score is the <code>score</code> key of each hit.</p>",
+ "notes_html": "<ul><li>Arguments are ignored: <code>SEARCH_SCORE(5)</code> is the same as <code>SEARCH_SCORE()</code>.</li><li>The score is a float: a <code>SEARCH</code> on a condition gives <code>1.0</code>, not <code>1</code>.</li><li>After two <code>SEARCH</code> clauses, the score is that of the second.</li><li>ArangoSearch's <code>BM25(doc)</code> and <code>TFIDF(doc)</code> score a view's documents; here the score is whatever the <code>SEARCH</code> expression computed, often <a class=\"ref\" href=\"/docs/sdbql/functions/bm25\"><code>BM25</code></a> or a sum of <a class=\"ref\" href=\"/docs/sdbql/functions/boost\"><code>BOOST</code></a> terms.</li></ul>",
+ "examples": [
+  {
+   "title": "Sort by the search score",
+   "text_html": "",
+   "query": "FOR b IN books\n  SEARCH BM25(b.description, \"empire history\")\n  SORT SEARCH_SCORE() DESC\n  RETURN { title: b.title, score: ROUND(SEARCH_SCORE(), 3) }",
+   "bind": [],
+   "result": "[\n  {\"score\": 2.583, \"title\": \"SPQR\"},\n  {\"score\": 1.263, \"title\": \"Sapiens\"},\n  {\"score\": 1.237, \"title\": \"Foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A condition scores 1",
+   "text_html": "",
+   "query": "FOR b IN books\n  SEARCH b.genre == \"fantasy\"\n  SORT b.title\n  RETURN { title: b.title, score: SEARCH_SCORE() }",
+   "bind": [],
+   "result": "[\n  {\"score\": 1.0, \"title\": \"A Wizard of Earthsea\"},\n  {\"score\": 1.0, \"title\": \"The Hobbit\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Keep only the strong matches",
+   "text_html": "<p>Each criterion is weighed with <a class=\"ref\" href=\"/docs/sdbql/functions/boost\"><code>BOOST</code></a>; a <a href=\"/docs/sdbql/filter\">FILTER</a> on the score then keeps the books that meet both.</p>",
+   "query": "FOR b IN books\n  SEARCH BOOST(PHRASE(b.description, \"empire\"), 2) + BOOST(b.genre == \"history\", 1)\n  FILTER SEARCH_SCORE() >= 3\n  RETURN { title: b.title, score: SEARCH_SCORE() }",
+   "bind": [],
+   "result": "[\n  {\"score\": 3.0, \"title\": \"SPQR\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Without a SEARCH clause",
+   "text_html": "<p>No clause has scored the rows: the function answers <code>0.0</code> instead of failing.</p>",
+   "query": "FOR b IN books\n  FILTER b._key == \"dune\"\n  RETURN { title: b.title, score: SEARCH_SCORE() }",
+   "bind": [],
+   "result": "[\n  {\"score\": 0.0, \"title\": \"Dune\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BOOST",
+   "href": "/docs/sdbql/functions/boost",
+   "summary": "Turns a condition or a score into a weighted number, to add up several criteria in a SEARCH clause.",
+   "summary_html": "Turns a condition or a score into a weighted number, to add up several criteria in a SEARCH clause."
+  },
+  {
+   "name": "PHRASE",
+   "href": "/docs/sdbql/functions/phrase",
+   "summary": "Returns true when the words appear in text one after the other, ignoring case, punctuation and a few stop words.",
+   "summary_html": "Returns true when the words appear in <code>text</code> one after the other, ignoring case, punctuation and a few stop words."
+  },
+  {
+   "name": "BM25",
+   "href": "/docs/sdbql/functions/bm25",
+   "summary": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection.",
+   "summary_html": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection."
+  },
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  }
+ ],
+ "prev": {
+  "name": "SEARCH_INDEX",
+  "href": "/docs/sdbql/functions/search_index"
+ },
+ "next": {
+  "name": "SNIPPET",
+  "href": "/docs/sdbql/functions/snippet"
+ }
+}

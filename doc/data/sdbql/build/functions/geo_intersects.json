@@ -1,0 +1,112 @@
+{
+ "name": "GEO_INTERSECTS",
+ "slug": "geo_intersects",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Tells whether two geometries share at least one point.",
+ "summary_html": "Tells whether two geometries share at least one point.",
+ "signatures": [
+  {
+   "text": "GEO_INTERSECTS(a, b)",
+   "html": "<span class=\"sg-fn\">GEO_INTERSECTS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A geometry: GeoJSON, <code>{lat, lon}</code>, <code>[lon, lat]</code>, or a ring of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "b",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Another geometry, in the same forms."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> when the two share a point. <code>null</code> when either is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>a</code> and <code>b</code> touch, cross or overlap anywhere, edges included: two squares that share only a side intersect. The order of the arguments does not matter.</p>\n<p>Both take any geometry: points, lines, polygons (with holes: a point in a hole does not intersect) and their multi forms. A point is a <code>{lat, lon}</code> object, a GeoJSON Point, or a bare pair read <strong><code>[lon, lat]</code></strong>; a bare array of three or more positions is read as a polygon ring.</p>\n<p>Use it where <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a> is too strict: a route that passes through a zone, a delivery area that overlaps a district, a set of points of which at least one is inside. The test is planar: edges are straight lines in longitude and latitude.</p>",
+ "notes_html": "<ul><li><code>null</code> for either argument gives <code>null</code>.</li><li>A value that is not a geometry fails the query: <code>GEO_INTERSECTS: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)</code>. Inside a <code>FILTER</code> the row is dropped instead.</li><li>The geo index is <strong>not</strong> used: a <code>FILTER GEO_INTERSECTS(…)</code> reads every document.</li><li>AQL's <code>GEO_INTERSECTS</code> tests on the sphere, with great-circle edges.</li></ul>",
+ "examples": [
+  {
+   "title": "Crossing, touching, apart",
+   "text_html": "",
+   "query": "LET square = GEO_POLYGON([[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]])\nRETURN {\n  crossing_line: GEO_INTERSECTS(square, GEO_LINESTRING([[-5, 5], [15, 5]])),\n  shared_side: GEO_INTERSECTS(square, GEO_POLYGON([[[10, 0], [20, 0], [20, 10], [10, 10], [10, 0]]])),\n  far_point: GEO_INTERSECTS(square, [20, 20])\n}",
+   "bind": [],
+   "result": "{\"crossing_line\": true, \"far_point\": false, \"shared_side\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Does a route pass near a store?",
+   "text_html": "<p>A route from Paris to Berlin, and a box of about 20 km around each store.</p>",
+   "query": "LET route = GEO_LINESTRING([[2.3522, 48.8566], [13.4050, 52.5200]])\nFOR s IN stores\n  LET lat = s.location.lat\n  LET lon = s.location.lon\n  LET box = [[lon - 0.15, lat - 0.1], [lon + 0.15, lat - 0.1], [lon + 0.15, lat + 0.1], [lon - 0.15, lat + 0.1]]\n  FILTER GEO_INTERSECTS(route, box)\n  SORT s.name\n  RETURN s.name",
+   "bind": [],
+   "result": "[\"Berlin Mitte\", \"Paris Marais\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A point in a hole",
+   "text_html": "",
+   "query": "LET donut = GEO_POLYGON([\n  [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],\n  [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]\n])\nRETURN [GEO_INTERSECTS(donut, [5, 5]), GEO_INTERSECTS([2, 2], donut)]",
+   "bind": [],
+   "result": "[false, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  },
+  {
+   "name": "GEO_WITHIN",
+   "href": "/docs/sdbql/functions/geo_within",
+   "summary": "Tells whether a point lies inside a polygon or on its edge.",
+   "summary_html": "Tells whether a point lies inside a polygon or on its edge."
+  },
+  {
+   "name": "GEO_LINESTRING",
+   "href": "/docs/sdbql/functions/geo_linestring",
+   "summary": "Builds a GeoJSON LineString from an array of [lon, lat] positions.",
+   "summary_html": "Builds a GeoJSON LineString from an array of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "GEO_POLYGON",
+   "href": "/docs/sdbql/functions/geo_polygon",
+   "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
+   "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes."
+  }
+ ],
+ "prev": {
+  "name": "GEO_EQUALS",
+  "href": "/docs/sdbql/functions/geo_equals"
+ },
+ "next": {
+  "name": "GEO_IN_RANGE",
+  "href": "/docs/sdbql/functions/geo_in_range"
+ }
+}

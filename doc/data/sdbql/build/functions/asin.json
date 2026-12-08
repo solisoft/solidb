@@ -1,0 +1,111 @@
+{
+ "name": "ASIN",
+ "slug": "asin",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the angle, in radians, whose sine is the given number.",
+ "summary_html": "Returns the angle, in radians, whose sine is the given number.",
+ "signatures": [
+  {
+   "text": "ASIN(number)",
+   "html": "<span class=\"sg-fn\">ASIN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A sine, between -1 and 1."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The angle in radians, a float between -π/2 and π/2. Never <code>null</code>: <code>null</code> and values out of range are errors."
+ },
+ "description_html": "<p>Returns the arc sine of <code>number</code>: the angle between -π/2 and π/2 whose sine is <code>number</code>. The result is a float in radians; wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/degrees\"><code>DEGREES</code></a> to read it in degrees.</p>\n<p><code>number</code> must lie between -1 and 1, since no angle has a sine outside that range. A value outside it fails the query; it does not give <code>null</code>.</p>",
+ "notes_html": "<ul><li>A value below -1 or above 1 fails with <code>ASIN: argument must be between -1 and 1</code>.</li><li>A value computed from floats can end a hair outside the range, such as <code>1.0000000000000002</code>, and fail for it. Wrap it in <code>CLAMP(x, -1, 1)</code> when it comes from a computation.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>ASIN: argument must be a number</code>.</li><li>The great-circle distance of the second example is what <a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a> computes; use that function in real queries.</li></ul>",
+ "examples": [
+  {
+   "title": "From a sine back to the angle",
+   "text_html": "",
+   "query": "RETURN [ASIN(0), ASIN(1), ASIN(-1), DEGREES(ASIN(0.5))]",
+   "bind": [],
+   "result": "[0.0, 1.5707963267948966, -1.5707963267948966, 30.000000000000004]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The haversine distance between two stores, by hand",
+   "text_html": "<p>The formula ends with an arc sine. Its result is the one of <a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a>, in metres.</p>",
+   "query": "LET a = DOCUMENT(\"stores/paris\").location\nLET b = DOCUMENT(\"stores/lyon\").location\nLET h = POW(SIN(RADIANS(b.lat - a.lat) / 2), 2)\n      + COS(RADIANS(a.lat)) * COS(RADIANS(b.lat)) * POW(SIN(RADIANS(b.lon - a.lon) / 2), 2)\nRETURN {\n  by_hand: ROUND(2 * 6371000 * ASIN(SQRT(h))),\n  built_in: ROUND(DISTANCE(a.lat, a.lon, b.lat, b.lon))\n}",
+   "bind": [],
+   "result": "{\"built_in\": 391870.0, \"by_hand\": 391870.0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "No angle has a sine of 2",
+   "text_html": "",
+   "query": "RETURN ASIN(2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ASIN: argument must be between -1 and 1",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SIN",
+   "href": "/docs/sdbql/functions/sin",
+   "summary": "Returns the sine of an angle given in radians.",
+   "summary_html": "Returns the sine of an angle given in radians."
+  },
+  {
+   "name": "ACOS",
+   "href": "/docs/sdbql/functions/acos",
+   "summary": "Returns the angle, in radians, whose cosine is the given number.",
+   "summary_html": "Returns the angle, in radians, whose cosine is the given number."
+  },
+  {
+   "name": "ATAN",
+   "href": "/docs/sdbql/functions/atan",
+   "summary": "Returns the angle, in radians, whose tangent is the given number.",
+   "summary_html": "Returns the angle, in radians, whose tangent is the given number."
+  },
+  {
+   "name": "DEGREES",
+   "href": "/docs/sdbql/functions/degrees",
+   "summary": "Converts an angle from radians to degrees.",
+   "summary_html": "Converts an angle from radians to degrees."
+  },
+  {
+   "name": "CLAMP",
+   "href": "/docs/sdbql/functions/clamp",
+   "summary": "Limits a number to a range: below min it becomes min, above max it becomes max.",
+   "summary_html": "Limits a number to a range: below <code>min</code> it becomes <code>min</code>, above <code>max</code> it becomes <code>max</code>."
+  }
+ ],
+ "prev": {
+  "name": "ACOS",
+  "href": "/docs/sdbql/functions/acos"
+ },
+ "next": {
+  "name": "ATAN",
+  "href": "/docs/sdbql/functions/atan"
+ }
+}

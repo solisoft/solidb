@@ -1,0 +1,114 @@
+name = "NYSIIS"
+category = "matching"
+signature = "NYSIIS(text)"
+summary = "Returns the NYSIIS code of a name: a phonetic spelling in capital letters, as long as the name needs."
+see_also = ["SOUNDEX", "METAPHONE", "CAVERPHONE", "COLOGNE", "UNACCENT"]
+
+description = '''
+Returns the name respelled by the rules of the New York State Identification and Intelligence System. Some beginnings and endings are rewritten (`Mac` becomes `Mc`, `Kn` becomes `N`, `Ph` becomes `F`, `Sch` becomes `S`; a final `ee` or `ie` becomes `Y`, a final `dt`, `rt`, `rd`, `nt` or `nd` becomes `D`). After the first letter every vowel becomes `A`, `m` becomes `N`, `q` becomes `G`, `z` becomes `S` and `k` becomes `C`; repeated letters count once, and a final `S` or `A` is dropped. `MacDonald` and `McDonald` both give `MCDANALD`. Two names match when their codes are equal.
+
+Unlike [[SOUNDEX]], the code is not cut at four characters and keeps the place of the vowels, so it tells apart names that Soundex merges: `Robert` is `RABAD` and `Rupert` is `RAPAD`. It is also stricter than [[METAPHONE]]: `v` and `f`, `d` and `t` stay different letters, so `Petrov` and `Petroff`, `Schmidt` and `Schmitt` do not match. Choose it when false matches cost more than missed ones.
+
+Only the letters `a` to `z` are read; accented letters are dropped, so run [[UNACCENT]] first. The whole text is one word.
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, never an error. So does a call with no argument.
+- Text without a letter from `a` to `z` gives an empty string.
+- The code has no maximum length: `Christopherson` gives `CRASTAFARSAN`. The original specification stops at six characters; cut the code with [[LEFT]] if you need that.
+- A dropped accent changes the code: `Lefèvre` gives `LAFVR` and `Lefevre` gives `LAFAVR`.
+- The first letter stays as it is, except in the rewritten beginnings: `Knight` gives `NAGT`, `Katherine` gives `CATARAN`, `Philip` gives `FALAP`.
+- Case does not count.
+- The call runs for every document that reaches it. To look names up through an index, store the code in a field when the document is written.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The name to encode, read as a single word."
+
+[returns]
+type = "string | null"
+desc = "The code, in capital letters. An empty string when `text` has no letter, `null` when `text` is not a string."
+
+[[examples]]
+title = "Two spellings of a Scottish name"
+query = '''
+RETURN [NYSIIS("MacDonald"), NYSIIS("McDonald")]
+'''
+result = '''
+["MCDANALD", "MCDANALD"]
+'''
+
+[[examples]]
+title = "Stricter than SOUNDEX"
+text = "[[SOUNDEX]] gives one code to each pair. `NYSIIS` agrees for the second pair only: it keeps `b` apart from `p`, and `v` apart from `f`."
+query = '''
+FOR pair IN [["Robert", "Rupert"], ["Lawrence", "Laurence"], ["Petrov", "Petroff"]]
+  RETURN {
+    pair,
+    soundex: [SOUNDEX(pair[0]), SOUNDEX(pair[1])],
+    nysiis: [NYSIIS(pair[0]), NYSIIS(pair[1])]
+  }
+'''
+result = '''
+[
+  {
+    "nysiis": ["RABAD", "RAPAD"],
+    "pair": ["Robert", "Rupert"],
+    "soundex": ["R163", "R163"]
+  },
+  {
+    "nysiis": ["LARANC", "LARANC"],
+    "pair": ["Lawrence", "Laurence"],
+    "soundex": ["L652", "L652"]
+  },
+  {
+    "nysiis": ["PATRAV", "PATRAF"],
+    "pair": ["Petrov", "Petroff"],
+    "soundex": ["P361", "P361"]
+  }
+]
+'''
+
+[[examples]]
+title = "Find a customer from a last name spelled by ear"
+query = '''
+FOR c IN customers
+  LET last_name = LAST(SPLIT(c.name, " "))
+  FILTER NYSIIS(last_name) == NYSIIS(@heard)
+  RETURN c.name
+'''
+bind = '{"heard": "Morrell"}'
+result = '''
+["Ada Morel"]
+'''
+
+[[examples]]
+title = "Group the spellings of a list of names"
+text = "One row per code, with the spellings that share it: the shape of a report of likely duplicates."
+query = '''
+LET names = ["Morel", "Morrell", "Maurel", "Haddad", "Hadad", "Okafor", "Okaphor", "Petrov", "Petroff"]
+FOR name IN names
+  COLLECT code = NYSIIS(name) INTO spellings = name
+  RETURN { code, spellings }
+'''
+result = '''
+[
+  {"code": "HADAD", "spellings": ["Haddad", "Hadad"]},
+  {"code": "MARAL", "spellings": ["Morel", "Morrell", "Maurel"]},
+  {"code": "OCAFAR", "spellings": ["Okafor", "Okaphor"]},
+  {"code": "PATRAF", "spellings": ["Petroff"]},
+  {"code": "PATRAV", "spellings": ["Petrov"]}
+]
+'''
+
+[[examples]]
+title = "Accents, numbers and null"
+text = "The `è` is dropped, which changes the code; [[UNACCENT]] first brings it back to the code of `Lefevre`. A number or `null` gives `null`."
+query = '''
+RETURN [NYSIIS("Lefèvre"), NYSIIS(UNACCENT("Lefèvre")), NYSIIS("Lefevre"), NYSIIS(42), NYSIIS(null)]
+'''
+result = '''
+["LAFVR", "LAFAVR", "LAFAVR", null, null]
+'''

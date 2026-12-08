@@ -1,0 +1,96 @@
+name = "TRIM"
+category = "string"
+signatures = ["TRIM(text, chars?)", "TRIM(text, side)"]
+summary = "Removes whitespace, or the characters you name, from both ends of a text."
+see_also = ["LTRIM", "RTRIM", "IS_BLANK", "REGEX_REPLACE", "LOWER"]
+
+description = '''
+Returns `text` without the whitespace at its start and at its end. Whitespace inside the text is not touched. Whitespace is any Unicode white-space character: spaces, tabs, line breaks, the no-break space.
+
+With `chars`, it removes those characters instead of whitespace. `chars` is a set, not a word: every character at either end that appears in it is removed, whatever the order, until a character that is not in the set is reached.
+
+The second form takes a number where `chars` would be, as AQL does: `1` trims the start only, `2` the end only, any other number both ends. [[LTRIM]] and [[RTRIM]] say the same thing in clearer words, and they take `chars` too.
+'''
+
+notes = '''
+- `null` for `text` gives `null`, and so does a second argument that is `null`.
+- `text` must be a string: a number fails with `TRIM: argument 1 must be a string`.
+- With `chars`, whitespace is removed only when `chars` holds it: `TRIM(" - hello - ", "-")` returns the text unchanged, because a space comes first at each end.
+- An empty `chars` removes nothing.
+- The zero-width space (U+200B) is not whitespace for Unicode and stays.
+- A second argument that is neither text nor a number, such as `true`, is ignored: whitespace is trimmed at both ends.
+- SQL's `TRIM(BOTH 'x' FROM text)` is written `TRIM(text, "x")`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to trim."
+
+[[params]]
+name = "chars"
+type = "string"
+optional = true
+desc = "The characters to remove, as a set. Without it, whitespace is removed."
+
+[[params]]
+name = "side"
+type = "number"
+desc = "Which end to trim whitespace from: `1` the start, `2` the end, any other number both."
+
+[returns]
+type = "string | null"
+desc = "The trimmed text. `null` when `text` or the second argument is `null`."
+
+[[examples]]
+title = "Remove the spaces around a value"
+query = '''
+RETURN TRIM("  hello  ")
+'''
+result = '''
+"hello"
+'''
+
+[[examples]]
+title = "Clean what a user typed before comparing"
+text = "The city arrives with spaces on both sides. Trimmed, it matches the stored value."
+query = '''
+FOR c IN customers
+  FILTER c.city == TRIM(@city)
+  SORT c.name
+  RETURN c.name
+'''
+bind = '{"city": "  Paris "}'
+result = '''
+["Chloé Lefèvre", "Farid Haddad"]
+'''
+
+[[examples]]
+title = "Remove other characters"
+text = "`chars` is a set: in the last call the `x` and `y` at both ends go, in whatever order they come."
+query = '''
+RETURN [TRIM("--hello--", "-"), TRIM("[hello]", "[]"), TRIM("xyxhelloyyx", "xy")]
+'''
+result = '''
+["hello", "hello", "hello"]
+'''
+
+[[examples]]
+title = "One end only, with a number"
+text = "`1` trims the start, `2` the end. [[LTRIM]] and [[RTRIM]] do the same."
+query = '''
+RETURN [TRIM("  hello  ", 1), TRIM("  hello  ", 2)]
+'''
+result = '''
+["hello  ", "  hello"]
+'''
+
+[[examples]]
+title = "What is left alone"
+text = "Spaces inside the text stay, an empty `chars` removes nothing, and `null` stays `null`."
+query = '''
+RETURN [TRIM("  two  words  "), TRIM("  hello  ", ""), TRIM(null)]
+'''
+result = '''
+["two  words", "  hello  ", null]
+'''

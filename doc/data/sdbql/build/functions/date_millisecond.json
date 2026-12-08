@@ -1,0 +1,134 @@
+{
+ "name": "DATE_MILLISECOND",
+ "slug": "date_millisecond",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the milliseconds of a date within its second, from 0 to 999.",
+ "summary_html": "Returns the milliseconds of a date within its second, from 0 to 999.",
+ "signatures": [
+  {
+   "text": "DATE_MILLISECOND(date, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_MILLISECOND</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00.250Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. It has no effect on the milliseconds."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "A whole number from 0 to 999. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the fraction of the second at which <code>date</code> falls, in milliseconds: <code>250</code> for 22:30:45.250. A date written without a fraction, or without a time, gives <code>0</code>.</p>\n<p>A fraction written with fewer than three digits is completed (<code>.5</code> is <code>500</code>), and one written with more is cut, not rounded (<code>.9999</code> is <code>999</code>). A timestamp in milliseconds gives its last three digits.</p>\n<p>This is the fraction of one second, not a count of milliseconds: for the milliseconds elapsed since 1970, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_timestamp\"><code>DATE_TIMESTAMP</code></a>. A common use is to find out whether stored dates carry sub-second precision at all, or to tell apart two events of the same second.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> for <code>timezone</code> means UTC.</li><li>A date that cannot be read fails the query: <code>Invalid date string '…'</code>. A boolean, an array or an object fails with <code>Date must be a timestamp or date string</code>.</li><li>A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000. A fractional number of seconds keeps its fraction: <code>DATE_MILLISECOND(1700000000.75)</code> is <code>750</code>.</li><li>A leap second written as <code>23:59:60</code> gives 1000 to 1999, the one case outside 0 to 999: the extra second is counted as milliseconds added to second 59. <a class=\"ref\" href=\"/docs/sdbql/functions/date_second\"><code>DATE_SECOND</code></a> returns <code>59</code> for it.</li><li><code>timezone</code> is accepted, as on the other parts of a date, and never changes the answer: no zone is a fraction of a second away from UTC. It is still checked, and a name that is not an IANA zone fails with <code>unknown timezone '…'</code>.</li><li>To drop the milliseconds and keep a date, use <code>DATE_TRUNC(date, \"second\")</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The milliseconds of a time",
+   "text_html": "",
+   "query": "RETURN DATE_MILLISECOND(\"2024-06-15T22:30:45.250Z\")",
+   "bind": [],
+   "result": "250",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Shorter and longer fractions, and none",
+   "text_html": "",
+   "query": "RETURN [\n  DATE_MILLISECOND(\"2024-06-15T22:30:45.5Z\"),\n  DATE_MILLISECOND(\"2024-06-15T22:30:45.9999Z\"),\n  DATE_MILLISECOND(\"2024-06-15T22:30:45Z\"),\n  DATE_MILLISECOND(\"2024-06-15\")\n]",
+   "bind": [],
+   "result": "[500, 999, 0, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "From a timestamp",
+   "text_html": "<p>Milliseconds, a fractional number of seconds, and whole seconds.</p>",
+   "query": "RETURN [DATE_MILLISECOND(1700000000123), DATE_MILLISECOND(1700000000.75), DATE_MILLISECOND(1700000000)]",
+   "bind": [],
+   "result": "[123, 750, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Does the clickstream carry milliseconds",
+   "text_html": "<p>Every event of the sample shop was recorded on a whole second, so sorting them by <code>ts</code> cannot order two events of the same second.</p>",
+   "query": "FOR e IN events\n  COLLECT whole_second = DATE_MILLISECOND(e.ts) == 0 WITH COUNT INTO clicks\n  RETURN { whole_second, clicks }",
+   "bind": [],
+   "result": "[\n  {\"clicks\": 10, \"whole_second\": true}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "A leap second counts past 999",
+   "text_html": "",
+   "query": "RETURN [\n  DATE_MILLISECOND(\"2016-12-31T23:59:59.250Z\"),\n  DATE_MILLISECOND(\"2016-12-31T23:59:60Z\"),\n  DATE_MILLISECOND(\"2016-12-31T23:59:60.250Z\")\n]",
+   "bind": [],
+   "result": "[250, 1000, 1250]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_SECOND",
+   "href": "/docs/sdbql/functions/date_second",
+   "summary": "Returns the second of a date within its minute, from 0 to 59.",
+   "summary_html": "Returns the second of a date within its minute, from 0 to 59."
+  },
+  {
+   "name": "DATE_TIMESTAMP",
+   "href": "/docs/sdbql/functions/date_timestamp",
+   "summary": "Returns a date as a Unix timestamp: the number of milliseconds since 1 January 1970 UTC.",
+   "summary_html": "Returns a date as a Unix timestamp: the number of milliseconds since 1 January 1970 UTC."
+  },
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "DATE_ISO8601",
+   "href": "/docs/sdbql/functions/date_iso8601",
+   "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+   "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+  }
+ ],
+ "prev": {
+  "name": "DATE_LOCALTOUTC",
+  "href": "/docs/sdbql/functions/date_localtoutc"
+ },
+ "next": {
+  "name": "DATE_MINUTE",
+  "href": "/docs/sdbql/functions/date_minute"
+ }
+}

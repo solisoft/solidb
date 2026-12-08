@@ -1,0 +1,169 @@
+{
+ "name": "DATE_DIFF",
+ "slug": "date_diff",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns how much time separates two dates, counted in a unit.",
+ "summary_html": "Returns how much time separates two dates, counted in a unit.",
+ "signatures": [
+  {
+   "text": "DATE_DIFF(date1, date2, unit?, asFloat?, timezone1?, timezone2?)",
+   "html": "<span class=\"sg-fn\">DATE_DIFF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date1\">date1</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"date2\">date2</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"unit\">unit</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"asFloat\">asFloat</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone1\">timezone1</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone2\">timezone2</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date1",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Where to count from. An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "date2",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Where to count to, in the same forms."
+  },
+  {
+   "name": "unit",
+   "type": "string",
+   "optional": true,
+   "default": "\"day\"",
+   "desc_html": "One of the units in the table above."
+  },
+  {
+   "name": "asFloat",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to keep the fraction instead of cutting the result to a whole number."
+  },
+  {
+   "name": "timezone1",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>: the zone in which <code>date1</code> is read as a local time."
+  },
+  {
+   "name": "timezone2",
+   "type": "string",
+   "optional": true,
+   "default": "timezone1",
+   "desc_html": "The zone in which <code>date2</code> is read as a local time."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The count of units, negative when <code>date2</code> is before <code>date1</code>. <code>null</code> when either date is <code>null</code>."
+ },
+ "description_html": "<p>Counts the <code>unit</code>s from <code>date1</code> to <code>date2</code>: positive when <code>date2</code> is later, negative when it is earlier. Without a <code>unit</code> it counts days. The result is a whole number, cut toward zero; pass <code>true</code> as <code>asFloat</code> to keep the fraction.</p>\n<p>Weeks, days and smaller units measure elapsed time, not boundaries crossed. From Monday 10:12 to Tuesday 09:03 there are <code>0</code> days, because 24 hours have not passed. To count calendar days, cut both dates with <a class=\"ref\" href=\"/docs/sdbql/functions/date_trunc\"><code>DATE_TRUNC</code></a> first. Months and years count whole calendar months: a month is complete on the same day of the next month, or on its last day when it is shorter. A year is twelve months.</p>\n<table><thead><tr><th>Unit</th><th>Accepted spellings</th></tr></thead><tbody><tr><td>year</td><td><code>\"y\"</code>, <code>\"year\"</code>, <code>\"years\"</code></td></tr><tr><td>month</td><td><code>\"m\"</code>, <code>\"month\"</code>, <code>\"months\"</code></td></tr><tr><td>week</td><td><code>\"w\"</code>, <code>\"week\"</code>, <code>\"weeks\"</code></td></tr><tr><td>day</td><td><code>\"d\"</code>, <code>\"day\"</code>, <code>\"days\"</code></td></tr><tr><td>hour</td><td><code>\"h\"</code>, <code>\"hour\"</code>, <code>\"hours\"</code></td></tr><tr><td>minute</td><td><code>\"i\"</code>, <code>\"minute\"</code>, <code>\"minutes\"</code></td></tr><tr><td>second</td><td><code>\"s\"</code>, <code>\"second\"</code>, <code>\"seconds\"</code></td></tr><tr><td>millisecond</td><td><code>\"f\"</code>, <code>\"ms\"</code>, <code>\"millisecond\"</code>, <code>\"milliseconds\"</code></td></tr></tbody></table>\n<p>Units are not case-sensitive. <code>\"m\"</code> is a month; a minute is <code>\"i\"</code>.</p>\n<p>With a time zone, years, months, weeks and days are counted between the local clock times of the two dates, so a day that lasts 25 hours in that zone is still one day. Hours and smaller units always measure the time that really passed.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date1</code> or <code>date2</code> gives <code>null</code>. <code>null</code> for <code>unit</code> counts days, and <code>null</code> for <code>asFloat</code> is <code>false</code>.</li><li>A date that cannot be read fails the query: <code>Invalid date string 'soon'</code>.</li><li><code>asFloat</code> must be a boolean: <code>DATE_DIFF(a, b, \"day\", 1)</code> fails with <code>DATE_DIFF: asFloat must be a boolean</code>.</li><li>With <code>asFloat</code>, the result is a float even when it is whole: <code>24.0</code>, not <code>24</code>.</li><li>With <code>asFloat</code>, the fraction of a month is the share of the month in progress, so half of February and half of March are not the same number of days. A fraction of a year is the months, fraction included, divided by 12.</li><li><code>timezone2</code> is the zone of <code>date2</code>; left out, it is <code>timezone1</code>. Two different zones compare two local clocks: the same instant read in Paris and in New York is a quarter of a day apart.</li><li>There is no quarter unit: count months and divide by 3.</li><li>A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.</li><li>For a difference split into years, months and days, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_age\"><code>DATE_AGE</code></a>. For working days, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_business_days\"><code>DATE_BUSINESS_DAYS</code></a>.</li><li>The count goes from <code>date1</code> to <code>date2</code>, as in AQL. MySQL's <code>DATEDIFF(a, b)</code> is <code>a - b</code>, the other way round, and both it and SQL Server's <code>DATEDIFF(day, a, b)</code> count the midnights crossed: they give 1 from Monday 10:12 to Tuesday 09:03, where this gives 0.</li></ul>",
+ "examples": [
+  {
+   "title": "Days between two dates, in both directions",
+   "text_html": "",
+   "query": "RETURN [DATE_DIFF(\"2024-11-04\", \"2024-12-06\"), DATE_DIFF(\"2024-12-06\", \"2024-11-04\")]",
+   "bind": [],
+   "result": "[32, -32]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Days from signing up to the first order",
+   "text_html": "<p>Farid has not ordered yet: his first order is <code>null</code>, and so is the difference.</p>",
+   "query": "FOR c IN customers\n  LET first = MIN(FOR o IN orders FILTER o.customer == c._key RETURN o.placed_at)\n  SORT c.name\n  RETURN { name: c.name, days_to_first_order: DATE_DIFF(c.joined_at, first, \"day\") }",
+   "bind": [],
+   "result": "[\n  {\"days_to_first_order\": 601, \"name\": \"Ada Morel\"},\n  {\"days_to_first_order\": 491, \"name\": \"Ben Okafor\"},\n  {\"days_to_first_order\": 718, \"name\": \"Chloé Lefèvre\"},\n  {\"days_to_first_order\": 327, \"name\": \"Dmitri Petrov\"},\n  {\"days_to_first_order\": 189, \"name\": \"Emma Schmidt\"},\n  {\"days_to_first_order\": null, \"name\": \"Farid Haddad\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "The next morning is not yet a day later",
+   "text_html": "<p>Less than 24 hours separate these two dates. Cut both to the day to count the midnights between them.</p>",
+   "query": "LET a = \"2024-11-04T10:12:00Z\"\nLET b = \"2024-11-05T09:03:00Z\"\nRETURN {\n  days: DATE_DIFF(a, b, \"day\"),\n  as_float: DATE_DIFF(a, b, \"day\", true),\n  hours: DATE_DIFF(a, b, \"hour\"),\n  calendar_days: DATE_DIFF(DATE_TRUNC(a, \"day\"), DATE_TRUNC(b, \"day\"), \"day\")\n}",
+   "bind": [],
+   "result": "{\"as_float\": 0.9520833333333333, \"calendar_days\": 1, \"days\": 0, \"hours\": 22}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Months and years are calendar units",
+   "text_html": "<p>31 January to 29 February is a whole month. New Year's Eve to New Year's Day is not a year, and someone born on 29 February 2000 is still 23 the day before the birthday.</p>",
+   "query": "RETURN {\n  jan_31_to_feb_29: DATE_DIFF(\"2024-01-31\", \"2024-02-29\", \"month\"),\n  over_new_year: DATE_DIFF(\"2023-12-31\", \"2024-01-01\", \"year\"),\n  leap_birthday: DATE_DIFF(\"2000-02-29\", \"2024-02-28\", \"year\"),\n  month_and_a_half: DATE_DIFF(\"2024-01-15\", \"2024-03-01\", \"month\", true)\n}",
+   "bind": [],
+   "result": "{\n  \"jan_31_to_feb_29\": 1,\n  \"leap_birthday\": 23,\n  \"month_and_a_half\": 1.5172413793103448,\n  \"over_new_year\": 0\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Across a clock change, local days and elapsed hours differ",
+   "text_html": "<p>Paris moves to summer time on 31 March 2024. From noon UTC to noon UTC, 24 hours pass, but the clock in Paris goes from 13:00 to 14:00 the next day.</p>",
+   "query": "LET a = \"2024-03-30T12:00:00Z\"\nLET b = \"2024-03-31T12:00:00Z\"\nRETURN {\n  utc_days: DATE_DIFF(a, b, \"day\", true),\n  paris_days: DATE_DIFF(a, b, \"day\", true, \"Europe/Paris\"),\n  paris_hours: DATE_DIFF(a, b, \"hour\", true, \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\"paris_days\": 1.0416666666666667, \"paris_hours\": 24.0, \"utc_days\": 1.0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_ADD",
+   "href": "/docs/sdbql/functions/date_add",
+   "summary": "Adds an amount of time to a date and returns the new date.",
+   "summary_html": "Adds an amount of time to a date and returns the new date."
+  },
+  {
+   "name": "DATE_AGE",
+   "href": "/docs/sdbql/functions/date_age",
+   "summary": "Returns the time between two dates as whole years, months and days, the way an age is counted.",
+   "summary_html": "Returns the time between two dates as whole years, months and days, the way an age is counted."
+  },
+  {
+   "name": "DATE_BUSINESS_DAYS",
+   "href": "/docs/sdbql/functions/date_business_days",
+   "summary": "Counts the working days between two dates, skipping weekends and the holidays you list.",
+   "summary_html": "Counts the working days between two dates, skipping weekends and the holidays you list."
+  },
+  {
+   "name": "DATE_COMPARE",
+   "href": "/docs/sdbql/functions/date_compare",
+   "summary": "Tells which of two dates is earlier, or whether they have the same year, month, day or other parts.",
+   "summary_html": "Tells which of two dates is earlier, or whether they have the same year, month, day or other parts."
+  },
+  {
+   "name": "DURATION",
+   "href": "/docs/sdbql/functions/duration",
+   "summary": "Returns the number of milliseconds in a duration written as text, such as 1h30m or P1DT2H.",
+   "summary_html": "Returns the number of milliseconds in a duration written as text, such as <code>1h30m</code> or <code>P1DT2H</code>."
+  }
+ ],
+ "prev": {
+  "name": "DATE_DAYS_IN_MONTH",
+  "href": "/docs/sdbql/functions/date_days_in_month"
+ },
+ "next": {
+  "name": "DATE_END_OF",
+  "href": "/docs/sdbql/functions/date_end_of"
+ }
+}

@@ -1,0 +1,149 @@
+{
+ "name": "NGRAM_SIMILARITY",
+ "slug": "ngram_similarity",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the share of the n-grams of target that are found, in the same order, in input.",
+ "summary_html": "Returns the share of the n-grams of <code>target</code> that are found, in the same order, in <code>input</code>.",
+ "signatures": [
+  {
+   "text": "NGRAM_SIMILARITY(input, target, ngramSize)",
+   "html": "<span class=\"sg-fn\">NGRAM_SIMILARITY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"input\">input</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"target\">target</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"ngramSize\">ngramSize</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "input",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to look in, usually a field of the document."
+  },
+  {
+   "name": "target",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to look for. The score is a share of its n-grams."
+  },
+  {
+   "name": "ngramSize",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many characters an n-gram has: <code>2</code> for bigrams, <code>3</code> for trigrams. At least 1."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "A score from <code>0</code> to <code>1</code>. <code>null</code> when any argument is <code>null</code>."
+ },
+ "description_html": "<p>Cuts both strings into n-grams, the runs of <code>ngramSize</code> characters in a row, finds the longest series of n-grams that appears in both in the same order, and divides its length by the number of n-grams of <code>target</code>. The score goes from <code>0</code> to <code>1</code>. Higher is closer.</p>\n<p>The two arguments do not play the same part. <code>1</code> means every n-gram of <code>target</code> is in <code>input</code>, in order, even when <code>input</code> is much longer: the function answers \"does this text hold something like that term\". Put the stored text first and the search term second; swapped, the score is another number.</p>\n<p>Nothing is normalised: case, accents, punctuation and spaces all count, so apply <a class=\"ref\" href=\"/docs/sdbql/functions/lower\"><code>LOWER</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> yourself. A larger <code>ngramSize</code> is stricter, because one wrong letter spoils that many n-grams: 2 suits words and names, 3 suits sentences. <a class=\"ref\" href=\"/docs/sdbql/functions/ngram_positional_similarity\"><code>NGRAM_POSITIONAL_SIMILARITY</code></a> forgives a wrong letter inside an n-gram and treats both strings alike; <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a> ignores order, case and punctuation and always uses trigrams. This is the score of AQL's function of the same name.</p>",
+ "notes_html": "<ul><li><code>null</code> for any of the three arguments gives <code>null</code>.</li><li><code>input</code> or <code>target</code> that is not a string is an error: <code>NGRAM_SIMILARITY: argument 1 must be a string</code>.</li><li><code>ngramSize</code> is required and must be a number of 1 or more. A fraction is cut to its whole part. <code>0</code>, a negative number or a string fails with <code>ngramSize must be a positive integer</code>.</li><li>A string shorter than <code>ngramSize</code> is taken as one n-gram: <code>NGRAM_SIMILARITY(\"abc\", \"abc\", 5)</code> is <code>1</code>.</li><li>Two empty strings score <code>1</code>; an empty string against a non-empty one scores <code>0</code>.</li><li>Inputs longer than 4096 characters are not compared: the answer is <code>1</code> when the two strings are identical and <code>0</code> otherwise.</li><li>The work grows with the product of the two lengths, and no index serves it.</li><li>Written directly in a <a href=\"/docs/sdbql/filter\">FILTER</a>, an error is not reported: the row is dropped.</li></ul>",
+ "examples": [
+  {
+   "title": "One letter too many",
+   "text_html": "<p><code>quick foxx</code> has nine bigrams, and eight of them are in <code>quick fox</code>.</p>",
+   "query": "RETURN NGRAM_SIMILARITY(\"quick fox\", \"quick foxx\", 2)",
+   "bind": [],
+   "result": "0.8888888888888888",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a book from a misspelled word of its title",
+   "text_html": "<p>The title is lower-cased first: without <a class=\"ref\" href=\"/docs/sdbql/functions/lower\"><code>LOWER</code></a>, the capital <code>F</code> of <code>Foundation</code> would cost a bigram.</p>",
+   "query": "FOR b IN books\n  LET score = NGRAM_SIMILARITY(LOWER(b.title), \"fundation\", 2)\n  FILTER score >= 0.5\n  SORT score DESC\n  RETURN { title: b.title, score }",
+   "bind": [],
+   "result": "[\n  {\"score\": 0.875, \"title\": \"Foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The order of the arguments matters",
+   "text_html": "<p>All four trigrams of <code>wizard</code> are in the title, so the first score is 1. Only four of the title's eighteen trigrams are in <code>wizard</code>.</p>",
+   "query": "RETURN [\n  NGRAM_SIMILARITY(\"a wizard of earthsea\", \"wizard\", 3),\n  NGRAM_SIMILARITY(\"wizard\", \"a wizard of earthsea\", 3)\n]",
+   "bind": [],
+   "result": "[1.0, 0.2222222222222222]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A larger n-gram is stricter",
+   "text_html": "<p>The stored name against the same name typed without its two accents. Each wrong letter spoils as many n-grams as their size.</p>",
+   "query": "FOR n IN 1..4\n  RETURN { n, score: ROUND(NGRAM_SIMILARITY(\"Chloé Lefèvre\", \"Chloe Lefevre\", n), 2) }",
+   "bind": [],
+   "result": "[\n  {\"n\": 1, \"score\": 0.85},\n  {\"n\": 2, \"score\": 0.67},\n  {\"n\": 3, \"score\": 0.45},\n  {\"n\": 4, \"score\": 0.2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null field gives null",
+   "text_html": "<p>The two customers of Paris: one address holds <code>example.com</code> whole, and Farid has no email.</p>",
+   "query": "FOR c IN customers\n  FILTER c.city == \"Paris\"\n  SORT c._key\n  RETURN { customer: c._key, score: NGRAM_SIMILARITY(c.email, \"example.com\", 3) }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"chloe\", \"score\": 1.0},\n  {\"customer\": \"farid\", \"score\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "NGRAM_POSITIONAL_SIMILARITY",
+   "href": "/docs/sdbql/functions/ngram_positional_similarity",
+   "summary": "Returns an n-gram similarity from 0 to 1 that also credits n-grams matching in part.",
+   "summary_html": "Returns an n-gram similarity from 0 to 1 that also credits n-grams matching in part."
+  },
+  {
+   "name": "NGRAM_MATCH",
+   "href": "/docs/sdbql/functions/ngram_match",
+   "summary": "Tells whether two strings share enough n-grams: whether their n-gram similarity reaches a threshold.",
+   "summary_html": "Tells whether two strings share enough n-grams: whether their n-gram similarity reaches a threshold."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "LEVENSHTEIN",
+   "href": "/docs/sdbql/functions/levenshtein",
+   "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+   "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+  },
+  {
+   "name": "LOWER",
+   "href": "/docs/sdbql/functions/lower",
+   "summary": "Returns the text with every letter in lower case.",
+   "summary_html": "Returns the text with every letter in lower case."
+  }
+ ],
+ "prev": {
+  "name": "NGRAM_POSITIONAL_SIMILARITY",
+  "href": "/docs/sdbql/functions/ngram_positional_similarity"
+ },
+ "next": {
+  "name": "NYSIIS",
+  "href": "/docs/sdbql/functions/nysiis"
+ }
+}

@@ -1,0 +1,36 @@
+<%# One category of SDBQL functions. `group` is its entry in
+    data/sdbql/build/index.json. Each row keeps the id fn-<NAME> that the
+    old category pages gave their cards, so links to them still land. %>
+<article class="ref ref-index">
+  <nav class="ref-crumb" aria-label="Breadcrumb">
+    <a href="/docs/sdbql">SDBQL</a><span class="sep" aria-hidden="true">/</span>
+    <a href="/docs/sdbql/functions">Functions</a><span class="sep" aria-hidden="true">/</span><span><%= group["title"] %></span>
+  </nav>
+
+  <header class="ref-head">
+    <h1><%= group["title"] %></h1>
+    <p class="ref-lede"><%- group["summary_html"] %></p>
+  </header>
+
+  <ul class="ref-list ref-list-sig">
+    <% for entry in group["functions"] %>
+      <li id="fn-<%= entry["name"] %>">
+        <a href="<%= entry["href"] %>">
+          <span class="rn"><%= entry["signature"] %></span>
+          <span class="rs"><%- entry["summary_html"] %><% if entry["aliases"].length > 0 %> <span class="ra">Also written <%= entry["aliases"].join(", ") %>.</span><% end %></span>
+        </a>
+      </li>
+    <% end %>
+  </ul>
+
+  <h2 id="other-categories">Other categories</h2>
+  <nav class="ref-jump" aria-label="Categories">
+    <% for other in reference["categories"] %>
+      <% if other["count"] > 0 and other["slug"] != group["slug"] %>
+        <a href="<%= other["href"] %>"><%= other["title"] %> <span><%= other["count"] %></span></a>
+      <% end %>
+    <% end %>
+  </nav>
+</article>
+
+<%- partial("sdbql/moved_anchors", { "old_anchors": old_anchors, "functions": true }) %>

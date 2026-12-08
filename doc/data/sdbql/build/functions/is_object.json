@@ -1,0 +1,115 @@
+{
+ "name": "IS_OBJECT",
+ "slug": "is_object",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns true when the value is an object, a stored document included, and false for anything else.",
+ "summary_html": "Returns true when the value is an object, a stored document included, and false for anything else.",
+ "signatures": [
+  {
+   "text": "IS_OBJECT(value)",
+   "html": "<span class=\"sg-fn\">IS_OBJECT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "IS_DOCUMENT"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  }
+ ],
+ "returns": {
+  "type": "bool",
+  "desc_html": "<code>true</code> when <code>value</code> is an object."
+ },
+ "description_html": "<p>Returns <code>true</code> for any object: <code>{}</code>, <code>{a: 1}</code>, a document read from a collection. Every other value gives <code>false</code>, arrays included.</p>\n<p><code>IS_DOCUMENT</code> is the same function under another name. It does not check that the object was read from a collection, nor that it has a <code>_key</code> or an <code>_id</code>: any object passes, and a document id written as text, such as <code>\"customers/ada\"</code>, does not.</p>\n<p>Use it before reading attributes of a value whose shape varies, for instance a field that holds sometimes an address object and sometimes a line of text.</p>",
+ "notes_html": "<ul><li>An empty object is an object: <code>IS_OBJECT({})</code> is <code>true</code>. To ask whether it has attributes, use <a class=\"ref\" href=\"/docs/sdbql/functions/is_empty\"><code>IS_EMPTY</code></a>.</li><li>Exactly one argument: <code>IS_OBJECT()</code> fails with <code>IS_OBJECT requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Objects, arrays and an id",
+   "text_html": "",
+   "query": "RETURN [IS_OBJECT({}), IS_OBJECT({a: 1}), IS_OBJECT([]), IS_DOCUMENT(\"customers/ada\"), IS_OBJECT(null)]",
+   "bind": [],
+   "result": "[true, true, false, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A document is an object",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o2\"\n  RETURN {order: IS_DOCUMENT(o), items: IS_OBJECT(o.items), first_item: IS_OBJECT(o.items[0])}",
+   "bind": [],
+   "result": "[\n  {\"first_item\": true, \"items\": false, \"order\": true}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "An address as text or as an object",
+   "text_html": "",
+   "query": "FOR address IN [\"12 rue de la Paix, Paris\", {street: \"Unter den Linden 5\", city: \"Berlin\"}]\n  RETURN IS_OBJECT(address) ? address.city : LAST(SPLIT(address, \", \"))",
+   "bind": [],
+   "result": "[\"Paris\", \"Berlin\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_ARRAY",
+   "href": "/docs/sdbql/functions/is_array",
+   "summary": "Returns true when the value is an array, empty or not.",
+   "summary_html": "Returns true when the value is an array, empty or not."
+  },
+  {
+   "name": "IS_EMPTY",
+   "href": "/docs/sdbql/functions/is_empty",
+   "summary": "Returns true for null, empty text, an empty array and an empty object.",
+   "summary_html": "Returns true for null, empty text, an empty array and an empty object."
+  },
+  {
+   "name": "KEYS",
+   "href": "/docs/sdbql/functions/keys",
+   "summary": "Returns the names of the top-level keys of an object, as an array.",
+   "summary_html": "Returns the names of the top-level keys of an object, as an array."
+  },
+  {
+   "name": "HAS",
+   "href": "/docs/sdbql/functions/has",
+   "summary": "Tells whether an object has a key, even when the value of that key is null.",
+   "summary_html": "Tells whether an object has a key, even when the value of that key is <code>null</code>."
+  },
+  {
+   "name": "TYPENAME",
+   "href": "/docs/sdbql/functions/typename",
+   "summary": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+   "summary_html": "Returns the JSON type of a value as text: null, bool, number, string, array or object."
+  }
+ ],
+ "prev": {
+  "name": "IS_NUMBER",
+  "href": "/docs/sdbql/functions/is_number"
+ },
+ "next": {
+  "name": "IS_STRING",
+  "href": "/docs/sdbql/functions/is_string"
+ }
+}

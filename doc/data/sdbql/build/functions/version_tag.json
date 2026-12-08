@@ -1,0 +1,152 @@
+{
+ "name": "VERSION_TAG",
+ "slug": "version_tag",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": "2.16.0",
+ "summary": "Returns the instant a versioned collection saved under a name, to read the collection or a document as they were then.",
+ "summary_html": "Returns the instant a versioned collection saved under a name, to read the collection or a document as they were then.",
+ "signatures": [
+  {
+   "text": "VERSION_TAG(collection, name)",
+   "html": "<span class=\"sg-fn\">VERSION_TAG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"name\">name</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of a versioned collection."
+  },
+  {
+   "name": "name",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name given to the instant, 1 to 128 characters."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "<code>{ micros, tag }</code>: the instant in microseconds since the epoch, and the name."
+ },
+ "description_html": "<p>A versioned collection can give names to instants: <code>v1</code>, <code>before-migration</code>, <code>2024-closing</code>. <code>VERSION_TAG</code> returns the instant saved under <code>name</code>, as <code>{ micros, tag }</code>:</p>\n<pre><code class=\"language-sdbql\">{ micros: 1796505008010340, tag: \"v1\" }</code></pre>\n<p>That object is an instant everywhere one is read, to the microsecond:</p>\n<pre><code class=\"language-sdbql\">FOR p IN prices SYSTEM_TIME AS OF VERSION_TAG(\"prices\", \"v1\") RETURN p\nRETURN DOC_AS_OF(\"prices\", \"dune\", VERSION_TAG(\"prices\", \"v1\"))\nRETURN SNAPSHOT_DIFF(\"prices\", VERSION_TAG(\"prices\", \"v1\"), DATE_NOW())</code></pre>\n<p>Names are given over HTTP, not in SDBQL: <code>POST /_api/database/{db}/collection/{name}/version-tags</code> with <code>{\"name\": \"v1\"}</code> names the present instant, and <code>\"as_of\"</code> (milliseconds, an RFC 3339 date or <code>{\"micros\": n}</code>) another one. <code>GET</code> on the same path lists the names, <code>DELETE …/version-tags/v1</code> removes one. The versions a named instant needs are kept past the server's limit of versions per document. Reading at an instant is described in <a href=\"/docs/sdbql/time-travel\">Reading the past</a>.</p>",
+ "notes_html": "<ul><li>A name the collection does not have fails the query: <code>VERSION_TAG: 'prices' has no version tag 'v1'</code>. Wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> for a fallback.</li><li>The sample data names one instant: <code>launch</code>, on <code>prices</code>, right after the documents were loaded.</li><li>A collection that is not versioned cannot be given names, so every name fails on it the same way.</li><li>Both arguments must be text: <code>VERSION_TAG: name must be a string</code>. An unknown collection fails with a <code>CollectionNotFound</code> error whose message is the name.</li><li>Names are replicated to the other nodes of a cluster. A sharded collection cannot be given names yet.</li></ul>",
+ "examples": [
+  {
+   "title": "What a named instant is",
+   "text_html": "<p>The sample data named the instant <code>launch</code> on <code>prices</code> once its documents were loaded. Its time changes with every load, so only its shape is shown.</p>",
+   "query": "LET at = VERSION_TAG(\"prices\", \"launch\")\nRETURN { tag: at.tag, micros_is_a_number: IS_NUMBER(at.micros) }",
+   "bind": [],
+   "result": "{\"micros_is_a_number\": true, \"tag\": \"launch\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "Change a price after the named instant",
+   "text_html": "<p>This example writes, and the next one reads what it wrote.</p>",
+   "query": "UPDATE \"dune\" WITH { price: 11.5 } IN prices\nRETURN { book: NEW._key, price: NEW.price }",
+   "bind": [],
+   "result": "{\"book\": \"dune\", \"price\": 11.5}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "Read the prices as they were at the named instant",
+   "text_html": "<p>The collection as it stood at <code>launch</code>: Dune is back at its old price.</p>",
+   "query": "FOR p IN prices SYSTEM_TIME AS OF VERSION_TAG(\"prices\", \"launch\")\n  SORT p._key\n  RETURN { book: p._key, price: p.price }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"dune\", \"price\": 9.99},\n  {\"book\": \"hobbit\", \"price\": 8.5},\n  {\"book\": \"sapiens\", \"price\": 14.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "A name the collection does not have",
+   "text_html": "",
+   "query": "RETURN VERSION_TAG(\"prices\", \"v1\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: VERSION_TAG: 'prices' has no version tag 'v1'",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "Fall back when the name is missing",
+   "text_html": "<p>With <a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a>, a missing name reads the collection as it is now instead of failing.</p>",
+   "query": "LET at = TRY(VERSION_TAG(\"prices\", \"v1\"), DATE_NOW())\nFOR p IN prices SYSTEM_TIME AS OF at\n  SORT p._key\n  RETURN { book: p._key, price: p.price }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"dune\", \"price\": 9.99},\n  {\"book\": \"hobbit\", \"price\": 8.5},\n  {\"book\": \"sapiens\", \"price\": 14.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "The name is required",
+   "text_html": "",
+   "query": "RETURN VERSION_TAG(\"prices\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: VERSION_TAG requires 2 arguments: collection, name",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DOC_AS_OF",
+   "href": "/docs/sdbql/functions/doc_as_of",
+   "summary": "Returns a document of a versioned collection as it was at an instant.",
+   "summary_html": "Returns a document of a versioned collection as it was at an instant."
+  },
+  {
+   "name": "SNAPSHOT_DIFF",
+   "href": "/docs/sdbql/functions/snapshot_diff",
+   "summary": "Compares a versioned collection at two instants and returns the documents inserted, updated and deleted in between.",
+   "summary_html": "Compares a versioned collection at two instants and returns the documents inserted, updated and deleted in between."
+  },
+  {
+   "name": "DOC_HISTORY",
+   "href": "/docs/sdbql/functions/doc_history",
+   "summary": "Returns every stored version of a document of a versioned collection, newest first.",
+   "summary_html": "Returns every stored version of a document of a versioned collection, newest first."
+  },
+  {
+   "name": "TRY",
+   "href": "/docs/sdbql/functions/try",
+   "summary": "Evaluates an expression and returns fallback, or null, when it fails, instead of stopping the query.",
+   "summary_html": "Evaluates an expression and returns <code>fallback</code>, or null, when it fails, instead of stopping the query."
+  }
+ ],
+ "prev": {
+  "name": "SNAPSHOT_DIFF",
+  "href": "/docs/sdbql/functions/snapshot_diff"
+ },
+ "next": null
+}

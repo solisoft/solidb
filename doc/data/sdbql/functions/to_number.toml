@@ -1,0 +1,98 @@
+name = "TO_NUMBER"
+category = "type"
+signature = "TO_NUMBER(value)"
+summary = "Converts a value to a number, and returns 0 for anything it cannot read as one."
+aliases = ["TO_NUM"]
+see_also = ["IS_NUMBER", "TO_STRING", "DEC_SUM", "REGEX_TEST", "TO_BOOL"]
+
+description = '''
+Returns a number for every input, never `null` and never an error:
+
+| `value` | Result |
+|---|---|
+| a number | itself |
+| `true`, `false` | `1`, `0` |
+| `null` | `0` |
+| text holding a number, spaces around it allowed | that number: `" 12 "` is `12`, `"-4.50"` is `-4.5`, `"1e3"` is `1000.0` |
+| any other text: `""`, `"12abc"`, `"1,5"`, `"0x1F"`, a date | `0` |
+| an array of exactly one value | that value, converted: `[5]` is `5`, `["7"]` is `7` |
+| any other array, any object | `0` |
+
+Text is read as an integer first, then as a decimal number with `.` as the separator, exponent allowed. Anything else in the text, a currency sign, a thousands separator, a unit, makes the whole value `0`.
+
+A failed conversion and a real zero look the same, and [[TRY]] does not help: nothing fails. When a zero would be wrong, test the text itself, with [[REGEX_TEST]] for instance, as the last example does.
+'''
+
+notes = '''
+- `"Infinity"`, `"NaN"` and a number too large for a float (`"1e400"`) give `0`: the result is always a finite number.
+- Text too long for a 64-bit integer becomes a float: `TO_NUMBER("99999999999999999999")` is `1e+20`.
+- A comma is not a decimal separator: `"1,5"` is `0`. Replace it first with [[SUBSTITUTE]].
+- A date is not converted to a timestamp: use [[DATE_TIMESTAMP]].
+- For money written as decimal text, summing the converted numbers brings float rounding back (`127.39999999999999` below); [[DEC_SUM]] adds the texts exactly.
+- Exactly one argument: `TO_NUMBER()` fails with `TO_NUMBER requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to convert."
+
+[returns]
+type = "number"
+desc = "The converted number, `0` when `value` cannot be read as one. Never `null`."
+
+[[examples]]
+title = "What each awkward input becomes"
+query = '''
+FOR v IN [null, true, "", "12", " 12 ", "-4.50", "1e3", "12abc", "1,5", "2024-11-04", [], [5], ["7"], [1, 2], {}]
+  RETURN {v, n: TO_NUMBER(v)}
+'''
+result = '''
+[
+  {"n": 0, "v": null},
+  {"n": 1, "v": true},
+  {"n": 0, "v": ""},
+  {"n": 12, "v": "12"},
+  {"n": 12, "v": " 12 "},
+  {"n": -4.5, "v": "-4.50"},
+  {"n": 1000.0, "v": "1e3"},
+  {"n": 0, "v": "12abc"},
+  {"n": 0, "v": "1,5"},
+  {"n": 0, "v": "2024-11-04"},
+  {"n": 0, "v": []},
+  {"n": 5, "v": [5]},
+  {"n": 7, "v": ["7"]},
+  {"n": 0, "v": [1, 2]},
+  {"n": 0, "v": {}}
+]
+'''
+
+[[examples]]
+title = "Amounts stored as text"
+text = "Orders keep `amount` as decimal text. Converted, it can be compared and added; the float sum shows why money is better summed with [[DEC_SUM]]."
+query = '''
+FOR o IN orders
+  FILTER o.status == "paid"
+  COLLECT AGGREGATE total = SUM(TO_NUMBER(o.amount)), exact = DEC_SUM(o.amount)
+  RETURN {total, exact}
+'''
+result = '''
+[
+  {"exact": "127.40", "total": 127.39999999999999}
+]
+'''
+
+[[examples]]
+title = "Tell a zero from text that is not a number"
+query = '''
+FOR v IN ["0", "n/a", " 42 "]
+  LET n = TO_NUM(v)
+  RETURN {v, n, readable: n != 0 OR REGEX_TEST(TRIM(v), "^-?0+(\\.0+)?$")}
+'''
+result = '''
+[
+  {"n": 0, "readable": true, "v": "0"},
+  {"n": 0, "readable": false, "v": "n/a"},
+  {"n": 42, "readable": true, "v": " 42 "}
+]
+'''

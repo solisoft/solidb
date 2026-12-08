@@ -1,0 +1,121 @@
+name = "COMPACT"
+category = "array"
+signature = "COMPACT(value, recursive?)"
+summary = "Returns an array without its null members, or an object without its null attributes."
+since = "3.3.0"
+see_also = ["REMOVE_VALUE", "NOT_NULL", "COALESCE_EMPTY", "BLANK_TO_NULL", "UNIQUE"]
+
+description = '''
+Given an array, returns a new array with the `null` members taken out and the others in their original order. Given an object, returns a new object without the attributes whose value is `null`.
+
+Only `null` goes. `0`, `false`, `""`, `[]` and `{}` are values and stay where they are.
+
+By default only the top level is cleaned: a `null` inside a nested array or object is left alone. With `recursive` set, every level is cleaned. A nested array or object that ends up empty is kept, as `[]` or `{}`.
+
+Use it before aggregating a list that has gaps, or to build an object for output or for an [[insert]] without attributes that carry nothing.
+'''
+
+notes = '''
+- `null` for `value` gives `null`. A text, a number or a boolean fails with `COMPACT: expects an array or an object, not string` (or `number`, `bool`).
+- `recursive` is read as a truth value: `true`, a number other than `0` and a text that is not empty all set it.
+- To treat blank text as missing as well, turn it into `null` first with [[BLANK_TO_NULL]]. To remove a value other than `null`, use [[REMOVE_VALUE]].
+- [[LENGTH]] counts `null` members; `LENGTH(COMPACT(array))` counts the ones that hold something.
+- The recursive form goes at most 256 levels deep; past that the query fails with `COMPACT: nested more than 256 levels`.
+- It takes one or two arguments: `COMPACT requires 1-2 arguments: array or object, [recursive]`.
+- Unlike the `compact` of some libraries, it does not remove `false`, `0` or empty text.
+'''
+
+[[params]]
+name = "value"
+type = "array | object | null"
+desc = "The array or object to clean."
+
+[[params]]
+name = "recursive"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to clean nested arrays and objects as well, at every depth."
+
+[returns]
+type = "array | object | null"
+desc = "A new array or object without its `null` entries. `null` when `value` is `null`."
+
+[[examples]]
+title = "An array without its nulls"
+query = '''
+RETURN COMPACT([1, null, 2, null])
+'''
+result = '''
+[1, 2]
+'''
+
+[[examples]]
+title = "Only null goes"
+query = '''
+RETURN COMPACT([0, false, "", [], {}, null])
+'''
+result = '''
+[0, false, "", [], {}]
+'''
+
+[[examples]]
+title = "A series with a missing reading"
+text = "Lyon's 11:00 count is `null`. `COMPACT` leaves the five hours that were measured."
+query = '''
+LET readings = (FOR f IN footfall FILTER f.store == "lyon" SORT f.ts RETURN f.visitors)
+RETURN { readings, measured: COMPACT(readings), hours: LENGTH(readings), hours_measured: LENGTH(COMPACT(readings)) }
+'''
+result = '''
+{
+  "hours": 6,
+  "hours_measured": 5,
+  "measured": [12, 18, 31, 27, 22],
+  "readings": [12, 18, null, 31, 27, 22]
+}
+'''
+
+[[examples]]
+title = "Contact details without the empty attributes"
+text = "Dmitri has no phone and Farid no email: the attribute is left out instead of being `null`."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["ada", "dmitri", "farid"]
+  SORT c._key
+  RETURN COMPACT({ name: c.name, email: c.email, phone: c.phone })
+'''
+result = '''
+[
+  {
+    "email": "ada@example.com",
+    "name": "Ada Morel",
+    "phone": "+33 6 12 34 56 78"
+  },
+  {"email": "dmitri@example.net", "name": "Dmitri Petrov"},
+  {"name": "Farid Haddad", "phone": "+33 1 44 55 66 77"}
+]
+'''
+
+[[examples]]
+title = "Nested values need the recursive flag"
+query = '''
+LET doc = { name: "Ann", phone: null, address: { street: null, city: "Lyon" }, tags: ["a", null] }
+RETURN { shallow: COMPACT(doc), deep: COMPACT(doc, true) }
+'''
+result = '''
+{
+  "deep": {"address": {"city": "Lyon"}, "name": "Ann", "tags": ["a"]},
+  "shallow": {
+    "address": {"city": "Lyon", "street": null},
+    "name": "Ann",
+    "tags": ["a", null]
+  }
+}
+'''
+
+[[examples]]
+title = "A text is neither an array nor an object"
+query = '''
+RETURN COMPACT("abc")
+'''
+error = "Query execution error: COMPACT: expects an array or an object, not string"

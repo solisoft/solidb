@@ -1,0 +1,125 @@
+name = "FLAT_MAP"
+category = "lambda"
+signature = "FLAT_MAP(array, function)"
+summary = "Calls a function on each element of an array and joins the arrays it returns into one."
+see_also = ["MAP", "FLATTEN", "FILTER", "UNIQUE"]
+
+description = '''
+Calls `function` on each element of `array`, in order, and puts the results end to end. When the function returns an array, its elements are appended one by one; any other value is appended as it is. Only that one level is opened: an array inside the returned array stays an array. The function is a lambda of one parameter, `x -> expression`: see [[lambdas]].
+
+Use it when an element gives zero, one or several results: every line of several orders, every tag of several books. Returning `[]` for an element leaves it out, which makes `FLAT_MAP` a filter and a map in one pass.
+
+`FLAT_MAP(array, x -> x)` opens an array of arrays by one level, as [[FLATTEN]] does. In a pipeline it reads `array |> FLAT_MAP(x -> x.items)`.
+'''
+
+notes = '''
+- A `null` returned by the function is appended as `null`, not skipped. Return `[]` to add nothing: `FLAT_MAP(docs, d -> d.tags ?? [])`.
+- `array` must be an array. `null` fails with `FLAT_MAP expects an array as first argument, got Null`.
+- The order is that of `array`, then that of each returned array. Nothing is deduplicated: wrap the call in [[UNIQUE]] for distinct values.
+- An error raised by the function fails the call.
+- Without a lambda the call fails with `Unknown function: FLAT_MAP`. To open nested arrays without a function, use [[FLATTEN]].
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to read."
+
+[[params]]
+name = "function"
+type = "lambda"
+desc = "A function of one element, written `x -> expression`. An array it returns is spliced into the result; any other value is appended."
+
+[returns]
+type = "array"
+desc = "Everything the function returned, with the arrays opened by one level. Empty when `array` is empty."
+
+[[examples]]
+title = "Two results per element"
+query = '''
+RETURN FLAT_MAP([1, 2, 3], x -> [x, x * 10])
+'''
+result = '''
+[1, 10, 2, 20, 3, 30]
+'''
+
+[[examples]]
+title = "Every SKU a customer has ordered"
+text = "`mine` is the array of a customer's orders. Each order gives the SKUs of its lines; `FLAT_MAP` joins them and `UNIQUE` removes the repeats."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["ada", "emma"]
+  SORT c._key
+  LET mine = (FOR o IN orders FILTER o.customer == c._key SORT o.placed_at RETURN o)
+  RETURN { customer: c._key, skus: UNIQUE(FLAT_MAP(mine, o -> o.items[*].sku)) }
+'''
+result = '''
+[
+  {
+    "customer": "ada",
+    "skus": ["dune", "foundation", "earthsea", "bookmark", "sapiens"]
+  },
+  {"customer": "emma", "skus": ["dune", "foundation"]}
+]
+'''
+
+[[examples]]
+title = "One entry per unit ordered"
+text = "A line with a quantity of 2 gives two entries. The inner lambda reads `i`, the parameter of the outer one."
+query = '''
+FOR o IN orders
+  FILTER o._key IN ["o1", "o7"]
+  SORT o._key
+  RETURN { order: o._key, units: FLAT_MAP(o.items, i -> MAP(RANGE(1, i.qty), n -> i.sku)) }
+'''
+result = '''
+[
+  {"order": "o1", "units": ["dune", "foundation", "earthsea", "bookmark"]},
+  {"order": "o7", "units": ["dune", "dune"]}
+]
+'''
+
+[[examples]]
+title = "One level only, and values that are not arrays"
+text = "`[2]` stays nested in the first call. In the second, `1` and `null` are appended as they are."
+query = '''
+RETURN [
+  FLAT_MAP([[1, [2]], [3]], x -> x),
+  FLAT_MAP([1, null, [2]], x -> x)
+]
+'''
+result = '''
+[[1, [2], 3], [1, null, 2]]
+'''
+
+[[examples]]
+title = "The tags of every customer, with and without a fallback"
+text = "Farid's `tags` is `null`: without `?? []` it lands in the result."
+query = '''
+LET tags = (FOR c IN customers SORT c._key RETURN c.tags)
+RETURN {
+  as_stored: FLAT_MAP(tags, t -> t),
+  with_fallback: FLAT_MAP(tags, t -> t ?? [])
+}
+'''
+result = '''
+{
+  "as_stored": [
+    "vip",
+    "newsletter",
+    "newsletter",
+    "vip",
+    "newsletter",
+    "student",
+    null
+  ],
+  "with_fallback": [
+    "vip",
+    "newsletter",
+    "newsletter",
+    "vip",
+    "newsletter",
+    "student"
+  ]
+}
+'''

@@ -1,0 +1,78 @@
+name = "NANOID"
+category = "id"
+signature = "NANOID(size?)"
+summary = "Returns a new random id of URL-safe characters, 21 long unless you give another size."
+see_also = ["RANDOM_TOKEN", "UUID", "ULID", "UUIDV7"]
+
+description = '''
+Returns a new Nano ID at every call: `size` characters drawn at random from the 64-character URL-safe alphabet `A–Z a–z 0–9 _ -`. Each character carries 6 random bits, so the default 21 characters give 126 bits, about as many as a [[UUID]], in 21 characters instead of 36.
+
+It holds no time and no order: use it for public ids, share links, short codes, anywhere the id goes into a URL as it is. A shorter `size` makes the id easier to type and easier to guess: at 8 characters there are 2^48 possible ids, enough for a short link checked against existing ones, not for a secret.
+
+[[RANDOM_TOKEN]] draws from letters and digits only, with no `_` or `-`, which is safer where those characters are cut or doubled-clicked apart.
+'''
+
+notes = '''
+- `size` must be a whole number from 1 to 256. `0` or more than 256 fails with `NANOID: size must be between 1 and 256`; a fraction, a negative number, text or `null` fails with `NANOID: size must be a positive integer`.
+- More than one argument fails with `NANOID takes 0 or 1 argument (size)`.
+- The query cache does not know the result is random. Over the HTTP API, `RETURN NANOID()` sent twice with the default settings answers the same id twice, the second time with `"cached": true`. Send `"cache": false` with a query that relies on a fresh id.
+- The id may start with `-` or `_`, which some tools read as an option or treat as a word boundary.
+'''
+
+[[params]]
+name = "size"
+type = "number"
+optional = true
+default = "21"
+desc = "How many characters, from 1 to 256."
+
+[returns]
+type = "string"
+desc = "A random id of `size` URL-safe characters."
+
+[[examples]]
+title = "A new id"
+volatile = true
+query = '''
+RETURN NANOID()
+'''
+result = '''
+"agYxssc_QfJKzekxK9iHm"
+'''
+
+[[examples]]
+title = "Its shape, at the default size and at 8"
+query = '''
+RETURN {
+  default_size: LENGTH(NANOID()),
+  url_safe: REGEX_TEST(NANOID(), "^[A-Za-z0-9_-]{21}$"),
+  short: LENGTH(NANOID(8))
+}
+'''
+result = '''
+{"default_size": 21, "short": 8, "url_safe": true}
+'''
+
+[[examples]]
+title = "A share code for each book"
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 3
+  RETURN { book: b._key, share: CONCAT("https://shop.example/s/", NANOID(10)) }
+'''
+volatile = true
+result = '''
+[
+  {"book": "cosmos", "share": "https://shop.example/s/bYoKwhOAM0"},
+  {"book": "dune", "share": "https://shop.example/s/ElMf3KKETA"},
+  {"book": "earthsea", "share": "https://shop.example/s/jjCxmbVndj"}
+]
+'''
+
+[[examples]]
+title = "A size out of range"
+query = '''
+RETURN NANOID(0)
+'''
+error = "Query execution error: NANOID: size must be between 1 and 256"

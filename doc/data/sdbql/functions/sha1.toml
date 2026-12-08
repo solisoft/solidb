@@ -1,0 +1,64 @@
+name = "SHA1"
+category = "crypto"
+signature = "SHA1(value)"
+summary = "Returns the SHA-1 digest of a value as 40 lower-case hexadecimal characters."
+see_also = ["SHA256", "MD5", "SHA512", "HMAC_SHA256"]
+
+description = '''
+Computes the 160-bit SHA-1 digest of the UTF-8 bytes of `value` and returns it as 40 hexadecimal digits in lower case, the form `sha1sum` prints.
+
+Text is hashed as it is. Any other value is first turned into text: a number as [[TO_STRING]] writes it, a boolean as `"true"` or `"false"`, an array or object as compact JSON with sorted keys. Two objects with the same content therefore have the same digest, which makes it a cheap version tag (an ETag) for a set of fields.
+
+SHA-1 is broken for signatures: collisions have been made on purpose. Use it to talk to systems that require it (Git object names, older APIs) and for content addressing; for anything that must resist an attacker use [[SHA256]] or [[HMAC_SHA256]], and for passwords [[ARGON2_HASH]].
+'''
+
+notes = '''
+- `null` gives `null`.
+- Not for passwords. Use [[ARGON2_HASH]].
+- The digest of the empty string is `da39a3ee5e6b4b0d3255bfef95601890afd80709`.
+- A wrong number of arguments fails with `SHA1 requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The text to hash. Other values are turned into text first."
+
+[returns]
+type = "string | null"
+desc = "40 lower-case hexadecimal digits. `null` when `value` is `null`."
+
+[[examples]]
+title = "Digest of a text"
+query = '''
+RETURN SHA1("foobar")
+'''
+result = '''
+"8843d7f92416211de9ebb963ff4ce28125932878"
+'''
+
+[[examples]]
+title = "A version tag for the fields a page shows"
+text = "The tag changes when the title, price or stock changes, and only then: a client can keep its copy while the tag is the same."
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 3
+  RETURN { book: b._key, etag: SHA1(KEEP(b, "title", "price", "stock")) }
+'''
+result = '''
+[
+  {"book": "cosmos", "etag": "c72e1b2358206acfdacc0e113e241c78c676d09d"},
+  {"book": "dune", "etag": "acfc67ce5de04b107c7abbd5c742618e25198748"},
+  {"book": "earthsea", "etag": "3d6c39b0d5593af3c2675e26986330112a65722e"}
+]
+'''
+
+[[examples]]
+title = "Length, and null"
+query = '''
+RETURN [LENGTH(SHA1("x")), SHA1(""), SHA1(null)]
+'''
+result = '''
+[40, "da39a3ee5e6b4b0d3255bfef95601890afd80709", null]
+'''

@@ -1,0 +1,143 @@
+{
+ "name": "COUNT_BY",
+ "slug": "count_by",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Counts the elements of an array per key and returns the counts as an object.",
+ "summary_html": "Counts the elements of an array per key and returns the counts as an object.",
+ "signatures": [
+  {
+   "text": "COUNT_BY(array, key?)",
+   "html": "<span class=\"sg-fn\">COUNT_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"key\">key</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array whose elements are counted."
+  },
+  {
+   "name": "key",
+   "type": "lambda | string",
+   "optional": true,
+   "default": null,
+   "desc_html": "What to count by: a lambda <code>x -&gt; expression</code>, or an attribute path as text. Left out, each element is its own key."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "One attribute per key, holding its count. Empty for an empty array; <code>null</code> when <code>array</code> is <code>null</code> (path form)."
+ },
+ "description_html": "<p>Returns an object with one attribute per distinct key, whose value is the number of elements of <code>array</code> that have that key. <code>key</code> is either a lambda, <code>x -&gt; expression</code>, or the path of an attribute as text: <code>\"status\"</code>, <code>\"address.city\"</code>. Without <code>key</code> the elements themselves are counted: <code>COUNT_BY(doc.tags)</code> tells how many times each tag occurs. See <a href=\"/docs/sdbql/lambdas\">Inline functions</a> for the lambda form.</p>\n<p>It is for an array you already hold. To count the <em>rows</em> of a query per group, use <a href=\"/docs/sdbql/collect\">COLLECT</a> with <code>AGGREGATE n = COUNT()</code>.</p>\n<p>When you need the elements of each group and not only how many there are, use <a class=\"ref\" href=\"/docs/sdbql/functions/group_by\"><code>GROUP_BY</code></a>. For the most frequent value alone, <a class=\"ref\" href=\"/docs/sdbql/functions/mode\"><code>MODE</code></a>.</p>",
+ "notes_html": "<ul><li>The attributes of an object are text, so every key is written as text: <code>1</code>, <code>1.0</code> and <code>\"1\"</code> are counted together under <code>\"1\"</code>, <code>true</code> becomes <code>\"true\"</code>, an array or an object its JSON text.</li><li>An element whose key is <code>null</code>, or whose attribute is missing, is not counted.</li><li>The attributes come back in alphabetical order, not by count. To rank them: <code>SORT_BY(ENTRIES(COUNT_BY(arr)), e -&gt; -e[1])</code>.</li><li>A <code>null</code> array gives <code>null</code> with a path or without a key. With a lambda the same call fails: <code>COUNT_BY expects an array as first argument, got Null</code>.</li><li>A value that is neither <code>null</code> nor an array fails with <code>COUNT_BY: the first argument must be an array</code>. A <code>key</code> that is neither text nor a lambda fails with <code>COUNT_BY: second argument must be an attribute path or a lambda</code>.</li><li>In a path, a number between dots is a position in an array: <code>\"items.0.sku\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "How many times each value occurs",
+   "text_html": "",
+   "query": "RETURN COUNT_BY([\"vip\", \"newsletter\", \"vip\"])",
+   "bind": [],
+   "result": "{\"newsletter\": 1, \"vip\": 2}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The orders of each customer, counted by status",
+   "text_html": "<p><code>mine</code> is the array of a customer's orders; the path <code>\"status\"</code> names the attribute to count by.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  LIMIT 3\n  LET mine = (FOR o IN orders FILTER o.customer == c._key RETURN o)\n  RETURN { customer: c._key, orders: COUNT_BY(mine, \"status\") }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"orders\": {\"paid\": 2, \"shipped\": 1}},\n  {\"customer\": \"ben\", \"orders\": {\"paid\": 2}},\n  {\"customer\": \"chloe\", \"orders\": {\"cancelled\": 1, \"paid\": 1}}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "Count by a computed key",
+   "text_html": "<p>The books of the shop per decade of publication.</p>",
+   "query": "LET years = (FOR b IN books RETURN b.year)\nRETURN COUNT_BY(years, y -> CONCAT(FLOOR(y / 10) * 10, \"s\"))",
+   "bind": [],
+   "result": "{\"1930s\": 1, \"1950s\": 1, \"1960s\": 2, \"1970s\": 1, \"1980s\": 1, \"2010s\": 2}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Keys become text, and null is not counted",
+   "text_html": "<p><code>1</code>, <code>1.0</code> and <code>\"1\"</code> end up under one key.</p>",
+   "query": "RETURN COUNT_BY([1, 1.0, \"1\", true, null, [1]])",
+   "bind": [],
+   "result": "{\"1\": 3, \"[1]\": 1, \"true\": 1}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null array, with a lambda",
+   "text_html": "<p><code>COUNT_BY(null)</code> and <code>COUNT_BY(null, \"status\")</code> return <code>null</code>. The lambda form does not.</p>",
+   "query": "RETURN COUNT_BY(null, x -> x.status)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: COUNT_BY expects an array as first argument, got Null",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GROUP_BY",
+   "href": "/docs/sdbql/functions/group_by",
+   "summary": "Groups the elements of an array by a key computed for each of them.",
+   "summary_html": "Groups the elements of an array by a key computed for each of them."
+  },
+  {
+   "name": "KEY_BY",
+   "href": "/docs/sdbql/functions/key_by",
+   "summary": "Turns an array into an object, each element stored under the key computed for it.",
+   "summary_html": "Turns an array into an object, each element stored under the key computed for it."
+  },
+  {
+   "name": "MODE",
+   "href": "/docs/sdbql/functions/mode",
+   "summary": "Returns the value that occurs most often in an array.",
+   "summary_html": "Returns the value that occurs most often in an array."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  },
+  {
+   "name": "SUM_BY",
+   "href": "/docs/sdbql/functions/sum_by",
+   "summary": "Adds up a number taken from each element of an array.",
+   "summary_html": "Adds up a number taken from each element of an array."
+  }
+ ],
+ "prev": {
+  "name": "CALL",
+  "href": "/docs/sdbql/functions/call"
+ },
+ "next": {
+  "name": "DISTINCT_BY",
+  "href": "/docs/sdbql/functions/distinct_by"
+ }
+}

@@ -1,0 +1,86 @@
+name = "DENSE_RANK"
+category = "window"
+signature = "DENSE_RANK() OVER (PARTITION BY …? ORDER BY …)"
+summary = "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving no gaps."
+forms = ["window"]
+see_also = ["RANK", "ROW_NUMBER", "NTILE", "PERCENT_RANK"]
+
+description = '''
+`DENSE_RANK() OVER (ORDER BY …)` numbers the distinct `ORDER BY` values of each partition: the rows holding the first value get `1`, the rows holding the next value `2`, and so on. Tied rows share a rank and the next rank follows without a gap: `1, 2, 2, 2, 3`, where [[RANK]] gives `1, 2, 2, 2, 5`.
+
+The largest dense rank of a partition is the number of distinct values in it. That makes `DENSE_RANK` the one to use for "the rows holding the two highest values", however many rows share each value.
+
+Without `ORDER BY`, every row gets `1`. `PARTITION BY` ranks each group of rows on its own. See [[window-functions]].
+'''
+
+notes = '''
+- `DENSE_RANK` exists only with `OVER`: `RETURN DENSE_RANK()` fails with `Unknown function: DENSE_RANK`. Arguments and a frame are ignored.
+- Values are compared as [[sort]] compares them: `1` and `1.0` tie, `null` is the smallest value.
+- To filter on the rank, use `QUALIFY` or a `LET`: in a `FILTER`, a window function keeps no row.
+'''
+
+[returns]
+type = "number"
+desc = "The rank, from `1`, with no gaps. Tied rows share it."
+
+[[examples]]
+title = "Ties: ROW_NUMBER, RANK and DENSE_RANK side by side"
+text = "Dmitri, after three customers tied at two orders, is third by dense rank and fifth by rank."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer WITH COUNT INTO orders
+  SORT orders DESC, customer
+  RETURN {
+    customer,
+    orders,
+    row: ROW_NUMBER() OVER (ORDER BY orders DESC),
+    rank: RANK() OVER (ORDER BY orders DESC),
+    dense: DENSE_RANK() OVER (ORDER BY orders DESC)
+  }
+'''
+result = '''
+[
+  {"customer": "ada", "dense": 1, "orders": 3, "rank": 1, "row": 1},
+  {"customer": "ben", "dense": 2, "orders": 2, "rank": 2, "row": 2},
+  {"customer": "chloe", "dense": 2, "orders": 2, "rank": 2, "row": 3},
+  {"customer": "emma", "dense": 2, "orders": 2, "rank": 2, "row": 4},
+  {"customer": "dmitri", "dense": 3, "orders": 1, "rank": 5, "row": 5}
+]
+'''
+
+[[examples]]
+title = "The customers with the two highest order counts"
+text = "`QUALIFY` after a `COLLECT` filters the groups on their dense rank: all three customers tied at two orders stay."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer WITH COUNT INTO orders
+  QUALIFY DENSE_RANK() OVER (ORDER BY orders DESC) <= 2
+  SORT orders DESC, customer
+  RETURN { customer, orders }
+'''
+result = '''
+[
+  {"customer": "ada", "orders": 3},
+  {"customer": "ben", "orders": 2},
+  {"customer": "chloe", "orders": 2},
+  {"customer": "emma", "orders": 2}
+]
+'''
+
+[[examples]]
+title = "Stock levels, numbered"
+text = "Two books are out of stock; the next level is `2`."
+query = '''
+FOR b IN books
+  SORT b.stock, b.title
+  LIMIT 4
+  RETURN { title: b.title, stock: b.stock, level: DENSE_RANK() OVER (ORDER BY b.stock) }
+'''
+result = '''
+[
+  {"level": 1, "stock": 0, "title": "Foundation"},
+  {"level": 1, "stock": 0, "title": "The Selfish Gene"},
+  {"level": 2, "stock": 3, "title": "SPQR"},
+  {"level": 3, "stock": 5, "title": "Cosmos"}
+]
+'''

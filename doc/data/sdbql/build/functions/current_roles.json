@@ -1,0 +1,80 @@
+{
+ "name": "CURRENT_ROLES",
+ "slug": "current_roles",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the names of the roles of the user the query runs as.",
+ "summary_html": "Returns the names of the roles of the user the query runs as.",
+ "signatures": [
+  {
+   "text": "CURRENT_ROLES()",
+   "html": "<span class=\"sg-fn\">CURRENT_ROLES</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "array",
+  "desc_html": "The names of the user's roles. <code>[]</code> when the query has no user."
+ },
+ "description_html": "<p>Returns the roles of the request's user as an array of names: <code>[\"admin\"]</code>, <code>[\"editor\"]</code>, <code>[\"viewer\", \"billing\"]</code>. Returns <code>[]</code> when the query runs with no user.</p>\n<p>The built-in roles are <code>admin</code> (everything), <code>editor</code> (read and write every database) and <code>viewer</code> (read every database); see <a href=\"/docs/security#users-roles\">Security</a>. To ask whether the user may do something, <a class=\"ref\" href=\"/docs/sdbql/functions/can\"><code>CAN</code></a> reads the permissions those roles grant, which is safer than testing role names: a custom role may grant <code>write</code> under another name.</p>",
+ "notes_html": "<ul><li>Arguments are ignored: <code>CURRENT_ROLES(1)</code> is the same as <code>CURRENT_ROLES()</code>.</li><li>A query that calls it is never served from the query cache.</li><li>Role names are as stored, in the order the user holds them.</li><li>The answers on this page come from the docs server, where queries run as <code>admin</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "My roles",
+   "text_html": "",
+   "query": "RETURN CURRENT_ROLES()",
+   "bind": [],
+   "result": "[\"admin\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Show a field to some roles only",
+   "text_html": "<p>The administrator sees the internal note; any other role gets <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  FILTER c.tier == \"gold\"\n  SORT c._key\n  RETURN {\n    name: c.name,\n    note: POSITION(CURRENT_ROLES(), \"admin\") ? CONCAT(\"tier \", c.tier) : null\n  }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"note\": \"tier gold\"},\n  {\"name\": \"Chloé Lefèvre\", \"note\": \"tier gold\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CURRENT_USER",
+   "href": "/docs/sdbql/functions/current_user",
+   "summary": "Returns the name of the user the query runs as.",
+   "summary_html": "Returns the name of the user the query runs as."
+  },
+  {
+   "name": "CAN",
+   "href": "/docs/sdbql/functions/can",
+   "summary": "Tells whether the user running the query may read, write or administer, and, given a document, whether its owner or access list lets them.",
+   "summary_html": "Tells whether the user running the query may read, write or administer, and, given a document, whether its owner or access list lets them."
+  },
+  {
+   "name": "ROW_POLICY",
+   "href": "/docs/sdbql/functions/row_policy",
+   "summary": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator.",
+   "summary_html": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator."
+  }
+ ],
+ "prev": {
+  "name": "CURRENT_DATABASE",
+  "href": "/docs/sdbql/functions/current_database"
+ },
+ "next": {
+  "name": "CURRENT_USER",
+  "href": "/docs/sdbql/functions/current_user"
+ }
+}

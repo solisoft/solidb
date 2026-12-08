@@ -1,0 +1,98 @@
+name = "GEO_DISTANCE"
+category = "geo"
+signature = "GEO_DISTANCE(a, b)"
+summary = "Returns the distance in metres between two points, each given as one value: a `{lat, lon}` object, a `[lon, lat]` pair or GeoJSON."
+see_also = ["DISTANCE", "GEO_IN_RANGE", "NEAR", "GEO_POINT", "GEO_LENGTH", "GEO_CENTROID"]
+
+description = '''
+Returns the great-circle distance in metres between `a` and `b`, by the haversine formula on a sphere of radius 6,371 km, as [[DISTANCE]] does. The difference is the shape of the arguments: each point is one value, so a stored location goes in whole, `GEO_DISTANCE(s.location, here)`.
+
+A point can be written as:
+
+| Form | Example |
+|------|---------|
+| an object with `lat` and `lon` (also `latitude`, `lng`, `longitude`) | `{lat: 48.8566, lon: 2.3522}` |
+| a bare pair, **longitude first** | `[2.3522, 48.8566]` |
+| a GeoJSON Point, as [[GEO_POINT]] builds | `{type: "Point", coordinates: [2.3522, 48.8566]}` |
+
+The bare pair is the trap: it is read `[lon, lat]`, as in GeoJSON and AQL. A pair written `[lat, lon]` gives a wrong distance, with no error. Objects carry their names and cannot be swapped.
+
+Any other geometry (a line, a polygon) is measured from the average of its vertices, not from its nearest point.
+'''
+
+notes = '''
+- `null` for either argument gives `null`; so does a coordinate out of range (a latitude above 90). In a `FILTER`, `GEO_DISTANCE(…) <= r` is then **true**, since `null` sorts below every number: guard with `s.location != null AND …`, or use [[GEO_IN_RANGE]].
+- A value that is not a point or a geometry fails the query: `GEO_DISTANCE: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)`.
+- With a geo index on `location`, `FILTER s.location != null AND GEO_DISTANCE(s.location, here) <= r` reads the index (the guard is required), and so does `SORT GEO_DISTANCE(s.location, here) LIMIT n` when `here` is an object or a GeoJSON Point: with a bare pair the planner scans. See [Indexes](/docs/indexes).
+- The geo index, and [[NEAR]], read a stored bare array as `[lat, lon]`, the opposite of this function. Store locations as `{lat, lon}` objects and both agree.
+- AQL's `GEO_DISTANCE` also measures between centroids; it accepts an `ellipsoid` third argument, which SoliDB does not.
+'''
+
+[[params]]
+name = "a"
+type = "object | array"
+desc = "The first point: `{lat, lon}`, `[lon, lat]`, or a GeoJSON geometry."
+
+[[params]]
+name = "b"
+type = "object | array"
+desc = "The second point, in any of the same forms."
+
+[returns]
+type = "number | null"
+desc = "The distance in metres, a float. `null` when an argument is `null` or out of range."
+
+[[examples]]
+title = "Paris to Lyon, from two objects"
+query = '''
+RETURN ROUND(GEO_DISTANCE({lat: 48.8566, lon: 2.3522}, {lat: 45.7640, lon: 4.8357}) / 1000, 1)
+'''
+result = '''
+391.5
+'''
+
+[[examples]]
+title = "The nearest stores to a point"
+text = "`location` goes in whole. With an object as the second point, `SORT … LIMIT` reads the geo index."
+query = '''
+FOR s IN stores
+  SORT GEO_DISTANCE(s.location, {lat: 48.5734, lon: 7.7521})
+  LIMIT 2
+  RETURN { store: s.name, km: ROUND(GEO_DISTANCE(s.location, {lat: 48.5734, lon: 7.7521}) / 1000) }
+'''
+result = '''
+[
+  {"km": 383.0, "store": "Lyon Bellecour"},
+  {"km": 397.0, "store": "Paris Marais"}
+]
+'''
+
+[[examples]]
+title = "A bare pair is longitude first"
+text = "The first pair is right; the second is written latitude first and answers 440 km, with no error."
+query = '''
+RETURN {
+  lon_lat: ROUND(GEO_DISTANCE([2.3522, 48.8566], [4.8357, 45.7640]) / 1000, 1),
+  lat_lon: ROUND(GEO_DISTANCE([48.8566, 2.3522], [45.7640, 4.8357]) / 1000, 1)
+}
+'''
+result = '''
+{"lat_lon": 440.5, "lon_lat": 391.5}
+'''
+
+[[examples]]
+title = "A line is measured from its middle"
+text = "A line from Paris to Lyon, and Paris: the distance is taken from the average of the line's two vertices, half-way, not from its nearest end."
+query = '''
+RETURN ROUND(GEO_DISTANCE(GEO_LINESTRING([[2.3522, 48.8566], [4.8357, 45.7640]]), [2.3522, 48.8566]) / 1000)
+'''
+result = '''
+195.0
+'''
+
+[[examples]]
+title = "Not a point"
+query = '''
+RETURN GEO_DISTANCE("Paris", [4.8357, 45.7640])
+'''
+error = "Query execution error: GEO_DISTANCE: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)"

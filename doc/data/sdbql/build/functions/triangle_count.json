@@ -1,0 +1,145 @@
+{
+ "name": "TRIANGLE_COUNT",
+ "slug": "triangle_count",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Counts the triangles each vertex of an edge collection is a corner of and gives its local clustering coefficient, the direction of edges ignored.",
+ "summary_html": "Counts the triangles each vertex of an edge collection is a corner of and gives its local clustering coefficient, the direction of edges ignored.",
+ "signatures": [
+  {
+   "text": "TRIANGLE_COUNT(edge_collection, options?)",
+   "html": "<span class=\"sg-fn\">TRIANGLE_COUNT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"edge_collection\">edge_collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "edge_collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the edge collection whose edges form the graph."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>limit</code>: how many vertices to return. All of them by default."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Objects <code>{node, triangles, coefficient}</code>, one per vertex, <code>coefficient</code> from 0 to 1, most triangles first, then by <code>node</code>, at most <code>limit</code> of them. <code>[]</code> for a collection without edges."
+ },
+ "description_html": "<p>Reads every edge of <code>edge_collection</code> as a link between two vertices, whichever way it points, and returns one row per vertex, <code>{node, triangles, coefficient}</code>, most triangles first, equal counts in the order of <code>node</code>.</p>\n<p><code>triangles</code> is the number of triangles the vertex is a corner of: the pairs of its neighbours that are linked to each other. A triangle counts once at each of its three corners, so the sum of <code>triangles</code> over all the rows is three times the number of triangles in the graph.</p>\n<p><code>coefficient</code> is the local clustering coefficient: the share of the pairs of the vertex's neighbours that are linked, <code>2 * triangles / (k * (k - 1))</code> for a vertex with <code>k</code> neighbours. At 1 all its neighbours are linked to each other; at 0 no two of them are. A vertex with fewer than two neighbours has no pair to test and gets 0.</p>\n<p>Use it to measure how tightly knit the surroundings of a vertex are: a high coefficient is a vertex inside a close group, many neighbours with a low coefficient a vertex that links groups otherwise apart. The average of <code>coefficient</code> over the rows is the average clustering coefficient of the graph. <a class=\"ref\" href=\"/docs/sdbql/functions/degree_centrality\"><code>DEGREE_CENTRALITY</code></a> counts edges without looking at what they close, and <a class=\"ref\" href=\"/docs/sdbql/functions/connected_components\"><code>CONNECTED_COMPONENTS</code></a> gives the groups that edges join at any distance. <code>node</code> is an id as the edges hold it: read the document with <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a>. <a href=\"/docs/graphs\">Graphs</a> covers the rest of the graph features.</p>",
+ "notes_html": "<ul><li>The graph is read as simple and undirected. Two opposite edges between the same vertices, such as Ada following Chloé and Chloé following Ada, make one link; a repeated edge counts once; an edge from a vertex to itself is ignored. This is why <code>k</code> can be smaller than the <code>degree</code> <a class=\"ref\" href=\"/docs/sdbql/functions/degree_centrality\"><code>DEGREE_CENTRALITY</code></a> gives: Ada has a degree of 4 and three neighbours.</li><li>No option makes direction count. <code>limit</code> is the only option; any other key fails with <code>TRIANGLE_COUNT: unknown option 'directed'</code>, a <code>limit</code> that is not a non-negative integer with <code>TRIANGLE_COUNT: option 'limit' must be a non-negative integer</code>, and an <code>options</code> argument that is not an object with <code>TRIANGLE_COUNT: options must be an object</code>. <code>null</code>, as <code>options</code> or as the value of <code>limit</code>, means the default.</li><li>Rows are ordered on <code>triangles</code> alone. To rank by <code>coefficient</code>, sort the rows yourself with <a href=\"/docs/sdbql/sort\">SORT</a>.</li><li>A <code>coefficient</code> of 0 does not tell a vertex whose neighbours are not linked from a vertex with a single neighbour.</li><li><code>limit</code> shortens the result, not the work: every vertex is counted first. Without <code>limit</code> every vertex is returned, where <a class=\"ref\" href=\"/docs/sdbql/functions/pagerank\"><code>PAGERANK</code></a> stops at 100 by default.</li><li>Unlike <a class=\"ref\" href=\"/docs/sdbql/functions/betweenness\"><code>BETWEENNESS</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/closeness\"><code>CLOSENESS</code></a>, it has no limit of its own on the size of the graph: the query's row ceiling on the edges read is the only one.</li><li>Only ids that appear in an edge are listed, whether or not a document has them.</li><li><code>node</code> is the id as the edge holds it. When edges hold the short form, as the sample data does, it differs from a document's stored <code>_id</code>, which has the database in front (<code>bookshop:customers/ada</code>): <code>FILTER c._id == row.node</code> matches nothing. <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a> accepts both forms.</li><li>The whole edge collection is read on every call. Inside a <a href=\"/docs/sdbql/for\">FOR</a> loop the call runs again for every row: compute it once with <a href=\"/docs/sdbql/let\">LET</a> before the loop.</li><li>A first argument that is not a string, <code>null</code> included, fails as the last example shows. A collection that does not exist fails with a not-found error (HTTP 404) whose message is the collection's name. A collection whose documents have no <code>_from</code> and <code>_to</code> gives <code>[]</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Triangles among the customers",
+   "text_html": "<p>Ada follows Ben, Ben follows Emma and Emma follows Ada: one triangle, with those three at its corners. Ben's two neighbours, Ada and Emma, are linked: 1. Ada has three neighbours, and one of their three pairs is linked: a third.</p>",
+   "query": "RETURN TRIANGLE_COUNT(\"follows\")",
+   "bind": [],
+   "result": "[\n  {\n    \"coefficient\": 0.3333333333333333,\n    \"node\": \"customers/ada\",\n    \"triangles\": 1\n  },\n  {\"coefficient\": 1.0, \"node\": \"customers/ben\", \"triangles\": 1},\n  {\"coefficient\": 1.0, \"node\": \"customers/emma\", \"triangles\": 1},\n  {\"coefficient\": 0.0, \"node\": \"customers/chloe\", \"triangles\": 0},\n  {\"coefficient\": 0.0, \"node\": \"customers/dmitri\", \"triangles\": 0},\n  {\"coefficient\": 0.0, \"node\": \"customers/farid\", \"triangles\": 0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "The first three, with names",
+   "text_html": "<p>Compute once before the loop, then read each customer.</p>",
+   "query": "LET counts = TRIANGLE_COUNT(\"follows\", { limit: 3 })\nFOR t IN counts\n  RETURN { name: DOCUMENT(t.node).name, triangles: t.triangles, coefficient: ROUND(t.coefficient, 2) }",
+   "bind": [],
+   "result": "[\n  {\"coefficient\": 0.33, \"name\": \"Ada Morel\", \"triangles\": 1},\n  {\"coefficient\": 1.0, \"name\": \"Ben Okafor\", \"triangles\": 1},\n  {\"coefficient\": 1.0, \"name\": \"Emma Schmidt\", \"triangles\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Triangles in the whole graph, and its average clustering",
+   "text_html": "<p>Each triangle is counted at its three corners: divide the sum by 3.</p>",
+   "query": "LET counts = TRIANGLE_COUNT(\"follows\")\nRETURN {\n  triangles: SUM(counts[*].triangles) / 3,\n  average_coefficient: ROUND(AVG(counts[*].coefficient), 4)\n}",
+   "bind": [],
+   "result": "{\"average_coefficient\": 0.3889, \"triangles\": 1}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Customers whose contacts all know each other",
+   "text_html": "",
+   "query": "FOR t IN TRIANGLE_COUNT(\"follows\")\n  FILTER t.coefficient == 1\n  RETURN DOCUMENT(t.node).name",
+   "bind": [],
+   "result": "[\"Ben Okafor\", \"Emma Schmidt\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "A list of edges is not a collection",
+   "text_html": "<p>The first argument is the name of a stored edge collection. Edges written in the query are refused.</p>",
+   "query": "RETURN TRIANGLE_COUNT([{ _from: \"customers/ada\", _to: \"customers/ben\" }])",
+   "bind": [],
+   "result": "",
+   "error": "TRIANGLE_COUNT: edge_collection must be string",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CONNECTED_COMPONENTS",
+   "href": "/docs/sdbql/functions/connected_components",
+   "summary": "Splits the vertices of an edge collection into connected components: the groups that edges join, whichever way the edges point.",
+   "summary_html": "Splits the vertices of an edge collection into connected components: the groups that edges join, whichever way the edges point."
+  },
+  {
+   "name": "DEGREE_CENTRALITY",
+   "href": "/docs/sdbql/functions/degree_centrality",
+   "summary": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together.",
+   "summary_html": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together."
+  },
+  {
+   "name": "BETWEENNESS",
+   "href": "/docs/sdbql/functions/betweenness",
+   "summary": "Scores each vertex of an edge collection by betweenness centrality: how many shortest paths between two other vertices pass through it.",
+   "summary_html": "Scores each vertex of an edge collection by betweenness centrality: how many shortest paths between two other vertices pass through it."
+  },
+  {
+   "name": "CLOSENESS",
+   "href": "/docs/sdbql/functions/closeness",
+   "summary": "Scores each vertex of an edge collection by closeness centrality: how few steps it is from the vertices it reaches, scaled by the share of the graph it reaches.",
+   "summary_html": "Scores each vertex of an edge collection by closeness centrality: how few steps it is from the vertices it reaches, scaled by the share of the graph it reaches."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "RAG_PIPELINE",
+  "href": "/docs/sdbql/functions/rag_pipeline"
+ },
+ "next": null
+}

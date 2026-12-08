@@ -1,0 +1,137 @@
+{
+ "name": "ZSCORE",
+ "slug": "zscore",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns each value of a series as its distance from the mean, counted in standard deviations.",
+ "summary_html": "Returns each value of a series as its distance from the mean, counted in standard deviations.",
+ "signatures": [
+  {
+   "text": "ZSCORE(series, window?)",
+   "html": "<span class=\"sg-fn\">ZSCORE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"window\">window</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers and <code>null</code>s, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds or a date in text) and a value in <code>v</code> or <code>value</code>."
+  },
+  {
+   "name": "window",
+   "type": "number | string",
+   "optional": true,
+   "default": null,
+   "desc_html": "What each point is measured against: a count of values before it, at least 2, or an interval such as <code>\"1h\"</code> or <code>\"7d\"</code>. By default the whole series."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The series with each value replaced by its z-score, <code>null</code> where there is none. <code>null</code> when <code>series</code> is <code>null</code>."
+ },
+ "description_html": "<p>Replaces each value by its z-score: the value minus the mean, divided by the standard deviation. <code>0</code> is the mean, <code>2</code> is two deviations above it, <code>-1</code> one below. The deviation is that of the population, as <a class=\"ref\" href=\"/docs/sdbql/functions/stddev\"><code>STDDEV</code></a> computes it.</p>\n<p>Without <code>window</code>, the mean and the deviation are those of the whole series: the score says where a value stands among all the others.</p>\n<p>With <code>window</code>, each point is measured against the points before it, itself left out, which is what an anomaly detector asks: is this far from what came before? <code>window</code> is a count of at least 2, the last values before the point, or an interval such as <code>\"1h\"</code> or <code>\"7d\"</code>, the values of that stretch of time before it.</p>\n<p>The result has the shape of <code>series</code>: an array of numbers gives an array of numbers of the same length; an array of <code>{ t, v }</code> objects gives the same objects, other fields kept, with <code>v</code> (or <code>value</code>) replaced by the score. Objects take their time from <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds, or a date in text) and are put in time order; a bare number's time is its position.</p>\n<p>A point gets <code>null</code> when it has no value, when it is measured against fewer than two values, or when those values are all equal: there is no deviation to count in.</p>",
+ "notes_html": "<ul><li><code>ZSCORE(null)</code> is <code>null</code>; an empty array gives <code>[]</code>. A first argument that is not an array fails with <code>ZSCORE: expects an array of numbers or of {t, v} objects</code>; text or booleans in it fail with <code>ZSCORE: series items must be numbers or {t, v} objects</code>.</li><li>With a window, the first two points with a value are always <code>null</code>: fewer than two values come before them.</li><li>A <code>null</code> takes no place in a window counted in points: the window is the last <code>window</code> values, however far back they lie. <a class=\"ref\" href=\"/docs/sdbql/functions/moving_avg\"><code>MOVING_AVG</code></a> counts positions instead.</li><li>An interval reaches back from the point by <code>window</code>, a point exactly <code>window</code> before included. After a pause longer than the window, the next two points have no score, however far they are from the values before the pause.</li><li>A value that stood out stays in the windows of the points after it and moves their mean and their deviation, until it leaves the window. In <code>ZSCORE([20, 22, 20, 22, 95, 95], 4)</code> the first 95 scores <code>74.0</code> and the second <code>1.73</code>.</li><li><code>window</code> as a number is a whole number of at least 2: <code>1</code> and <code>2.5</code> fail with <code>ZSCORE: the window is a count of points &gt;= 2 or an interval like '7d'</code>. As text it takes the fixed units of <a class=\"ref\" href=\"/docs/sdbql/functions/time_bucket\"><code>TIME_BUCKET</code></a>, from <code>\"ms\"</code> to <code>\"w\"</code>; months and years are refused.</li><li>The scores are floats. With a window, the mean and the deviation are kept up to date as the window slides, so the cost does not grow with its width. When a value that leaves the window took most of the spread with it, they are computed afresh from the values that remain, so a spike that has gone by does not distort the scores after it. The last digits can differ from a computation started afresh, as in the second example, where the exact score is <code>-0.7071067811865476</code>. Round the scores before showing or comparing them, and test for <code>null</code> first: <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> refuses it.</li><li>A time is milliseconds or a date in text such as <code>\"2024-12-06T09:00:00Z\"</code>. Text that is not a date fails with <code>ZSCORE: a point's time is neither milliseconds nor a date: \"soon\"</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/moving_avg\"><code>MOVING_AVG</code></a> does not read a date in text: convert it with <a class=\"ref\" href=\"/docs/sdbql/functions/date_timestamp\"><code>DATE_TIMESTAMP</code></a> before passing it the same series.</li><li>An object with no time in <code>t</code>, <code>ts</code> or <code>time</code> takes its position in the array as its time, without an error: with a time kept in another field (<code>at</code>, <code>timestamp</code>), an interval counts positions as milliseconds.</li><li>With the sample deviation of <a class=\"ref\" href=\"/docs/sdbql/functions/stddev_sample\"><code>STDDEV_SAMPLE</code></a> a score is a little closer to <code>0</code>. For that one, compute <code>(x - AVG(values)) / STDDEV_SAMPLE(values)</code>.</li><li>It is a function only: <code>COLLECT … AGGREGATE z = ZSCORE(…)</code> fails with <code>Unknown aggregate function: ZSCORE</code> and <code>ZSCORE(…) OVER (…)</code> with <code>Unknown window function: ZSCORE</code>. For one series per group, gather the points with <code>COLLECT … INTO</code>, as in the footfall example.</li></ul>",
+ "examples": [
+  {
+   "title": "How far each value lies from the mean",
+   "text_html": "<p>The mean of these values is 5 and their deviation 2: 9 lies two deviations above, 2 one and a half below.</p>",
+   "query": "RETURN ZSCORE([2, 4, 4, 4, 5, 5, 7, 9])",
+   "bind": [],
+   "result": "[-1.5, -0.5, -0.5, -0.5, 0.0, 0.0, 1.0, 2.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A spike, measured against the three values before it",
+   "text_html": "<p>The first two points have fewer than two values before them. The third has two, both 10: nothing varies, so there is no score. 50 lies 84 deviations above the three readings that precede it.</p>",
+   "query": "RETURN ZSCORE([10, 10, 11, 10, 50], 3)",
+   "bind": [],
+   "result": "[null, null, null, -0.7071067811865491, 84.1457069611992]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Hours that stand out in each store",
+   "text_html": "<p>One series per store, gathered with <code>COLLECT … INTO</code> and scored against its own day. Lyon's missing 11:00 reading has no score: the filter sets it aside before <a class=\"ref\" href=\"/docs/sdbql/functions/abs\"><code>ABS</code></a>, which refuses <code>null</code>.</p>",
+   "query": "FOR f IN footfall\n  COLLECT store = f.store INTO readings = { t: f.ts, v: f.visitors }\n  FOR p IN ZSCORE(readings)\n    FILTER p.v != null AND ABS(p.v) > 1\n    SORT store, p.t\n    RETURN { store, at: p.t, z: ROUND(p.v, 2) }",
+   "bind": [],
+   "result": "[\n  {\"at\": \"2024-12-06T09:00:00Z\", \"store\": \"lyon\", \"z\": -1.5},\n  {\"at\": \"2024-12-06T12:00:00Z\", \"store\": \"lyon\", \"z\": 1.35},\n  {\"at\": \"2024-12-06T11:00:00Z\", \"store\": \"paris\", \"z\": 1.28},\n  {\"at\": \"2024-12-06T14:00:00Z\", \"store\": \"paris\", \"z\": -1.54}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A window of time, and a pause in the readings",
+   "text_html": "<p>Each point is measured against the readings of the two seconds before it. After the ten-second pause the window is empty: 50 and 52 have no score, far as they are from 1, 3 and 2.</p>",
+   "query": "RETURN ZSCORE([\n  { t: 0, v: 1 }, { t: 1000, v: 3 }, { t: 2000, v: 2 },\n  { t: 12000, v: 50 }, { t: 13000, v: 52 }, { t: 14000, v: 51 }\n], \"2s\")[*].v",
+   "bind": [],
+   "result": "[null, null, 0.0, null, null, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A window of one value",
+   "text_html": "",
+   "query": "RETURN ZSCORE([1, 2, 3], 1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ZSCORE: the window is a count of points >= 2 or an interval like '7d'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "STDDEV",
+   "href": "/docs/sdbql/functions/stddev",
+   "summary": "Returns the population standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population standard deviation of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "MOVING_AVG",
+   "href": "/docs/sdbql/functions/moving_avg",
+   "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+   "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it."
+  },
+  {
+   "name": "PCT_CHANGE",
+   "href": "/docs/sdbql/functions/pct_change",
+   "summary": "Returns, for each point of a series, its change in percent from the point periods before.",
+   "summary_html": "Returns, for each point of a series, its change in percent from the point <code>periods</code> before."
+  },
+  {
+   "name": "PERCENTILE",
+   "href": "/docs/sdbql/functions/percentile",
+   "summary": "Returns the value that p percent of the numbers of an array or of a group do not exceed.",
+   "summary_html": "Returns the value that <code>p</code> percent of the numbers of an array or of a group do not exceed."
+  }
+ ],
+ "prev": {
+  "name": "TIME_WEIGHTED_AVG",
+  "href": "/docs/sdbql/functions/time_weighted_avg"
+ },
+ "next": null
+}

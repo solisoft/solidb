@@ -1,0 +1,133 @@
+{
+ "name": "ARG_MAX",
+ "slug": "arg_max",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Returns value from the row of the group where by is the largest.",
+ "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the largest.",
+ "signatures": [
+  {
+   "text": "ARG_MAX(value, by)",
+   "html": "<span class=\"sg-fn\">ARG_MAX</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"by\">by</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to return, read on each row."
+  },
+  {
+   "name": "by",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to compare, read on the same row. <code>null</code> skips the row."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "<code>value</code> from the row with the largest <code>by</code>. <code>null</code> when every <code>by</code> of the group is <code>null</code>."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE x = ARG_MAX(value, by)</code>, finds the row of the group with the largest <code>by</code> and returns its <code>value</code>. It answers \"the status of each customer's latest order\" or \"the name of the most expensive book of each genre\" in one pass, without keeping the group's rows with <code>INTO</code>.</p>\n<p><code>by</code> is compared in the type order of <a href=\"/docs/sdbql/sort\">SORT</a>, so dates written in ISO 8601 compare as dates and any two values can be compared: a number is smaller than a text, a text smaller than an array. Rows where <code>by</code> is <code>null</code> are skipped; when every row's is, the result is <code>null</code>. Of two rows with the same largest <code>by</code>, the earlier one's <code>value</code> wins.</p>\n<p><code>value</code> can be anything, a whole document or an object built for the occasion: <code>ARG_MAX({ key: o._key, total: o.total }, o.placed_at)</code>. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>ARG_MAX</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: ARG_MAX</code>, and there is no window form (<a class=\"ref\" href=\"/docs/sdbql/functions/last_value\"><code>LAST_VALUE</code></a> with an <code>ORDER BY</code> covers that case).</li><li><code>MAX_BY(value, by)</code> is the same aggregate. As a function, <a class=\"ref\" href=\"/docs/sdbql/functions/max_by\"><code>MAX_BY</code></a> is something else: it takes an array and a lambda and returns the member with the largest result.</li><li>It takes exactly two arguments, both read on every row: <code>ARG_MAX(o.status)</code> is refused with <code>The aggregate ARG_MAX takes two arguments</code>.</li><li>A <code>value</code> of <code>null</code> on the winning row is returned as <code>null</code>: only <code>by</code> is checked for <code>null</code>.</li><li>Unlike <a class=\"ref\" href=\"/docs/sdbql/functions/last\"><code>LAST</code></a>, it does not depend on the order rows reach <code>COLLECT</code>, apart from ties.</li><li>For the largest <code>by</code> itself, use <a class=\"ref\" href=\"/docs/sdbql/functions/max\"><code>MAX</code></a>; for the several largest rows, <code>ARRAY_AGG(value ORDER BY by DESC LIMIT n)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The status of each customer's latest order",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE latest = ARG_MAX(o.status, o.placed_at), biggest = ARG_MAX(o._key, o.total)\n  SORT customer\n  RETURN { customer, latest, biggest }",
+   "bind": [],
+   "result": "[\n  {\"biggest\": \"o1\", \"customer\": \"ada\", \"latest\": \"paid\"},\n  {\"biggest\": \"o3\", \"customer\": \"ben\", \"latest\": \"paid\"},\n  {\"biggest\": \"o5\", \"customer\": \"chloe\", \"latest\": \"paid\"},\n  {\"biggest\": \"o6\", \"customer\": \"dmitri\", \"latest\": \"pending\"},\n  {\"biggest\": \"o7\", \"customer\": \"emma\", \"latest\": \"shipped\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The most expensive book of each genre, as an object",
+   "text_html": "",
+   "query": "FOR b IN books\n  COLLECT genre = b.genre\n  AGGREGATE top = ARG_MAX({ title: b.title, price: b.price }, b.price)\n  SORT genre\n  RETURN { genre, top }",
+   "bind": [],
+   "result": "[\n  {\"genre\": \"fantasy\", \"top\": {\"price\": 10.5, \"title\": \"The Hobbit\"}},\n  {\"genre\": \"history\", \"top\": {\"price\": 16.5, \"title\": \"SPQR\"}},\n  {\"genre\": \"science\", \"top\": {\"price\": 11.9, \"title\": \"Cosmos\"}},\n  {\"genre\": \"science fiction\", \"top\": {\"price\": 12.9, \"title\": \"Dune\"}}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Ties and null",
+   "text_html": "<p><code>b</code> and <code>c</code> share the largest score: the earlier row wins. <code>d</code> has a <code>null</code> score and <code>e</code> none at all: both are skipped.</p>",
+   "query": "FOR r IN [{ n: \"a\", s: 2 }, { n: \"b\", s: 5 }, { n: \"c\", s: 5 }, { n: \"d\", s: null }, { n: \"e\" }]\n  COLLECT AGGREGATE best = ARG_MAX(r.n, r.s)\n  RETURN best",
+   "bind": [],
+   "result": "[\"b\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Two arguments, always",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE latest = ARG_MAX(o.placed_at)\n  RETURN latest",
+   "bind": [],
+   "result": "",
+   "error": "The aggregate ARG_MAX takes two arguments",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ARG_MIN",
+   "href": "/docs/sdbql/functions/arg_min",
+   "summary": "Returns value from the row of the group where by is the smallest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the smallest."
+  },
+  {
+   "name": "MAX_BY",
+   "href": "/docs/sdbql/functions/max_by",
+   "summary": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key.",
+   "summary_html": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key."
+  },
+  {
+   "name": "MAX",
+   "href": "/docs/sdbql/functions/max",
+   "summary": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers."
+  },
+  {
+   "name": "LAST",
+   "href": "/docs/sdbql/functions/last",
+   "summary": "Returns the last member of an array, or the value on the last row of a group.",
+   "summary_html": "Returns the last member of an array, or the value on the last row of a group."
+  },
+  {
+   "name": "ARRAY_AGG",
+   "href": "/docs/sdbql/functions/array_agg",
+   "summary": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY.",
+   "summary_html": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY."
+  }
+ ],
+ "prev": {
+  "name": "ANY_VALUE",
+  "href": "/docs/sdbql/functions/any_value"
+ },
+ "next": {
+  "name": "ARG_MIN",
+  "href": "/docs/sdbql/functions/arg_min"
+ }
+}

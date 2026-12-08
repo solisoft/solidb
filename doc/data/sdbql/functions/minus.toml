@@ -1,0 +1,99 @@
+name = "MINUS"
+category = "array"
+signature = "MINUS(array, others…)"
+summary = "Returns the values of an array that none of the other arrays hold."
+aliases = ["DIFFERENCE"]
+see_also = ["INTERSECTION", "UNION", "OUTERSECTION", "REMOVE_VALUES", "UNIQUE"]
+
+description = '''
+Returns the values of `array` that occur in none of the `others`, each once, in the order in which `array` holds them. With several `others`, a value is left out as soon as one of them holds it.
+
+The result is a set: a value that `array` repeats comes out once. To take values out and leave the rest of the array as it is, repeats included, use [[REMOVE_VALUES]].
+
+Values are compared as `==` compares them. `1` and `1.0` are one value, `1` and `"1"` are two, and text is case-sensitive. Arrays are compared member by member, and objects by their attributes, in whatever order these were written. A `null` in one of the `others` takes out a `null` in `array`.
+
+The order of the arguments matters: `MINUS(a, b)` is what `a` has and `b` lacks. For what either one has and the other lacks, see [[OUTERSECTION]]. This page is about the function on arrays. Between the results of two whole queries the operator is `EXCEPT`; see [[set-operations]].
+'''
+
+notes = '''
+- It needs at least two arrays: `MINUS([1, 2])` fails with `MINUS requires at least 2 arguments`.
+- Every argument must be an array, and `null` is refused like any other value: `MINUS: first argument must be an array` for the first, `MINUS: all arguments must be arrays` for the others. Give an attribute that may be missing a fallback, `doc.tags ?? []`.
+- `DIFFERENCE` is the same function. Called under that name, the two messages about the first argument and the number of arguments still say `MINUS`.
+- An empty `array` gives `[]`. Empty `others` take nothing out, but repeats are still removed: `MINUS([1, 1], [])` is `[1]`.
+- The `-` operator does not subtract arrays. It turns both sides into numbers: `[1, 2] - [2]` is `-2`.
+- Each of the `others` is hashed once, so the cost grows in step with the total number of members.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to start from. The result keeps its order."
+
+[[params]]
+name = "others"
+type = "array"
+desc = "One or more arrays whose values are taken out."
+
+[returns]
+type = "array"
+desc = "The values of `array` found in none of the `others`, each once. `[]` when nothing is left. Never `null`."
+
+[[examples]]
+title = "What the first array has and the second lacks"
+query = '''
+RETURN MINUS([1, 2, 3, 4], [2, 4])
+'''
+result = '''
+[1, 3]
+'''
+
+[[examples]]
+title = "Books that no paid order contains"
+text = "Every key of the catalogue, minus the skus of the paid orders. Sapiens was only shipped, and the order for SPQR was cancelled."
+query = '''
+LET paid = FLATTEN(FOR o IN orders FILTER o.status == "paid" RETURN o.items[*].sku)
+RETURN MINUS(FOR b IN books SORT b._key RETURN b._key, paid)
+'''
+result = '''
+["sapiens", "spqr"]
+'''
+
+[[examples]]
+title = "Several arrays, repeats, and the order of the arguments"
+text = "`MINUS` returns each value once, where `REMOVE_VALUES` leaves the repeats in place. Turned around, the same two arrays leave nothing."
+query = '''
+RETURN {
+  several: MINUS([1, 2, 2, 3, 4], [2], [4]),
+  each_once: MINUS([1, 1, 2, 3, 3], [2]),
+  remove_values: REMOVE_VALUES([1, 1, 2, 3, 3], [2]),
+  other_way: MINUS([2], [1, 1, 2, 3, 3])
+}
+'''
+result = '''
+{
+  "each_once": [1, 3],
+  "other_way": [],
+  "remove_values": [1, 1, 3, 3],
+  "several": [1, 3]
+}
+'''
+
+[[examples]]
+title = "What counts as the same value"
+text = "`2` takes out `2.0`, `null` takes out `null` and `[1.0]` takes out `[1]`. `\"A\"` does not take out `\"a\"`."
+query = '''
+RETURN MINUS([1, 2.0, "a", null, [1]], [2, null, [1.0], "A"])
+'''
+result = '''
+[1, "a"]
+'''
+
+[[examples]]
+title = "An attribute that is null on one document"
+text = "Farid's `tags` are `null`, and `null` is not an array. Write `MINUS([\"vip\", \"newsletter\"], c.tags ?? [])` to read it as no tags."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, missing: MINUS(["vip", "newsletter"], c.tags) }
+'''
+error = "Query execution error: MINUS: all arguments must be arrays"

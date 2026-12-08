@@ -1,0 +1,140 @@
+{
+ "name": "JSON_PATCH",
+ "slug": "json_patch",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value.",
+ "summary_html": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value.",
+ "signatures": [
+  {
+   "text": "JSON_PATCH(document, operations)",
+   "html": "<span class=\"sg-fn\">JSON_PATCH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"document\">document</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"operations\">operations</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "document",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to patch, usually an object."
+  },
+  {
+   "name": "operations",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The RFC 6902 operations, applied in order."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The patched value. <code>null</code> when <code>document</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>document</code> after the <code>operations</code> have been applied one after the other. Each operation is an object with an <code>op</code> and a <code>path</code>, an RFC 6901 pointer such as <code>/lines/0/qty</code>:</p>\n<table><thead><tr><th><code>op</code></th><th>Other keys</th><th>Does</th></tr></thead><tbody><tr><td><code>add</code></td><td><code>value</code></td><td>Sets the key, or inserts into an array at that index; <code>/-</code> appends to an array.</td></tr><tr><td><code>remove</code></td><td></td><td>Removes the key or the array member.</td></tr><tr><td><code>replace</code></td><td><code>value</code></td><td>Replaces a value that exists.</td></tr><tr><td><code>move</code></td><td><code>from</code></td><td>Removes the value at <code>from</code> and adds it at <code>path</code>.</td></tr><tr><td><code>copy</code></td><td><code>from</code></td><td>Adds a copy of the value at <code>from</code> at <code>path</code>.</td></tr><tr><td><code>test</code></td><td><code>value</code></td><td>Checks that the value at <code>path</code> equals <code>value</code>.</td></tr></tbody></table>\n<p>The patch is all or nothing: when an operation fails, the query fails and names it (<code>operation 1 (...)</code>); no partial result comes back. A failed <code>test</code>, a <code>replace</code> or <code>remove</code> on a path that does not exist, an <code>add</code> under a parent that does not exist, an unknown <code>op</code> and a path without its leading <code>/</code> are all failures. Wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> to get <code>null</code> instead.</p>\n<p>Use it when the change arrives as a JSON Patch, from a client or another service, or when it must be guarded by <code>test</code>. To merge a partial object into a document, <a class=\"ref\" href=\"/docs/sdbql/functions/merge_patch\"><code>MERGE_PATCH</code></a> is shorter. <code>document</code> is not changed in storage: write the result with <a href=\"/docs/sdbql/replace\">REPLACE</a> or <a href=\"/docs/sdbql/update\">UPDATE</a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>document</code> gives <code>null</code>. Any other value is patched, a string included: <code>JSON_PATCH(\"str\", [])</code> is <code>\"str\"</code>.</li><li>An empty <code>operations</code> array returns <code>document</code> unchanged.</li><li><code>add</code> or <code>replace</code> with the path <code>\"\"</code> replaces the whole document with <code>value</code>.</li><li>In a path, <code>~1</code> stands for <code>/</code> and <code>~0</code> for <code>~</code>, as in <a class=\"ref\" href=\"/docs/sdbql/functions/json_pointer\"><code>JSON_POINTER</code></a>.</li><li>An array index past the end fails, except <code>-</code>, which appends.</li><li><code>operations</code> must be an array: a single operation object fails with <code>JSON_PATCH: the operations are an array, like [{op: \"replace\", path: \"/a\", value: 1}]</code>. An operation without the <code>value</code> or <code>from</code> it needs fails and names the missing field.</li></ul>",
+ "examples": [
+  {
+   "title": "Replace, append and remove",
+   "text_html": "",
+   "query": "RETURN JSON_PATCH({ a: 1, b: { c: [1, 2] }, d: \"x\" }, [\n  { op: \"replace\", path: \"/a\", value: 2 },\n  { op: \"add\", path: \"/b/c/-\", value: 3 },\n  { op: \"remove\", path: \"/d\" }\n])",
+   "bind": [],
+   "result": "{\"a\": 2, \"b\": {\"c\": [1, 2, 3]}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Copy, move and test",
+   "text_html": "<p><code>copy</code> duplicates a value, <code>move</code> renames a key, <code>test</code> checks a value before the patch is accepted.</p>",
+   "query": "RETURN JSON_PATCH({ name: \"Ada\", city: \"Lyon\" }, [\n  { op: \"test\", path: \"/city\", value: \"Lyon\" },\n  { op: \"copy\", from: \"/city\", path: \"/billing_city\" },\n  { op: \"move\", from: \"/name\", path: \"/full_name\" }\n])",
+   "bind": [],
+   "result": "{\"billing_city\": \"Lyon\", \"city\": \"Lyon\", \"full_name\": \"Ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Patch fields of a stored customer",
+   "text_html": "<p>Ada's tags: the first one is replaced and a new one inserted at the front.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key == \"ada\"\n  RETURN JSON_PATCH(KEEP(c, \"name\", \"tags\"), [\n    { op: \"replace\", path: \"/tags/0\", value: \"premium\" },\n    { op: \"add\", path: \"/tags/0\", value: \"2024\" }\n  ])",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"tags\": [\"2024\", \"premium\", \"newsletter\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A failed test stops the whole patch",
+   "text_html": "<p>The first operation succeeded, but nothing comes back: the query fails and names the operation.</p>",
+   "query": "RETURN JSON_PATCH({ a: 1 }, [\n  { op: \"add\", path: \"/b\", value: 2 },\n  { op: \"test\", path: \"/a\", value: 9 }\n])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: JSON_PATCH: operation 1 ({\"op\":\"test\",\"path\":\"/a\",\"value\":9}): Test operation failed",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null instead of a failure",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> turns the failure into <code>null</code>, so the query goes on.</p>",
+   "query": "RETURN TRY(JSON_PATCH({ a: 1 }, [{ op: \"replace\", path: \"/missing\", value: 2 }]))",
+   "bind": [],
+   "result": "null",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MERGE_PATCH",
+   "href": "/docs/sdbql/functions/merge_patch",
+   "summary": "Applies an RFC 7386 merge patch: objects merge key by key, and a null in the patch removes the key.",
+   "summary_html": "Applies an RFC 7386 merge patch: objects merge key by key, and a <code>null</code> in the patch removes the key."
+  },
+  {
+   "name": "JSON_POINTER",
+   "href": "/docs/sdbql/functions/json_pointer",
+   "summary": "Reads the part of a value that an RFC 6901 JSON Pointer such as /lines/0/sku designates.",
+   "summary_html": "Reads the part of a value that an RFC 6901 JSON Pointer such as <code>/lines/0/sku</code> designates."
+  },
+  {
+   "name": "TRY",
+   "href": "/docs/sdbql/functions/try",
+   "summary": "Evaluates an expression and returns fallback, or null, when it fails, instead of stopping the query.",
+   "summary_html": "Evaluates an expression and returns <code>fallback</code>, or null, when it fails, instead of stopping the query."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  },
+  {
+   "name": "UNSET",
+   "href": "/docs/sdbql/functions/unset",
+   "summary": "Returns a copy of an object without the keys you name.",
+   "summary_html": "Returns a copy of an object without the keys you name."
+  }
+ ],
+ "prev": {
+  "name": "JSON_PARSE",
+  "href": "/docs/sdbql/functions/json_parse"
+ },
+ "next": {
+  "name": "JSON_POINTER",
+  "href": "/docs/sdbql/functions/json_pointer"
+ }
+}

@@ -3,9 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<%# A page rendered from data (the SDBQL reference) passes its own share
+    title, description and pager; a static view's are derived from the
+    sidebar and the view's source by docs_meta() and docs_prev_next(). %>
 <% meta = docs_meta(current_page, title) %>
-<% page_title = meta["title"] %>
-<% description = meta["description"] %>
+<% page_title = locals["meta_title"] ?? meta["title"] %>
+<% description = locals["meta_description"] ?? meta["description"] %>
 <% share_image = site_url(public_path("images/og-docs.png")) %>
 <% page_url = site_url(current_path() ?? "/docs") %>
   <title><%= page_title %></title>
@@ -48,13 +51,14 @@
         <a class="brand" href="/" aria-label="SoliDB home">
           <%- partial("shared/brand_mark", {}) %>
           <span>SoliDB</span>
-          <span class="docs-tag">Docs</span>
         </a>
+        <span class="docs-brand-sep" aria-hidden="true">/</span>
+        <a class="docs-tag" href="/docs">Docs</a>
       </div>
 
       <button type="button" class="docs-omni" onclick="SoliDocsSearch.open()" aria-label="Search the documentation">
-        <i class="fas fa-search oi" aria-hidden="true"></i>
-        <span class="otxt">Search docs &amp; SDBQL methods…</span>
+        <svg class="oi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <span class="otxt">Search docs &amp; SDBQL…</span>
         <kbd class="docs-kbd">⌘K</kbd>
       </button>
 
@@ -62,9 +66,10 @@
         <%- partial("shared/version_pill", {}) %>
         <a class="docs-nav-link" href="/">Home</a>
         <a class="docs-nav-link" href="/blog">Blog</a>
-        <a class="docs-nav-link" href="/docs/changelog">Changelog</a>
+        <a class="docs-nav-link<%= current_page == "changelog" ? " is-current" : "" %>" href="/docs/changelog">Changelog</a>
         <a class="btn btn-ghost btn-sm" href="https://github.com/solisoft/solidb">
-          <i class="fab fa-github"></i> GitHub
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+          GitHub
         </a>
         <%- partial("shared/theme_toggle", {}) %>
       </div>
@@ -86,7 +91,7 @@
         <%= yield %>
       </div>
 
-      <% pager = docs_prev_next(current_page) %>
+      <% pager = locals["pager"] ?? docs_prev_next(current_page) %>
       <% if pager["prev"] != nil or pager["next"] != nil %>
         <nav class="docs-pager" aria-label="Page navigation">
           <% if pager["prev"] != nil %>
@@ -103,6 +108,20 @@
           <% end %>
         </nav>
       <% end %>
+
+      <footer class="docs-foot">
+        <div class="docs-foot-brand">
+          <a class="brand" href="/" aria-label="SoliDB home"><%- partial("shared/brand_mark", {}) %><span>SoliDB</span></a>
+          <span class="docs-foot-sep" aria-hidden="true">·</span>
+          <span>O'Saasy License · Rust, on solistore</span>
+        </div>
+        <div class="docs-foot-links">
+          <a href="/">Home</a>
+          <a href="/blog">Blog</a>
+          <a href="/docs/changelog">Changelog</a>
+          <a href="https://github.com/solisoft/solidb">GitHub</a>
+        </div>
+      </footer>
     </main>
 
     <aside class="docs-toc" id="docs-toc" aria-label="On this page" hidden>
@@ -139,7 +158,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/python.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/rust.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/languages/go.min.js"></script>
-  <script src="<%= public_path("js/docs-search.js") %>"></script>
+  <script src="<%= public_path("js/docs-search.js") %>" data-index="<%= public_path("data/sdbql-index.json") %>"></script>
   <script>
     // SDBQL grammar for highlight.js + code copy buttons + language pills
     if (window.hljs) {
@@ -263,9 +282,12 @@
     })();
 
     // Centre the active item in the sidebar by scrolling the sidebar alone.
+    // In an open group the group's own link is active too, and comes first:
+    // the page's entry is the sub-link, which in a long group (SDBQL) sits
+    // far below the fold. Aim at the sub-link when there is one.
     (function() {
       var side = document.querySelector('.docs-side');
-      var active = side && side.querySelector('.active');
+      var active = side && (side.querySelector('.sb-sublink.active') || side.querySelector('.active'));
       if (!active) return;
       var offset = active.getBoundingClientRect().top - side.getBoundingClientRect().top;
       side.scrollTop += offset - (side.clientHeight - active.offsetHeight) / 2;

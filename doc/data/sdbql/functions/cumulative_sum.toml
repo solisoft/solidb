@@ -1,0 +1,109 @@
+name = "CUMULATIVE_SUM"
+category = "timeseries"
+signature = "CUMULATIVE_SUM(series)"
+summary = "Returns the running total of a series: at each point, the sum of every value up to it."
+since = "3.3.0"
+see_also = ["SUM", "DEC_SUM", "SCAN", "MOVING_AVG", "DELTA"]
+
+description = '''
+Replaces each value by the total so far: a balance line by line, revenue to date, a burn-up chart. A `null` point adds nothing and shows the total reached before it.
+
+The result has the shape of `series`: an array of numbers gives an array of numbers of the same length; an array of `{ t, v }` objects gives the same objects, other fields kept, with `v` (or `value`) replaced. Objects take their time from `t`, `ts` or `time` (milliseconds) and are put in time order; a bare number's time is its position.
+
+The total keeps its exactness:
+
+- Integers add as integers: `[1, 2, 3]` gives `[1, 3, 6]`, not floats.
+- Floats add with a compensated sum, but each total is still a binary float (`0.30000000000000004`).
+- Decimals written as text (`"19.90"`) add exactly, as [[DEC_SUM]] does, and every total is text. One text value in the series is enough to switch to this mode.
+
+`CUMULATIVE_SUM` works on an array. Over the rows of a collection, the window function `SUM(x) OVER (ORDER BY …)` gives a running total as the rows are read, but in floats. Use the function when the amounts are decimals as text, or when the series is already built; the window function on plain numbers in rows. See [[window-functions]].
+'''
+
+notes = '''
+- `CUMULATIVE_SUM(null)` is `null`. Another value that is not an array fails with `CUMULATIVE_SUM: expects an array`.
+- In decimal mode, text that is not a decimal fails: `CUMULATIVE_SUM: 'abc' is not a decimal (like "19.90")`. A total past 28 significant digits fails as well. Numbers in the same series are read as decimals too.
+- Otherwise, items that are text or booleans fail with `CUMULATIVE_SUM: series items must be numbers or {t, v} objects`.
+- An integer total that no longer fits 64 bits goes on as a float.
+- For a running value other than a sum (a running maximum, a balance with interest), [[SCAN]] folds any expression and keeps every step.
+'''
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Numbers, decimals as text and `null`s, or objects with a time in `t`, `ts` or `time` (milliseconds) and a value in `v` or `value`."
+
+[returns]
+type = "array | null"
+desc = "The series with each value replaced by the total up to it: integers, floats, or text in decimal mode. `null` when `series` is `null`."
+
+[[examples]]
+title = "A running total"
+text = "The `null` adds nothing: the third total repeats the second."
+query = '''
+RETURN CUMULATIVE_SUM([1, 2, null, 3])
+'''
+result = '''
+[1, 3, 3, 6]
+'''
+
+[[examples]]
+title = "Decimals as text stay exact"
+query = '''
+RETURN { decimals: CUMULATIVE_SUM(["100.00", "-30.10", "5.05"]), floats: CUMULATIVE_SUM([0.1, 0.2, 0.3]) }
+'''
+result = '''
+{
+  "decimals": ["100.00", "69.90", "74.95"],
+  "floats": [0.1, 0.30000000000000004, 0.6]
+}
+'''
+
+[[examples]]
+title = "Revenue to date, to the cent"
+text = "The paid orders of the sample shop keep their `amount` as decimal text. The running total ends at exactly `127.40`, where adding the float `total` gives `127.39999999999999`."
+query = '''
+LET paid = (
+  FOR o IN orders
+    FILTER o.status == "paid"
+    SORT o.placed_at
+    RETURN { order: o._key, v: o.amount }
+)
+RETURN CUMULATIVE_SUM(paid)
+'''
+result = '''
+[
+  {"order": "o1", "v": "32.30"},
+  {"order": "o3", "v": "53.70"},
+  {"order": "o5", "v": "101.30"},
+  {"order": "o7", "v": "127.10"},
+  {"order": "o9", "v": "127.20"},
+  {"order": "o10", "v": "127.40"}
+]
+'''
+
+[[examples]]
+title = "The same total with a window function"
+text = "`SUM … OVER` adds the floats row by row."
+query = '''
+FOR o IN orders
+  FILTER o.status == "paid"
+  SORT o.placed_at
+  RETURN { order: o._key, to_date: SUM(o.total) OVER (ORDER BY o.placed_at) }
+'''
+result = '''
+[
+  {"order": "o1", "to_date": 32.3},
+  {"order": "o3", "to_date": 53.699999999999996},
+  {"order": "o5", "to_date": 101.3},
+  {"order": "o7", "to_date": 127.1},
+  {"order": "o9", "to_date": 127.19999999999999},
+  {"order": "o10", "to_date": 127.39999999999999}
+]
+'''
+
+[[examples]]
+title = "Text that is not a decimal"
+query = '''
+RETURN CUMULATIVE_SUM(["12.50", "n/a"])
+'''
+error = "Query execution error: CUMULATIVE_SUM: 'n/a' is not a decimal (like \"19.90\")"

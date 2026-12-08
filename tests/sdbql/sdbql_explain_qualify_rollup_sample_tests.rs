@@ -404,20 +404,41 @@ fn grouping_is_zero_on_an_ordinary_collect_and_rejected_outside_one() {
 }
 
 #[test]
-fn rollup_of_no_rows_has_no_grand_total() {
+fn rollup_of_no_rows_is_the_grand_total_alone() {
+    // As in SQL: the empty grouping set of an empty input is one row.
     let (engine, _tmp) = create_test_engine();
     insert_orders(&engine);
+    for grouping in ["ROLLUP", "CUBE"] {
+        let rows = execute_query(
+            &engine,
+            &format!(
+                r#"
+                FOR o IN orders
+                FILTER o.country == "ZZ"
+                COLLECT country = o.country, status = o.status {grouping}
+                AGGREGATE total = SUM(o.amount), n = COUNT(), names = ARRAY_AGG(o._key)
+                RETURN {{country, status, total, n, names,
+                         g: [GROUPING(country), GROUPING(status)]}}
+                "#
+            ),
+        );
+        assert_eq!(
+            rows,
+            // SUM of nothing is 0 in SDBQL, as in a COLLECT AGGREGATE with
+            // no group variable.
+            vec![json!({"country": null, "status": null, "total": 0, "n": 0,
+                        "names": [], "g": [1, 1]})],
+            "{grouping}"
+        );
+    }
+    // WITH COUNT INTO and INTO see the same empty total.
     let rows = execute_query(
         &engine,
-        r#"
-        FOR o IN orders
-        FILTER o.country == "ZZ"
-        COLLECT country = o.country, status = o.status ROLLUP
-        AGGREGATE total = SUM(o.amount)
-        RETURN total
-        "#,
+        r#"FOR o IN orders FILTER o.country == "ZZ"
+           COLLECT c = o.country ROLLUP INTO members WITH COUNT INTO n
+           RETURN [c, n, LENGTH(members)]"#,
     );
-    assert!(rows.is_empty());
+    assert_eq!(rows, vec![json!([null, 0, 0])]);
 }
 
 #[test]

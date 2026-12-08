@@ -1,0 +1,78 @@
+name = "HYPOT"
+category = "numeric"
+signature = "HYPOT(a, b…)"
+summary = "Returns the square root of the sum of the squares of its arguments."
+since = "1.3.0"
+see_also = ["SQRT", "POW", "ATAN2", "VECTOR_DISTANCE", "DISTANCE"]
+
+description = '''
+Returns √(a² + b² + …), as a float. With two arguments that is the hypotenuse of a right triangle, or the distance of the point (`a`, `b`) from the origin: `HYPOT(3, 4)` is `5.0`. With more it is the length of a vector in as many dimensions.
+
+It gives what `SQRT(POW(a, 2) + POW(b, 2))` gives, with one difference that matters on large values: the squares are never formed, so the computation cannot overflow halfway. Written by hand, the same formula silently answers `0.0` once a square is too large for a float.
+'''
+
+notes = '''
+- `null`, text, booleans, arrays and objects fail with `HYPOT: argument must be a number`. A `null` is not skipped.
+- An array is not spread into arguments: `HYPOT([3, 4])` fails. For the distance between two vectors kept as arrays, use `VECTOR_DISTANCE(a, b, "euclidean")`.
+- Signs do not matter, and a single argument gives its absolute value: `HYPOT(-5)` is `5.0`.
+- At least one argument is required: `HYPOT()` fails with `HYPOT requires at least 1 argument`.
+- On coordinates in degrees, the flat-map distance of the second example holds over short ranges only. [[DISTANCE]] is exact on the sphere.
+'''
+
+[[params]]
+name = "a"
+type = "number"
+desc = "The first length or coordinate."
+
+[[params]]
+name = "b"
+type = "number"
+optional = true
+desc = "More lengths or coordinates, any number of them."
+
+[returns]
+type = "number"
+desc = "The length, as a float that is zero or positive. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Two sides, three dimensions, one value"
+query = '''
+RETURN [HYPOT(3, 4), HYPOT(1, 2, 2), HYPOT(-5)]
+'''
+result = '''
+[5.0, 3.0, 5.0]
+'''
+
+[[examples]]
+title = "Paris to Lyon on a flat map"
+text = "North-south and east-west gaps in kilometres, then their hypotenuse, next to the distance on the sphere."
+query = '''
+LET a = DOCUMENT("stores/paris").location
+LET b = DOCUMENT("stores/lyon").location
+LET north = (b.lat - a.lat) * 111.2
+LET east = (b.lon - a.lon) * 111.2 * COS(RADIANS((a.lat + b.lat) / 2))
+RETURN {
+  flat_km: ROUND(HYPOT(north, east), 1),
+  sphere_km: ROUND(DISTANCE(a.lat, a.lon, b.lat, b.lon) / 1000, 1)
+}
+'''
+result = '''
+{"flat_km": 391.9, "sphere_km": 391.9}
+'''
+
+[[examples]]
+title = "No overflow halfway"
+text = "`POW(1e200, 2)` is too large for a float and gives `null`; `null + null` is `0`; the formula written by hand answers zero."
+query = '''
+RETURN [HYPOT(1e200, 1e200), SQRT(POW(1e200, 2) + POW(1e200, 2))]
+'''
+result = '''
+[1.414213562373095e+200, 0.0]
+'''
+
+[[examples]]
+title = "An array is not a list of arguments"
+query = '''
+RETURN HYPOT([3, 4])
+'''
+error = "Query execution error: HYPOT: argument must be a number"

@@ -1,0 +1,131 @@
+{
+ "name": "IS_URL",
+ "slug": "is_url",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value is text that looks like an http:// or https:// link.",
+ "summary_html": "Tells whether a value is text that looks like an <code>http://</code> or <code>https://</code> link.",
+ "signatures": [
+  {
+   "text": "IS_URL(value)",
+   "html": "<span class=\"sg-fn\">IS_URL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be a URL."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is a string with the shape of a web link, <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is a string that starts with <code>http://</code> or <code>https://</code>, goes on with at least two more characters, and holds no white space after them. Everything else gives <code>false</code>, <code>null</code> and numbers included.</p>\n<p>It is a loose check of the shape, made with one pattern. It does not read the host, the port or the path, and it does not fetch anything: <code>https://999.999.999.999/</code> passes, and so does a link to a page that does not exist. Only the two web schemes pass, written in lower case: <code>ftp://…</code>, <code>mailto:…</code> and <code>HTTPS://…</code> are <code>false</code>.</p>\n<p>Use it to tell a web link from free text in a field. When you need to know that the text is a well-formed URL, or need its parts, call <a class=\"ref\" href=\"/docs/sdbql/functions/parse_url\"><code>PARSE_URL</code></a>: it returns <code>null</code> for what a URL parser refuses, accepts any scheme, and gives the host back.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object gives <code>false</code>, never an error. <code>FILTER NOT IS_URL(d.website)</code> therefore also returns the documents where the field is <code>null</code> or missing.</li><li>The pattern is <code>^https?://[^\\s/$.?#].[^\\s]*$</code>: after the scheme, one character that is not white space, <code>/</code>, <code>$</code>, <code>.</code>, <code>?</code> or <code>#</code>, then any one character, then no white space to the end.</li><li>Because of that \"any one character\", a host of a single letter is refused (<code>http://a</code> is <code>false</code>) and a space right after the first character of the host passes (<code>https://x y</code> is <code>true</code>).</li><li>The text is tested as it stands: a space before or after it gives <code>false</code>. A relative link (<code>/books/dune</code>), a link without scheme (<code>example.com</code>) and a scheme-relative one (<code>//example.com/x</code>) are <code>false</code>.</li><li>Called with no argument it returns <code>false</code>. Arguments after the first are ignored.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one link",
+   "text_html": "",
+   "query": "RETURN IS_URL(\"https://example.com/books?id=4\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Rows whose website is not a link",
+   "text_html": "<p>The rows are written in the query; a collection works the same way. The <code>null</code> comes back with the malformed value.</p>",
+   "query": "LET shops = [\n  { name: \"Lyon Bellecour\", website: \"https://shop.example/lyon\" },\n  { name: \"Paris Marais\", website: \"shop.example/paris\" },\n  { name: \"Berlin Mitte\", website: null }\n]\nFOR s IN shops\n  FILTER NOT IS_URL(s.website)\n  RETURN s",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Paris Marais\", \"website\": \"shop.example/paris\"},\n  {\"name\": \"Berlin Mitte\", \"website\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Only http and https, in lower case, without spaces",
+   "text_html": "",
+   "query": "FOR u IN [\n  \"http://localhost:8080\",\n  \"HTTPS://EXAMPLE.COM\",\n  \"ftp://example.com/file.zip\",\n  \"example.com\",\n  \"https://example.com/a b\",\n  \" https://example.com\"\n]\n  RETURN { url: u, ok: IS_URL(u) }",
+   "bind": [],
+   "result": "[\n  {\"ok\": true, \"url\": \"http://localhost:8080\"},\n  {\"ok\": false, \"url\": \"HTTPS://EXAMPLE.COM\"},\n  {\"ok\": false, \"url\": \"ftp://example.com/file.zip\"},\n  {\"ok\": false, \"url\": \"example.com\"},\n  {\"ok\": false, \"url\": \"https://example.com/a b\"},\n  {\"ok\": false, \"url\": \" https://example.com\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Where it disagrees with PARSE_URL",
+   "text_html": "<p><code>IS_URL</code> looks at the first characters; <a class=\"ref\" href=\"/docs/sdbql/functions/parse_url\"><code>PARSE_URL</code></a> reads the whole URL. The pattern lets through a host that is not one, and refuses a one-letter host that a parser accepts.</p>",
+   "query": "FOR u IN [\"https://999.999.999.999/\", \"https://x y\", \"http://a\", \"mailto:ada@example.com\"]\n  RETURN { url: u, is_url: IS_URL(u), parses: PARSE_URL(u) != null }",
+   "bind": [],
+   "result": "[\n  {\"is_url\": true, \"parses\": false, \"url\": \"https://999.999.999.999/\"},\n  {\"is_url\": true, \"parses\": false, \"url\": \"https://x y\"},\n  {\"is_url\": false, \"parses\": true, \"url\": \"http://a\"},\n  {\"is_url\": false, \"parses\": true, \"url\": \"mailto:ada@example.com\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Values that are not text",
+   "text_html": "",
+   "query": "RETURN [IS_URL(null), IS_URL(42), IS_URL([\"https://example.com\"])]",
+   "bind": [],
+   "result": "[false, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_URL",
+   "href": "/docs/sdbql/functions/parse_url",
+   "summary": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment.",
+   "summary_html": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment."
+  },
+  {
+   "name": "IS_EMAIL",
+   "href": "/docs/sdbql/functions/is_email",
+   "summary": "Tells whether a value is text shaped like an email address.",
+   "summary_html": "Tells whether a value is text shaped like an email address."
+  },
+  {
+   "name": "QUERY_STRING",
+   "href": "/docs/sdbql/functions/query_string",
+   "summary": "Builds a URL query string from an object, or parses a query string into an object.",
+   "summary_html": "Builds a URL query string from an object, or parses a query string into an object."
+  },
+  {
+   "name": "ENCODE_URI",
+   "href": "/docs/sdbql/functions/encode_uri",
+   "summary": "Percent-encodes a text so that it can be placed inside a URL.",
+   "summary_html": "Percent-encodes a text so that it can be placed inside a URL."
+  },
+  {
+   "name": "REGEX_TEST",
+   "href": "/docs/sdbql/functions/regex_test",
+   "summary": "Tells whether a regular expression matches somewhere in a text.",
+   "summary_html": "Tells whether a regular expression matches somewhere in a text."
+  }
+ ],
+ "prev": {
+  "name": "IS_SIRET",
+  "href": "/docs/sdbql/functions/is_siret"
+ },
+ "next": {
+  "name": "IS_UUID",
+  "href": "/docs/sdbql/functions/is_uuid"
+ }
+}

@@ -1,0 +1,108 @@
+{
+ "name": "ULID_TIMESTAMP",
+ "slug": "ulid_timestamp",
+ "category": "id",
+ "category_title": "Identifiers",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns when a ULID was made, in milliseconds since the Unix epoch, or null for text that is not a ULID.",
+ "summary_html": "Returns when a ULID was made, in milliseconds since the Unix epoch, or <code>null</code> for text that is not a ULID.",
+ "signatures": [
+  {
+   "text": "ULID_TIMESTAMP(id)",
+   "html": "<span class=\"sg-fn\">ULID_TIMESTAMP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"id\">id</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "id",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A ULID, 26 characters."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "Milliseconds since the Unix epoch. <code>null</code> when <code>id</code> is not a ULID."
+ },
+ "description_html": "<p>Reads the first 10 characters of a ULID, the time it was made, and returns it as a number of milliseconds since 1 January 1970 UTC. <a class=\"ref\" href=\"/docs/sdbql/functions/date_iso8601\"><code>DATE_ISO8601</code></a> turns that into a date.</p>\n<p>Use it on ids made by <a class=\"ref\" href=\"/docs/sdbql/functions/ulid\"><code>ULID</code></a>, or by any other ULID library, to know when a row was created without a field of its own, or to filter ids by period.</p>\n<p>Text that is not 26 characters of Crockford's Base32 gives <code>null</code>: a UUID, a short string, or a string with <code>I</code>, <code>L</code>, <code>O</code> or <code>U</code> in it.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number or any other value that is not text gives <code>null</code>.</li><li>Lower case is read as well as upper case; spaces around the id are ignored.</li><li>The specification forbids a first character above <code>7</code>, which would overflow 48 bits. This function does not refuse it: <code>ULID_TIMESTAMP(\"8ZZZZZZZZZZZZZZZZZZZZZZZZZ\")</code> returns <code>35184372088831</code> instead of <code>null</code>.</li><li>The time is what the clock of the machine that made the id said. Nothing checks it.</li><li>A wrong number of arguments fails with <code>ULID_TIMESTAMP requires 1 argument</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "When a ULID was made",
+   "text_html": "",
+   "query": "LET id = \"01ARZ3NDEKTSV4RRFFQ69G5FAV\"\nRETURN { ms: ULID_TIMESTAMP(id), date: DATE_ISO8601(ULID_TIMESTAMP(id)) }",
+   "bind": [],
+   "result": "{\"date\": \"2016-07-30T23:54:10.259Z\", \"ms\": 1469922850259}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Keep the ids of one period",
+   "text_html": "",
+   "query": "FOR id IN [\"01ARZ3NDEKTSV4RRFFQ69G5FAV\", \"01HZX3W1GQ2C8T5JY2S9V8K4ZD\", \"01J4ZT4F6M0WQGQ8T6R7E2N3BC\"]\n  FILTER ULID_TIMESTAMP(id) >= DATE_TIMESTAMP(\"2024-01-01T00:00:00Z\")\n  RETURN { id, made: DATE_ISO8601(ULID_TIMESTAMP(id)) }",
+   "bind": [],
+   "result": "[\n  {\"id\": \"01HZX3W1GQ2C8T5JY2S9V8K4ZD\", \"made\": \"2024-06-08T23:45:19.895Z\"},\n  {\"id\": \"01J4ZT4F6M0WQGQ8T6R7E2N3BC\", \"made\": \"2024-08-11T04:11:22.708Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Case does not matter",
+   "text_html": "",
+   "query": "RETURN ULID_TIMESTAMP(\"01arz3ndektsv4rrffq69g5fav\") == ULID_TIMESTAMP(\"01ARZ3NDEKTSV4RRFFQ69G5FAV\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Anything else gives null",
+   "text_html": "<p>A UUID, a character outside the alphabet (<code>U</code>), a string one character short, and <code>null</code>.</p>",
+   "query": "RETURN [\n  ULID_TIMESTAMP(\"0190163d-8694-739b-aea5-966c26f8ad91\"),\n  ULID_TIMESTAMP(\"01ARZ3NDEKTSV4RRFFQ69G5FAU\"),\n  ULID_TIMESTAMP(\"01ARZ3NDEKTSV4RRFFQ69G5FA\"),\n  ULID_TIMESTAMP(null)\n]",
+   "bind": [],
+   "result": "[null, null, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ULID",
+   "href": "/docs/sdbql/functions/ulid",
+   "summary": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits.",
+   "summary_html": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits."
+  },
+  {
+   "name": "UUIDV7_TIMESTAMP",
+   "href": "/docs/sdbql/functions/uuidv7_timestamp",
+   "summary": "Returns when a version 7 UUID was made, in milliseconds since the Unix epoch, or null for anything else.",
+   "summary_html": "Returns when a version 7 UUID was made, in milliseconds since the Unix epoch, or <code>null</code> for anything else."
+  },
+  {
+   "name": "DATE_ISO8601",
+   "href": "/docs/sdbql/functions/date_iso8601",
+   "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+   "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+  }
+ ],
+ "prev": {
+  "name": "ULID",
+  "href": "/docs/sdbql/functions/ulid"
+ },
+ "next": {
+  "name": "UUID",
+  "href": "/docs/sdbql/functions/uuid"
+ }
+}

@@ -144,6 +144,9 @@ fn queries() -> Vec<(&'static str, Vec<(&'static str, Value)>)> {
         // A distinct count of a subtotal is of the union of the groups'
         // values, not the sum of their counts.
         ("FOR r IN $c FILTER r.v < 4000 COLLECT h = r.host ROLLUP AGGREGATE d = COUNT_DISTINCT(r.ok) SORT h RETURN [h, d]", vec![]),
+        // ROLLUP and CUBE of no row: the grand total alone.
+        ("FOR r IN $c FILTER r.v > 50000 COLLECT h = r.host ROLLUP AGGREGATE n = COUNT(), s = SUM(r.v) RETURN [h, n, s]", vec![]),
+        ("FOR r IN $c FILTER r.host == 'nobody' COLLECT h = r.host, ok = r.ok CUBE AGGREGATE n = COUNT() RETURN [h, ok, n, GROUPING(h)]", vec![]),
     ]
 }
 

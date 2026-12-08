@@ -1,0 +1,78 @@
+name = "GRAPH_INFO"
+category = "graph"
+signature = "GRAPH_INFO(name)"
+summary = "Returns the catalog entry of a named graph: its vertex and edge collections."
+since = "1.0.0"
+see_also = ["CREATE_GRAPH", "DROP_GRAPH", "KEEP"]
+
+description = '''
+Reads the graph `name` from the database's graph catalog, the `_graphs` collection that [[CREATE_GRAPH]] writes, and returns the stored document: `vertices` and `edges` (arrays of collection names), `type` (`"graph"`), and the system fields `_key` (the name), `_id`, `_rev`, `_created_at` and `_updated_at`. Use [[KEEP]] to keep only what you need.
+
+Use it to find which edge collection a `GRAPH "name"` traversal will walk (the first of `edges`), or to check that a graph exists before a query relies on it. See [Graphs](/docs/graphs).
+'''
+
+notes = '''
+- A name that is not in the catalog fails with `unknown graph 'name'`, also when no graph was ever created. A traversal, by contrast, takes an unknown graph name as an edge collection's name.
+- A missing or non-string `name` fails with `GRAPH_INFO(name) required`.
+- The catalog is per database. Its documents can also be read with `FOR g IN _graphs RETURN g`.
+'''
+
+[[params]]
+name = "name"
+type = "string"
+desc = "The name given to [[CREATE_GRAPH]]."
+
+[returns]
+type = "object"
+desc = "The catalog document: `vertices`, `edges`, `type` and the system fields. Never `null`: an unknown name is an error."
+
+[[examples]]
+title = "Create a graph, then read it back"
+text = "Two edge collections are recorded; a traversal on `GRAPH \"shop\"` would use the first, `follows`."
+query = '''
+RETURN CREATE_GRAPH("shop", { vertices: ["customers", "books"], edges: ["follows", "orders"] })
+'''
+keep = true
+result = '''
+{
+  "edges": ["follows", "orders"],
+  "name": "shop",
+  "vertices": ["customers", "books"]
+}
+'''
+
+[[examples]]
+title = "What the catalog holds"
+query = '''
+RETURN KEEP(GRAPH_INFO("shop"), "_key", "type", "vertices", "edges")
+'''
+keep = true
+result = '''
+{
+  "_key": "shop",
+  "edges": ["follows", "orders"],
+  "type": "graph",
+  "vertices": ["customers", "books"]
+}
+'''
+
+[[examples]]
+title = "Every graph of the database"
+query = '''
+FOR g IN _graphs
+  RETURN { name: g._key, traverses: g.edges[0] }
+'''
+keep = true
+result = '''
+[
+  {"name": "shop", "traverses": "follows"}
+]
+'''
+
+[[examples]]
+title = "After DROP_GRAPH, the name is unknown"
+query = '''
+LET dropped = DROP_GRAPH("shop")
+RETURN GRAPH_INFO("shop")
+'''
+error = "Query execution error: unknown graph 'shop'"

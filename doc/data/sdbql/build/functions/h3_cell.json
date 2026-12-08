@@ -1,0 +1,147 @@
+{
+ "name": "H3_CELL",
+ "slug": "h3_cell",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the H3 cell, a hexagon of Uber's global grid, that a point falls in at a given resolution.",
+ "summary_html": "Returns the H3 cell, a hexagon of Uber's global grid, that a point falls in at a given resolution.",
+ "signatures": [
+  {
+   "text": "H3_CELL(point, resolution)",
+   "html": "<span class=\"sg-fn\">H3_CELL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"point\">point</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"resolution\">resolution</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "point",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The point: a <code>{lat, lon}</code> object, a GeoJSON Point, or a bare pair <code>[lon, lat]</code>."
+  },
+  {
+   "name": "resolution",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An integer from 0 (largest cells) to 15 (smallest)."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The cell, 15 hexadecimal digits in lower case. <code>null</code> when an argument is <code>null</code> or the point is off the globe."
+ },
+ "description_html": "<p>Returns the cell of the H3 grid that contains <code>point</code>, as H3 writes a cell: 15 hexadecimal digits in lower case, such as <code>\"871fb4662ffffff\"</code>. H3 covers the globe with hexagons (and 12 pentagons). Group documents by their cell with <a href=\"/docs/sdbql/collect\">COLLECT</a> to count or sum what lies in each hexagon of a map.</p>\n<p>The point is one value, as the <code>GEO_*</code> functions take it: a <code>{lat, lon}</code> object, a GeoJSON Point, or a bare pair read <code>[lon, lat]</code>, <strong>longitude first</strong>. A stored location goes in whole: <code>H3_CELL(s.location, 7)</code>.</p>\n<p><code>resolution</code> sets the size of the cell, from 0 (122 cells for the whole globe) to 15. Each step divides the area by about 7. The table gives the cell that contains the centre of Paris, measured with <a class=\"ref\" href=\"/docs/sdbql/functions/h3_boundary\"><code>H3_BOUNDARY</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/geo_area\"><code>GEO_AREA</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a>; the cells of one resolution differ in area by a few tens of percent across the globe (at resolution 7: 3.84 km² on the equator, 4.6 km² in Paris, 3.99 km² at 70° north).</p>\n<table><thead><tr><th><code>resolution</code></th><th>Area</th><th>Side</th></tr></thead><tbody><tr><td>0</td><td>4,099,425 km²</td><td>1,196 km</td></tr><tr><td>2</td><td>77,983 km²</td><td>177 km</td></tr><tr><td>4</td><td>1,582 km²</td><td>23.5 km</td></tr><tr><td>5</td><td>225 km²</td><td>8.9 km</td></tr><tr><td>6</td><td>32 km²</td><td>3.4 km</td></tr><tr><td>7</td><td>4.6 km²</td><td>1.3 km</td></tr><tr><td>8</td><td>0.66 km²</td><td>479 m</td></tr><tr><td>9</td><td>93,880 m²</td><td>181 m</td></tr><tr><td>10</td><td>13,412 m²</td><td>68 m</td></tr><tr><td>11</td><td>1,916 m²</td><td>26 m</td></tr><tr><td>12</td><td>274 m²</td><td>9.8 m</td></tr><tr><td>13</td><td>39 m²</td><td>3.7 m</td></tr><tr><td>14</td><td>5.6 m²</td><td>1.4 m</td></tr><tr><td>15</td><td>0.8 m²</td><td>0.53 m</td></tr></tbody></table>",
+ "notes_html": "<ul><li><code>null</code> for <code>point</code> or for <code>resolution</code> gives <code>null</code>. A resolution out of range fails even when the point is <code>null</code>: <code>H3_CELL(null, 99)</code> is an error, <code>H3_CELL(null, 7)</code> is <code>null</code>.</li><li>A point off the globe, a latitude outside -90..90 or a longitude outside -180..180, gives <code>null</code>.</li><li>A value that is not a point fails the query: <code>H3_CELL: the point must be a geo point</code>. A line or a polygon is refused the same way.</li><li><code>resolution</code> is a whole number from 0 to 15. <code>7.0</code> counts as <code>7</code>; <code>7.5</code>, <code>-1</code>, <code>16</code> or the string <code>\"7\"</code> fail with <code>H3_CELL: the resolution is an integer from 0 to 15</code>.</li><li>Compared with <a class=\"ref\" href=\"/docs/sdbql/functions/geohash_encode\"><code>GEOHASH_ENCODE</code></a>: a geohash cell is a rectangle whose width shrinks away from the equator, and a cell touches its diagonal neighbours at a corner only. Every H3 cell of one resolution has nearly the same area, and each of its neighbours shares a whole side with it, which is what counting or smoothing by area wants. A geohash prefix is its parent cell, so one stored hash serves every size through <a class=\"ref\" href=\"/docs/sdbql/functions/left\"><code>LEFT</code></a>. An H3 cell is not a prefix of anything: compute the cell at each resolution you group by.</li><li>Longitudes 180 and -180 give the same cell, where <a class=\"ref\" href=\"/docs/sdbql/functions/geohash_encode\"><code>GEOHASH_ENCODE</code></a> gives two hashes.</li><li>These are standard H3 cells, computed with the <code>h3o</code> library: <code>H3_CELL({lat: 37.775938728915946, lon: -122.41795063018799}, 9)</code> is <code>\"8928308280fffff\"</code>, the example of the H3 documentation. Cells computed elsewhere (a mobile app, a data pipeline) can be compared as text.</li></ul>",
+ "examples": [
+  {
+   "title": "The cell of a point in Paris",
+   "text_html": "<p>The same point written three ways gives the same cell.</p>",
+   "query": "RETURN [\n  H3_CELL({lat: 48.8566, lon: 2.3522}, 7),\n  H3_CELL([2.3522, 48.8566], 7),\n  H3_CELL({type: \"Point\", coordinates: [2.3522, 48.8566]}, 7)\n]",
+   "bind": [],
+   "result": "[\"871fb4662ffffff\", \"871fb4662ffffff\", \"871fb4662ffffff\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Coarse to fine",
+   "text_html": "<p>The second digit is the resolution, in hexadecimal. A finer cell does not start with the text of the cell that holds it.</p>",
+   "query": "FOR r IN [0, 5, 10, 15]\n  RETURN { resolution: r, cell: H3_CELL([2.3522, 48.8566], r) }",
+   "bind": [],
+   "result": "[\n  {\"cell\": \"8019fffffffffff\", \"resolution\": 0},\n  {\"cell\": \"851fb467fffffff\", \"resolution\": 5},\n  {\"cell\": \"8a1fb4662557fff\", \"resolution\": 10},\n  {\"cell\": \"8f1fb46625550c3\", \"resolution\": 15}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders and revenue per cell",
+   "text_html": "<p>Each order takes the location of its store. At resolution 1, a cell has sides of about 480 km: Lyon and Paris share one.</p>",
+   "query": "FOR o IN orders\n  LET s = DOCUMENT(\"stores\", o.store)\n  COLLECT cell = H3_CELL(s.location, 1)\n  AGGREGATE orders = COUNT(1), revenue = SUM(o.total)\n  SORT cell\n  RETURN { cell, orders, revenue }",
+   "bind": [],
+   "result": "[\n  {\"cell\": \"811f3ffffffffff\", \"orders\": 4, \"revenue\": 56.9},\n  {\"cell\": \"811fbffffffffff\", \"orders\": 5, \"revenue\": 110.5},\n  {\"cell\": \"81393ffffffffff\", \"orders\": 1, \"revenue\": 8.9}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders",
+    "stores"
+   ]
+  },
+  {
+   "title": "Off the globe, and across the antimeridian",
+   "text_html": "",
+   "query": "RETURN {\n  off_the_globe: H3_CELL([0, 95], 7),\n  east: H3_CELL([180, 0], 3),\n  west: H3_CELL([-180, 0], 3)\n}",
+   "bind": [],
+   "result": "{\n  \"east\": \"837eb5fffffffff\",\n  \"off_the_globe\": null,\n  \"west\": \"837eb5fffffffff\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A resolution out of range",
+   "text_html": "",
+   "query": "RETURN H3_CELL([2.3522, 48.8566], 16)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: H3_CELL: the resolution is an integer from 0 to 15",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "H3_NEIGHBORS",
+   "href": "/docs/sdbql/functions/h3_neighbors",
+   "summary": "Returns an H3 cell and every cell at most k steps away from it, the nearest first.",
+   "summary_html": "Returns an H3 cell and every cell at most <code>k</code> steps away from it, the nearest first."
+  },
+  {
+   "name": "H3_BOUNDARY",
+   "href": "/docs/sdbql/functions/h3_boundary",
+   "summary": "Returns the outline of an H3 cell as GeoJSON: a Polygon, or a MultiPolygon for a cell cut by the antimeridian.",
+   "summary_html": "Returns the outline of an H3 cell as GeoJSON: a Polygon, or a MultiPolygon for a cell cut by the antimeridian."
+  },
+  {
+   "name": "H3_CENTER",
+   "href": "/docs/sdbql/functions/h3_center",
+   "summary": "Returns the centre of an H3 cell as a GeoJSON Point.",
+   "summary_html": "Returns the centre of an H3 cell as a GeoJSON Point."
+  },
+  {
+   "name": "GEOHASH_ENCODE",
+   "href": "/docs/sdbql/functions/geohash_encode",
+   "summary": "Returns the geohash of a point: a short text in which the points of one cell share a prefix.",
+   "summary_html": "Returns the geohash of a point: a short text in which the points of one cell share a prefix."
+  },
+  {
+   "name": "GEO_IN_RANGE",
+   "href": "/docs/sdbql/functions/geo_in_range",
+   "summary": "Tells whether a point lies between low and high metres from an origin.",
+   "summary_html": "Tells whether a point lies between <code>low</code> and <code>high</code> metres from an origin."
+  },
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  }
+ ],
+ "prev": {
+  "name": "H3_BOUNDARY",
+  "href": "/docs/sdbql/functions/h3_boundary"
+ },
+ "next": {
+  "name": "H3_CENTER",
+  "href": "/docs/sdbql/functions/h3_center"
+ }
+}

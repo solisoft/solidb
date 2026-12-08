@@ -1,0 +1,123 @@
+{
+ "name": "RATE",
+ "slug": "rate",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns how fast a series changes between each point and the next, per second, per minute or any other interval.",
+ "summary_html": "Returns how fast a series changes between each point and the next, per second, per minute or any other interval.",
+ "signatures": [
+  {
+   "text": "RATE(series, interval)",
+   "html": "<span class=\"sg-fn\">RATE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"interval\">interval</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and a value in <code>v</code> or <code>value</code>."
+  },
+  {
+   "name": "interval",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The time the rate is expressed per: <code>\"1s\"</code>, <code>\"1m\"</code>, <code>\"1h\"</code>, <code>\"1d\"</code>…"
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "<code>[{ t, v }, …]</code>, one per point after the first, in time order. <code>v</code> is <code>null</code> where two points share a time. <code>[]</code> for fewer than two points."
+ },
+ "description_html": "<p>Returns one <code>{ t, v }</code> object per point after the first: <code>t</code> is the time of the point, <code>v</code> the change since the point before divided by the time between them, and scaled to <code>interval</code>. With <code>\"1m\"</code>, a counter that went from 100 to 160 in 30 seconds has a rate of <code>120.0</code> per minute.</p>\n<p><code>series</code> is read as <a class=\"ref\" href=\"/docs/sdbql/functions/delta\"><code>DELTA</code></a> reads it: numbers, whose time is their position, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and a value in <code>v</code> or <code>value</code>, put in time order first. <code>interval</code> is a whole number and a unit: <code>\"ms\"</code>, <code>\"s\"</code>, <code>\"m\"</code>, <code>\"h\"</code>, <code>\"d\"</code>, <code>\"w\"</code> or their long names (<code>\"seconds\"</code>, <code>\"minutes\"</code>…).</p>\n<p>Use it to turn a counter that only grows (requests served, bytes sent, kilometres driven) into a speed. A counter that resets gives a negative rate: unlike Prometheus' <code>rate()</code>, <code>RATE</code> does not detect resets.</p>",
+ "notes_html": "<ul><li>Two points at the same time have no rate: their <code>v</code> is <code>null</code>.</li><li>With bare numbers the time is the position, read as milliseconds: <code>RATE([1, 4, 9], \"1s\")</code> is a change per millisecond multiplied by 1000. Give real times as <code>{ t, v }</code>.</li><li>Months and years have no fixed length and are refused: <code>interval '1mo': months and years have no fixed length here; use days or weeks</code>.</li><li><code>interval</code> must be text: <code>RATE(series, 1000)</code> fails with <code>RATE: interval must be a string</code>.</li><li><code>null</code> items are skipped. An object whose value is <code>null</code> or missing fails with <code>time-series object needs numeric v/value</code>; a time written as text is not read and the position is used instead.</li><li>The rate is a float with all its digits (<code>0.15000000000000002</code>): round it with <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> for display.</li></ul>",
+ "examples": [
+  {
+   "title": "A counter read at uneven times, per minute",
+   "text_html": "<p>The counter goes from 100 to 160 in 30 seconds, then is reset to 40.</p>",
+   "query": "RETURN RATE([{ t: 0, v: 100 }, { t: 30000, v: 160 }, { t: 90000, v: 40 }], \"1m\")",
+   "bind": [],
+   "result": "[{\"t\": 30000, \"v\": 120.0}, {\"t\": 90000, \"v\": -120.0}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Change in visitors per minute",
+   "text_html": "<p>The Paris store's hourly counts. Hour to hour, footfall grows by a fifth of a visitor per minute, then falls.</p>",
+   "query": "LET series = (\n  FOR f IN footfall\n    FILTER f.store == \"paris\"\n    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors }\n)\nFOR r IN RATE(series, \"1m\")\n  RETURN { hour: DATE_FORMAT(r.t, \"%H:%M\"), per_minute: ROUND(r.v, 3) }",
+   "bind": [],
+   "result": "[\n  {\"hour\": \"10:00\", \"per_minute\": 0.2},\n  {\"hour\": \"11:00\", \"per_minute\": 0.15},\n  {\"hour\": \"12:00\", \"per_minute\": -0.05},\n  {\"hour\": \"13:00\", \"per_minute\": -0.15},\n  {\"hour\": \"14:00\", \"per_minute\": -0.233}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Two readings at the same instant",
+   "text_html": "",
+   "query": "RETURN RATE([{ t: 0, v: 0 }, { t: 0, v: 5 }, { t: 2000, v: 9 }], \"1s\")",
+   "bind": [],
+   "result": "[{\"t\": 0, \"v\": null}, {\"t\": 2000, \"v\": 2.0}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A month is not a fixed interval",
+   "text_html": "",
+   "query": "RETURN RATE([{ t: 0, v: 1 }, { t: 1000, v: 2 }], \"1mo\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: interval '1mo': months and years have no fixed length here; use days or weeks",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DELTA",
+   "href": "/docs/sdbql/functions/delta",
+   "summary": "Returns the change between each point of a series and the one before it.",
+   "summary_html": "Returns the change between each point of a series and the one before it."
+  },
+  {
+   "name": "PCT_CHANGE",
+   "href": "/docs/sdbql/functions/pct_change",
+   "summary": "Returns, for each point of a series, its change in percent from the point periods before.",
+   "summary_html": "Returns, for each point of a series, its change in percent from the point <code>periods</code> before."
+  },
+  {
+   "name": "TIME_BUCKET",
+   "href": "/docs/sdbql/functions/time_bucket",
+   "summary": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month.",
+   "summary_html": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month."
+  },
+  {
+   "name": "RESAMPLE",
+   "href": "/docs/sdbql/functions/resample",
+   "summary": "Downsamples a series into fixed intervals, with the last value and the average of each interval.",
+   "summary_html": "Downsamples a series into fixed intervals, with the last value and the average of each interval."
+  }
+ ],
+ "prev": {
+  "name": "PCT_CHANGE",
+  "href": "/docs/sdbql/functions/pct_change"
+ },
+ "next": {
+  "name": "RESAMPLE",
+  "href": "/docs/sdbql/functions/resample"
+ }
+}

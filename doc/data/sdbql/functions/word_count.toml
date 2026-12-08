@@ -1,0 +1,90 @@
+name = "WORD_COUNT"
+category = "string"
+signature = "WORD_COUNT(text)"
+summary = "Returns the number of words in a text, counting what stands between whitespace."
+see_also = ["CHAR_LENGTH", "TOKENS", "SPLIT", "TRUNCATE_TEXT"]
+
+description = '''
+Counts the words of `text`. A word is any run of characters between whitespace. Several spaces in a row, a tab or a line break separate two words once, and whitespace at the start or at the end of the text adds nothing.
+
+Punctuation is not looked at: `"well-known"` is one word, and so is `"one,two,three"`. A text written without spaces, as Chinese and Japanese usually are, counts as one word. For words as a search engine cuts them, count the result of [[TOKENS]].
+'''
+
+notes = '''
+- `null` gives `null`. An empty text, or one made only of whitespace, gives `0`.
+- `text` must be a string: a number or an array fails with `WORD_COUNT: argument 1 must be a string`.
+- Whitespace is any Unicode white-space character, the no-break space included: two words joined by one count as two.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text whose words are counted."
+
+[returns]
+type = "number | null"
+desc = "The number of words, a whole number. `null` when `text` is `null`."
+
+[[examples]]
+title = "Count the words of a sentence"
+query = '''
+RETURN WORD_COUNT("the quick brown fox")
+'''
+result = '''
+4
+'''
+
+[[examples]]
+title = "The longest descriptions, in words"
+query = '''
+FOR b IN books
+  SORT WORD_COUNT(b.description) DESC, b.title
+  LIMIT 3
+  RETURN { title: b.title, words: WORD_COUNT(b.description) }
+'''
+result = '''
+[
+  {"title": "Foundation", "words": 22},
+  {"title": "The Hobbit", "words": 22},
+  {"title": "Sapiens", "words": 21}
+]
+'''
+
+[[examples]]
+title = "Words of description per genre"
+query = '''
+FOR b IN books
+  COLLECT genre = b.genre AGGREGATE words = SUM(WORD_COUNT(b.description))
+  RETURN { genre, words }
+'''
+result = '''
+[
+  {"genre": "fantasy", "words": 42},
+  {"genre": "history", "words": 41},
+  {"genre": "science", "words": 38},
+  {"genre": "science fiction", "words": 42}
+]
+'''
+
+[[examples]]
+title = "What counts as a word"
+text = "A hyphen, an apostrophe or a comma does not end a word. Only whitespace does, however much of it there is."
+query = '''
+RETURN [
+  WORD_COUNT("well-known, isn't it?"),
+  WORD_COUNT("one,two,three"),
+  WORD_COUNT("  spaced \t out \n text  ")
+]
+'''
+result = '''
+[3, 1, 3]
+'''
+
+[[examples]]
+title = "An empty text, a blank text, null"
+query = '''
+RETURN [WORD_COUNT(""), WORD_COUNT("   "), WORD_COUNT(null)]
+'''
+result = '''
+[0, 0, null]
+'''

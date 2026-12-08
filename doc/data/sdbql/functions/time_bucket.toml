@@ -1,0 +1,132 @@
+name = "TIME_BUCKET"
+category = "timeseries"
+signature = "TIME_BUCKET(time, interval, options?)"
+summary = "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month."
+since = "0.8.0"
+see_also = ["DATE_TRUNC", "RESAMPLE", "DATE_TIMESTAMP", "WIDTH_BUCKET", "HISTOGRAM"]
+
+description = '''
+Returns the start of the bucket that holds `time`: with `"15m"`, 10:47 becomes 10:45. Every time of the same bucket gives the same value, so `TIME_BUCKET` is the key to put in a [[collect]] to count, add up or average a series per interval.
+
+The result has the type of `time`: a date written as text gives an ISO 8601 date in UTC with milliseconds, a number of milliseconds gives a number of milliseconds.
+
+`interval` is a whole number followed by a unit:
+
+| Unit | Spellings |
+|------|-----------|
+| millisecond | `"ms"`, `"millisecond"`, `"milliseconds"` |
+| second | `"s"`, `"sec"`, `"secs"`, `"second"`, `"seconds"` |
+| minute | `"m"`, `"min"`, `"mins"`, `"minute"`, `"minutes"` |
+| hour | `"h"`, `"hour"`, `"hours"` |
+| day | `"d"`, `"day"`, `"days"` |
+| week | `"w"`, `"week"`, `"weeks"` |
+| month | `"mo"`, `"month"`, `"months"` |
+| year | `"y"`, `"year"`, `"years"` |
+
+The short units are case-sensitive (`"m"` is a minute, `"M"` is refused); the long names are not. A space between number and unit is allowed: `"2 hours"`.
+
+Buckets are counted from an origin. Fixed lengths (milliseconds to days) start at the Unix epoch, 1970-01-01 at midnight UTC, so `"2h"` buckets start at even hours and `"1d"` buckets at midnight UTC. Weeks start on Monday. Months and years are calendar units: `"1mo"` gives the first of the month, `"3mo"` calendar quarters (January, April, July, October), `"1y"` the first of January. The `options` object moves the origin or the clock:
+
+- `timezone` (or `tz`): an IANA zone name. Buckets follow the wall clock there: `"1d"` with `"Europe/Paris"` starts at midnight in Paris, which is 23:00 UTC in winter and 22:00 in summer.
+- `origin`: a time where a bucket starts, as text or milliseconds. `"1h"` with an origin at `00:30` gives buckets from half past to half past.
+'''
+
+notes = '''
+- `null` for `time` gives `null`. A boolean or an object fails with `TIME_BUCKET: timestamp must be number or string`; text that is not a date fails with the date parser's message.
+- A number is always milliseconds, even a small one: `TIME_BUCKET(1733482032, "1h")` reads a time in January 1970. Convert seconds with `t * 1000` first. This differs from the `DATE_*` functions, which read a 10-digit number as seconds.
+- `interval` must be text: `TIME_BUCKET(t, 3600000)` fails with `TIME_BUCKET: interval must be a string`. Zero, a negative number or an unknown unit fail with a message that lists the units.
+- A third argument that is not an object fails with `TIME_BUCKET: options must be an object {origin, timezone}`: the time zone is not a bare third argument, as it is for [[DATE_ADD]].
+- Text with an offset (`"2024-12-06T10:47:00+02:00"`) is read as the instant it names; the bucket comes back in UTC.
+- [[DATE_TRUNC]] cuts to one calendar unit (the hour, the day); `TIME_BUCKET` takes any multiple of a unit (15 minutes, 6 hours, 2 weeks).
+- On a time-series collection with column blocks, and on a columnar collection, a `COLLECT` keyed on `TIME_BUCKET(p.ts, "5m")` is answered from the stored arrays rather than from the documents. See [Time series](/docs/timeseries).
+'''
+
+[[params]]
+name = "time"
+type = "string | number"
+desc = "An ISO 8601 date, or milliseconds since the epoch."
+
+[[params]]
+name = "interval"
+type = "string"
+desc = "The width of a bucket: a whole number above 0 and a unit from the table above, such as `\"5m\"`, `\"1h\"`, `\"1d\"`, `\"1mo\"`."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`{ timezone, origin }`: the IANA zone whose wall clock the buckets follow, and a time where a bucket starts. Both optional."
+
+[returns]
+type = "string | number | null"
+desc = "The start of the bucket: an ISO 8601 date when `time` is text, milliseconds when it is a number. `null` when `time` is `null`."
+
+[[examples]]
+title = "Quarter hours, hours, weeks and quarters"
+text = "The same instant in buckets of several widths. A week starts on Monday; `\"3mo\"` is a calendar quarter."
+query = '''
+LET t = "2024-12-06T10:47:12Z"
+RETURN {
+  quarter_hour: TIME_BUCKET(t, "15m"),
+  hour_ms: TIME_BUCKET(DATE_TIMESTAMP(t), "1h"),
+  week: TIME_BUCKET(t, "1w"),
+  quarter: TIME_BUCKET(t, "3mo")
+}
+'''
+result = '''
+{
+  "hour_ms": 1733479200000,
+  "quarter": "2024-10-01T00:00:00.000Z",
+  "quarter_hour": "2024-12-06T10:45:00.000Z",
+  "week": "2024-12-02T00:00:00.000Z"
+}
+'''
+
+[[examples]]
+title = "Visitors per two hours"
+text = "The hourly counts of both stores, added up per two-hour slot. `COUNT` counts the readings that are not `null`: Lyon's 11:00 reading is missing."
+query = '''
+FOR f IN footfall
+  COLLECT slot = TIME_BUCKET(f.ts, "2h")
+  AGGREGATE visitors = SUM(f.visitors), readings = COUNT(f.visitors)
+  SORT slot
+  RETURN { slot, visitors, readings }
+'''
+result = '''
+[
+  {"readings": 2, "slot": "2024-12-06T08:00:00.000Z", "visitors": 52},
+  {"readings": 3, "slot": "2024-12-06T10:00:00.000Z", "visitors": 131},
+  {"readings": 4, "slot": "2024-12-06T12:00:00.000Z", "visitors": 165},
+  {"readings": 2, "slot": "2024-12-06T14:00:00.000Z", "visitors": 57}
+]
+'''
+
+[[examples]]
+title = "Days in a time zone, and buckets that start at half past"
+text = "At 01:30 UTC it is still the evening before in New York: the day bucket starts at midnight there, 05:00 UTC."
+query = '''
+RETURN {
+  new_york_day: TIME_BUCKET("2024-12-06T01:30:00Z", "1d", { timezone: "America/New_York" }),
+  from_half_past: TIME_BUCKET("2024-12-06T10:47:00Z", "1h", { origin: "2024-01-01T00:30:00Z" })
+}
+'''
+result = '''
+{
+  "from_half_past": "2024-12-06T10:30:00.000Z",
+  "new_york_day": "2024-12-05T05:00:00.000Z"
+}
+'''
+
+[[examples]]
+title = "A time zone is an option, not a third argument"
+query = '''
+RETURN TIME_BUCKET("2024-12-06T10:47:00Z", "1d", "Europe/Paris")
+'''
+error = "Query execution error: TIME_BUCKET: options must be an object {origin, timezone}"
+
+[[examples]]
+title = "Upper-case M is not a month"
+query = '''
+RETURN TIME_BUCKET("2024-12-06T10:47:00Z", "1M")
+'''
+error = "Query execution error: interval '1M': unknown unit 'M' (expected a positive integer and a unit, like '500ms', '30s', '5m', '1h', '1d', '1w' (TIME_BUCKET also takes '1mo' and '1y'))"

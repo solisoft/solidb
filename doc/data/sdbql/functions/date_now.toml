@@ -1,0 +1,69 @@
+name = "DATE_NOW"
+category = "date"
+signature = "DATE_NOW()"
+summary = "Returns the current time as a Unix timestamp in milliseconds."
+aliases = ["NOW"]
+see_also = ["NOW_ISO", "DATE_TIMESTAMP", "DATE_ISO8601", "DATE_DIFF", "HUMAN_TIME"]
+
+description = '''
+Returns the number of milliseconds since 1 January 1970 UTC, read from the server's clock when the function is called. It takes no argument and does not depend on any time zone.
+
+Every date function accepts this number as a date, so it goes straight into [[DATE_ADD]], [[DATE_DIFF]] or [[DATE_FORMAT]]. Use [[NOW_ISO]] instead when you want the current time as text, to store it next to dates written in ISO 8601 or to compare it with them.
+'''
+
+notes = '''
+- The clock is read at each call, not once per query: two calls in the same query can return different numbers, and a call inside a `FOR` runs once per row. Put the value in a variable with [[let]] when every row must see the same instant.
+- The result is a number. Compared with a date stored as text it is never equal, and `<` or `>` do not compare instants: convert the stored date with [[DATE_TIMESTAMP]], or use [[NOW_ISO]].
+- Arguments are ignored, not refused: `DATE_NOW("Europe/Paris")` returns the same number.
+- Over the HTTP API, a read-only query sent again with the same text and bind variables is answered from the query cache, clock included: `RETURN DATE_NOW()` sent twice returns the same value, the second time with `"cached": true`. An answer stays in the cache for up to a minute. Send `"cache": false` with a query that must read the clock each time.
+- The time is that of the server's system clock, which can be adjusted: two calls are not guaranteed to increase.
+'''
+
+[returns]
+type = "number"
+desc = "Milliseconds since 1 January 1970 UTC, as a whole number. Never `null`."
+
+[[examples]]
+title = "The current time"
+query = '''
+RETURN DATE_NOW()
+'''
+volatile = true
+result = '''
+1796505356133
+'''
+
+[[examples]]
+title = "Orders placed more than 30 days ago"
+text = "The orders of the sample shop date from 2024, so all ten are counted whenever the query runs."
+query = '''
+LET cutoff = DATE_NOW() - DURATION("30d")
+FOR o IN orders
+  FILTER DATE_TIMESTAMP(o.placed_at) < cutoff
+  COLLECT WITH COUNT INTO n
+  RETURN n
+'''
+result = '''
+[10]
+'''
+
+[[examples]]
+title = "One instant for the whole query"
+text = "`now` is read once. The deadline is two days after it, as a date in ISO 8601."
+query = '''
+LET now = DATE_NOW()
+RETURN { started: now, deadline: DATE_ADD(now, 2, "days") }
+'''
+volatile = true
+result = '''
+{"deadline": "2026-12-07T21:15:56.134Z", "started": 1796505356134}
+'''
+
+[[examples]]
+title = "A number, under both names"
+query = '''
+RETURN [TYPENAME(DATE_NOW()), TYPENAME(NOW()), DATE_NOW() > DATE_TIMESTAMP("2024-12-06")]
+'''
+result = '''
+["number", "number", true]
+'''

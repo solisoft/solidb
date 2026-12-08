@@ -1,0 +1,88 @@
+name = "VARIANCE_SAMPLE"
+category = "statistics"
+signature = "VARIANCE_SAMPLE(values)"
+summary = "Returns the sample variance of the numbers of an array or of the rows of a group."
+aliases = ["VAR_SAMP"]
+forms = ["function", "aggregate"]
+see_also = ["VARIANCE", "STDDEV_SAMPLE", "AVG"]
+
+description = '''
+Estimates the variance of a larger population from the sample in `values`. It adds up the squared distances to the mean and divides by `n - 1` rather than by `n`, which makes it a little larger than [[VARIANCE]] on the same values. Its square root is [[STDDEV_SAMPLE]].
+
+Use it when the values are a sample. When they are everything there is to describe, use `VARIANCE`.
+
+Only numbers count: `null`, text and booleans are skipped. A sample needs two numbers: with one or none, the result is `null`. The result is always a float.
+
+`VARIANCE_SAMPLE` comes in two forms:
+
+- **Function**: `VARIANCE_SAMPLE(array)`.
+- **Aggregate**: `COLLECT … AGGREGATE v = VARIANCE_SAMPLE(o.total)`, over the rows of each group. See [[collect]].
+'''
+
+notes = '''
+- A group of one row gives `null`, where `VARIANCE` gives `0.0`.
+- The function form takes an array and nothing else. Given something else, `VAR_SAMP` fails with `VAR_SAMP: not applicable to (…)` and the long name with `Unknown function: VARIANCE_SAMPLE`, although the function exists.
+- This is what PostgreSQL calls `variance` and `var_samp`.
+- There is no window form.
+- The result does not depend on the order of the values: it is computed from their exact sum and the exact sum of their squares, and rounded once.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[returns]
+type = "number | null"
+desc = "The sample variance, as a float. `null` when `values` holds fewer than two numbers."
+
+[[examples]]
+title = "Sample and population variance of the same values"
+text = "The sum of the squared distances is 10: divided by 4 for the sample, by 5 for the population. `VAR_SAMP` is the same function."
+query = '''
+RETURN {
+  sample: VARIANCE_SAMPLE([1, 2, 3, 4, 5]),
+  short_name: VAR_SAMP([1, 2, 3, 4, 5]),
+  population: VARIANCE([1, 2, 3, 4, 5])
+}
+'''
+result = '''
+{"population": 2.0, "sample": 2.5, "short_name": 2.5}
+'''
+
+[[examples]]
+title = "Variance of order values per store"
+text = "As an aggregate. Madrid has one order: a sample of one has no variance."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE sample = VARIANCE_SAMPLE(o.total), orders = COUNT()
+  SORT store
+  RETURN { store, orders, sample }
+'''
+result = '''
+[
+  {"orders": 4, "sample": 134.82916666666668, "store": "berlin"},
+  {"orders": 2, "sample": 167.44499999999994, "store": "lyon"},
+  {"orders": 1, "sample": null, "store": "madrid"},
+  {"orders": 3, "sample": 582.07, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "Fewer than two numbers"
+text = "`null` and text do not count: the third array holds one number."
+query = '''
+RETURN [VARIANCE_SAMPLE([7]), VARIANCE_SAMPLE([]), VARIANCE_SAMPLE([7, null, "x"]), VARIANCE_SAMPLE([7, 9])]
+'''
+result = '''
+[null, null, null, 2.0]
+'''
+
+[[examples]]
+title = "Something that is not an array"
+text = "The message comes from the short name; the long one answers `Unknown function`."
+query = '''
+RETURN VAR_SAMP(null)
+'''
+error = "Query execution error: VAR_SAMP: not applicable to (null)"

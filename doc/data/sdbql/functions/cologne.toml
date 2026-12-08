@@ -1,0 +1,105 @@
+name = "COLOGNE"
+category = "matching"
+signature = "COLOGNE(text)"
+summary = "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German."
+aliases = ["COLOGNE_PHONETIC"]
+see_also = ["SOUNDEX", "METAPHONE", "NYSIIS", "CAVERPHONE"]
+
+description = '''
+Returns a string of digits, one per sound, after the Kölner Phonetik, the German counterpart of Soundex. `b` and `p` are 1, `d` and `t` are 2 (8 before `c`, `s`, `z`), `f`, `v`, `w` and `ph` are 3, `g`, `k`, `q` are 4, `l` is 5, `m` and `n` are 6, `r` is 7, `s` and `z` are 8, `x` is 48, and `c` is 4 or 8 depending on its neighbours. Vowels, `j` and `y` are 0, and `h` is silent. `ä`, `ö`, `ü` and `ß` are read as `a`, `o`, `u` and `ss`. A digit repeated in a row is written once. Two names match when their codes are equal.
+
+The first letter is coded like the others, so `Fischer` and `Vischer`, `Christ` and `Krist`, `Zimmermann` and `Simmermann` match, which [[SOUNDEX]] misses. The code has no fixed length and covers the whole name. `SOUNDEX(text, "de")` returns the same code.
+
+The codes are not those of the published algorithm, which removes every 0 except a leading one. This function keeps the zeros inside the name and removes the leading ones: `Müller` gives `60507` here and `657` in the reference. Compare codes from this function with each other only. The zeros also make it stricter: a vowel added between two consonants changes the code.
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, never an error. So does a call with no argument.
+- Text without a letter gives an empty string. A name made of vowels only gives `"0"`.
+- A name that begins with a vowel loses its leading 0: `Otto` gives `20`, `Aachen` gives `406`.
+- `Bergmann` gives `1074606` and `Bergemann` gives `10740606`: the extra `e` is a 0 of its own, and the two do not match.
+- Only `ä`, `ö`, `ü` and `ß` are folded. Any other accented letter is dropped: `Çelik` gives `504`, `Celik` gives `80504`. Run [[UNACCENT]] first for names from other languages.
+- The whole text is one word, and case does not count.
+- `COLOGNE_PHONETIC` is the same function under its full name.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The name to encode, read as a single word."
+
+[returns]
+type = "string | null"
+desc = "The code, a string of digits of any length. An empty string when `text` has no letter, `null` when `text` is not a string."
+
+[[examples]]
+title = "Three spellings of Müller"
+text = "The umlaut, its `ue` transcription and the English spelling give one code."
+query = '''
+RETURN [COLOGNE("Müller"), COLOGNE("Mueller"), COLOGNE("Miller")]
+'''
+result = '''
+["60507", "60507", "60507"]
+'''
+
+[[examples]]
+title = "Find a German customer from a last name heard on the phone"
+query = '''
+FOR c IN customers
+  FILTER c.country == "DE"
+  LET last_name = LAST(SPLIT(c.name, " "))
+  FILTER COLOGNE(last_name) == COLOGNE(@heard)
+  RETURN c.name
+'''
+bind = '{"heard": "Schmitt"}'
+result = '''
+["Emma Schmidt"]
+'''
+
+[[examples]]
+title = "Group the spellings of a list of names"
+query = '''
+LET names = ["Meier", "Meyer", "Maier", "Mayr", "Müller", "Mueller", "Schmidt", "Schmitt", "Schmid"]
+FOR name IN names
+  COLLECT code = COLOGNE(name) INTO spellings = name
+  RETURN { code, spellings }
+'''
+result = '''
+[
+  {"code": "60507", "spellings": ["Müller", "Mueller"]},
+  {"code": "607", "spellings": ["Meier", "Meyer", "Maier", "Mayr"]},
+  {"code": "8602", "spellings": ["Schmidt", "Schmitt", "Schmid"]}
+]
+'''
+
+[[examples]]
+title = "German pairs that SOUNDEX misses"
+text = "[[SOUNDEX]] keeps the first letter as it is, so `F` against `V`, `C` against `K` and `Z` against `S` never match there."
+query = '''
+FOR pair IN [["Fischer", "Vischer"], ["Christ", "Krist"], ["Zimmermann", "Simmermann"]]
+  RETURN {
+    pair,
+    soundex: SOUNDEX(pair[0]) == SOUNDEX(pair[1]),
+    cologne: COLOGNE(pair[0]) == COLOGNE(pair[1])
+  }
+'''
+result = '''
+[
+  {"cologne": true, "pair": ["Fischer", "Vischer"], "soundex": false},
+  {"cologne": true, "pair": ["Christ", "Krist"], "soundex": false},
+  {"cologne": true, "pair": ["Zimmermann", "Simmermann"], "soundex": false}
+]
+'''
+
+[[examples]]
+title = "Vowels count, and what is not text"
+text = "The `e` of `Bergemann` adds a 0 that `Bergmann` does not have. `null` and a number give `null`; a string without letters gives an empty code."
+query = '''
+RETURN {
+  vowel: [COLOGNE("Bergmann"), COLOGNE("Bergemann")],
+  not_text: [COLOGNE(null), COLOGNE(42), COLOGNE("42")]
+}
+'''
+result = '''
+{"not_text": [null, null, ""], "vowel": ["1074606", "10740606"]}
+'''

@@ -1,0 +1,83 @@
+name = "COALESCE"
+category = "logic"
+signature = "COALESCE(value, …)"
+summary = "Returns the first argument that is not null, or null when they all are."
+aliases = ["NOT_NULL"]
+see_also = ["COALESCE_EMPTY", "NULLIF", "IF", "BLANK_TO_NULL", "IS_NULL"]
+
+description = '''
+Looks at its arguments from left to right and returns the first one that is not `null`. Only `null` is skipped, and a field the document does not have reads as `null`: `false`, `0`, `""`, `[]` and `{}` are values and are returned.
+
+The arguments are evaluated one at a time and the search stops at the first value found, so the ones after it never run. Put the cheap, usual value first and an expensive lookup last.
+
+`COALESCE(a, b)` returns what `a ?? b` returns ([[operators]]), and both stop as soon as they have a value: `a ?? b ?? c` is `COALESCE(a, b, c)`. To skip blank text and empty arrays as well as `null`, use [[COALESCE_EMPTY]].
+'''
+
+notes = '''
+- With no arguments, or only `null` ones, it returns `null`.
+- `""` is not `null`: a form field sent empty wins over the fallback. Wrap it in [[BLANK_TO_NULL]], or use [[COALESCE_EMPTY]].
+- It is not a [[collect]] aggregate: `COLLECT AGGREGATE x = COALESCE(…)` fails with `Unknown aggregate function: COALESCE`. Use it inside one, as in `MAX(COALESCE(c.score, 0))`.
+- Same as SQL's `COALESCE` and AQL's `NOT_NULL`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The candidates, in order of preference. Any number of them."
+
+[returns]
+type = "any"
+desc = "The first argument that is not `null`; `null` when there is none."
+
+[[examples]]
+title = "Only null is skipped"
+query = '''
+RETURN [COALESCE(null, "x"), COALESCE(false, "x"), COALESCE(0, "x"), COALESCE("", "x"), COALESCE(null, null)]
+'''
+result = '''
+["x", false, 0, "", null]
+'''
+
+[[examples]]
+title = "A way to reach each customer"
+text = "Dmitri has no phone number, so his email is used."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN {customer: c._key, contact: COALESCE(c.phone, c.email, "no contact")}
+'''
+result = '''
+[
+  {"contact": "+33 6 12 34 56 78", "customer": "ada"},
+  {"contact": "+49 30 901820", "customer": "ben"},
+  {"contact": "01 42 68 53 00", "customer": "chloe"},
+  {"contact": "dmitri@example.net", "customer": "dmitri"},
+  {"contact": "+49 30 123456", "customer": "emma"},
+  {"contact": "+33 1 44 55 66 77", "customer": "farid"}
+]
+'''
+
+[[examples]]
+title = "Arguments after the first value never run"
+text = "The `ASSERT` would stop the query if it were evaluated."
+query = '''
+RETURN NOT_NULL("found", ASSERT(false, "never evaluated"))
+'''
+result = '''
+"found"
+'''
+
+[[examples]]
+title = "COALESCE and ??"
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["dmitri", "farid"]
+  SORT c._key
+  RETURN {customer: c._key, phone: COALESCE(c.phone, "-"), tags: c.tags ?? []}
+'''
+result = '''
+[
+  {"customer": "dmitri", "phone": "-", "tags": []},
+  {"customer": "farid", "phone": "+33 1 44 55 66 77", "tags": []}
+]
+'''

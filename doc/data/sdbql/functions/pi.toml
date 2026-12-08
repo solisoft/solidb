@@ -1,0 +1,45 @@
+name = "PI"
+category = "numeric"
+signature = "PI()"
+summary = "Returns the constant π, 3.141592653589793."
+see_also = ["RADIANS", "DEGREES", "SIN", "COS", "E"]
+
+description = '''
+Returns π, the ratio of a circle's circumference to its diameter, as the nearest 64-bit float. It takes no argument, and the parentheses are required: a bare `PI` is read as the name of a variable.
+
+Trigonometric functions work in radians, where a full turn is `2 * PI()`. To convert an angle given in degrees, [[RADIANS]] says it more clearly than a multiplication by `PI() / 180`.
+'''
+
+notes = '''
+- Arguments are not checked: `PI(1)` returns the same value instead of failing.
+- Because the float is not exactly π, `SIN(PI())` is `1.2246467991473532e-16` and not `0`. Round such results before comparing them.
+'''
+
+[returns]
+type = "number"
+desc = "The float `3.141592653589793`."
+
+[[examples]]
+title = "The constant"
+query = '''
+RETURN PI()
+'''
+result = '''
+3.141592653589793
+'''
+
+[[examples]]
+title = "Circumference and area of a circle of radius 5"
+query = '''
+RETURN { circumference: 2 * PI() * 5, area: PI() * POW(5, 2) }
+'''
+result = '''
+{"area": 78.53981633974483, "circumference": 31.41592653589793}
+'''
+
+[[examples]]
+title = "Without parentheses it is a variable"
+query = '''
+RETURN PI
+'''
+error = "Query execution error: Variable 'PI' not found"

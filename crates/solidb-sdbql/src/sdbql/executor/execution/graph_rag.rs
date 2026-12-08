@@ -23,6 +23,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::graph::pagerank_directed;
 
+mod analytics;
+
 /// Allowed option keys for `RERANK` (strictly validated).
 const RERANK_OPTIONS: &[&str] = &["mode", "field", "limit", "provider", "model"];
 /// Allowed option keys for `RAG_PIPELINE` (strictly validated).

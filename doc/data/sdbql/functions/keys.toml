@@ -1,0 +1,131 @@
+name = "KEYS"
+category = "object"
+signature = "KEYS(object, removeInternal?, sort?)"
+summary = "Returns the names of the top-level keys of an object, as an array."
+aliases = ["ATTRIBUTES"]
+see_also = ["VALUES", "ENTRIES", "HAS", "KEEP", "LENGTH"]
+
+description = '''
+Returns the key names of `object`, top level only: the keys of a nested object are not listed. On a stored document the list includes the system fields `_created_at`, `_id`, `_key`, `_rev` and `_updated_at`; pass `true` as `removeInternal` to leave them out.
+
+The names come back in alphabetical order, whatever order they were written or stored in, because that is the order SoliDB keeps the keys of every object in. The order is by character code: digits, then upper-case letters, then `_`, then lower-case letters. `KEYS({b: 1, a: 2})` is `["a", "b"]`.
+
+Given an array of objects, it returns the keys of each object one after the other, duplicates included. `ATTRIBUTES` is the same function under its AQL name.
+'''
+
+notes = '''
+- `null` gives `null`. A string, a number or a boolean fails with `KEYS: argument must be an object or array of objects`.
+- `removeInternal` drops every key that starts with `_`, not only the system fields: a field you named `_private` goes too.
+- On one object `sort` changes nothing, since the keys are already in order. It matters for an array of objects, where it sorts the combined list. Duplicates stay: wrap the call in [[UNIQUE]] to list each name once.
+- In an array, members that are not objects are skipped.
+- `removeInternal` and `sort` must be booleans or `null`: `KEYS(doc, "yes")` fails with `KEYS: removeInternal must be a boolean`.
+- To count the keys, `LENGTH(object)` is enough. To test for one key, use [[HAS]].
+'''
+
+[[params]]
+name = "object"
+type = "object | array | null"
+desc = "The object whose keys to list, or an array of objects."
+
+[[params]]
+name = "removeInternal"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` leaves out every key that starts with `_`, which includes the system fields of a stored document."
+
+[[params]]
+name = "sort"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` sorts the result. Only an array of objects needs it."
+
+[returns]
+type = "array | null"
+desc = "The key names, as strings. `[]` for an empty object, `null` when `object` is `null`."
+
+[[examples]]
+title = "The keys come back in alphabetical order"
+query = '''
+RETURN KEYS({ name: "Ada", city: "Lyon", age: 34 })
+'''
+result = '''
+["age", "city", "name"]
+'''
+
+[[examples]]
+title = "A stored document, with and without its system fields"
+query = '''
+LET c = DOCUMENT("customers/ada")
+RETURN { all: KEYS(c), own: KEYS(c, true) }
+'''
+result = '''
+{
+  "all": [
+    "_created_at",
+    "_id",
+    "_key",
+    "_rev",
+    "_updated_at",
+    "age",
+    "city",
+    "country",
+    "email",
+    "joined_at",
+    "name",
+    "phone",
+    "tags",
+    "tier"
+  ],
+  "own": [
+    "age",
+    "city",
+    "country",
+    "email",
+    "joined_at",
+    "name",
+    "phone",
+    "tags",
+    "tier"
+  ]
+}
+'''
+
+[[examples]]
+title = "Which shapes of document does a collection hold"
+text = "Grouping by the list of keys shows that two events have no `sku`."
+query = '''
+FOR e IN events
+  COLLECT fields = KEYS(e, true) WITH COUNT INTO n
+  SORT n DESC
+  RETURN { fields, n }
+'''
+result = '''
+[
+  {"fields": ["sku", "ts", "type", "user"], "n": 8},
+  {"fields": ["ts", "type", "user"], "n": 2}
+]
+'''
+
+[[examples]]
+title = "An array of objects: every key of every object"
+text = "The string is skipped. `sort` orders the combined list; [[UNIQUE]] keeps each name once."
+query = '''
+LET rows = [{ b: 1 }, { a: 2, b: 3 }, "skipped"]
+RETURN {
+  as_found: KEYS(rows),
+  sorted: KEYS(rows, false, true),
+  once: UNIQUE(KEYS(rows))
+}
+'''
+result = '''
+{"as_found": ["b", "a", "b"], "once": ["b", "a"], "sorted": ["a", "b", "b"]}
+'''
+
+[[examples]]
+title = "Text has no keys"
+query = '''
+RETURN KEYS("name")
+'''
+error = "Query execution error: KEYS: argument must be an object or array of objects"

@@ -1,0 +1,106 @@
+{
+ "name": "DATE_TIMEZONES",
+ "slug": "date_timezones",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the names of every time zone the date functions accept.",
+ "summary_html": "Returns the names of every time zone the date functions accept.",
+ "signatures": [
+  {
+   "text": "DATE_TIMEZONES()",
+   "html": "<span class=\"sg-fn\">DATE_TIMEZONES</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "array",
+  "desc_html": "The zone names, as an array of strings in alphabetical order. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns an array of IANA time zone names, such as <code>\"Europe/Paris\"</code> and <code>\"America/New_York\"</code>, in alphabetical order. These are the values a <code>timezone</code> argument takes, in <a class=\"ref\" href=\"/docs/sdbql/functions/date_add\"><code>DATE_ADD</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/date_trunc\"><code>DATE_TRUNC</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/date_utctolocal\"><code>DATE_UTCTOLOCAL</code></a> and the others. Any other text there fails with <code>unknown timezone '…'</code>.</p>\n<p>Use it to check a zone before storing it in a user's settings, or to build the list a form offers.</p>",
+ "notes_html": "<ul><li>The list is compiled into the server from the IANA time zone database, version 2025b in SoliDB 3.4.0: 597 names. It does not depend on the machine.</li><li>Names are case-sensitive: <code>\"Europe/Paris\"</code> is in the list, <code>\"europe/paris\"</code> is not, and the date functions refuse it.</li><li>Old names and abbreviations that the database still carries are included: <code>\"UTC\"</code>, <code>\"GMT\"</code>, <code>\"CET\"</code>, <code>\"EST\"</code>, <code>\"Japan\"</code>, <code>\"Etc/GMT+5\"</code>. Offsets such as <code>\"+02:00\"</code> and the letter <code>\"Z\"</code> are not zones.</li><li>Several names can designate the same zone: <code>\"Asia/Kathmandu\"</code> and <code>\"Asia/Katmandu\"</code>.</li><li>It takes no argument: <code>DATE_TIMEZONES(1)</code> fails with <code>DATE_TIMEZONES requires 0 argument(s)</code>.</li><li>The array is built again at each call. In a loop, put it in a variable with <a href=\"/docs/sdbql/let\">LET</a> first.</li></ul>",
+ "examples": [
+  {
+   "title": "How many zones, and the first ones",
+   "text_html": "",
+   "query": "LET zones = DATE_TIMEZONES()\nRETURN { count: LENGTH(zones), first: SLICE(zones, 0, 3) }",
+   "bind": [],
+   "result": "{\n  \"count\": 597,\n  \"first\": [\"Africa/Abidjan\", \"Africa/Accra\", \"Africa/Addis_Ababa\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Is this a zone the server knows?",
+   "text_html": "<p>A check to run before saving a zone typed or sent by a client.</p>",
+   "query": "LET zones = DATE_TIMEZONES()\nFOR candidate IN [\"Europe/Paris\", \"Paris\", \"europe/paris\", \"UTC\", \"+02:00\"]\n  RETURN { candidate, valid: candidate IN zones }",
+   "bind": [],
+   "result": "[\n  {\"candidate\": \"Europe/Paris\", \"valid\": true},\n  {\"candidate\": \"Paris\", \"valid\": false},\n  {\"candidate\": \"europe/paris\", \"valid\": false},\n  {\"candidate\": \"UTC\", \"valid\": true},\n  {\"candidate\": \"+02:00\", \"valid\": false}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The zones of a region, with their offset on a given day",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a> with <code>%:z</code> gives the offset each zone had on 1 July 2024.</p>",
+   "query": "FOR zone IN DATE_TIMEZONES()\n  FILTER STARTS_WITH(zone, \"Australia/\")\n  LIMIT 6\n  RETURN { zone, offset: DATE_FORMAT(\"2024-07-01T00:00:00Z\", \"%:z\", zone) }",
+   "bind": [],
+   "result": "[\n  {\"offset\": \"+10:00\", \"zone\": \"Australia/ACT\"},\n  {\"offset\": \"+09:30\", \"zone\": \"Australia/Adelaide\"},\n  {\"offset\": \"+10:00\", \"zone\": \"Australia/Brisbane\"},\n  {\"offset\": \"+09:30\", \"zone\": \"Australia/Broken_Hill\"},\n  {\"offset\": \"+10:00\", \"zone\": \"Australia/Canberra\"},\n  {\"offset\": \"+10:00\", \"zone\": \"Australia/Currie\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Zones per region",
+   "text_html": "",
+   "query": "FOR zone IN DATE_TIMEZONES()\n  COLLECT region = SPLIT(zone, \"/\")[0] WITH COUNT INTO n\n  SORT n DESC\n  LIMIT 4\n  RETURN { region, zones: n }",
+   "bind": [],
+   "result": "[\n  {\"region\": \"America\", \"zones\": 169},\n  {\"region\": \"Asia\", \"zones\": 99},\n  {\"region\": \"Europe\", \"zones\": 64},\n  {\"region\": \"Africa\", \"zones\": 54}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_TIMEZONE",
+   "href": "/docs/sdbql/functions/date_timezone",
+   "summary": "Returns the name of the time zone the server runs in.",
+   "summary_html": "Returns the name of the time zone the server runs in."
+  },
+  {
+   "name": "DATE_UTCTOLOCAL",
+   "href": "/docs/sdbql/functions/date_utctolocal",
+   "summary": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset.",
+   "summary_html": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset."
+  },
+  {
+   "name": "DATE_LOCALTOUTC",
+   "href": "/docs/sdbql/functions/date_localtoutc",
+   "summary": "Reads a date as a local time in a time zone and returns the instant in UTC.",
+   "summary_html": "Reads a date as a local time in a time zone and returns the instant in UTC."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  }
+ ],
+ "prev": {
+  "name": "DATE_TIMEZONE",
+  "href": "/docs/sdbql/functions/date_timezone"
+ },
+ "next": {
+  "name": "DATE_TRUNC",
+  "href": "/docs/sdbql/functions/date_trunc"
+ }
+}

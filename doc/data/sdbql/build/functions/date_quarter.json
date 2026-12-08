@@ -1,0 +1,142 @@
+{
+ "name": "DATE_QUARTER",
+ "slug": "date_quarter",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the quarter of the year of a date, from 1 to 4.",
+ "summary_html": "Returns the quarter of the year of a date, from 1 to 4.",
+ "signatures": [
+  {
+   "text": "DATE_QUARTER(date, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_QUARTER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. The quarter is then the one on the calendar of that zone."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "A whole number from 1 to 4. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the calendar quarter in which <code>date</code> falls: <code>1</code> for January to March, <code>2</code> for April to June, <code>3</code> for July to September, <code>4</code> for October to December.</p>\n<p>The quarter is read in UTC unless you pass a <code>timezone</code>, which changes the answer only in the hours around the start of a quarter.</p>\n<p>Quarters always start in January. For a fiscal year that starts in another month, shift the date back by that many months first: with a year that starts in April, <code>DATE_QUARTER(DATE_SUBTRACT(date, 3, \"months\"))</code>. The number carries no year, so group by <a class=\"ref\" href=\"/docs/sdbql/functions/date_year\"><code>DATE_YEAR</code></a> and <code>DATE_QUARTER</code> together when the data spans several years.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> for <code>timezone</code> means UTC.</li><li>A date that cannot be read fails the query: <code>Invalid date string '…'</code>. A boolean, an array or an object fails with <code>Date must be a timestamp or date string</code>.</li><li>A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000. <code>DATE_QUARTER(2)</code> is not the second quarter; it is <code>1</code>, the quarter of 1 January 1970.</li><li>Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: the quarter is the UTC one unless <code>timezone</code> is given.</li><li><code>timezone</code> is an IANA name in its exact spelling: <code>\"+02:00\"</code>, <code>\"Paris\"</code> and <code>\"europe/paris\"</code> fail with <code>unknown timezone '…'</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> lists the names.</li><li>The date functions have no quarter unit: <code>DATE_TRUNC(date, \"quarter\")</code> and <code>DATE_ADD(date, 1, \"quarter\")</code> fail. Add three months, and build the first day of a quarter from the year and <code>(DATE_QUARTER(date) - 1) * 3 + 1</code> as the month.</li></ul>",
+ "examples": [
+  {
+   "title": "The last day of a quarter and the first of the next",
+   "text_html": "",
+   "query": "RETURN [DATE_QUARTER(\"2024-03-31\"), DATE_QUARTER(\"2024-04-01\"), DATE_QUARTER(\"2024-12-31\")]",
+   "bind": [],
+   "result": "[1, 2, 4]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Signups per quarter",
+   "text_html": "<p>Customers of the sample shop by the quarter in which they joined.</p>",
+   "query": "FOR c IN customers\n  COLLECT year = DATE_YEAR(c.joined_at), quarter = DATE_QUARTER(c.joined_at) WITH COUNT INTO signups\n  SORT year, quarter\n  RETURN { quarter: CONCAT(year, \"-Q\", quarter), signups }",
+   "bind": [],
+   "result": "[\n  {\"quarter\": \"2022-Q4\", \"signups\": 1},\n  {\"quarter\": \"2023-Q1\", \"signups\": 1},\n  {\"quarter\": \"2023-Q3\", \"signups\": 1},\n  {\"quarter\": \"2024-Q1\", \"signups\": 1},\n  {\"quarter\": \"2024-Q2\", \"signups\": 1},\n  {\"quarter\": \"2024-Q3\", \"signups\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Orders and revenue per quarter",
+   "text_html": "<p>Every order of the sample shop was placed in November or December 2024, so there is one row.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status != \"cancelled\"\n  COLLECT year = DATE_YEAR(o.placed_at), quarter = DATE_QUARTER(o.placed_at)\n    AGGREGATE orders = COUNT(1), revenue = SUM(o.total)\n  RETURN { year, quarter, orders, revenue: ROUND(revenue, 2) }",
+   "bind": [],
+   "result": "[\n  {\"orders\": 9, \"quarter\": 4, \"revenue\": 159.8, \"year\": 2024}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A fiscal year that starts in April",
+   "text_html": "<p>Moving the date back three months makes April the first month.</p>",
+   "query": "FOR d IN [\"2024-02-15\", \"2024-04-15\", \"2024-12-31\"]\n  RETURN { date: d, calendar: DATE_QUARTER(d), fiscal: DATE_QUARTER(DATE_SUBTRACT(d, 3, \"months\")) }",
+   "bind": [],
+   "result": "[\n  {\"calendar\": 1, \"date\": \"2024-02-15\", \"fiscal\": 4},\n  {\"calendar\": 2, \"date\": \"2024-04-15\", \"fiscal\": 1},\n  {\"calendar\": 4, \"date\": \"2024-12-31\", \"fiscal\": 3}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The last evening of March, in UTC and in Paris",
+   "text_html": "",
+   "query": "RETURN {\n  utc: DATE_QUARTER(\"2024-03-31T23:30:00Z\"),\n  paris: DATE_QUARTER(\"2024-03-31T23:30:00Z\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\"paris\": 2, \"utc\": 1}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_MONTH",
+   "href": "/docs/sdbql/functions/date_month",
+   "summary": "Returns the month of a date as a number from 1 (January) to 12 (December).",
+   "summary_html": "Returns the month of a date as a number from 1 (January) to 12 (December)."
+  },
+  {
+   "name": "DATE_YEAR",
+   "href": "/docs/sdbql/functions/date_year",
+   "summary": "Returns the year of a date as a number.",
+   "summary_html": "Returns the year of a date as a number."
+  },
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "DATE_SUBTRACT",
+   "href": "/docs/sdbql/functions/date_subtract",
+   "summary": "Subtracts an amount of time from a date and returns the new date.",
+   "summary_html": "Subtracts an amount of time from a date and returns the new date."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  }
+ ],
+ "prev": {
+  "name": "DATE_PARSE",
+  "href": "/docs/sdbql/functions/date_parse"
+ },
+ "next": {
+  "name": "DATE_ROUND",
+  "href": "/docs/sdbql/functions/date_round"
+ }
+}

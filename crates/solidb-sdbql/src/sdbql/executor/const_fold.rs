@@ -106,7 +106,17 @@ pub const PURE_FUNCTIONS: &[&str] = &[
     "GEO_POLYGON", "GEO_MULTIPOINT", "GEO_MULTILINESTRING", "GEO_MULTIPOLYGON", "GEO_CONTAINS",
     "GEO_INTERSECTS", "GEO_IN_RANGE", "GEO_AREA",
     // vectors (pure maths on literal vectors)
-    "VECTOR_SIMILARITY", "VECTOR_NORMALIZE", "VECTOR_DISTANCE",
+    "VECTOR_SIMILARITY", "VECTOR_NORMALIZE", "VECTOR_DISTANCE", "VECTOR_AVG", "MMR",
+    // statistics of pairs, events and series
+    "CORR", "COVAR_POP", "COVAR_SAMP", "REGR_SLOPE", "REGR_INTERCEPT", "REGR_R2",
+    "FUNNEL", "RETENTION", "LTTB", "TIME_WEIGHTED_AVG", "ZSCORE",
+    // more geometry
+    "GEO_CENTROID", "GEO_BBOX", "GEO_LENGTH", "GEO_BEARING", "GEOHASH_ENCODE", "GEOHASH_DECODE",
+    // more text, validators and membership (never CRON_NEXT / CRON_MATCHES:
+    // without a date they read the clock)
+    "TEXT_CHUNK", "STRIP_HTML", "JARO_WINKLER", "SNAKE_CASE", "CAMEL_CASE", "KEBAB_CASE",
+    "FORMAT", "NUMBER_TO_WORDS", "REGEX_COUNT", "IS_VAT", "IS_BIC", "IS_NIR", "HOLIDAYS",
+    "CONTAINS_ANY", "CONTAINS_ALL", "HMAC_SHA512",
 ];
 
 /// True when `name` (case-insensitively) is on [`PURE_FUNCTIONS`] and takes
@@ -527,6 +537,9 @@ mod tests {
             "HYBRID_SEARCH",
             "SEARCH_INDEX",
             "EMBED",
+            "EXTRACT",
+            "LLM",
+            "CLASSIFY",
             "RERANK",
             "CURRENT_USER",
             "CURRENT_ROLES",
@@ -537,7 +550,14 @@ mod tests {
             "SLEEP",
             "ARGON2_HASH",
             "ARGON2_VERIFY",
+            "BCRYPT_VERIFY",
             "HUMAN_TIME",
+            "CRON_NEXT",
+            "CRON_MATCHES",
+            "CONNECTED_COMPONENTS",
+            "BETWEENNESS",
+            "CLOSENESS",
+            "TRIANGLE_COUNT",
             "RANGE",
             "REPEAT",
             "NEIGHBORS",

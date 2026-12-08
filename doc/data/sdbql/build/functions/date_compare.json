@@ -1,0 +1,181 @@
+{
+ "name": "DATE_COMPARE",
+ "slug": "date_compare",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Tells which of two dates is earlier, or whether they have the same year, month, day or other parts.",
+ "summary_html": "Tells which of two dates is earlier, or whether they have the same year, month, day or other parts.",
+ "signatures": [
+  {
+   "text": "DATE_COMPARE(date1, date2)",
+   "html": "<span class=\"sg-fn\">DATE_COMPARE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date1\">date1</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"date2\">date2</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "DATE_COMPARE(date1, date2, unit_start, unit_end?)",
+   "html": "<span class=\"sg-fn\">DATE_COMPARE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date1\">date1</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"date2\">date2</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"unit_start\">unit_start</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"unit_end\">unit_end</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date1",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "date2",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The date to compare it with, in any of the same forms."
+  },
+  {
+   "name": "unit_start",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The largest part to compare, one of the units in the table above."
+  },
+  {
+   "name": "unit_end",
+   "type": "string",
+   "optional": true,
+   "default": "unit_start",
+   "desc_html": "The smallest part to compare. Every part from <code>unit_start</code> down to this one must be equal."
+  }
+ ],
+ "returns": {
+  "type": "number | boolean | null",
+  "desc_html": "<code>-1</code>, <code>0</code> or <code>1</code> with two arguments; <code>true</code> or <code>false</code> with a unit. <code>null</code> when either date is <code>null</code>."
+ },
+ "description_html": "<p>With two arguments, returns <code>-1</code> when <code>date1</code> is before <code>date2</code>, <code>0</code> when they are the same instant, and <code>1</code> when it is after. Instants are compared, not text: <code>\"2024-06-01T02:00:00+02:00\"</code> and <code>\"2024-06-01T00:00:00Z\"</code> are equal, and a timestamp can be compared with a date written as text.</p>\n<p>With a unit, returns <code>true</code> when the two dates have the same value for that part, and looks at nothing else: <code>\"day\"</code> asks whether both fall on the same day number of a month, whatever the month and the year. A second unit makes a range: every part from <code>unit_start</code> down to <code>unit_end</code> must be equal. <code>\"year\", \"day\"</code> is the same calendar day, <code>\"year\", \"month\"</code> the same month of the same year, <code>\"month\", \"day\"</code> an anniversary, and <code>\"hour\", \"minute\"</code> the same time of day.</p>\n<table><thead><tr><th>Unit</th><th>Accepted spellings</th><th>Part compared</th></tr></thead><tbody><tr><td>year</td><td><code>\"y\"</code>, <code>\"year\"</code>, <code>\"years\"</code></td><td>the year</td></tr><tr><td>month</td><td><code>\"m\"</code>, <code>\"month\"</code>, <code>\"months\"</code></td><td>the month, 1 to 12</td></tr><tr><td>day</td><td><code>\"d\"</code>, <code>\"day\"</code>, <code>\"days\"</code></td><td>the day of the month, 1 to 31</td></tr><tr><td>hour</td><td><code>\"h\"</code>, <code>\"hour\"</code>, <code>\"hours\"</code></td><td>the hour, 0 to 23</td></tr><tr><td>minute</td><td><code>\"i\"</code>, <code>\"minute\"</code>, <code>\"minutes\"</code></td><td>the minute, 0 to 59</td></tr><tr><td>second</td><td><code>\"s\"</code>, <code>\"second\"</code>, <code>\"seconds\"</code></td><td>the second, 0 to 59</td></tr><tr><td>millisecond</td><td><code>\"f\"</code>, <code>\"ms\"</code>, <code>\"millisecond\"</code>, <code>\"milliseconds\"</code></td><td>the milliseconds, 0 to 999</td></tr></tbody></table>\n<p>Units are not case-sensitive. <code>\"m\"</code> is a month; a minute is <code>\"i\"</code>. The parts are those of the date in UTC, and there is no <code>timezone</code> argument: to compare on a local calendar, pass both dates through <a class=\"ref\" href=\"/docs/sdbql/functions/date_utctolocal\"><code>DATE_UTCTOLOCAL</code></a> first.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date1</code> or <code>date2</code> gives <code>null</code>, in both forms. The dates are tested for <code>null</code> before anything else is read: <code>DATE_COMPARE(null, \"nope\", \"bogus\")</code> is <code>null</code>, not an error.</li><li><code>null</code> for <code>unit_end</code> is the same as leaving it out. <code>null</code> or a number for <code>unit_start</code> fails with <code>DATE_COMPARE: unit must be a string</code>.</li><li>There is no week and no quarter. <code>\"week\"</code> fails with <code>DATE_COMPARE: units are y, m, d, h, i, s, f</code>, and any other word with <code>DATE_COMPARE: unknown unit 'quarter' (y, m, w, d, h, i, s, f)</code>. For the same week, compare <code>DATE_TRUNC(date, \"week\")</code> of both dates.</li><li><code>unit_end</code> may not be a larger unit than <code>unit_start</code>: the error names the arguments as AQL does, <code>DATE_COMPARE: unitRangeEnd must not be larger than unitRangeStart</code>.</li><li>A date that cannot be read fails the query: <code>Invalid date string '…'</code>. A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.</li><li>ISO 8601 text written in one zone and with one precision already sorts in date order, and <code>a &lt; b</code> on the text is enough. The two-argument form is for values that are not: mixed offsets, dates without a time next to full ones, numbers next to text.</li><li>The form with units is the one AQL has. The two-argument form does not exist in AQL, whose <code>DATE_COMPARE</code> always takes a unit.</li><li>To know how far apart two dates are, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_diff\"><code>DATE_DIFF</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Earlier, later, the same instant",
+   "text_html": "<p>The third pair is one instant written with two offsets.</p>",
+   "query": "RETURN [\n  DATE_COMPARE(\"2024-01-01\", \"2024-06-01\"),\n  DATE_COMPARE(\"2024-06-01\", \"2024-01-01\"),\n  DATE_COMPARE(\"2024-06-01T02:00:00+02:00\", \"2024-06-01T00:00:00Z\")\n]",
+   "bind": [],
+   "result": "[-1, 1, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One unit compares one part, two units a range",
+   "text_html": "<p>The same day of March, a year apart and at different hours.</p>",
+   "query": "LET a = \"2024-03-14T09:30:00Z\"\nLET b = \"2023-03-14T18:00:00Z\"\nRETURN {\n  day: DATE_COMPARE(a, b, \"day\"),\n  month_to_day: DATE_COMPARE(a, b, \"month\", \"day\"),\n  year_to_day: DATE_COMPARE(a, b, \"year\", \"day\"),\n  year: DATE_COMPARE(a, b, \"year\")\n}",
+   "bind": [],
+   "result": "{\"day\": true, \"month_to_day\": true, \"year\": false, \"year_to_day\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders placed on a given day",
+   "text_html": "<p>From the year down to the day: the same calendar day, at any time.</p>",
+   "query": "FOR o IN orders\n  FILTER DATE_COMPARE(o.placed_at, @day, \"year\", \"day\")\n  SORT o.placed_at\n  RETURN { order: o._key, placed_at: o.placed_at }",
+   "bind": [
+    {
+     "name": "day",
+     "value": "\"2024-12-06\""
+    }
+   ],
+   "result": "[\n  {\"order\": \"o9\", \"placed_at\": \"2024-12-06T11:45:00Z\"},\n  {\"order\": \"o10\", \"placed_at\": \"2024-12-06T13:20:00Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Whose signup anniversary is today",
+   "text_html": "<p>From the month down to the day, the year is left out.</p>",
+   "query": "FOR c IN customers\n  FILTER DATE_COMPARE(c.joined_at, @today, \"month\", \"day\")\n  RETURN { name: c.name, joined_at: c.joined_at }",
+   "bind": [
+    {
+     "name": "today",
+     "value": "\"2025-03-14\""
+    }
+   ],
+   "result": "[\n  {\"joined_at\": \"2023-03-14T09:30:00Z\", \"name\": \"Ada Morel\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Parts are compared in UTC",
+   "text_html": "<p>Both dates are written as 15 March in Paris, but the first one is still 14 March in UTC. Converting them to local time first compares the days people saw.</p>",
+   "query": "LET a = \"2024-03-15T00:30:00+01:00\"\nLET b = \"2024-03-15T10:00:00+01:00\"\nRETURN {\n  in_utc: DATE_COMPARE(a, b, \"year\", \"day\"),\n  in_paris: DATE_COMPARE(\n    DATE_UTCTOLOCAL(a, \"Europe/Paris\"),\n    DATE_UTCTOLOCAL(b, \"Europe/Paris\"),\n    \"year\", \"day\"\n  )\n}",
+   "bind": [],
+   "result": "{\"in_paris\": true, \"in_utc\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The larger unit comes first",
+   "text_html": "",
+   "query": "RETURN DATE_COMPARE(\"2024-03-14\", \"2024-03-20\", \"day\", \"year\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_COMPARE: unitRangeEnd must not be larger than unitRangeStart",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  },
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "DATE_OVERLAPS",
+   "href": "/docs/sdbql/functions/date_overlaps",
+   "summary": "Tells whether two periods of time have at least one instant in common.",
+   "summary_html": "Tells whether two periods of time have at least one instant in common."
+  },
+  {
+   "name": "DATE_UTCTOLOCAL",
+   "href": "/docs/sdbql/functions/date_utctolocal",
+   "summary": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset.",
+   "summary_html": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset."
+  },
+  {
+   "name": "DATE_DAY",
+   "href": "/docs/sdbql/functions/date_day",
+   "summary": "Returns the day of the month of a date, from 1 to 31.",
+   "summary_html": "Returns the day of the month of a date, from 1 to 31."
+  }
+ ],
+ "prev": {
+  "name": "DATE_BUSINESS_DAYS",
+  "href": "/docs/sdbql/functions/date_business_days"
+ },
+ "next": {
+  "name": "DATE_DAY",
+  "href": "/docs/sdbql/functions/date_day"
+ }
+}

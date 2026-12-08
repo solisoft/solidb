@@ -1,0 +1,101 @@
+name = "IPV4_TO_NUMBER"
+category = "validation"
+signature = "IPV4_TO_NUMBER(address)"
+summary = "Returns the 32-bit number of an IPv4 address written in dotted form."
+see_also = ["IPV4_FROM_NUMBER", "IS_IPV4", "CIDR_CONTAINS", "BIT_AND"]
+
+description = '''
+Reads `address` as four numbers `a.b.c.d` and returns `a × 16777216 + b × 65536 + c × 256 + d`, an integer from 0 (`0.0.0.0`) to 4294967295 (`255.255.255.255`). Anything that is not a strict IPv4 address gives `null`.
+
+As numbers, addresses sort and compare the way networks are laid out: `10.0.0.9` comes before `10.0.0.10`, which text order gets wrong, and "between two addresses" becomes a comparison of two numbers. A mask is applied with [[BIT_AND]]. [[IPV4_FROM_NUMBER]] turns the result back into text.
+
+The address is read as [[IS_IPV4]] reads it: four parts from 0 to 255, no leading zero, nothing around. To test whether an address is in a network written as `10.0.0.0/8`, [[CIDR_CONTAINS]] does it in one call and handles IPv6 too.
+'''
+
+notes = '''
+- `null`, a number, any other type, an IPv6 address and text that is not an address all give `null`, never an error.
+- A `null` compares lower than every number, so `IPV4_TO_NUMBER(x) <= limit` is `true` when `x` is not an address. Test the result against `null` first in a range check.
+- The text is read as it stands: a space, a port or a prefix length (`10.0.0.0/8`) gives `null`.
+- It takes exactly one argument; otherwise the query fails with `IPV4_TO_NUMBER requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "address"
+type = "string"
+desc = "An IPv4 address in dotted form, such as `\"192.168.1.10\"`."
+
+[returns]
+type = "number | null"
+desc = "The address as an integer from 0 to 4294967295. `null` when `address` is not a strict IPv4 address."
+
+[[examples]]
+title = "One address as a number"
+query = '''
+RETURN IPV4_TO_NUMBER("127.0.0.1")
+'''
+result = '''
+2130706433
+'''
+
+[[examples]]
+title = "Sort addresses in network order"
+text = "Sorted as text, `10.0.0.10` comes before `10.0.0.9` and `9.255.0.1` comes last."
+query = '''
+FOR ip IN ["10.0.0.9", "192.168.1.1", "10.0.0.10", "9.255.0.1"]
+  SORT IPV4_TO_NUMBER(ip)
+  RETURN ip
+'''
+result = '''
+["9.255.0.1", "10.0.0.9", "10.0.0.10", "192.168.1.1"]
+'''
+
+[[examples]]
+title = "Addresses inside a range"
+text = "The `n != null` test matters: without it, the line that is not an address would pass `n <= last`, because `null` is lower than any number."
+query = '''
+LET first = IPV4_TO_NUMBER("192.168.1.10")
+LET last = IPV4_TO_NUMBER("192.168.1.20")
+FOR ip IN ["192.168.1.9", "192.168.1.15", "192.168.1.100", "unknown"]
+  LET n = IPV4_TO_NUMBER(ip)
+  RETURN { ip, in_range: n != null AND n >= first AND n <= last }
+'''
+result = '''
+[
+  {"in_range": false, "ip": "192.168.1.9"},
+  {"in_range": true, "ip": "192.168.1.15"},
+  {"in_range": false, "ip": "192.168.1.100"},
+  {"in_range": false, "ip": "unknown"}
+]
+'''
+
+[[examples]]
+title = "The network an address belongs to, from its mask"
+query = '''
+LET address = IPV4_TO_NUMBER("192.168.1.77")
+LET mask = IPV4_TO_NUMBER("255.255.255.0")
+RETURN IPV4_FROM_NUMBER(BIT_AND(address, mask))
+'''
+result = '''
+"192.168.1.0"
+'''
+
+[[examples]]
+title = "What is not a strict IPv4 address"
+query = '''
+RETURN {
+  leading_zero: IPV4_TO_NUMBER("192.168.1.010"),
+  ipv6: IPV4_TO_NUMBER("::1"),
+  network: IPV4_TO_NUMBER("10.0.0.0/8"),
+  number: IPV4_TO_NUMBER(42),
+  missing: IPV4_TO_NUMBER(null)
+}
+'''
+result = '''
+{
+  "ipv6": null,
+  "leading_zero": null,
+  "missing": null,
+  "network": null,
+  "number": null
+}
+'''

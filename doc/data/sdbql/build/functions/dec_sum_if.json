@@ -1,0 +1,114 @@
+{
+ "name": "DEC_SUM_IF",
+ "slug": "dec_sum_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.3.0",
+ "summary": "Adds up decimals written as text over the rows of a group where a condition is truthy, exactly.",
+ "summary_html": "Adds up decimals written as text over the rows of a group where a condition is truthy, exactly.",
+ "signatures": [
+  {
+   "text": "DEC_SUM_IF(value, condition)",
+   "html": "<span class=\"sg-fn\">DEC_SUM_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to add, as text, or an integer. <code>null</code> is skipped."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Read on the same row. The row is added when it is truthy."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "The exact total, as text. <code>\"0\"</code> when no row passes."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE total = DEC_SUM_IF(value, condition)</code>, adds the decimals in <code>value</code> over the rows of the group whose <code>condition</code> is truthy, as <a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum\"><code>DEC_SUM</code></a> would over those rows alone. The total is exact and comes back as text: <code>\"47.40\"</code>, never <code>47.399999999999999</code>. When no row passes, it is <code>\"0\"</code>.</p>\n<p><code>value</code> is a decimal written as text (<code>\"19.90\"</code>, <code>\"-3\"</code>) or an integer; <code>null</code> is skipped. A float, or text that is not a decimal, fails the whole query when its row passes the condition: amounts kept as floats have already lost their exact value. The total keeps the most digits after the point any value had.</p>\n<p>It is the aggregate for money: the paid revenue next to the whole revenue, per store or per month, in one <code>COLLECT</code>. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>DEC_SUM_IF</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: DEC_SUM_IF</code>, and there is no window form.</li><li>It takes exactly two arguments, both read on every row: one alone is refused with <code>The aggregate DEC_SUM_IF takes two arguments</code>.</li><li>A row that fails the condition is not read: text that is not a decimal there does not fail the query.</li><li>The error message names <code>DEC_SUM</code>, not <code>DEC_SUM_IF</code>: <code>DEC_SUM: 32.3 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(32.3) to take the float's shortest form</code>.</li><li>A total that needs more than 28 significant digits fails the query.</li></ul>",
+ "examples": [
+  {
+   "title": "Paid revenue per store, to the cent",
+   "text_html": "<p><code>amount</code> is the order total kept as decimal text. Madrid has no paid order.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE revenue = DEC_SUM(o.amount),\n            paid = DEC_SUM_IF(o.amount, o.status == \"paid\"),\n            paid_float = SUM_IF(o.total, o.status == \"paid\")\n  SORT store\n  RETURN { store, revenue, paid, paid_float }",
+   "bind": [],
+   "result": "[\n  {\n    \"paid\": \"47.40\",\n    \"paid_float\": 47.4,\n    \"revenue\": \"56.90\",\n    \"store\": \"berlin\"\n  },\n  {\"paid\": \"32.30\", \"paid_float\": 32.3, \"revenue\": \"46.30\", \"store\": \"lyon\"},\n  {\"paid\": \"0\", \"paid_float\": 0, \"revenue\": \"8.90\", \"store\": \"madrid\"},\n  {\n    \"paid\": \"47.70\",\n    \"paid_float\": 47.7,\n    \"revenue\": \"64.20\",\n    \"store\": \"paris\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Integers, null, and a bad value on a row that does not pass",
+   "text_html": "",
+   "query": "FOR r IN [{ x: \"1.10\", ok: true }, { x: 2, ok: true }, { x: null, ok: true }, { x: \"n/a\", ok: false }]\n  COLLECT AGGREGATE total = DEC_SUM_IF(r.x, r.ok)\n  RETURN total",
+   "bind": [],
+   "result": "[\"3.10\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A float is refused",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE total = DEC_SUM_IF(o.total, o.status == \"paid\")\n  RETURN total",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_SUM: 32.3 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(32.3) to take the float's shortest form",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_SUM",
+   "href": "/docs/sdbql/functions/dec_sum",
+   "summary": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+   "summary_html": "Adds up decimals written as text, exactly: the members of an array or the rows of a group."
+  },
+  {
+   "name": "SUM_IF",
+   "href": "/docs/sdbql/functions/sum_if",
+   "summary": "Adds up value over the rows of a group where a condition is truthy.",
+   "summary_html": "Adds up <code>value</code> over the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "DEC_ADD",
+   "href": "/docs/sdbql/functions/dec_add",
+   "summary": "Adds two or more decimals written as text, exactly, and returns the sum as text.",
+   "summary_html": "Adds two or more decimals written as text, exactly, and returns the sum as text."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  }
+ ],
+ "prev": {
+  "name": "COUNT_IF",
+  "href": "/docs/sdbql/functions/count_if"
+ },
+ "next": {
+  "name": "GROUPING",
+  "href": "/docs/sdbql/functions/grouping"
+ }
+}

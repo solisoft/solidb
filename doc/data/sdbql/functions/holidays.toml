@@ -1,0 +1,172 @@
+name = "HOLIDAYS"
+category = "date"
+signature = "HOLIDAYS(country, year, options?)"
+summary = "Returns the public holidays of a country in a year, as the dates the business-day functions take."
+see_also = ["DATE_BUSINESS_DAYS", "DATE_ADD_BUSINESS_DAYS", "DATE_YEAR", "DATE_DAYOFWEEK", "DATE_SERIES"]
+
+description = '''
+Returns the public holidays of `country` in `year` as an array of days written `"YYYY-MM-DD"`, in increasing order. That is the form [[DATE_BUSINESS_DAYS]] and [[DATE_ADD_BUSINESS_DAYS]] take as their `holidays`, so the result goes straight into them. `year` may be an array of years, and the result then covers them all, still in order: ask for two years when a period runs past 31 December.
+
+Four calendars are known. The days that move with Easter (Good Friday, Easter Monday, Ascension, Whit Monday) are computed for the year asked.
+
+| Code | Country | Holidays a year |
+|------|---------|-----------------|
+| `"BE"` | Belgium | 10 |
+| `"DE"` | Germany | 9, the days every state has |
+| `"FR"` | France | 11, and 13 with the region `"alsace-moselle"` |
+| `"LU"` | Luxembourg | 11 |
+
+`options` is an object with two keys, both optional. `region` names a part of the country that has days of its own: the only one is `"alsace-moselle"` in France, which adds Good Friday and 26 December. `names: true` returns one object per holiday, `{date, name, local_name}`, in place of the dates: `name` is in English, `local_name` in French or German. A region may also be passed alone, as text: `HOLIDAYS("FR", 2026, "alsace-moselle")`.
+'''
+
+notes = '''
+- `null` for `country` or `year` gives `null`. `null` for `options` is no option.
+- Any other country fails the query, it does not return an empty list: `HOLIDAYS: no calendar for 'US' (known: BE, DE, FR, LU)`. Over stored countries, filter on the four codes first, or one row from elsewhere fails the whole query. The code may be in lower case.
+- For Germany the list holds the nine days common to all states. The days only some states have, such as Corpus Christi or All Saints' Day, are missing, and asking for a region outside France fails with `HOLIDAYS: DE has no regions here`.
+- The calendar is today's, applied to whatever year is asked: `HOLIDAYS("FR", 1900)` lists 8 May. Two changes over time are known: Europe Day (9 May) in Luxembourg from 2019, and Reformation Day (31 October) in Germany in 2017 only.
+- A holiday that falls on a Saturday or a Sunday is listed like the others, and no day is given in exchange: 15 August 2026 is a Saturday.
+- When two holidays fall on the same day, as Ascension did on 1 May 2008 in France, the dates hold that day once and `names: true` returns both.
+- `year` is a whole number from 1583 to 9999. A float is accepted when it is whole: `2026.0`, and what [[ROUND]] returns. Text, a number with a fraction and a year out of range fail with `HOLIDAYS: the year is a number from 1583 to 9999, or an array of them`. [[DATE_YEAR]] gives the year of a date.
+- A year written twice in an array is read once. An array holds 200 years at most, repeats included, or the query fails with `HOLIDAYS: 200 years at most at once`. An empty array gives an empty array.
+- A region is matched whatever its case, with spaces or underscores for the hyphen: `"Alsace Moselle"` is accepted. Another one fails with `HOLIDAYS: unknown region 'corse' of FR (known: alsace-moselle)`.
+- A key other than `region` and `names` fails with `HOLIDAYS: unknown option 'regoin' (known: region, names)`, and a `names` that is not a boolean with `HOLIDAYS: names is true or false`.
+- The days are text without a time or a zone. `"2026-07-14" IN HOLIDAYS("FR", 2026)` tells whether a day is a holiday; cut a stored date to its first ten characters before comparing it.
+'''
+
+[[params]]
+name = "country"
+type = "string"
+desc = 'A two-letter country code: `"BE"`, `"DE"`, `"FR"` or `"LU"`.'
+
+[[params]]
+name = "year"
+type = "number | array"
+desc = "A year such as `2026`, or an array of years."
+
+[[params]]
+name = "options"
+type = "object | string"
+optional = true
+default = "null"
+desc = 'An object with `region` (text) and `names` (boolean), or the region alone as text.'
+
+[returns]
+type = "array | null"
+desc = 'The holidays in increasing order: days as `"YYYY-MM-DD"` text, or `{date, name, local_name}` objects with `names: true`. `null` when `country` or `year` is `null`.'
+
+[[examples]]
+title = "The public holidays of France in 2026"
+query = '''
+RETURN HOLIDAYS("FR", 2026)
+'''
+result = '''
+[
+  "2026-01-01",
+  "2026-04-06",
+  "2026-05-01",
+  "2026-05-08",
+  "2026-05-14",
+  "2026-05-25",
+  "2026-07-14",
+  "2026-08-15",
+  "2026-11-01",
+  "2026-11-11",
+  "2026-12-25"
+]
+'''
+
+[[examples]]
+title = "With their names, in Alsace and Moselle"
+text = "The first four of the year. Good Friday is a holiday in that region only."
+query = '''
+FOR h IN HOLIDAYS("FR", 2026, { region: "alsace-moselle", names: true })
+  FILTER h.date < "2026-05-02"
+  RETURN h
+'''
+result = '''
+[
+  {
+    "date": "2026-01-01",
+    "local_name": "Jour de l'An",
+    "name": "New Year's Day"
+  },
+  {
+    "date": "2026-04-03",
+    "local_name": "Vendredi saint",
+    "name": "Good Friday"
+  },
+  {
+    "date": "2026-04-06",
+    "local_name": "Lundi de Pâques",
+    "name": "Easter Monday"
+  },
+  {
+    "date": "2026-05-01",
+    "local_name": "Fête du Travail",
+    "name": "Labour Day"
+  }
+]
+'''
+
+[[examples]]
+title = "A delivery date five working days after each order"
+text = "Orders of the French stores. Monday 11 November 2024 is a holiday and pushes the first two deliveries back a day. Two years are asked for, so that a delivery in January 2025 skips New Year's Day too."
+query = '''
+LET holidays = HOLIDAYS("FR", [2024, 2025])
+FOR o IN orders
+  FILTER o.store IN ["lyon", "paris"]
+  SORT o.placed_at
+  LIMIT 3
+  RETURN {
+    order: o._key,
+    placed: DATE_FORMAT(o.placed_at, "%a %-d %b"),
+    weekends_only: DATE_FORMAT(DATE_ADD_BUSINESS_DAYS(o.placed_at, 5), "%a %-d %b"),
+    with_holidays: DATE_FORMAT(DATE_ADD_BUSINESS_DAYS(o.placed_at, 5, holidays), "%a %-d %b")
+  }
+'''
+result = '''
+[
+  {
+    "order": "o1",
+    "placed": "Mon 4 Nov",
+    "weekends_only": "Mon 11 Nov",
+    "with_holidays": "Tue 12 Nov"
+  },
+  {
+    "order": "o4",
+    "placed": "Thu 7 Nov",
+    "weekends_only": "Thu 14 Nov",
+    "with_holidays": "Fri 15 Nov"
+  },
+  {
+    "order": "o2",
+    "placed": "Mon 18 Nov",
+    "weekends_only": "Mon 25 Nov",
+    "with_holidays": "Mon 25 Nov"
+  }
+]
+'''
+
+[[examples]]
+title = "Working days of 2026 in each country"
+text = "2026 has 261 weekdays. A holiday on a Saturday or a Sunday takes nothing away: Luxembourg has eleven holidays and loses seven days."
+query = '''
+FOR country IN ["BE", "DE", "FR", "LU"]
+  LET days = HOLIDAYS(country, 2026)
+  RETURN { country, holidays: LENGTH(days), working_days: DATE_BUSINESS_DAYS("2026-01-01", "2027-01-01", days) }
+'''
+result = '''
+[
+  {"country": "BE", "holidays": 10, "working_days": 253},
+  {"country": "DE", "holidays": 9, "working_days": 254},
+  {"country": "FR", "holidays": 11, "working_days": 252},
+  {"country": "LU", "holidays": 11, "working_days": 254}
+]
+'''
+
+[[examples]]
+title = "A country it has no calendar for"
+query = '''
+RETURN HOLIDAYS("US", 2026)
+'''
+error = "Query execution error: HOLIDAYS: no calendar for 'US' (known: BE, DE, FR, LU)"

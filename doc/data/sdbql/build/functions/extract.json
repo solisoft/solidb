@@ -1,0 +1,127 @@
+{
+ "name": "EXTRACT",
+ "slug": "extract",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Asks the configured LLM to read a text and return the fields a schema describes, as an object; null when no LLM answers.",
+ "summary_html": "Asks the configured LLM to read a text and return the fields a schema describes, as an object; null when no LLM answers.",
+ "signatures": [
+  {
+   "text": "EXTRACT(text, schema)",
+   "html": "<span class=\"sg-fn\">EXTRACT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"schema\">schema</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to read."
+  },
+  {
+   "name": "schema",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A description of the fields to return, usually an object of field names and types. Passed to the model as JSON."
+  }
+ ],
+ "returns": {
+  "type": "any | null",
+  "desc_html": "The parsed answer of the model, usually an object. <code>null</code> when no provider is configured, the call fails or the answer is not JSON."
+ },
+ "description_html": "<p>Sends <code>text</code> and <code>schema</code> to the chat model of the default provider with the instruction to return a JSON object matching the schema, parses the answer and returns it. <code>schema</code> is shown to the model as JSON, so its form is up to you: <code>{customer: \"string\", copies: \"number\"}</code> reads well. Code fences around the answer are stripped before parsing.</p>\n<p>The provider is the <code>NL_DEFAULT_PROVIDER</code> setting, else <code>anthropic</code>; its key and model come from the <code>_env</code> collection of the current database, then of <code>_system</code>, then from the server's environment (<code>ANTHROPIC_API_KEY</code> and <code>ANTHROPIC_MODEL</code>, <code>OPENAI_API_KEY</code> and <code>OPENAI_MODEL</code>, <code>GEMINI_API_KEY</code>, or <code>OLLAMA_URL</code> and <code>OLLAMA_MODEL</code>). Unlike <a class=\"ref\" href=\"/docs/sdbql/functions/embed\"><code>EMBED</code></a>, <code>EXTRACT</code> takes no options: the provider cannot be chosen per call.</p>\n<p><code>EXTRACT</code> never fails for want of a model: with no provider configured, an unreachable one, or an answer that is not JSON, it returns <code>null</code>. Test for <code>null</code> before using the result. Nothing checks that the answer matches <code>schema</code>. For values a pattern can find, <a class=\"ref\" href=\"/docs/sdbql/functions/regex_extract\"><code>REGEX_EXTRACT</code></a> is exact and local. See <a href=\"/docs/graph-rag\">Graph RAG</a> for the LLM settings.</p>",
+ "notes_html": "<ul><li>Exactly two arguments: anything else fails with <code>EXTRACT requires text, schema</code>.</li><li>A <code>text</code> that is not a string is sent as an empty text; <code>schema</code> may be any value.</li><li>The answer can be any JSON value the model returns, an array or a number as well as an object.</li><li>Every call is a round trip to the provider; inside a <a href=\"/docs/sdbql/for\">FOR</a> loop, one per row. The query cache never keeps a query that calls <code>EXTRACT</code>.</li><li><code>EXTRACT</code> here is not SQL's <code>EXTRACT(YEAR FROM date)</code>: for parts of a date, see <a class=\"ref\" href=\"/docs/sdbql/functions/date_year\"><code>DATE_YEAR</code></a> and its neighbours.</li></ul>",
+ "examples": [
+  {
+   "title": "Without a provider configured",
+   "text_html": "<p>The docs server has no LLM: the call returns <code>null</code> instead of failing.</p>",
+   "query": "RETURN EXTRACT(\"Ada ordered 3 copies of Dune, to be shipped to Lyon.\", { customer: \"string\", copies: \"number\", title: \"string\", city: \"string\" })",
+   "bind": [],
+   "result": "null",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "With a provider",
+   "text_html": "<p>With <code>ANTHROPIC_API_KEY</code> in <code>_env</code>. A model answers in its own words: the exact values can differ from one model to another.</p>",
+   "query": "RETURN EXTRACT(\"Ada ordered 3 copies of Dune, to be shipped to Lyon.\", { customer: \"string\", copies: \"number\", title: \"string\", city: \"string\" })",
+   "bind": [],
+   "result": "{\"city\": \"Lyon\", \"copies\": 3, \"customer\": \"Ada\", \"title\": \"Dune\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "needs an LLM provider, which the docs server does not have",
+   "uses": []
+  },
+  {
+   "title": "Fall back when the model does not answer",
+   "text_html": "",
+   "query": "LET found = EXTRACT(\"Ben wants Foundation\", { customer: \"string\", title: \"string\" })\nRETURN found == null ? { customer: null, title: null, extracted: false } : MERGE(found, { extracted: true })",
+   "bind": [],
+   "result": "{\"customer\": null, \"extracted\": false, \"title\": null}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One argument",
+   "text_html": "",
+   "query": "RETURN EXTRACT(\"Ada ordered 3 copies of Dune.\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: EXTRACT requires text, schema",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "EMBED",
+   "href": "/docs/sdbql/functions/embed",
+   "summary": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider.",
+   "summary_html": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider."
+  },
+  {
+   "name": "CITE",
+   "href": "/docs/sdbql/functions/cite",
+   "summary": "Finds which sources share words with an answer, with the share of the answer's words each one contains.",
+   "summary_html": "Finds which sources share words with an answer, with the share of the answer's words each one contains."
+  },
+  {
+   "name": "GROUNDED",
+   "href": "/docs/sdbql/functions/grounded",
+   "summary": "Scores how many sources share words with an answer, from 0 to 1, with the supporting sources.",
+   "summary_html": "Scores how many sources share words with an answer, from 0 to 1, with the supporting sources."
+  },
+  {
+   "name": "REGEX_EXTRACT",
+   "href": "/docs/sdbql/functions/regex_extract",
+   "summary": "Returns the first match of a regular expression in a text, or one capture group of that match.",
+   "summary_html": "Returns the first match of a regular expression in a text, or one capture group of that match."
+  },
+  {
+   "name": "JSON_PARSE",
+   "href": "/docs/sdbql/functions/json_parse",
+   "summary": "Reads a JSON text and returns the value it holds, or null when the text is not valid JSON.",
+   "summary_html": "Reads a JSON text and returns the value it holds, or <code>null</code> when the text is not valid JSON."
+  }
+ ],
+ "prev": {
+  "name": "DROP_GRAPH",
+  "href": "/docs/sdbql/functions/drop_graph"
+ },
+ "next": {
+  "name": "GRAPH_INFO",
+  "href": "/docs/sdbql/functions/graph_info"
+ }
+}

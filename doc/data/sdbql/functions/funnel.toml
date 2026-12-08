@@ -1,0 +1,157 @@
+name = "FUNNEL"
+category = "timeseries"
+signature = "FUNNEL(events, steps, window?, options?)"
+summary = "Counts how many actors reach each step of a sequence of events, in order and within a time window."
+see_also = ["RETENTION", "MATCH_SEQ", "SESSIONIZE", "COUNT_DISTINCT"]
+
+description = '''
+Follows each actor through `steps` and returns one object per step, in the order of `steps`:
+
+| Field | Holds |
+|-------|-------|
+| `step` | the step, as given |
+| `index` | its place in `steps`, from 1 |
+| `count` | how many actors reached it |
+| `rate` | `count` over the count of the first step |
+| `step_rate` | `count` over the count of the step before |
+
+An actor reaches a step when its events, taken in time order, match that step and every step before it, one event per step. Events in between are skipped. A step is either text, the type of the event, or an object of fields the event must hold: `{ type: "pay", "props.plan": "pro" }`.
+
+`window` bounds the whole sequence: every step must come at most `window` after the event that matched the first step. It is an interval (`"30m"`, `"1d"`) or a number of milliseconds; `null`, or no `window`, means no bound. Any event of the first step can start the sequence, so a later one starts the clock again.
+
+`events` is an array of objects, not a collection: gather the documents with a subquery, `LET evs = (FOR e IN events RETURN e)`. The `options` object says where to read them:
+
+| Option | Meaning |
+|--------|---------|
+| `by` | The path of the actor, such as `"user"` or `"account.id"`. Without it, all the events belong to one actor. |
+| `time` | The path of the event's time. By default the first of `t`, `ts`, `time` and `at` that holds a value. A number is milliseconds; text is read as a date. |
+| `field` | The path a text step is compared with. `"type"` by default. |
+'''
+
+notes = '''
+- `FUNNEL(null, …)` is `null`. An empty array gives every step with a `count` of `0` and `null` rates: a rate is `null` whenever the count it divides by is `0`.
+- A first argument that is neither an array nor `null` fails with `FUNNEL: expects an array of events`. A collection name is not an array: `FUNNEL(events, …)` fails with `Variable 'events' not found`. An item that is neither an object nor `null` fails with `FUNNEL: event 0 is not an object but number`.
+- An event without a time is left out. When no event has one, the time is not where the function looks and the call fails: `FUNNEL: no event has a time at t, ts, time, at: name its field with the option 'time'`, or `FUNNEL: no event has a time at 'when'` when `time` is given.
+- An event without an actor at `by` is left out as well, and that never fails: a `by` that no event has gives a `count` of `0` at every step.
+- A number is always milliseconds: multiply seconds by 1000 first. A time that is neither a number nor a date fails with `FUNNEL: event 0 has a time that is neither milliseconds nor a date: "yesterday"`.
+- Each actor's events are sorted by time before they are read, so the array need not be in order. Events at the same time keep their order in the array.
+- Actors are told apart by value and type: the user `1` and the user `"1"` are two actors.
+- One event moves an actor forward by one step: `["view", "view"]` asks for two views.
+- A text step matches text only: `"1"` does not match an event whose type is the number `1`. In an object step each key is a path and each value is compared by value (`1` equals `1.0`); `{}` matches every event.
+- `steps` holds 1 to 64 steps. Anything else fails with `FUNNEL: steps must be an array of 1 to 64 steps, like ["visit", "signup"]`; a step that is neither text nor an object fails with `FUNNEL: a step is an event type (text) or an object of fields to match, not number`.
+- A step exactly `window` after the first one is still in. As a number, `window` may be `0` (same millisecond); a negative number, or one with a fraction such as `2.5`, fails with `FUNNEL: the window is an interval like '7d' or milliseconds >= 0`. As text it takes the fixed units of [[TIME_BUCKET]], from `"ms"` to `"w"`; months and years are refused.
+- `options` must be an object (`FUNNEL: options must be an object, like {by: "user_id"}`) and each of its paths text that is not empty (`FUNNEL: option 'by' must be the name of a field, as text`). A key other than the three of the table fails with `FUNNEL: unknown option 'per' (known: by, time, field)`.
+- The whole array is held in memory and each event is compared with each step. Before a funnel over many documents, keep only the fields it reads: `RETURN KEEP(e, "user", "type", "ts")`.
+- [[MATCH_SEQ]] answers a neighbouring question: it returns the events of each key that completes the whole sequence, with a time limit from one step to the next. `FUNNEL` counts the actors step by step, with one limit from the first step.
+'''
+
+[[params]]
+name = "events"
+type = "array"
+desc = "The events, objects with a time, a type and, most often, an actor."
+
+[[params]]
+name = "steps"
+type = "array"
+desc = "The steps in order, 1 to 64 of them. Each is text, the type of the event, or an object of fields the event must hold."
+
+[[params]]
+name = "window"
+type = "string | number"
+optional = true
+desc = 'The longest time from the first step to any later one: an interval such as `"30m"`, or milliseconds. `null` for no bound.'
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`{ by, time, field }`: the paths of the actor, of the time and of the type. All optional."
+
+[returns]
+type = "array | null"
+desc = "`[{ step, index, count, rate, step_rate }, …]`, one object per step, in the order of `steps`. `null` when `events` is `null`."
+
+[[examples]]
+title = "From a view to a checkout"
+text = "The clickstream of the sample shop, one actor per user. The three users viewed a book and put one in their cart; Ben never checked out."
+query = '''
+LET evs = (FOR e IN events RETURN e)
+RETURN FUNNEL(evs, ["view", "add_to_cart", "checkout"], null, { by: "user" })
+'''
+result = '''
+[
+  {"count": 3, "index": 1, "rate": 1.0, "step": "view", "step_rate": 1.0},
+  {
+    "count": 3,
+    "index": 2,
+    "rate": 1.0,
+    "step": "add_to_cart",
+    "step_rate": 1.0
+  },
+  {
+    "count": 2,
+    "index": 3,
+    "rate": 0.6666666666666666,
+    "step": "checkout",
+    "step_rate": 0.6666666666666666
+  }
+]
+'''
+
+[[examples]]
+title = "Within thirty minutes of the first view"
+text = "Ben filled his cart more than an hour after his views. Emma checked out two hours after her first view; her second view starts the clock again, but no cart follows it."
+query = '''
+LET evs = (FOR e IN events RETURN e)
+FOR s IN FUNNEL(evs, ["view", "add_to_cart", "checkout"], "30m", { by: "user" })
+  RETURN { step: s.step, users: s.count }
+'''
+result = '''
+[
+  {"step": "view", "users": 3},
+  {"step": "add_to_cart", "users": 2},
+  {"step": "checkout", "users": 1}
+]
+'''
+
+[[examples]]
+title = "A step that asks for more than a type"
+text = "The time is a date in `when` and the type is in `name`. The second step is an object: a payment on the `pro` plan. Account 2 pays on the free plan; account 3 pays two hours after it opened."
+query = '''
+LET evs = [
+  { account: 1, name: "open", when: "2026-01-01T10:00:00Z" },
+  { account: 1, name: "pay", when: "2026-01-01T10:10:00Z", props: { plan: "pro" } },
+  { account: 2, name: "open", when: "2026-01-01T11:00:00Z" },
+  { account: 2, name: "pay", when: "2026-01-01T11:05:00Z", props: { plan: "free" } },
+  { account: 3, name: "open", when: "2026-01-01T12:00:00Z" },
+  { account: 3, name: "pay", when: "2026-01-01T14:00:00Z", props: { plan: "pro" } }
+]
+FOR s IN FUNNEL(evs, ["open", { name: "pay", "props.plan": "pro" }], "1h", { by: "account", time: "when", field: "name" })
+  RETURN { step: s.step, accounts: s.count }
+'''
+result = '''
+[
+  {"accounts": 3, "step": "open"},
+  {"accounts": 1, "step": {"name": "pay", "props.plan": "pro"}}
+]
+'''
+
+[[examples]]
+title = "Without by, a single actor"
+text = "With no `by`, the ten clicks are read as one actor's: each count is 0 or 1. That answers whether a sequence happened at all, in the events of one user or one session."
+query = '''
+LET evs = (FOR e IN events RETURN e)
+RETURN FUNNEL(evs, ["view", "add_to_cart", "checkout"])[*].count
+'''
+result = '''
+[1, 1, 1]
+'''
+
+[[examples]]
+title = "Documents that keep their time in another field"
+text = "Orders hold their time in `placed_at`, which is none of the fields read by default. The message says what to add, here `time: \"placed_at\"`."
+query = '''
+LET placed = (FOR o IN orders RETURN o)
+RETURN FUNNEL(placed, [{ status: "paid" }, { status: "shipped" }], null, { by: "customer" })
+'''
+error = "Query execution error: FUNNEL: no event has a time at t, ts, time, at: name its field with the option 'time'"

@@ -1,0 +1,122 @@
+{
+ "name": "ENTRIES",
+ "slug": "entries",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Turns an object into an array of [key, value] pairs.",
+ "summary_html": "Turns an object into an array of <code>[key, value]</code> pairs.",
+ "signatures": [
+  {
+   "text": "ENTRIES(object)",
+   "html": "<span class=\"sg-fn\">ENTRIES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to split into pairs."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "An array of <code>[key, value]</code> arrays, ordered by key. <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns one two-member array per top-level key of <code>object</code>: the key, then its value. The pairs are in the alphabetical order of the keys, the order <a class=\"ref\" href=\"/docs/sdbql/functions/keys\"><code>KEYS</code></a> returns.</p>\n<p>An object cannot be iterated by <code>FOR</code>; its entries can. Use <code>ENTRIES</code> to loop over the fields of an object, to filter or rename them in a subquery, and <a class=\"ref\" href=\"/docs/sdbql/functions/from_entries\"><code>FROM_ENTRIES</code></a> to build an object again from the pairs. For a change to every value or every key, <a class=\"ref\" href=\"/docs/sdbql/functions/map_values\"><code>MAP_VALUES</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/map_keys\"><code>MAP_KEYS</code></a> do it in one call.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>, and <code>{}</code> gives <code>[]</code>.</li><li>Anything else that is not an object fails with <code>ENTRIES: argument must be an object</code>. Unlike <a class=\"ref\" href=\"/docs/sdbql/functions/keys\"><code>KEYS</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/values\"><code>VALUES</code></a>, it does not take an array of objects.</li><li>Only the top level is split: a nested object is the value of its pair, unchanged.</li><li>On a stored document the pairs include the system fields (<code>_id</code>, <code>_key</code>, <code>_rev</code>, <code>_created_at</code>, <code>_updated_at</code>). There is no flag to hide them: apply <a class=\"ref\" href=\"/docs/sdbql/functions/unset\"><code>UNSET</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a> first.</li></ul>",
+ "examples": [
+  {
+   "title": "One pair per key",
+   "text_html": "",
+   "query": "RETURN ENTRIES({ name: \"Ada\", tags: [\"vip\"], address: { city: \"Lyon\" } })",
+   "bind": [],
+   "result": "[[\"address\", {\"city\": \"Lyon\"}], [\"name\", \"Ada\"], [\"tags\", [\"vip\"]]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Loop over the fields of a document",
+   "text_html": "<p><code>FOR</code> iterates the pairs: one row per field.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key == \"ada\"\n  FOR pair IN ENTRIES(KEEP(c, \"name\", \"city\", \"tier\"))\n    RETURN { field: pair[0], value: pair[1] }",
+   "bind": [],
+   "result": "[\n  {\"field\": \"city\", \"value\": \"Lyon\"},\n  {\"field\": \"name\", \"value\": \"Ada Morel\"},\n  {\"field\": \"tier\", \"value\": \"gold\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Drop the null fields and upper-case the keys",
+   "text_html": "<p>The pairs go through a subquery, and <a class=\"ref\" href=\"/docs/sdbql/functions/from_entries\"><code>FROM_ENTRIES</code></a> makes an object of what is left.</p>",
+   "query": "LET contact = { name: \"Ada\", email: null, city: \"Lyon\" }\nRETURN FROM_ENTRIES(\n  FOR pair IN ENTRIES(contact)\n    FILTER pair[1] != null\n    RETURN [UPPER(pair[0]), pair[1]]\n)",
+   "bind": [],
+   "result": "{\"CITY\": \"Lyon\", \"NAME\": \"Ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An array is not an object",
+   "text_html": "",
+   "query": "RETURN ENTRIES([1, 2])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ENTRIES: argument must be an object",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FROM_ENTRIES",
+   "href": "/docs/sdbql/functions/from_entries",
+   "summary": "Builds an object from an array of [key, value] pairs.",
+   "summary_html": "Builds an object from an array of <code>[key, value]</code> pairs."
+  },
+  {
+   "name": "KEYS",
+   "href": "/docs/sdbql/functions/keys",
+   "summary": "Returns the names of the top-level keys of an object, as an array.",
+   "summary_html": "Returns the names of the top-level keys of an object, as an array."
+  },
+  {
+   "name": "VALUES",
+   "href": "/docs/sdbql/functions/values",
+   "summary": "Returns the top-level values of an object, as an array.",
+   "summary_html": "Returns the top-level values of an object, as an array."
+  },
+  {
+   "name": "MAP_VALUES",
+   "href": "/docs/sdbql/functions/map_values",
+   "summary": "Returns a copy of an object with each value replaced by the result of a function.",
+   "summary_html": "Returns a copy of an object with each value replaced by the result of a function."
+  },
+  {
+   "name": "FILTER_KEYS",
+   "href": "/docs/sdbql/functions/filter_keys",
+   "summary": "Returns a copy of an object with only the entries for which a function answers true.",
+   "summary_html": "Returns a copy of an object with only the entries for which a function answers true."
+  }
+ ],
+ "prev": {
+  "name": "DOCUMENT",
+  "href": "/docs/sdbql/functions/document"
+ },
+ "next": {
+  "name": "EXISTS",
+  "href": "/docs/sdbql/functions/exists"
+ }
+}

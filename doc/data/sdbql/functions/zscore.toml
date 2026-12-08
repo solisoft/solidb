@@ -1,0 +1,106 @@
+name = "ZSCORE"
+category = "timeseries"
+signature = "ZSCORE(series, window?)"
+summary = "Returns each value of a series as its distance from the mean, counted in standard deviations."
+see_also = ["STDDEV", "AVG", "MOVING_AVG", "PCT_CHANGE", "PERCENTILE"]
+
+description = '''
+Replaces each value by its z-score: the value minus the mean, divided by the standard deviation. `0` is the mean, `2` is two deviations above it, `-1` one below. The deviation is that of the population, as [[STDDEV]] computes it.
+
+Without `window`, the mean and the deviation are those of the whole series: the score says where a value stands among all the others.
+
+With `window`, each point is measured against the points before it, itself left out, which is what an anomaly detector asks: is this far from what came before? `window` is a count of at least 2, the last values before the point, or an interval such as `"1h"` or `"7d"`, the values of that stretch of time before it.
+
+The result has the shape of `series`: an array of numbers gives an array of numbers of the same length; an array of `{ t, v }` objects gives the same objects, other fields kept, with `v` (or `value`) replaced by the score. Objects take their time from `t`, `ts` or `time` (milliseconds, or a date in text) and are put in time order; a bare number's time is its position.
+
+A point gets `null` when it has no value, when it is measured against fewer than two values, or when those values are all equal: there is no deviation to count in.
+'''
+
+notes = '''
+- `ZSCORE(null)` is `null`; an empty array gives `[]`. A first argument that is not an array fails with `ZSCORE: expects an array of numbers or of {t, v} objects`; text or booleans in it fail with `ZSCORE: series items must be numbers or {t, v} objects`.
+- With a window, the first two points with a value are always `null`: fewer than two values come before them.
+- A `null` takes no place in a window counted in points: the window is the last `window` values, however far back they lie. [[MOVING_AVG]] counts positions instead.
+- An interval reaches back from the point by `window`, a point exactly `window` before included. After a pause longer than the window, the next two points have no score, however far they are from the values before the pause.
+- A value that stood out stays in the windows of the points after it and moves their mean and their deviation, until it leaves the window. In `ZSCORE([20, 22, 20, 22, 95, 95], 4)` the first 95 scores `74.0` and the second `1.73`.
+- `window` as a number is a whole number of at least 2: `1` and `2.5` fail with `ZSCORE: the window is a count of points >= 2 or an interval like '7d'`. As text it takes the fixed units of [[TIME_BUCKET]], from `"ms"` to `"w"`; months and years are refused.
+- The scores are floats. With a window, the mean and the deviation are kept up to date as the window slides, so the cost does not grow with its width. When a value that leaves the window took most of the spread with it, they are computed afresh from the values that remain, so a spike that has gone by does not distort the scores after it. The last digits can differ from a computation started afresh, as in the second example, where the exact score is `-0.7071067811865476`. Round the scores before showing or comparing them, and test for `null` first: [[ROUND]] refuses it.
+- A time is milliseconds or a date in text such as `"2024-12-06T09:00:00Z"`. Text that is not a date fails with `ZSCORE: a point's time is neither milliseconds nor a date: "soon"`. [[MOVING_AVG]] does not read a date in text: convert it with [[DATE_TIMESTAMP]] before passing it the same series.
+- An object with no time in `t`, `ts` or `time` takes its position in the array as its time, without an error: with a time kept in another field (`at`, `timestamp`), an interval counts positions as milliseconds.
+- With the sample deviation of [[STDDEV_SAMPLE]] a score is a little closer to `0`. For that one, compute `(x - AVG(values)) / STDDEV_SAMPLE(values)`.
+- It is a function only: `COLLECT … AGGREGATE z = ZSCORE(…)` fails with `Unknown aggregate function: ZSCORE` and `ZSCORE(…) OVER (…)` with `Unknown window function: ZSCORE`. For one series per group, gather the points with `COLLECT … INTO`, as in the footfall example.
+'''
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Numbers and `null`s, or objects with a time in `t`, `ts` or `time` (milliseconds or a date in text) and a value in `v` or `value`."
+
+[[params]]
+name = "window"
+type = "number | string"
+optional = true
+desc = 'What each point is measured against: a count of values before it, at least 2, or an interval such as `"1h"` or `"7d"`. By default the whole series.'
+
+[returns]
+type = "array | null"
+desc = "The series with each value replaced by its z-score, `null` where there is none. `null` when `series` is `null`."
+
+[[examples]]
+title = "How far each value lies from the mean"
+text = "The mean of these values is 5 and their deviation 2: 9 lies two deviations above, 2 one and a half below."
+query = '''
+RETURN ZSCORE([2, 4, 4, 4, 5, 5, 7, 9])
+'''
+result = '''
+[-1.5, -0.5, -0.5, -0.5, 0.0, 0.0, 1.0, 2.0]
+'''
+
+[[examples]]
+title = "A spike, measured against the three values before it"
+text = "The first two points have fewer than two values before them. The third has two, both 10: nothing varies, so there is no score. 50 lies 84 deviations above the three readings that precede it."
+query = '''
+RETURN ZSCORE([10, 10, 11, 10, 50], 3)
+'''
+result = '''
+[null, null, null, -0.7071067811865491, 84.1457069611992]
+'''
+
+[[examples]]
+title = "Hours that stand out in each store"
+text = "One series per store, gathered with `COLLECT … INTO` and scored against its own day. Lyon's missing 11:00 reading has no score: the filter sets it aside before [[ABS]], which refuses `null`."
+query = '''
+FOR f IN footfall
+  COLLECT store = f.store INTO readings = { t: f.ts, v: f.visitors }
+  FOR p IN ZSCORE(readings)
+    FILTER p.v != null AND ABS(p.v) > 1
+    SORT store, p.t
+    RETURN { store, at: p.t, z: ROUND(p.v, 2) }
+'''
+result = '''
+[
+  {"at": "2024-12-06T09:00:00Z", "store": "lyon", "z": -1.5},
+  {"at": "2024-12-06T12:00:00Z", "store": "lyon", "z": 1.35},
+  {"at": "2024-12-06T11:00:00Z", "store": "paris", "z": 1.28},
+  {"at": "2024-12-06T14:00:00Z", "store": "paris", "z": -1.54}
+]
+'''
+
+[[examples]]
+title = "A window of time, and a pause in the readings"
+text = "Each point is measured against the readings of the two seconds before it. After the ten-second pause the window is empty: 50 and 52 have no score, far as they are from 1, 3 and 2."
+query = '''
+RETURN ZSCORE([
+  { t: 0, v: 1 }, { t: 1000, v: 3 }, { t: 2000, v: 2 },
+  { t: 12000, v: 50 }, { t: 13000, v: 52 }, { t: 14000, v: 51 }
+], "2s")[*].v
+'''
+result = '''
+[null, null, 0.0, null, null, 0.0]
+'''
+
+[[examples]]
+title = "A window of one value"
+query = '''
+RETURN ZSCORE([1, 2, 3], 1)
+'''
+error = "Query execution error: ZSCORE: the window is a count of points >= 2 or an interval like '7d'"

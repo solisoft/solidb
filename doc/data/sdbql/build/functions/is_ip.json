@@ -1,0 +1,132 @@
+{
+ "name": "IS_IP",
+ "slug": "is_ip",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Tells whether a value is text holding one IP address, IPv4 or IPv6, or one of the two when asked.",
+ "summary_html": "Tells whether a value is text holding one IP address, IPv4 or IPv6, or one of the two when asked.",
+ "signatures": [
+  {
+   "text": "IS_IP(value, version?)",
+   "html": "<span class=\"sg-fn\">IS_IP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"version\">version</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be an address."
+  },
+  {
+   "name": "version",
+   "type": "number",
+   "optional": true,
+   "default": "null",
+   "desc_html": "<code>4</code> to accept only IPv4, <code>6</code> to accept only IPv6. <code>null</code> or left out: either."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is a string holding one IP address of the family asked for, <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is a string holding exactly one IP address and nothing else. Without <code>version</code>, both families pass. With <code>version</code> set to <code>4</code> or <code>6</code>, only that family does.</p>\n<p>An IPv4 address is four decimal numbers from 0 to 255 separated by dots, with no leading zero: <code>10.01.2.3</code> is <code>false</code>, because some systems read <code>01</code> as octal and others as decimal. An IPv6 address may be written in full, shortened with <code>::</code>, in upper or lower case, or with an IPv4 tail (<code>::ffff:10.0.0.1</code>).</p>\n<p>Only the syntax is checked: nothing says that the address is assigned, public or reachable. To ask whether an address belongs to a network, use <a class=\"ref\" href=\"/docs/sdbql/functions/cidr_contains\"><code>CIDR_CONTAINS</code></a>. <code>IS_IP(x, 4)</code> answers as <a class=\"ref\" href=\"/docs/sdbql/functions/is_ipv4\"><code>IS_IPV4</code></a> does, and <code>IS_IP(x, 6)</code> as <a class=\"ref\" href=\"/docs/sdbql/functions/is_ipv6\"><code>IS_IPV6</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object for <code>value</code> gives <code>false</code>, never an error. <code>FILTER NOT IS_IP(l.ip)</code> therefore also returns the rows where the field is <code>null</code> or missing.</li><li>The text is tested as it stands. A space around it, a port (<code>10.1.2.3:443</code>), brackets (<code>[::1]</code>), a zone (<code>fe80::1%eth0</code>) and a prefix length (<code>10.0.0.0/8</code>) all give <code>false</code>.</li><li>An IPv4-mapped IPv6 address such as <code>::ffff:10.0.0.1</code> is an IPv6 address: <code>IS_IP(x, 4)</code> is <code>false</code> for it.</li><li><code>version</code> must be the integer <code>4</code> or <code>6</code>, or <code>null</code> for either family. Anything else fails the query with <code>IS_IP: the version is 4 or 6</code>, the text <code>\"4\"</code> and the decimal <code>4.0</code> included, and it fails even when <code>value</code> is <code>null</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Either family",
+   "text_html": "",
+   "query": "RETURN [IS_IP(\"10.1.2.3\"), IS_IP(\"2001:db8::1\"), IS_IP(\"example.com\")]",
+   "bind": [],
+   "result": "[true, true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Ask for one family",
+   "text_html": "",
+   "query": "RETURN {\n  any: IS_IP(\"2001:db8::1\"),\n  v4: IS_IP(\"2001:db8::1\", 4),\n  v6: IS_IP(\"2001:db8::1\", 6)\n}",
+   "bind": [],
+   "result": "{\"any\": true, \"v4\": false, \"v6\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Hits per address family in an access log",
+   "text_html": "<p>The log is written in the query; a collection works the same way. The address with leading zeros counts as not an address.</p>",
+   "query": "LET log = [\n  { ip: \"10.1.2.3\", path: \"/books\" },\n  { ip: \"2001:db8::1\", path: \"/books/dune\" },\n  { ip: \"unknown\", path: \"/cart\" },\n  { ip: \"192.168.001.020\", path: \"/\" },\n  { ip: \"203.0.113.9\", path: \"/cart\" }\n]\nFOR l IN log\n  COLLECT family = IS_IP(l.ip, 4) ? \"IPv4\" : (IS_IP(l.ip, 6) ? \"IPv6\" : \"not an address\") WITH COUNT INTO hits\n  RETURN { family, hits }",
+   "bind": [],
+   "result": "[\n  {\"family\": \"IPv4\", \"hits\": 2},\n  {\"family\": \"IPv6\", \"hits\": 1},\n  {\"family\": \"not an address\", \"hits\": 2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One address and nothing around it",
+   "text_html": "",
+   "query": "RETURN {\n  leading_zero: IS_IP(\"10.01.2.3\"),\n  with_port: IS_IP(\"10.1.2.3:443\"),\n  network: IS_IP(\"10.0.0.0/8\"),\n  brackets: IS_IP(\"[::1]\"),\n  zone: IS_IP(\"fe80::1%eth0\"),\n  space: IS_IP(\" 10.1.2.3\"),\n  missing: IS_IP(null)\n}",
+   "bind": [],
+   "result": "{\n  \"brackets\": false,\n  \"leading_zero\": false,\n  \"missing\": false,\n  \"network\": false,\n  \"space\": false,\n  \"with_port\": false,\n  \"zone\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The version is a number",
+   "text_html": "",
+   "query": "RETURN IS_IP(\"10.1.2.3\", \"4\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: IS_IP: the version is 4 or 6",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_IPV4",
+   "href": "/docs/sdbql/functions/is_ipv4",
+   "summary": "Tells whether a value is text holding one IPv4 address in dotted form.",
+   "summary_html": "Tells whether a value is text holding one IPv4 address in dotted form."
+  },
+  {
+   "name": "IS_IPV6",
+   "href": "/docs/sdbql/functions/is_ipv6",
+   "summary": "Tells whether a value is text holding one IPv6 address.",
+   "summary_html": "Tells whether a value is text holding one IPv6 address."
+  },
+  {
+   "name": "CIDR_CONTAINS",
+   "href": "/docs/sdbql/functions/cidr_contains",
+   "summary": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several.",
+   "summary_html": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several."
+  },
+  {
+   "name": "IPV4_TO_NUMBER",
+   "href": "/docs/sdbql/functions/ipv4_to_number",
+   "summary": "Returns the 32-bit number of an IPv4 address written in dotted form.",
+   "summary_html": "Returns the 32-bit number of an IPv4 address written in dotted form."
+  }
+ ],
+ "prev": {
+  "name": "IS_IBAN",
+  "href": "/docs/sdbql/functions/is_iban"
+ },
+ "next": {
+  "name": "IS_IPV4",
+  "href": "/docs/sdbql/functions/is_ipv4"
+ }
+}

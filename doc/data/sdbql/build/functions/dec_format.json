@@ -1,0 +1,148 @@
+{
+ "name": "DEC_FORMAT",
+ "slug": "dec_format",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Writes a decimal kept as text for display: rounded to a number of decimals, with thousands grouped.",
+ "summary_html": "Writes a decimal kept as text for display: rounded to a number of decimals, with thousands grouped.",
+ "signatures": [
+  {
+   "text": "DEC_FORMAT(decimal, decimals?, locale?, mode?)",
+   "html": "<span class=\"sg-fn\">DEC_FORMAT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"decimal\">decimal</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"decimals\">decimals</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"locale\">locale</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"mode\">mode</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "decimal",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to write: text such as <code>\"12345.60\"</code>, or an integer."
+  },
+  {
+   "name": "decimals",
+   "type": "number",
+   "optional": true,
+   "default": "2",
+   "desc_html": "How many digits to write after the decimal separator, from 0 to 20. Missing digits are filled with zeros."
+  },
+  {
+   "name": "locale",
+   "type": "string | object",
+   "optional": true,
+   "default": "\"en\"",
+   "desc_html": "A language tag from the table, or an object <code>{decimal, thousands}</code> with the two separators."
+  },
+  {
+   "name": "mode",
+   "type": "string",
+   "optional": true,
+   "default": "\"half_even\"",
+   "desc_html": "How to round to <code>decimals</code>: one of the modes of <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a>."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The formatted decimal. <code>null</code> when <code>decimal</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>decimal</code> as text made for reading: rounded to <code>decimals</code> digits after the separator, two when you give none, and with its digits grouped by three. <code>decimal</code> is a decimal written as text (<code>\"12345.6\"</code>) or an integer. The text is built from the digits of the decimal, never through a float, so an amount of any size keeps every digit.</p>\n<p>The rounding is the one of <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a>: half to even by default, or the <code>mode</code> you name. The grouping is the one of <a class=\"ref\" href=\"/docs/sdbql/functions/number_format\"><code>NUMBER_FORMAT</code></a>, with the same <code>locale</code>: a language tag from the table below, or an object <code>{decimal, thousands}</code> holding the two separators you want.</p>\n<table><thead><tr><th>Locale</th><th>Between thousands</th><th>Before the decimals</th></tr></thead><tbody><tr><td><code>\"en\"</code></td><td>comma</td><td>point</td></tr><tr><td><code>\"fr\"</code></td><td>narrow no-break space</td><td>comma</td></tr><tr><td><code>\"de\"</code>, <code>\"es\"</code>, <code>\"it\"</code>, <code>\"nl\"</code>, <code>\"pt\"</code></td><td>point</td><td>comma</td></tr><tr><td><code>\"de-CH\"</code></td><td>apostrophe <code>’</code></td><td>point</td></tr></tbody></table>\n<p>Use it as the last step, when an amount leaves the query for a page or a report: the result is for people and can no longer be added or compared. <a class=\"ref\" href=\"/docs/sdbql/functions/number_format\"><code>NUMBER_FORMAT</code></a> also accepts a decimal as text, but it writes no decimals unless asked, and it rounds a half away from zero with no other choice. <code>DEC_FORMAT</code> defaults to the two decimals of money and lets you pick the rounding an invoice requires.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>decimal</code> gives <code>null</code>. A <code>null</code> <code>decimals</code>, <code>locale</code> or <code>mode</code> means its default.</li><li>A float is refused: <code>DEC_FORMAT(1234.5)</code> fails. To format a number, use <a class=\"ref\" href=\"/docs/sdbql/functions/number_format\"><code>NUMBER_FORMAT</code></a>. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li><code>decimals</code> is an integer from 0 to 20. From 21 to 28 the query fails with <code>NUMBER_FORMAT: decimals must be an integer from 0 to 20</code>, and beyond with <code>DEC_FORMAT: the scale must be an integer from 0 to 28 (digits after the point)</code>.</li><li>A mistake in <code>locale</code> is reported under the name of <a class=\"ref\" href=\"/docs/sdbql/functions/number_format\"><code>NUMBER_FORMAT</code></a>, which does the grouping: <code>NUMBER_FORMAT: unknown locale 'xx' (known: en, fr, de, es, it, nl, pt, de-CH; or pass {decimal, thousands})</code>.</li><li>Tags are not case-sensitive, and a tag with a region that the table does not list falls back to its language: <code>\"fr-CA\"</code> formats as <code>\"fr\"</code>. In the object form a missing key keeps its default, <code>.</code> for <code>decimal</code> and <code>,</code> for <code>thousands</code>; <code>{thousands: \"\"}</code> removes the grouping.</li><li><code>mode</code> is one of <code>\"half_even\"</code> (or <code>\"bankers\"</code>), <code>\"half_up\"</code>, <code>\"half_down\"</code>, <code>\"up\"</code>, <code>\"down\"</code> (or <code>\"trunc\"</code>), <code>\"ceil\"</code> (or <code>\"ceiling\"</code>) and <code>\"floor\"</code>. It comes fourth: pass <code>null</code> as <code>locale</code> to keep the English separators.</li><li>A value that rounds to zero loses its minus sign: <code>DEC_FORMAT(\"-0.001\")</code> is <code>\"0.00\"</code>.</li><li>French groups thousands with the narrow no-break space (U+202F), which is not equal to an ordinary space when texts are compared.</li><li>Only digits and separators are written. Add the currency with <a class=\"ref\" href=\"/docs/sdbql/functions/concat\"><code>CONCAT</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Two decimals and grouped thousands",
+   "text_html": "",
+   "query": "RETURN DEC_FORMAT(\"12345.6\")",
+   "bind": [],
+   "result": "\"12,345.60\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Other locales, separators of your own, no decimals",
+   "text_html": "<p>French, German, Swiss German, then an object with a plain space between thousands, then the amount rounded to a whole number.</p>",
+   "query": "RETURN [\n  DEC_FORMAT(\"1234567.891\", 2, \"fr\"),\n  DEC_FORMAT(\"1234567.891\", 2, \"de\"),\n  DEC_FORMAT(\"1234567.891\", 2, \"de-CH\"),\n  DEC_FORMAT(\"1234567.891\", 2, {decimal: \",\", thousands: \" \"}),\n  DEC_FORMAT(\"1234567.891\", 0)\n]",
+   "bind": [],
+   "result": "[\n  \"1 234 567,89\",\n  \"1.234.567,89\",\n  \"1’234’567.89\",\n  \"1 234 567,89\",\n  \"1,234,568\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Revenue per store, ready for a French report",
+   "text_html": "<p>The exact total from <a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum\"><code>DEC_SUM</code></a>, then its display form with the currency added.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store AGGREGATE revenue = DEC_SUM(o.amount)\n  SORT store\n  RETURN { store, revenue, display: CONCAT(DEC_FORMAT(revenue, 2, \"fr\"), \" €\") }",
+   "bind": [],
+   "result": "[\n  {\"display\": \"56,90 €\", \"revenue\": \"56.90\", \"store\": \"berlin\"},\n  {\"display\": \"46,30 €\", \"revenue\": \"46.30\", \"store\": \"lyon\"},\n  {\"display\": \"8,90 €\", \"revenue\": \"8.90\", \"store\": \"madrid\"},\n  {\"display\": \"64,20 €\", \"revenue\": \"64.20\", \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Half a cent: DEC_FORMAT and NUMBER_FORMAT",
+   "text_html": "<p><code>DEC_FORMAT</code> rounds a tie to the even digit unless a mode is given, and writes two decimals by default. <code>NUMBER_FORMAT</code> rounds a tie away from zero, and writes no decimals by default.</p>",
+   "query": "RETURN {\n  dec_format: [DEC_FORMAT(\"1234.565\"), DEC_FORMAT(\"1234.565\", 2, null, \"half_up\")],\n  number_format: [NUMBER_FORMAT(\"1234.565\"), NUMBER_FORMAT(\"1234.565\", 2)]\n}",
+   "bind": [],
+   "result": "{\n  \"dec_format\": [\"1,234.56\", \"1,234.57\"],\n  \"number_format\": [\"1,235\", \"1,234.57\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A float is refused",
+   "text_html": "",
+   "query": "RETURN DEC_FORMAT(1234.5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_FORMAT: 1234.5 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(1234.5) to take the float's shortest form",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "NUMBER_FORMAT",
+   "href": "/docs/sdbql/functions/number_format",
+   "summary": "Writes a number as display text, with thousands grouped and a fixed number of decimals.",
+   "summary_html": "Writes a number as display text, with thousands grouped and a fixed number of decimals."
+  },
+  {
+   "name": "DEC_ROUND",
+   "href": "/docs/sdbql/functions/dec_round",
+   "summary": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given.",
+   "summary_html": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given."
+  },
+  {
+   "name": "DEC_SUM",
+   "href": "/docs/sdbql/functions/dec_sum",
+   "summary": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+   "summary_html": "Adds up decimals written as text, exactly: the members of an array or the rows of a group."
+  },
+  {
+   "name": "CONCAT",
+   "href": "/docs/sdbql/functions/concat",
+   "summary": "Joins any number of values into one text, end to end.",
+   "summary_html": "Joins any number of values into one text, end to end."
+  }
+ ],
+ "prev": {
+  "name": "DEC_DIV",
+  "href": "/docs/sdbql/functions/dec_div"
+ },
+ "next": {
+  "name": "DEC_KEY",
+  "href": "/docs/sdbql/functions/dec_key"
+ }
+}

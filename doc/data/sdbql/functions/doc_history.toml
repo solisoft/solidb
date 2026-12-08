@@ -1,0 +1,105 @@
+name = "DOC_HISTORY"
+category = "database"
+signature = "DOC_HISTORY(collection, key)"
+summary = "Returns every stored version of a document of a versioned collection, newest first."
+see_also = ["DOC_AS_OF", "SNAPSHOT_DIFF", "VERSION_TAG", "DOCUMENT"]
+
+description = '''
+A collection created with `versioning: true` keeps a version of a document at each insert, update, replace and removal. `DOC_HISTORY` returns them all for the document `key`, newest first, as objects:
+
+| Field | Holds |
+|-------|-------|
+| `ts` | when the version was written, in milliseconds since the epoch |
+| `ts_micros` | the same instant in microseconds, exact |
+| `deleted` | `true` for the version that records a removal |
+| `value` | the document as it was then; `null` in a removal |
+
+Use it for an audit trail (who changed the price, and when), to undo a change by hand, or to find the instant to give [[DOC_AS_OF]] or `SYSTEM_TIME AS OF`: `{ micros: v.ts_micros - 1 }` is the moment just before version `v`. Reading a whole collection at an instant is described in [[time-travel]].
+'''
+
+notes = '''
+- On a collection that is not versioned, and for a key that never existed, the answer is `[]`.
+- A collection keeps the last 100 versions of each document (the `SOLIDB_MAX_VERSIONS` setting of the server); older ones are dropped, except those a named instant ([[VERSION_TAG]]) needs.
+- `ts` and `ts_micros` change from one run to the next: compare them, do not print them. The examples here show prices and flags only.
+- `value` is the whole stored document, with `_rev` and the `_created_at` / `_updated_at` stamps: project the fields you need.
+- A user bound by a [[ROW_POLICY]] sees only the versions the policy admits, and the removals of a document once one of its versions is visible.
+- `collection` and `key` must be text: `DOC_HISTORY: key must be a string`. An unknown collection fails with a `CollectionNotFound` error whose message is the name.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The name of a versioned collection."
+
+[[params]]
+name = "key"
+type = "string"
+desc = "The document's `_key`."
+
+[returns]
+type = "array"
+desc = "`[{ ts, ts_micros, deleted, value }, …]`, newest first. `[]` when the collection keeps no history or the key has none."
+
+[[examples]]
+title = "Change a price"
+text = "`prices` is versioned. This update writes a second version of `dune`; the next examples read it."
+query = '''
+UPDATE "dune" WITH { price: 11.5 } IN prices
+  RETURN { was: OLD.price, now: NEW.price }
+'''
+keep = true
+result = '''
+{"now": 11.5, "was": 9.99}
+'''
+
+[[examples]]
+title = "The price history of a book"
+query = '''
+FOR v IN DOC_HISTORY("prices", "dune")
+  RETURN { price: v.value.price, deleted: v.deleted }
+'''
+result = '''
+[
+  {"deleted": false, "price": 11.5},
+  {"deleted": false, "price": 9.99}
+]
+'''
+
+[[examples]]
+title = "Each version knows when it was written"
+text = "The instants change on every run; what holds is that the newest comes first and that the two precisions agree."
+query = '''
+LET h = DOC_HISTORY("prices", "dune")
+RETURN {
+  versions: LENGTH(h),
+  newest_first: h[0].ts_micros > h[1].ts_micros,
+  same_instant: h[0].ts == FLOOR(h[0].ts_micros / 1000)
+}
+'''
+result = '''
+{"newest_first": true, "same_instant": true, "versions": 2}
+'''
+
+[[examples]]
+title = "A removal is a version too"
+query = '''
+REMOVE "hobbit" IN prices
+  RETURN OLD.price
+'''
+keep = true
+result = '''
+8.5
+'''
+
+[[examples]]
+title = "Read the removal back"
+query = '''
+FOR v IN DOC_HISTORY("prices", "hobbit")
+  RETURN { deleted: v.deleted, price: v.value.price }
+'''
+result = '''
+[
+  {"deleted": true, "price": null},
+  {"deleted": false, "price": 8.5}
+]
+'''

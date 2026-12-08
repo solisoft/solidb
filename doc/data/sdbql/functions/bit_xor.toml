@@ -1,0 +1,108 @@
+name = "BIT_XOR"
+category = "numeric"
+signatures = ["BIT_XOR(a, b)", "BIT_XOR(value)"]
+summary = "Returns the bits set in exactly one of two integers, or in an odd number of the integers of a group."
+forms = ["function", "aggregate"]
+since = "1.0.0"
+see_also = ["BIT_AND", "BIT_OR", "BIT_NOT", "REDUCE"]
+
+description = '''
+Combines integers bit by bit: a bit of the result is 1 where the operands differ. `BIT_XOR(12, 10)` is `6`, because 1100 and 1010 differ on the bits worth 4 and 2.
+
+Applying the same value twice undoes it: `BIT_XOR(BIT_XOR(x, k), k)` is `x`, and `BIT_XOR(x, x)` is `0`.
+
+`BIT_XOR` comes in two forms:
+
+- **Function**: `BIT_XOR(a, b)`, with exactly two integers.
+- **Aggregate**: `COLLECT … AGGREGATE odd = BIT_XOR(r.n)` combines the expression over the rows of each group. A bit ends up set when an odd number of rows have it, so values that come in pairs cancel out. See [[collect]].
+
+With flags packed into one number, it flips a flag (`BIT_XOR(perms, 2)` turns the flag worth 2 on if it was off, off if it was on) and it shows which flags differ between two masks.
+'''
+
+notes = '''
+- The function returns `null` when either argument is `null`.
+- The aggregate skips `null` rows. A group with no integer at all gives `null`.
+- The function fails on a fraction or on text: `BIT_XOR: arguments must be integers`. The aggregate does not fail: one row holding a fraction, text or a boolean makes the result of its group `null`.
+- A float with no fractional part, such as `6.0`, is read as the integer in both forms.
+- The function takes two arguments, no more: a third fails with `BIT_XOR requires 2 arguments`. Nest the calls, or fold an array with [[REDUCE]].
+- The aggregate does not depend on the order of the rows.
+- There is no window form: `BIT_XOR(x) OVER (…)` fails with `Unknown window function: BIT_XOR`.
+'''
+
+[[params]]
+name = "a"
+type = "number"
+desc = "An integer."
+
+[[params]]
+name = "b"
+type = "number"
+desc = "A second integer."
+
+[[params]]
+name = "value"
+type = "number"
+desc = "In the aggregate form, an expression evaluated on each row of the group."
+
+[returns]
+type = "number | null"
+desc = "An integer holding the bits on which the operands differ. `null` as described in the notes."
+
+[[examples]]
+title = "The bits on which two numbers differ"
+text = "12 is 1100 in binary and 10 is 1010. They differ on the bits worth 4 and 2."
+query = '''
+RETURN BIT_XOR(12, 10)
+'''
+result = '''
+6
+'''
+
+[[examples]]
+title = "Flip a flag"
+text = "Permissions kept as one number: 1 to read, 2 to write, 4 to administer. The write bit is turned off where it was on, and on where it was off."
+query = '''
+LET staff = [
+  { name: "Ada", perms: 7 },
+  { name: "Dmitri", perms: 5 }
+]
+FOR s IN staff
+  RETURN { name: s.name, before: s.perms, after: BIT_XOR(s.perms, 2) }
+'''
+result = '''
+[
+  {"after": 5, "before": 7, "name": "Ada"},
+  {"after": 7, "before": 5, "name": "Dmitri"}
+]
+'''
+
+[[examples]]
+title = "Which flags changed between two masks"
+text = "From `5` (read, administer) to `6` (write, administer): the read and write bits changed, `1 + 2`."
+query = '''
+RETURN BIT_XOR(5, 6)
+'''
+result = '''
+3
+'''
+
+[[examples]]
+title = "As an aggregate: the value that has no pair"
+text = "Badge numbers scanned at a door, once on the way in and once on the way out. Pairs cancel out, and what remains is the badge that was scanned only once."
+query = '''
+FOR badge IN [1041, 2077, 1041, 3310, 2077]
+  COLLECT AGGREGATE still_inside = BIT_XOR(badge)
+  RETURN still_inside
+'''
+result = '''
+[3310]
+'''
+
+[[examples]]
+title = "Applied twice it gives the value back, and null gives null"
+query = '''
+RETURN [BIT_XOR(BIT_XOR(42, 99), 99), BIT_XOR(5, 5), BIT_XOR(5, null)]
+'''
+result = '''
+[42, 0, null]
+'''

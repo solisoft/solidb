@@ -1,0 +1,133 @@
+{
+ "name": "ALL",
+ "slug": "all",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a function answers true for every element of an array.",
+ "summary_html": "Tells whether a function answers true for every element of an array.",
+ "signatures": [
+  {
+   "text": "ALL(array, predicate)",
+   "html": "<span class=\"sg-fn\">ALL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to test."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of one element, written <code>x -&gt; condition</code>."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when every element passes or <code>array</code> is empty, <code>false</code> as soon as one fails."
+ },
+ "description_html": "<p>Returns <code>false</code> as soon as <code>predicate</code> is falsy for an element of <code>array</code>, and <code>true</code> when it is truthy for all of them. An empty array gives <code>true</code>: no element fails the test. <code>null</code>, <code>false</code>, <code>0</code> and <code>\"\"</code> are falsy; anything else is truthy. The predicate is a lambda of one parameter, <code>x -&gt; condition</code>: see <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/every\"><code>EVERY</code></a> is the same function under another name. The one difference between the two names is in a <a href=\"/docs/sdbql/collect\">COLLECT</a>: <code>EVERY</code> is also an aggregate, <code>ALL</code> is not.</p>\n<p>Unlike <code>ANY</code> and <code>NONE</code>, <code>ALL</code> has no quantifier form: <code>ALL x IN array SATISFIES …</code> does not parse. Write the call. To compare every element with one value, the operator form <code>array ALL &gt; 0</code> is shorter: see <a href=\"/docs/sdbql/operators\">Operators</a>.</p>",
+ "notes_html": "<ul><li>An empty array passes. When it must not, test the length too: <code>LENGTH(doc.tags) &gt; 0 AND ALL(doc.tags, …)</code>.</li><li>The test stops at the first element that fails. Later elements are not evaluated.</li><li><code>array</code> must be an array. <code>null</code> fails with <code>ALL expects an array as first argument, got Null</code>. In a <a href=\"/docs/sdbql/filter\">FILTER</a> clause that error does not stop the query: the row is dropped. Write <code>ALL(doc.tags ?? [], …)</code> to treat a missing array as empty, which then passes.</li><li>Without a lambda the call fails with <code>Unknown function: ALL</code>.</li><li><code>AGGREGATE x = ALL(…)</code> fails with <code>Unknown aggregate function: ALL</code>. Over the rows of a group, use <a class=\"ref\" href=\"/docs/sdbql/functions/every\"><code>EVERY</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/bool_and\"><code>BOOL_AND</code></a>.</li><li>In a pipeline it reads <code>array |&gt; ALL(x -&gt; x &gt; 0)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Are all the numbers positive",
+   "text_html": "<p>All pass, one fails, and an empty array.</p>",
+   "query": "RETURN [\n  ALL([1, 2, 3], x -> x > 0),\n  ALL([1, 2, 3], x -> x > 1),\n  ALL([], x -> false)\n]",
+   "bind": [],
+   "result": "[true, false, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders whose lines all cost less than 10",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER ALL(o.items, i -> i.price < 10)\n  SORT o._key\n  RETURN { order: o._key, prices: o.items[*].price }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o10\", \"prices\": [0.1]},\n  {\"order\": \"o6\", \"prices\": [8.9]},\n  {\"order\": \"o8\", \"prices\": [9.5]},\n  {\"order\": \"o9\", \"prices\": [0.1]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Customers who carry marketing tags only",
+   "text_html": "<p>Emma's <code>student</code> tag fails the test. Dmitri has no tags and Farid's are <code>null</code>, read here as an empty array: both pass, since nothing fails.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN {\n    customer: c._key,\n    tags: c.tags,\n    marketing_only: ALL(c.tags ?? [], t -> t IN [\"vip\", \"newsletter\"])\n  }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"marketing_only\": true, \"tags\": [\"vip\", \"newsletter\"]},\n  {\"customer\": \"ben\", \"marketing_only\": true, \"tags\": [\"newsletter\"]},\n  {\"customer\": \"chloe\", \"marketing_only\": true, \"tags\": [\"vip\"]},\n  {\"customer\": \"dmitri\", \"marketing_only\": true, \"tags\": []},\n  {\n    \"customer\": \"emma\",\n    \"marketing_only\": false,\n    \"tags\": [\"newsletter\", \"student\"]\n  },\n  {\"customer\": \"farid\", \"marketing_only\": true, \"tags\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "There is no ALL … SATISFIES",
+   "text_html": "<p>The quantifier form exists for <code>ANY</code> and <code>NONE</code> only.</p>",
+   "query": "RETURN ALL x IN [1, 2, 3] SATISFIES x > 0",
+   "bind": [],
+   "result": "",
+   "error": "Unexpected token after query: Identifier(\"x\")",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null is not an empty array",
+   "text_html": "",
+   "query": "RETURN ALL(null, x -> x > 0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ALL expects an array as first argument, got Null",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "EVERY",
+   "href": "/docs/sdbql/functions/every",
+   "summary": "Tells whether every element of an array passes a test, or whether a condition holds on every row of a group.",
+   "summary_html": "Tells whether every element of an array passes a test, or whether a condition holds on every row of a group."
+  },
+  {
+   "name": "SOME",
+   "href": "/docs/sdbql/functions/some",
+   "summary": "Tells whether a function answers true for at least one element of an array.",
+   "summary_html": "Tells whether a function answers true for at least one element of an array."
+  },
+  {
+   "name": "NONE",
+   "href": "/docs/sdbql/functions/none",
+   "summary": "Tells whether a function answers true for no element of an array.",
+   "summary_html": "Tells whether a function answers true for no element of an array."
+  },
+  {
+   "name": "FILTER",
+   "href": "/docs/sdbql/functions/filter",
+   "summary": "Returns the elements of an array for which a function answers true.",
+   "summary_html": "Returns the elements of an array for which a function answers true."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "ANY",
+  "href": "/docs/sdbql/functions/any"
+ }
+}

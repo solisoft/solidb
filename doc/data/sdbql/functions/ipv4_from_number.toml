@@ -1,0 +1,91 @@
+name = "IPV4_FROM_NUMBER"
+category = "validation"
+signature = "IPV4_FROM_NUMBER(number)"
+summary = "Returns the dotted IPv4 address that a 32-bit number stands for."
+see_also = ["IPV4_TO_NUMBER", "IS_IPV4", "CIDR_CONTAINS"]
+
+description = '''
+Writes an integer from 0 to 4294967295 as the IPv4 address `a.b.c.d`, the highest byte first: `2130706433` is `127.0.0.1`. It is the reverse of [[IPV4_TO_NUMBER]].
+
+Use it to show addresses that are stored as numbers, or to get an address back after arithmetic: the next address is the number plus one, the network address is the number masked with [[BIT_AND]].
+
+A value that is not such an integer gives `null`: a negative number, one above 4294967295, one with a fraction, and text, even text made of digits.
+'''
+
+notes = '''
+- `null`, text, a boolean, an array or an object gives `null`, never an error. A number held as text must go through [[TO_NUMBER]] first.
+- A decimal with no fraction is accepted: `2130706433.0` gives `"127.0.0.1"`.
+- Nothing wraps around: `4294967295 + 1` is out of range and gives `null`.
+- It takes exactly one argument; otherwise the query fails with `IPV4_FROM_NUMBER requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "A whole number from 0 to 4294967295."
+
+[returns]
+type = "string | null"
+desc = "The address in dotted form. `null` when `number` is not a whole number from 0 to 4294967295."
+
+[[examples]]
+title = "One number as an address"
+query = '''
+RETURN IPV4_FROM_NUMBER(2130706433)
+'''
+result = '''
+"127.0.0.1"
+'''
+
+[[examples]]
+title = "Show a log that stores addresses as numbers"
+text = "The rows are written in the query; a collection works the same way. The third value is one past the last address."
+query = '''
+LET hits = [
+  { ip: 3405803785, requests: 3 },
+  { ip: 167838211, requests: 12 },
+  { ip: 4294967296, requests: 1 }
+]
+FOR h IN hits
+  RETURN { ip: IPV4_FROM_NUMBER(h.ip), requests: h.requests }
+'''
+result = '''
+[
+  {"ip": "203.0.113.9", "requests": 3},
+  {"ip": "10.1.2.3", "requests": 12},
+  {"ip": null, "requests": 1}
+]
+'''
+
+[[examples]]
+title = "The addresses that follow one"
+text = "Adding to the number carries into the next byte, which adding to the text could not do."
+query = '''
+LET start = IPV4_TO_NUMBER("192.168.1.254")
+FOR i IN 0..3
+  RETURN IPV4_FROM_NUMBER(start + i)
+'''
+result = '''
+["192.168.1.254", "192.168.1.255", "192.168.2.0", "192.168.2.1"]
+'''
+
+[[examples]]
+title = "Out of range, a fraction, and digits held as text"
+query = '''
+RETURN {
+  negative: IPV4_FROM_NUMBER(-1),
+  fraction: IPV4_FROM_NUMBER(1.5),
+  text: IPV4_FROM_NUMBER("2130706433"),
+  converted: IPV4_FROM_NUMBER(TO_NUMBER("2130706433")),
+  missing: IPV4_FROM_NUMBER(null)
+}
+'''
+result = '''
+{
+  "converted": "127.0.0.1",
+  "fraction": null,
+  "missing": null,
+  "negative": null,
+  "text": null
+}
+'''

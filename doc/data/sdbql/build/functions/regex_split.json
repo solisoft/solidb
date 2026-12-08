@@ -1,0 +1,147 @@
+{
+ "name": "REGEX_SPLIT",
+ "slug": "regex_split",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Cuts text wherever a regular expression matches and returns the parts as an array.",
+ "summary_html": "Cuts text wherever a regular expression matches and returns the parts as an array.",
+ "signatures": [
+  {
+   "text": "REGEX_SPLIT(text, pattern, limit?)",
+   "html": "<span class=\"sg-fn\">REGEX_SPLIT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"pattern\">pattern</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"limit\">limit</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to cut."
+  },
+  {
+   "name": "pattern",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A regular expression. The text is cut at each of its matches."
+  },
+  {
+   "name": "limit",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "The largest number of parts to return. The last one holds the rest of the text."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The parts, as an array of strings. <code>null</code> when <code>text</code> or <code>pattern</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the pieces of <code>text</code> found between matches of <code>pattern</code>, in order. What the pattern matched is not kept. Use it when the separator varies: any run of spaces, a comma or a semicolon, a group of digits. For a fixed separator, <a class=\"ref\" href=\"/docs/sdbql/functions/split\"><code>SPLIT</code></a> is simpler.</p>\n<p><code>limit</code> is the largest number of parts to return. The last part then holds the rest of the text, uncut. The <code>limit</code> of <a class=\"ref\" href=\"/docs/sdbql/functions/split\"><code>SPLIT</code></a> drops the rest instead.</p>\n<p>The pattern follows the syntax of Rust's <code>regex</code> crate: character classes, groups, alternation, <code>(?i)</code> in front for a match that ignores case. Look-around and back-references are not supported. Inside a query string, write each backslash twice: <code>\"\\\\s+\"</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> or <code>pattern</code> gives <code>null</code>.</li><li><code>text</code> and <code>pattern</code> must be strings: a number is refused, where <a class=\"ref\" href=\"/docs/sdbql/functions/split\"><code>SPLIT</code></a> would write it as text.</li><li>A match at the very start or end of the text gives an empty string at that end of the array: <code>REGEX_SPLIT(\",a,b,\", \",\")</code> is <code>[\"\", \"a\", \"b\", \"\"]</code>. An empty text gives <code>[\"\"]</code>.</li><li>A <code>limit</code> of <code>0</code>, a negative one or <code>null</code> means no limit.</li><li>A single backslash in a query string is taken by the string, not by the pattern: <code>\"\\.\"</code> reaches the function as <code>.</code>, which matches every character. Write <code>\"\\\\.\"</code>, or pass the pattern as a <a href=\"/docs/sdbql/bind-variables\">bind variable</a>, which is not read twice.</li><li>Matching is case-sensitive unless the pattern starts with <code>(?i)</code>.</li><li>A pattern that does not compile fails the query with <code>Invalid regex pattern</code> and the reason. A pattern longer than 1024 bytes is refused.</li></ul>",
+ "examples": [
+  {
+   "title": "Cut on commas, semicolons or spaces",
+   "text_html": "",
+   "query": "RETURN REGEX_SPLIT(\"one, two;three  four\", \"[,;\\\\s]+\")",
+   "bind": [],
+   "result": "[\"one\", \"two\", \"three\", \"four\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The words of an author's name, without the dots",
+   "text_html": "<p>The pattern is an optional dot followed by spaces, so the dot of an initial goes away with the space after it.</p>",
+   "query": "FOR b IN books\n  FILTER b._key IN [\"earthsea\", \"hobbit\"]\n  SORT b._key\n  RETURN REGEX_SPLIT(b.author, \"\\\\.?\\\\s+\")",
+   "bind": [],
+   "result": "[\n  [\"Ursula\", \"K\", \"Le\", \"Guin\"],\n  [\"J\", \"R\", \"R\", \"Tolkien\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A limit keeps the rest of the text",
+   "text_html": "<p>With a limit of 3, the third part is everything that is left. <a class=\"ref\" href=\"/docs/sdbql/functions/split\"><code>SPLIT</code></a> with the same limit drops what follows the third part.</p>",
+   "query": "RETURN [\n  REGEX_SPLIT(\"2024-11-04 10:12:00 order paid\", \"\\\\s+\", 3),\n  SPLIT(\"2024-11-04 10:12:00 order paid\", \" \", 3)\n]",
+   "bind": [],
+   "result": "[\n  [\"2024-11-04\", \"10:12:00\", \"order paid\"],\n  [\"2024-11-04\", \"10:12:00\", \"order\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One backslash is not enough",
+   "text_html": "<p>Written with one backslash, the pattern arrives as <code>.</code> and every character is a separator: six empty strings come back.</p>",
+   "query": "RETURN [REGEX_SPLIT(\"a.b.c\", \"\\\\.\"), REGEX_SPLIT(\"a.b.c\", \"\\.\")]",
+   "bind": [],
+   "result": "[[\"a\", \"b\", \"c\"], [\"\", \"\", \"\", \"\", \"\", \"\"]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN REGEX_SPLIT(12345, \"3\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REGEX_SPLIT: argument 1 must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SPLIT",
+   "href": "/docs/sdbql/functions/split",
+   "summary": "Cuts text at every occurrence of a separator and returns the parts as an array.",
+   "summary_html": "Cuts text at every occurrence of a separator and returns the parts as an array."
+  },
+  {
+   "name": "SPLIT_PART",
+   "href": "/docs/sdbql/functions/split_part",
+   "summary": "Returns the n-th part of text cut at a separator, counting from 1.",
+   "summary_html": "Returns the n-th part of text cut at a separator, counting from 1."
+  },
+  {
+   "name": "REGEX_MATCHES",
+   "href": "/docs/sdbql/functions/regex_matches",
+   "summary": "Returns every match of a regular expression in a text, as an array.",
+   "summary_html": "Returns every match of a regular expression in a text, as an array."
+  },
+  {
+   "name": "REGEX_REPLACE",
+   "href": "/docs/sdbql/functions/regex_replace",
+   "summary": "Replaces every match of a regular expression in a text.",
+   "summary_html": "Replaces every match of a regular expression in a text."
+  },
+  {
+   "name": "REGEX_TEST",
+   "href": "/docs/sdbql/functions/regex_test",
+   "summary": "Tells whether a regular expression matches somewhere in a text.",
+   "summary_html": "Tells whether a regular expression matches somewhere in a text."
+  }
+ ],
+ "prev": {
+  "name": "REGEX_REPLACE",
+  "href": "/docs/sdbql/functions/regex_replace"
+ },
+ "next": {
+  "name": "REGEX_TEST",
+  "href": "/docs/sdbql/functions/regex_test"
+ }
+}

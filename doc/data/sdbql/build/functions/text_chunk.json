@@ -1,0 +1,164 @@
+{
+ "name": "TEXT_CHUNK",
+ "slug": "text_chunk",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Cuts a text into pieces of at most size characters, each ending at a paragraph, a line, a sentence or a word where it can.",
+ "summary_html": "Cuts a text into pieces of at most <code>size</code> characters, each ending at a paragraph, a line, a sentence or a word where it can.",
+ "signatures": [
+  {
+   "text": "TEXT_CHUNK(text, size, overlap?)",
+   "html": "<span class=\"sg-fn\">TEXT_CHUNK</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"size\">size</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"overlap\">overlap</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to cut."
+  },
+  {
+   "name": "size",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The largest number of characters a piece may hold: a whole number from 1 to 1,000,000."
+  },
+  {
+   "name": "overlap",
+   "type": "number",
+   "optional": true,
+   "default": "0",
+   "desc_html": "How many characters of the end of a piece the next piece may repeat: a whole number smaller than <code>size</code>."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The pieces in order, each a trimmed text of at most <code>size</code> characters. <code>[]</code> when <code>text</code> holds nothing but whitespace, <code>null</code> when it is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>text</code> as an array of pieces, in order, each of <code>size</code> characters at most. A text that fits in <code>size</code> comes back as one piece. Pieces are trimmed: none starts or ends with whitespace.</p>\n<p>A piece ends at a natural break when one falls in its second half, the middle included. The function takes, in this order of preference, the last paragraph break (an empty line), the last line break, the last end of a sentence (<code>.</code>, <code>!</code>, <code>?</code> or <code>…</code> followed by whitespace) or the last space. The full-width marks <code>。</code>, <code>！</code> and <code>？</code> end a sentence with nothing after them. When the second half holds no space, the piece ends at the last space of its first half. It is cut inside a word only when it holds no space at all: a word longer than <code>size</code>, or a script written without spaces.</p>\n<p>With <code>overlap</code>, each piece starts with the last whole words of the piece before it, as many as fit in <code>overlap</code> characters, so that a sentence cut in two is whole in one of them. Fewer words are repeated, or none, when the word that comes next would not fit in the piece after them. Where there are no words to repeat, in a script written without spaces or inside a word longer than a piece, the next piece starts exactly <code>overlap</code> characters back.</p>\n<p>This is the step before computing embeddings for retrieval: cut each text, store one document per piece with the vector <a class=\"ref\" href=\"/docs/sdbql/functions/embed\"><code>EMBED</code></a> returns for it, and search the pieces with <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a>. HTML goes through <a class=\"ref\" href=\"/docs/sdbql/functions/strip_html\"><code>STRIP_HTML</code></a> first. To cut an array, not a text, use <a class=\"ref\" href=\"/docs/sdbql/functions/chunk\"><code>CHUNK</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> gives <code>null</code>. An empty text, or one that holds only whitespace, gives <code>[]</code>.</li><li>A <code>text</code> that is not a string fails with <code>TEXT_CHUNK: the first argument must be text, not number</code>.</li><li><code>size</code> is a whole number from 1 to 1,000,000. Anything else, <code>null</code> included, fails with <code>TEXT_CHUNK: the size is a number of characters from 1 to 1000000</code>.</li><li><code>overlap</code> is a whole number from 0 to <code>size - 1</code>, and <code>null</code> means 0. Anything else fails with <code>TEXT_CHUNK: the overlap is a number of characters smaller than the size</code>.</li><li>A float without a fraction is a whole number: <code>4.0</code> and the result of <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> are accepted. <code>4.5</code> is refused.</li><li>Characters are counted, not bytes, and not the tokens an embedding model counts.</li><li>A paragraph, a line or a sentence that ends in the first half of a piece does not end it when the second half holds a break of any kind. The piece goes on to that break and keeps its line breaks: <code>TEXT_CHUNK(\"Hi.\\n\\nA long paragraph that goes on and on.\", 40)</code> is <code>[\"Hi.\\n\\nA long paragraph that goes on and\", \"on.\"]</code>.</li><li>A word is cut only when it is longer than <code>size</code>: <code>TEXT_CHUNK(\"ab abcdefghijkl xy\", 8)</code> is <code>[\"ab\", \"abcdefgh\", \"ijkl xy\"]</code>. A word of <code>size</code> characters or fewer is kept whole: <code>TEXT_CHUNK(\"ab abcdefgh xy\", 8)</code> is <code>[\"ab\", \"abcdefgh\", \"xy\"]</code>.</li><li>A piece can be much shorter than <code>size</code>: the last one holds what is left, and a piece stops early when the word that follows does not fit.</li><li>A sentence ends at a mark followed by whitespace, whatever stands before the mark: the dot of <code>Dr.</code> ends one, the dot of <code>3.14</code> does not.</li><li>Only whole words are repeated. When the last word of a piece is longer than <code>overlap</code>, the next piece repeats nothing: <code>TEXT_CHUNK(\"alpha beta gamma delta\", 12, 2)</code> is <code>[\"alpha beta\", \"gamma delta\"]</code>.</li><li>A word is left out of the overlap when the next word would not fit after it. <code>TEXT_CHUNK(\"alpha beta gamma delta epsilon zeta\", 12, 6)</code> is <code>[\"alpha beta\", \"beta gamma\", \"gamma delta\", \"epsilon zeta\"]</code>: <code>delta</code> is not repeated, because <code>delta epsilon</code> is 13 characters long.</li><li>Without <code>overlap</code>, the pieces put end to end are the text, less the whitespace at each cut.</li></ul>",
+ "examples": [
+  {
+   "title": "Cut at the spaces",
+   "text_html": "<p>No piece is longer than 12 characters, and no word is cut.</p>",
+   "query": "RETURN TEXT_CHUNK(\"alpha beta gamma delta epsilon zeta\", 12)",
+   "bind": [],
+   "result": "[\"alpha beta\", \"gamma delta\", \"epsilon zeta\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Paragraphs first, then sentences",
+   "text_html": "<p>A piece may hold 60 characters. The first stops after the last sentence that fits, the second at the empty line that ends the paragraph.</p>",
+   "query": "RETURN TEXT_CHUNK(\"One sentence here. Another sentence follows it. A third one ends the paragraph.\\n\\nA new paragraph starts and goes on for a while.\", 60)",
+   "bind": [],
+   "result": "[\n  \"One sentence here. Another sentence follows it.\",\n  \"A third one ends the paragraph.\",\n  \"A new paragraph starts and goes on for a while.\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Repeat the end of each piece at the start of the next",
+   "text_html": "<p>With an overlap of 10 characters, each piece starts with the last word of the piece before. The first piece does not stop at <code>here.</code>, a sentence that ends in its first half; the second stops at <code>it.</code>, which falls at its middle.</p>",
+   "query": "RETURN TEXT_CHUNK(\"One sentence here. Another sentence follows it. A third one ends the paragraph.\", 40, 10)",
+   "bind": [],
+   "result": "[\n  \"One sentence here. Another sentence\",\n  \"sentence follows it.\",\n  \"it. A third one ends the paragraph.\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One row per piece of a book description",
+   "text_html": "<p>Each row is a document to store with the embedding of its <code>text</code>. <code>seq</code> keeps the pieces of a book in order.</p>",
+   "query": "FOR b IN books\n  FILTER b._key IN [\"dune\", \"foundation\"]\n  LET pieces = TEXT_CHUNK(b.description, 60, 15)\n  FOR i IN 0..LENGTH(pieces) - 1\n    SORT b._key, i\n    RETURN { book: b._key, seq: i, text: pieces[i] }",
+   "bind": [],
+   "result": "[\n  {\n    \"book\": \"dune\",\n    \"seq\": 0,\n    \"text\": \"On the desert planet Arrakis, a young heir is drawn into a\"\n  },\n  {\n    \"book\": \"dune\",\n    \"seq\": 1,\n    \"text\": \"drawn into a war over the spice that powers interstellar\"\n  },\n  {\"book\": \"dune\", \"seq\": 2, \"text\": \"interstellar travel.\"},\n  {\n    \"book\": \"foundation\",\n    \"seq\": 0,\n    \"text\": \"A mathematician predicts the fall of a galactic empire and\"\n  },\n  {\n    \"book\": \"foundation\",\n    \"seq\": 1,\n    \"text\": \"empire and founds a colony of scholars to shorten the dark\"\n  },\n  {\"book\": \"foundation\", \"seq\": 2, \"text\": \"the dark age that follows.\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Text without spaces",
+   "text_html": "<p>A word longer than <code>size</code> is cut into pieces of <code>size</code> characters, and its overlap is counted in characters. Chinese text is cut after its full-width full stops, with or without an overlap.</p>",
+   "query": "RETURN [\n  TEXT_CHUNK(\"abcdefghijklmnopqrstuvwxyz\", 10, 3),\n  TEXT_CHUNK(\"一二三四五。六七八九十。甲乙丙丁。\", 8),\n  TEXT_CHUNK(\"一二三四五。六七八九十。甲乙丙丁。\", 8, 2)\n]",
+   "bind": [],
+   "result": "[\n  [\"abcdefghij\", \"hijklmnopq\", \"opqrstuvwx\", \"vwxyz\"],\n  [\"一二三四五。\", \"六七八九十。\", \"甲乙丙丁。\"],\n  [\"一二三四五。\", \"五。六七八九十。\", \"十。甲乙丙丁。\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An overlap as large as the size",
+   "text_html": "<p><code>overlap</code> must be smaller than <code>size</code>.</p>",
+   "query": "RETURN TEXT_CHUNK(\"alpha beta gamma\", 5, 5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: TEXT_CHUNK: the overlap is a number of characters smaller than the size",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "EMBED",
+   "href": "/docs/sdbql/functions/embed",
+   "summary": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider.",
+   "summary_html": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider."
+  },
+  {
+   "name": "STRIP_HTML",
+   "href": "/docs/sdbql/functions/strip_html",
+   "summary": "Returns the text of an HTML fragment as a browser would show it: tags removed, character references decoded, blocks on lines of their own.",
+   "summary_html": "Returns the text of an HTML fragment as a browser would show it: tags removed, character references decoded, blocks on lines of their own."
+  },
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  },
+  {
+   "name": "CHUNK",
+   "href": "/docs/sdbql/functions/chunk",
+   "summary": "Splits an array into consecutive pieces of at most size members.",
+   "summary_html": "Splits an array into consecutive pieces of at most <code>size</code> members."
+  },
+  {
+   "name": "SPLIT",
+   "href": "/docs/sdbql/functions/split",
+   "summary": "Cuts text at every occurrence of a separator and returns the parts as an array.",
+   "summary_html": "Cuts text at every occurrence of a separator and returns the parts as an array."
+  },
+  {
+   "name": "TRUNCATE_TEXT",
+   "href": "/docs/sdbql/functions/truncate_text",
+   "summary": "Shortens a text to at most length characters and marks the cut with a suffix.",
+   "summary_html": "Shortens a text to at most <code>length</code> characters and marks the cut with a suffix."
+  }
+ ],
+ "prev": {
+  "name": "SUBSTRING_BYTES",
+  "href": "/docs/sdbql/functions/substring_bytes"
+ },
+ "next": {
+  "name": "TITLE_CASE",
+  "href": "/docs/sdbql/functions/title_case"
+ }
+}

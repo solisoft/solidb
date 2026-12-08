@@ -1,0 +1,113 @@
+name = "PERCENTILE"
+category = "statistics"
+signature = "PERCENTILE(values, p, method?)"
+summary = "Returns the value that `p` percent of the numbers of an array or of a group do not exceed."
+aliases = ["QUANTILE"]
+forms = ["function", "aggregate"]
+see_also = ["PERCENTILES", "MEDIAN", "APPROX_PERCENTILE", "HISTOGRAM"]
+
+description = '''
+Sorts the numbers in `values` and returns the one at rank `p`, where `p` goes from `0` (the smallest) to `100` (the largest). `PERCENTILE(times, 95)` is the response time that 95 % of the requests stay under. The result is always a float.
+
+`p` is a percentage under both names: `QUANTILE(x, 0.5)` is not the median but the 0.5th percentile, which on most arrays is the smallest value. Write `QUANTILE(x, 50)`.
+
+Two methods decide what happens when the rank falls between two values:
+
+| `method` | Result |
+|----------|--------|
+| `"rank"` (default) | Nearest rank: the value at position `CEIL(p / 100 × n)` of the `n` sorted numbers. Always one of the values. |
+| `"interpolation"` | Linear interpolation between the two closest values, as `PERCENTILE.INC` in a spreadsheet. `PERCENTILE(x, 50, "interpolation")` is [[MEDIAN]]. |
+
+`PERCENTILE` comes in two forms:
+
+- **Function**: `PERCENTILE(array, p)`, on a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE p95 = PERCENTILE(r.ms, 95)`, over the rows of each group. See [[collect]].
+'''
+
+notes = '''
+- `null`, text and booleans in `values` are skipped. With no number at all the result is `null`.
+- A `p` that is not a number, or lies outside 0 to 100, gives `null`, not an error. So does the aggregate written without `p`.
+- The function form needs an array first: `PERCENTILE(null, 50)` fails with `PERCENTILE: not applicable to (null, number)`.
+- The method is not case-sensitive. Any text other than `"interpolation"` is read as `"rank"`, without an error.
+- In the aggregate form, `p` and `method` are constants or bind variables. An expression of the row is refused when the query is parsed: `The aggregate PERCENTILE takes a constant or a bind variable after its first argument`.
+- There is no window form: `PERCENTILE(x, 90) OVER (…)` fails with `Unknown window function: PERCENTILE`. The aggregate form exists since 2.14.0.
+- For several percentiles of the same values, [[PERCENTILES]] sorts once. The aggregate keeps every number of the group until the group is complete; [[APPROX_PERCENTILE]] answers within 1 % from a sketch of bounded size.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[[params]]
+name = "p"
+type = "number"
+desc = "The percentile rank, from `0` to `100`."
+
+[[params]]
+name = "method"
+type = "string"
+optional = true
+default = '"rank"'
+desc = '`"rank"` for the nearest rank, `"interpolation"` for a linear interpolation between the two closest values.'
+
+[returns]
+type = "number | null"
+desc = "The percentile, as a float. `null` when `values` holds no number or `p` is not a number from 0 to 100."
+
+[[examples]]
+title = "The 90th percentile of ten values"
+query = '''
+RETURN PERCENTILE([10, 20, 30, 40, 50, 60, 70, 80, 90, 100], 90)
+'''
+result = '''
+90.0
+'''
+
+[[examples]]
+title = "Nearest rank or interpolation"
+text = "With four values, half of them is two values: the nearest rank returns the second, the interpolation goes halfway to the third."
+query = '''
+RETURN {
+  rank: PERCENTILE([1, 2, 3, 4], 50),
+  interpolation: PERCENTILE([1, 2, 3, 4], 50, "interpolation"),
+  median: MEDIAN([1, 2, 3, 4])
+}
+'''
+result = '''
+{"interpolation": 2.5, "median": 2.5, "rank": 2.0}
+'''
+
+[[examples]]
+title = "What most orders stay under"
+text = "As an aggregate, with the rank given as a bind variable. Half of the sample orders are at most 14.0, nine in ten at most 32.3."
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE half = PERCENTILE(o.total, 50), most = PERCENTILE(o.total, @rank), largest = PERCENTILE(o.total, 100)
+  RETURN { half, most, largest }
+'''
+bind = '{"rank": 90}'
+result = '''
+[
+  {"half": 14.0, "largest": 47.6, "most": 32.3}
+]
+'''
+
+[[examples]]
+title = "p is a percentage, not a fraction"
+text = "`0.5` asks for the 0.5th percentile, the smallest value here. A rank above 100 or given as text is `null`."
+query = '''
+RETURN [QUANTILE([1, 2, 3, 4], 0.5), QUANTILE([1, 2, 3, 4], 50), PERCENTILE([1, 2, 3, 4], 150), PERCENTILE([1, 2, 3, 4], "50")]
+'''
+result = '''
+[1.0, 2.0, null, null]
+'''
+
+[[examples]]
+title = "A rank that depends on the row"
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE p = PERCENTILE(o.total, o.total)
+  RETURN p
+'''
+error = "The aggregate PERCENTILE takes a constant or a bind variable after its first argument"

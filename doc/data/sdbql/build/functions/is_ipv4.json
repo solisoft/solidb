@@ -1,0 +1,120 @@
+{
+ "name": "IS_IPV4",
+ "slug": "is_ipv4",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value is text holding one IPv4 address in dotted form.",
+ "summary_html": "Tells whether a value is text holding one IPv4 address in dotted form.",
+ "signatures": [
+  {
+   "text": "IS_IPV4(value)",
+   "html": "<span class=\"sg-fn\">IS_IPV4</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be an address."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is a string holding one dotted IPv4 address, <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is a string made of four decimal numbers from 0 to 255 separated by dots, such as <code>192.168.1.10</code>, and <code>false</code> for everything else.</p>\n<p>The reading is strict. A part with a leading zero is refused (<code>192.168.1.010</code>): some systems read it as octal, others as decimal, and an address that means two things is not one to store. Shortened forms (<code>10.1</code>), a port, a prefix length and spaces around the text are refused too.</p>\n<p>Only the syntax is checked, not whether the address is assigned or reachable. It gives the same answer as <code>IS_IP(value, 4)</code>, and it is <code>true</code> exactly when <a class=\"ref\" href=\"/docs/sdbql/functions/ipv4_to_number\"><code>IPV4_TO_NUMBER</code></a> returns a number. To accept IPv6 as well, use <a class=\"ref\" href=\"/docs/sdbql/functions/is_ip\"><code>IS_IP</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object gives <code>false</code>, never an error. The 32-bit number of an address is not an address: turn it into text with <a class=\"ref\" href=\"/docs/sdbql/functions/ipv4_from_number\"><code>IPV4_FROM_NUMBER</code></a>.</li><li>An IPv6 address is <code>false</code>, the IPv4-mapped form <code>::ffff:10.0.0.1</code> included.</li><li>Only ASCII digits count, and each part has one to three of them.</li><li>It takes exactly one argument: <code>IS_IPV4()</code> fails with <code>IS_IPV4 requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one address",
+   "text_html": "",
+   "query": "RETURN IS_IPV4(\"192.168.1.10\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Four parts, 0 to 255, no leading zero",
+   "text_html": "",
+   "query": "RETURN {\n  leading_zero: IS_IPV4(\"192.168.1.010\"),\n  three_parts: IS_IPV4(\"192.168.1\"),\n  too_large: IS_IPV4(\"192.168.1.256\"),\n  with_port: IS_IPV4(\"192.168.1.10:80\"),\n  network: IS_IPV4(\"192.168.1.0/24\"),\n  ipv6: IS_IPV4(\"::ffff:192.168.1.10\")\n}",
+   "bind": [],
+   "result": "{\n  \"ipv6\": false,\n  \"leading_zero\": false,\n  \"network\": false,\n  \"three_parts\": false,\n  \"too_large\": false,\n  \"with_port\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Keep the rows with a usable client address",
+   "text_html": "<p>The log is written in the query; a collection works the same way.</p>",
+   "query": "LET log = [\n  { ip: \"203.0.113.9\", path: \"/cart\" },\n  { ip: \"-\", path: \"/books\" },\n  { ip: null, path: \"/\" },\n  { ip: \"10.1.2.3\", path: \"/books/dune\" }\n]\nFOR l IN log\n  FILTER IS_IPV4(l.ip)\n  RETURN l.ip",
+   "bind": [],
+   "result": "[\"203.0.113.9\", \"10.1.2.3\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not an address",
+   "text_html": "<p><code>2130706433</code> is <code>127.0.0.1</code> as a number. <code>IS_IPV4</code> tests text only.</p>",
+   "query": "RETURN [IS_IPV4(2130706433), IS_IPV4(IPV4_FROM_NUMBER(2130706433))]",
+   "bind": [],
+   "result": "[false, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_IP",
+   "href": "/docs/sdbql/functions/is_ip",
+   "summary": "Tells whether a value is text holding one IP address, IPv4 or IPv6, or one of the two when asked.",
+   "summary_html": "Tells whether a value is text holding one IP address, IPv4 or IPv6, or one of the two when asked."
+  },
+  {
+   "name": "IS_IPV6",
+   "href": "/docs/sdbql/functions/is_ipv6",
+   "summary": "Tells whether a value is text holding one IPv6 address.",
+   "summary_html": "Tells whether a value is text holding one IPv6 address."
+  },
+  {
+   "name": "IPV4_TO_NUMBER",
+   "href": "/docs/sdbql/functions/ipv4_to_number",
+   "summary": "Returns the 32-bit number of an IPv4 address written in dotted form.",
+   "summary_html": "Returns the 32-bit number of an IPv4 address written in dotted form."
+  },
+  {
+   "name": "IPV4_FROM_NUMBER",
+   "href": "/docs/sdbql/functions/ipv4_from_number",
+   "summary": "Returns the dotted IPv4 address that a 32-bit number stands for.",
+   "summary_html": "Returns the dotted IPv4 address that a 32-bit number stands for."
+  },
+  {
+   "name": "CIDR_CONTAINS",
+   "href": "/docs/sdbql/functions/cidr_contains",
+   "summary": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several.",
+   "summary_html": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several."
+  }
+ ],
+ "prev": {
+  "name": "IS_IP",
+  "href": "/docs/sdbql/functions/is_ip"
+ },
+ "next": {
+  "name": "IS_IPV6",
+  "href": "/docs/sdbql/functions/is_ipv6"
+ }
+}

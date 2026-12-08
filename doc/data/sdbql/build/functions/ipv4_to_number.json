@@ -1,0 +1,125 @@
+{
+ "name": "IPV4_TO_NUMBER",
+ "slug": "ipv4_to_number",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the 32-bit number of an IPv4 address written in dotted form.",
+ "summary_html": "Returns the 32-bit number of an IPv4 address written in dotted form.",
+ "signatures": [
+  {
+   "text": "IPV4_TO_NUMBER(address)",
+   "html": "<span class=\"sg-fn\">IPV4_TO_NUMBER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"address\">address</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "address",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An IPv4 address in dotted form, such as <code>\"192.168.1.10\"</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The address as an integer from 0 to 4294967295. <code>null</code> when <code>address</code> is not a strict IPv4 address."
+ },
+ "description_html": "<p>Reads <code>address</code> as four numbers <code>a.b.c.d</code> and returns <code>a × 16777216 + b × 65536 + c × 256 + d</code>, an integer from 0 (<code>0.0.0.0</code>) to 4294967295 (<code>255.255.255.255</code>). Anything that is not a strict IPv4 address gives <code>null</code>.</p>\n<p>As numbers, addresses sort and compare the way networks are laid out: <code>10.0.0.9</code> comes before <code>10.0.0.10</code>, which text order gets wrong, and \"between two addresses\" becomes a comparison of two numbers. A mask is applied with <a class=\"ref\" href=\"/docs/sdbql/functions/bit_and\"><code>BIT_AND</code></a>. <a class=\"ref\" href=\"/docs/sdbql/functions/ipv4_from_number\"><code>IPV4_FROM_NUMBER</code></a> turns the result back into text.</p>\n<p>The address is read as <a class=\"ref\" href=\"/docs/sdbql/functions/is_ipv4\"><code>IS_IPV4</code></a> reads it: four parts from 0 to 255, no leading zero, nothing around. To test whether an address is in a network written as <code>10.0.0.0/8</code>, <a class=\"ref\" href=\"/docs/sdbql/functions/cidr_contains\"><code>CIDR_CONTAINS</code></a> does it in one call and handles IPv6 too.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, any other type, an IPv6 address and text that is not an address all give <code>null</code>, never an error.</li><li>A <code>null</code> compares lower than every number, so <code>IPV4_TO_NUMBER(x) &lt;= limit</code> is <code>true</code> when <code>x</code> is not an address. Test the result against <code>null</code> first in a range check.</li><li>The text is read as it stands: a space, a port or a prefix length (<code>10.0.0.0/8</code>) gives <code>null</code>.</li><li>It takes exactly one argument; otherwise the query fails with <code>IPV4_TO_NUMBER requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "One address as a number",
+   "text_html": "",
+   "query": "RETURN IPV4_TO_NUMBER(\"127.0.0.1\")",
+   "bind": [],
+   "result": "2130706433",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Sort addresses in network order",
+   "text_html": "<p>Sorted as text, <code>10.0.0.10</code> comes before <code>10.0.0.9</code> and <code>9.255.0.1</code> comes last.</p>",
+   "query": "FOR ip IN [\"10.0.0.9\", \"192.168.1.1\", \"10.0.0.10\", \"9.255.0.1\"]\n  SORT IPV4_TO_NUMBER(ip)\n  RETURN ip",
+   "bind": [],
+   "result": "[\"9.255.0.1\", \"10.0.0.9\", \"10.0.0.10\", \"192.168.1.1\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Addresses inside a range",
+   "text_html": "<p>The <code>n != null</code> test matters: without it, the line that is not an address would pass <code>n &lt;= last</code>, because <code>null</code> is lower than any number.</p>",
+   "query": "LET first = IPV4_TO_NUMBER(\"192.168.1.10\")\nLET last = IPV4_TO_NUMBER(\"192.168.1.20\")\nFOR ip IN [\"192.168.1.9\", \"192.168.1.15\", \"192.168.1.100\", \"unknown\"]\n  LET n = IPV4_TO_NUMBER(ip)\n  RETURN { ip, in_range: n != null AND n >= first AND n <= last }",
+   "bind": [],
+   "result": "[\n  {\"in_range\": false, \"ip\": \"192.168.1.9\"},\n  {\"in_range\": true, \"ip\": \"192.168.1.15\"},\n  {\"in_range\": false, \"ip\": \"192.168.1.100\"},\n  {\"in_range\": false, \"ip\": \"unknown\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The network an address belongs to, from its mask",
+   "text_html": "",
+   "query": "LET address = IPV4_TO_NUMBER(\"192.168.1.77\")\nLET mask = IPV4_TO_NUMBER(\"255.255.255.0\")\nRETURN IPV4_FROM_NUMBER(BIT_AND(address, mask))",
+   "bind": [],
+   "result": "\"192.168.1.0\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is not a strict IPv4 address",
+   "text_html": "",
+   "query": "RETURN {\n  leading_zero: IPV4_TO_NUMBER(\"192.168.1.010\"),\n  ipv6: IPV4_TO_NUMBER(\"::1\"),\n  network: IPV4_TO_NUMBER(\"10.0.0.0/8\"),\n  number: IPV4_TO_NUMBER(42),\n  missing: IPV4_TO_NUMBER(null)\n}",
+   "bind": [],
+   "result": "{\n  \"ipv6\": null,\n  \"leading_zero\": null,\n  \"missing\": null,\n  \"network\": null,\n  \"number\": null\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IPV4_FROM_NUMBER",
+   "href": "/docs/sdbql/functions/ipv4_from_number",
+   "summary": "Returns the dotted IPv4 address that a 32-bit number stands for.",
+   "summary_html": "Returns the dotted IPv4 address that a 32-bit number stands for."
+  },
+  {
+   "name": "IS_IPV4",
+   "href": "/docs/sdbql/functions/is_ipv4",
+   "summary": "Tells whether a value is text holding one IPv4 address in dotted form.",
+   "summary_html": "Tells whether a value is text holding one IPv4 address in dotted form."
+  },
+  {
+   "name": "CIDR_CONTAINS",
+   "href": "/docs/sdbql/functions/cidr_contains",
+   "summary": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several.",
+   "summary_html": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several."
+  },
+  {
+   "name": "BIT_AND",
+   "href": "/docs/sdbql/functions/bit_and",
+   "summary": "Returns the bits set in both of two integers, or in every integer of a group.",
+   "summary_html": "Returns the bits set in both of two integers, or in every integer of a group."
+  }
+ ],
+ "prev": {
+  "name": "IPV4_FROM_NUMBER",
+  "href": "/docs/sdbql/functions/ipv4_from_number"
+ },
+ "next": {
+  "name": "IS_BIC",
+  "href": "/docs/sdbql/functions/is_bic"
+ }
+}

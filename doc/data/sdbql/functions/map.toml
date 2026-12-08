@@ -1,0 +1,112 @@
+name = "MAP"
+category = "lambda"
+signature = "MAP(array, function)"
+summary = "Returns a new array holding the result of a function for each element of an array."
+see_also = ["FILTER", "FLAT_MAP", "REDUCE", "SUM_BY", "MAP_VALUES"]
+
+description = '''
+Calls `function` once for each element of `array`, in order, and returns the results as an array of the same length. The function is a lambda of one parameter, `x -> expression`. It can read the variables of the query around it and its bind variables: [[lambdas]] describes the syntax.
+
+`MAP` works on an array you already hold: an attribute of a document, the result of a subquery, a literal. Turning each *row* of a query into something else is the job of [[return]]. To pick one attribute of every element, the expansion `array[*].attribute` is shorter than a `MAP`.
+
+When the function returns an array, the result is an array of arrays: [[FLAT_MAP]] joins them into one. `MAP` can also end a pipeline: `array |> MAP(x -> x * 2)`.
+'''
+
+notes = '''
+- `array` must be an array. `null`, text or an object fail with `MAP expects an array as first argument, got Null`. Give an attribute that may be missing a fallback: `MAP(doc.tags ?? [], …)`.
+- The function receives the element and nothing else. There is no index parameter: a second parameter is never bound, and reading it fails with `Variable 'i' not found`. To work with positions, map over them: `MAP(RANGE(0, LENGTH(arr) - 1), i -> arr[i])`.
+- An error raised for one element fails the whole call. To keep going, catch it inside the function: `MAP(arr, x -> TRY(UPPER(x), null))`.
+- A lambda is written in the call. It cannot be kept in a variable (`LET f = x -> x * 2` fails) and a function cannot be passed by name: without a lambda among its arguments the call fails with `Unknown function: MAP`.
+- An empty array gives an empty array.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to read. It is not modified."
+
+[[params]]
+name = "function"
+type = "lambda"
+desc = "A function of one element that returns its replacement, written `x -> expression`."
+
+[returns]
+type = "array"
+desc = "One result per element, in the order of `array`."
+
+[[examples]]
+title = "Double every number"
+query = '''
+RETURN MAP([1, 2, 3], x -> x * 2)
+'''
+result = '''
+[2, 4, 6]
+'''
+
+[[examples]]
+title = "The amount of each line of an order"
+text = "Each line of `items` becomes a smaller object. The lambda reads the fields of the line it is given."
+query = '''
+FOR o IN orders
+  FILTER o._key IN ["o5", "o7", "o10"]
+  SORT o.placed_at
+  RETURN {
+    order: o._key,
+    lines: MAP(o.items, i -> { sku: i.sku, amount: i.qty * i.price })
+  }
+'''
+result = '''
+[
+  {"lines": [{"amount": 47.6, "sku": "cosmos"}], "order": "o5"},
+  {"lines": [{"amount": 25.8, "sku": "dune"}], "order": "o7"},
+  {"lines": [{"amount": 0.2, "sku": "bookmark"}], "order": "o10"}
+]
+'''
+
+[[examples]]
+title = "Reading the row and a bind variable from inside the function"
+text = "The lambda sees `o`, the row of the surrounding `FOR`, and `@discount`."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o3"
+  RETURN MAP(o.items, i -> {
+    order: o._key,
+    sku: i.sku,
+    discounted: ROUND(i.price * (1 - @discount), 2)
+  })
+'''
+bind = '{"discount": 0.1}'
+result = '''
+[
+  [
+    {"discounted": 9.45, "order": "o3", "sku": "hobbit"},
+    {"discounted": 9.81, "order": "o3", "sku": "gene"}
+  ]
+]
+'''
+
+[[examples]]
+title = "A field that may be null"
+text = "Farid's `tags` is `null` and Dmitri's is an empty array. `?? []` turns the first into the second."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { customer: c._key, tags: MAP(c.tags ?? [], t -> UPPER(t)) }
+'''
+result = '''
+[
+  {"customer": "ada", "tags": ["VIP", "NEWSLETTER"]},
+  {"customer": "ben", "tags": ["NEWSLETTER"]},
+  {"customer": "chloe", "tags": ["VIP"]},
+  {"customer": "dmitri", "tags": []},
+  {"customer": "emma", "tags": ["NEWSLETTER", "STUDENT"]},
+  {"customer": "farid", "tags": []}
+]
+'''
+
+[[examples]]
+title = "null is not an empty array"
+query = '''
+RETURN MAP(null, x -> x * 2)
+'''
+error = "Query execution error: MAP expects an array as first argument, got Null"

@@ -1,0 +1,114 @@
+name = "NGRAM_MATCH"
+category = "matching"
+signature = "NGRAM_MATCH(text, target, threshold?, ngramSize?)"
+summary = "Tells whether two strings share enough n-grams: whether their n-gram similarity reaches a threshold."
+since = "1.2.1"
+see_also = ["SIMILARITY", "NGRAM_SIMILARITY", "LEVENSHTEIN_MATCH", "FUZZY_MATCH", "UNACCENT"]
+
+description = '''
+Returns `true` when the two strings, cut into n-grams of `ngramSize` characters, have a [[JACCARD|Jaccard index]] of at least `threshold`: n-grams found in both, divided by n-grams found in either. With the default size of 3 the score is the one [[SIMILARITY]] returns, so `NGRAM_MATCH(a, b, t)` is `SIMILARITY(a, b) >= t`.
+
+Both strings get the same clean-up as in [[SIMILARITY]]: lower case, punctuation removed, runs of white space reduced to one space. Accents are kept, so fold them with [[UNACCENT]] first. Despite the name, this is not the score of [[NGRAM_SIMILARITY]], which keeps the order of the n-grams and treats its two arguments differently.
+
+The default threshold of `0.7` is strict: one letter missing from an eight-letter word scores `0.375` and does not match. For typing mistakes in single words, a threshold between 0.3 and 0.5, or bigrams (`ngramSize` 2), finds more. Print [[SIMILARITY]] for a few real pairs before choosing. A field that is `null` or not a string gives `false`, which makes the function safe in a [[filter]].
+'''
+
+notes = '''
+- `text` or `target` that is `null` or not a string gives `false`, never an error.
+- `threshold` must be a number from 0 to 1; `null` means the default `0.7`. Anything else, such as `70` or `"0.5"`, fails with `NGRAM_MATCH: threshold must be a number between 0 and 1`. A threshold of `0` matches any two strings.
+- `ngramSize` must be a whole number from 1 to 16; `null` means the default `3`. Anything else fails with `NGRAM_MATCH: ngramSize must be an integer between 1 and 16`.
+- To set `ngramSize` and keep the default threshold, pass `null` third: `NGRAM_MATCH(a, b, null, 2)`.
+- Text shorter than `ngramSize` is kept whole as its only n-gram, so two short strings match only when they are equal after the clean-up. Short non-ASCII text is the exception described for [[SIMILARITY]]: `NGRAM_MATCH("éé", "àà")` is `true`.
+- Written directly in a [[filter]], those errors are not reported: every row is dropped and the query returns nothing. Run the call in a `RETURN` to see the message.
+- In AQL the fourth argument of `NGRAM_MATCH` names an analyzer. Here it is the size of the n-grams.
+- No index serves it: the test runs on every document that reaches it.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to test, usually a field of the document. Anything that is not a string gives `false`."
+
+[[params]]
+name = "target"
+type = "string"
+desc = "The text to compare it with."
+
+[[params]]
+name = "threshold"
+type = "number"
+optional = true
+default = "0.7"
+desc = "The lowest similarity that still matches, from 0 to 1."
+
+[[params]]
+name = "ngramSize"
+type = "number"
+optional = true
+default = "3"
+desc = "How many characters an n-gram has, from 1 to 16."
+
+[returns]
+type = "boolean"
+desc = "`true` when the similarity is at least `threshold`. `false` otherwise, and when `text` or `target` is not a string. Never `null`."
+
+[[examples]]
+title = "The default threshold misses a one-letter typo"
+text = "`databse` shares three trigrams out of eight with `database`. The third value is the score the first two are compared with."
+query = '''
+RETURN [
+  NGRAM_MATCH("database", "databse"),
+  NGRAM_MATCH("database", "databse", 0.3),
+  SIMILARITY("database", "databse")
+]
+'''
+result = '''
+[false, true, 0.375]
+'''
+
+[[examples]]
+title = "Find a book from a title typed with a mistake"
+text = "Case does not count: the title is stored as `The Hobbit`."
+query = '''
+FOR b IN books
+  FILTER NGRAM_MATCH(b.title, @typed, 0.5)
+  RETURN b.title
+'''
+bind = '{"typed": "the hobit"}'
+result = '''
+["The Hobbit"]
+'''
+
+[[examples]]
+title = "Find a customer from a misspelled name"
+text = "The typed name has no accents, so the stored one is folded with [[UNACCENT]] first. The pair scores 0.47: a threshold of 0.4 keeps it, the default would not."
+query = '''
+FOR c IN customers
+  FILTER NGRAM_MATCH(UNACCENT(c.name), @typed, 0.4)
+  RETURN c.name
+'''
+bind = '{"typed": "Cloe Lefebvre"}'
+result = '''
+["Chloé Lefèvre"]
+'''
+
+[[examples]]
+title = "Bigrams for short words, and a value that is not text"
+text = "`Lyon` and `Lyons` share two trigrams out of three, under the default threshold, and three bigrams out of four, over it. A `null` is not a match."
+query = '''
+RETURN [
+  NGRAM_MATCH("Lyon", "Lyons"),
+  NGRAM_MATCH("Lyon", "Lyons", null, 2),
+  NGRAM_MATCH(null, "Lyons")
+]
+'''
+result = '''
+[false, true, false]
+'''
+
+[[examples]]
+title = "The threshold is a share, not a percentage"
+query = '''
+RETURN NGRAM_MATCH("database", "databse", 70)
+'''
+error = "Query execution error: NGRAM_MATCH: threshold must be a number between 0 and 1"

@@ -1,0 +1,127 @@
+name = "H3_CELL"
+category = "geo"
+signature = "H3_CELL(point, resolution)"
+summary = "Returns the H3 cell, a hexagon of Uber's global grid, that a point falls in at a given resolution."
+see_also = ["H3_NEIGHBORS", "H3_BOUNDARY", "H3_CENTER", "GEOHASH_ENCODE", "GEO_IN_RANGE", "GEO_DISTANCE"]
+
+description = '''
+Returns the cell of the H3 grid that contains `point`, as H3 writes a cell: 15 hexadecimal digits in lower case, such as `"871fb4662ffffff"`. H3 covers the globe with hexagons (and 12 pentagons). Group documents by their cell with [[collect]] to count or sum what lies in each hexagon of a map.
+
+The point is one value, as the `GEO_*` functions take it: a `{lat, lon}` object, a GeoJSON Point, or a bare pair read `[lon, lat]`, **longitude first**. A stored location goes in whole: `H3_CELL(s.location, 7)`.
+
+`resolution` sets the size of the cell, from 0 (122 cells for the whole globe) to 15. Each step divides the area by about 7. The table gives the cell that contains the centre of Paris, measured with [[H3_BOUNDARY]], [[GEO_AREA]] and [[GEO_DISTANCE]]; the cells of one resolution differ in area by a few tens of percent across the globe (at resolution 7: 3.84 km² on the equator, 4.6 km² in Paris, 3.99 km² at 70° north).
+
+| `resolution` | Area | Side |
+|---|---|---|
+| 0 | 4,099,425 km² | 1,196 km |
+| 2 | 77,983 km² | 177 km |
+| 4 | 1,582 km² | 23.5 km |
+| 5 | 225 km² | 8.9 km |
+| 6 | 32 km² | 3.4 km |
+| 7 | 4.6 km² | 1.3 km |
+| 8 | 0.66 km² | 479 m |
+| 9 | 93,880 m² | 181 m |
+| 10 | 13,412 m² | 68 m |
+| 11 | 1,916 m² | 26 m |
+| 12 | 274 m² | 9.8 m |
+| 13 | 39 m² | 3.7 m |
+| 14 | 5.6 m² | 1.4 m |
+| 15 | 0.8 m² | 0.53 m |
+'''
+
+notes = '''
+- `null` for `point` or for `resolution` gives `null`. A resolution out of range fails even when the point is `null`: `H3_CELL(null, 99)` is an error, `H3_CELL(null, 7)` is `null`.
+- A point off the globe, a latitude outside -90..90 or a longitude outside -180..180, gives `null`.
+- A value that is not a point fails the query: `H3_CELL: the point must be a geo point`. A line or a polygon is refused the same way.
+- `resolution` is a whole number from 0 to 15. `7.0` counts as `7`; `7.5`, `-1`, `16` or the string `"7"` fail with `H3_CELL: the resolution is an integer from 0 to 15`.
+- Compared with [[GEOHASH_ENCODE]]: a geohash cell is a rectangle whose width shrinks away from the equator, and a cell touches its diagonal neighbours at a corner only. Every H3 cell of one resolution has nearly the same area, and each of its neighbours shares a whole side with it, which is what counting or smoothing by area wants. A geohash prefix is its parent cell, so one stored hash serves every size through [[LEFT]]. An H3 cell is not a prefix of anything: compute the cell at each resolution you group by.
+- Longitudes 180 and -180 give the same cell, where [[GEOHASH_ENCODE]] gives two hashes.
+- These are standard H3 cells, computed with the `h3o` library: `H3_CELL({lat: 37.775938728915946, lon: -122.41795063018799}, 9)` is `"8928308280fffff"`, the example of the H3 documentation. Cells computed elsewhere (a mobile app, a data pipeline) can be compared as text.
+'''
+
+[[params]]
+name = "point"
+type = "object | array"
+desc = "The point: a `{lat, lon}` object, a GeoJSON Point, or a bare pair `[lon, lat]`."
+
+[[params]]
+name = "resolution"
+type = "number"
+desc = "An integer from 0 (largest cells) to 15 (smallest)."
+
+[returns]
+type = "string | null"
+desc = "The cell, 15 hexadecimal digits in lower case. `null` when an argument is `null` or the point is off the globe."
+
+[[examples]]
+title = "The cell of a point in Paris"
+text = "The same point written three ways gives the same cell."
+query = '''
+RETURN [
+  H3_CELL({lat: 48.8566, lon: 2.3522}, 7),
+  H3_CELL([2.3522, 48.8566], 7),
+  H3_CELL({type: "Point", coordinates: [2.3522, 48.8566]}, 7)
+]
+'''
+result = '''
+["871fb4662ffffff", "871fb4662ffffff", "871fb4662ffffff"]
+'''
+
+[[examples]]
+title = "Coarse to fine"
+text = "The second digit is the resolution, in hexadecimal. A finer cell does not start with the text of the cell that holds it."
+query = '''
+FOR r IN [0, 5, 10, 15]
+  RETURN { resolution: r, cell: H3_CELL([2.3522, 48.8566], r) }
+'''
+result = '''
+[
+  {"cell": "8019fffffffffff", "resolution": 0},
+  {"cell": "851fb467fffffff", "resolution": 5},
+  {"cell": "8a1fb4662557fff", "resolution": 10},
+  {"cell": "8f1fb46625550c3", "resolution": 15}
+]
+'''
+
+[[examples]]
+title = "Orders and revenue per cell"
+text = "Each order takes the location of its store. At resolution 1, a cell has sides of about 480 km: Lyon and Paris share one."
+query = '''
+FOR o IN orders
+  LET s = DOCUMENT("stores", o.store)
+  COLLECT cell = H3_CELL(s.location, 1)
+  AGGREGATE orders = COUNT(1), revenue = SUM(o.total)
+  SORT cell
+  RETURN { cell, orders, revenue }
+'''
+result = '''
+[
+  {"cell": "811f3ffffffffff", "orders": 4, "revenue": 56.9},
+  {"cell": "811fbffffffffff", "orders": 5, "revenue": 110.5},
+  {"cell": "81393ffffffffff", "orders": 1, "revenue": 8.9}
+]
+'''
+
+[[examples]]
+title = "Off the globe, and across the antimeridian"
+query = '''
+RETURN {
+  off_the_globe: H3_CELL([0, 95], 7),
+  east: H3_CELL([180, 0], 3),
+  west: H3_CELL([-180, 0], 3)
+}
+'''
+result = '''
+{
+  "east": "837eb5fffffffff",
+  "off_the_globe": null,
+  "west": "837eb5fffffffff"
+}
+'''
+
+[[examples]]
+title = "A resolution out of range"
+query = '''
+RETURN H3_CELL([2.3522, 48.8566], 16)
+'''
+error = "Query execution error: H3_CELL: the resolution is an integer from 0 to 15"

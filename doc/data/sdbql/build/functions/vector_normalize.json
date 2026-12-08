@@ -1,0 +1,110 @@
+{
+ "name": "VECTOR_NORMALIZE",
+ "slug": "vector_normalize",
+ "category": "vector",
+ "category_title": "Vectors",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Scales a vector to length 1, keeping its direction.",
+ "summary_html": "Scales a vector to length 1, keeping its direction.",
+ "signatures": [
+  {
+   "text": "VECTOR_NORMALIZE(vector)",
+   "html": "<span class=\"sg-fn\">VECTOR_NORMALIZE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"vector\">vector</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "vector",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "An array of numbers."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The vector divided by its length, or <code>[]</code> when its length is 0."
+ },
+ "description_html": "<p>Divides every member of <code>vector</code> by the vector's length, <code>sqrt(sum(x^2))</code>, and returns the result: a vector pointing the same way, of length 1.</p>\n<p>On unit vectors the dot product equals the cosine similarity, and Euclidean distance, cosine distance and dot product all rank neighbours in the same order. Normalise embeddings before storing them when an index or a query uses the <code>dot</code> metric, or when you want to compare them with a plain dot product.</p>\n<p>The division is done in single precision, so <code>0.6</code> comes back as <code>0.6000000238418579</code>. Round for display.</p>",
+ "notes_html": "<ul><li>A zero vector, or an empty array, gives an empty array <code>[]</code>, not an error and not a vector of zeros.</li><li><code>null</code> or a non-array fails with <code>VECTOR_NORMALIZE must be an array</code>; a member that is not a number fails with <code>VECTOR_NORMALIZE must be an array of numbers</code>.</li><li>An array of arrays is flattened first: <code>VECTOR_NORMALIZE([[3, 4], [0, 5]])</code> returns one vector of four members, normalised as a whole.</li><li>A cosine vector index already compares directions only; normalising its vectors changes no cosine score.</li></ul>",
+ "examples": [
+  {
+   "title": "A 3-4-5 vector",
+   "text_html": "",
+   "query": "RETURN VECTOR_NORMALIZE([3, 4, 0])",
+   "bind": [],
+   "result": "[0.6000000238418579, 0.800000011920929, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The result has length 1",
+   "text_html": "<p>Normalised, the stored embedding of each book has a length of 1, up to float rounding.</p>",
+   "query": "FOR b IN books\n  SORT b._key\n  LIMIT 3\n  LET unit = VECTOR_NORMALIZE(b.embedding)\n  RETURN { book: b._key, length: ROUND(SQRT(SUM(unit[* RETURN CURRENT * CURRENT])), 6), unit: unit[* RETURN ROUND(CURRENT, 3)] }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"cosmos\", \"length\": 1.0, \"unit\": [0.436, 0.044, 0.349, 0.828]},\n  {\"book\": \"dune\", \"length\": 1.0, \"unit\": [0.923, 0.205, 0.103, 0.308]},\n  {\"book\": \"earthsea\", \"length\": 1.0, \"unit\": [0.104, 0.988, 0.104, 0.052]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A zero vector and an empty one",
+   "text_html": "",
+   "query": "RETURN [VECTOR_NORMALIZE([0, 0, 0]), VECTOR_NORMALIZE([])]",
+   "bind": [],
+   "result": "[[], []]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not an array",
+   "text_html": "",
+   "query": "RETURN VECTOR_NORMALIZE(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: VECTOR_NORMALIZE must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VECTOR_SIMILARITY",
+   "href": "/docs/sdbql/functions/vector_similarity",
+   "summary": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions.",
+   "summary_html": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions."
+  },
+  {
+   "name": "VECTOR_DISTANCE",
+   "href": "/docs/sdbql/functions/vector_distance",
+   "summary": "Returns the Euclidean distance, the cosine distance or the dot product of two vectors.",
+   "summary_html": "Returns the Euclidean distance, the cosine distance or the dot product of two vectors."
+  },
+  {
+   "name": "SQRT",
+   "href": "/docs/sdbql/functions/sqrt",
+   "summary": "Returns the square root of a number that is zero or positive.",
+   "summary_html": "Returns the square root of a number that is zero or positive."
+  }
+ ],
+ "prev": {
+  "name": "VECTOR_INDEX_STATS",
+  "href": "/docs/sdbql/functions/vector_index_stats"
+ },
+ "next": {
+  "name": "VECTOR_SEARCH",
+  "href": "/docs/sdbql/functions/vector_search"
+ }
+}

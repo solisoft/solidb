@@ -1,0 +1,138 @@
+{
+ "name": "IS_POSTCODE",
+ "slug": "is_postcode",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value has the form of a postal code of the given country.",
+ "summary_html": "Tells whether a value has the form of a postal code of the given country.",
+ "signatures": [
+  {
+   "text": "IS_POSTCODE(value, country)",
+   "html": "<span class=\"sg-fn\">IS_POSTCODE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"country\">country</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be a postal code."
+  },
+  {
+   "name": "country",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The two-letter ISO code of the country, such as <code>\"FR\"</code> or <code>\"gb\"</code>."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is text in the form of a postal code of <code>country</code>; <code>false</code> otherwise, and when <code>country</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is written as the postal codes of <code>country</code> are: five digits in France and Germany, <code>SW1A 1AA</code> in the United Kingdom, <code>K1A 0B1</code> in Canada, <code>90210</code> or <code>90210-1234</code> in the United States. <code>country</code> is a two-letter ISO code, in either case.</p>\n<p>Letters may be in either case and white space around the code is ignored. Inside the code, the space or hyphen the country uses may be written or left out where people commonly leave it out (<code>1012 AB</code> and <code>1012ab</code> in the Netherlands, <code>00-950</code> and <code>00950</code> in Poland), and a run of spaces counts as one (<code>SW1A  1AA</code> passes for <code>GB</code>). A space where the country writes none makes the code invalid: <code>75 011</code> is not a French code.</p>\n<p>Only the form is checked, with what the form tells: no French code starts with <code>00</code> or <code>99</code>, no Spanish province is above 52, a Dutch code never ends in <code>SA</code>, <code>SD</code> or <code>SS</code>. Whether a code is given to a place is for the postal service to say.</p>",
+ "notes_html": "<ul><li>Known countries: <code>AT</code>, <code>AU</code>, <code>BE</code>, <code>BR</code>, <code>CA</code>, <code>CH</code>, <code>CZ</code>, <code>DE</code>, <code>DK</code>, <code>ES</code>, <code>FI</code>, <code>FR</code>, <code>GB</code>, <code>GR</code>, <code>IE</code>, <code>IN</code>, <code>IT</code>, <code>JP</code>, <code>LU</code>, <code>NL</code>, <code>NO</code>, <code>PL</code>, <code>PT</code>, <code>SE</code>, <code>SK</code>, <code>US</code>. The United Kingdom is <code>GB</code>, not <code>UK</code>.</li><li>Any other country fails the query with <code>IS_POSTCODE: no postal code format for 'XX' (known: …)</code>, the list following. This differs from <a class=\"ref\" href=\"/docs/sdbql/functions/is_vat\"><code>IS_VAT</code></a>, which answers <code>false</code> for a country it does not know.</li><li>A <code>country</code> that is not text fails with <code>IS_POSTCODE: the country is a two-letter code, like \"FR\"</code>. A <code>null</code> country gives <code>false</code>.</li><li><code>null</code>, a number, a boolean, an array or an object for <code>value</code> gives <code>false</code>, never an error. A postal code stored as a number is <code>false</code>, and may have lost a leading zero (<code>01000</code> is <code>1000</code>): keep postal codes as text.</li><li>Luxembourg codes may be written with their <code>L-</code> prefix.</li><li>It takes exactly two arguments; otherwise the query fails with <code>IS_POSTCODE requires 2 arguments: value, country</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check a postal code",
+   "text_html": "",
+   "query": "RETURN [IS_POSTCODE(\"75011\", \"FR\"), IS_POSTCODE(\"7501\", \"FR\")]",
+   "bind": [],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Codes with letters, spaces and hyphens",
+   "text_html": "",
+   "query": "RETURN {\n  london: IS_POSTCODE(\"SW1A 1AA\", \"GB\"),\n  london_typed: IS_POSTCODE(\"sw1a1aa\", \"gb\"),\n  ottawa: IS_POSTCODE(\"K1A 0B1\", \"CA\"),\n  amsterdam: IS_POSTCODE(\"1012 AB\", \"NL\"),\n  lisbon: IS_POSTCODE(\"1000-001\", \"PT\"),\n  luxembourg: IS_POSTCODE(\"L-1611\", \"LU\"),\n  beverly_hills: IS_POSTCODE(\"90210-1234\", \"US\")\n}",
+   "bind": [],
+   "result": "{\n  \"amsterdam\": true,\n  \"beverly_hills\": true,\n  \"lisbon\": true,\n  \"london\": true,\n  \"london_typed\": true,\n  \"luxembourg\": true,\n  \"ottawa\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Addresses whose postal code does not fit their country",
+   "text_html": "<p>The rows are written in the query; a collection works the same way. The Paris code was given a Belgian country, the Madrid one has a province above 52, the Berlin one was stored as a number.</p>",
+   "query": "LET addresses = [\n  { city: \"Lyon\", postcode: \"69002\", country: \"FR\" },\n  { city: \"Paris\", postcode: \"75011\", country: \"BE\" },\n  { city: \"Madrid\", postcode: \"53000\", country: \"ES\" },\n  { city: \"Berlin\", postcode: 10115, country: \"DE\" },\n  { city: \"Manchester\", postcode: \"M1 1AE\", country: \"GB\" }\n]\nFOR a IN addresses\n  FILTER NOT IS_POSTCODE(a.postcode, a.country)\n  RETURN a.city",
+   "bind": [],
+   "result": "[\"Paris\", \"Madrid\", \"Berlin\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Spaces around, doubled, and where the country writes none",
+   "text_html": "",
+   "query": "RETURN [IS_POSTCODE(\" 75011 \", \"FR\"), IS_POSTCODE(\"SW1A  1AA\", \"GB\"), IS_POSTCODE(\"75 011\", \"FR\")]",
+   "bind": [],
+   "result": "[true, true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A country without a known format",
+   "text_html": "",
+   "query": "RETURN IS_POSTCODE(\"EC1A 1BB\", \"UK\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: IS_POSTCODE: no postal code format for 'UK' (known: AT AU BE BR CA CH CZ DE DK ES FI FR GB GR IE IN IT JP LU NL NO PL PT SE SK US)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_IBAN",
+   "href": "/docs/sdbql/functions/is_iban",
+   "summary": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum.",
+   "summary_html": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum."
+  },
+  {
+   "name": "IS_VAT",
+   "href": "/docs/sdbql/functions/is_vat",
+   "summary": "Tells whether a value is a well-formed VAT number of a country of the European Union, or of the United Kingdom.",
+   "summary_html": "Tells whether a value is a well-formed VAT number of a country of the European Union, or of the United Kingdom."
+  },
+  {
+   "name": "IS_PHONE",
+   "href": "/docs/sdbql/functions/is_phone",
+   "summary": "Tells whether a value is a valid phone number under its country's numbering plan.",
+   "summary_html": "Tells whether a value is a valid phone number under its country's numbering plan."
+  },
+  {
+   "name": "REGEX_TEST",
+   "href": "/docs/sdbql/functions/regex_test",
+   "summary": "Tells whether a regular expression matches somewhere in a text.",
+   "summary_html": "Tells whether a regular expression matches somewhere in a text."
+  },
+  {
+   "name": "UPPER",
+   "href": "/docs/sdbql/functions/upper",
+   "summary": "Returns the text with every letter in upper case.",
+   "summary_html": "Returns the text with every letter in upper case."
+  }
+ ],
+ "prev": {
+  "name": "IS_PHONE",
+  "href": "/docs/sdbql/functions/is_phone"
+ },
+ "next": {
+  "name": "IS_SIREN",
+  "href": "/docs/sdbql/functions/is_siren"
+ }
+}

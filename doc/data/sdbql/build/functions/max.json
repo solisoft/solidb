@@ -1,0 +1,154 @@
+{
+ "name": "MAX",
+ "slug": "max",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate",
+  "window"
+ ],
+ "since": null,
+ "summary": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers.",
+ "summary_html": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers.",
+ "signatures": [
+  {
+   "text": "MAX(values)",
+   "html": "<span class=\"sg-fn\">MAX</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "MAX(number, number, …)",
+   "html": "<span class=\"sg-fn\">MAX</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "MAXIMUM"
+ ],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to search. In the aggregate and window forms, an expression evaluated on each row instead, such as <code>o.total</code>."
+  },
+  {
+   "name": "number",
+   "type": "number | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "In the second form, two or more numbers given as separate arguments."
+  }
+ ],
+ "returns": {
+  "type": "any | null",
+  "desc_html": "The largest value. <code>null</code> when there is no value other than <code>null</code>, or when one of several number arguments is <code>null</code>."
+ },
+ "description_html": "<p>Returns the largest value in <code>values</code>. <code>null</code> is skipped; an array that is empty or holds only <code>null</code> gives <code>null</code>.</p>\n<p>The values do not have to be numbers. They are compared in the order <a href=\"/docs/sdbql/sort\">SORT</a> uses: booleans, then numbers, then text, then arrays, then objects. Text is compared character by character, which puts ISO 8601 dates in the right order and numbers written as text in the wrong one: <code>\"9\"</code> is larger than <code>\"10\"</code>.</p>\n<p><code>MAX</code> comes in four forms:</p>\n<ul><li><strong>Function on an array</strong>: <code>MAX(array)</code>. The value comes back as it is in the array: an integer stays an integer (<code>MAX([5, 2, 8])</code> is <code>8</code>).</li><li><strong>Function on several numbers</strong>: <code>MAX(3, 7, 5)</code>, with two numbers or more, returned as given. One <code>null</code> among them makes the result <code>null</code>.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE last = MAX(o.placed_at)</code>, the largest value over the rows of each group, returned as it is stored: an integer stays an integer. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li><li><strong>Window</strong>: <code>MAX(f.visitors) OVER (…)</code>. With <code>ORDER BY</code> it is the largest value up to the current row, with a frame the largest of the frame. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</li></ul>",
+ "notes_html": "<ul><li>The array form takes an array and nothing else: <code>MAX(null)</code> and <code>MAX(5)</code> fail with <code>MAX: not applicable to (…)</code>.</li><li>The several-arguments form accepts numbers and <code>null</code> only: <code>MAX(\"a\", \"b\")</code> fails with <code>MAX: not applicable to (string, string)</code>. To compare values of any type, or to skip <code>null</code> instead of returning it, use <a class=\"ref\" href=\"/docs/sdbql/functions/greatest\"><code>GREATEST</code></a>.</li><li>With mixed types the largest value is the one whose type sorts last: <code>MAX([3, \"a\", true])</code> is <code>\"a\"</code>, and an object beats everything.</li><li>For decimals kept as text, <code>MAX</code> compares the characters: the largest <code>amount</code> of the sample orders comes out as <code>\"9.50\"</code>. Use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_max\"><code>DEC_MAX</code></a>, which compares them as decimals and answers <code>\"47.60\"</code>.</li><li><code>MAX</code> returns the value, not the row it came from. For \"the order with the largest total\", use the aggregate <a class=\"ref\" href=\"/docs/sdbql/functions/arg_max\"><code>ARG_MAX</code></a> or, on an array, <a class=\"ref\" href=\"/docs/sdbql/functions/max_by\"><code>MAX_BY</code></a>.</li><li><code>MAXIMUM</code> is the same function on an array and the same aggregate. It has no several-arguments form and is not accepted with <code>OVER (…)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The largest number of an array",
+   "text_html": "<p>An integer stays an integer, as in the aggregate.</p>",
+   "query": "RETURN MAX([5, 2, 8])",
+   "bind": [],
+   "result": "8",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Oldest and youngest customer of each tier",
+   "text_html": "<p>As an aggregate. The ages are stored as integers and come back as integers.</p>",
+   "query": "FOR c IN customers\n  COLLECT tier = c.tier\n  AGGREGATE oldest = MAX(c.age), youngest = MIN(c.age), latest_signup = MAX(c.joined_at)\n  SORT tier\n  RETURN { tier, oldest, youngest, latest_signup }",
+   "bind": [],
+   "result": "[\n  {\n    \"latest_signup\": \"2024-09-03T16:20:00Z\",\n    \"oldest\": 52,\n    \"tier\": \"bronze\",\n    \"youngest\": 38\n  },\n  {\n    \"latest_signup\": \"2023-03-14T09:30:00Z\",\n    \"oldest\": 34,\n    \"tier\": \"gold\",\n    \"youngest\": 29\n  },\n  {\n    \"latest_signup\": \"2024-05-27T11:15:00Z\",\n    \"oldest\": 41,\n    \"tier\": \"silver\",\n    \"youngest\": 23\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Decimal text is compared as text",
+   "text_html": "<p><code>amount</code> holds each order's total as decimal text. <code>MAX</code> compares characters, so <code>\"9.50\"</code> wins; <code>DEC_MAX</code> compares the numbers.</p>",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE as_text = MAX(o.amount), as_decimal = DEC_MAX(o.amount), as_number = MAX(o.total)\n  RETURN { as_text, as_decimal, as_number }",
+   "bind": [],
+   "result": "[\n  {\"as_decimal\": \"47.60\", \"as_number\": 47.6, \"as_text\": \"9.50\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The busiest hour so far",
+   "text_html": "<p>As a window function: the largest count from the first hour up to the current one. The missing 11:00 reading is skipped.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"lyon\"\n  SORT f.ts\n  RETURN {\n    hour: DATE_HOUR(f.ts),\n    visitors: f.visitors,\n    peak_so_far: MAX(f.visitors) OVER (ORDER BY f.ts)\n  }",
+   "bind": [],
+   "result": "[\n  {\"hour\": 9, \"peak_so_far\": 12, \"visitors\": 12},\n  {\"hour\": 10, \"peak_so_far\": 18, \"visitors\": 18},\n  {\"hour\": 11, \"peak_so_far\": 18, \"visitors\": null},\n  {\"hour\": 12, \"peak_so_far\": 31, \"visitors\": 31},\n  {\"hour\": 13, \"peak_so_far\": 31, \"visitors\": 27},\n  {\"hour\": 14, \"peak_so_far\": 31, \"visitors\": 22}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A floor under a value that may be null",
+   "text_html": "<p><code>MAX(a, b)</code> picks the larger of two numbers and returns <code>null</code> as soon as one of them is <code>null</code>. <code>GREATEST</code> skips the <code>null</code>.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"lyon\" AND f.ts <= \"2024-12-06T12:00:00Z\"\n  SORT f.ts\n  RETURN {\n    hour: DATE_HOUR(f.ts),\n    visitors: f.visitors,\n    with_max: MAX(f.visitors, 20),\n    with_greatest: GREATEST(f.visitors, 20)\n  }",
+   "bind": [],
+   "result": "[\n  {\"hour\": 9, \"visitors\": 12, \"with_greatest\": 20, \"with_max\": 20},\n  {\"hour\": 10, \"visitors\": 18, \"with_greatest\": 20, \"with_max\": 20},\n  {\"hour\": 11, \"visitors\": null, \"with_greatest\": 20, \"with_max\": null},\n  {\"hour\": 12, \"visitors\": 31, \"with_greatest\": 31, \"with_max\": 31}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MIN",
+   "href": "/docs/sdbql/functions/min",
+   "summary": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers."
+  },
+  {
+   "name": "GREATEST",
+   "href": "/docs/sdbql/functions/greatest",
+   "summary": "Returns the largest of its arguments, skipping nulls.",
+   "summary_html": "Returns the largest of its arguments, skipping nulls."
+  },
+  {
+   "name": "MAX_BY",
+   "href": "/docs/sdbql/functions/max_by",
+   "summary": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key.",
+   "summary_html": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key."
+  },
+  {
+   "name": "ARG_MAX",
+   "href": "/docs/sdbql/functions/arg_max",
+   "summary": "Returns value from the row of the group where by is the largest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the largest."
+  },
+  {
+   "name": "DEC_MAX",
+   "href": "/docs/sdbql/functions/dec_max",
+   "summary": "Returns the largest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+   "summary_html": "Returns the largest of decimals written as text, compared as numbers: of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "MAD",
+  "href": "/docs/sdbql/functions/mad"
+ },
+ "next": {
+  "name": "MEDIAN",
+  "href": "/docs/sdbql/functions/median"
+ }
+}

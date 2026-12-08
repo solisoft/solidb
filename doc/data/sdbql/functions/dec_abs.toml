@@ -1,0 +1,66 @@
+name = "DEC_ABS"
+category = "decimal"
+signature = "DEC_ABS(a)"
+summary = "Returns a decimal written as text without its sign, as text."
+since = "3.3.0"
+see_also = ["DEC_NEG", "DEC_SUB", "DEC_CMP", "ABS"]
+
+description = '''
+Returns the absolute value of `a`, as text: a negative decimal loses its minus sign, any other comes back unchanged. `a` is a decimal written as text (`"-12.30"`) or an integer. The digits after the point are kept as they are: `DEC_ABS("-12.30")` is `"12.30"`.
+
+Use it for the size of a gap whatever its direction: the difference between an invoice and its payment, between a counted till and the expected one. `DEC_ABS(DEC_SUB(a, b))` is how far apart two amounts are.
+
+[[ABS]] is for numbers: it refuses text, and it returns a float.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A float is refused: `DEC_ABS(-12.3)` fails with `-12.3 is a float, which holds no exact decimal`. Write the decimal as text, or use [[ABS]] on the number. [[DEC_ADD]] lists the spellings read as a decimal.
+- The result is text even when `a` is an integer: `DEC_ABS(-5)` is `"5"`.
+- The text is rewritten in its plain form: `"+7.10"` gives `"7.10"`, `"1.5e3"` gives `"1500"`. Zeros after the point are kept.
+- Negative zero becomes zero: `DEC_ABS("-0.00")` is `"0.00"`.
+'''
+
+[[params]]
+name = "a"
+type = "string | number"
+desc = "A decimal: text such as `\"-12.30\"`, or an integer."
+
+[returns]
+type = "string | null"
+desc = "The decimal without its sign, as text. `null` when `a` is `null`."
+
+[[examples]]
+title = "Drop the sign"
+text = "An integer comes back as text too, and `null` stays `null`."
+query = '''
+RETURN [DEC_ABS("-12.30"), DEC_ABS("12.30"), DEC_ABS(-5), DEC_ABS(null)]
+'''
+result = '''
+["12.30", "12.30", "5", null]
+'''
+
+[[examples]]
+title = "The three orders closest to 20.00"
+text = "The gap is the difference without its sign. It is text, so it is sorted through [[DEC_KEY]]."
+query = '''
+FOR o IN orders
+  LET difference = DEC_SUB(o.amount, "20.00")
+  SORT DEC_KEY(DEC_ABS(difference))
+  LIMIT 3
+  RETURN { order: o._key, amount: o.amount, difference, gap: DEC_ABS(difference) }
+'''
+result = '''
+[
+  {"amount": "21.40", "difference": "1.40", "gap": "1.40", "order": "o3"},
+  {"amount": "16.50", "difference": "-3.50", "gap": "3.50", "order": "o4"},
+  {"amount": "25.80", "difference": "5.80", "gap": "5.80", "order": "o7"}
+]
+'''
+
+[[examples]]
+title = "A float is refused"
+query = '''
+RETURN DEC_ABS(-12.3)
+'''
+error = "Query execution error: DEC_ABS: -12.3 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(-12.3) to take the float's shortest form"

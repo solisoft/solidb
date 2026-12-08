@@ -1,0 +1,108 @@
+name = "IS_EMAIL"
+category = "validation"
+signature = "IS_EMAIL(value)"
+summary = "Tells whether a value is text shaped like an email address."
+see_also = ["IS_URL", "IS_PHONE", "REGEX_TEST", "TRIM", "LOWER"]
+
+description = '''
+Returns `true` when `value` is a string of the form `local@domain.tld`, and `false` for everything else, `null` and numbers included. The local part may hold ASCII letters, digits and `. _ % + -`. The domain holds ASCII letters, digits, dots and hyphens, and ends with a dot followed by at least two letters.
+
+It is a check of the shape and nothing more. No DNS lookup is made and no message is sent: the domain may not exist, and the mailbox may not either. Use it to refuse what cannot be an address (a name typed in the wrong field, a missing `@`) and to find such values among stored documents. Knowing that an address works takes a message sent to it.
+
+The text is tested as it stands. A space before or after it, or a display name as in `Ada Morel <ada@example.com>`, gives `false`: clean the value with [[TRIM]] and [[LOWER]] first, which is also what a unique index on the field needs.
+'''
+
+notes = '''
+- `null`, a number, a boolean, an array or an object gives `false`, never an error. `FILTER NOT IS_EMAIL(c.email)` therefore also returns the documents where the field is `null` or missing.
+- The pattern is `^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$`. It is narrower than RFC 5322: no quoted local part, no `user@localhost`, no `user@[192.0.2.1]`, and no letter outside ASCII on either side, so `josé@example.com` and internationalised domains are refused.
+- It is also looser in places: two dots in a row (`ada..morel@example.com`) and a domain label that starts or ends with a hyphen pass.
+- Upper and lower case both pass, and the value is not changed. Two addresses that differ only by case are two different strings for a unique index.
+- There is no length limit.
+- Called with no argument it returns `false`. Arguments after the first are ignored.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be an email address."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is a string with the shape of an email address, `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Check one address"
+query = '''
+RETURN IS_EMAIL("ada@example.com")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Customers who cannot be emailed"
+text = "Farid has no email in the sample data. A `null` is not an address, so the filter returns him along with any malformed value."
+query = '''
+FOR c IN customers
+  FILTER NOT IS_EMAIL(c.email)
+  RETURN { name: c.name, email: c.email }
+'''
+result = '''
+[
+  {"email": null, "name": "Farid Haddad"}
+]
+'''
+
+[[examples]]
+title = "What passes and what does not"
+text = "A domain needs a dot and a final part of two letters or more. Spaces, display names and non-ASCII letters are refused; two dots in a row are not."
+query = '''
+FOR e IN [
+  "ada.morel+news@mail.example.co.uk",
+  "ada@localhost",
+  "ada @example.com",
+  "Ada Morel <ada@example.com>",
+  "ada@exämple.com",
+  "ada..morel@example.com"
+]
+  RETURN { email: e, ok: IS_EMAIL(e) }
+'''
+result = '''
+[
+  {"email": "ada.morel+news@mail.example.co.uk", "ok": true},
+  {"email": "ada@localhost", "ok": false},
+  {"email": "ada @example.com", "ok": false},
+  {"email": "Ada Morel <ada@example.com>", "ok": false},
+  {"email": "ada@exämple.com", "ok": false},
+  {"email": "ada..morel@example.com", "ok": true}
+]
+'''
+
+[[examples]]
+title = "Clean a value before testing and storing it"
+text = "What a person types often carries spaces and capitals. Trim and lower-case it, test the result, and store that form so that a unique index sees one address, not two."
+query = '''
+LET typed = "  Ada@Example.COM "
+LET clean = LOWER(TRIM(typed))
+RETURN { as_typed: IS_EMAIL(typed), clean, cleaned: IS_EMAIL(clean) }
+'''
+result = '''
+{"as_typed": false, "clean": "ada@example.com", "cleaned": true}
+'''
+
+[[examples]]
+title = "Valid addresses per domain"
+query = '''
+FOR c IN customers
+  FILTER IS_EMAIL(c.email)
+  COLLECT domain = SPLIT(c.email, "@")[1] WITH COUNT INTO customers_count
+  SORT customers_count DESC, domain
+  RETURN { domain, customers_count }
+'''
+result = '''
+[
+  {"customers_count": 2, "domain": "example.com"},
+  {"customers_count": 2, "domain": "example.org"},
+  {"customers_count": 1, "domain": "example.net"}
+]
+'''

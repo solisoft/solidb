@@ -1,0 +1,140 @@
+{
+ "name": "LLM",
+ "slug": "llm",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Sends a prompt to the configured LLM and returns its answer as text; null when no LLM answers.",
+ "summary_html": "Sends a prompt to the configured LLM and returns its answer as text; null when no LLM answers.",
+ "signatures": [
+  {
+   "text": "LLM(prompt, options?)",
+   "html": "<span class=\"sg-fn\">LLM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"prompt\">prompt</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "prompt",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to ask the model."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": "none",
+   "desc_html": "An object with <code>provider</code> (<code>\"openai\"</code>, <code>\"anthropic\"</code>, <code>\"ollama\"</code> or <code>\"gemini\"</code>) and <code>system</code>, the instruction the model follows."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The answer of the model, trimmed. <code>null</code> when <code>prompt</code> is <code>null</code>, when no provider is configured, or when the call fails."
+ },
+ "description_html": "<p>Sends <code>prompt</code> to the chat model of the configured provider and returns the answer as text, with the spaces around it trimmed. The model also receives a system instruction: <code>Answer briefly and precisely. No markdown.</code> unless <code>options.system</code> gives another one.</p>\n<p>The provider is <code>options.provider</code> when you pass it, else the <code>NL_DEFAULT_PROVIDER</code> setting, else <code>anthropic</code>. Its key and model come from the <code>_env</code> collection of the current database, then of <code>_system</code>, then from the server's environment: <code>ANTHROPIC_API_KEY</code> and <code>ANTHROPIC_MODEL</code>, <code>OPENAI_API_KEY</code> and <code>OPENAI_MODEL</code>, <code>GEMINI_API_KEY</code> and <code>GEMINI_MODEL</code>, or <code>OLLAMA_URL</code> and <code>OLLAMA_MODEL</code>. The settings are those of <a class=\"ref\" href=\"/docs/sdbql/functions/extract\"><code>EXTRACT</code></a>; see <a href=\"/docs/graph-rag\">Graph RAG</a>.</p>\n<p><code>LLM</code> never fails for want of a model: with no provider configured or an unreachable one, it returns <code>null</code>. Test for <code>null</code> before using the answer. The arguments are checked all the same, and a wrong one fails the query.</p>\n<p>With a provider configured, a summary of each book reads:</p>\n<pre><code class=\"language-sdbql\">FOR b IN books\n  SORT b.title\n  RETURN {\n    title: b.title,\n    summary: LLM(CONCAT(\"Summarize in ten words: \", b.description), { system: \"You write catalogue blurbs. Plain text.\" })\n  }</code></pre>\n<p>The answers are the model's own words and change from one model, and one run, to another. The docs server has no provider, so this query is not recorded here: on it every <code>summary</code> is <code>null</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>prompt</code> gives <code>null</code> without calling the provider. <code>options</code> is checked first: a wrong one fails the query even then.</li><li>A <code>prompt</code> that is not text fails with <code>LLM: the prompt is text</code>. Build it with <a class=\"ref\" href=\"/docs/sdbql/functions/concat\"><code>CONCAT</code></a> when it holds numbers.</li><li><code>options</code> is an object with the keys <code>provider</code> and <code>system</code>, both text or <code>null</code>. Another key fails with <code>LLM: unknown option 'model' (known: provider, system)</code>, a key that is not text with <code>LLM: option 'provider' is text</code>, and <code>options</code> that is not an object with <code>LLM: the options are an object, such as { provider: \"openai\" }</code>.</li><li><code>provider</code> is one of <code>openai</code>, <code>anthropic</code>, <code>ollama</code>, <code>gemini</code>, case ignored. Any other name fails with <code>LLM: unknown provider 'nope' (known: openai, anthropic, ollama, gemini)</code>. A name it does not know in the <code>NL_DEFAULT_PROVIDER</code> setting is not reported: the call returns <code>null</code>.</li><li>One or two arguments: anything else fails with <code>LLM requires 1-2 arguments: prompt, [options {provider, system}]</code>.</li><li>Every call is a round trip to the provider. Inside a <a href=\"/docs/sdbql/for\">FOR</a> loop that is one call per row, each with its cost and its latency, up to 120 seconds when the provider is slow. Filter and <a href=\"/docs/sdbql/limit\">LIMIT</a> the rows before calling it.</li><li><code>LLM</code> is never computed when the query is parsed, even with a constant prompt, and a query that calls it is never served from the query cache: running it twice asks the model twice.</li></ul>",
+ "examples": [
+  {
+   "title": "Without a provider configured",
+   "text_html": "<p>The docs server has no LLM: the call returns <code>null</code> instead of failing.</p>",
+   "query": "RETURN LLM(\"In one sentence, what is the spice of Arrakis?\")",
+   "bind": [],
+   "result": "null",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Fall back when the model does not answer",
+   "text_html": "<p>Every row keeps a text: the model's answer, or the start of the description when no model answers.</p>",
+   "query": "FOR b IN books\n  SORT b.title\n  LIMIT 3\n  RETURN {\n    title: b.title,\n    blurb: LLM(CONCAT(\"Summarize in ten words: \", b.description)) ?? CONCAT(LEFT(b.description, 40), \"…\")\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"blurb\": \"A gifted boy from a remote island studie…\",\n    \"title\": \"A Wizard of Earthsea\"\n  },\n  {\"blurb\": \"A journey through space and time that ex…\", \"title\": \"Cosmos\"},\n  {\"blurb\": \"On the desert planet Arrakis, a young he…\", \"title\": \"Dune\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A null prompt",
+   "text_html": "<p>No call is made; the options are checked all the same.</p>",
+   "query": "RETURN LLM(null, { provider: \"openai\" })",
+   "bind": [],
+   "result": "null",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An option it does not know",
+   "text_html": "<p>The model is chosen with <code>OPENAI_MODEL</code> and its neighbours in <code>_env</code>, not per call.</p>",
+   "query": "RETURN LLM(\"Hello\", { model: \"gpt-4o\" })",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: LLM: unknown option 'model' (known: provider, system)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A provider it does not know",
+   "text_html": "",
+   "query": "RETURN LLM(\"Hello\", { provider: \"mistral\" })",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: LLM: unknown provider 'mistral' (known: openai, anthropic, ollama, gemini)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CLASSIFY",
+   "href": "/docs/sdbql/functions/classify",
+   "summary": "Asks the configured LLM which one of the given labels fits a text, and returns that label; null when no LLM answers.",
+   "summary_html": "Asks the configured LLM which one of the given labels fits a text, and returns that label; null when no LLM answers."
+  },
+  {
+   "name": "EXTRACT",
+   "href": "/docs/sdbql/functions/extract",
+   "summary": "Asks the configured LLM to read a text and return the fields a schema describes, as an object; null when no LLM answers.",
+   "summary_html": "Asks the configured LLM to read a text and return the fields a schema describes, as an object; null when no LLM answers."
+  },
+  {
+   "name": "EMBED",
+   "href": "/docs/sdbql/functions/embed",
+   "summary": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider.",
+   "summary_html": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider."
+  },
+  {
+   "name": "RAG_PIPELINE",
+   "href": "/docs/sdbql/functions/rag_pipeline",
+   "summary": "Runs a stored retrieval pipeline by name: a GRAPH_RAG search with saved settings, then an optional rerank and a cut.",
+   "summary_html": "Runs a stored retrieval pipeline by name: a GRAPH_RAG search with saved settings, then an optional rerank and a cut."
+  },
+  {
+   "name": "CONCAT",
+   "href": "/docs/sdbql/functions/concat",
+   "summary": "Joins any number of values into one text, end to end.",
+   "summary_html": "Joins any number of values into one text, end to end."
+  }
+ ],
+ "prev": {
+  "name": "GROUNDED",
+  "href": "/docs/sdbql/functions/grounded"
+ },
+ "next": {
+  "name": "NEIGHBORS",
+  "href": "/docs/sdbql/functions/neighbors"
+ }
+}

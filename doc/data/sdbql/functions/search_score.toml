@@ -1,0 +1,83 @@
+name = "SEARCH_SCORE"
+category = "search"
+signature = "SEARCH_SCORE()"
+summary = "Returns the score that the SEARCH clause gave the current row, or 0 outside one."
+since = "1.0.0"
+see_also = ["BOOST", "PHRASE", "BM25", "FULLTEXT"]
+
+description = '''
+Reads back the score of the current row, set by the last [[search]] clause it went through: the number the search expression gave, or `1.0` when it gave `true` or some other true value. Use it after `SEARCH` to sort the best rows first, to keep only the good ones, or to return the score.
+
+Outside a `SEARCH`, in a query with no such clause or before it, `SEARCH_SCORE()` is `0.0`: it does not fail, so a misplaced call goes unnoticed. [[FULLTEXT]] and [[SEARCH_INDEX]] do not set it either: their score is the `score` key of each hit.
+'''
+
+notes = '''
+- Arguments are ignored: `SEARCH_SCORE(5)` is the same as `SEARCH_SCORE()`.
+- The score is a float: a `SEARCH` on a condition gives `1.0`, not `1`.
+- After two `SEARCH` clauses, the score is that of the second.
+- ArangoSearch's `BM25(doc)` and `TFIDF(doc)` score a view's documents; here the score is whatever the `SEARCH` expression computed, often [[BM25]] or a sum of [[BOOST]] terms.
+'''
+
+[returns]
+type = "number"
+desc = "The current row's search score, or `0.0` outside a `SEARCH` clause."
+
+[[examples]]
+title = "Sort by the search score"
+query = '''
+FOR b IN books
+  SEARCH BM25(b.description, "empire history")
+  SORT SEARCH_SCORE() DESC
+  RETURN { title: b.title, score: ROUND(SEARCH_SCORE(), 3) }
+'''
+result = '''
+[
+  {"score": 2.583, "title": "SPQR"},
+  {"score": 1.263, "title": "Sapiens"},
+  {"score": 1.237, "title": "Foundation"}
+]
+'''
+
+[[examples]]
+title = "A condition scores 1"
+query = '''
+FOR b IN books
+  SEARCH b.genre == "fantasy"
+  SORT b.title
+  RETURN { title: b.title, score: SEARCH_SCORE() }
+'''
+result = '''
+[
+  {"score": 1.0, "title": "A Wizard of Earthsea"},
+  {"score": 1.0, "title": "The Hobbit"}
+]
+'''
+
+[[examples]]
+title = "Keep only the strong matches"
+text = "Each criterion is weighed with [[BOOST]]; a [[filter]] on the score then keeps the books that meet both."
+query = '''
+FOR b IN books
+  SEARCH BOOST(PHRASE(b.description, "empire"), 2) + BOOST(b.genre == "history", 1)
+  FILTER SEARCH_SCORE() >= 3
+  RETURN { title: b.title, score: SEARCH_SCORE() }
+'''
+result = '''
+[
+  {"score": 3.0, "title": "SPQR"}
+]
+'''
+
+[[examples]]
+title = "Without a SEARCH clause"
+text = "No clause has scored the rows: the function answers `0.0` instead of failing."
+query = '''
+FOR b IN books
+  FILTER b._key == "dune"
+  RETURN { title: b.title, score: SEARCH_SCORE() }
+'''
+result = '''
+[
+  {"score": 0.0, "title": "Dune"}
+]
+'''

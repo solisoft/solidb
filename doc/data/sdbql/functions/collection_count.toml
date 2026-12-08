@@ -1,0 +1,72 @@
+name = "COLLECTION_COUNT"
+category = "database"
+signature = "COLLECTION_COUNT(collection)"
+summary = "Returns the number of documents in a collection, from its stored count, without reading them."
+see_also = ["LENGTH", "COUNT", "CURRENT_DATABASE", "DOCUMENT"]
+
+description = '''
+Returns how many documents `collection` holds. The count is kept by the collection as documents come and go, so the answer costs the same for ten documents as for ten million: nothing is scanned.
+
+Inside a transaction, the count includes what the transaction has inserted and removed so far.
+
+To count only some documents, there is no shortcut: `LENGTH(FOR c IN customers FILTER c.tier == "gold" RETURN 1)` reads them, or an index does. See [[COUNT]] and [[collect]] for counts per group.
+'''
+
+notes = '''
+- `collection` is a name, as text: `COLLECTION_COUNT(customers)` reads a variable named `customers`. A value that is not text fails with `COLLECTION_COUNT: argument must be a string (collection name)`.
+- An unknown collection fails with a `CollectionNotFound` error whose message is the name.
+- For a user bound by a [[ROW_POLICY]] on the collection, the answer is `null`: the stored count includes rows the policy hides. Count the visible rows with `LENGTH(FOR d IN coll RETURN 1)`.
+- On a sharded collection, only the shards held by the node that runs the query are counted.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The name of a collection of the current database."
+
+[returns]
+type = "number | null"
+desc = "The number of documents. `null` for a user bound by a row policy on the collection."
+
+[[examples]]
+title = "How many customers"
+query = '''
+RETURN COLLECTION_COUNT("customers")
+'''
+result = '''
+6
+'''
+
+[[examples]]
+title = "The size of every collection"
+query = '''
+FOR name IN ["customers", "books", "orders", "prices"]
+  RETURN { name, docs: COLLECTION_COUNT(name) }
+'''
+result = '''
+[
+  {"docs": 6, "name": "customers"},
+  {"docs": 8, "name": "books"},
+  {"docs": 10, "name": "orders"},
+  {"docs": 3, "name": "prices"}
+]
+'''
+
+[[examples]]
+title = "A count that filters reads the documents"
+query = '''
+RETURN {
+  all: COLLECTION_COUNT("customers"),
+  gold: LENGTH(FOR c IN customers FILTER c.tier == "gold" RETURN 1)
+}
+'''
+result = '''
+{"all": 6, "gold": 2}
+'''
+
+[[examples]]
+title = "A collection that does not exist"
+query = '''
+RETURN COLLECTION_COUNT("clients")
+'''
+error = "clients"

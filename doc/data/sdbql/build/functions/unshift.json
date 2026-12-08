@@ -1,0 +1,180 @@
+{
+ "name": "UNSHIFT",
+ "slug": "unshift",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Adds one or more values at the start of an array.",
+ "summary_html": "Adds one or more values at the start of an array.",
+ "signatures": [
+  {
+   "text": "UNSHIFT(array, value, unique?)",
+   "html": "<span class=\"sg-fn\">UNSHIFT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"unique\">unique</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "UNSHIFT(array, value, more…)",
+   "html": "<span class=\"sg-fn\">UNSHIFT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"more\">more</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to add to. <code>null</code> is refused."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to put first, as one member."
+  },
+  {
+   "name": "unique",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to leave the array unchanged when it already holds <code>value</code>. Read as a flag only when it is the third and last argument, and a boolean."
+  },
+  {
+   "name": "more",
+   "type": "any",
+   "optional": true,
+   "default": null,
+   "desc_html": "Further values, added after <code>value</code> and before the members of <code>array</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "A new array with the value or values in front. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns a new array: <code>value</code>, then the members of <code>array</code>. It is <a class=\"ref\" href=\"/docs/sdbql/functions/push\"><code>PUSH</code></a> at the other end. The value is added as one member, whatever it is: an array is not opened, it becomes a single nested member.</p>\n<p>With <code>unique</code> set to <code>true</code>, the array comes back as it was when it already holds <code>value</code>. The existing member is not moved to the front.</p>\n<p>With more arguments, all of them are added in front, in the order written: <code>UNSHIFT([3], 1, 2)</code> is <code>[1, 2, 3]</code>.</p>",
+ "notes_html": "<ul><li>Only a boolean in third position is the <code>unique</code> flag. Any other third argument is a second value to add: <code>UNSHIFT([1, 2], 1, 1)</code> is <code>[1, 1, 1, 2]</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/push\"><code>PUSH</code></a> is looser and reads <code>1</code> as <code>true</code>.</li><li>A boolean in third position is always the flag, never a second value. With four arguments or more there is no flag, and a boolean among them is added as a value.</li><li><code>null</code> for <code>array</code> fails with <code>UNSHIFT: first argument must be an array</code>, as does a text. On an attribute that may be <code>null</code>, fall back to an empty array: <code>UNSHIFT(NOT_NULL(doc.tags, []), \"new\")</code>.</li><li>Members are compared whole, with their type: <code>1</code> equals <code>1.0</code>, but <code>1</code> does not equal <code>\"1\"</code>.</li><li>A <code>null</code> value is added like any other: <code>UNSHIFT([], null)</code> is <code>[null]</code>.</li><li>To put the members of another array in front, swap the arguments of <a class=\"ref\" href=\"/docs/sdbql/functions/append\"><code>APPEND</code></a>: <code>APPEND(front, array)</code>.</li><li><code>UNSHIFT</code> changes nothing that is stored: write the result back with <a href=\"/docs/sdbql/update\">UPDATE</a> to keep it.</li><li>The form that adds several values is SoliDB's own; AQL's <code>UNSHIFT</code> takes one value.</li></ul>",
+ "examples": [
+  {
+   "title": "One value in front",
+   "text_html": "",
+   "query": "RETURN UNSHIFT([2, 3], 1)",
+   "bind": [],
+   "result": "[1, 2, 3]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Only if it is not there yet",
+   "text_html": "<p><code>\"b\"</code> is already a member: with the flag the array is returned unchanged, and <code>\"b\"</code> stays in second place.</p>",
+   "query": "RETURN [UNSHIFT([\"a\", \"b\"], \"b\", true), UNSHIFT([\"a\", \"b\"], \"z\", true), UNSHIFT([\"a\", \"b\"], \"b\")]",
+   "bind": [],
+   "result": "[[\"a\", \"b\"], [\"z\", \"a\", \"b\"], [\"b\", \"a\", \"b\"]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A most-recent-first list, capped at three",
+   "text_html": "<p>Remove the article if it is already in the list, put it in front, keep three. The same expression handles an article seen before and a new one.</p>",
+   "query": "LET recent = [\"dune\", \"hobbit\", \"sapiens\"]\nRETURN {\n  seen_again: TAKE(UNSHIFT(REMOVE_VALUE(recent, \"hobbit\"), \"hobbit\"), 3),\n  seen_new: TAKE(UNSHIFT(REMOVE_VALUE(recent, \"cosmos\"), \"cosmos\"), 3)\n}",
+   "bind": [],
+   "result": "{\n  \"seen_again\": [\"hobbit\", \"dune\", \"sapiens\"],\n  \"seen_new\": [\"cosmos\", \"dune\", \"hobbit\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Put a tag first for the gold customers",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c.tier == \"gold\"\n  SORT c._key\n  RETURN { name: c.name, tags: UNSHIFT(c.tags, \"priority\", true) }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"tags\": [\"priority\", \"vip\", \"newsletter\"]},\n  {\"name\": \"Chloé Lefèvre\", \"tags\": [\"priority\", \"vip\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Several values, and an array as one value",
+   "text_html": "<p>Two values keep the order written. An array goes in front as one member; <code>APPEND</code> with the arguments swapped opens it.</p>",
+   "query": "RETURN [UNSHIFT([3], 1, 2), UNSHIFT([3], [1, 2]), APPEND([1, 2], [3])]",
+   "bind": [],
+   "result": "[[1, 2, 3], [[1, 2], 3], [1, 2, 3]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Only a boolean is the flag",
+   "text_html": "<p>With <code>true</code>, the <code>1</code> already there blocks the addition. With <code>1</code> in third place, two values are added.</p>",
+   "query": "RETURN [UNSHIFT([1, 2], 1, true), UNSHIFT([1, 2], 1, 1)]",
+   "bind": [],
+   "result": "[[1, 2], [1, 1, 1, 2]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null array is refused",
+   "text_html": "",
+   "query": "RETURN UNSHIFT(null, 1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UNSHIFT: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PUSH",
+   "href": "/docs/sdbql/functions/push",
+   "summary": "Adds one value at the end of an array, or gathers the values of a group into an array.",
+   "summary_html": "Adds one value at the end of an array, or gathers the values of a group into an array."
+  },
+  {
+   "name": "SHIFT",
+   "href": "/docs/sdbql/functions/shift",
+   "summary": "Returns an array without its first member.",
+   "summary_html": "Returns an array without its first member."
+  },
+  {
+   "name": "APPEND",
+   "href": "/docs/sdbql/functions/append",
+   "summary": "Adds the members of one or more arrays at the end of an array.",
+   "summary_html": "Adds the members of one or more arrays at the end of an array."
+  },
+  {
+   "name": "FIRST",
+   "href": "/docs/sdbql/functions/first",
+   "summary": "Returns the first member of an array, or the value on the first row of a group.",
+   "summary_html": "Returns the first member of an array, or the value on the first row of a group."
+  },
+  {
+   "name": "REPLACE_NTH",
+   "href": "/docs/sdbql/functions/replace_nth",
+   "summary": "Returns an array with the member at a given position replaced, extending the array when the position is past its end.",
+   "summary_html": "Returns an array with the member at a given position replaced, extending the array when the position is past its end."
+  }
+ ],
+ "prev": {
+  "name": "UNIQUE",
+  "href": "/docs/sdbql/functions/unique"
+ },
+ "next": {
+  "name": "ZIP",
+  "href": "/docs/sdbql/functions/zip"
+ }
+}

@@ -1,0 +1,156 @@
+{
+ "name": "SANITIZE",
+ "slug": "sanitize",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Cleans a text with one or more named operations: trim, change case, keep some characters, escape or strip HTML.",
+ "summary_html": "Cleans a text with one or more named operations: trim, change case, keep some characters, escape or strip HTML.",
+ "signatures": [
+  {
+   "text": "SANITIZE(text, options?)",
+   "html": "<span class=\"sg-fn\">SANITIZE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to clean."
+  },
+  {
+   "name": "options",
+   "type": "string | array",
+   "optional": true,
+   "default": "\"trim\"",
+   "desc_html": "One option of the table above, or an array of options applied in order."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The cleaned text. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>text</code> after the operations named in <code>options</code> have been applied, one after the other, in the order given. <code>options</code> is one name or an array of names. Without <code>options</code>, the text is trimmed.</p>\n<table><thead><tr><th>Option</th><th>What it does</th></tr></thead><tbody><tr><td><code>\"trim\"</code></td><td>Removes whitespace at both ends.</td></tr><tr><td><code>\"lowercase\"</code>, <code>\"lower\"</code></td><td>Puts the text in lower case.</td></tr><tr><td><code>\"uppercase\"</code>, <code>\"upper\"</code></td><td>Puts the text in upper case.</td></tr><tr><td><code>\"alphanumeric\"</code>, <code>\"alnum\"</code></td><td>Keeps letters, digits and whitespace.</td></tr><tr><td><code>\"alpha\"</code></td><td>Keeps letters and whitespace.</td></tr><tr><td><code>\"numeric\"</code>, <code>\"digits\"</code></td><td>Keeps digits, <code>.</code> and <code>-</code>.</td></tr><tr><td><code>\"email\"</code></td><td>Trims, lower-cases, then keeps letters, digits and <code>@ . _ - +</code>.</td></tr><tr><td><code>\"url\"</code></td><td>Trims, then keeps letters, digits and <code>- _ . ~ : / ? # [ ] @ ! $ &amp; ' ( ) * + , ; = %</code>.</td></tr><tr><td><code>\"html\"</code></td><td>Escapes <code>&amp;</code>, <code>&lt;</code>, <code>&gt;</code>, <code>\"</code> and <code>'</code> as HTML entities.</td></tr><tr><td><code>\"strip_html\"</code></td><td>Removes HTML tags and keeps the text between them.</td></tr><tr><td><code>\"normalize_whitespace\"</code>, <code>\"normalize\"</code></td><td>Replaces each run of whitespace with one space and trims both ends.</td></tr></tbody></table>\n<p>Naming an option replaces the default: <code>SANITIZE(text, \"lower\")</code> lower-cases and does not trim. Ask for both with <code>[\"trim\", \"lower\"]</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A <code>text</code> that is not a string fails with <code>SANITIZE requires a string argument</code>.</li><li>Option names are not case-sensitive. A name it does not know is skipped without an error, so a typo such as <code>\"lowercas\"</code> does nothing at all, not even the default trim.</li><li>An empty array applies nothing. An <code>options</code> that is neither text nor an array, <code>null</code> included, counts as <code>\"trim\"</code>.</li><li>Letters and digits are those of every script: <code>\"alnum\"</code> keeps <code>é</code> and <code>٣</code>, and <code>\"numeric\"</code> keeps <code>½</code>.</li><li><code>\"numeric\"</code> keeps every <code>.</code> and <code>-</code> wherever it stands, so the result is not always a number: <code>\"12-34.5 -6\"</code> gives <code>\"12-34.5-6\"</code>.</li><li><code>\"email\"</code> and <code>\"url\"</code> remove characters; they do not check that what is left is an address. Test it with <a class=\"ref\" href=\"/docs/sdbql/functions/is_email\"><code>IS_EMAIL</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/is_url\"><code>IS_URL</code></a>.</li><li><code>\"html\"</code> escapes again what is already escaped: <code>&amp;amp;</code> becomes <code>&amp;amp;amp;</code>. The apostrophe is written <code>&amp;#x27;</code>.</li><li><code>\"strip_html\"</code> removes a tag left open at the end of the text and keeps a <code>&lt;</code> that does not start a tag, as in <code>1 &lt; 2</code>. The text inside a <code>&lt;script&gt;</code> or <code>&lt;style&gt;</code> element stays: <code>&lt;script&gt;alert(1)&lt;/script&gt;</code> gives <code>alert(1)</code>. What it returns is plain text, still to be escaped with <code>\"html\"</code> where it is shown in a page.</li></ul>",
+ "examples": [
+  {
+   "title": "The default trims; a named option replaces it",
+   "text_html": "<p><code>\"lower\"</code> alone leaves the spaces. The last call misspells its option: nothing is applied, not even the trim.</p>",
+   "query": "RETURN [\n  SANITIZE(\"  Hello  \"),\n  SANITIZE(\"  Hello  \", \"lower\"),\n  SANITIZE(\"  Hello  \", [\"trim\", \"lower\"]),\n  SANITIZE(\"  Hello  \", \"lowercas\")\n]",
+   "bind": [],
+   "result": "[\"Hello\", \"  hello  \", \"hello\", \"  Hello  \"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Keeping one kind of character",
+   "text_html": "",
+   "query": "RETURN {\n  alnum: SANITIZE(\"Hello, World! 42\", \"alnum\"),\n  alpha: SANITIZE(\"Hello, World! 42\", \"alpha\"),\n  numeric: SANITIZE(\"Tel: +33 6 12-34.56\", \"numeric\")\n}",
+   "bind": [],
+   "result": "{\n  \"alnum\": \"Hello World 42\",\n  \"alpha\": \"Hello World \",\n  \"numeric\": \"33612-34.56\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Phone numbers reduced to their digits",
+   "text_html": "<p>Dmitri has no phone: <code>null</code> in, <code>null</code> out.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, digits: SANITIZE(c.phone, \"digits\") }",
+   "bind": [],
+   "result": "[\n  {\"digits\": \"33612345678\", \"name\": \"Ada Morel\"},\n  {\"digits\": \"4930901820\", \"name\": \"Ben Okafor\"},\n  {\"digits\": \"0142685300\", \"name\": \"Chloé Lefèvre\"},\n  {\"digits\": null, \"name\": \"Dmitri Petrov\"},\n  {\"digits\": \"4930123456\", \"name\": \"Emma Schmidt\"},\n  {\"digits\": \"33144556677\", \"name\": \"Farid Haddad\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "An email address and a URL as typed in a form",
+   "text_html": "<p>Characters that have no place in an address are removed, the space in the middle of the URL included. Neither result is checked for validity.</p>",
+   "query": "RETURN [\n  SANITIZE(\"  Ada.Morel+shop@Example.COM \", \"email\"),\n  SANITIZE(\" https://example.com/a b?q=<x> \", \"url\")\n]",
+   "bind": [],
+   "result": "[\"ada.morel+shop@example.com\", \"https://example.com/ab?q=x\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "HTML escaped, or stripped",
+   "text_html": "<p>Stripping keeps the text of the <code>script</code> element; only the tags go.</p>",
+   "query": "RETURN {\n  escaped: SANITIZE(\"<b>Tom & \\\"Jerry\\\"</b>\", \"html\"),\n  stripped: SANITIZE(\"<p>Hello <b>World</b></p><script>alert(1)</script>\", \"strip_html\"),\n  not_a_tag: SANITIZE(\"1 < 2 and 3 > 2\", \"strip_html\")\n}",
+   "bind": [],
+   "result": "{\n  \"escaped\": \"&lt;b&gt;Tom &amp; &quot;Jerry&quot;&lt;/b&gt;\",\n  \"not_a_tag\": \"1 < 2 and 3 > 2\",\n  \"stripped\": \"Hello Worldalert(1)\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Several options, applied in order",
+   "text_html": "<p>A comment from a form loses its tags, then its extra whitespace.</p>",
+   "query": "RETURN SANITIZE(@comment, [\"strip_html\", \"normalize\"])",
+   "bind": [
+    {
+     "name": "comment",
+     "value": "\"  <p>Great   book!</p>\\n<i>Thanks</i>  \""
+    }
+   ],
+   "result": "\"Great book! Thanks\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TRIM",
+   "href": "/docs/sdbql/functions/trim",
+   "summary": "Removes whitespace, or the characters you name, from both ends of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from both ends of a text."
+  },
+  {
+   "name": "LOWER",
+   "href": "/docs/sdbql/functions/lower",
+   "summary": "Returns the text with every letter in lower case.",
+   "summary_html": "Returns the text with every letter in lower case."
+  },
+  {
+   "name": "SLUGIFY",
+   "href": "/docs/sdbql/functions/slugify",
+   "summary": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens.",
+   "summary_html": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens."
+  },
+  {
+   "name": "REGEX_REPLACE",
+   "href": "/docs/sdbql/functions/regex_replace",
+   "summary": "Replaces every match of a regular expression in a text.",
+   "summary_html": "Replaces every match of a regular expression in a text."
+  },
+  {
+   "name": "IS_EMAIL",
+   "href": "/docs/sdbql/functions/is_email",
+   "summary": "Tells whether a value is text shaped like an email address.",
+   "summary_html": "Tells whether a value is text shaped like an email address."
+  }
+ ],
+ "prev": {
+  "name": "RTRIM",
+  "href": "/docs/sdbql/functions/rtrim"
+ },
+ "next": {
+  "name": "SLUGIFY",
+  "href": "/docs/sdbql/functions/slugify"
+ }
+}

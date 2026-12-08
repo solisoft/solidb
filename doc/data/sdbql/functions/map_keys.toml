@@ -1,0 +1,105 @@
+name = "MAP_KEYS"
+category = "lambda"
+signature = "MAP_KEYS(object, function)"
+summary = "Returns a copy of an object with each key renamed to the result of a function."
+since = "1.3.0"
+see_also = ["RENAME_KEYS", "MAP_VALUES", "FILTER_KEYS", "KEEP", "MERGE"]
+
+description = '''
+Calls `function` for each top-level entry of `object` and returns an object in which the entry sits under the name the function returned, its value unchanged. The function is a lambda that receives the key and, when it has a second parameter, the value: `k -> expression` or `(k, v) -> expression`. See [[lambdas]].
+
+Use it to rename by rule: lower-case the keys of an imported row, put a prefix on every key before merging two objects. For a fixed list of renames, [[RENAME_KEYS]] takes a mapping and leaves the other keys alone.
+
+When the function returns `null`, the entry is dropped. When it returns the same name for several entries, one value survives: see the notes.
+'''
+
+notes = '''
+- The entries are read in the order of their keys, upper case before lower case, not in the order they were written. When two keys get the same new name, the one read last wins: `MAP_KEYS({ b: 1, B: 2 }, k -> UPPER(k))` is `{ "B": 1 }`.
+- A new name that is not text is written as text: `7` becomes `"7"`, `true` becomes `"true"`.
+- A `null` object gives `null`. Any other value that is not an object fails with `MAP_KEYS expects an object as first argument, got array`.
+- Only the top level is renamed. The keys of a nested object are left as they are.
+- Without a lambda the call fails with `Unknown function: MAP_KEYS`.
+- In a pipeline it reads `object |> MAP_KEYS(k -> LOWER(k))`.
+'''
+
+[[params]]
+name = "object"
+type = "object | null"
+desc = "The object to read. It is not modified."
+
+[[params]]
+name = "function"
+type = "lambda"
+desc = "A function of a key, and of its value when a second parameter is declared, that returns the new key: `k -> expression` or `(k, v) -> expression`. `null` drops the entry."
+
+[returns]
+type = "object | null"
+desc = "The values under their new keys. `null` when `object` is `null`."
+
+[[examples]]
+title = "Lower-case the keys of an imported row"
+query = '''
+RETURN MAP_KEYS({ Name: "Ada", CITY: "Lyon" }, k -> LOWER(k))
+'''
+result = '''
+{"city": "Lyon", "name": "Ada"}
+'''
+
+[[examples]]
+title = "A prefix before merging two documents"
+text = "The customer's fields are renamed `customer_…` so that they cannot overwrite a field of the order."
+query = '''
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 2
+  LET c = DOCUMENT("customers", o.customer)
+  RETURN MERGE(
+    KEEP(o, "_key", "total"),
+    MAP_KEYS(KEEP(c, "name", "city"), k -> CONCAT("customer_", k))
+  )
+'''
+result = '''
+[
+  {
+    "_key": "o1",
+    "customer_city": "Lyon",
+    "customer_name": "Ada Morel",
+    "total": 32.3
+  },
+  {
+    "_key": "o3",
+    "customer_city": "Berlin",
+    "customer_name": "Ben Okafor",
+    "total": 21.4
+  }
+]
+'''
+
+[[examples]]
+title = "Returning null drops the entry"
+query = '''
+RETURN MAP_KEYS(
+  { id: 7, tmp_token: "x", name: "Ada" },
+  k -> STARTS_WITH(k, "tmp_") ? null : k
+)
+'''
+result = '''
+{"id": 7, "name": "Ada"}
+'''
+
+[[examples]]
+title = "Two keys that get the same name"
+text = "The entries are read as `B`, `a`, `b`. Both `B` and `b` become `B`, and the value of `b`, read last, stays."
+query = '''
+RETURN MAP_KEYS({ b: 1, B: 2, a: 3 }, k -> UPPER(k))
+'''
+result = '''
+{"A": 3, "B": 1}
+'''
+
+[[examples]]
+title = "An array is not an object"
+query = '''
+RETURN MAP_KEYS(["a", "b"], k -> UPPER(k))
+'''
+error = "Query execution error: MAP_KEYS expects an object as first argument, got array"

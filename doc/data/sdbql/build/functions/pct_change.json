@@ -1,0 +1,123 @@
+{
+ "name": "PCT_CHANGE",
+ "slug": "pct_change",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns, for each point of a series, its change in percent from the point periods before.",
+ "summary_html": "Returns, for each point of a series, its change in percent from the point <code>periods</code> before.",
+ "signatures": [
+  {
+   "text": "PCT_CHANGE(series, periods?)",
+   "html": "<span class=\"sg-fn\">PCT_CHANGE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"periods\">periods</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers and <code>null</code>s, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and a value in <code>v</code> or <code>value</code>."
+  },
+  {
+   "name": "periods",
+   "type": "number",
+   "optional": true,
+   "default": "1",
+   "desc_html": "How many points back the comparison goes."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The series with each value replaced by its change in percent, <code>null</code> where there is no earlier value, where either value is <code>null</code>, and after a <code>0</code>. <code>null</code> when <code>series</code> is <code>null</code>."
+ },
+ "description_html": "<p>Each point gets <code>(value − earlier) / earlier × 100</code>, where <code>earlier</code> is the value <code>periods</code> points before it: 100 then 110 is <code>10.0</code>. With the default of <code>1</code> it is the change from the point just before; with <code>7</code> on daily points, week over week; with <code>12</code> on monthly points, year over year.</p>\n<p>The result has the shape of <code>series</code>: an array of numbers gives an array of numbers of the same length; an array of <code>{ t, v }</code> objects gives the same objects, other fields kept, with <code>v</code> (or <code>value</code>) replaced. Objects take their time from <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and are put in time order; a bare number's time is its position.</p>\n<p>The first <code>periods</code> points have nothing to compare with and get <code>null</code>. So does a point whose own value or earlier value is <code>null</code>, and a point whose earlier value is <code>0</code>, from which no percentage can be taken.</p>",
+ "notes_html": "<ul><li>The change is in percent, not a fraction: <code>10.0</code>, where pandas' <code>pct_change</code> gives <code>0.1</code>.</li><li><code>periods</code> counts points, not time: on a series with holes, <code>PCT_CHANGE(s, 7)</code> compares with seven points back, whatever their dates.</li><li><code>PCT_CHANGE(null)</code> is <code>null</code>. A first argument that is not an array fails with <code>PCT_CHANGE: expects an array of numbers or of {t, v} objects</code>.</li><li><code>periods</code> must be a whole number of at least 1: <code>0</code> fails with <code>PCT_CHANGE: periods must be an integer &gt;= 1</code>.</li><li>To compare the rows of a collection with an earlier row as they are read, use the window function <a class=\"ref\" href=\"/docs/sdbql/functions/lag\"><code>LAG</code></a>: <code>LAG(x, 7) OVER (ORDER BY …)</code>. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Growth from one point to the next",
+   "text_html": "",
+   "query": "RETURN PCT_CHANGE([100, 110, 121])",
+   "bind": [],
+   "result": "[null, 10.0, 10.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Zeros, nulls and a longer period",
+   "text_html": "<p>Nothing is computed from a <code>0</code> or next to a <code>null</code>. With <code>periods</code> at 2, each point is compared with the one two places before.</p>",
+   "query": "RETURN {\n  edges: PCT_CHANGE([100, 110, 99, 0, 5, null, 7]),\n  two_back: PCT_CHANGE([100, 50, 200, 100], 2)\n}",
+   "bind": [],
+   "result": "{\n  \"edges\": [null, 10.0, -10.0, -100.0, null, null, null],\n  \"two_back\": [null, null, 100.0, 100.0]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Hour-over-hour change in Lyon",
+   "text_html": "<p>The missing reading at 11:00 leaves both 11:00 and 12:00 without a change.</p>",
+   "query": "LET series = (\n  FOR f IN footfall\n    FILTER f.store == \"lyon\"\n    SORT f.ts\n    RETURN { hour: SUBSTRING(f.ts, 11, 5), v: f.visitors }\n)\nFOR p IN PCT_CHANGE(series)\n  RETURN { hour: p.hour, pct: p.v == null ? null : ROUND(p.v, 1) }",
+   "bind": [],
+   "result": "[\n  {\"hour\": \"09:00\", \"pct\": null},\n  {\"hour\": \"10:00\", \"pct\": 50.0},\n  {\"hour\": \"11:00\", \"pct\": null},\n  {\"hour\": \"12:00\", \"pct\": null},\n  {\"hour\": \"13:00\", \"pct\": -12.9},\n  {\"hour\": \"14:00\", \"pct\": -18.5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A period of zero",
+   "text_html": "",
+   "query": "RETURN PCT_CHANGE([1, 2, 3], 0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: PCT_CHANGE: periods must be an integer >= 1",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DELTA",
+   "href": "/docs/sdbql/functions/delta",
+   "summary": "Returns the change between each point of a series and the one before it.",
+   "summary_html": "Returns the change between each point of a series and the one before it."
+  },
+  {
+   "name": "RATE",
+   "href": "/docs/sdbql/functions/rate",
+   "summary": "Returns how fast a series changes between each point and the next, per second, per minute or any other interval.",
+   "summary_html": "Returns how fast a series changes between each point and the next, per second, per minute or any other interval."
+  },
+  {
+   "name": "MOVING_AVG",
+   "href": "/docs/sdbql/functions/moving_avg",
+   "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+   "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it."
+  },
+  {
+   "name": "LAG",
+   "href": "/docs/sdbql/functions/lag",
+   "summary": "Returns value from the row offset rows before the current one in its partition, or default when there is none.",
+   "summary_html": "Returns <code>value</code> from the row <code>offset</code> rows before the current one in its partition, or <code>default</code> when there is none."
+  }
+ ],
+ "prev": {
+  "name": "MOVING_AVG",
+  "href": "/docs/sdbql/functions/moving_avg"
+ },
+ "next": {
+  "name": "RATE",
+  "href": "/docs/sdbql/functions/rate"
+ }
+}

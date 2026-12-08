@@ -1,0 +1,98 @@
+name = "IS_SIREN"
+category = "validation"
+signature = "IS_SIREN(value)"
+summary = "Tells whether a value is a well-formed SIREN, the nine-digit number of a French company."
+since = "1.3.0"
+see_also = ["IS_SIRET", "LUHN", "IS_IBAN", "SUBSTITUTE"]
+
+description = '''
+Returns `true` when `value` holds exactly nine digits and they pass the [[LUHN]] check, the ninth digit being the check digit. Spaces are ignored, so `732 829 320` is tested as it is usually written.
+
+A SIREN is the number INSEE gives to every company and organisation registered in France. The check catches a mistyped digit and nothing else: the Sirene register is not consulted, so a number that passes may belong to no company, or to one that has closed.
+
+A SIRET, which names one establishment of a company, is the SIREN followed by five more digits: test it with [[IS_SIRET]]. A French VAT number is `FR`, a two-character key, then the SIREN.
+'''
+
+notes = '''
+- `null`, a boolean, an array or an object gives `false`, never an error.
+- Only white space is removed. Dots, hyphens or a prefix (`FR`, `SIREN`) give `false`.
+- A whole number is read as its digits: `IS_SIREN(732829320)` is `true`. A SIREN that starts with a zero has fewer than nine digits once stored as a number and is then `false`: keep it as text.
+- Nine zeros pass, since Luhn accepts them.
+- It takes exactly one argument; otherwise the query fails with `IS_SIREN requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "string | number"
+desc = "The SIREN to test, with or without spaces."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` holds nine digits that pass the Luhn check, `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Check one SIREN"
+query = '''
+RETURN IS_SIREN("732 829 320")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Suppliers whose company number is wrong"
+text = "The rows are written in the query; a collection works the same way."
+query = '''
+LET suppliers = [
+  { name: "Éditions du Rhône", siren: "732 829 320" },
+  { name: "Papeterie Blanche", siren: "732 829 321" },
+  { name: "Reliure Martin", siren: "73282932" },
+  { name: "Page & Co", siren: null }
+]
+FOR s IN suppliers
+  FILTER NOT IS_SIREN(s.siren)
+  RETURN s
+'''
+result = '''
+[
+  {"name": "Papeterie Blanche", "siren": "732 829 321"},
+  {"name": "Reliure Martin", "siren": "73282932"},
+  {"name": "Page & Co", "siren": null}
+]
+'''
+
+[[examples]]
+title = "Nine digits, nothing else"
+query = '''
+RETURN {
+  wrong_check_digit: IS_SIREN("732 829 321"),
+  a_siret: IS_SIREN("732 829 320 00074"),
+  dots: IS_SIREN("732.829.320"),
+  vat_number: IS_SIREN("FR44732829320"),
+  as_a_number: IS_SIREN(732829320)
+}
+'''
+result = '''
+{
+  "a_siret": false,
+  "as_a_number": true,
+  "dots": false,
+  "vat_number": false,
+  "wrong_check_digit": false
+}
+'''
+
+[[examples]]
+title = "The SIREN inside a SIRET or a VAT number"
+text = "It is the first nine digits of a SIRET and the last nine characters of a French VAT number."
+query = '''
+LET siret = "732 829 320 00074"
+LET vat = "FR44732829320"
+RETURN {
+  from_siret: IS_SIREN(LEFT(SUBSTITUTE(siret, " ", ""), 9)),
+  from_vat: IS_SIREN(RIGHT(vat, 9))
+}
+'''
+result = '''
+{"from_siret": true, "from_vat": true}
+'''

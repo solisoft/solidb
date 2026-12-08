@@ -1,0 +1,145 @@
+{
+ "name": "RERANK",
+ "slug": "rerank",
+ "category": "search",
+ "category_title": "Full-text search",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Reorders an array of documents by how many words of a query their text holds, or by an LLM's judgement.",
+ "summary_html": "Reorders an array of documents by how many words of a query their text holds, or by an LLM's judgement.",
+ "signatures": [
+  {
+   "text": "RERANK(query, docs, options?)",
+   "html": "<span class=\"sg-fn\">RERANK</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"query\">query</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"docs\">docs</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "query",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The question or the words to rank by."
+  },
+  {
+   "name": "docs",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The documents or hits to reorder."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>mode</code>: <code>\"lexical\"</code> (default) or <code>\"llm\"</code>; <code>field</code>: the dotted path of the text; <code>limit</code>: how many to keep; <code>provider</code> and <code>model</code>: the chat model of <code>\"llm\"</code> mode."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The same documents, most relevant first, at most <code>limit</code> of them."
+ },
+ "description_html": "<p>Returns the documents of <code>docs</code> in a new order, most relevant to <code>query</code> first, cut to <code>limit</code> when one is given. The documents themselves are returned unchanged; no score is added.</p>\n<p>In the default <code>\"lexical\"</code> mode, a document's relevance is the number of words of its text that are also words of the query: both are cut at punctuation, lowercased, and words shorter than 3 letters are dropped. Every occurrence counts, so a text that says <em>the</em> four times gains 4 from a query with <em>the</em> in it, and there is no stemming. Documents with the same count keep their input order, so the order of the search that found them breaks the ties.</p>\n<p>The text of a document is <code>field</code> when you give it (a dotted path, such as <code>\"doc.body\"</code> for a hit of <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a>). Without <code>field</code>, it is the first non-empty text among <code>content</code>, <code>text</code>, <code>summary</code>, <code>body</code>, <code>title</code>, then the same under <code>doc</code>, then the whole document written as JSON.</p>\n<p>In <code>\"llm\"</code> mode, the texts (500 characters of each) are sent to the database's chat provider, which answers with the order. When there is no provider, or its answer cannot be read, the function falls back to the lexical order without an error, so it always answers. Use <code>RERANK</code> as the last step of a retrieval: fetch candidates with <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/hybrid_search\"><code>HYBRID_SEARCH</code></a>, then keep the best few.</p>",
+ "notes_html": "<ul><li><code>query</code> must be a string (<code>RERANK: query must be a string</code>), and <code>docs</code> an array (<code>RERANK: docs must be an array</code>). An empty <code>docs</code> gives <code>[]</code>.</li><li><code>options</code> accepts <code>mode</code>, <code>field</code>, <code>limit</code>, <code>provider</code> and <code>model</code> only: another key fails with <code>RERANK: unknown option 'top'</code>. A <code>mode</code> other than <code>\"lexical\"</code> or <code>\"llm\"</code> fails with <code>RERANK: unknown mode 'foo' (expected 'lexical' or 'llm')</code>. <code>limit</code> must be a non-negative integer.</li><li>The LLM fallback is silent in the query result; the server logs it as a warning.</li><li>Lexical mode counts words, it does not weigh them: a common word counts as much as a rare one. For a weighted relevance, sort by <a class=\"ref\" href=\"/docs/sdbql/functions/bm25\"><code>BM25</code></a> instead.</li></ul>",
+ "examples": [
+  {
+   "title": "Reorder by the words of the query",
+   "text_html": "<p>The text is found in <code>body</code>, the first of the usual field names the documents have.</p>",
+   "query": "RETURN RERANK(\"empire history\", [\n  { title: \"a\", body: \"a history of things\" },\n  { title: \"b\", body: \"the empire and its history\" },\n  { title: \"c\", body: \"nothing to see\" }\n])[*].title",
+   "bind": [],
+   "result": "[\"b\", \"a\", \"c\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Rerank the hits of a fulltext search",
+   "text_html": "<p>The hits hold their text under <code>doc</code>, so <code>field</code> names <code>doc.description</code>.</p>",
+   "query": "LET hits = FULLTEXT(\"books\", \"description\", \"journey world\")\nRETURN {\n  fulltext: hits[*].doc.title,\n  reranked: RERANK(\"a journey through space\", hits, { field: \"doc.description\", limit: 2 })[*].doc.title\n}",
+   "bind": [],
+   "result": "{\n  \"fulltext\": [\"Cosmos\", \"A Wizard of Earthsea\", \"Sapiens\", \"The Hobbit\"],\n  \"reranked\": [\"Cosmos\", \"The Hobbit\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Every occurrence counts, common words too",
+   "text_html": "<p>SPQR, the only book that says both <em>history</em> and <em>empire</em>, counts 2. Sapiens counts 4 (<em>the</em> three times, <em>history</em> once), Foundation 3 (<em>the</em> twice, <em>empire</em> once). Dune and Earthsea, which say <em>the</em> twice, tie with SPQR and come before it in the input, so the limit cuts SPQR.</p>",
+   "query": "LET books = (FOR b IN books SORT b._key RETURN KEEP(b, \"_key\", \"description\"))\nRETURN RERANK(\"the history of the empire\", books, { field: \"description\", limit: 4 })[*]._key",
+   "bind": [],
+   "result": "[\"sapiens\", \"foundation\", \"dune\", \"earthsea\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "LLM mode without a provider",
+   "text_html": "<p>The docs server has no chat provider: the call falls back to the lexical order and answers as above.</p>",
+   "query": "LET books = (FOR b IN books SORT b._key RETURN KEEP(b, \"_key\", \"description\"))\nRETURN RERANK(\"the history of the empire\", books, { field: \"description\", limit: 4, mode: \"llm\" })[*]._key",
+   "bind": [],
+   "result": "[\"sapiens\", \"foundation\", \"dune\", \"earthsea\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "An option it does not know",
+   "text_html": "",
+   "query": "RETURN RERANK(\"empire\", [{ body: \"empire\" }], { top: 1 })",
+   "bind": [],
+   "result": "",
+   "error": "RERANK: unknown option 'top'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "HYBRID_SEARCH",
+   "href": "/docs/sdbql/functions/hybrid_search",
+   "summary": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one.",
+   "summary_html": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one."
+  },
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  },
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  },
+  {
+   "name": "BM25",
+   "href": "/docs/sdbql/functions/bm25",
+   "summary": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection.",
+   "summary_html": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection."
+  }
+ ],
+ "prev": {
+  "name": "PHRASE",
+  "href": "/docs/sdbql/functions/phrase"
+ },
+ "next": {
+  "name": "SEARCH_INDEX",
+  "href": "/docs/sdbql/functions/search_index"
+ }
+}

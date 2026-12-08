@@ -1,0 +1,134 @@
+{
+ "name": "RTRIM",
+ "slug": "rtrim",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Removes whitespace, or the characters you name, from the end of a text.",
+ "summary_html": "Removes whitespace, or the characters you name, from the end of a text.",
+ "signatures": [
+  {
+   "text": "RTRIM(text, chars?)",
+   "html": "<span class=\"sg-fn\">RTRIM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"chars\">chars</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to trim."
+  },
+  {
+   "name": "chars",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "The characters to remove, as a set. Without it, whitespace is removed."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text without the removed characters at its end. <code>null</code> when <code>text</code> or <code>chars</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>text</code> without the whitespace at its end. The start of the text is left as it is. Whitespace is any Unicode white-space character: spaces, tabs, line breaks, the no-break space.</p>\n<p>With <code>chars</code>, it removes from the end every character that appears in <code>chars</code>, and stops at the first one that does not. Use it to drop a line break, trailing slashes or the padding of a fixed-width field.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/ltrim\"><code>LTRIM</code></a> does the same at the start of the text, <a class=\"ref\" href=\"/docs/sdbql/functions/trim\"><code>TRIM</code></a> at both ends.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> or <code>chars</code> gives <code>null</code>.</li><li><code>text</code> must be a string: a number fails with <code>RTRIM: argument 1 must be a string</code>.</li><li><code>chars</code> is a set of characters, not a suffix. Removing <code>\"0.\"</code> from the end of <code>\"100.00\"</code> leaves <code>\"1\"</code>: the zeros before the point are in the set too.</li><li><code>chars</code> that is not text is written as text: <code>RTRIM(\"abc00\", 0)</code> is <code>\"abc\"</code>.</li><li>An empty <code>chars</code> removes nothing, not even whitespace.</li></ul>",
+ "examples": [
+  {
+   "title": "Remove the spaces at the end",
+   "text_html": "<p>The two spaces in front stay.</p>",
+   "query": "RETURN RTRIM(\"  hello  \")",
+   "bind": [],
+   "result": "\"  hello\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Drop the slashes at the end of a URL, or a line break",
+   "text_html": "",
+   "query": "RETURN [RTRIM(\"https://example.com///\", \"/\"), RTRIM(\"last line\\r\\n\")]",
+   "bind": [],
+   "result": "[\"https://example.com\", \"last line\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Trailing zeros of an amount written as text",
+   "text_html": "<p>The zeros go first, then the point if nothing is left after it.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key IN [\"o2\", \"o5\", \"o9\"]\n  SORT o._key\n  RETURN { amount: o.amount, short: RTRIM(RTRIM(o.amount, \"0\"), \".\") }",
+   "bind": [],
+   "result": "[\n  {\"amount\": \"14.00\", \"short\": \"14\"},\n  {\"amount\": \"47.60\", \"short\": \"47.6\"},\n  {\"amount\": \"0.10\", \"short\": \"0.1\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A set of characters, not a suffix",
+   "text_html": "<p>In one call with <code>\"0.\"</code>, the zeros of the hundred are removed as well. Two calls stop where they should.</p>",
+   "query": "RETURN [RTRIM(\"100.00\", \"0.\"), RTRIM(RTRIM(\"100.00\", \"0\"), \".\")]",
+   "bind": [],
+   "result": "[\"1\", \"100\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN RTRIM(42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: RTRIM: argument 1 must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LTRIM",
+   "href": "/docs/sdbql/functions/ltrim",
+   "summary": "Removes whitespace, or the characters you name, from the start of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from the start of a text."
+  },
+  {
+   "name": "TRIM",
+   "href": "/docs/sdbql/functions/trim",
+   "summary": "Removes whitespace, or the characters you name, from both ends of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from both ends of a text."
+  },
+  {
+   "name": "PAD_RIGHT",
+   "href": "/docs/sdbql/functions/pad_right",
+   "summary": "Pads text on the right until it is length characters long.",
+   "summary_html": "Pads text on the right until it is <code>length</code> characters long."
+  },
+  {
+   "name": "ENDS_WITH",
+   "href": "/docs/sdbql/functions/ends_with",
+   "summary": "Tells whether a text ends with a given suffix.",
+   "summary_html": "Tells whether a text ends with a given suffix."
+  }
+ ],
+ "prev": {
+  "name": "RIGHT",
+  "href": "/docs/sdbql/functions/right"
+ },
+ "next": {
+  "name": "SANITIZE",
+  "href": "/docs/sdbql/functions/sanitize"
+ }
+}

@@ -1,0 +1,107 @@
+{
+ "name": "NOW_ISO",
+ "slug": "now_iso",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the current time as ISO 8601 text, in UTC with milliseconds.",
+ "summary_html": "Returns the current time as ISO 8601 text, in UTC with milliseconds.",
+ "signatures": [
+  {
+   "text": "NOW_ISO()",
+   "html": "<span class=\"sg-fn\">NOW_ISO</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "DATE_NOW_ISO"
+ ],
+ "params": [],
+ "returns": {
+  "type": "string",
+  "desc_html": "The current time in ISO 8601, in UTC with milliseconds: 24 characters. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns the server's current time written as <code>\"2026-12-05T21:04:45.928Z\"</code>: always UTC, always with three digits of milliseconds and a final <code>Z</code>. It is the text form of <a class=\"ref\" href=\"/docs/sdbql/functions/date_now\"><code>DATE_NOW</code></a>, which returns the same instant as a number.</p>\n<p>Reach for it when dates are stored as ISO 8601 text: to stamp a document with the time it was written, or to compare a stored date with the present.</p>",
+ "notes_html": "<ul><li>The clock is read at each call, not once per query: two calls in the same query can return different texts. Put the value in a variable with <a href=\"/docs/sdbql/let\">LET</a> when every row must see the same instant.</li><li>It takes no time zone. Arguments are ignored, not refused: <code>NOW_ISO(\"Europe/Paris\")</code> is still UTC. For the local time of a zone, use <code>DATE_UTCTOLOCAL(DATE_NOW(), zone)</code> or <a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a> with a <code>timezone</code>.</li><li><code>&lt;</code> and <code>&gt;</code> compare it with a stored date as text. That is right when the stored date is also in UTC with a <code>Z</code>. A stored date with an offset such as <code>+02:00</code> must be compared as a number, with <a class=\"ref\" href=\"/docs/sdbql/functions/date_timestamp\"><code>DATE_TIMESTAMP</code></a> on both sides.</li><li>Over the HTTP API, a read-only query sent again with the same text and bind variables is answered from the query cache, clock included: <code>RETURN NOW_ISO()</code> sent twice returns the same value, the second time with <code>\"cached\": true</code>. An answer stays in the cache for up to a minute. Send <code>\"cache\": false</code> with a query that must read the clock each time.</li></ul>",
+ "examples": [
+  {
+   "title": "The current time",
+   "text_html": "",
+   "query": "RETURN NOW_ISO()",
+   "bind": [],
+   "result": "\"2026-12-05T21:15:56.141Z\"",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Its shape never changes",
+   "text_html": "<p>24 characters, the last one a <code>Z</code>, under both names.</p>",
+   "query": "RETURN [LENGTH(NOW_ISO()), RIGHT(NOW_ISO(), 1), TYPENAME(DATE_NOW_ISO())]",
+   "bind": [],
+   "result": "[24, \"Z\", \"string\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders placed before now",
+   "text_html": "<p><code>placed_at</code> is ISO 8601 text in UTC, so it compares with the current time as text. The orders of the sample shop date from 2024: all ten are in the past.</p>",
+   "query": "LET now = NOW_ISO()\nFOR o IN orders\n  FILTER o.placed_at < now\n  COLLECT WITH COUNT INTO n\n  RETURN n",
+   "bind": [],
+   "result": "[10]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "As text and as a number",
+   "text_html": "",
+   "query": "RETURN { text: NOW_ISO(), number: DATE_NOW() }",
+   "bind": [],
+   "result": "{\"number\": 1796505356142, \"text\": \"2026-12-05T21:15:56.142Z\"}",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_NOW",
+   "href": "/docs/sdbql/functions/date_now",
+   "summary": "Returns the current time as a Unix timestamp in milliseconds.",
+   "summary_html": "Returns the current time as a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "DATE_ISO8601",
+   "href": "/docs/sdbql/functions/date_iso8601",
+   "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+   "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  },
+  {
+   "name": "DATE_UTCTOLOCAL",
+   "href": "/docs/sdbql/functions/date_utctolocal",
+   "summary": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset.",
+   "summary_html": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset."
+  }
+ ],
+ "prev": {
+  "name": "IS_DATE",
+  "href": "/docs/sdbql/functions/is_date"
+ },
+ "next": null
+}

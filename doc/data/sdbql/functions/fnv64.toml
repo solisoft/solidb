@@ -1,0 +1,73 @@
+name = "FNV64"
+category = "crypto"
+signature = "FNV64(value)"
+summary = "Returns the 64-bit FNV-1a hash of a value as upper-case hexadecimal text without leading zeros."
+see_also = ["CRC32", "HASH", "MD5"]
+
+description = '''
+Computes the 64-bit FNV-1a hash of the UTF-8 bytes of `value` and returns it as text: upper-case hexadecimal, with no leading zeros, so from 1 to 16 characters.
+
+Text is hashed as it is. Any other value is first turned into text: a number as [[TO_STRING]] writes it, a boolean as `"true"` or `"false"`, an array or object as compact JSON with sorted keys.
+
+FNV-1a is very cheap and spreads short keys well: use it for bucketing, sharding keys and short fingerprints that other systems compute with the same algorithm. It offers no protection against someone choosing inputs on purpose. When you want a number rather than text, [[HASH]] returns one.
+'''
+
+notes = '''
+- `null` gives `null`.
+- The empty string gives the FNV offset basis, `CBF29CE484222325`.
+- The result is text, so `FNV64(x) % 4` does not work. Use `HASH(x) % 4` for buckets.
+- Leading zeros are dropped: `FNV64("ben")` has 14 digits. Pad with `PAD_LEFT(…, 16, "0")` to compare with a fixed-width form.
+- A wrong number of arguments fails with `FNV64 requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The text to hash. Other values are turned into text first."
+
+[returns]
+type = "string | null"
+desc = "1 to 16 upper-case hexadecimal digits. `null` when `value` is `null`."
+
+[[examples]]
+title = "Hash of a text"
+query = '''
+RETURN FNV64("foobar")
+'''
+result = '''
+"85944171F73967E8"
+'''
+
+[[examples]]
+title = "Hashes of customer keys"
+text = "Ben's hash starts with zeros, which are dropped."
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 3
+  RETURN { customer: c._key, fnv: FNV64(c._key), padded: PAD_LEFT(FNV64(c._key), 16, "0") }
+'''
+result = '''
+[
+  {
+    "customer": "ada",
+    "fnv": "E70BC0190530E13B",
+    "padded": "E70BC0190530E13B"
+  },
+  {"customer": "ben", "fnv": "2B1819132CD92A", "padded": "002B1819132CD92A"},
+  {
+    "customer": "chloe",
+    "fnv": "36D166760C756A6A",
+    "padded": "36D166760C756A6A"
+  }
+]
+'''
+
+[[examples]]
+title = "The empty string and null"
+query = '''
+RETURN [FNV64(""), FNV64(null)]
+'''
+result = '''
+["CBF29CE484222325", null]
+'''

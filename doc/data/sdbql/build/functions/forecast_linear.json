@@ -1,0 +1,140 @@
+{
+ "name": "FORECAST_LINEAR",
+ "slug": "forecast_linear",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the value the least-squares line through a series gives at a time, or at each time of an array.",
+ "summary_html": "Returns the value the least-squares line through a series gives at a time, or at each time of an array.",
+ "signatures": [
+  {
+   "text": "FORECAST_LINEAR(series, at)",
+   "html": "<span class=\"sg-fn\">FORECAST_LINEAR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"at\">at</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers and <code>null</code>s, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds or a date) and a value in <code>v</code> or <code>value</code>."
+  },
+  {
+   "name": "at",
+   "type": "number | string | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Where to read the line: a position for a series of numbers, milliseconds or a date for a series of objects; or an array of them."
+  }
+ ],
+ "returns": {
+  "type": "number | array | null",
+  "desc_html": "The value of the line at <code>at</code>, as a float, or an array of them when <code>at</code> is an array. <code>null</code> when fewer than two points have a value or they share one time, and when <code>series</code> or <code>at</code> is <code>null</code>."
+ },
+ "description_html": "<p>Draws the straight line that fits the points of <code>series</code> best, by least squares, and reads it at <code>at</code>. Past the last point it extends the trend: the visitors expected in the next hour, the stock left at the end of the week. Before the first point or between two points it gives the value of the line there.</p>\n<p><code>series</code> is an array of numbers or of <code>{ t, v }</code> objects, and <code>at</code> is on the same axis:</p>\n<ul><li><strong>Numbers</strong>: a number's time is its position, from 0. The next point after a series of <code>n</code> values is <code>at = n</code>.</li><li><strong>Objects</strong>: the time is read from <code>t</code>, <code>ts</code> or <code>time</code>, in milliseconds or as a date in text (<code>\"2024-12-06T15:00:00Z\"</code>, as documents keep them); the value from <code>v</code> or <code>value</code>. <code>at</code> is then milliseconds or a date.</li></ul>\n<p><code>at</code> is one time, which gives one number, or an array of times, which gives an array of numbers in the same order.</p>\n<p>Points whose value is <code>null</code> are left out of the fit. The result is <code>null</code> when fewer than two points have a value, or when they all share one time: no line can be drawn.</p>",
+ "notes_html": "<ul><li><code>null</code> as <code>series</code> or as <code>at</code> gives <code>null</code>. A <code>series</code> that is not an array fails with <code>FORECAST_LINEAR: expects an array of numbers or of {t, v} objects</code>; text or booleans in it fail with <code>FORECAST_LINEAR: series items must be numbers or {t, v} objects</code>.</li><li>A point's time that is text but no date fails with <code>FORECAST_LINEAR: a point's time is neither milliseconds nor a date: \"soon\"</code>.</li><li>For a series of bare numbers, <code>at</code> is a position: text there fails with <code>FORECAST_LINEAR: the series is an array of numbers, so a time to forecast is a position (0 for the first value), not text</code>. A series that mixes bare numbers and <code>{t, v}</code> points fails with <code>FORECAST_LINEAR: the series mixes bare numbers and {t, v} points; use one or the other</code>. An empty series, or one of nulls only, gives <code>null</code> whatever <code>at</code> is. For a series of objects, text in <code>at</code> that is no date fails with <code>FORECAST_LINEAR: a time to forecast is a number (milliseconds, or a position for an array of numbers) or a date</code>, as does a boolean anywhere.</li><li>A <code>null</code> inside an array of times gives <code>null</code> in its slot: <code>FORECAST_LINEAR([1, 2], [3, null])</code> is <code>[4.0, null]</code>.</li><li>The forecast is a straight line through all the points. It does not see a daily or weekly cycle, and the further <code>at</code> lies from the data, the less it can be trusted.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/regr_slope\"><code>REGR_SLOPE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/regr_intercept\"><code>REGR_INTERCEPT</code></a> give the same line from two arrays of numbers. They do not read dates: pass <code>DATE_TIMESTAMP(f.ts)</code> as <code>x</code>. <code>FORECAST_LINEAR</code> reads the dates itself.</li><li>Times are measured from the first point inside the computation, so millisecond times since 1970 keep their precision.</li></ul>",
+ "examples": [
+  {
+   "title": "The next two values of a steady rise",
+   "text_html": "<p>Four values at positions 0 to 3, each 2 more than the last. Positions 4 and 5 come next.</p>",
+   "query": "RETURN FORECAST_LINEAR([10, 12, 14, 16], [4, 5])",
+   "bind": [],
+   "result": "[18.0, 20.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A series with dates",
+   "text_html": "<p>One more each day. The line reads a week later at 10.</p>",
+   "query": "RETURN FORECAST_LINEAR([\n  { t: \"2026-01-01T00:00:00Z\", v: 1 },\n  { t: \"2026-01-02T00:00:00Z\", v: 2 },\n  { t: \"2026-01-03T00:00:00Z\", v: 3 }\n], \"2026-01-10T00:00:00Z\")",
+   "bind": [],
+   "result": "10.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Visitors expected at 15:00 in each store",
+   "text_html": "<p>The hourly readings of each store, grouped with <code>INTO</code>, and the line read one hour after the last. Lyon's 11:00 reading is <code>null</code> and left out. Both stores peak around noon; the line through Lyon's day still rises, the one through Paris's falls.</p>",
+   "query": "FOR f IN footfall\n  COLLECT store = f.store INTO readings = { t: f.ts, v: f.visitors }\n  SORT store\n  RETURN { store, at_15h: ROUND(FORECAST_LINEAR(readings, \"2024-12-06T15:00:00Z\"), 1) }",
+   "bind": [],
+   "result": "[\n  {\"at_15h\": 30.5, \"store\": \"lyon\"},\n  {\"at_15h\": 45.5, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Too few points for a line",
+   "text_html": "<p>One value; then two points at the same time; then a <code>null</code> that is left out of a series whose line still exists.</p>",
+   "query": "RETURN [\n  FORECAST_LINEAR([5], 1),\n  FORECAST_LINEAR([{ t: 1, v: 1 }, { t: 1, v: 2 }], 2),\n  FORECAST_LINEAR([1, null, 3], 3)\n]",
+   "bind": [],
+   "result": "[null, null, 4.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A date for a series of bare numbers",
+   "text_html": "<p>The values of an array of numbers have positions, not dates: give the series times, <code>{ t, v }</code>, to forecast at a date.</p>",
+   "query": "RETURN FORECAST_LINEAR([10, 12, 14], \"2026-01-10T00:00:00Z\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FORECAST_LINEAR: the series is an array of numbers, so a time to forecast is a position (0 for the first value), not text",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REGR_SLOPE",
+   "href": "/docs/sdbql/functions/regr_slope",
+   "summary": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "REGR_INTERCEPT",
+   "href": "/docs/sdbql/functions/regr_intercept",
+   "summary": "Returns the value at x = 0 of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the value at <code>x = 0</code> of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "MOVING_AVG",
+   "href": "/docs/sdbql/functions/moving_avg",
+   "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+   "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it."
+  },
+  {
+   "name": "EMA",
+   "href": "/docs/sdbql/functions/ema",
+   "summary": "Returns the exponential moving average of a series, which weighs recent values more than old ones.",
+   "summary_html": "Returns the exponential moving average of a series, which weighs recent values more than old ones."
+  },
+  {
+   "name": "ZSCORE",
+   "href": "/docs/sdbql/functions/zscore",
+   "summary": "Returns each value of a series as its distance from the mean, counted in standard deviations.",
+   "summary_html": "Returns each value of a series as its distance from the mean, counted in standard deviations."
+  }
+ ],
+ "prev": {
+  "name": "FILL",
+  "href": "/docs/sdbql/functions/fill"
+ },
+ "next": {
+  "name": "FUNNEL",
+  "href": "/docs/sdbql/functions/funnel"
+ }
+}

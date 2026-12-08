@@ -1,0 +1,123 @@
+name = "NONE"
+category = "lambda"
+signatures = ["NONE(array, predicate)", "NONE element IN array SATISFIES condition"]
+summary = "Tells whether a function answers true for no element of an array."
+see_also = ["SOME", "ANY", "ALL", "FILTER"]
+
+description = '''
+Returns `false` as soon as `predicate` is truthy for an element of `array`, and `true` when it is truthy for none. An empty array gives `true`. It is the opposite of [[SOME]]. `null`, `false`, `0` and `""` are falsy; anything else is truthy.
+
+`NONE` is written as a call with a [[lambdas|lambda]], `NONE(array, x -> condition)`, or as a quantifier, `NONE element IN array SATISFIES condition`, where `element` names each element in turn inside `condition`. The two run the same test.
+
+To check that one given value is absent, `value NOT IN array` or `array NONE == value` is shorter: see [[operators]].
+'''
+
+notes = '''
+- `array` must be an array. `null` fails with `NONE expects an array as first argument, got Null`. In a [[filter]] clause that error does not stop the query: the row is dropped, so a document without the array is left out even though none of its elements match. Write `NONE(doc.tags ?? [], …)` to keep it.
+- In the quantifier form `SATISFIES` takes everything to its right: `NONE t IN c.tags SATISFIES t == "vip" AND c.country == "FR"` tests each tag against the whole `AND`. Put the quantifier in parentheses to end it sooner. `NONE(t IN c.tags SATISFIES t == "vip")` is accepted too.
+- The test stops at the first match. Later elements are not evaluated.
+- Without a lambda the call fails with `Unknown function: NONE`.
+- In a pipeline it reads `array |> NONE(x -> x > 4)`.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to test."
+
+[[params]]
+name = "predicate"
+type = "lambda"
+desc = "A function of one element, written `x -> condition`."
+
+[[params]]
+name = "element"
+type = "name"
+desc = "Quantifier form: a variable name of your choice. It holds the current element inside `condition`."
+
+[[params]]
+name = "condition"
+type = "expression"
+desc = "Quantifier form: what no element may satisfy."
+
+[returns]
+type = "boolean"
+desc = "`true` when no element passes or `array` is empty, `false` as soon as one does."
+
+[[examples]]
+title = "Is no number above a threshold"
+text = "No match, one match, and an empty array."
+query = '''
+RETURN [
+  NONE([1, 2, 3], x -> x > 5),
+  NONE([1, 2, 3], x -> x > 2),
+  NONE([], x -> true)
+]
+'''
+result = '''
+[true, false, true]
+'''
+
+[[examples]]
+title = "Orders with no line under 10"
+query = '''
+FOR o IN orders
+  FILTER NONE(o.items, i -> i.price < 10)
+  SORT o._key
+  RETURN { order: o._key, prices: o.items[*].price }
+'''
+result = '''
+[
+  {"order": "o2", "prices": [14.0]},
+  {"order": "o3", "prices": [10.5, 10.9]},
+  {"order": "o4", "prices": [16.5]},
+  {"order": "o5", "prices": [11.9]},
+  {"order": "o7", "prices": [12.9]}
+]
+'''
+
+[[examples]]
+title = "Customers who are not on the newsletter"
+text = "Farid's `tags` is `null`. Without a fallback the `FILTER` drops his row; with `?? []` he is counted among those who have no such tag."
+query = '''
+RETURN {
+  as_stored: (
+    FOR c IN customers
+      FILTER NONE(c.tags, t -> t == "newsletter")
+      SORT c._key
+      RETURN c._key
+  ),
+  with_fallback: (
+    FOR c IN customers
+      FILTER NONE(c.tags ?? [], t -> t == "newsletter")
+      SORT c._key
+      RETURN c._key
+  )
+}
+'''
+result = '''
+{
+  "as_stored": ["chloe", "dmitri"],
+  "with_fallback": ["chloe", "dmitri", "farid"]
+}
+'''
+
+[[examples]]
+title = "The quantifier form, in parentheses"
+text = "French customers without the `vip` tag. The parentheses end the condition before `AND`."
+query = '''
+FOR c IN customers
+  FILTER (NONE t IN c.tags ?? [] SATISFIES t == "vip") AND c.country == "FR"
+  SORT c._key
+  RETURN c._key
+'''
+result = '''
+["farid"]
+'''
+
+[[examples]]
+title = "null is not an empty array"
+query = '''
+RETURN NONE(null, x -> x > 1)
+'''
+error = "Query execution error: NONE expects an array as first argument, got Null"

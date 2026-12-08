@@ -1,0 +1,110 @@
+name = "H3_NEIGHBORS"
+category = "geo"
+signature = "H3_NEIGHBORS(cell, k?)"
+summary = "Returns an H3 cell and every cell at most `k` steps away from it, the nearest first."
+see_also = ["H3_CELL", "H3_BOUNDARY", "H3_CENTER", "GEO_IN_RANGE", "GEOHASH_ENCODE"]
+
+description = '''
+Returns the cells within `k` steps of `cell`, the cell itself included: what H3 calls a disk. With the default `k` of 1 that is the cell and its 6 neighbours, 7 cells. A disk of `k` steps holds `1 + 3k(k+1)` cells: 19 for 2, 331 for 10.
+
+The list starts with `cell`, then the cells one step away, then two steps away, and so on; the cells of one ring come in the order of their index. Every cell is written as [[H3_CELL]] writes it.
+
+To find what lies near a point, compute the cell of each document at the same resolution and test it with `IN`: `FILTER H3_CELL(s.location, 7) IN H3_NEIGHBORS(H3_CELL(here, 7), 2)`. Storing each document's cell in a field saves computing it again on every query.
+'''
+
+notes = '''
+- `null` for `cell` gives `null`. A `null` `k` is the default, 1.
+- `cell` is text. Upper case and surrounding spaces are accepted; the answer is in lower case. Text that is not a cell fails the query with `H3_NEIGHBORS: 'hello' is not an H3 cell (15 hexadecimal digits, as H3_CELL writes)`, and a number or any other type with `H3_NEIGHBORS: an H3 cell is text, as H3_CELL writes it`.
+- `k` is a whole number from 0 to 100. `0` returns the cell alone. A negative number, a fraction or more than 100 fails with `H3_NEIGHBORS: k is an integer from 0 to 100`. At 100 the list holds 30,301 cells.
+- The 12 pentagons of each resolution have 5 neighbours, not 6: around the pentagon `"8009fffffffffff"`, `k` = 1 gives 6 cells and `k` = 2 gives 16 instead of 19.
+- Steps count cells, not metres. A disk is roughly round, but its radius in metres depends on the resolution: about `k` times the distance between two cell centres, 2.4 km at resolution 7 in Paris.
+- A point near the edge of its cell can be closer to a document two cells away than to some cells of its first ring. For an exact distance, filter the disk again with [[GEO_DISTANCE]] or use [[GEO_IN_RANGE]].
+'''
+
+[[params]]
+name = "cell"
+type = "string"
+desc = "An H3 cell, as [[H3_CELL]] returns it."
+
+[[params]]
+name = "k"
+type = "number"
+optional = true
+default = "1"
+desc = "How many steps out to go, an integer from 0 to 100."
+
+[returns]
+type = "array | null"
+desc = "The cells, `cell` first, then ring after ring outwards. `null` when `cell` is `null`."
+
+[[examples]]
+title = "A cell and its six neighbours"
+query = '''
+RETURN H3_NEIGHBORS("871fb4662ffffff")
+'''
+result = '''
+[
+  "871fb4662ffffff",
+  "871fb4644ffffff",
+  "871fb4660ffffff",
+  "871fb4663ffffff",
+  "871fb4666ffffff",
+  "871fb4671ffffff",
+  "871fb4675ffffff"
+]
+'''
+
+[[examples]]
+title = "How many cells each k gives"
+query = '''
+LET cell = "871fb4662ffffff"
+RETURN [0, 1, 2, 10, 100][* RETURN LENGTH(H3_NEIGHBORS(cell, CURRENT))]
+'''
+result = '''
+[1, 7, 19, 331, 30301]
+'''
+
+[[examples]]
+title = "Stores near Paris"
+text = "Every store whose cell at resolution 2 (sides of about 177 km) is within `k` steps of the cell of central Paris."
+query = '''
+LET home = H3_CELL({lat: 48.8566, lon: 2.3522}, 2)
+FOR k IN [1, 3, 4]
+  LET near = (
+    FOR s IN stores
+      FILTER H3_CELL(s.location, 2) IN H3_NEIGHBORS(home, k)
+      SORT s.city
+      RETURN s.city
+  )
+  RETURN { k, near }
+'''
+result = '''
+[
+  {"k": 1, "near": ["Lyon", "Paris"]},
+  {"k": 3, "near": ["Berlin", "Lyon", "Paris"]},
+  {"k": 4, "near": ["Berlin", "Lyon", "Madrid", "Paris"]}
+]
+'''
+
+[[examples]]
+title = "A pentagon has five neighbours"
+query = '''
+RETURN H3_NEIGHBORS("8009fffffffffff")
+'''
+result = '''
+[
+  "8009fffffffffff",
+  "8001fffffffffff",
+  "8007fffffffffff",
+  "8011fffffffffff",
+  "8019fffffffffff",
+  "801ffffffffffff"
+]
+'''
+
+[[examples]]
+title = "More than 100 steps"
+query = '''
+RETURN H3_NEIGHBORS("871fb4662ffffff", 101)
+'''
+error = "Query execution error: H3_NEIGHBORS: k is an integer from 0 to 100"

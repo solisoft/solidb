@@ -1,0 +1,140 @@
+{
+ "name": "UNACCENT",
+ "slug": "unaccent",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+ "summary_html": "Removes the accents from Latin letters and leaves everything else as it is.",
+ "signatures": [
+  {
+   "text": "UNACCENT(text)",
+   "html": "<span class=\"sg-fn\">UNACCENT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to strip of its accents."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text without accents on its Latin letters. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>text</code> with each accented Latin letter replaced by its plain form: <code>é</code> becomes <code>e</code>, <code>Ç</code> becomes <code>C</code>. Letters that stand for two are spelled out: <code>ß</code> gives <code>ss</code>, <code>Œ</code> gives <code>OE</code>, <code>Þ</code> gives <code>Th</code>. Case, spaces, digits and punctuation do not change, and other scripts such as Greek, Cyrillic or Chinese come back untouched.</p>\n<p>Use it on both sides of a comparison to search or sort without regard to accents, usually together with <a class=\"ref\" href=\"/docs/sdbql/functions/lower\"><code>LOWER</code></a>: <code>UNACCENT(LOWER(doc.name))</code> against <code>UNACCENT(LOWER(@typed))</code>. Where <a class=\"ref\" href=\"/docs/sdbql/functions/slugify\"><code>SLUGIFY</code></a> also lower-cases and replaces spaces and punctuation, <code>UNACCENT</code> keeps the text readable.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A value that is not text fails with <code>UNACCENT: argument must be a string</code>.</li><li>The result can be longer than the text: <code>\"Straße\"</code> has six characters, <code>\"Strasse\"</code> seven.</li><li>An accent written as a separate combining mark is removed too, so the two ways of writing <code>é</code> give the same <code>e</code>.</li><li>Signs that are not letters stay: <code>€</code>, <code>½</code>, the ligature <code>ﬁ</code>.</li><li>A <a href=\"/docs/sdbql/filter\">FILTER</a> on <code>UNACCENT(doc.field)</code> cannot read an index on the field: every document is read. To search a large collection often, store the unaccented text in a field of its own and index that, or create the full-text index with <code>\"fold_accents\": true</code>, which folds the words the same way (see <a href=\"/docs/indexes\">indexes</a>).</li></ul>",
+ "examples": [
+  {
+   "title": "Accents, double letters, and a script it leaves alone",
+   "text_html": "",
+   "query": "RETURN [UNACCENT(\"Hélène Çelik\"), UNACCENT(\"Straße\"), UNACCENT(\"Œuvre\"), UNACCENT(\"Ελληνικά\")]",
+   "bind": [],
+   "result": "[\"Helene Celik\", \"Strasse\", \"OEuvre\", \"Ελληνικά\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Finding a customer typed without accents",
+   "text_html": "<p>Both sides are lower-cased and stripped of accents, so <code>chloe lef</code> finds Chloé Lefèvre.</p>",
+   "query": "FOR c IN customers\n  FILTER STARTS_WITH(UNACCENT(LOWER(c.name)), UNACCENT(LOWER(@typed)))\n  RETURN c.name",
+   "bind": [
+    {
+     "name": "typed",
+     "value": "\"chloe lef\""
+    }
+   ],
+   "result": "[\"Chloé Lefèvre\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Which names hold an accent",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c.name != UNACCENT(c.name)\n  RETURN { name: c.name, plain: UNACCENT(c.name) }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Chloé Lefèvre\", \"plain\": \"Chloe Lefevre\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Sorting as a dictionary does",
+   "text_html": "<p>Text sorts by the code of its characters, which puts every accented capital after <code>z</code>. Sorting on the folded text gives the order a reader expects.</p>",
+   "query": "LET words = [\"zèbre\", \"été\", \"eau\", \"Écho\"]\nRETURN {\n  plain: (FOR w IN words SORT w RETURN w),\n  folded: (FOR w IN words SORT UNACCENT(LOWER(w)) RETURN w)\n}",
+   "bind": [],
+   "result": "{\n  \"folded\": [\"eau\", \"Écho\", \"été\", \"zèbre\"],\n  \"plain\": [\"eau\", \"zèbre\", \"Écho\", \"été\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN UNACCENT(2024)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UNACCENT: argument must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SLUGIFY",
+   "href": "/docs/sdbql/functions/slugify",
+   "summary": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens.",
+   "summary_html": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens."
+  },
+  {
+   "name": "LOWER",
+   "href": "/docs/sdbql/functions/lower",
+   "summary": "Returns the text with every letter in lower case.",
+   "summary_html": "Returns the text with every letter in lower case."
+  },
+  {
+   "name": "LIKE",
+   "href": "/docs/sdbql/functions/like",
+   "summary": "Tests a text against an SQL pattern, where % is any run of characters and _ any one character.",
+   "summary_html": "Tests a text against an SQL pattern, where <code>%</code> is any run of characters and <code>_</code> any one character."
+  },
+  {
+   "name": "STARTS_WITH",
+   "href": "/docs/sdbql/functions/starts_with",
+   "summary": "Tells whether a text begins with a given prefix.",
+   "summary_html": "Tells whether a text begins with a given prefix."
+  },
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  }
+ ],
+ "prev": {
+  "name": "TRUNCATE_TEXT",
+  "href": "/docs/sdbql/functions/truncate_text"
+ },
+ "next": {
+  "name": "UPPER",
+  "href": "/docs/sdbql/functions/upper"
+ }
+}

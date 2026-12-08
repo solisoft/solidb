@@ -1,0 +1,147 @@
+{
+ "name": "ROW_POLICY",
+ "slug": "row_policy",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator.",
+ "summary_html": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator.",
+ "signatures": [
+  {
+   "text": "ROW_POLICY(collection)",
+   "html": "<span class=\"sg-fn\">ROW_POLICY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "ROW_POLICY(collection, predicate)",
+   "html": "<span class=\"sg-fn\">ROW_POLICY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The collection's name."
+  },
+  {
+   "name": "predicate",
+   "type": "string | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The condition, as SDBQL text, a row must meet to be seen. <code>null</code> lifts the policy."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The policy now in force, as text, or <code>null</code> when there is none."
+ },
+ "description_html": "<p>A row policy is a condition stored with a collection. Every query of a user who is not an administrator reads the collection as if it held only the rows for which the condition is true: whatever the query filters, sorts, counts or joins, the other rows do not exist for that user.</p>\n<ul><li><code>ROW_POLICY(collection)</code> returns the policy as text, or <code>null</code> when the collection has none.</li><li><code>ROW_POLICY(collection, predicate)</code> declares the policy and returns it. The predicate is an SDBQL expression, as text, that sees the row as <code>doc</code> (and under the collection's name) and the reading user's name as <code>CURRENT_USER</code>. <code>\"doc.customer == CURRENT_USER\"</code> gives each customer their own orders, with one rule for all.</li><li><code>ROW_POLICY(collection, null)</code> lifts the policy and returns <code>null</code>.</li></ul>\n<p>The policy applies on every read path: <code>FOR</code> scans, with or without an index, joins, <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a>, <code>SAMPLE</code>, search and vector functions, views, live queries and changefeeds, and the history functions <a class=\"ref\" href=\"/docs/sdbql/functions/doc_as_of\"><code>DOC_AS_OF</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/doc_history\"><code>DOC_HISTORY</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/snapshot_diff\"><code>SNAPSHOT_DIFF</code></a>. <a class=\"ref\" href=\"/docs/sdbql/functions/collection_count\"><code>COLLECTION_COUNT</code></a> answers <code>null</code> to a user it binds. Graph traversals filter the vertices they reach, not the edges they return. On a <a href=\"/docs/columnar\">columnar collection</a> the policy is kept with the collection and applies too, at the cost of building each row. Users and roles: <a href=\"/docs/security#users-roles\">Security</a>.</p>\n<p>Administrators are never bound by a policy: the examples on this page run as <code>admin</code> and see every row.</p>",
+ "notes_html": "<ul><li>Declaring or lifting a policy needs the admin permission; anyone else gets <code>ROW_POLICY(collection, predicate) changes a row policy and requires admin</code>. Reading it does not.</li><li>The predicate must parse and must not write: <code>ROW_POLICY: invalid predicate: …</code>, <code>ROW_POLICY: predicate must not modify data</code>. A predicate that is not text fails with <code>ROW_POLICY: predicate must be a string</code>.</li><li>Text after a complete expression is not checked: <code>\"doc.tier == \\\"gold\\\" this is junk\"</code> is stored as given, and only <code>doc.tier == \"gold\"</code> is applied. Read the policy back after declaring it.</li><li>The predicate sees <code>doc</code>, the collection's name and <code>CURRENT_USER</code>, not the reading query's variables. A bind variable in it (<code>@tenant</code>) is taken from the reading query's own bind variables, which the reader chooses: never write one in a policy. Use <code>CURRENT_USER</code> or <code>CURRENT_USER()</code>.</li><li>A row for which the predicate fails (an error, a missing field) is hidden.</li><li>It changes the database at once: a query that declares a policy cannot run in a transaction, and <a class=\"ref\" href=\"/docs/sdbql/functions/apply\"><code>APPLY</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/call\"><code>CALL</code></a> cannot invoke the two-argument form.</li><li>An unknown collection fails with a <code>CollectionNotFound</code> error whose message is the name.</li></ul>",
+ "examples": [
+  {
+   "title": "Each customer sees their own orders",
+   "text_html": "<p>A user <code>ada</code> reading <code>orders</code> then gets the orders whose <code>customer</code> is <code>ada</code>, and only those.</p>",
+   "query": "RETURN ROW_POLICY(\"orders\", \"doc.customer == CURRENT_USER\")",
+   "bind": [],
+   "result": "\"doc.customer == CURRENT_USER\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Read the policy back",
+   "text_html": "<p>The policy is stored with the collection. An administrator still reads every order.</p>",
+   "query": "RETURN {\n  policy: ROW_POLICY(\"orders\"),\n  admin_sees: LENGTH(FOR o IN orders RETURN 1)\n}",
+   "bind": [],
+   "result": "{\"admin_sees\": 10, \"policy\": \"doc.customer == CURRENT_USER\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A collection without a policy, and lifting one",
+   "text_html": "",
+   "query": "RETURN { customers: ROW_POLICY(\"customers\"), lifted: ROW_POLICY(\"orders\", null) }",
+   "bind": [],
+   "result": "{\"customers\": null, \"lifted\": null}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "A policy may not write",
+   "text_html": "",
+   "query": "RETURN ROW_POLICY(\"orders\", \"UPDATE doc WITH { seen: true } IN orders\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ROW_POLICY: invalid predicate: Parse error: Unexpected token in expression: Update",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A predicate that does not parse",
+   "text_html": "",
+   "query": "RETURN ROW_POLICY(\"orders\", \"doc.customer ==\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ROW_POLICY: invalid predicate: Parse error: Unexpected token in expression: Eof",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CURRENT_USER",
+   "href": "/docs/sdbql/functions/current_user",
+   "summary": "Returns the name of the user the query runs as.",
+   "summary_html": "Returns the name of the user the query runs as."
+  },
+  {
+   "name": "CAN",
+   "href": "/docs/sdbql/functions/can",
+   "summary": "Tells whether the user running the query may read, write or administer, and, given a document, whether its owner or access list lets them.",
+   "summary_html": "Tells whether the user running the query may read, write or administer, and, given a document, whether its owner or access list lets them."
+  },
+  {
+   "name": "CURRENT_ROLES",
+   "href": "/docs/sdbql/functions/current_roles",
+   "summary": "Returns the names of the roles of the user the query runs as.",
+   "summary_html": "Returns the names of the roles of the user the query runs as."
+  },
+  {
+   "name": "COLLECTION_COUNT",
+   "href": "/docs/sdbql/functions/collection_count",
+   "summary": "Returns the number of documents in a collection, from its stored count, without reading them.",
+   "summary_html": "Returns the number of documents in a collection, from its stored count, without reading them."
+  }
+ ],
+ "prev": {
+  "name": "DROP_VIEW",
+  "href": "/docs/sdbql/functions/drop_view"
+ },
+ "next": {
+  "name": "SAMPLE",
+  "href": "/docs/sdbql/functions/sample"
+ }
+}

@@ -1,0 +1,172 @@
+{
+ "name": "IN_RANGE",
+ "slug": "in_range",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value lies between two bounds, each of which can be included or left out.",
+ "summary_html": "Tells whether a value lies between two bounds, each of which can be included or left out.",
+ "signatures": [
+  {
+   "text": "IN_RANGE(value, low, high, includeLow?, includeHigh?)",
+   "html": "<span class=\"sg-fn\">IN_RANGE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"low\">low</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"high\">high</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"includeLow\">includeLow</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"includeHigh\">includeHigh</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  },
+  {
+   "name": "low",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The lower bound."
+  },
+  {
+   "name": "high",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The upper bound."
+  },
+  {
+   "name": "includeLow",
+   "type": "boolean",
+   "optional": true,
+   "default": "true",
+   "desc_html": "Whether a value equal to <code>low</code> is in the range."
+  },
+  {
+   "name": "includeHigh",
+   "type": "boolean",
+   "optional": true,
+   "default": "true",
+   "desc_html": "Whether a value equal to <code>high</code> is in the range."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is in the range, <code>false</code> otherwise, also for <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is between <code>low</code> and <code>high</code>, <code>false</code> when it is not. Both bounds are part of the range unless you say otherwise: pass <code>false</code> as <code>includeLow</code> or <code>includeHigh</code> to leave one out. <code>IN_RANGE(x, a, b, true, false)</code> is the half-open range from <code>a</code> up to, but not including, <code>b</code>: the one to use for periods of time and for bands that must not overlap.</p>\n<p>Values are compared as <code>&lt;</code> and <code>&gt;</code> compare them, in the order <a href=\"/docs/sdbql/sort\">SORT</a> uses: <code>null</code>, then booleans, numbers, strings, arrays, objects. So the function works on text and on ISO 8601 dates as it does on numbers, and it converts nothing: the text <code>\"5\"</code> is not between <code>1</code> and <code>10</code>.</p>\n<p><code>IN_RANGE(x, a, b)</code> says the same as <code>x &gt;= a AND x &lt;= b</code> in fewer words, and evaluates <code>x</code> once. In a <a href=\"/docs/sdbql/filter\">FILTER</a> on a stored field, prefer the two comparisons: they can use an index, the function cannot.</p>",
+ "notes_html": "<ul><li>The result is always a boolean, never <code>null</code>.</li><li>A <code>null</code> value is below every number and every text, so <code>IN_RANGE(null, 1, 10)</code> is <code>false</code>.</li><li>A <code>null</code> bound is compared like any other value. As <code>low</code> it lets everything through on that side; as <code>high</code> it lets nothing through. An optional bind variable left <code>null</code> is therefore \"no lower limit\" in one place and \"no match\" in the other.</li><li>Values of different types are ordered by type: every number is below every text, so <code>IN_RANGE(5, 1, \"z\")</code> is <code>true</code>.</li><li>When <code>low</code> is greater than <code>high</code> the range is empty and the result is <code>false</code>. The bounds are not swapped, unlike those of <a class=\"ref\" href=\"/docs/sdbql/functions/clamp\"><code>CLAMP</code></a>.</li><li>Text is compared by character code: upper-case letters come before lower-case ones, so <code>IN_RANGE(\"B\", \"a\", \"z\")</code> is <code>false</code>. Dates written as text compare correctly only when they share one format and one time zone.</li><li><code>includeLow</code> and <code>includeHigh</code> must be booleans: <code>IN_RANGE(5, 1, 10, 1)</code> fails with <code>IN_RANGE: includeLow / includeHigh must be booleans</code>. <code>null</code> in their place means <code>true</code>.</li><li>A filter written with <code>IN_RANGE</code> reads every document of the collection, also when the field has an index: with a persistent index on <code>age</code>, <code>EXPLAIN</code> reports a <code>full_scan</code> for <code>FILTER IN_RANGE(p.age, 30, 40)</code> and an <code>index_lookup</code> for <code>FILTER p.age &gt;= 30 AND p.age &lt;= 40</code>. See <a href=\"/docs/sdbql/explain\">EXPLAIN</a>.</li><li>For a distance between two points on the globe, use <a class=\"ref\" href=\"/docs/sdbql/functions/geo_in_range\"><code>GEO_IN_RANGE</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Is 5 between 1 and 10",
+   "text_html": "",
+   "query": "RETURN IN_RANGE(5, 1, 10)",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers in their thirties",
+   "text_html": "<p>From 30 included to 40 excluded.</p>",
+   "query": "FOR c IN customers\n  FILTER IN_RANGE(c.age, 30, 40, true, false)\n  SORT c.age\n  RETURN { name: c.name, age: c.age }",
+   "bind": [],
+   "result": "[\n  {\"age\": 34, \"name\": \"Ada Morel\"},\n  {\"age\": 38, \"name\": \"Farid Haddad\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Orders placed in a period, the end date left out",
+   "text_html": "<p>From 1 December up to, but not including, the 6th. The two orders placed on the 6th are not returned.</p>",
+   "query": "FOR o IN orders\n  FILTER IN_RANGE(o.placed_at, @from, @to, true, false)\n  SORT o.placed_at\n  RETURN { order: o._key, placed_at: o.placed_at }",
+   "bind": [
+    {
+     "name": "from",
+     "value": "\"2024-12-01\""
+    },
+    {
+     "name": "to",
+     "value": "\"2024-12-06\""
+    }
+   ],
+   "result": "[\n  {\"order\": \"o6\", \"placed_at\": \"2024-12-01T08:30:00Z\"},\n  {\"order\": \"o7\", \"placed_at\": \"2024-12-02T14:55:00Z\"},\n  {\"order\": \"o8\", \"placed_at\": \"2024-12-03T17:10:00Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Bounds included or not, and bounds the wrong way round",
+   "text_html": "",
+   "query": "RETURN {\n  both_included: IN_RANGE(10, 1, 10),\n  high_excluded: IN_RANGE(10, 1, 10, true, false),\n  low_excluded: IN_RANGE(1, 1, 10, false),\n  low_above_high: IN_RANGE(5, 10, 1)\n}",
+   "bind": [],
+   "result": "{\n  \"both_included\": true,\n  \"high_excluded\": false,\n  \"low_above_high\": false,\n  \"low_excluded\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Null and mixed types",
+   "text_html": "<p>Nothing is converted and nothing fails: the values are ordered by type, <code>null</code> first, text after numbers.</p>",
+   "query": "RETURN {\n  null_value: IN_RANGE(null, 1, 10),\n  null_low: IN_RANGE(5, null, 10),\n  null_high: IN_RANGE(5, 1, null),\n  text_value: IN_RANGE(\"5\", 1, 10),\n  text_bound: IN_RANGE(5, 1, \"z\")\n}",
+   "bind": [],
+   "result": "{\n  \"null_high\": false,\n  \"null_low\": true,\n  \"null_value\": false,\n  \"text_bound\": true,\n  \"text_value\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CLAMP",
+   "href": "/docs/sdbql/functions/clamp",
+   "summary": "Limits a number to a range: below min it becomes min, above max it becomes max.",
+   "summary_html": "Limits a number to a range: below <code>min</code> it becomes <code>min</code>, above <code>max</code> it becomes <code>max</code>."
+  },
+  {
+   "name": "WIDTH_BUCKET",
+   "href": "/docs/sdbql/functions/width_bucket",
+   "summary": "Returns the number of the bucket a value falls in, among count equal buckets from low to high.",
+   "summary_html": "Returns the number of the bucket a value falls in, among <code>count</code> equal buckets from <code>low</code> to <code>high</code>."
+  },
+  {
+   "name": "GEO_IN_RANGE",
+   "href": "/docs/sdbql/functions/geo_in_range",
+   "summary": "Tells whether a point lies between low and high metres from an origin.",
+   "summary_html": "Tells whether a point lies between <code>low</code> and <code>high</code> metres from an origin."
+  },
+  {
+   "name": "GREATEST",
+   "href": "/docs/sdbql/functions/greatest",
+   "summary": "Returns the largest of its arguments, skipping nulls.",
+   "summary_html": "Returns the largest of its arguments, skipping nulls."
+  },
+  {
+   "name": "LEAST",
+   "href": "/docs/sdbql/functions/least",
+   "summary": "Returns the smallest of its arguments, skipping nulls.",
+   "summary_html": "Returns the smallest of its arguments, skipping nulls."
+  }
+ ],
+ "prev": {
+  "name": "HYPOT",
+  "href": "/docs/sdbql/functions/hypot"
+ },
+ "next": {
+  "name": "LCM",
+  "href": "/docs/sdbql/functions/lcm"
+ }
+}

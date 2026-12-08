@@ -1,0 +1,152 @@
+{
+ "name": "DATE_ROUND",
+ "slug": "date_round",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Rounds a date down to a multiple of a unit, such as 15 minutes or 6 hours.",
+ "summary_html": "Rounds a date down to a multiple of a unit, such as 15 minutes or 6 hours.",
+ "signatures": [
+  {
+   "text": "DATE_ROUND(date, amount, unit)",
+   "html": "<span class=\"sg-fn\">DATE_ROUND</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"amount\">amount</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"unit\">unit</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "DATE_ROUND(date, unit, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_ROUND</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"unit\">unit</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "amount",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The size of a bucket, in units. A whole number above zero."
+  },
+  {
+   "name": "unit",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "With an <code>amount</code>, one of the units in the table above. Without, any unit of <a class=\"ref\" href=\"/docs/sdbql/functions/date_trunc\"><code>DATE_TRUNC</code></a>."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "Only without an <code>amount</code>: an IANA time zone name, such as <code>\"Europe/Paris\"</code>, as for <a class=\"ref\" href=\"/docs/sdbql/functions/date_trunc\"><code>DATE_TRUNC</code></a>."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The start of the bucket in ISO 8601, in UTC with milliseconds. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the start of the bucket of <code>amount</code> units that holds <code>date</code>. Despite its name it never rounds up: 12:44 rounded to 15 minutes is 12:30, not 12:45. Every date of the same bucket gives the same value, so it serves as a group key in <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>\n<p>Buckets are counted from 1 January 1970, 00:00 UTC. Sizes that divide an hour or a day line up with the clock, as you would expect. Buckets of several days do not follow weeks or months: they are multiples of that many days since 1970.</p>\n<table><thead><tr><th>Unit</th><th>Accepted spellings</th></tr></thead><tbody><tr><td>day</td><td><code>\"d\"</code>, <code>\"day\"</code>, <code>\"days\"</code></td></tr><tr><td>hour</td><td><code>\"h\"</code>, <code>\"hour\"</code>, <code>\"hours\"</code></td></tr><tr><td>minute</td><td><code>\"i\"</code>, <code>\"minute\"</code>, <code>\"minutes\"</code></td></tr><tr><td>second</td><td><code>\"s\"</code>, <code>\"second\"</code>, <code>\"seconds\"</code></td></tr><tr><td>millisecond</td><td><code>\"f\"</code>, <code>\"ms\"</code>, <code>\"millisecond\"</code>, <code>\"milliseconds\"</code></td></tr></tbody></table>\n<p>With a unit in second place and no <code>amount</code>, <code>DATE_ROUND(date, unit, timezone?)</code> is <a class=\"ref\" href=\"/docs/sdbql/functions/date_trunc\"><code>DATE_TRUNC</code></a> under another name: it accepts years, months and weeks, and a time zone.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>.</li><li><code>amount</code> must be a whole number above zero, stored as an integer: <code>0</code>, <code>-1</code> and <code>1.5</code> fail with <code>DATE_ROUND: amount must be a positive integer</code>, and so does the float <code>15.0</code>, which is what <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/floor\"><code>FLOOR</code></a> return.</li><li>Weeks, months and years are refused when an <code>amount</code> is given: <code>DATE_ROUND: unit must be one of d, h, i, s, f</code>. Use <a class=\"ref\" href=\"/docs/sdbql/functions/date_trunc\"><code>DATE_TRUNC</code></a> for one week, month or year, and <a class=\"ref\" href=\"/docs/sdbql/functions/time_bucket\"><code>TIME_BUCKET</code></a> for several.</li><li>The form with an <code>amount</code> takes no time zone: a day is a UTC day. <a class=\"ref\" href=\"/docs/sdbql/functions/time_bucket\"><code>TIME_BUCKET</code></a> buckets on a local clock.</li><li>An <code>amount</code> written as text is taken for a unit: <code>DATE_ROUND(date, \"15\", \"minute\")</code> fails with <code>DATE_ROUND: unknown unit '15' (y, m, w, d, h, i, s, f)</code>.</li><li>A date that cannot be read fails the query: <code>Invalid date string 'nope'</code>.</li><li>A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.</li><li>The result is always text, in UTC with milliseconds, also when <code>date</code> is a number. <a class=\"ref\" href=\"/docs/sdbql/functions/time_bucket\"><code>TIME_BUCKET</code></a> returns a number for a number.</li></ul>",
+ "examples": [
+  {
+   "title": "Down to the quarter of an hour",
+   "text_html": "<p>Both times fall in the bucket that starts at 12:30; the second is closer to 12:45 but is not rounded up.</p>",
+   "query": "RETURN [\n  DATE_ROUND(\"2024-11-21T12:34:56Z\", 15, \"minute\"),\n  DATE_ROUND(\"2024-11-21T12:44:56Z\", 15, \"minute\")\n]",
+   "bind": [],
+   "result": "[\"2024-11-21T12:30:00.000Z\", \"2024-11-21T12:30:00.000Z\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Events per five minutes",
+   "text_html": "<p><code>events.ts</code> is a number of milliseconds; the bucket comes back as a date.</p>",
+   "query": "FOR e IN events\n  COLLECT slot = DATE_ROUND(e.ts, 5, \"minute\") WITH COUNT INTO n\n  RETURN { slot, events: n }",
+   "bind": [],
+   "result": "[\n  {\"events\": 6, \"slot\": \"2024-12-06T10:00:00.000Z\"},\n  {\"events\": 1, \"slot\": \"2024-12-06T10:05:00.000Z\"},\n  {\"events\": 1, \"slot\": \"2024-12-06T11:05:00.000Z\"},\n  {\"events\": 2, \"slot\": \"2024-12-06T12:00:00.000Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "Buckets of five days start from 1970, not from the month",
+   "text_html": "",
+   "query": "RETURN [\n  DATE_ROUND(\"2024-11-21T12:34:56Z\", 5, \"day\"),\n  DATE_ROUND(\"2024-11-23T00:00:00Z\", 5, \"day\")\n]",
+   "bind": [],
+   "result": "[\"2024-11-18T00:00:00.000Z\", \"2024-11-23T00:00:00.000Z\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "With a unit alone, it is DATE_TRUNC",
+   "text_html": "",
+   "query": "LET d = \"2024-11-21T23:30:00Z\"\nRETURN {\n  round_month: DATE_ROUND(d, \"month\"),\n  trunc_month: DATE_TRUNC(d, \"month\"),\n  round_day_paris: DATE_ROUND(d, \"day\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\n  \"round_day_paris\": \"2024-11-21T23:00:00.000Z\",\n  \"round_month\": \"2024-11-01T00:00:00.000Z\",\n  \"trunc_month\": \"2024-11-01T00:00:00.000Z\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Several weeks are refused",
+   "text_html": "",
+   "query": "RETURN DATE_ROUND(\"2024-11-21T12:34:56Z\", 2, \"week\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_ROUND: unit must be one of d, h, i, s, f",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "TIME_BUCKET",
+   "href": "/docs/sdbql/functions/time_bucket",
+   "summary": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month.",
+   "summary_html": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month."
+  },
+  {
+   "name": "DATE_END_OF",
+   "href": "/docs/sdbql/functions/date_end_of",
+   "summary": "Returns the last millisecond of the year, quarter, month, week, day, hour, minute or second that holds a date.",
+   "summary_html": "Returns the last millisecond of the year, quarter, month, week, day, hour, minute or second that holds a date."
+  },
+  {
+   "name": "DATE_SERIES",
+   "href": "/docs/sdbql/functions/date_series",
+   "summary": "Returns every date from a start to an end, one per day, week, month or other unit.",
+   "summary_html": "Returns every date from a start to an end, one per day, week, month or other unit."
+  }
+ ],
+ "prev": {
+  "name": "DATE_QUARTER",
+  "href": "/docs/sdbql/functions/date_quarter"
+ },
+ "next": {
+  "name": "DATE_SECOND",
+  "href": "/docs/sdbql/functions/date_second"
+ }
+}

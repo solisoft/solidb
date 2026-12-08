@@ -1,0 +1,123 @@
+{
+ "name": "COLLECTION_COUNT",
+ "slug": "collection_count",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the number of documents in a collection, from its stored count, without reading them.",
+ "summary_html": "Returns the number of documents in a collection, from its stored count, without reading them.",
+ "signatures": [
+  {
+   "text": "COLLECTION_COUNT(collection)",
+   "html": "<span class=\"sg-fn\">COLLECTION_COUNT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of a collection of the current database."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The number of documents. <code>null</code> for a user bound by a row policy on the collection."
+ },
+ "description_html": "<p>Returns how many documents <code>collection</code> holds. The count is kept by the collection as documents come and go, so the answer costs the same for ten documents as for ten million: nothing is scanned.</p>\n<p>Inside a transaction, the count includes what the transaction has inserted and removed so far.</p>\n<p>To count only some documents, there is no shortcut: <code>LENGTH(FOR c IN customers FILTER c.tier == \"gold\" RETURN 1)</code> reads them, or an index does. See <a class=\"ref\" href=\"/docs/sdbql/functions/count\"><code>COUNT</code></a> and <a href=\"/docs/sdbql/collect\">COLLECT</a> for counts per group.</p>",
+ "notes_html": "<ul><li><code>collection</code> is a name, as text: <code>COLLECTION_COUNT(customers)</code> reads a variable named <code>customers</code>. A value that is not text fails with <code>COLLECTION_COUNT: argument must be a string (collection name)</code>.</li><li>An unknown collection fails with a <code>CollectionNotFound</code> error whose message is the name.</li><li>For a user bound by a <a class=\"ref\" href=\"/docs/sdbql/functions/row_policy\"><code>ROW_POLICY</code></a> on the collection, the answer is <code>null</code>: the stored count includes rows the policy hides. Count the visible rows with <code>LENGTH(FOR d IN coll RETURN 1)</code>.</li><li>On a sharded collection, only the shards held by the node that runs the query are counted.</li></ul>",
+ "examples": [
+  {
+   "title": "How many customers",
+   "text_html": "",
+   "query": "RETURN COLLECTION_COUNT(\"customers\")",
+   "bind": [],
+   "result": "6",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "The size of every collection",
+   "text_html": "",
+   "query": "FOR name IN [\"customers\", \"books\", \"orders\", \"prices\"]\n  RETURN { name, docs: COLLECTION_COUNT(name) }",
+   "bind": [],
+   "result": "[\n  {\"docs\": 6, \"name\": \"customers\"},\n  {\"docs\": 8, \"name\": \"books\"},\n  {\"docs\": 10, \"name\": \"orders\"},\n  {\"docs\": 3, \"name\": \"prices\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "books",
+    "orders",
+    "prices"
+   ]
+  },
+  {
+   "title": "A count that filters reads the documents",
+   "text_html": "",
+   "query": "RETURN {\n  all: COLLECTION_COUNT(\"customers\"),\n  gold: LENGTH(FOR c IN customers FILTER c.tier == \"gold\" RETURN 1)\n}",
+   "bind": [],
+   "result": "{\"all\": 6, \"gold\": 2}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A collection that does not exist",
+   "text_html": "",
+   "query": "RETURN COLLECTION_COUNT(\"clients\")",
+   "bind": [],
+   "result": "",
+   "error": "clients",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LENGTH",
+   "href": "/docs/sdbql/functions/length",
+   "summary": "Counts the members of an array, the attributes of an object or the characters of a text.",
+   "summary_html": "Counts the members of an array, the attributes of an object or the characters of a text."
+  },
+  {
+   "name": "COUNT",
+   "href": "/docs/sdbql/functions/count",
+   "summary": "Counts the rows of a group or of a window, or the members of an array.",
+   "summary_html": "Counts the rows of a group or of a window, or the members of an array."
+  },
+  {
+   "name": "CURRENT_DATABASE",
+   "href": "/docs/sdbql/functions/current_database",
+   "summary": "Returns the name of the database the query runs in.",
+   "summary_html": "Returns the name of the database the query runs in."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "CAN",
+  "href": "/docs/sdbql/functions/can"
+ },
+ "next": {
+  "name": "CREATE_VIEW",
+  "href": "/docs/sdbql/functions/create_view"
+ }
+}

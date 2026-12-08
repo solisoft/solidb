@@ -1,0 +1,79 @@
+name = "RANDOM"
+category = "numeric"
+signature = "RANDOM()"
+summary = "Returns a random float, at least 0 and less than 1."
+aliases = ["RAND"]
+see_also = ["RANDOM_INT", "SHUFFLE", "UUID", "RANDOM_TOKEN"]
+
+description = '''
+Returns a new random number at every call: a float `x` with `0 <= x < 1`, every value as likely as any other. Called in a loop, it draws once per row.
+
+It takes no argument: there is no seed, so a sequence cannot be replayed, and no bounds. For a float between `a` and `b`, write `a + RANDOM() * (b - a)`. For a whole number, use [[RANDOM_INT]].
+
+In a query it is mostly used to put rows in random order (`SORT RAND()`) or to keep a random share of them (`FILTER RAND() < 0.1`). To take a fixed number of random rows from a large collection, `SAMPLE` on the `FOR` source ([[sample]]) does it without sorting everything.
+'''
+
+notes = '''
+- The query cache does not know the result is random. Over the HTTP API, the same query sent twice with the default settings answers the same numbers twice, the second time with `"cached": true`. Send `"cache": false` with any query that relies on `RANDOM()`.
+- A value kept in a [[let]] is drawn once: `LET r = RANDOM()` before a `FOR` gives every row the same `r`; inside the `FOR`, one draw per row.
+- Any argument fails the query: `RANDOM(10)` gives `RANDOM: not applicable to (number)`.
+- Use [[RANDOM_TOKEN]] or [[UUID]] for tokens and identifiers, and [[SHUFFLE]] to shuffle an array.
+'''
+
+[returns]
+type = "number"
+desc = "A float from 0 (possible) to 1 (never reached)."
+
+[[examples]]
+title = "A random number"
+volatile = true
+query = '''
+RETURN RANDOM()
+'''
+result = '''
+0.8140015960976404
+'''
+
+[[examples]]
+title = "Two customers picked at random"
+text = "Sorting on `RAND()` shuffles the rows; `LIMIT` keeps the first two."
+volatile = true
+query = '''
+FOR c IN customers
+  SORT RAND()
+  LIMIT 2
+  RETURN c.name
+'''
+result = '''
+["Chloé Lefèvre", "Dmitri Petrov"]
+'''
+
+[[examples]]
+title = "Keep about half of the rows"
+text = "Each order is kept with a probability of one half, so the number of rows changes from run to run."
+volatile = true
+query = '''
+FOR o IN orders
+  FILTER RAND() < 0.5
+  RETURN o._key
+'''
+result = '''
+["o1", "o3", "o6", "o9"]
+'''
+
+[[examples]]
+title = "A draw kept in a variable is not drawn again"
+query = '''
+LET r = RANDOM()
+RETURN { reused: r == r, drawn_twice: RANDOM() == RANDOM(), in_range: r >= 0 AND r < 1 }
+'''
+result = '''
+{"drawn_twice": false, "in_range": true, "reused": true}
+'''
+
+[[examples]]
+title = "It takes no argument"
+query = '''
+RETURN RANDOM(10)
+'''
+error = "Query execution error: RANDOM: not applicable to (number)"

@@ -648,7 +648,7 @@ fn parse_helpers_zip_apply_minhash_date_round() {
         exec(&e, r#"RETURN ZIP_OBJECT(["x","y"], [1,2])"#),
         json!({"x":1,"y":2})
     );
-    assert_eq!(exec(&e, r#"RETURN CALL("ABS", -3)"#), json!(3.0));
+    assert_eq!(exec(&e, r#"RETURN CALL("ABS", -3)"#), json!(3));
     assert_eq!(exec(&e, r#"RETURN APPLY("UPPER", ["hi"])"#), json!("HI"));
     assert!(
         exec_ok(&e, r#"RETURN APPLY("APPLY", ["APPLY", ["ABS"]])"#).is_err()

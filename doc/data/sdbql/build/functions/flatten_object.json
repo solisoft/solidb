@@ -1,0 +1,140 @@
+{
+ "name": "FLATTEN_OBJECT",
+ "slug": "flatten_object",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Turns nested objects into one level of keys written as paths, such as address.city.",
+ "summary_html": "Turns nested objects into one level of keys written as paths, such as <code>address.city</code>.",
+ "signatures": [
+  {
+   "text": "FLATTEN_OBJECT(object, separator?)",
+   "html": "<span class=\"sg-fn\">FLATTEN_OBJECT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"separator\">separator</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to flatten."
+  },
+  {
+   "name": "separator",
+   "type": "string",
+   "optional": true,
+   "default": "\".\"",
+   "desc_html": "What to write between the names of a path. One character or several."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "An object whose values are no longer objects, except empty ones. <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns an object with no nested object left. Each value that sits inside nested objects moves to the top level, under a key made of the names on the way to it, joined by <code>separator</code>: <code>{address: {city: \"Lyon\"}}</code> becomes <code>{\"address.city\": \"Lyon\"}</code>.</p>\n<p>Only objects are opened. An array stays one value under its key, whatever it holds, and so do text, numbers, <code>null</code> and an empty object. That is what lets <a class=\"ref\" href=\"/docs/sdbql/functions/unflatten_object\"><code>UNFLATTEN_OBJECT</code></a> give the original back.</p>\n<p>Use it when something downstream wants a flat record: one column per leaf for a CSV export, one line per setting, a list of paths to compare or to index. The paths it writes are the ones <a class=\"ref\" href=\"/docs/sdbql/functions/get\"><code>GET</code></a> reads.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>object</code> gives <code>null</code>.</li><li>Anything else that is not an object fails with <code>FLATTEN_OBJECT: expects an object, not array</code>. To flatten an array of arrays, the function is <a class=\"ref\" href=\"/docs/sdbql/functions/flatten\"><code>FLATTEN</code></a>.</li><li><code>separator</code> must be a non-empty string; <code>null</code> means the default. <code>\"\"</code> or a number fails with <code>FLATTEN_OBJECT: the separator must be a non-empty string</code>.</li><li>A key that already holds the separator is not escaped, so it can collide with a path: <code>FLATTEN_OBJECT({\"a.b\": 1, a: {b: 2}})</code> is <code>{\"a.b\": 1}</code>, one value lost. Choose a separator that no key contains.</li><li>Objects nested more than 256 levels deep fail with <code>FLATTEN_OBJECT: nested more than 256 levels</code>.</li><li>The keys of the result are in alphabetical order, like the keys of any object.</li></ul>",
+ "examples": [
+  {
+   "title": "Nested objects become paths; arrays, null and empty objects stay values",
+   "text_html": "",
+   "query": "RETURN FLATTEN_OBJECT({\n  name: \"Ada\",\n  address: { city: \"Lyon\", geo: { lat: 45.76, lon: 4.83 } },\n  tags: [\"vip\", \"press\"],\n  prefs: {},\n  phone: null\n})",
+   "bind": [],
+   "result": "{\n  \"address.city\": \"Lyon\",\n  \"address.geo.lat\": 45.76,\n  \"address.geo.lon\": 4.83,\n  \"name\": \"Ada\",\n  \"phone\": null,\n  \"prefs\": {},\n  \"tags\": [\"vip\", \"press\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One column per leaf, for an export",
+   "text_html": "",
+   "query": "FOR s IN stores\n  SORT s._key\n  LIMIT 2\n  RETURN FLATTEN_OBJECT(KEEP(s, \"name\", \"location\"))",
+   "bind": [],
+   "result": "[\n  {\"location.lat\": 52.5245, \"location.lon\": 13.405, \"name\": \"Berlin Mitte\"},\n  {\"location.lat\": 45.7578, \"location.lon\": 4.832, \"name\": \"Lyon Bellecour\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Another separator",
+   "text_html": "<p>Keys without a dot suit column names and environment variables.</p>",
+   "query": "RETURN FLATTEN_OBJECT({ user: { name: \"Ada\", address: { city: \"Lyon\" } } }, \"_\")",
+   "bind": [],
+   "result": "{\"user_address_city\": \"Lyon\", \"user_name\": \"Ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A key that already holds the separator",
+   "text_html": "<p>The key <code>a.b</code> and the path to <code>b</code> inside <code>a</code> are spelled the same, so one value overwrites the other.</p>",
+   "query": "RETURN FLATTEN_OBJECT({ \"a.b\": 1, a: { b: 2 } })",
+   "bind": [],
+   "result": "{\"a.b\": 1}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An array is not an object",
+   "text_html": "",
+   "query": "RETURN FLATTEN_OBJECT([{ a: 1 }])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FLATTEN_OBJECT: expects an object, not array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UNFLATTEN_OBJECT",
+   "href": "/docs/sdbql/functions/unflatten_object",
+   "summary": "Rebuilds nested objects from keys written as paths, such as address.city.",
+   "summary_html": "Rebuilds nested objects from keys written as paths, such as <code>address.city</code>."
+  },
+  {
+   "name": "FLATTEN",
+   "href": "/docs/sdbql/functions/flatten",
+   "summary": "Replaces the arrays inside an array by their members, down to a given depth.",
+   "summary_html": "Replaces the arrays inside an array by their members, down to a given depth."
+  },
+  {
+   "name": "ENTRIES",
+   "href": "/docs/sdbql/functions/entries",
+   "summary": "Turns an object into an array of [key, value] pairs.",
+   "summary_html": "Turns an object into an array of <code>[key, value]</code> pairs."
+  },
+  {
+   "name": "DIFF",
+   "href": "/docs/sdbql/functions/diff",
+   "summary": "Lists the fields that differ between two objects, each with its old and its new value.",
+   "summary_html": "Lists the fields that differ between two objects, each with its old and its new value."
+  },
+  {
+   "name": "GET",
+   "href": "/docs/sdbql/functions/get",
+   "summary": "Reads a nested value by a dotted path, with a default for a path that leads nowhere.",
+   "summary_html": "Reads a nested value by a dotted path, with a default for a path that leads nowhere."
+  }
+ ],
+ "prev": {
+  "name": "EXISTS",
+  "href": "/docs/sdbql/functions/exists"
+ },
+ "next": {
+  "name": "FROM_ENTRIES",
+  "href": "/docs/sdbql/functions/from_entries"
+ }
+}

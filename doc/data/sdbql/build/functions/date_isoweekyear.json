@@ -1,0 +1,134 @@
+{
+ "name": "DATE_ISOWEEKYEAR",
+ "slug": "date_isoweekyear",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the year to which the ISO 8601 week of a date belongs.",
+ "summary_html": "Returns the year to which the ISO 8601 week of a date belongs.",
+ "signatures": [
+  {
+   "text": "DATE_ISOWEEKYEAR(date, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_ISOWEEKYEAR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. The week and its year are then read on the calendar of that zone."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The year of the ISO week, a whole number. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the year that goes with the week number <a class=\"ref\" href=\"/docs/sdbql/functions/date_isoweek\"><code>DATE_ISOWEEK</code></a> gives for the same <code>date</code>. An ISO week runs from Monday to Sunday and belongs whole to one year, the one that holds its Thursday. For most dates that is the calendar year. For up to three days at each end of a year it is not: Monday 30 December 2024 is in week 1 of 2025, and Friday 1 January 2021 is in week 53 of 2020.</p>\n<p>Use it wherever a week number is paired with a year: grouping by week, a label such as <code>2025-W01</code>, a sort. Pairing <a class=\"ref\" href=\"/docs/sdbql/functions/date_isoweek\"><code>DATE_ISOWEEK</code></a> with <a class=\"ref\" href=\"/docs/sdbql/functions/date_year\"><code>DATE_YEAR</code></a> instead splits the week that straddles New Year in two and files its December days under week 1 of the old year, a year too early.</p>\n<p>The year is read in UTC unless you pass a <code>timezone</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> for <code>timezone</code> means UTC.</li><li>A date that cannot be read fails the query: <code>Invalid date string '…'</code>. A boolean, an array or an object fails with <code>Date must be a timestamp or date string</code>.</li><li>A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.</li><li>Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: the answer is the UTC one unless <code>timezone</code> is given.</li><li><code>timezone</code> is an IANA name in its exact spelling: <code>\"+02:00\"</code>, <code>\"Paris\"</code> and <code>\"europe/paris\"</code> fail with <code>unknown timezone '…'</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> lists the names.</li><li>It differs from <a class=\"ref\" href=\"/docs/sdbql/functions/date_year\"><code>DATE_YEAR</code></a> only from 29 December to 3 January, and never by more than one.</li><li><code>DATE_FORMAT(date, \"%G\")</code> writes the same year as text, and <code>\"%G-W%V\"</code> the year and the week.</li><li>AQL's <code>DATE_ISOWEEKYEAR</code> returns an object, <code>{ week, year }</code>. This one returns the year alone, as a number; the week comes from <a class=\"ref\" href=\"/docs/sdbql/functions/date_isoweek\"><code>DATE_ISOWEEK</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "The week's year next to the calendar year",
+   "text_html": "<p>30 December 2024 is a Monday: its week is the first of 2025. 1 January 2021 is a Friday: its week is the last of 2020.</p>",
+   "query": "FOR d IN [\"2024-12-30\", \"2021-01-01\", \"2024-06-15\"]\n  RETURN { date: d, week_year: DATE_ISOWEEKYEAR(d), year: DATE_YEAR(d), week: DATE_ISOWEEK(d) }",
+   "bind": [],
+   "result": "[\n  {\"date\": \"2024-12-30\", \"week\": 1, \"week_year\": 2025, \"year\": 2024},\n  {\"date\": \"2021-01-01\", \"week\": 53, \"week_year\": 2020, \"year\": 2021},\n  {\"date\": \"2024-06-15\", \"week\": 24, \"week_year\": 2024, \"year\": 2024}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What goes wrong with DATE_YEAR",
+   "text_html": "<p>Four sales around two New Years, grouped by calendar year and week. 30 December 2024 lands in a week 1 of 2024, and 2 January 2025 shares a row with 29 December 2025.</p>",
+   "query": "LET sales = [\n  { at: \"2024-12-28\", amount: 40 },\n  { at: \"2024-12-30\", amount: 25 },\n  { at: \"2025-01-02\", amount: 30 },\n  { at: \"2025-12-29\", amount: 10 }\n]\nFOR s IN sales\n  COLLECT year = DATE_YEAR(s.at), week = DATE_ISOWEEK(s.at) AGGREGATE amount = SUM(s.amount)\n  SORT year, week\n  RETURN { year, week, amount }",
+   "bind": [],
+   "result": "[\n  {\"amount\": 25, \"week\": 1, \"year\": 2024},\n  {\"amount\": 40, \"week\": 52, \"year\": 2024},\n  {\"amount\": 40, \"week\": 1, \"year\": 2025}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The same sales, grouped by the week's own year",
+   "text_html": "",
+   "query": "LET sales = [\n  { at: \"2024-12-28\", amount: 40 },\n  { at: \"2024-12-30\", amount: 25 },\n  { at: \"2025-01-02\", amount: 30 },\n  { at: \"2025-12-29\", amount: 10 }\n]\nFOR s IN sales\n  COLLECT year = DATE_ISOWEEKYEAR(s.at), week = DATE_ISOWEEK(s.at) AGGREGATE amount = SUM(s.amount)\n  SORT year, week\n  RETURN { year, week, amount }",
+   "bind": [],
+   "result": "[\n  {\"amount\": 40, \"week\": 52, \"year\": 2024},\n  {\"amount\": 55, \"week\": 1, \"year\": 2025},\n  {\"amount\": 10, \"week\": 1, \"year\": 2026}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A week label that sorts",
+   "text_html": "<p>Orders of the sample shop per week, with the week written as <code>2024-W45</code>.</p>",
+   "query": "FOR o IN orders\n  COLLECT week = CONCAT(\n    DATE_ISOWEEKYEAR(o.placed_at), \"-W\",\n    PAD_LEFT(TO_STRING(DATE_ISOWEEK(o.placed_at)), 2, \"0\")\n  ) WITH COUNT INTO orders\n  SORT week\n  RETURN { week, orders }",
+   "bind": [],
+   "result": "[\n  {\"orders\": 3, \"week\": \"2024-W45\"},\n  {\"orders\": 2, \"week\": \"2024-W47\"},\n  {\"orders\": 1, \"week\": \"2024-W48\"},\n  {\"orders\": 4, \"week\": \"2024-W49\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Sunday night in UTC is Monday, and next year, in Paris",
+   "text_html": "",
+   "query": "RETURN {\n  utc: DATE_ISOWEEKYEAR(\"2024-12-29T23:30:00Z\"),\n  paris: DATE_ISOWEEKYEAR(\"2024-12-29T23:30:00Z\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\"paris\": 2025, \"utc\": 2024}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_ISOWEEK",
+   "href": "/docs/sdbql/functions/date_isoweek",
+   "summary": "Returns the ISO 8601 week number of a date, from 1 to 53.",
+   "summary_html": "Returns the ISO 8601 week number of a date, from 1 to 53."
+  },
+  {
+   "name": "DATE_YEAR",
+   "href": "/docs/sdbql/functions/date_year",
+   "summary": "Returns the year of a date as a number.",
+   "summary_html": "Returns the year of a date as a number."
+  },
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  }
+ ],
+ "prev": {
+  "name": "DATE_ISOWEEK",
+  "href": "/docs/sdbql/functions/date_isoweek"
+ },
+ "next": {
+  "name": "DATE_LEAPYEAR",
+  "href": "/docs/sdbql/functions/date_leapyear"
+ }
+}

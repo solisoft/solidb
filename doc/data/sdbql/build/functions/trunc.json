@@ -1,0 +1,118 @@
+{
+ "name": "TRUNC",
+ "slug": "trunc",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Drops the fractional part of a number, rounding towards zero, and returns a float.",
+ "summary_html": "Drops the fractional part of a number, rounding towards zero, and returns a float.",
+ "signatures": [
+  {
+   "text": "TRUNC(number)",
+   "html": "<span class=\"sg-fn\">TRUNC</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "TRUNCATE"
+ ],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to cut."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The whole part, as a float, with the sign of <code>number</code>. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns the whole part of <code>number</code>: <code>TRUNC(2.7)</code> is <code>2.0</code> and <code>TRUNC(-2.7)</code> is <code>-2.0</code>. For positive values that is what <a class=\"ref\" href=\"/docs/sdbql/functions/floor\"><code>FLOOR</code></a> gives; below zero the two differ, since <code>FLOOR(-2.7)</code> is <code>-3.0</code>.</p>\n<p>Use it to split a value into its whole part and its fraction, or when a negative amount must lose its decimals the same way a positive one does.</p>",
+ "notes_html": "<ul><li>It takes one argument. To cut at a given decimal, use <code>ROUND(x, 2, \"down\")</code>.</li><li><code>TRUNCATE</code> is the same function and works on numbers only. To shorten text, use <a class=\"ref\" href=\"/docs/sdbql/functions/truncate_text\"><code>TRUNCATE_TEXT</code></a>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>TRUNC: argument must be a number</code>.</li><li>A value between -1 and 0 gives negative zero, written <code>-0.0</code>. It equals <code>0</code> in comparisons.</li><li>The result is a float even though it holds a whole number; <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> writes <code>TRUNC(2.7)</code> as <code>\"2\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Towards zero on both sides",
+   "text_html": "",
+   "query": "RETURN [TRUNC(2.7), TRUNC(-2.7), FLOOR(-2.7)]",
+   "bind": [],
+   "result": "[2.0, -2.0, -3.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Euros and cents of an order total",
+   "text_html": "<p>The fraction is what is left once the whole part is taken away. <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> clears the float error of the subtraction.</p>",
+   "query": "FOR o IN orders\n  SORT o.total DESC\n  LIMIT 3\n  LET euros = TRUNC(o.total)\n  RETURN { order: o._key, total: o.total, euros, cents: ROUND((o.total - euros) * 100) }",
+   "bind": [],
+   "result": "[\n  {\"cents\": 60.0, \"euros\": 47.0, \"order\": \"o5\", \"total\": 47.6},\n  {\"cents\": 30.0, \"euros\": 32.0, \"order\": \"o1\", \"total\": 32.3},\n  {\"cents\": 80.0, \"euros\": 25.0, \"order\": \"o7\", \"total\": 25.8}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Cutting at two decimals is a ROUND mode",
+   "text_html": "",
+   "query": "RETURN [ROUND(2.789, 2, \"down\"), ROUND(-2.789, 2, \"down\")]",
+   "bind": [],
+   "result": "[2.78, -2.78]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A second argument is refused",
+   "text_html": "<p>Unlike SQL's <code>TRUNC(x, d)</code>, this one has no number of decimals.</p>",
+   "query": "RETURN TRUNC(2.789, 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: TRUNC requires 1 argument(s)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FLOOR",
+   "href": "/docs/sdbql/functions/floor",
+   "summary": "Rounds a number down to the previous whole number, returned as a float.",
+   "summary_html": "Rounds a number down to the previous whole number, returned as a float."
+  },
+  {
+   "name": "CEIL",
+   "href": "/docs/sdbql/functions/ceil",
+   "summary": "Rounds a number up to the next whole number, returned as a float.",
+   "summary_html": "Rounds a number up to the next whole number, returned as a float."
+  },
+  {
+   "name": "ROUND",
+   "href": "/docs/sdbql/functions/round",
+   "summary": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode.",
+   "summary_html": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode."
+  },
+  {
+   "name": "TRUNCATE_TEXT",
+   "href": "/docs/sdbql/functions/truncate_text",
+   "summary": "Shortens a text to at most length characters and marks the cut with a suffix.",
+   "summary_html": "Shortens a text to at most <code>length</code> characters and marks the cut with a suffix."
+  }
+ ],
+ "prev": {
+  "name": "TAN",
+  "href": "/docs/sdbql/functions/tan"
+ },
+ "next": {
+  "name": "WIDTH_BUCKET",
+  "href": "/docs/sdbql/functions/width_bucket"
+ }
+}

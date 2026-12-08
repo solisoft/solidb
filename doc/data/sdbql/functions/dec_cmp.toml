@@ -1,0 +1,108 @@
+name = "DEC_CMP"
+category = "decimal"
+signature = "DEC_CMP(a, b)"
+summary = "Compares two decimals written as text by value and returns -1, 0 or 1."
+since = "3.2.0"
+see_also = ["DEC_KEY", "DEC_MIN", "DEC_MAX", "DEC_SUB", "SEMVER_COMPARE"]
+
+description = '''
+Returns `-1` when `a` is smaller than `b`, `0` when they are equal and `1` when `a` is larger. Both are decimals written as text (`"19.90"`) or integers, and they are compared as numbers: `"2.50"` and `"2.5"` are equal, and `"9.00"` is smaller than `"100.00"`.
+
+The comparison operators do not do that on text. `<`, `>` and `==` compare the characters, so `"10" < "9.99"` is true and `"2.50" == "2.5"` is false. Whenever an amount is kept as decimal text, compare it with `DEC_CMP` and test the result: `FILTER DEC_CMP(o.amount, "20") >= 0` keeps the amounts of 20 and more.
+
+`DEC_CMP` answers for one pair. To sort rows by a decimal, or to filter a range with an index, use [[DEC_KEY]]. For the smallest or largest of a set, use [[DEC_MIN]] and [[DEC_MAX]].
+'''
+
+notes = '''
+- `null` for `a` or `b` gives `null`.
+- In a `FILTER`, `null` is smaller than any number: `DEC_CMP(doc.amount, "1") <= 0` is true for a document whose `amount` is `null` or missing. Test `== -1` for "smaller than", or filter the `null` amounts out first.
+- A float is refused, even a whole one: `RETURN DEC_CMP("1", 1.0)` fails with `1.0 is a float, which holds no exact decimal`. So is text that is not a decimal. To compare with a stored float, pass it through `TO_STRING`. [[DEC_ADD]] lists the spellings read as a decimal.
+- Inside a [[filter]] that error does not stop the query: the row is dropped. A `FILTER DEC_CMP(…)` on a field stored as floats returns nothing at all, without a message. Check the type of the field when such a filter comes back empty.
+- Zeros at the end, a `+` in front and an exponent do not make two decimals differ: `DEC_CMP("1.5e3", "1500.00")` is `0`. Negative zero equals zero.
+- The function takes exactly two arguments.
+'''
+
+[[params]]
+name = "a"
+type = "string | number"
+desc = "The first decimal: text such as `\"19.90\"`, or an integer."
+
+[[params]]
+name = "b"
+type = "string | number"
+desc = "The decimal to compare it with."
+
+[returns]
+type = "number | null"
+desc = "`-1`, `0` or `1`, an integer. `null` when `a` or `b` is `null`."
+
+[[examples]]
+title = "Smaller, equal, larger"
+query = '''
+RETURN [DEC_CMP("9.99", "10"), DEC_CMP("2.50", "2.5"), DEC_CMP("10", "9.99")]
+'''
+result = '''
+[-1, 0, 1]
+'''
+
+[[examples]]
+title = "What the operators answer on the same text"
+text = "As text, `\"10\"` sorts before `\"9.99\"` and `\"2.50\"` is not `\"2.5\"`."
+query = '''
+RETURN {
+  smaller_as_text: "10" < "9.99",
+  smaller_as_decimal: DEC_CMP("10", "9.99") < 0,
+  equal_as_text: "2.50" == "2.5",
+  equal_as_decimal: DEC_CMP("2.50", "2.5") == 0
+}
+'''
+result = '''
+{
+  "equal_as_decimal": true,
+  "equal_as_text": false,
+  "smaller_as_decimal": false,
+  "smaller_as_text": true
+}
+'''
+
+[[examples]]
+title = "Orders of 20.00 or more"
+text = "The same filter written with `DEC_CMP` and with `>=` on the text. The operator lets six orders pass instead of four: `\"8.90\"` and `\"9.50\"` come after `\"20\"` in text order."
+query = '''
+RETURN {
+  as_decimal: (FOR o IN orders FILTER DEC_CMP(o.amount, "20") >= 0 SORT DEC_KEY(o.amount) RETURN o.amount),
+  as_text: (FOR o IN orders FILTER o.amount >= "20" SORT o.amount RETURN o.amount)
+}
+'''
+result = '''
+{
+  "as_decimal": ["21.40", "25.80", "32.30", "47.60"],
+  "as_text": ["21.40", "25.80", "32.30", "47.60", "8.90", "9.50"]
+}
+'''
+
+[[examples]]
+title = "A null amount passes a <= filter"
+text = "`DEC_CMP` gives `null` for a `null` operand, and `null <= 0` is true. Testing for `-1` leaves the `null` out."
+query = '''
+LET amounts = [null, "0.50", "2.00"]
+RETURN {
+  at_most_zero: (FOR a IN amounts FILTER DEC_CMP(a, "1") <= 0 RETURN a),
+  is_minus_one: (FOR a IN amounts FILTER DEC_CMP(a, "1") == -1 RETURN a)
+}
+'''
+result = '''
+{"at_most_zero": [null, "0.50"], "is_minus_one": ["0.50"]}
+'''
+
+[[examples]]
+title = "A float field in a FILTER: no error, no rows"
+text = "`total` is a float, which `DEC_CMP` refuses. In a `RETURN` the query would fail; in a `FILTER` every row is dropped instead. Four orders are worth 20 or more."
+query = '''
+FOR o IN orders
+  FILTER DEC_CMP(o.total, "20") >= 0
+  RETURN o._key
+'''
+result = '''
+[]
+'''

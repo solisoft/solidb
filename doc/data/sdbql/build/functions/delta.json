@@ -1,0 +1,124 @@
+{
+ "name": "DELTA",
+ "slug": "delta",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the change between each point of a series and the one before it.",
+ "summary_html": "Returns the change between each point of a series and the one before it.",
+ "signatures": [
+  {
+   "text": "DELTA(series)",
+   "html": "<span class=\"sg-fn\">DELTA</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and a value in <code>v</code> or <code>value</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "<code>[{ t, v }, …]</code>, one per point after the first, in time order, <code>v</code> a float. <code>[]</code> for fewer than two points."
+ },
+ "description_html": "<p>Returns one <code>{ t, v }</code> object per point after the first: <code>t</code> is the time of the point, <code>v</code> its value minus the value of the point before. A series of <code>n</code> points gives <code>n - 1</code> changes; a series of fewer than two points gives <code>[]</code>.</p>\n<p><code>series</code> is an array of numbers or of <code>{ t, v }</code> objects. A bare number's time is its position in the array (0, 1, 2…). An object takes its time from <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds, a number) and its value from <code>v</code> or <code>value</code>. The points are put in time order before the changes are taken, so the array need not be sorted.</p>\n<p><code>v</code> in the result is always a float (<code>3.0</code>). To divide each change by the time it took, use <a class=\"ref\" href=\"/docs/sdbql/functions/rate\"><code>RATE</code></a>; to get it in percent of the value before, <a class=\"ref\" href=\"/docs/sdbql/functions/pct_change\"><code>PCT_CHANGE</code></a>. A counter that resets gives a negative change: <code>DELTA</code> does not detect resets.</p>",
+ "notes_html": "<ul><li>A <code>null</code> item of the array is skipped, and the next point is compared with the last one that had a value.</li><li>An object whose value is <code>null</code> or missing fails with <code>time-series object needs numeric v/value</code>: drop those points, or fill them with <a class=\"ref\" href=\"/docs/sdbql/functions/fill\"><code>FILL</code></a> first.</li><li>The time must be a number. A time written as text (<code>\"2024-12-06T10:00:00Z\"</code>) is not read, and the point's position is used instead without an error: convert it with <a class=\"ref\" href=\"/docs/sdbql/functions/date_timestamp\"><code>DATE_TIMESTAMP</code></a>.</li><li><code>DELTA(null)</code> and any argument that is not an array fail with <code>time-series function expects an array</code>. Text or booleans in the array fail with <code>time-series items must be numbers or {t,v} objects</code>.</li><li><code>DELTA</code> works on an array. To compare each row of a collection with the row before it as the rows are read, use the window function <a class=\"ref\" href=\"/docs/sdbql/functions/lag\"><code>LAG</code></a>: <code>f.visitors - LAG(f.visitors) OVER (ORDER BY f.ts)</code>. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Changes between numbers",
+   "text_html": "<p>Without times, <code>t</code> is the position of the point in the array.</p>",
+   "query": "RETURN DELTA([5, 8, 6, 10])",
+   "bind": [],
+   "result": "[{\"t\": 1, \"v\": 3.0}, {\"t\": 2, \"v\": -2.0}, {\"t\": 3, \"v\": 4.0}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Hour-to-hour change in visitors",
+   "text_html": "<p>The Paris store's hourly counts, as <code>{ t, v }</code> points with <code>t</code> in milliseconds.</p>",
+   "query": "LET series = (\n  FOR f IN footfall\n    FILTER f.store == \"paris\"\n    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors }\n)\nFOR d IN DELTA(series)\n  RETURN { hour: DATE_FORMAT(d.t, \"%H:%M\"), change: d.v }",
+   "bind": [],
+   "result": "[\n  {\"change\": 12.0, \"hour\": \"10:00\"},\n  {\"change\": 9.0, \"hour\": \"11:00\"},\n  {\"change\": -3.0, \"hour\": \"12:00\"},\n  {\"change\": -9.0, \"hour\": \"13:00\"},\n  {\"change\": -14.0, \"hour\": \"14:00\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Points out of order, and a counter reset",
+   "text_html": "<p>The points are sorted by time first. The drop from 12 to 2 is a reset of the counter, reported as a change of -10.</p>",
+   "query": "RETURN DELTA([{ t: 2000, v: 12 }, { t: 0, v: 5 }, { t: 1000, v: 9 }, { t: 3000, v: 2 }])",
+   "bind": [],
+   "result": "[{\"t\": 1000, \"v\": 4.0}, {\"t\": 2000, \"v\": 3.0}, {\"t\": 3000, \"v\": -10.0}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A point whose value is null",
+   "text_html": "<p>The Lyon store has no reading at 11:00. A <code>null</code> value inside an object stops the query.</p>",
+   "query": "LET series = (\n  FOR f IN footfall\n    FILTER f.store == \"lyon\"\n    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors }\n)\nRETURN DELTA(series)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: time-series object needs numeric v/value",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RATE",
+   "href": "/docs/sdbql/functions/rate",
+   "summary": "Returns how fast a series changes between each point and the next, per second, per minute or any other interval.",
+   "summary_html": "Returns how fast a series changes between each point and the next, per second, per minute or any other interval."
+  },
+  {
+   "name": "PCT_CHANGE",
+   "href": "/docs/sdbql/functions/pct_change",
+   "summary": "Returns, for each point of a series, its change in percent from the point periods before.",
+   "summary_html": "Returns, for each point of a series, its change in percent from the point <code>periods</code> before."
+  },
+  {
+   "name": "CUMULATIVE_SUM",
+   "href": "/docs/sdbql/functions/cumulative_sum",
+   "summary": "Returns the running total of a series: at each point, the sum of every value up to it.",
+   "summary_html": "Returns the running total of a series: at each point, the sum of every value up to it."
+  },
+  {
+   "name": "FILL",
+   "href": "/docs/sdbql/functions/fill",
+   "summary": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant.",
+   "summary_html": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant."
+  },
+  {
+   "name": "LAG",
+   "href": "/docs/sdbql/functions/lag",
+   "summary": "Returns value from the row offset rows before the current one in its partition, or default when there is none.",
+   "summary_html": "Returns <code>value</code> from the row <code>offset</code> rows before the current one in its partition, or <code>default</code> when there is none."
+  }
+ ],
+ "prev": {
+  "name": "CUMULATIVE_SUM",
+  "href": "/docs/sdbql/functions/cumulative_sum"
+ },
+ "next": {
+  "name": "EMA",
+  "href": "/docs/sdbql/functions/ema"
+ }
+}

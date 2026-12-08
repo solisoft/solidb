@@ -1,0 +1,62 @@
+{
+ "slug": "sample",
+ "title": "SAMPLE",
+ "summary": "Keeps a random part of what a FOR reads, as a number of rows or as a percentage.",
+ "summary_html": "Keeps a random part of what a FOR reads, as a number of rows or as a percentage.",
+ "group": "Reading",
+ "order": 26,
+ "syntax": "FOR variable IN source SAMPLE count [PERCENT]",
+ "html": "<p><code>SAMPLE</code> is written on a <a href=\"/docs/sdbql/for\">FOR</a>, right after its source. It draws rows at random from that source, and the rest of the query sees only the rows that were drawn. Two customers, not the same ones at every run:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  SAMPLE 2\n  RETURN c.name</code></pre><pre class=\"ex-r is-sample\"><code class=\"language-json\">[\"Chloé Lefèvre\", \"Emma Schmidt\"]</code></pre></div>\n<p>It works on any source: a collection, an array, a range, a subquery. The examples below count rows or sort them, so that their answers stay the same from one run to the next.</p>\n<h2 id=\"a-number-of-rows\">A number of rows</h2>\n<p><code>SAMPLE n</code> keeps at most <code>n</code> rows, all different, each row of the source as likely to be drawn as any other.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  SAMPLE 4\n  COLLECT WITH COUNT INTO drawn\n  RETURN drawn</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[4]</code></pre></div>\n<p>The rows that are drawn do not come in the order of the source. When <code>n</code> is at least the size of the source, nothing is drawn: every row is returned, in the order it was read. <code>SAMPLE 0</code> returns nothing.</p>\n<p><code>n</code> is a whole number, zero or more. <code>1.0</code> counts as 1. A fraction, a negative number or a text fails the query:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  SAMPLE 1.5\n  RETURN c.name</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Query execution error: SAMPLE count must be a non-negative whole number, got 1.5</code></pre></div>\n<h2 id=\"a-percentage\">A percentage</h2>\n<p><code>SAMPLE p PERCENT</code> goes through the source and keeps each row with a probability of <code>p</code> in 100, each row decided on its own. The rows that are kept stay in the order of the source. Their number is not fixed: 50 percent of six customers is often three, sometimes one, sometimes all six.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  SAMPLE 50 PERCENT\n  COLLECT WITH COUNT INTO drawn\n  RETURN drawn</code></pre><pre class=\"ex-r is-sample\"><code class=\"language-json\">[4]</code></pre></div>\n<p>On a small source a low percentage often keeps nothing at all. <code>0 PERCENT</code> keeps nothing, <code>100 PERCENT</code> keeps every row. <code>p</code> is a number from 0 to 100, and fractions are allowed (<code>SAMPLE 0.5 PERCENT</code>). Outside that range the query fails:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  SAMPLE 150 PERCENT\n  RETURN c.name</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Query execution error: SAMPLE percent must be a number from 0 to 100, got 150</code></pre></div>\n<h2 id=\"a-size-given-by-the-caller\">A size given by the caller</h2>\n<p>The count and the percentage are expressions. They take a <a href=\"/docs/sdbql/bind-variables\">bind variable</a>, a calculation, or a variable set by a <code>LET</code> written before the loop. They cannot read the loop's own variable, which does not exist yet.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  SAMPLE @size\n  COLLECT WITH COUNT INTO drawn\n  RETURN drawn</code></pre><div class=\"ex-bind\"><span class=\"ex-bind-label\">Bind variables</span><code>@size = 3</code></div><pre class=\"ex-r\"><code class=\"language-json\">[3]</code></pre></div>\n<h2 id=\"the-sample-is-drawn-before-filter\">The sample is drawn before FILTER</h2>\n<p><code>SAMPLE</code> belongs to the <code>FOR</code>, and the <code>FOR</code> comes first. The rows are drawn from the whole source, and a <a href=\"/docs/sdbql/filter\">FILTER</a>, a <a href=\"/docs/sdbql/sort\">SORT</a> or a <a href=\"/docs/sdbql/limit\">LIMIT</a> written below sees only those. After <code>SAMPLE 0</code> they have nothing to look at. Two customers are drawn here, and then those of the two who live in France are kept: none, one or two rows.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  SAMPLE 2\n  FILTER c.country == \"FR\"\n  COLLECT WITH COUNT INTO french\n  RETURN french</code></pre><pre class=\"ex-r is-sample\"><code class=\"language-json\">[2]</code></pre></div>\n<p>To draw among the rows that match, the matching rows have to be the source: filter in a <a href=\"/docs/sdbql/subqueries\">subquery</a> and sample its result. Three customers live in France, and two of them are always drawn:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN (FOR c IN customers FILTER c.country == \"FR\" RETURN c)\n  SAMPLE 2\n  COLLECT WITH COUNT INTO french\n  RETURN french</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[2]</code></pre></div>\n<p>Writing <code>SAMPLE</code> after the <code>FILTER</code> is not a way around it. It is a parse error:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER c.country == \"FR\"\n  SAMPLE 2\n  RETURN c.name</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Unexpected token: Identifier(\"SAMPLE\"). Expected FOR, LET, FILTER, QUALIFY, RETURN, INSERT, UPDATE, or REMOVE</code></pre></div>\n<h2 id=\"in-a-nested-for-once-per-outer-row\">In a nested FOR, once per outer row</h2>\n<p>A <code>SAMPLE</code> on an inner loop draws again for every row of the outer loop, and each time from the whole inner source. Two orders are drawn for each of the six customers, out of all ten orders, not out of the customer's own:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FOR o IN orders\n    SAMPLE 2\n    COLLECT customer = c._key WITH COUNT INTO drawn\n    RETURN { customer, drawn }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"customer\": \"ada\", \"drawn\": 2},\n  {\"customer\": \"ben\", \"drawn\": 2},\n  {\"customer\": \"chloe\", \"drawn\": 2},\n  {\"customer\": \"dmitri\", \"drawn\": 2},\n  {\"customer\": \"emma\", \"drawn\": 2},\n  {\"customer\": \"farid\", \"drawn\": 2}\n]</code></pre></div>\n<p>To draw one of each customer's own orders, make those orders the source of the inner loop: <code>FOR o IN (FOR x IN orders FILTER x.customer == c._key RETURN x) SAMPLE 1</code>.</p>\n<h2 id=\"where-sample-is-written\">Where SAMPLE is written</h2>\n<p>Directly after the source of the <code>FOR</code>. When the loop also carries a <a href=\"/docs/sdbql/time-travel\">SYSTEM_TIME or VALID_TIME</a> clause, <code>SAMPLE</code> comes after it, and <code>OPTIONS { … }</code> comes last:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR p IN prices SYSTEM_TIME AS OF NOW() SAMPLE 2\n  COLLECT WITH COUNT INTO drawn\n  RETURN drawn</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[2]</code></pre></div>\n<p>The loop of a <a href=\"/docs/sdbql/writes\">write</a> can be sampled too: <code>FOR d IN logs SAMPLE 100 REMOVE d IN logs</code> removes a hundred documents picked at random.</p>\n<h2 id=\"the-whole-source-is-read\">The whole source is read</h2>\n<p>A sample is not a shortcut. The server reads every row of the source, then draws: <code>SAMPLE 10</code> on a million documents reads the million. What gets smaller is the work of the clauses that follow, since they see ten rows.</p>\n<p>A sampled loop is read as a plain scan, without an index, and the query's answer is never kept in the query cache. <a href=\"/docs/sdbql/explain\">EXPLAIN</a> repeats these rules in its <code>warnings</code> when the query has a <code>SAMPLE</code>.</p>\n<h2 id=\"the-draw-cannot-be-repeated\">The draw cannot be repeated</h2>\n<p>The draw uses the server's random generator. There is no seed: the same query run twice gives two samples, and a query cannot ask for the one it had before. Do not write a test that expects given rows, or a given order, from a <code>SAMPLE</code>. Count the rows, or use the two cases that are fixed: a count at least as large as the source returns everything, and <code>SAMPLE 0</code> nothing.</p>\n<h2 id=\"other-ways-to-pick-rows-at-random\">Other ways to pick rows at random</h2>\n<ul><li><code>SORT RAND() LIMIT n</code> gives <code>n</code> random rows as well, and can come after a <code>FILTER</code>. It draws a number for every row and sorts on it. See <a href=\"/docs/sdbql/sort\">SORT</a>.</li><li>The function <a class=\"ref\" href=\"/docs/sdbql/functions/sample\"><code>SAMPLE</code></a> is another thing with the same name: <code>SAMPLE(\"customers\", 2)</code> returns an array of two documents drawn from a collection, to be used inside an expression.</li></ul>",
+ "headings": [
+  {
+   "id": "a-number-of-rows",
+   "title": "A number of rows",
+   "level": 2
+  },
+  {
+   "id": "a-percentage",
+   "title": "A percentage",
+   "level": 2
+  },
+  {
+   "id": "a-size-given-by-the-caller",
+   "title": "A size given by the caller",
+   "level": 2
+  },
+  {
+   "id": "the-sample-is-drawn-before-filter",
+   "title": "The sample is drawn before FILTER",
+   "level": 2
+  },
+  {
+   "id": "in-a-nested-for-once-per-outer-row",
+   "title": "In a nested FOR, once per outer row",
+   "level": 2
+  },
+  {
+   "id": "where-sample-is-written",
+   "title": "Where SAMPLE is written",
+   "level": 2
+  },
+  {
+   "id": "the-whole-source-is-read",
+   "title": "The whole source is read",
+   "level": 2
+  },
+  {
+   "id": "the-draw-cannot-be-repeated",
+   "title": "The draw cannot be repeated",
+   "level": 2
+  },
+  {
+   "id": "other-ways-to-pick-rows-at-random",
+   "title": "Other ways to pick rows at random",
+   "level": 2
+  }
+ ],
+ "uses": [
+  "customers",
+  "orders",
+  "prices"
+ ]
+}

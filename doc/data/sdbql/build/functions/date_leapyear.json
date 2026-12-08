@@ -1,0 +1,134 @@
+{
+ "name": "DATE_LEAPYEAR",
+ "slug": "date_leapyear",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Tells whether the year of a date is a leap year.",
+ "summary_html": "Tells whether the year of a date is a leap year.",
+ "signatures": [
+  {
+   "text": "DATE_LEAPYEAR(date, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_LEAPYEAR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds. Not a year number."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. The year is then the one on the calendar of that zone."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> for a year of 366 days, <code>false</code> for one of 365. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when the year in which <code>date</code> falls has a 29 February, and <code>false</code> otherwise. The whole year counts, not the part of it before or after February: every date of 2024 gives <code>true</code>. The rule is the Gregorian one: years divisible by 4 are leap years, except century years, which must be divisible by 400. 2000 was a leap year; 1900 was not and 2100 will not be.</p>\n<p>It takes a date, not a year. A number is read as a timestamp, so <code>DATE_LEAPYEAR(2024)</code> asks about a moment in 1970 and answers <code>false</code>. To ask about a year you hold as a number, build a date from it: <code>DATE_LEAPYEAR(DATE_ISO8601(year, 1, 1))</code>.</p>\n<p>The year is read in UTC unless you pass a <code>timezone</code>, which matters only around New Year.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> for <code>timezone</code> means UTC.</li><li>A date that cannot be read fails the query: <code>Invalid date string '…'</code>. A boolean, an array or an object fails with <code>Date must be a timestamp or date string</code>.</li><li>A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.</li><li>Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: the year is the UTC one unless <code>timezone</code> is given.</li><li><code>timezone</code> is an IANA name in its exact spelling: <code>\"+02:00\"</code>, <code>\"Paris\"</code> and <code>\"europe/paris\"</code> fail with <code>unknown timezone '…'</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> lists the names.</li><li>The number of days in the year of a date is <code>DATE_LEAPYEAR(date) ? 366 : 365</code>. For the days of its February alone, <a class=\"ref\" href=\"/docs/sdbql/functions/date_days_in_month\"><code>DATE_DAYS_IN_MONTH</code></a> answers 28 or 29.</li></ul>",
+ "examples": [
+  {
+   "title": "A leap year and an ordinary one",
+   "text_html": "",
+   "query": "RETURN [DATE_LEAPYEAR(\"2024-06-15\"), DATE_LEAPYEAR(\"2023-06-15\")]",
+   "bind": [],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers who signed up in a leap year",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER DATE_LEAPYEAR(c.joined_at)\n  SORT c.joined_at\n  RETURN { name: c.name, joined_at: c.joined_at }",
+   "bind": [],
+   "result": "[\n  {\"joined_at\": \"2024-01-09T08:00:00Z\", \"name\": \"Dmitri Petrov\"},\n  {\"joined_at\": \"2024-05-27T11:15:00Z\", \"name\": \"Emma Schmidt\"},\n  {\"joined_at\": \"2024-09-03T16:20:00Z\", \"name\": \"Farid Haddad\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Century years follow their own rule",
+   "text_html": "",
+   "query": "RETURN {\n  y1900: DATE_LEAPYEAR(\"1900-01-01\"),\n  y2000: DATE_LEAPYEAR(\"2000-01-01\"),\n  y2100: DATE_LEAPYEAR(\"2100-01-01\")\n}",
+   "bind": [],
+   "result": "{\"y1900\": false, \"y2000\": true, \"y2100\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A year held as a number",
+   "text_html": "<p>The number <code>2024</code> is a timestamp, 2024 seconds after 1 January 1970. Build a date from the year first.</p>",
+   "query": "RETURN [DATE_LEAPYEAR(2024), DATE_LEAPYEAR(DATE_ISO8601(2024, 1, 1))]",
+   "bind": [],
+   "result": "[false, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "New Year's Eve 2023 is already 2024 in Paris",
+   "text_html": "",
+   "query": "RETURN {\n  utc: DATE_LEAPYEAR(\"2023-12-31T23:30:00Z\"),\n  paris: DATE_LEAPYEAR(\"2023-12-31T23:30:00Z\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\"paris\": true, \"utc\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_YEAR",
+   "href": "/docs/sdbql/functions/date_year",
+   "summary": "Returns the year of a date as a number.",
+   "summary_html": "Returns the year of a date as a number."
+  },
+  {
+   "name": "DATE_DAYS_IN_MONTH",
+   "href": "/docs/sdbql/functions/date_days_in_month",
+   "summary": "Returns the number of days in the month of a date, from 28 to 31.",
+   "summary_html": "Returns the number of days in the month of a date, from 28 to 31."
+  },
+  {
+   "name": "DATE_DAYOFYEAR",
+   "href": "/docs/sdbql/functions/date_dayofyear",
+   "summary": "Returns the position of a date in its year, from 1 (1 January) to 365, or 366 in a leap year.",
+   "summary_html": "Returns the position of a date in its year, from 1 (1 January) to 365, or 366 in a leap year."
+  },
+  {
+   "name": "DATE_ISO8601",
+   "href": "/docs/sdbql/functions/date_iso8601",
+   "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+   "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+  }
+ ],
+ "prev": {
+  "name": "DATE_ISOWEEKYEAR",
+  "href": "/docs/sdbql/functions/date_isoweekyear"
+ },
+ "next": {
+  "name": "DATE_LOCALTOUTC",
+  "href": "/docs/sdbql/functions/date_localtoutc"
+ }
+}

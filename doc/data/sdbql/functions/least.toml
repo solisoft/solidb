@@ -1,0 +1,99 @@
+name = "LEAST"
+category = "numeric"
+signature = "LEAST(value, …)"
+summary = "Returns the smallest of its arguments, skipping nulls."
+since = "3.2.0"
+see_also = ["GREATEST", "MIN", "CLAMP", "COALESCE"]
+
+description = '''
+Returns the smallest of the values it is given, as SQL's `LEAST` does. The value comes back as it went in: an integer stays an integer, a date written as text stays that text.
+
+A `null` argument is skipped. The result is `null` only when every argument is `null`.
+
+Values of any type are accepted and compared in the order [[sort]] uses: `null`, then booleans, numbers, strings, arrays, objects. Any boolean is therefore smaller than any number, and any number smaller than any string. Strings compare character by character, which puts ISO 8601 dates in chronological order as long as they share one format and one time zone.
+
+`LEAST` compares its arguments. To find the smallest member of an array, use [[MIN]], which looks inside the array.
+'''
+
+notes = '''
+- `LEAST(x, cap)` is the usual way to cap a number. Remember that a `null` is skipped: `LEAST(null, 25)` is `25`, so a missing value comes back as the cap.
+- An array is one value: `LEAST([3, 7, 5])` returns `[3, 7, 5]`.
+- Between two values that compare as equal, such as `2.0` and `2`, the first one written is returned.
+- Text is compared by character code: upper-case letters come before lower-case ones, so `LEAST("apple", "Banana")` is `"Banana"`.
+- `MIN(3, null, 7)` is `null` and `MIN(3, 7)` is `3`: the scalar form of [[MIN]] takes numbers only and does not skip nulls.
+- With no argument the query fails: `LEAST needs at least one value`. One argument is returned as it is.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "A value to compare. Any number of further values may follow."
+
+[returns]
+type = "any"
+desc = "The smallest argument that is not `null`, unchanged. `null` when all arguments are `null`."
+
+[[examples]]
+title = "The smallest of three numbers"
+query = '''
+RETURN LEAST(3, 7, 5)
+'''
+result = '''
+3
+'''
+
+[[examples]]
+title = "A 10 % discount capped at 3 euros"
+text = "The result is whichever argument won, as it was written: the integer `3` for the large orders, a float for the others."
+query = '''
+FOR o IN orders
+  FILTER o.status == "paid"
+  SORT o.total DESC
+  LIMIT 4
+  RETURN { order: o._key, total: o.total, discount: LEAST(o.total * 0.1, 3) }
+'''
+result = '''
+[
+  {"discount": 3, "order": "o5", "total": 47.6},
+  {"discount": 3, "order": "o1", "total": 32.3},
+  {"discount": 2.58, "order": "o7", "total": 25.8},
+  {"discount": 2.14, "order": "o3", "total": 21.4}
+]
+'''
+
+[[examples]]
+title = "A missing value comes back as the cap"
+text = "Visitors per hour in Lyon, capped at 25 for a chart. The 11:00 reading is `null`: `LEAST` skips it and answers `25`, which reads like a busy hour."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "lyon"
+  SORT f.ts
+  LIMIT 4
+  RETURN { hour: SUBSTRING(f.ts, 11, 5), visitors: f.visitors, capped: LEAST(f.visitors, 25) }
+'''
+result = '''
+[
+  {"capped": 12, "hour": "09:00", "visitors": 12},
+  {"capped": 18, "hour": "10:00", "visitors": 18},
+  {"capped": 25, "hour": "11:00", "visitors": null},
+  {"capped": 25, "hour": "12:00", "visitors": 31}
+]
+'''
+
+[[examples]]
+title = "Nulls, mixed types and text"
+query = '''
+RETURN [LEAST(3, null, 7), LEAST(null, null), LEAST(100, "a", false), LEAST("apple", "Banana"), LEAST(2.0, 2)]
+'''
+result = '''
+[3, null, false, "Banana", 2.0]
+'''
+
+[[examples]]
+title = "LEAST and MIN do not treat null alike"
+query = '''
+RETURN { least: LEAST(3, null, 7), min: MIN(3, null, 7), min_of_array: MIN([3, null, 7]) }
+'''
+result = '''
+{"least": 3, "min": null, "min_of_array": 3}
+'''

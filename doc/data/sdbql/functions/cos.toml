@@ -1,0 +1,73 @@
+name = "COS"
+category = "numeric"
+signature = "COS(angle)"
+summary = "Returns the cosine of an angle given in radians."
+see_also = ["SIN", "TAN", "ACOS", "RADIANS", "PI"]
+
+description = '''
+Returns the cosine of `angle`, a float between -1 and 1. The angle is in radians: half a turn is `PI()`, not `180`. Wrap an angle in degrees in [[RADIANS]].
+
+On geographic coordinates the cosine of the latitude is the factor by which a degree of longitude shrinks away from the equator, which is what a quick east-west distance needs. For real distances between two points, [[DISTANCE]] does the whole computation.
+'''
+
+notes = '''
+- An angle in degrees passed as is gives a valid but wrong answer, not an error: `COS(180)` is `-0.5984600690578581`, not `-1`.
+- π has no exact float, so results that should be zero come out as tiny numbers: `COS(PI() / 2)` is `6.123233995736766e-17`. Round before comparing with `0`.
+- `null`, text, booleans, arrays and objects fail with `COS: argument must be a number`.
+- This is the cosine of an angle. The cosine similarity of two vectors is [[VECTOR_SIMILARITY]].
+'''
+
+[[params]]
+name = "angle"
+type = "number"
+desc = "The angle, in radians."
+
+[returns]
+type = "number"
+desc = "The cosine, a float between -1 and 1. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Cosines of zero, half a turn and 60 degrees"
+query = '''
+RETURN [COS(0), COS(PI()), COS(PI() / 3)]
+'''
+result = '''
+[1.0, -1.0, 0.5000000000000001]
+'''
+
+[[examples]]
+title = "How long a degree of longitude is at each store"
+text = "A degree of longitude spans 111.32 km at the equator and less towards the poles, in proportion to the cosine of the latitude."
+query = '''
+FOR s IN stores
+  SORT s.location.lat
+  RETURN {
+    store: s._key,
+    lat: s.location.lat,
+    km_per_degree: ROUND(111.32 * COS(RADIANS(s.location.lat)), 1)
+  }
+'''
+result = '''
+[
+  {"km_per_degree": 84.8, "lat": 40.4168, "store": "madrid"},
+  {"km_per_degree": 77.7, "lat": 45.7578, "store": "lyon"},
+  {"km_per_degree": 73.2, "lat": 48.8592, "store": "paris"},
+  {"km_per_degree": 67.7, "lat": 52.5245, "store": "berlin"}
+]
+'''
+
+[[examples]]
+title = "The cosine of a quarter turn is not exactly zero"
+query = '''
+RETURN [COS(PI() / 2), ROUND(COS(RADIANS(90)), 12)]
+'''
+result = '''
+[6.123233995736766e-17, 0.0]
+'''
+
+[[examples]]
+title = "Text is refused"
+query = '''
+RETURN COS("0")
+'''
+error = "Query execution error: COS: argument must be a number"

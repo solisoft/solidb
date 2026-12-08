@@ -7,6 +7,7 @@ mod explain_columnar_test;
 mod filter_on_bytes_tests;
 mod query_cache_invalidation_tests;
 mod sdbql_advanced_tests;
+mod sdbql_analytics_functions_tests;
 mod sdbql_case_when_tests;
 mod sdbql_datetime_tests;
 mod sdbql_dev_helpers_tests;

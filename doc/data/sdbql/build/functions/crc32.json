@@ -1,0 +1,116 @@
+{
+ "name": "CRC32",
+ "slug": "crc32",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the CRC-32C checksum of a value as upper-case hexadecimal text without leading zeros.",
+ "summary_html": "Returns the CRC-32C checksum of a value as upper-case hexadecimal text without leading zeros.",
+ "signatures": [
+  {
+   "text": "CRC32(value)",
+   "html": "<span class=\"sg-fn\">CRC32</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to checksum. Other values are turned into text first."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "1 to 8 upper-case hexadecimal digits. <code>null</code> when <code>value</code> is <code>null</code>."
+ },
+ "description_html": "<p>Computes the CRC-32C checksum (the Castagnoli polynomial, as AQL's <code>CRC32</code> does) of the UTF-8 bytes of <code>value</code> and returns it as text: upper-case hexadecimal, with no leading zeros, so from 1 to 8 characters.</p>\n<p>Text is checked as it is. Any other value is first turned into text: a number as <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> writes it, a boolean as <code>\"true\"</code> or <code>\"false\"</code>, an array or object as compact JSON with sorted keys.</p>\n<p>A CRC is a cheap checksum for detecting accidental changes and for spreading values over partitions. It is easy to forge on purpose: never use it for security. For a number to compute with (<code>% n</code> buckets), <a class=\"ref\" href=\"/docs/sdbql/functions/hash\"><code>HASH</code></a> returns one directly.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>It is CRC-32C, not the CRC-32 of zlib, gzip and PNG: <code>CRC32(\"foobar\")</code> is <code>D5F5C7F</code> here and <code>9EF61F95</code> there.</li><li>The result is text. Leading zeros are dropped (<code>CRC32(\"\")</code> is <code>\"0\"</code>): pad with <code>PAD_LEFT(CRC32(x), 8, \"0\")</code> to compare with a tool that prints 8 digits, and use <a class=\"ref\" href=\"/docs/sdbql/functions/lower\"><code>LOWER</code></a> for lower case.</li><li>A wrong number of arguments fails with <code>CRC32 requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Checksum of a text",
+   "text_html": "",
+   "query": "RETURN CRC32(\"foobar\")",
+   "bind": [],
+   "result": "\"D5F5C7F\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Fixed width, as other tools print it",
+   "text_html": "<p>The empty string gives <code>\"0\"</code>; padding to 8 digits gives the usual form.</p>",
+   "query": "RETURN [CRC32(\"\"), PAD_LEFT(CRC32(\"\"), 8, \"0\"), LOWER(PAD_LEFT(CRC32(\"a\"), 8, \"0\"))]",
+   "bind": [],
+   "result": "[\"0\", \"00000000\", \"c1d04330\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Checksums of customer keys",
+   "text_html": "",
+   "query": "FOR c IN customers\n  SORT c._key\n  LIMIT 4\n  RETURN { customer: c._key, crc: CRC32(c._key) }",
+   "bind": [],
+   "result": "[\n  {\"crc\": \"BEBF1E72\", \"customer\": \"ada\"},\n  {\"crc\": \"19207A52\", \"customer\": \"ben\"},\n  {\"crc\": \"18037825\", \"customer\": \"chloe\"},\n  {\"crc\": \"41528F47\", \"customer\": \"dmitri\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A number is checked as its text",
+   "text_html": "",
+   "query": "RETURN [CRC32(123) == CRC32(\"123\"), CRC32(null)]",
+   "bind": [],
+   "result": "[true, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FNV64",
+   "href": "/docs/sdbql/functions/fnv64",
+   "summary": "Returns the 64-bit FNV-1a hash of a value as upper-case hexadecimal text without leading zeros.",
+   "summary_html": "Returns the 64-bit FNV-1a hash of a value as upper-case hexadecimal text without leading zeros."
+  },
+  {
+   "name": "HASH",
+   "href": "/docs/sdbql/functions/hash",
+   "summary": "Returns a stable 52-bit number computed from any value, for grouping, bucketing and change detection.",
+   "summary_html": "Returns a stable 52-bit number computed from any value, for grouping, bucketing and change detection."
+  },
+  {
+   "name": "MD5",
+   "href": "/docs/sdbql/functions/md5",
+   "summary": "Returns the MD5 digest of a value as 32 lower-case hexadecimal characters.",
+   "summary_html": "Returns the MD5 digest of a value as 32 lower-case hexadecimal characters."
+  },
+  {
+   "name": "PAD_LEFT",
+   "href": "/docs/sdbql/functions/pad_left",
+   "summary": "Pads text on the left until it is length characters long.",
+   "summary_html": "Pads text on the left until it is <code>length</code> characters long."
+  }
+ ],
+ "prev": {
+  "name": "BCRYPT_VERIFY",
+  "href": "/docs/sdbql/functions/bcrypt_verify"
+ },
+ "next": {
+  "name": "FNV64",
+  "href": "/docs/sdbql/functions/fnv64"
+ }
+}

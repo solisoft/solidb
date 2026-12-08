@@ -1,0 +1,64 @@
+{
+ "slug": "remove",
+ "title": "REMOVE",
+ "summary": "Deletes a document from a collection, or every document a loop hands it.",
+ "summary_html": "Deletes a document from a collection, or every document a loop hands it.",
+ "group": "Writing",
+ "order": 55,
+ "syntax": "REMOVE key IN collection [OPTIONS { … }] [RETURN OLD]",
+ "html": "<p><code>REMOVE</code> deletes the document that <code>key</code> names. <code>RETURN OLD</code> hands back the document as it was.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REMOVE \"o4\" IN orders\n  RETURN { key: OLD._key, status: OLD.status }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">{\"key\": \"o4\", \"status\": \"cancelled\"}</code></pre></div>\n<p>What <code>REMOVE</code> shares with the other write statements (<code>INTO</code> and <code>IN</code>, <code>OPTIONS</code>, the counters, atomicity) is on <a href=\"/docs/sdbql/writes\">How writes work</a>.</p>\n<div class=\"ref-note\"><p>The examples of this page run one after the other on the same copy of the sample data: an example sees what the ones before it removed.</p></div>\n<h2 id=\"by-key-or-by-document\">By key or by document</h2>\n<p><code>key</code> is the document's <code>_key</code>, as a string, or an object that has a <code>_key</code> field: a loop variable, a document held in a <a href=\"/docs/sdbql/bind-variables\">bind variable</a>, or <code>{ _key: \"o4\" }</code>. It is the <code>_key</code>, not the <code>_id</code>: <code>REMOVE \"orders/o4\" …</code> looks for a document whose key is <code>orders/o4</code>.</p>\n<p><code>REMOVE</code> does not search. An object without <code>_key</code> is not a condition, it is an error:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REMOVE { status: \"pending\" } IN orders</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">REMOVE: selector object must have a _key field</code></pre></div>\n<h2 id=\"many-documents-for-and-filter\">Many documents: FOR and FILTER</h2>\n<p>To remove the documents that match a condition, find them with a <a href=\"/docs/sdbql/for\">FOR</a> and a <a href=\"/docs/sdbql/filter\">FILTER</a> and pass the loop variable. This removes the orders under one euro:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR o IN orders\n  FILTER o.total &lt; 1\n  REMOVE o IN orders\n  SORT OLD.total\n  RETURN { key: OLD._key, total: OLD.total }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"key\": \"o9\", \"total\": 0.1},\n  {\"key\": \"o10\", \"total\": 0.2}\n]</code></pre></div>\n<p>When no document matches, nothing is removed and the query answers an empty list. Without a <code>FILTER</code>, the statement removes every document of the collection: <code>FOR o IN orders REMOVE o IN orders</code> empties <code>orders</code>.</p>\n<h2 id=\"return-old\">RETURN OLD</h2>\n<p><code>OLD</code> is the removed document, whole, system fields included. It is the last moment to read it. <code>REMOVE</code> binds no <code>NEW</code>, and a <code>RETURN</code> that names it fails:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REMOVE \"e1\" IN events\n  RETURN NEW</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Query execution error: Variable 'NEW' not found</code></pre></div>\n<p>The error comes from the <code>RETURN</code>, after the statement ran: the event is removed all the same. See <a href=\"/docs/sdbql/writes#atomic\">What is atomic</a>.</p>\n<p><code>RETURN</code> is optional. The response's <code>deleted</code> counter says how many documents went.</p>\n<h2 id=\"moving-a-document-remove-then-insert\">Moving a document: REMOVE, then INSERT</h2>\n<p>A second write statement can read the <code>OLD</code> of the first. Removing a document and inserting what it held is how a document is moved to another collection, or given another key, which <a href=\"/docs/sdbql/update\">UPDATE</a> cannot do:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR o IN orders\n  FILTER o._key == \"o7\"\n  REMOVE o IN orders\n  INSERT MERGE(OLD, { _key: \"2024-0007\" }) INTO orders\n  RETURN { key: NEW._key, customer: NEW.customer, total: NEW.total }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"customer\": \"emma\", \"key\": \"2024-0007\", \"total\": 25.8}\n]</code></pre></div>\n<p>The two statements are not one atomic step, and nothing rewrites the documents that referred to the old key. See <a href=\"/docs/sdbql/writes\">How writes work</a>.</p>\n<h2 id=\"a-key-that-does-not-exist\">A key that does not exist</h2>\n<p>Removing a document that is not there is an error. The message is the key, with the error type <code>DocumentNotFound</code> (HTTP 404):</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REMOVE \"nobody\" IN customers</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">nobody</code></pre></div>\n<p><code>OPTIONS { ignoreErrors: true }</code> skips such a row, which makes a removal safe to send twice. The skipped row returns nothing:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR key IN [\"o1\", \"nobody\", \"o2\"]\n  REMOVE key IN orders OPTIONS { ignoreErrors: true }\n  RETURN OLD._key</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"o1\", \"o2\"]</code></pre></div>\n<p>Without the option, a plain <code>REMOVE</code> in a loop removes all its rows or none; with <code>RETURN OLD</code> it removes the rows before the missing one. See <a href=\"/docs/sdbql/writes#atomic\">What is atomic</a>.</p>\n<h2 id=\"there-is-no-delete\">There is no DELETE</h2>\n<p>The statement is <code>REMOVE</code>. <code>DELETE</code> is not a keyword, and the query does not parse:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR o IN orders\n  FILTER o.status == \"cancelled\"\n  DELETE o IN orders</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Unexpected token: Identifier(\"DELETE\"). Expected FOR, LET, FILTER, QUALIFY, RETURN, INSERT, UPDATE, or REMOVE</code></pre></div>\n<h2 id=\"the-newest-or-the-oldest-n\">The newest or the oldest N</h2>\n<p><code>REMOVE</code> can follow <a href=\"/docs/sdbql/sort\">SORT</a> and <a href=\"/docs/sdbql/limit\">LIMIT</a>: it removes the rows that are left, in sorted order. This drops the two latest readings of the Paris store:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR f IN footfall\n  FILTER f.store == \"paris\"\n  SORT f.ts DESC\n  LIMIT 2\n  REMOVE f IN footfall\n  RETURN OLD._key</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"paris-14\", \"paris-13\"]</code></pre></div>\n<p>What the loop may hold before the <code>SORT</code> is described in <a href=\"/docs/sdbql/writes#after-sort-limit\">The first or last N rows</a>.</p>\n<h2 id=\"removing-a-vertex-leaves-its-edges\">Removing a vertex leaves its edges</h2>\n<p>Nothing cascades by default. Removing a customer does not remove the <code>follows</code> edges that start or end at that customer, nor the orders that name them in a field. Dmitri is followed by Farid:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REMOVE \"dmitri\" IN customers\n  RETURN OLD.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">\"Dmitri Petrov\"</code></pre></div>\n<p>The edge is still stored, and points at a vertex that no longer exists:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR f IN follows\n  FILTER f._from == \"customers/dmitri\" OR f._to == \"customers/dmitri\"\n  RETURN { key: f._key, from: f._from, to: f._to }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"from\": \"customers/farid\", \"key\": \"f7\", \"to\": \"customers/dmitri\"}\n]</code></pre></div>\n<p>A <a href=\"/docs/sdbql/traversals\">traversal</a> does not fail on it. It returns no row for the missing vertex, so Farid now follows nobody:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR v IN 1..1 OUTBOUND \"customers/farid\" follows\n  RETURN v.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[]</code></pre></div>\n<p>To remove a vertex with its edges, remove the edges first, in a <a href=\"/docs/sdbql/subqueries\">subquery</a>, then the vertex:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">LET edges = (\n  FOR f IN follows\n    FILTER f._from == @id OR f._to == @id\n    REMOVE f IN follows\n    SORT OLD._key\n    RETURN OLD._key\n)\nREMOVE @key IN customers\nRETURN { removed: OLD.name, edges }</code></pre><div class=\"ex-bind\"><span class=\"ex-bind-label\">Bind variables</span><code>@key = \"emma\"</code><code>@id = \"customers/emma\"</code></div><pre class=\"ex-r\"><code class=\"language-json\">{\"edges\": [\"f3\", \"f6\"], \"removed\": \"Emma Schmidt\"}</code></pre></div>\n<p>The edges go in a subquery because a statement written after a <code>FOR</code> runs once for each of its rows: <code>REMOVE @key</code> after the loop over the edges would run twice, and fail the second time.</p>\n<p>To have the server do it, declare a foreign key on the ends of the edge collection. With <code>on_delete: \"cascade\"</code> the edges are removed with the vertex, in the same write; with <code>restrict</code> the removal is refused while an edge refers to the vertex. The same works for a field such as <code>orders.customer</code>. See <a href=\"/docs/foreign-keys\">Foreign keys</a>.</p>\n<h2 id=\"how-it-performs\">How it performs</h2>\n<p><code>FOR x IN c FILTER … REMOVE x IN c</code> with nothing after it, no <code>RETURN</code> and no <code>OPTIONS</code>, is the fast form. The filters are checked on the stored documents without building a row for each, only the keys are kept, and the documents are deleted in one batch.</p>\n<p><code>RETURN OLD</code> and <code>OPTIONS</code> make the statement read and delete one document at a time. On many rows, ask for <code>OLD</code> only when the result is used.</p>",
+ "headings": [
+  {
+   "id": "by-key-or-by-document",
+   "title": "By key or by document",
+   "level": 2
+  },
+  {
+   "id": "many-documents-for-and-filter",
+   "title": "Many documents: FOR and FILTER",
+   "level": 2
+  },
+  {
+   "id": "return-old",
+   "title": "RETURN OLD",
+   "level": 2
+  },
+  {
+   "id": "moving-a-document-remove-then-insert",
+   "title": "Moving a document: REMOVE, then INSERT",
+   "level": 2
+  },
+  {
+   "id": "a-key-that-does-not-exist",
+   "title": "A key that does not exist",
+   "level": 2
+  },
+  {
+   "id": "there-is-no-delete",
+   "title": "There is no DELETE",
+   "level": 2
+  },
+  {
+   "id": "the-newest-or-the-oldest-n",
+   "title": "The newest or the oldest N",
+   "level": 2
+  },
+  {
+   "id": "removing-a-vertex-leaves-its-edges",
+   "title": "Removing a vertex leaves its edges",
+   "level": 2
+  },
+  {
+   "id": "how-it-performs",
+   "title": "How it performs",
+   "level": 2
+  }
+ ],
+ "uses": [
+  "orders",
+  "events",
+  "customers",
+  "footfall",
+  "follows"
+ ]
+}

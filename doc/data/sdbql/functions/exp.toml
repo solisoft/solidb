@@ -1,0 +1,74 @@
+name = "EXP"
+category = "numeric"
+signature = "EXP(x)"
+summary = "Returns e raised to the power of a number."
+see_also = ["LOG", "EXP2", "POW", "E", "DECAY_EXP"]
+
+description = '''
+Returns e, the base of natural logarithms (2.718281828459045), raised to `x`. The result is a float and is never negative. `EXP` undoes [[LOG]]: `EXP(LOG(y))` gives `y` back, give or take the last digit.
+
+In a query it appears in two places: turning a sum or an average of logarithms back into a product or a geometric mean, and writing a decay, where `EXP(-age / scale)` falls from 1 towards 0 as `age` grows.
+'''
+
+notes = '''
+- `EXP(x)` overflows a float once `x` passes 709.78: the result is then `null`, not an error. Large negative values give `0.0`.
+- `null`, text, booleans, arrays and objects fail with `EXP: argument must be a number`.
+- `EXP(1)` and `E()` are the same value; see [[E]].
+- For ready-made decay curves over a distance or an age, see [[DECAY_EXP]].
+'''
+
+[[params]]
+name = "x"
+type = "number"
+desc = "The exponent."
+
+[returns]
+type = "number | null"
+desc = "e to the power `x`, as a float. `null` when the result overflows."
+
+[[examples]]
+title = "Powers of e"
+query = '''
+RETURN [EXP(0), EXP(1), EXP(-1)]
+'''
+result = '''
+[1.0, 2.718281828459045, 0.36787944117144233]
+'''
+
+[[examples]]
+title = "Weigh orders by how recent they are"
+text = "A weight of 1 on the day itself that falls by a factor of e every seven days, counted from 7 December 2024."
+query = '''
+FOR o IN orders
+  SORT o.placed_at DESC
+  LIMIT 4
+  LET days = DATE_DIFF(o.placed_at, "2024-12-07T00:00:00Z", "days")
+  RETURN { order: o._key, days, weight: ROUND(EXP(-days / 7), 3) }
+'''
+result = '''
+[
+  {"days": 0, "order": "o10", "weight": 1.0},
+  {"days": 0, "order": "o9", "weight": 1.0},
+  {"days": 3, "order": "o8", "weight": 0.651},
+  {"days": 4, "order": "o7", "weight": 0.565}
+]
+'''
+
+[[examples]]
+title = "Geometric mean of the book prices"
+text = "The average of the logarithms, turned back into a price."
+query = '''
+RETURN EXP(AVG(FOR b IN books RETURN LOG(b.price)))
+'''
+result = '''
+11.666343447864355
+'''
+
+[[examples]]
+title = "Overflow gives null"
+query = '''
+RETURN [EXP(709), EXP(710), EXP(-1000)]
+'''
+result = '''
+[8.218407461554972e+307, null, 0.0]
+'''

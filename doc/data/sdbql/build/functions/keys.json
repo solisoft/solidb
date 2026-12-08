@@ -1,0 +1,151 @@
+{
+ "name": "KEYS",
+ "slug": "keys",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the names of the top-level keys of an object, as an array.",
+ "summary_html": "Returns the names of the top-level keys of an object, as an array.",
+ "signatures": [
+  {
+   "text": "KEYS(object, removeInternal?, sort?)",
+   "html": "<span class=\"sg-fn\">KEYS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"removeInternal\">removeInternal</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"sort\">sort</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "ATTRIBUTES"
+ ],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object whose keys to list, or an array of objects."
+  },
+  {
+   "name": "removeInternal",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> leaves out every key that starts with <code>_</code>, which includes the system fields of a stored document."
+  },
+  {
+   "name": "sort",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> sorts the result. Only an array of objects needs it."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The key names, as strings. <code>[]</code> for an empty object, <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the key names of <code>object</code>, top level only: the keys of a nested object are not listed. On a stored document the list includes the system fields <code>_created_at</code>, <code>_id</code>, <code>_key</code>, <code>_rev</code> and <code>_updated_at</code>; pass <code>true</code> as <code>removeInternal</code> to leave them out.</p>\n<p>The names come back in alphabetical order, whatever order they were written or stored in, because that is the order SoliDB keeps the keys of every object in. The order is by character code: digits, then upper-case letters, then <code>_</code>, then lower-case letters. <code>KEYS({b: 1, a: 2})</code> is <code>[\"a\", \"b\"]</code>.</p>\n<p>Given an array of objects, it returns the keys of each object one after the other, duplicates included. <code>ATTRIBUTES</code> is the same function under its AQL name.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. A string, a number or a boolean fails with <code>KEYS: argument must be an object or array of objects</code>.</li><li><code>removeInternal</code> drops every key that starts with <code>_</code>, not only the system fields: a field you named <code>_private</code> goes too.</li><li>On one object <code>sort</code> changes nothing, since the keys are already in order. It matters for an array of objects, where it sorts the combined list. Duplicates stay: wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a> to list each name once.</li><li>In an array, members that are not objects are skipped.</li><li><code>removeInternal</code> and <code>sort</code> must be booleans or <code>null</code>: <code>KEYS(doc, \"yes\")</code> fails with <code>KEYS: removeInternal must be a boolean</code>.</li><li>To count the keys, <code>LENGTH(object)</code> is enough. To test for one key, use <a class=\"ref\" href=\"/docs/sdbql/functions/has\"><code>HAS</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "The keys come back in alphabetical order",
+   "text_html": "",
+   "query": "RETURN KEYS({ name: \"Ada\", city: \"Lyon\", age: 34 })",
+   "bind": [],
+   "result": "[\"age\", \"city\", \"name\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A stored document, with and without its system fields",
+   "text_html": "",
+   "query": "LET c = DOCUMENT(\"customers/ada\")\nRETURN { all: KEYS(c), own: KEYS(c, true) }",
+   "bind": [],
+   "result": "{\n  \"all\": [\n    \"_created_at\",\n    \"_id\",\n    \"_key\",\n    \"_rev\",\n    \"_updated_at\",\n    \"age\",\n    \"city\",\n    \"country\",\n    \"email\",\n    \"joined_at\",\n    \"name\",\n    \"phone\",\n    \"tags\",\n    \"tier\"\n  ],\n  \"own\": [\n    \"age\",\n    \"city\",\n    \"country\",\n    \"email\",\n    \"joined_at\",\n    \"name\",\n    \"phone\",\n    \"tags\",\n    \"tier\"\n  ]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Which shapes of document does a collection hold",
+   "text_html": "<p>Grouping by the list of keys shows that two events have no <code>sku</code>.</p>",
+   "query": "FOR e IN events\n  COLLECT fields = KEYS(e, true) WITH COUNT INTO n\n  SORT n DESC\n  RETURN { fields, n }",
+   "bind": [],
+   "result": "[\n  {\"fields\": [\"sku\", \"ts\", \"type\", \"user\"], \"n\": 8},\n  {\"fields\": [\"ts\", \"type\", \"user\"], \"n\": 2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "An array of objects: every key of every object",
+   "text_html": "<p>The string is skipped. <code>sort</code> orders the combined list; <a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a> keeps each name once.</p>",
+   "query": "LET rows = [{ b: 1 }, { a: 2, b: 3 }, \"skipped\"]\nRETURN {\n  as_found: KEYS(rows),\n  sorted: KEYS(rows, false, true),\n  once: UNIQUE(KEYS(rows))\n}",
+   "bind": [],
+   "result": "{\"as_found\": [\"b\", \"a\", \"b\"], \"once\": [\"b\", \"a\"], \"sorted\": [\"a\", \"b\", \"b\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text has no keys",
+   "text_html": "",
+   "query": "RETURN KEYS(\"name\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: KEYS: argument must be an object or array of objects",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VALUES",
+   "href": "/docs/sdbql/functions/values",
+   "summary": "Returns the top-level values of an object, as an array.",
+   "summary_html": "Returns the top-level values of an object, as an array."
+  },
+  {
+   "name": "ENTRIES",
+   "href": "/docs/sdbql/functions/entries",
+   "summary": "Turns an object into an array of [key, value] pairs.",
+   "summary_html": "Turns an object into an array of <code>[key, value]</code> pairs."
+  },
+  {
+   "name": "HAS",
+   "href": "/docs/sdbql/functions/has",
+   "summary": "Tells whether an object has a key, even when the value of that key is null.",
+   "summary_html": "Tells whether an object has a key, even when the value of that key is <code>null</code>."
+  },
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  },
+  {
+   "name": "LENGTH",
+   "href": "/docs/sdbql/functions/length",
+   "summary": "Counts the members of an array, the attributes of an object or the characters of a text.",
+   "summary_html": "Counts the members of an array, the attributes of an object or the characters of a text."
+  }
+ ],
+ "prev": {
+  "name": "KEEP_RECURSIVE",
+  "href": "/docs/sdbql/functions/keep_recursive"
+ },
+ "next": {
+  "name": "MATCHES",
+  "href": "/docs/sdbql/functions/matches"
+ }
+}

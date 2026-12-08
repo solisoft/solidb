@@ -1,0 +1,131 @@
+{
+ "name": "IS_BIC",
+ "slug": "is_bic",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value is a well-formed BIC, the SWIFT code of a bank: 8 or 11 characters around a country code.",
+ "summary_html": "Tells whether a value is a well-formed BIC, the SWIFT code of a bank: 8 or 11 characters around a country code.",
+ "signatures": [
+  {
+   "text": "IS_BIC(value)",
+   "html": "<span class=\"sg-fn\">IS_BIC</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be a BIC."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is text of 8 or 11 letters and digits with a country code in fifth and sixth place; <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> has the shape ISO 9362 gives a bank identifier code: four characters for the institution, the two letters of a country, two characters for the place, and three more for a branch. That makes 8 characters, or 11 with the branch, and no other length passes. The country must be an ISO 3166 code, or <code>XK</code>, which SWIFT uses for Kosovo. The other characters are letters or digits. Spaces are ignored and lower case is accepted.</p>\n<p>The shape is all there is to check: a BIC has no check digit, and the SWIFT directory is not consulted. A made-up code such as <code>AAAAFRAA</code> passes. A wrong length or a country that does not exist is caught; one letter typed for another is not.</p>\n<p>Use it to refuse a malformed code when it is entered and to find the bad ones in stored data, next to <a class=\"ref\" href=\"/docs/sdbql/functions/is_iban\"><code>IS_IBAN</code></a> for the account number.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object gives <code>false</code>, never an error.</li><li>Only white space is removed. Hyphens and dots give <code>false</code>: <code>BNPA-FRPP</code> does not pass.</li><li>Digits are accepted in the first four characters, as ISO 9362 allows since its 2014 edition: <code>1EUTDEFF</code> is <code>true</code>.</li><li>The country is read at the fifth and sixth characters and must be a real code. <code>UK</code> is not one, the United Kingdom being <code>GB</code>: <code>NWBKUK2L</code> is <code>false</code>.</li><li>The value is not changed. To store one spelling, remove the spaces and upper-case it: <code>UPPER(SUBSTITUTE(bic, \" \", \"\"))</code>.</li><li>The country of a BIC is <code>SUBSTRING(bic, 4, 2)</code> once the spaces are removed. Comparing it with the first two letters of the IBAN catches a code copied from another account.</li><li>It takes exactly one argument; otherwise the query fails with <code>IS_BIC requires 1 argument</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one BIC",
+   "text_html": "",
+   "query": "RETURN IS_BIC(\"BNPAFRPP\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Accounts whose BIC must be asked again",
+   "text_html": "<p>The rows are written in the query; a collection works the same way. The second passes as it was typed. The third has ten characters, the fourth names a country that is not a code, and the missing one comes back too.</p>",
+   "query": "LET accounts = [\n  { holder: \"Éditions du Rhône\", bic: \"BNPAFRPP\" },\n  { holder: \"Berlin Buch GmbH\", bic: \"deut de ff 500\" },\n  { holder: \"Libros Sur\", bic: \"CAIXESBBXX\" },\n  { holder: \"London Pages\", bic: \"NWBKUK2L\" },\n  { holder: \"Page & Co\", bic: null }\n]\nFOR a IN accounts\n  FILTER NOT IS_BIC(a.bic)\n  RETURN a",
+   "bind": [],
+   "result": "[\n  {\"bic\": \"CAIXESBBXX\", \"holder\": \"Libros Sur\"},\n  {\"bic\": \"NWBKUK2L\", \"holder\": \"London Pages\"},\n  {\"bic\": null, \"holder\": \"Page & Co\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Eight characters, or eleven with a branch",
+   "text_html": "",
+   "query": "RETURN {\n  head_office: IS_BIC(\"BNPAFRPP\"),\n  with_branch: IS_BIC(\"BNPAFRPPXXX\"),\n  nine_characters: IS_BIC(\"BNPAFRPPX\"),\n  typed_in_groups: IS_BIC(\"bnpa fr pp xxx\"),\n  hyphens: IS_BIC(\"BNPA-FR-PP\")\n}",
+   "bind": [],
+   "result": "{\n  \"head_office\": true,\n  \"hyphens\": false,\n  \"nine_characters\": false,\n  \"typed_in_groups\": true,\n  \"with_branch\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A shape, not a directory",
+   "text_html": "<p>The first two pass: a made-up code, and one with a digit in the bank code. The last two have something other than a country code in fifth and sixth place.</p>",
+   "query": "RETURN {\n  made_up: IS_BIC(\"AAAAFRAA\"),\n  digits_in_the_bank_code: IS_BIC(\"1EUTDEFF\"),\n  uk_for_the_country: IS_BIC(\"NWBKUK2L\"),\n  digits_for_the_country: IS_BIC(\"BNPA12PP\")\n}",
+   "bind": [],
+   "result": "{\n  \"digits_for_the_country\": false,\n  \"digits_in_the_bank_code\": true,\n  \"made_up\": true,\n  \"uk_for_the_country\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A BIC and an IBAN of the same country",
+   "text_html": "",
+   "query": "LET account = { bic: \"BNPAFRPPXXX\", iban: \"FR76 3000 6000 0112 3456 7890 189\" }\nRETURN {\n  bic: IS_BIC(account.bic),\n  iban: IS_IBAN(account.iban),\n  same_country: SUBSTRING(account.bic, 4, 2) == LEFT(account.iban, 2)\n}",
+   "bind": [],
+   "result": "{\"bic\": true, \"iban\": true, \"same_country\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_IBAN",
+   "href": "/docs/sdbql/functions/is_iban",
+   "summary": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum.",
+   "summary_html": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum."
+  },
+  {
+   "name": "IS_VAT",
+   "href": "/docs/sdbql/functions/is_vat",
+   "summary": "Tells whether a value is a well-formed VAT number of a country of the European Union, or of the United Kingdom.",
+   "summary_html": "Tells whether a value is a well-formed VAT number of a country of the European Union, or of the United Kingdom."
+  },
+  {
+   "name": "SUBSTITUTE",
+   "href": "/docs/sdbql/functions/substitute",
+   "summary": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements.",
+   "summary_html": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements."
+  },
+  {
+   "name": "UPPER",
+   "href": "/docs/sdbql/functions/upper",
+   "summary": "Returns the text with every letter in upper case.",
+   "summary_html": "Returns the text with every letter in upper case."
+  },
+  {
+   "name": "SUBSTRING",
+   "href": "/docs/sdbql/functions/substring",
+   "summary": "Returns the part of a text that starts at a position and runs for a given number of characters.",
+   "summary_html": "Returns the part of a text that starts at a position and runs for a given number of characters."
+  }
+ ],
+ "prev": {
+  "name": "IPV4_TO_NUMBER",
+  "href": "/docs/sdbql/functions/ipv4_to_number"
+ },
+ "next": {
+  "name": "IS_EAN",
+  "href": "/docs/sdbql/functions/is_ean"
+ }
+}

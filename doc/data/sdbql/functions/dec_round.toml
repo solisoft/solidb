@@ -1,0 +1,163 @@
+name = "DEC_ROUND"
+category = "decimal"
+signature = "DEC_ROUND(a, scale, mode?)"
+summary = "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given."
+since = "3.2.0"
+see_also = ["ROUND", "DEC_DIV", "DEC_MUL", "DEC_FORMAT", "DEC_SPLIT"]
+
+description = '''
+Returns `a` as text with exactly `scale` digits after the point. Digits beyond `scale` are rounded away, and a decimal that has fewer is filled with zeros: `DEC_ROUND("20", 2)` is `"20.00"`. `a` is a decimal written as text (`"19.90"`) or an integer.
+
+Without a `mode`, a value exactly halfway goes to the even digit, the banker's rounding used in accounting: `"0.125"` gives `"0.12"` and `"0.135"` gives `"0.14"`. That is not the default of [[ROUND]], where a half goes away from zero. Name the mode when the rule matters, as it does for a tax.
+
+| Mode | Rounds |
+|------|--------|
+| `"half_even"`, `"bankers"` | to the nearest; a tie goes to the even digit |
+| `"half_up"` | to the nearest; a tie goes away from zero |
+| `"half_down"` | to the nearest; a tie goes towards zero |
+| `"up"` | away from zero |
+| `"down"`, `"trunc"` | towards zero |
+| `"ceil"`, `"ceiling"` | towards positive infinity |
+| `"floor"` | towards negative infinity |
+
+Use it after [[DEC_MUL]], whose products carry more decimals than a currency has, and whenever a result must show a fixed number of decimals. [[ROUND]] works on floats and returns a float: it cannot keep the zero of `20.50`, and it sees `1.005` as the slightly smaller number the float holds.
+'''
+
+notes = '''
+- `null` for `a` gives `null`.
+- `scale` is required, where [[ROUND]] takes `0` by default. It is an integer from 0 to 28: `null`, a negative number, text and a float such as `2.0` fail with `the scale must be an integer from 0 to 28 (digits after the point)`. There is no rounding to tens or hundreds.
+- Mode names are read in any letter case, and `null` means the default. `"half-even"` with a hyphen is not accepted here, though [[ROUND]] reads it.
+- A float is refused: `DEC_ROUND(1.005, 2)` fails. [[DEC_ADD]] lists the spellings read as a decimal.
+- A negative value that rounds to zero loses its sign: `DEC_ROUND("-0.001", 2)` is `"0.00"`.
+- A decimal holds 28 significant digits. When `a` is too large to carry `scale` digits as well, it comes back with as many as fit: `DEC_ROUND("12345.5", 28)` has 24 digits after the point.
+- To round and group thousands for display in one step, use [[DEC_FORMAT]].
+'''
+
+[[params]]
+name = "a"
+type = "string | number"
+desc = "The decimal to round: text such as `\"19.995\"`, or an integer."
+
+[[params]]
+name = "scale"
+type = "number"
+desc = "How many digits to write after the point, an integer from 0 to 28."
+
+[[params]]
+name = "mode"
+type = "string"
+optional = true
+default = '"half_even"'
+desc = "One of the modes in the table above."
+
+[returns]
+type = "string | null"
+desc = "The rounded decimal, as text with `scale` digits after the point. `null` when `a` is `null`."
+
+[[examples]]
+title = "Round to cents"
+text = "Two ties, which go to the even digit, then a value that carries, then one that only needs its zeros."
+query = '''
+RETURN [DEC_ROUND("0.125", 2), DEC_ROUND("0.135", 2), DEC_ROUND("19.999", 2), DEC_ROUND("20", 2)]
+'''
+result = '''
+["0.12", "0.14", "20.00", "20.00"]
+'''
+
+[[examples]]
+title = "A 2.5 % rebate on paid orders, in two modes"
+text = "The exact rebate has five decimals. Three orders fall on a half cent: on `o3` both modes go to 0.54, on `o7` and `o10` they disagree."
+query = '''
+FOR o IN orders
+  FILTER o.status == "paid"
+  SORT o.placed_at
+  LET exact = DEC_MUL(o.amount, "0.025")
+  RETURN {
+    order: o._key,
+    exact,
+    half_even: DEC_ROUND(exact, 2),
+    half_up: DEC_ROUND(exact, 2, "half_up")
+  }
+'''
+result = '''
+[
+  {
+    "exact": "0.80750",
+    "half_even": "0.81",
+    "half_up": "0.81",
+    "order": "o1"
+  },
+  {
+    "exact": "0.53500",
+    "half_even": "0.54",
+    "half_up": "0.54",
+    "order": "o3"
+  },
+  {
+    "exact": "1.19000",
+    "half_even": "1.19",
+    "half_up": "1.19",
+    "order": "o5"
+  },
+  {
+    "exact": "0.64500",
+    "half_even": "0.64",
+    "half_up": "0.65",
+    "order": "o7"
+  },
+  {
+    "exact": "0.00250",
+    "half_even": "0.00",
+    "half_up": "0.00",
+    "order": "o9"
+  },
+  {
+    "exact": "0.00500",
+    "half_even": "0.00",
+    "half_up": "0.01",
+    "order": "o10"
+  }
+]
+'''
+
+[[examples]]
+title = "What each mode does"
+text = "Each row holds the mode, then 2.125, -2.125, 2.121 and -2.121 rounded to two decimals with it."
+query = '''
+FOR mode IN ["half_even", "half_up", "half_down", "up", "down", "ceil", "floor"]
+  RETURN [
+    mode,
+    DEC_ROUND("2.125", 2, mode),
+    DEC_ROUND("-2.125", 2, mode),
+    DEC_ROUND("2.121", 2, mode),
+    DEC_ROUND("-2.121", 2, mode)
+  ]
+'''
+result = '''
+[
+  ["half_even", "2.12", "-2.12", "2.12", "-2.12"],
+  ["half_up", "2.13", "-2.13", "2.12", "-2.12"],
+  ["half_down", "2.12", "-2.12", "2.12", "-2.12"],
+  ["up", "2.13", "-2.13", "2.13", "-2.13"],
+  ["down", "2.12", "-2.12", "2.12", "-2.12"],
+  ["ceil", "2.13", "-2.12", "2.13", "-2.12"],
+  ["floor", "2.12", "-2.13", "2.12", "-2.13"]
+]
+'''
+
+[[examples]]
+title = "The same number as a float and as a decimal"
+text = "The float nearest to 1.005 is slightly below it, so `ROUND` goes down. The decimal `\"1.005\"` is a true tie: up with `half_up`, to the even digit by default."
+query = '''
+RETURN [ROUND(1.005, 2), DEC_ROUND("1.005", 2, "half_up"), DEC_ROUND("1.005", 2)]
+'''
+result = '''
+[1.0, "1.01", "1.00"]
+'''
+
+[[examples]]
+title = "A mode it does not know"
+query = '''
+RETURN DEC_ROUND("2.5", 0, "nearest")
+'''
+error = "Query execution error: DEC_ROUND: unknown rounding mode 'nearest' (half_even, half_up, half_down, up, down, ceil, floor)"

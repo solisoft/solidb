@@ -1,0 +1,113 @@
+name = "COVAR_POP"
+category = "statistics"
+signature = "COVAR_POP(ys, xs)"
+summary = "Returns the population covariance of the pairs of numbers of two arrays or of the rows of a group."
+forms = ["function", "aggregate"]
+see_also = ["COVAR_SAMP", "CORR", "VARIANCE", "REGR_SLOPE", "REGR_INTERCEPT", "REGR_R2"]
+
+description = '''
+Returns the mean, over the pairs, of the product of two distances: how far `y` lies from the mean of the `ys`, times how far `x` lies from the mean of the `xs`. The result is positive when the two tend to be above their means together, negative when one tends to be above while the other is below, and near `0` when neither holds.
+
+The covariance is expressed in the unit of `y` times the unit of `x`, so its size alone says little: multiply every `y` by 100 and it is multiplied by 100. To know how strong the relation is, use [[CORR]], which is the covariance divided by the two standard deviations (`COVAR_POP(ys, xs) / (STDDEV(ys) * STDDEV(xs))`) and has no unit. The covariance of a variable with itself is its [[VARIANCE]], and `COVAR_POP(ys, xs) / VARIANCE(xs)` is [[REGR_SLOPE]].
+
+This is the population formula, which divides by the number of pairs `n`. When the pairs are a sample of something larger, use [[COVAR_SAMP]], which divides by `n - 1`.
+
+A pair counts only when both of its values are numbers: a pair with `null`, text or a boolean on either side is skipped. One pair gives `0.0`; no pair gives `null`. The result is always a float.
+
+`COVAR_POP` comes in two forms:
+
+- **Function**: `COVAR_POP(ys, xs)`, on two arrays of the same length, paired by position. Each is a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE cov = COVAR_POP(d.y, d.x)`, two expressions evaluated on each row of the group. See [[collect]].
+'''
+
+notes = '''
+- `null` in place of either array gives `null`. Any other value that is not an array fails with `COVAR_POP: expects two arrays of numbers, y then x`.
+- Arrays of different lengths fail with `COVAR_POP: the two arrays must have the same length (2 and 1)`. The function pairs by position, so take both arrays from the same rows.
+- Both forms take two arguments. The function fails with `COVAR_POP requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length`; the aggregate is refused with `The aggregate COVAR_POP takes two arguments`.
+- In the aggregate form, a row where either expression is `null`, missing or not a number is skipped and does not fail.
+- Swapping the two arguments does not change the covariance. The order is SQL's, `covar_pop(Y, X)`, and it matters for [[REGR_SLOPE]] and [[REGR_INTERCEPT]].
+- The result does not depend on the order of the pairs. The sums behind it are exact and rounded once, so the aggregate, a `ROLLUP` subtotal and the function give the same digits for the same pairs. The aggregate keeps running sums for each group, not its rows.
+- When the products of the values leave the range of a float (values around `1e200`), the result is `null`.
+- There is no window form: `COVAR_POP(a, b) OVER (…)` fails with `Unknown window function: COVAR_POP`.
+'''
+
+[[params]]
+name = "ys"
+type = "array"
+desc = "The dependent values, `y`. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[[params]]
+name = "xs"
+type = "array"
+desc = "The independent values, `x`: an array of the same length as `ys`, paired with it by position. In the aggregate form, an expression evaluated on each row."
+
+[returns]
+type = "number | null"
+desc = "The population covariance, as a float. `null` when an array is `null` or when no pair holds two numbers."
+
+[[examples]]
+title = "The covariance of four pairs"
+text = "Positive: the larger `x` is, the larger `y`."
+query = '''
+RETURN COVAR_POP([2, 4, 6, 9], [1, 2, 3, 4])
+'''
+result = '''
+2.875
+'''
+
+[[examples]]
+title = "It depends on the units; the correlation does not"
+text = "The same `ys`, then multiplied by 100. The correlations are rounded to six decimals."
+query = '''
+LET xs = [1, 2, 3, 4]
+RETURN {
+  covariance: [COVAR_POP([2, 4, 6, 9], xs), COVAR_POP([200, 400, 600, 900], xs)],
+  correlation: [ROUND(CORR([2, 4, 6, 9], xs), 6), ROUND(CORR([200, 400, 600, 900], xs), 6)]
+}
+'''
+result = '''
+{"correlation": [0.994377, 0.994377], "covariance": [2.875, 287.5]}
+'''
+
+[[examples]]
+title = "Order totals against order sizes, per store"
+text = "As an aggregate. `units` is how many articles an order holds. Madrid has a single order, whose covariance is `0.0`."
+query = '''
+FOR o IN orders
+  LET units = SUM(o.items[*].qty)
+  COLLECT store = o.store
+  AGGREGATE cov = COVAR_POP(o.total, units), orders = COUNT()
+  SORT store
+  RETURN { store, orders, cov: ROUND(cov, 2) }
+'''
+result = '''
+[
+  {"cov": 1.18, "orders": 4, "store": "berlin"},
+  {"cov": 13.72, "orders": 2, "store": "lyon"},
+  {"cov": 0.0, "orders": 1, "store": "madrid"},
+  {"cov": 26.2, "orders": 3, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "One pair, no pair, and what is skipped"
+text = "The third call keeps the pairs `(1, 1)` and `(4, 5)`."
+query = '''
+RETURN [
+  COVAR_POP([5], [5]),
+  COVAR_POP([], []),
+  COVAR_POP([1, 2, null, 4], [1, "x", 3, 5]),
+  COVAR_POP(null, [1])
+]
+'''
+result = '''
+[0.0, null, 3.0, null]
+'''
+
+[[examples]]
+title = "Two numbers are not two arrays"
+text = "Outside `COLLECT … AGGREGATE` the function form applies, and it reads arrays."
+query = '''
+RETURN COVAR_POP(32.3, 4)
+'''
+error = "Query execution error: COVAR_POP: expects two arrays of numbers, y then x"

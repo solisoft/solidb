@@ -1,0 +1,101 @@
+name = "DATE_HOUR"
+category = "date"
+signature = "DATE_HOUR(date, timezone?)"
+summary = "Returns the hour of a date on a 24-hour clock, from 0 to 23."
+see_also = ["DATE_MINUTE", "DATE_SECOND", "DATE_TRUNC", "DATE_UTCTOLOCAL", "TIME_BUCKET"]
+
+description = '''
+Returns the hour of the day at which `date` falls: `0` from midnight to 00:59, `23` in the last hour of the day. A date written without a time is midnight and gives `0`.
+
+The hour is the one on a UTC clock unless you pass a `timezone`. This is the function of the family where the zone matters most: an order placed at 22:30 UTC in June was placed at half past midnight in Paris, and a report of activity per hour built without a `timezone` is shifted by the offset of your users.
+
+An offset written in the date does not set the clock. `"2024-06-15T22:30:00+02:00"` is the instant 20:30 UTC, and its hour is `20`. To read the hour your users saw, pass their zone.
+'''
+
+notes = '''
+- `null` for `date` gives `null`. `null` for `timezone` means UTC.
+- A date that cannot be read fails the query: `Invalid date string '…'`. A boolean, an array or an object fails with `Date must be a timestamp or date string`.
+- A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.
+- Text without an offset is read as UTC.
+- `timezone` is an IANA name in its exact spelling. An offset is refused, as text (`unknown timezone '+02:00'`) or as a number (`DATE_HOUR: timezone must be a string`). [[DATE_TIMEZONES]] lists the names.
+- With a `timezone`, daylight saving time is applied for the date given: 12:00 UTC is `14` in Paris in June and `13` in December.
+- To group by hour and keep the day, use `DATE_TRUNC(date, "hour")` or [[TIME_BUCKET]]: `DATE_HOUR` alone puts 10:00 of every day in the same group.
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = "An ISO 8601 date (`\"2024-03-10\"`, `\"2024-03-10T08:00:00Z\"`) or a Unix timestamp in milliseconds."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = "An IANA time zone name, such as `\"Europe/Paris\"`. The hour is then the one on the clock of that zone."
+
+[returns]
+type = "number | null"
+desc = "A whole number from 0 to 23. `null` when `date` is `null`."
+
+[[examples]]
+title = "Evening, the first minutes of the day, and a date without a time"
+query = '''
+RETURN [DATE_HOUR("2024-06-15T22:30:00Z"), DATE_HOUR("2024-06-15T00:05:00Z"), DATE_HOUR("2024-06-15")]
+'''
+result = '''
+[22, 0, 0]
+'''
+
+[[examples]]
+title = "Visitors per hour, on the shops' clock"
+text = "The footfall readings of the sample shop are stored in UTC. The two shops are in France, so the hours are read in `Europe/Paris`: the 09:00 UTC reading is the 10 o'clock one."
+query = '''
+FOR f IN footfall
+  COLLECT hour = DATE_HOUR(f.ts, "Europe/Paris") AGGREGATE visitors = SUM(f.visitors)
+  SORT hour
+  RETURN { hour, visitors }
+'''
+result = '''
+[
+  {"hour": 10, "visitors": 52},
+  {"hour": 11, "visitors": 70},
+  {"hour": 12, "visitors": 61},
+  {"hour": 13, "visitors": 89},
+  {"hour": 14, "visitors": 76},
+  {"hour": 15, "visitors": 57}
+]
+'''
+
+[[examples]]
+title = "The same instant on three clocks"
+query = '''
+RETURN {
+  utc: DATE_HOUR("2024-06-15T22:30:00Z"),
+  paris: DATE_HOUR("2024-06-15T22:30:00Z", "Europe/Paris"),
+  kolkata: DATE_HOUR("2024-06-15T22:30:00Z", "Asia/Kolkata")
+}
+'''
+result = '''
+{"kolkata": 4, "paris": 0, "utc": 22}
+'''
+
+[[examples]]
+title = "An offset in the date does not set the clock"
+text = "The date says 22:30 at two hours ahead of UTC. Without a `timezone` the answer is the UTC hour; with the zone, it is the hour as written."
+query = '''
+RETURN [
+  DATE_HOUR("2024-06-15T22:30:00+02:00"),
+  DATE_HOUR("2024-06-15T22:30:00+02:00", "Europe/Paris")
+]
+'''
+result = '''
+[20, 22]
+'''
+
+[[examples]]
+title = "An offset in hours is not a time zone"
+query = '''
+RETURN DATE_HOUR("2024-06-15T22:30:00Z", 2)
+'''
+error = "Query execution error: DATE_HOUR: timezone must be a string"

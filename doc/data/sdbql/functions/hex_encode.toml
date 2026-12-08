@@ -1,0 +1,62 @@
+name = "HEX_ENCODE"
+category = "crypto"
+signature = "HEX_ENCODE(value)"
+summary = "Writes the UTF-8 bytes of a text as lower-case hexadecimal, two digits per byte."
+aliases = ["TO_HEX"]
+see_also = ["HEX_DECODE", "BASE64_ENCODE", "TO_STRING"]
+
+description = '''
+Returns each byte of the UTF-8 form of `value` as two hexadecimal digits in lower case, with no separator. ASCII characters take two digits, an accented letter four or more. [[HEX_DECODE]] turns the result back into the text.
+
+Text is encoded as it is. Any other value is first turned into text: a number as [[TO_STRING]] writes it, so `HEX_ENCODE(255)` is the hexadecimal of the text `"255"` (`323535`), not `ff`. It does not convert numbers to base 16.
+
+Use it to see the bytes of a text (a stray non-breaking space, a combining accent), or to pass text to a system that wants hexadecimal.
+'''
+
+notes = '''
+- `null` gives `null`. The empty string gives `""`.
+- Always lower case. Apply [[UPPER]] for upper-case digits.
+- To write a number in base 16, there is no function in this group; hashes such as [[CRC32]] already return hexadecimal.
+- `TO_HEX` is the same function under another name.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The text to encode. Other values are turned into text first."
+
+[returns]
+type = "string | null"
+desc = "Lower-case hexadecimal, two digits per byte. `null` when `value` is `null`."
+
+[[examples]]
+title = "Encode a text"
+query = '''
+RETURN HEX_ENCODE("hi")
+'''
+result = '''
+"6869"
+'''
+
+[[examples]]
+title = "See the bytes of a name"
+text = "`é` takes two bytes in UTF-8, `c3a9`."
+query = '''
+FOR c IN customers
+  FILTER c._key == "chloe"
+  RETURN { name: c.name, bytes: HEX_ENCODE(c.name) }
+'''
+result = '''
+[
+  {"bytes": "43686c6fc3a9204c6566c3a8767265", "name": "Chloé Lefèvre"}
+]
+'''
+
+[[examples]]
+title = "A number is encoded as its text"
+query = '''
+RETURN [HEX_ENCODE(255), HEX_ENCODE(""), HEX_ENCODE(null)]
+'''
+result = '''
+["323535", "", null]
+'''

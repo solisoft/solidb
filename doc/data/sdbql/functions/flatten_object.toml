@@ -1,0 +1,104 @@
+name = "FLATTEN_OBJECT"
+category = "object"
+signature = "FLATTEN_OBJECT(object, separator?)"
+summary = "Turns nested objects into one level of keys written as paths, such as `address.city`."
+since = "3.3.0"
+see_also = ["UNFLATTEN_OBJECT", "FLATTEN", "ENTRIES", "DIFF", "GET"]
+
+description = '''
+Returns an object with no nested object left. Each value that sits inside nested objects moves to the top level, under a key made of the names on the way to it, joined by `separator`: `{address: {city: "Lyon"}}` becomes `{"address.city": "Lyon"}`.
+
+Only objects are opened. An array stays one value under its key, whatever it holds, and so do text, numbers, `null` and an empty object. That is what lets [[UNFLATTEN_OBJECT]] give the original back.
+
+Use it when something downstream wants a flat record: one column per leaf for a CSV export, one line per setting, a list of paths to compare or to index. The paths it writes are the ones [[GET]] reads.
+'''
+
+notes = '''
+- `null` for `object` gives `null`.
+- Anything else that is not an object fails with `FLATTEN_OBJECT: expects an object, not array`. To flatten an array of arrays, the function is [[FLATTEN]].
+- `separator` must be a non-empty string; `null` means the default. `""` or a number fails with `FLATTEN_OBJECT: the separator must be a non-empty string`.
+- A key that already holds the separator is not escaped, so it can collide with a path: `FLATTEN_OBJECT({"a.b": 1, a: {b: 2}})` is `{"a.b": 1}`, one value lost. Choose a separator that no key contains.
+- Objects nested more than 256 levels deep fail with `FLATTEN_OBJECT: nested more than 256 levels`.
+- The keys of the result are in alphabetical order, like the keys of any object.
+'''
+
+[[params]]
+name = "object"
+type = "object | null"
+desc = "The object to flatten."
+
+[[params]]
+name = "separator"
+type = "string"
+optional = true
+default = '"."'
+desc = "What to write between the names of a path. One character or several."
+
+[returns]
+type = "object | null"
+desc = "An object whose values are no longer objects, except empty ones. `null` when `object` is `null`."
+
+[[examples]]
+title = "Nested objects become paths; arrays, null and empty objects stay values"
+query = '''
+RETURN FLATTEN_OBJECT({
+  name: "Ada",
+  address: { city: "Lyon", geo: { lat: 45.76, lon: 4.83 } },
+  tags: ["vip", "press"],
+  prefs: {},
+  phone: null
+})
+'''
+result = '''
+{
+  "address.city": "Lyon",
+  "address.geo.lat": 45.76,
+  "address.geo.lon": 4.83,
+  "name": "Ada",
+  "phone": null,
+  "prefs": {},
+  "tags": ["vip", "press"]
+}
+'''
+
+[[examples]]
+title = "One column per leaf, for an export"
+query = '''
+FOR s IN stores
+  SORT s._key
+  LIMIT 2
+  RETURN FLATTEN_OBJECT(KEEP(s, "name", "location"))
+'''
+result = '''
+[
+  {"location.lat": 52.5245, "location.lon": 13.405, "name": "Berlin Mitte"},
+  {"location.lat": 45.7578, "location.lon": 4.832, "name": "Lyon Bellecour"}
+]
+'''
+
+[[examples]]
+title = "Another separator"
+text = "Keys without a dot suit column names and environment variables."
+query = '''
+RETURN FLATTEN_OBJECT({ user: { name: "Ada", address: { city: "Lyon" } } }, "_")
+'''
+result = '''
+{"user_address_city": "Lyon", "user_name": "Ada"}
+'''
+
+[[examples]]
+title = "A key that already holds the separator"
+text = "The key `a.b` and the path to `b` inside `a` are spelled the same, so one value overwrites the other."
+query = '''
+RETURN FLATTEN_OBJECT({ "a.b": 1, a: { b: 2 } })
+'''
+result = '''
+{"a.b": 1}
+'''
+
+[[examples]]
+title = "An array is not an object"
+query = '''
+RETURN FLATTEN_OBJECT([{ a: 1 }])
+'''
+error = "Query execution error: FLATTEN_OBJECT: expects an object, not array"

@@ -1,0 +1,66 @@
+name = "BASE64_DECODE"
+category = "crypto"
+signature = "BASE64_DECODE(text)"
+summary = "Decodes standard Base64 back into the text it encodes."
+aliases = ["FROM_BASE64"]
+see_also = ["BASE64_ENCODE", "HEX_DECODE", "DECODE_URI", "JSON_PARSE", "TRY"]
+
+description = '''
+Reads `text` as standard Base64 (RFC 4648: `A–Z a–z 0–9 + /`, padded with `=`) and returns the bytes it holds as a UTF-8 string. It is the inverse of [[BASE64_ENCODE]].
+
+The decoder is strict. The padding must be there, the URL-safe characters `-` and `_` are refused, and so are spaces and line breaks. Any of these fails the query with `BASE64_DECODE: invalid base64`. Bytes that are not valid UTF-8 (an image, a compressed blob, a raw digest) fail with `BASE64_DECODE: result is not valid utf8`, since SDBQL has no binary value to return.
+
+Use it to read a value that arrives Base64-encoded: a JWT segment once its padding is restored, a header, a field written by another system. Wrap it in [[TRY]] when some rows may not be valid Base64.
+'''
+
+notes = '''
+- `null` gives `null`. The empty string gives `""`.
+- To read URL-safe Base64, turn `-` into `+` and `_` into `/` with [[TRANSLATE]], and add `=` until the length is a multiple of four.
+- A value that is not text is turned into text first, then decoded.
+- `FROM_BASE64` is the same function. Its error messages still name `BASE64_DECODE`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Standard Base64, with padding."
+
+[returns]
+type = "string | null"
+desc = "The decoded text. `null` when `text` is `null`."
+
+[[examples]]
+title = "Decode a text"
+query = '''
+RETURN BASE64_DECODE("SGVsbG8gV29ybGQ=")
+'''
+result = '''
+"Hello World"
+'''
+
+[[examples]]
+title = "Read a JSON payload that arrives in Base64"
+query = '''
+RETURN JSON_PARSE(BASE64_DECODE(@payload)).order
+'''
+bind = '{"payload": "eyJvcmRlciI6Im8xIiwic3RhdHVzIjoicGFpZCJ9"}'
+result = '''
+"o1"
+'''
+
+[[examples]]
+title = "Missing padding is refused"
+query = '''
+RETURN BASE64_DECODE("SGVsbG8gV29ybGQ")
+'''
+error = "Query execution error: BASE64_DECODE: invalid base64"
+
+[[examples]]
+title = "null instead of a failure"
+text = "URL-safe characters, and bytes that are not text: both fail, and [[TRY]] turns that into `null`."
+query = '''
+RETURN [TRY(BASE64_DECODE("Pz8-Pg==")), TRY(BASE64_DECODE("/w==")), BASE64_DECODE(null)]
+'''
+result = '''
+[null, null, null]
+'''

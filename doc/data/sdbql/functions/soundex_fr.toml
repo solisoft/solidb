@@ -1,0 +1,106 @@
+name = "SOUNDEX_FR"
+category = "matching"
+signature = "SOUNDEX_FR(text)"
+summary = "Returns a Soundex code tuned for French names: a letter and three digits that ignore accents and silent final letters."
+see_also = ["SOUNDEX", "UNACCENT", "SIMILARITY", "LEVENSHTEIN", "COLOGNE"]
+
+description = '''
+Returns a code of four characters, a letter and three digits like [[SOUNDEX]], worked out for French spelling. Before the digits are assigned, accents are folded (`é è ê ë` to `e`, `ç` to `s`, `œ` to `oe`), one silent final letter among `t d s x z p` is dropped, and groups of letters are replaced by their sound: `eau` and `au` by `o`, `ou` by `u`, `oi` by `wa`, `ch` by `s`, `gn` by `n`, `ph` by `f`, `qu` and `ck` by `k`, `c` by `s` before `e`, `i`, `y` and by `k` elsewhere. The nasal vowels `an`, `en`, `in`, `on`, `un` (also written with `m`) each count as one sound.
+
+Plain [[SOUNDEX]] drops accented letters, so it gives `Lefèvre` and `Lefevre` two different codes, and it reads the silent `t` of `Dupont`. `SOUNDEX_FR` gives each of these pairs one code. `SOUNDEX(text, "fr")` is the same call.
+
+The digits are not those of English Soundex: `b p` are 1, `c k q` are 2, `d t` are 3, `l` is 4, `m n` are 5, `r` is 6, `g j` are 7, `s x z` are 8 and `f v` are 9. Compare its codes with each other only. As with every Soundex, equal codes mean "sounds alike", not "is the same name": rank the candidates with [[SIMILARITY]] or [[LEVENSHTEIN]] afterwards.
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, never an error. Text without a letter gives an empty string.
+- The whole text is one word and only its first four sounds count: encode each word of a full name on its own, as in the second example.
+- The first character is the first letter as written, once accents are folded: `Philippe` gives `P410` and `Filipe` gives `F410`.
+- A `c` typed without its cedilla is read as `k`: `François` gives `F618`, `Francois` gives `F612`.
+- A letter that is written but not heard still counts unless it is the last one: `Lefebvre` (`L919`) does not match `Lefèvre` (`L996`), and `Renault` (`R140`) does not match `Renaud` (`R100`).
+- The nasal vowels are coded with the digits 1 to 4, which are also the digits of `b p`, `c k q`, `d t` and `l`. `Lin` and `Lic` both give `L200`.
+- Case does not count.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The name to encode, read as a single word."
+
+[returns]
+type = "string | null"
+desc = "The code: the first letter and three digits. An empty string when `text` has no letter, `null` when `text` is not a string."
+
+[[examples]]
+title = "Lefèvre, with and without its accent"
+text = "English [[SOUNDEX]] drops the `è` and codes what is left. The French rules fold it to `e`."
+query = '''
+RETURN {
+  soundex: [SOUNDEX("Lefèvre"), SOUNDEX("Lefevre")],
+  soundex_fr: [SOUNDEX_FR("Lefèvre"), SOUNDEX_FR("Lefevre")]
+}
+'''
+result = '''
+{"soundex": ["L160", "L116"], "soundex_fr": ["L996", "L996"]}
+'''
+
+[[examples]]
+title = "Find a customer from a full name typed by ear"
+text = "Each word of both names is encoded, and the two lists of codes are compared. `Cloé Lefevre` finds Chloé Lefèvre."
+query = '''
+FOR c IN customers
+  LET stored = (FOR word IN SPLIT(c.name, " ") RETURN SOUNDEX_FR(word))
+  LET typed = (FOR word IN SPLIT(@typed, " ") RETURN SOUNDEX_FR(word))
+  FILTER stored == typed
+  RETURN c.name
+'''
+bind = '{"typed": "Cloé Lefevre"}'
+result = '''
+["Chloé Lefèvre"]
+'''
+
+[[examples]]
+title = "Silent endings and vowel groups"
+text = "One row per code. English [[SOUNDEX]] would put `Dupon` and `Morot` in rows of their own."
+query = '''
+LET names = ["Dupont", "Dupond", "Dupon", "Moreau", "Morot", "Moro", "Gauthier", "Gautier"]
+FOR name IN names
+  COLLECT code = SOUNDEX_FR(name) INTO spellings = name
+  RETURN { code, spellings }
+'''
+result = '''
+[
+  {"code": "D130", "spellings": ["Dupont", "Dupond", "Dupon"]},
+  {"code": "G360", "spellings": ["Gauthier", "Gautier"]},
+  {"code": "M600", "spellings": ["Moreau", "Morot", "Moro"]}
+]
+'''
+
+[[examples]]
+title = "What it does not catch, and what it merges"
+text = "A missing cedilla, another first letter and a silent `b` each change the code. The last pair matches for the wrong reason: the nasal `in` shares its digit with `c`."
+query = '''
+RETURN {
+  cedilla: [SOUNDEX_FR("François"), SOUNDEX_FR("Francois")],
+  first_letter: [SOUNDEX_FR("Philippe"), SOUNDEX_FR("Filipe")],
+  silent_b: [SOUNDEX_FR("Lefèvre"), SOUNDEX_FR("Lefebvre")],
+  nasal: [SOUNDEX_FR("Lin"), SOUNDEX_FR("Lic")]
+}
+'''
+result = '''
+{
+  "cedilla": ["F618", "F612"],
+  "first_letter": ["P410", "F410"],
+  "nasal": ["L200", "L200"],
+  "silent_b": ["L996", "L919"]
+}
+'''
+
+[[examples]]
+title = "What is not text, and text without letters"
+query = '''
+RETURN [SOUNDEX_FR(null), SOUNDEX_FR(42), SOUNDEX_FR("42")]
+'''
+result = '''
+[null, null, ""]
+'''

@@ -1,0 +1,138 @@
+name = "DECAY_GAUSS"
+category = "numeric"
+signature = "DECAY_GAUSS(value, origin, scale, offset, decay)"
+summary = "Scores how close a number is to an origin, from 1 down toward 0 along a bell curve."
+see_also = ["DECAY_EXP", "DECAY_LINEAR", "DISTANCE", "DATE_DIFF", "BM25"]
+
+description = '''
+Turns a distance into a score between 0 and 1, to rank rows by how near they are to an ideal value: a year, a price, a number of kilometres, an age in days.
+
+Picture a hill with a flat top. The top is centred on `origin` and reaches `offset` on each side: every `value` there scores `1`. Beyond the edge of the top the score goes down, and `scale` and `decay` fix one point of the slope: `scale` further than the edge, the score is exactly `decay`. With `DECAY_GAUSS(b.year, 2015, 30, 5, 0.5)`, books from 2010 to 2020 score `1`, and a book from 1980, thirty years before the edge, scores `0.5`.
+
+The three decay functions take the same arguments and agree on those two points. They differ in the shape of the slope, where `d` is how far `value` lies beyond the flat top:
+
+| Function | Score | Shape |
+|---|---|---|
+| `DECAY_GAUSS` | `decay ^ (d² / scale²)` | A bell: gentle next to the top, then faster and faster. `decay` to the power 4 at twice `scale`, to the power 9 at three times. |
+| [[DECAY_EXP]] | `decay ^ (d / scale)` | Steepest at the start, then a long tail: multiplied by `decay` every `scale`, never 0. |
+| [[DECAY_LINEAR]] | `1 - d × (1 - decay) / scale`, at least 0 | A straight line, exactly 0 from `scale / (1 - decay)` on. |
+
+Choose the bell when values near the ideal should all count as good and distant ones as worthless. Sort on the score, or multiply another score by it.
+'''
+
+notes = '''
+- All five arguments are required. There is no default for `offset` or `decay`.
+- Only the distance counts, not its direction: a value below `origin` scores like one the same distance above.
+- `null` is not a number: a row whose `value` is `null` or missing fails the query with `DECAY_GAUSS: argument must be a number`. Filter such rows out first, or give them a value with `??`. Inside a [[filter]], the error does not show: the row is dropped.
+- `scale` must be greater than 0, `offset` 0 or more, and `decay` strictly between 0 and 1. Each has its own message, such as `DECAY_GAUSS: decay must be between 0 and 1 (exclusive)`.
+- When `value` is an array, every member must be a number; an empty array gives `[]`.
+- The score is a float, also when it is `1.0`.
+- To score dates, turn them into numbers first: an age with [[DATE_DIFF]], or milliseconds with [[DATE_TIMESTAMP]].
+'''
+
+[[params]]
+name = "value"
+type = "number | array"
+desc = "The number to score, or an array of numbers to score one by one."
+
+[[params]]
+name = "origin"
+type = "number"
+desc = "The ideal value, where the score is 1."
+
+[[params]]
+name = "scale"
+type = "number"
+desc = "The distance beyond the flat top at which the score equals `decay`. Greater than 0."
+
+[[params]]
+name = "offset"
+type = "number"
+desc = "Half the width of the flat top: values within `offset` of `origin` score 1. `0` for no flat top."
+
+[[params]]
+name = "decay"
+type = "number"
+desc = "The score at `scale` beyond the flat top. Strictly between 0 and 1."
+
+[returns]
+type = "number | array"
+desc = "A float from 1 (at the origin) toward 0, or an array of them when `value` is an array."
+
+[[examples]]
+title = "The curve, point by point"
+text = "A flat top of 5 on each side, then a score of 0.5 at 10 beyond it, which is a distance of 15."
+query = '''
+FOR distance IN [0, 5, 10, 15, 25, 35]
+  RETURN { distance, score: ROUND(DECAY_GAUSS(distance, 0, 10, 5, 0.5), 3) }
+'''
+result = '''
+[
+  {"distance": 0, "score": 1.0},
+  {"distance": 5, "score": 1.0},
+  {"distance": 10, "score": 0.841},
+  {"distance": 15, "score": 0.5},
+  {"distance": 25, "score": 0.063},
+  {"distance": 35, "score": 0.002}
+]
+'''
+
+[[examples]]
+title = "Rank books by how close they are to 1970"
+text = "Books published from 1967 to 1973 score 1. Ten years outside that window is worth half."
+query = '''
+FOR b IN books
+  LET score = DECAY_GAUSS(b.year, 1970, 10, 3, 0.5)
+  SORT score DESC
+  LIMIT 5
+  RETURN { title: b.title, year: b.year, score: ROUND(score, 3) }
+'''
+result = '''
+[
+  {"score": 1.0, "title": "A Wizard of Earthsea", "year": 1968},
+  {"score": 0.973, "title": "Dune", "year": 1965},
+  {"score": 0.94, "title": "The Selfish Gene", "year": 1976},
+  {"score": 0.712, "title": "Cosmos", "year": 1980},
+  {"score": 0.17, "title": "Foundation", "year": 1951}
+]
+'''
+
+[[examples]]
+title = "The three shapes at the same distances"
+text = "No flat top here. All three are 1 at the origin and 0.5 at a distance of 10; they part ways before and after."
+query = '''
+FOR d IN [0, 5, 10, 20, 40]
+  RETURN {
+    distance: d,
+    gauss: ROUND(DECAY_GAUSS(d, 0, 10, 0, 0.5), 3),
+    exp: ROUND(DECAY_EXP(d, 0, 10, 0, 0.5), 3),
+    linear: ROUND(DECAY_LINEAR(d, 0, 10, 0, 0.5), 3)
+  }
+'''
+result = '''
+[
+  {"distance": 0, "exp": 1.0, "gauss": 1.0, "linear": 1.0},
+  {"distance": 5, "exp": 0.707, "gauss": 0.841, "linear": 0.75},
+  {"distance": 10, "exp": 0.5, "gauss": 0.5, "linear": 0.5},
+  {"distance": 20, "exp": 0.25, "gauss": 0.063, "linear": 0.0},
+  {"distance": 40, "exp": 0.063, "gauss": 0.0, "linear": 0.0}
+]
+'''
+
+[[examples]]
+title = "An array of values at once"
+query = '''
+RETURN DECAY_GAUSS([40, 44, 50, 60], 40, 5, 5, 0.5)
+'''
+result = '''
+[1.0, 1.0, 0.5, 0.001953125]
+'''
+
+[[examples]]
+title = "A missing value fails the query"
+text = "The sample customers have no `last_visit` field."
+query = '''
+FOR c IN customers
+  RETURN DECAY_GAUSS(c.last_visit, 0, 10, 0, 0.5)
+'''
+error = "Query execution error: DECAY_GAUSS: argument must be a number"

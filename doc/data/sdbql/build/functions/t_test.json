@@ -1,0 +1,147 @@
+{
+ "name": "T_TEST",
+ "slug": "t_test",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tests whether the means of two arrays of numbers differ more than chance would make them, by Welch's t-test.",
+ "summary_html": "Tests whether the means of two arrays of numbers differ more than chance would make them, by Welch's t-test.",
+ "signatures": [
+  {
+   "text": "T_TEST(a, b, options?)",
+   "html": "<span class=\"sg-fn\">T_TEST</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The observations of the control group, numbers; <code>null</code>s are skipped."
+  },
+  {
+   "name": "b",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The observations of the variant."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": "{ confidence: 0.95 }",
+   "desc_html": "<code>confidence</code>: the level of the interval and of <code>significant</code>, between 0 and 1."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "<code>mean_a</code>, <code>mean_b</code>, <code>difference</code>, <code>lift</code>, <code>t</code>, <code>df</code>, <code>p_value</code>, <code>confidence_interval</code> and <code>significant</code>. <code>null</code> when an array is <code>null</code>."
+ },
+ "description_html": "<p>Compares a variant <code>b</code> with a control <code>a</code> when each observation is a number: the value of an order, the time spent on a page. It returns an object:</p>\n<table><thead><tr><th>Field</th><th>Holds</th></tr></thead><tbody><tr><td><code>mean_a</code>, <code>mean_b</code></td><td>The two means.</td></tr><tr><td><code>difference</code></td><td><code>mean_b - mean_a</code>.</td></tr><tr><td><code>lift</code></td><td><code>mean_b / mean_a - 1</code>: <code>0.05</code> means the mean of <code>b</code> is 5 % higher. <code>null</code> when <code>mean_a</code> is 0.</td></tr><tr><td><code>t</code></td><td>The t statistic.</td></tr><tr><td><code>df</code></td><td>The degrees of freedom of the Welch-Satterthwaite formula, a fraction in general.</td></tr><tr><td><code>p_value</code></td><td>The two-sided p-value: how likely a difference of means at least this large would be if both groups came from the same mean.</td></tr><tr><td><code>confidence_interval</code></td><td><code>[low, high]</code>, the interval of <code>difference</code> at the confidence level.</td></tr><tr><td><code>significant</code></td><td><code>true</code> when <code>p_value</code> is below <code>1 - confidence</code>.</td></tr></tbody></table>\n<p>Welch's test does not assume that the two groups have the same variance, which makes it the safe default when comparing an experiment's arms; it is what R's <code>t.test</code> runs unless told otherwise. Each group's variance is the sample variance, as <a class=\"ref\" href=\"/docs/sdbql/functions/variance_sample\"><code>VARIANCE_SAMPLE</code></a> computes it. The confidence level is 0.95 unless <code>options</code> says otherwise: <code>{ confidence: 0.99 }</code>. It changes the interval and the threshold of <code>significant</code>, not the p-value.</p>\n<p><code>null</code>s in the arrays are skipped. When neither group varies, <code>t</code>, <code>df</code>, <code>p_value</code> and the interval are <code>null</code> and <code>significant</code> is <code>false</code>, even when the two means differ.</p>",
+ "notes_html": "<ul><li><code>null</code> in place of either array gives <code>null</code>. Anything else that is not an array of numbers fails with <code>T_TEST: a is an array of numbers</code> (or <code>b</code>): text or a boolean in an array is refused, not skipped.</li><li>Each group needs two numbers once its <code>null</code>s are skipped: <code>T_TEST: each group needs at least 2 numbers (1 and 2 given)</code>.</li><li><code>options</code> is an object with one key, <code>confidence</code>, a number strictly between 0 and 1. Another key fails with <code>T_TEST: unknown option 'level' (known: confidence)</code>; a level of 0 or 1 with <code>T_TEST: option 'confidence' is a number between 0 and 1, such as 0.95</code>.</li><li>The test compares means. A few very large values move a mean far, and a skewed metric such as revenue per visitor needs many observations before the t-test can be trusted. Look at <a class=\"ref\" href=\"/docs/sdbql/functions/median\"><code>MEDIAN</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/skewness\"><code>SKEWNESS</code></a> of each group as well.</li><li>The p-value is two-sided. Read the sign of <code>difference</code> for the direction.</li><li>The function reads two arrays: take them from subqueries, one per group. There is no aggregate form.</li></ul>",
+ "examples": [
+  {
+   "title": "Did the new layout raise the time on page",
+   "text_html": "<p>Five sessions in each group. The difference of 0.72 is unlikely to be chance.</p>",
+   "query": "RETURN T_TEST([19.7, 20.1, 20.3, 19.9, 20.4], [20.6, 20.9, 20.5, 21.2, 20.8])",
+   "bind": [],
+   "result": "{\n  \"confidence_interval\": [0.31123358954989916, 1.1287664104500985],\n  \"df\": 7.984128269495503,\n  \"difference\": 0.7199999999999989,\n  \"lift\": 0.03585657370517925,\n  \"mean_a\": 20.080000000000002,\n  \"mean_b\": 20.8,\n  \"p_value\": 0.003632478217214379,\n  \"significant\": true,\n  \"t\": 4.063195065478318\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "At 99 % confidence",
+   "text_html": "<p>The interval widens; the p-value stays the same.</p>",
+   "query": "LET r = T_TEST([19.7, 20.1, 20.3, 19.9, 20.4], [20.6, 20.9, 20.5, 21.2, 20.8], { confidence: 0.99 })\nRETURN { p_value: ROUND(r.p_value, 4), interval: [ROUND(r.confidence_interval[0], 3), ROUND(r.confidence_interval[1], 3)], significant: r.significant }",
+   "bind": [],
+   "result": "{\"interval\": [0.125, 1.315], \"p_value\": 0.0036, \"significant\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Order values of two stores",
+   "text_html": "<p>One subquery per group. Paris's orders are larger on average, but they vary too much, and there are too few of them, for the difference to be significant.</p>",
+   "query": "LET berlin = (FOR o IN orders FILTER o.store == \"berlin\" RETURN o.total)\nLET paris = (FOR o IN orders FILTER o.store == \"paris\" RETURN o.total)\nLET r = T_TEST(berlin, paris)\nRETURN { berlin: ROUND(r.mean_a, 2), paris: ROUND(r.mean_b, 2), p_value: ROUND(r.p_value, 3), significant: r.significant }",
+   "bind": [],
+   "result": "{\"berlin\": 14.23, \"p_value\": 0.67, \"paris\": 21.4, \"significant\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Groups that do not vary",
+   "text_html": "<p>The means differ by 1, but with no spread in either group there is no t and no p-value.</p>",
+   "query": "LET r = T_TEST([1, 1], [2, 2])\nRETURN { difference: r.difference, t: r.t, p_value: r.p_value, significant: r.significant }",
+   "bind": [],
+   "result": "{\"difference\": 1.0, \"p_value\": null, \"significant\": false, \"t\": null}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A group of one",
+   "text_html": "",
+   "query": "RETURN T_TEST([20.1], [20.6, 20.9])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: T_TEST: each group needs at least 2 numbers (1 and 2 given)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PROPORTION_TEST",
+   "href": "/docs/sdbql/functions/proportion_test",
+   "summary": "Tests whether two conversion rates differ more than chance would make them, and returns the rates, their difference, the p-value and a confidence interval.",
+   "summary_html": "Tests whether two conversion rates differ more than chance would make them, and returns the rates, their difference, the p-value and a confidence interval."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "STDDEV_SAMPLE",
+   "href": "/docs/sdbql/functions/stddev_sample",
+   "summary": "Returns the sample standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the sample standard deviation of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "VARIANCE_SAMPLE",
+   "href": "/docs/sdbql/functions/variance_sample",
+   "summary": "Returns the sample variance of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the sample variance of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "SUM",
+  "href": "/docs/sdbql/functions/sum"
+ },
+ "next": {
+  "name": "VARIANCE",
+  "href": "/docs/sdbql/functions/variance"
+ }
+}

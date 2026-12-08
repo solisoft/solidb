@@ -1,0 +1,111 @@
+name = "JSON_PATCH"
+category = "json"
+signature = "JSON_PATCH(document, operations)"
+summary = "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value."
+since = "3.3.0"
+see_also = ["MERGE_PATCH", "JSON_POINTER", "TRY", "MERGE", "UNSET"]
+
+description = '''
+Returns `document` after the `operations` have been applied one after the other. Each operation is an object with an `op` and a `path`, an RFC 6901 pointer such as `/lines/0/qty`:
+
+| `op` | Other keys | Does |
+|------|------------|------|
+| `add` | `value` | Sets the key, or inserts into an array at that index; `/-` appends to an array. |
+| `remove` | | Removes the key or the array member. |
+| `replace` | `value` | Replaces a value that exists. |
+| `move` | `from` | Removes the value at `from` and adds it at `path`. |
+| `copy` | `from` | Adds a copy of the value at `from` at `path`. |
+| `test` | `value` | Checks that the value at `path` equals `value`. |
+
+The patch is all or nothing: when an operation fails, the query fails and names it (`operation 1 (...)`); no partial result comes back. A failed `test`, a `replace` or `remove` on a path that does not exist, an `add` under a parent that does not exist, an unknown `op` and a path without its leading `/` are all failures. Wrap the call in [[TRY]] to get `null` instead.
+
+Use it when the change arrives as a JSON Patch, from a client or another service, or when it must be guarded by `test`. To merge a partial object into a document, [[MERGE_PATCH]] is shorter. `document` is not changed in storage: write the result with [[replace]] or [[update]].
+'''
+
+notes = '''
+- `null` for `document` gives `null`. Any other value is patched, a string included: `JSON_PATCH("str", [])` is `"str"`.
+- An empty `operations` array returns `document` unchanged.
+- `add` or `replace` with the path `""` replaces the whole document with `value`.
+- In a path, `~1` stands for `/` and `~0` for `~`, as in [[JSON_POINTER]].
+- An array index past the end fails, except `-`, which appends.
+- `operations` must be an array: a single operation object fails with `JSON_PATCH: the operations are an array, like [{op: "replace", path: "/a", value: 1}]`. An operation without the `value` or `from` it needs fails and names the missing field.
+'''
+
+[[params]]
+name = "document"
+type = "any"
+desc = "The value to patch, usually an object."
+
+[[params]]
+name = "operations"
+type = "array"
+desc = "The RFC 6902 operations, applied in order."
+
+[returns]
+type = "any"
+desc = "The patched value. `null` when `document` is `null`."
+
+[[examples]]
+title = "Replace, append and remove"
+query = '''
+RETURN JSON_PATCH({ a: 1, b: { c: [1, 2] }, d: "x" }, [
+  { op: "replace", path: "/a", value: 2 },
+  { op: "add", path: "/b/c/-", value: 3 },
+  { op: "remove", path: "/d" }
+])
+'''
+result = '''
+{"a": 2, "b": {"c": [1, 2, 3]}}
+'''
+
+[[examples]]
+title = "Copy, move and test"
+text = "`copy` duplicates a value, `move` renames a key, `test` checks a value before the patch is accepted."
+query = '''
+RETURN JSON_PATCH({ name: "Ada", city: "Lyon" }, [
+  { op: "test", path: "/city", value: "Lyon" },
+  { op: "copy", from: "/city", path: "/billing_city" },
+  { op: "move", from: "/name", path: "/full_name" }
+])
+'''
+result = '''
+{"billing_city": "Lyon", "city": "Lyon", "full_name": "Ada"}
+'''
+
+[[examples]]
+title = "Patch fields of a stored customer"
+text = "Ada's tags: the first one is replaced and a new one inserted at the front."
+query = '''
+FOR c IN customers
+  FILTER c._key == "ada"
+  RETURN JSON_PATCH(KEEP(c, "name", "tags"), [
+    { op: "replace", path: "/tags/0", value: "premium" },
+    { op: "add", path: "/tags/0", value: "2024" }
+  ])
+'''
+result = '''
+[
+  {"name": "Ada Morel", "tags": ["2024", "premium", "newsletter"]}
+]
+'''
+
+[[examples]]
+title = "A failed test stops the whole patch"
+text = "The first operation succeeded, but nothing comes back: the query fails and names the operation."
+query = '''
+RETURN JSON_PATCH({ a: 1 }, [
+  { op: "add", path: "/b", value: 2 },
+  { op: "test", path: "/a", value: 9 }
+])
+'''
+error = "Query execution error: JSON_PATCH: operation 1 ({\"op\":\"test\",\"path\":\"/a\",\"value\":9}): Test operation failed"
+
+[[examples]]
+title = "null instead of a failure"
+text = "[[TRY]] turns the failure into `null`, so the query goes on."
+query = '''
+RETURN TRY(JSON_PATCH({ a: 1 }, [{ op: "replace", path: "/missing", value: 2 }]))
+'''
+result = '''
+null
+'''

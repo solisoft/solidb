@@ -18,6 +18,10 @@ class DocsController < Controller
             page = page.gsub("/", "-")
         end
 
+        # The SDBQL reference's old pages moved under /docs/sdbql.
+        moved_to = this.moved_pages()[page]
+        return {"status": 301, "headers": {"Location": moved_to}, "body": ""} unless moved_to.nil?
+
         return this.not_found() unless this.valid_pages().includes?(page)
 
         title = this.titles()[page] ?? this.titleize(page)
@@ -53,6 +57,16 @@ class DocsController < Controller
             "back_href": "/docs",
             "back_label": "Back to the docs"
         }, {"status": 404})
+    end
+
+    # Old page slug -> new path, for the pages the SDBQL reference replaced
+    # (data/sdbql/redirects.toml, compiled by tools/sdbql_docs.py). An anchor
+    # never reaches the server: the page it lands on maps it (sdbql/page view).
+    def moved_pages
+        source = File.read("data/sdbql/build/redirects.json") rescue nil
+        return {} if source.nil?
+
+        return json_parse(source)["pages"]
     end
 
     # Curated titles (everything else falls back to titleize()).
@@ -104,12 +118,8 @@ class DocsController < Controller
             "scripting", "scripting-core", "scripting-database", "scripting-development",
             "scripting-files", "scripting-management", "scripting-services", "scripting-streams",
             "scripting-tutorial-crud", "scripting-tutorial-testing", "scripting-utils",
-            "scripting-validation", "scripting-ws", "sdbql", "sdbql-aggregations",
-            "sdbql-benchmarks", "sdbql-cte", "sdbql-functions-array", "sdbql-functions-crypto",
-            "sdbql-functions-date", "sdbql-functions-geo", "sdbql-functions-misc",
-            "sdbql-functions-numeric", "sdbql-functions-search", "sdbql-functions-string",
-            "sdbql-functions-vector", "sdbql-graphs", "sdbql-mutations", "sdbql-operators",
-            "sdbql-syntax", "security", "sharding", "sql", "storage-engine", "streams", "timeseries", "tooling",
+            "scripting-validation", "scripting-ws",
+            "security", "sharding", "sql", "storage-engine", "streams", "timeseries", "tooling",
             "zones",
             "transactions", "triggers", "vector-search", "views", "changelog", "getting-started-changelog"]
     end

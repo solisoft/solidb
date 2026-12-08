@@ -1,0 +1,105 @@
+name = "ROW_NUMBER"
+category = "window"
+signature = "ROW_NUMBER() OVER (PARTITION BY …? ORDER BY …?)"
+summary = "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row."
+forms = ["window"]
+see_also = ["RANK", "DENSE_RANK", "NTILE", "COUNT"]
+
+description = '''
+`ROW_NUMBER() OVER (…)` gives each row its position in its partition: `1` for the first row in the `ORDER BY` of the window, then `2`, `3` and so on. Every row gets its own number, also when rows tie on the `ORDER BY` value; rows that tie keep the order they arrived in. [[RANK]] and [[DENSE_RANK]] give tied rows the same number.
+
+`PARTITION BY` restarts the numbering for each group of rows; without it, the whole result is one partition. Without `ORDER BY`, the rows are numbered in the order they come: after the query's `SORT` when there is no `QUALIFY`.
+
+Its classic use is "the first `n` rows of each group": the most expensive book of each genre, the latest order of each customer. Number the rows, then keep those numbered up to `n` with `QUALIFY`, or with a `LET` and a `FILTER`. See [[window-functions]].
+'''
+
+notes = '''
+- A window function written directly in a `FILTER` is not an error but keeps no row: `FILTER ROW_NUMBER() OVER (…) <= 2` returns `[]`. Use `QUALIFY`, or a `LET` that the `FILTER` reads.
+- `ROW_NUMBER` exists only with `OVER`: `RETURN ROW_NUMBER()` fails with `Unknown function: ROW_NUMBER`. Arguments are ignored: `ROW_NUMBER(7) OVER ()` numbers from 1.
+- Windows are computed before `LIMIT`: after `LIMIT 2, 2`, the numbers are `3` and `4`, not `1` and `2`.
+- A frame (`ROWS BETWEEN …`) is accepted and ignored.
+- On a columnar collection, `LET n = ROW_NUMBER() OVER (PARTITION BY … ORDER BY …) FILTER n <= k` reads only the rows that can be among the first `k` of their partition.
+'''
+
+[returns]
+type = "number"
+desc = "The row's position in its partition, from `1`."
+
+[[examples]]
+title = "Books from the most expensive"
+query = '''
+FOR b IN books
+  SORT b.price DESC
+  LIMIT 4
+  RETURN { title: b.title, price: b.price, n: ROW_NUMBER() OVER (ORDER BY b.price DESC) }
+'''
+result = '''
+[
+  {"n": 1, "price": 16.5, "title": "SPQR"},
+  {"n": 2, "price": 14.0, "title": "Sapiens"},
+  {"n": 3, "price": 12.9, "title": "Dune"},
+  {"n": 4, "price": 11.9, "title": "Cosmos"}
+]
+'''
+
+[[examples]]
+title = "The most expensive book of each genre"
+text = "`PARTITION BY` restarts the numbering for each genre; `QUALIFY` keeps the rows numbered `1`."
+query = '''
+FOR b IN books
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY b.genre ORDER BY b.price DESC) == 1
+  SORT b.genre
+  RETURN { genre: b.genre, title: b.title, price: b.price }
+'''
+result = '''
+[
+  {"genre": "fantasy", "price": 10.5, "title": "The Hobbit"},
+  {"genre": "history", "price": 16.5, "title": "SPQR"},
+  {"genre": "science", "price": 11.9, "title": "Cosmos"},
+  {"genre": "science fiction", "price": 12.9, "title": "Dune"}
+]
+'''
+
+[[examples]]
+title = "Ties: ROW_NUMBER, RANK and DENSE_RANK side by side"
+text = "Ben, Chloé and Emma each have two orders. `ROW_NUMBER` still numbers them 2, 3, 4, in the order the rows come."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer WITH COUNT INTO orders
+  SORT orders DESC, customer
+  RETURN {
+    customer,
+    orders,
+    row: ROW_NUMBER() OVER (ORDER BY orders DESC),
+    rank: RANK() OVER (ORDER BY orders DESC),
+    dense: DENSE_RANK() OVER (ORDER BY orders DESC)
+  }
+'''
+result = '''
+[
+  {"customer": "ada", "dense": 1, "orders": 3, "rank": 1, "row": 1},
+  {"customer": "ben", "dense": 2, "orders": 2, "rank": 2, "row": 2},
+  {"customer": "chloe", "dense": 2, "orders": 2, "rank": 2, "row": 3},
+  {"customer": "emma", "dense": 2, "orders": 2, "rank": 2, "row": 4},
+  {"customer": "dmitri", "dense": 3, "orders": 1, "rank": 5, "row": 5}
+]
+'''
+
+[[examples]]
+title = "In a FILTER, a window keeps nothing"
+text = "No error, no row. The `LET` form below it works."
+query = '''
+RETURN {
+  in_filter: (FOR b IN books FILTER ROW_NUMBER() OVER (ORDER BY b.price DESC) <= 2 RETURN b.title),
+  with_let: (
+    FOR b IN books
+      LET n = ROW_NUMBER() OVER (ORDER BY b.price DESC)
+      FILTER n <= 2
+      SORT n
+      RETURN b.title
+  )
+}
+'''
+result = '''
+{"in_filter": [], "with_let": ["SPQR", "Sapiens"]}
+'''

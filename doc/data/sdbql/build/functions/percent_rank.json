@@ -1,0 +1,101 @@
+{
+ "name": "PERCENT_RANK",
+ "slug": "percent_rank",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": null,
+ "summary": "Returns the relative rank of each row in its partition, from 0 for the first to 1 for the last.",
+ "summary_html": "Returns the relative rank of each row in its partition, from 0 for the first to 1 for the last.",
+ "signatures": [
+  {
+   "text": "PERCENT_RANK() OVER (PARTITION BY …? ORDER BY …)",
+   "html": "<span class=\"sg-fn\">PERCENT_RANK</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-kw\">PARTITION</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "number",
+  "desc_html": "A float from <code>0.0</code> to <code>1.0</code>."
+ },
+ "description_html": "<p><code>PERCENT_RANK() OVER (ORDER BY …)</code> is <code>(rank - 1) / (rows - 1)</code>, where <code>rank</code> is the row's <a class=\"ref\" href=\"/docs/sdbql/functions/rank\"><code>RANK</code></a> and <code>rows</code> the number of rows of its partition. The first row gets <code>0.0</code>, the last <code>1.0</code>, and the others fall evenly between. Tied rows share the value of their rank.</p>\n<p>Read it as \"the share of the other rows that come before this one\": <code>0.25</code> means a quarter of the other rows rank ahead. It is a float, always.</p>\n<p>A partition of one row gives <code>0.0</code>. Without <code>ORDER BY</code>, every row ties with every other and gets <code>0.0</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/cume_dist\"><code>CUME_DIST</code></a> counts the row itself and its peers instead, so it never gives <code>0</code>. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li><code>PERCENT_RANK</code> exists only with <code>OVER</code>: <code>RETURN PERCENT_RANK()</code> fails with <code>Unknown function: PERCENT_RANK</code>. Arguments and a frame are ignored.</li><li>The result is a binary float: <code>1 / 3</code> comes back as <code>0.3333333333333333</code>. Round it for display with <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a>.</li><li>To find the value at a given share of the rows, rather than the share of a given row, use <a class=\"ref\" href=\"/docs/sdbql/functions/percentile\"><code>PERCENTILE</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/median\"><code>MEDIAN</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Where each paid order stands among the paid orders",
+   "text_html": "<p>Six rows: each one is a fifth further than the one before.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status == \"paid\"\n  SORT o.total\n  RETURN { order: o._key, total: o.total, pct: ROUND(PERCENT_RANK() OVER (ORDER BY o.total), 3) }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o9\", \"pct\": 0.0, \"total\": 0.1},\n  {\"order\": \"o10\", \"pct\": 0.2, \"total\": 0.2},\n  {\"order\": \"o3\", \"pct\": 0.4, \"total\": 21.4},\n  {\"order\": \"o7\", \"pct\": 0.6, \"total\": 25.8},\n  {\"order\": \"o1\", \"pct\": 0.8, \"total\": 32.3},\n  {\"order\": \"o5\", \"pct\": 1.0, \"total\": 47.6}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Ties share their rank's value",
+   "text_html": "<p>Five customers: ranks 1, 2, 2, 2, 5 give <code>0</code>, <code>0.25</code> three times, then <code>1</code>. <code>CUME_DIST</code> counts the peers too.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer WITH COUNT INTO orders\n  SORT orders DESC, customer\n  RETURN {\n    customer,\n    orders,\n    rank: RANK() OVER (ORDER BY orders DESC),\n    pct: PERCENT_RANK() OVER (ORDER BY orders DESC),\n    cume: CUME_DIST() OVER (ORDER BY orders DESC)\n  }",
+   "bind": [],
+   "result": "[\n  {\"cume\": 0.2, \"customer\": \"ada\", \"orders\": 3, \"pct\": 0.0, \"rank\": 1},\n  {\"cume\": 0.8, \"customer\": \"ben\", \"orders\": 2, \"pct\": 0.25, \"rank\": 2},\n  {\"cume\": 0.8, \"customer\": \"chloe\", \"orders\": 2, \"pct\": 0.25, \"rank\": 2},\n  {\"cume\": 0.8, \"customer\": \"emma\", \"orders\": 2, \"pct\": 0.25, \"rank\": 2},\n  {\"cume\": 1.0, \"customer\": \"dmitri\", \"orders\": 1, \"pct\": 1.0, \"rank\": 5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "One row, or no ORDER BY, gives 0",
+   "text_html": "<p>Madrid has one order; the second column has no <code>ORDER BY</code>.</p>",
+   "query": "FOR o IN orders\n  FILTER o.store IN [\"madrid\", \"lyon\"]\n  SORT o.store, o.total\n  RETURN {\n    store: o.store,\n    total: o.total,\n    pct: PERCENT_RANK() OVER (PARTITION BY o.store ORDER BY o.total),\n    unordered: PERCENT_RANK() OVER (PARTITION BY o.store)\n  }",
+   "bind": [],
+   "result": "[\n  {\"pct\": 0.0, \"store\": \"lyon\", \"total\": 14.0, \"unordered\": 0.0},\n  {\"pct\": 1.0, \"store\": \"lyon\", \"total\": 32.3, \"unordered\": 0.0},\n  {\"pct\": 0.0, \"store\": \"madrid\", \"total\": 8.9, \"unordered\": 0.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CUME_DIST",
+   "href": "/docs/sdbql/functions/cume_dist",
+   "summary": "Returns the share of the partition's rows that come before or tie with each row.",
+   "summary_html": "Returns the share of the partition's rows that come before or tie with each row."
+  },
+  {
+   "name": "RANK",
+   "href": "/docs/sdbql/functions/rank",
+   "summary": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving gaps after them.",
+   "summary_html": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving gaps after them."
+  },
+  {
+   "name": "NTILE",
+   "href": "/docs/sdbql/functions/ntile",
+   "summary": "Splits each partition into buckets groups of nearly equal size, in window order, and returns the group number of each row.",
+   "summary_html": "Splits each partition into <code>buckets</code> groups of nearly equal size, in window order, and returns the group number of each row."
+  },
+  {
+   "name": "PERCENTILE",
+   "href": "/docs/sdbql/functions/percentile",
+   "summary": "Returns the value that p percent of the numbers of an array or of a group do not exceed.",
+   "summary_html": "Returns the value that <code>p</code> percent of the numbers of an array or of a group do not exceed."
+  }
+ ],
+ "prev": {
+  "name": "NTILE",
+  "href": "/docs/sdbql/functions/ntile"
+ },
+ "next": {
+  "name": "RANK",
+  "href": "/docs/sdbql/functions/rank"
+ }
+}

@@ -1,0 +1,102 @@
+name = "RERANK"
+category = "search"
+signature = "RERANK(query, docs, options?)"
+summary = "Reorders an array of documents by how many words of a query their text holds, or by an LLM's judgement."
+see_also = ["HYBRID_SEARCH", "FULLTEXT", "VECTOR_SEARCH", "BM25"]
+
+description = '''
+Returns the documents of `docs` in a new order, most relevant to `query` first, cut to `limit` when one is given. The documents themselves are returned unchanged; no score is added.
+
+In the default `"lexical"` mode, a document's relevance is the number of words of its text that are also words of the query: both are cut at punctuation, lowercased, and words shorter than 3 letters are dropped. Every occurrence counts, so a text that says *the* four times gains 4 from a query with *the* in it, and there is no stemming. Documents with the same count keep their input order, so the order of the search that found them breaks the ties.
+
+The text of a document is `field` when you give it (a dotted path, such as `"doc.body"` for a hit of [[FULLTEXT]]). Without `field`, it is the first non-empty text among `content`, `text`, `summary`, `body`, `title`, then the same under `doc`, then the whole document written as JSON.
+
+In `"llm"` mode, the texts (500 characters of each) are sent to the database's chat provider, which answers with the order. When there is no provider, or its answer cannot be read, the function falls back to the lexical order without an error, so it always answers. Use `RERANK` as the last step of a retrieval: fetch candidates with [[VECTOR_SEARCH]] or [[HYBRID_SEARCH]], then keep the best few.
+'''
+
+notes = '''
+- `query` must be a string (`RERANK: query must be a string`), and `docs` an array (`RERANK: docs must be an array`). An empty `docs` gives `[]`.
+- `options` accepts `mode`, `field`, `limit`, `provider` and `model` only: another key fails with `RERANK: unknown option 'top'`. A `mode` other than `"lexical"` or `"llm"` fails with `RERANK: unknown mode 'foo' (expected 'lexical' or 'llm')`. `limit` must be a non-negative integer.
+- The LLM fallback is silent in the query result; the server logs it as a warning.
+- Lexical mode counts words, it does not weigh them: a common word counts as much as a rare one. For a weighted relevance, sort by [[BM25]] instead.
+'''
+
+[[params]]
+name = "query"
+type = "string"
+desc = "The question or the words to rank by."
+
+[[params]]
+name = "docs"
+type = "array"
+desc = "The documents or hits to reorder."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`mode`: `\"lexical\"` (default) or `\"llm\"`; `field`: the dotted path of the text; `limit`: how many to keep; `provider` and `model`: the chat model of `\"llm\"` mode."
+
+[returns]
+type = "array"
+desc = "The same documents, most relevant first, at most `limit` of them."
+
+[[examples]]
+title = "Reorder by the words of the query"
+text = "The text is found in `body`, the first of the usual field names the documents have."
+query = '''
+RETURN RERANK("empire history", [
+  { title: "a", body: "a history of things" },
+  { title: "b", body: "the empire and its history" },
+  { title: "c", body: "nothing to see" }
+])[*].title
+'''
+result = '''
+["b", "a", "c"]
+'''
+
+[[examples]]
+title = "Rerank the hits of a fulltext search"
+text = "The hits hold their text under `doc`, so `field` names `doc.description`."
+query = '''
+LET hits = FULLTEXT("books", "description", "journey world")
+RETURN {
+  fulltext: hits[*].doc.title,
+  reranked: RERANK("a journey through space", hits, { field: "doc.description", limit: 2 })[*].doc.title
+}
+'''
+result = '''
+{
+  "fulltext": ["Cosmos", "A Wizard of Earthsea", "Sapiens", "The Hobbit"],
+  "reranked": ["Cosmos", "The Hobbit"]
+}
+'''
+
+[[examples]]
+title = "Every occurrence counts, common words too"
+text = "SPQR, the only book that says both *history* and *empire*, counts 2. Sapiens counts 4 (*the* three times, *history* once), Foundation 3 (*the* twice, *empire* once). Dune and Earthsea, which say *the* twice, tie with SPQR and come before it in the input, so the limit cuts SPQR."
+query = '''
+LET books = (FOR b IN books SORT b._key RETURN KEEP(b, "_key", "description"))
+RETURN RERANK("the history of the empire", books, { field: "description", limit: 4 })[*]._key
+'''
+result = '''
+["sapiens", "foundation", "dune", "earthsea"]
+'''
+
+[[examples]]
+title = "LLM mode without a provider"
+text = "The docs server has no chat provider: the call falls back to the lexical order and answers as above."
+query = '''
+LET books = (FOR b IN books SORT b._key RETURN KEEP(b, "_key", "description"))
+RETURN RERANK("the history of the empire", books, { field: "description", limit: 4, mode: "llm" })[*]._key
+'''
+result = '''
+["sapiens", "foundation", "dune", "earthsea"]
+'''
+
+[[examples]]
+title = "An option it does not know"
+query = '''
+RETURN RERANK("empire", [{ body: "empire" }], { top: 1 })
+'''
+error = "RERANK: unknown option 'top'"

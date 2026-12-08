@@ -1,0 +1,163 @@
+name = "DATE_DIFF"
+category = "date"
+signature = "DATE_DIFF(date1, date2, unit?, asFloat?, timezone1?, timezone2?)"
+summary = "Returns how much time separates two dates, counted in a unit."
+see_also = ["DATE_ADD", "DATE_AGE", "DATE_BUSINESS_DAYS", "DATE_COMPARE", "DURATION"]
+
+description = '''
+Counts the `unit`s from `date1` to `date2`: positive when `date2` is later, negative when it is earlier. Without a `unit` it counts days. The result is a whole number, cut toward zero; pass `true` as `asFloat` to keep the fraction.
+
+Weeks, days and smaller units measure elapsed time, not boundaries crossed. From Monday 10:12 to Tuesday 09:03 there are `0` days, because 24 hours have not passed. To count calendar days, cut both dates with [[DATE_TRUNC]] first. Months and years count whole calendar months: a month is complete on the same day of the next month, or on its last day when it is shorter. A year is twelve months.
+
+| Unit | Accepted spellings |
+|------|--------------------|
+| year | `"y"`, `"year"`, `"years"` |
+| month | `"m"`, `"month"`, `"months"` |
+| week | `"w"`, `"week"`, `"weeks"` |
+| day | `"d"`, `"day"`, `"days"` |
+| hour | `"h"`, `"hour"`, `"hours"` |
+| minute | `"i"`, `"minute"`, `"minutes"` |
+| second | `"s"`, `"second"`, `"seconds"` |
+| millisecond | `"f"`, `"ms"`, `"millisecond"`, `"milliseconds"` |
+
+Units are not case-sensitive. `"m"` is a month; a minute is `"i"`.
+
+With a time zone, years, months, weeks and days are counted between the local clock times of the two dates, so a day that lasts 25 hours in that zone is still one day. Hours and smaller units always measure the time that really passed.
+'''
+
+notes = '''
+- `null` for `date1` or `date2` gives `null`. `null` for `unit` counts days, and `null` for `asFloat` is `false`.
+- A date that cannot be read fails the query: `Invalid date string 'soon'`.
+- `asFloat` must be a boolean: `DATE_DIFF(a, b, "day", 1)` fails with `DATE_DIFF: asFloat must be a boolean`.
+- With `asFloat`, the result is a float even when it is whole: `24.0`, not `24`.
+- With `asFloat`, the fraction of a month is the share of the month in progress, so half of February and half of March are not the same number of days. A fraction of a year is the months, fraction included, divided by 12.
+- `timezone2` is the zone of `date2`; left out, it is `timezone1`. Two different zones compare two local clocks: the same instant read in Paris and in New York is a quarter of a day apart.
+- There is no quarter unit: count months and divide by 3.
+- A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.
+- For a difference split into years, months and days, use [[DATE_AGE]]. For working days, use [[DATE_BUSINESS_DAYS]].
+- The count goes from `date1` to `date2`, as in AQL. MySQL's `DATEDIFF(a, b)` is `a - b`, the other way round, and both it and SQL Server's `DATEDIFF(day, a, b)` count the midnights crossed: they give 1 from Monday 10:12 to Tuesday 09:03, where this gives 0.
+'''
+
+[[params]]
+name = "date1"
+type = "string | number"
+desc = 'Where to count from. An ISO 8601 date (`"2024-03-10"`, `"2024-03-10T08:00:00Z"`) or a Unix timestamp in milliseconds.'
+
+[[params]]
+name = "date2"
+type = "string | number"
+desc = "Where to count to, in the same forms."
+
+[[params]]
+name = "unit"
+type = "string"
+optional = true
+default = '"day"'
+desc = "One of the units in the table above."
+
+[[params]]
+name = "asFloat"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to keep the fraction instead of cutting the result to a whole number."
+
+[[params]]
+name = "timezone1"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = 'An IANA time zone name, such as `"Europe/Paris"`: the zone in which `date1` is read as a local time.'
+
+[[params]]
+name = "timezone2"
+type = "string"
+optional = true
+default = "timezone1"
+desc = "The zone in which `date2` is read as a local time."
+
+[returns]
+type = "number | null"
+desc = "The count of units, negative when `date2` is before `date1`. `null` when either date is `null`."
+
+[[examples]]
+title = "Days between two dates, in both directions"
+query = '''
+RETURN [DATE_DIFF("2024-11-04", "2024-12-06"), DATE_DIFF("2024-12-06", "2024-11-04")]
+'''
+result = '''
+[32, -32]
+'''
+
+[[examples]]
+title = "Days from signing up to the first order"
+text = "Farid has not ordered yet: his first order is `null`, and so is the difference."
+query = '''
+FOR c IN customers
+  LET first = MIN(FOR o IN orders FILTER o.customer == c._key RETURN o.placed_at)
+  SORT c.name
+  RETURN { name: c.name, days_to_first_order: DATE_DIFF(c.joined_at, first, "day") }
+'''
+result = '''
+[
+  {"days_to_first_order": 601, "name": "Ada Morel"},
+  {"days_to_first_order": 491, "name": "Ben Okafor"},
+  {"days_to_first_order": 718, "name": "Chloé Lefèvre"},
+  {"days_to_first_order": 327, "name": "Dmitri Petrov"},
+  {"days_to_first_order": 189, "name": "Emma Schmidt"},
+  {"days_to_first_order": null, "name": "Farid Haddad"}
+]
+'''
+
+[[examples]]
+title = "The next morning is not yet a day later"
+text = "Less than 24 hours separate these two dates. Cut both to the day to count the midnights between them."
+query = '''
+LET a = "2024-11-04T10:12:00Z"
+LET b = "2024-11-05T09:03:00Z"
+RETURN {
+  days: DATE_DIFF(a, b, "day"),
+  as_float: DATE_DIFF(a, b, "day", true),
+  hours: DATE_DIFF(a, b, "hour"),
+  calendar_days: DATE_DIFF(DATE_TRUNC(a, "day"), DATE_TRUNC(b, "day"), "day")
+}
+'''
+result = '''
+{"as_float": 0.9520833333333333, "calendar_days": 1, "days": 0, "hours": 22}
+'''
+
+[[examples]]
+title = "Months and years are calendar units"
+text = "31 January to 29 February is a whole month. New Year's Eve to New Year's Day is not a year, and someone born on 29 February 2000 is still 23 the day before the birthday."
+query = '''
+RETURN {
+  jan_31_to_feb_29: DATE_DIFF("2024-01-31", "2024-02-29", "month"),
+  over_new_year: DATE_DIFF("2023-12-31", "2024-01-01", "year"),
+  leap_birthday: DATE_DIFF("2000-02-29", "2024-02-28", "year"),
+  month_and_a_half: DATE_DIFF("2024-01-15", "2024-03-01", "month", true)
+}
+'''
+result = '''
+{
+  "jan_31_to_feb_29": 1,
+  "leap_birthday": 23,
+  "month_and_a_half": 1.5172413793103448,
+  "over_new_year": 0
+}
+'''
+
+[[examples]]
+title = "Across a clock change, local days and elapsed hours differ"
+text = "Paris moves to summer time on 31 March 2024. From noon UTC to noon UTC, 24 hours pass, but the clock in Paris goes from 13:00 to 14:00 the next day."
+query = '''
+LET a = "2024-03-30T12:00:00Z"
+LET b = "2024-03-31T12:00:00Z"
+RETURN {
+  utc_days: DATE_DIFF(a, b, "day", true),
+  paris_days: DATE_DIFF(a, b, "day", true, "Europe/Paris"),
+  paris_hours: DATE_DIFF(a, b, "hour", true, "Europe/Paris")
+}
+'''
+result = '''
+{"paris_days": 1.0416666666666667, "paris_hours": 24.0, "utc_days": 1.0}
+'''

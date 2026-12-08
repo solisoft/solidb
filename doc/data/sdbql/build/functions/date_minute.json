@@ -1,0 +1,136 @@
+{
+ "name": "DATE_MINUTE",
+ "slug": "date_minute",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the minute of a date within its hour, from 0 to 59.",
+ "summary_html": "Returns the minute of a date within its hour, from 0 to 59.",
+ "signatures": [
+  {
+   "text": "DATE_MINUTE(date, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_MINUTE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Asia/Kolkata\"</code>. The minute is then the one on the clock of that zone."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "A whole number from 0 to 59. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the minute at which <code>date</code> falls within its hour: <code>47</code> for 22:47:10. Seconds are dropped, not rounded. A date written without a time gives <code>0</code>.</p>\n<p>The minute is read in UTC unless you pass a <code>timezone</code>. Most zones are a whole number of hours away from UTC and leave the minute unchanged. India (<code>+05:30</code>), Nepal (<code>+05:45</code>) and a few others do not.</p>\n<p>With <a class=\"ref\" href=\"/docs/sdbql/functions/date_hour\"><code>DATE_HOUR</code></a>, it gives the time of day as a number of minutes since midnight, <code>DATE_HOUR(date) * 60 + DATE_MINUTE(date)</code>, which compares times whatever the day. To cut dates into slots of several minutes, use <a class=\"ref\" href=\"/docs/sdbql/functions/time_bucket\"><code>TIME_BUCKET</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> for <code>timezone</code> means UTC.</li><li>A date that cannot be read fails the query: <code>Invalid date string '…'</code>. A boolean, an array or an object fails with <code>Date must be a timestamp or date string</code>.</li><li>A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.</li><li>Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: <code>DATE_MINUTE(\"2024-06-15T22:30:00+05:45\")</code> is <code>45</code>, the minute of that instant in UTC.</li><li><code>timezone</code> is an IANA name in its exact spelling: <code>\"+05:30\"</code> and <code>\"asia/kolkata\"</code> fail with <code>unknown timezone '…'</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> lists the names.</li><li>To group by minute and keep the day and the hour, use <code>DATE_TRUNC(date, \"minute\")</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The minute of a time",
+   "text_html": "",
+   "query": "RETURN DATE_MINUTE(\"2024-06-15T22:47:10Z\")",
+   "bind": [],
+   "result": "47",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Clicks per minute",
+   "text_html": "<p>The clickstream of the sample shop stores <code>ts</code> as milliseconds since 1970. These are the events of the hour that starts at 10:00 UTC.</p>",
+   "query": "FOR e IN events\n  FILTER DATE_HOUR(e.ts) == 10\n  COLLECT minute = DATE_MINUTE(e.ts) WITH COUNT INTO clicks\n  SORT minute\n  RETURN { minute, clicks }",
+   "bind": [],
+   "result": "[\n  {\"clicks\": 3, \"minute\": 0},\n  {\"clicks\": 2, \"minute\": 1},\n  {\"clicks\": 1, \"minute\": 2},\n  {\"clicks\": 1, \"minute\": 5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "Orders placed after 16:30, on any day",
+   "text_html": "<p>Hours and minutes together make a time of day that compares as one number.</p>",
+   "query": "FOR o IN orders\n  FILTER DATE_HOUR(o.placed_at) * 60 + DATE_MINUTE(o.placed_at) >= 16 * 60 + 30\n  SORT o.placed_at\n  RETURN { order: o._key, placed_at: o.placed_at }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o4\", \"placed_at\": \"2024-11-07T19:25:00Z\"},\n  {\"order\": \"o2\", \"placed_at\": \"2024-11-18T16:40:00Z\"},\n  {\"order\": \"o8\", \"placed_at\": \"2024-12-03T17:10:00Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Zones that are not a whole hour away",
+   "text_html": "<p>22:30 UTC is 04:00 in India and 04:15 in Nepal.</p>",
+   "query": "RETURN {\n  utc: DATE_MINUTE(\"2024-06-15T22:30:00Z\"),\n  kolkata: DATE_MINUTE(\"2024-06-15T22:30:00Z\", \"Asia/Kolkata\"),\n  kathmandu: DATE_MINUTE(\"2024-06-15T22:30:00Z\", \"Asia/Kathmandu\")\n}",
+   "bind": [],
+   "result": "{\"kathmandu\": 15, \"kolkata\": 0, \"utc\": 30}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "No date, and a date without a time",
+   "text_html": "",
+   "query": "RETURN [DATE_MINUTE(null), DATE_MINUTE(\"2024-06-15\")]",
+   "bind": [],
+   "result": "[null, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_HOUR",
+   "href": "/docs/sdbql/functions/date_hour",
+   "summary": "Returns the hour of a date on a 24-hour clock, from 0 to 23.",
+   "summary_html": "Returns the hour of a date on a 24-hour clock, from 0 to 23."
+  },
+  {
+   "name": "DATE_SECOND",
+   "href": "/docs/sdbql/functions/date_second",
+   "summary": "Returns the second of a date within its minute, from 0 to 59.",
+   "summary_html": "Returns the second of a date within its minute, from 0 to 59."
+  },
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "TIME_BUCKET",
+   "href": "/docs/sdbql/functions/time_bucket",
+   "summary": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month.",
+   "summary_html": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month."
+  }
+ ],
+ "prev": {
+  "name": "DATE_MILLISECOND",
+  "href": "/docs/sdbql/functions/date_millisecond"
+ },
+ "next": {
+  "name": "DATE_MONTH",
+  "href": "/docs/sdbql/functions/date_month"
+ }
+}

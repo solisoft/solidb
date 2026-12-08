@@ -1,0 +1,88 @@
+name = "ROW_POLICY"
+category = "database"
+signatures = ["ROW_POLICY(collection)", "ROW_POLICY(collection, predicate)"]
+summary = "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator."
+see_also = ["CURRENT_USER", "CAN", "CURRENT_ROLES", "COLLECTION_COUNT"]
+
+description = '''
+A row policy is a condition stored with a collection. Every query of a user who is not an administrator reads the collection as if it held only the rows for which the condition is true: whatever the query filters, sorts, counts or joins, the other rows do not exist for that user.
+
+- `ROW_POLICY(collection)` returns the policy as text, or `null` when the collection has none.
+- `ROW_POLICY(collection, predicate)` declares the policy and returns it. The predicate is an SDBQL expression, as text, that sees the row as `doc` (and under the collection's name) and the reading user's name as `CURRENT_USER`. `"doc.customer == CURRENT_USER"` gives each customer their own orders, with one rule for all.
+- `ROW_POLICY(collection, null)` lifts the policy and returns `null`.
+
+The policy applies on every read path: `FOR` scans, with or without an index, joins, [[DOCUMENT]], `SAMPLE`, search and vector functions, views, live queries and changefeeds, and the history functions [[DOC_AS_OF]], [[DOC_HISTORY]] and [[SNAPSHOT_DIFF]]. [[COLLECTION_COUNT]] answers `null` to a user it binds. Graph traversals filter the vertices they reach, not the edges they return. On a [columnar collection](/docs/columnar) the policy is kept with the collection and applies too, at the cost of building each row. Users and roles: [Security](/docs/security#users-roles).
+
+Administrators are never bound by a policy: the examples on this page run as `admin` and see every row.
+'''
+
+notes = '''
+- Declaring or lifting a policy needs the admin permission; anyone else gets `ROW_POLICY(collection, predicate) changes a row policy and requires admin`. Reading it does not.
+- The predicate must parse and must not write: `ROW_POLICY: invalid predicate: …`, `ROW_POLICY: predicate must not modify data`. A predicate that is not text fails with `ROW_POLICY: predicate must be a string`.
+- Text after a complete expression is not checked: `"doc.tier == \"gold\" this is junk"` is stored as given, and only `doc.tier == "gold"` is applied. Read the policy back after declaring it.
+- The predicate sees `doc`, the collection's name and `CURRENT_USER`, not the reading query's variables. A bind variable in it (`@tenant`) is taken from the reading query's own bind variables, which the reader chooses: never write one in a policy. Use `CURRENT_USER` or `CURRENT_USER()`.
+- A row for which the predicate fails (an error, a missing field) is hidden.
+- It changes the database at once: a query that declares a policy cannot run in a transaction, and [[APPLY]] or [[CALL]] cannot invoke the two-argument form.
+- An unknown collection fails with a `CollectionNotFound` error whose message is the name.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The collection's name."
+
+[[params]]
+name = "predicate"
+type = "string | null"
+desc = "The condition, as SDBQL text, a row must meet to be seen. `null` lifts the policy."
+
+[returns]
+type = "string | null"
+desc = "The policy now in force, as text, or `null` when there is none."
+
+[[examples]]
+title = "Each customer sees their own orders"
+text = "A user `ada` reading `orders` then gets the orders whose `customer` is `ada`, and only those."
+query = '''
+RETURN ROW_POLICY("orders", "doc.customer == CURRENT_USER")
+'''
+keep = true
+result = '''
+"doc.customer == CURRENT_USER"
+'''
+
+[[examples]]
+title = "Read the policy back"
+text = "The policy is stored with the collection. An administrator still reads every order."
+query = '''
+RETURN {
+  policy: ROW_POLICY("orders"),
+  admin_sees: LENGTH(FOR o IN orders RETURN 1)
+}
+'''
+result = '''
+{"admin_sees": 10, "policy": "doc.customer == CURRENT_USER"}
+'''
+
+[[examples]]
+title = "A collection without a policy, and lifting one"
+query = '''
+RETURN { customers: ROW_POLICY("customers"), lifted: ROW_POLICY("orders", null) }
+'''
+result = '''
+{"customers": null, "lifted": null}
+'''
+
+[[examples]]
+title = "A policy may not write"
+query = '''
+RETURN ROW_POLICY("orders", "UPDATE doc WITH { seen: true } IN orders")
+'''
+error = "Query execution error: ROW_POLICY: invalid predicate: Parse error: Unexpected token in expression: Update"
+
+[[examples]]
+title = "A predicate that does not parse"
+query = '''
+RETURN ROW_POLICY("orders", "doc.customer ==")
+'''
+error = "Query execution error: ROW_POLICY: invalid predicate: Parse error: Unexpected token in expression: Eof"

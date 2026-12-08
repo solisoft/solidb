@@ -1,0 +1,186 @@
+{
+ "name": "DATE_ISO8601",
+ "slug": "date_iso8601",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+ "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+ "signatures": [
+  {
+   "text": "DATE_ISO8601(date)",
+   "html": "<span class=\"sg-fn\">DATE_ISO8601</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "DATE_ISO8601(year, month, day, hour?, minute?, second?, millisecond?)",
+   "html": "<span class=\"sg-fn\">DATE_ISO8601</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"year\">year</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"month\">month</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"day\">day</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"hour\">hour</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"minute\">minute</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"second\">second</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"millisecond\">millisecond</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A date in one of the forms of the table above."
+  },
+  {
+   "name": "year",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The year, as a whole number."
+  },
+  {
+   "name": "month",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The month, 1 to 12."
+  },
+  {
+   "name": "day",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The day of the month, 1 to 31."
+  },
+  {
+   "name": "hour",
+   "type": "number",
+   "optional": true,
+   "default": "0",
+   "desc_html": "The hour, 0 to 23."
+  },
+  {
+   "name": "minute",
+   "type": "number",
+   "optional": true,
+   "default": "0",
+   "desc_html": "The minute, 0 to 59."
+  },
+  {
+   "name": "second",
+   "type": "number",
+   "optional": true,
+   "default": "0",
+   "desc_html": "The second, 0 to 59."
+  },
+  {
+   "name": "millisecond",
+   "type": "number",
+   "optional": true,
+   "default": "0",
+   "desc_html": "The millisecond, 0 to 999."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The date in ISO 8601, in UTC with milliseconds. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>date</code> in one fixed form: <code>\"2024-12-06T10:00:00.000Z\"</code>, in UTC, with milliseconds. Use it to turn a timestamp into a readable date, or to bring dates written in different ISO forms to the same text, so that they sort and compare as text.</p>\n<p>The second form builds the date from numbers: year, month and day, then the time of day in UTC, each part <code>0</code> when left out.</p>\n<p>What a date argument accepts, here and in every other date function:</p>\n<table><thead><tr><th>Form</th><th>Example</th><th>Read as</th></tr></thead><tbody><tr><td>A day</td><td><code>\"2024-12-06\"</code></td><td>Midnight UTC.</td></tr><tr><td>A day and a time</td><td><code>\"2024-12-06T10:00\"</code>, <code>\"2024-12-06 10:00:00\"</code></td><td>That time in UTC. A space may replace the <code>T</code>; seconds are optional.</td></tr><tr><td>With a fraction of a second</td><td><code>\"2024-12-06T10:00:00.123456\"</code></td><td>Kept to the millisecond.</td></tr><tr><td>With an offset</td><td><code>\"2024-12-06T10:00:00Z\"</code>, <code>\"…+02:00\"</code>, <code>\"…+0200\"</code>, <code>\"…-05\"</code></td><td>That instant.</td></tr><tr><td>A number, 10,000,000,000 or more</td><td><code>1733479200000</code></td><td>Milliseconds since 1 January 1970 UTC.</td></tr><tr><td>A smaller number</td><td><code>1733479200</code>, <code>1733479200.5</code></td><td>Seconds since 1 January 1970 UTC.</td></tr></tbody></table>\n<p>Text without an offset is read as UTC. An offset is used to find the instant and is not kept: the result is always in UTC.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code> in the one-argument form.</li><li>Text in any other form fails the query: <code>Invalid date string '06/12/2024'</code>. That includes <code>\"2024-12\"</code>, <code>\"20241206\"</code>, <code>\"2024-12-6\"</code>, an hour without minutes, and a day that does not exist such as <code>\"2024-02-30\"</code>. Read such text with <a class=\"ref\" href=\"/docs/sdbql/functions/date_parse\"><code>DATE_PARSE</code></a>.</li><li>A value that is neither text nor a number fails with <code>Date must be a timestamp or date string</code>. A timestamp written as text, <code>\"1733479200000\"</code>, is not a date either: convert it with <a class=\"ref\" href=\"/docs/sdbql/functions/to_number\"><code>TO_NUMBER</code></a>.</li><li>Numbers below 10,000,000,000 in absolute value are seconds. A timestamp in milliseconds between 7 September 1969 and 26 April 1970 is therefore read as seconds; build such dates from components or from text.</li><li>Spaces around the text are ignored, and <code>t</code> and <code>z</code> may be in lower case.</li><li>A second of <code>60</code> is accepted as a leap second and written back as <code>:60</code>; its timestamp is that of the next minute.</li><li>Components must be whole numbers: <code>DATE_ISO8601(2024, \"12\", 6)</code> fails with <code>DATE_ISO8601: month must be an integer</code>. A date that does not exist fails with <code>DATE_ISO8601: invalid date components</code>: 29 February 2023, month 13, hour 24.</li><li>A <code>null</code> component counts as <code>0</code>, also the year: <code>DATE_ISO8601(null, 12, 6)</code> is in the year 0, not <code>null</code>.</li><li>Two arguments are refused: it takes one date, or three to seven components.</li><li>The components are always UTC. For a local time, build the text and pass it to <a class=\"ref\" href=\"/docs/sdbql/functions/date_localtoutc\"><code>DATE_LOCALTOUTC</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "A timestamp in milliseconds, in seconds, and in seconds with a fraction",
+   "text_html": "",
+   "query": "RETURN [DATE_ISO8601(1733479200000), DATE_ISO8601(1733479200), DATE_ISO8601(1733479200.5)]",
+   "bind": [],
+   "result": "[\n  \"2024-12-06T10:00:00.000Z\",\n  \"2024-12-06T10:00:00.000Z\",\n  \"2024-12-06T10:00:00.500Z\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "When each event happened",
+   "text_html": "<p><code>events.ts</code> holds milliseconds.</p>",
+   "query": "FOR e IN events\n  SORT e.ts\n  LIMIT 3\n  RETURN { event: e._key, type: e.type, at: DATE_ISO8601(e.ts) }",
+   "bind": [],
+   "result": "[\n  {\"at\": \"2024-12-06T10:00:00.000Z\", \"event\": \"e1\", \"type\": \"view\"},\n  {\"at\": \"2024-12-06T10:00:30.000Z\", \"event\": \"e7\", \"type\": \"view\"},\n  {\"at\": \"2024-12-06T10:00:45.000Z\", \"event\": \"e8\", \"type\": \"add_to_cart\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "Different ways to write a date, brought to one",
+   "text_html": "<p>The last two are the same instant, written with two offsets.</p>",
+   "query": "FOR written IN [\"2024-12-06\", \"2024-12-06 10:00\", \"2024-12-06T12:00:00+02:00\", \"2024-12-06T05:00:00.123456-0500\"]\n  RETURN DATE_ISO8601(written)",
+   "bind": [],
+   "result": "[\n  \"2024-12-06T00:00:00.000Z\",\n  \"2024-12-06T10:00:00.000Z\",\n  \"2024-12-06T10:00:00.000Z\",\n  \"2024-12-06T10:00:00.123Z\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "From year, month, day and time",
+   "text_html": "",
+   "query": "RETURN [DATE_ISO8601(2024, 12, 6), DATE_ISO8601(2024, 12, 6, 10, 30, 15, 250)]",
+   "bind": [],
+   "result": "[\"2024-12-06T00:00:00.000Z\", \"2024-12-06T10:30:15.250Z\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text that is not ISO 8601",
+   "text_html": "",
+   "query": "RETURN DATE_ISO8601(\"06/12/2024\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Invalid date string '06/12/2024'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_TIMESTAMP",
+   "href": "/docs/sdbql/functions/date_timestamp",
+   "summary": "Returns a date as a Unix timestamp: the number of milliseconds since 1 January 1970 UTC.",
+   "summary_html": "Returns a date as a Unix timestamp: the number of milliseconds since 1 January 1970 UTC."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  },
+  {
+   "name": "DATE_PARSE",
+   "href": "/docs/sdbql/functions/date_parse",
+   "summary": "Reads a date written in a given format, such as 24/09/2026, and returns it in ISO 8601.",
+   "summary_html": "Reads a date written in a given format, such as <code>24/09/2026</code>, and returns it in ISO 8601."
+  },
+  {
+   "name": "NOW_ISO",
+   "href": "/docs/sdbql/functions/now_iso",
+   "summary": "Returns the current time as ISO 8601 text, in UTC with milliseconds.",
+   "summary_html": "Returns the current time as ISO 8601 text, in UTC with milliseconds."
+  },
+  {
+   "name": "IS_DATE",
+   "href": "/docs/sdbql/functions/is_date",
+   "summary": "Tells whether a value is text that the date functions can read as a date.",
+   "summary_html": "Tells whether a value is text that the date functions can read as a date."
+  }
+ ],
+ "prev": {
+  "name": "DATE_HOUR",
+  "href": "/docs/sdbql/functions/date_hour"
+ },
+ "next": {
+  "name": "DATE_ISOWEEK",
+  "href": "/docs/sdbql/functions/date_isoweek"
+ }
+}

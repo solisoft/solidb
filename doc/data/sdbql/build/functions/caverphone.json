@@ -1,0 +1,137 @@
+{
+ "name": "CAVERPHONE",
+ "slug": "caverphone",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the Caverphone code of a name: ten characters of consonant sounds, padded with 1.",
+ "summary_html": "Returns the Caverphone code of a name: ten characters of consonant sounds, padded with <code>1</code>.",
+ "signatures": [
+  {
+   "text": "CAVERPHONE(text)",
+   "html": "<span class=\"sg-fn\">CAVERPHONE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name to encode, read as a single word."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "A code of ten characters: capital letters, then <code>1</code> as padding. <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns a code of exactly ten characters. The name is rewritten to its sounds by the rules of Caverphone 2, an algorithm written in New Zealand to match surnames across old registers: <code>ph</code> and <code>v</code> become <code>F</code>, <code>c</code>, <code>q</code>, <code>x</code> and <code>g</code> become <code>K</code> (<code>c</code> before <code>e</code>, <code>i</code>, <code>y</code> becomes <code>S</code>), <code>d</code> becomes <code>T</code>, <code>b</code> becomes <code>P</code>, <code>z</code> becomes <code>S</code>, every vowel becomes <code>A</code>, a final <code>e</code>, <code>gh</code>, <code>w</code> and most <code>h</code> are dropped, and a repeated letter counts once. The result is padded with <code>1</code> up to ten characters, or cut at ten. Two names match when their codes are equal.</p>\n<p>It merges more than <a class=\"ref\" href=\"/docs/sdbql/functions/nysiis\"><code>NYSIIS</code></a>: <code>b</code> with <code>p</code>, <code>d</code> with <code>t</code>, <code>v</code> with <code>f</code>, so <code>Petrov</code> and <code>Petroff</code>, <code>Schmidt</code> and <code>Schmitt</code> match, and so do <code>Robert</code> and <code>Rupert</code>. It keeps more of the name than <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a>, up to ten sounds against four, and it does not depend on the first letter being the same: <code>Karen</code> and <code>Caren</code> match. Choose it for surnames of British and European origin when a missed match costs more than a false one.</p>\n<p>Only the letters <code>a</code> to <code>z</code> are read; accented letters are dropped, so run <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> first. The whole text is one word.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string gives <code>null</code>, never an error. So does a call with no argument.</li><li>Text without a letter from <code>a</code> to <code>z</code>, the empty string included, gives <code>\"1111111111\"</code>, not an empty string as the other phonetic functions do. All such values match each other: leave them out before grouping duplicates.</li><li>A first vowel becomes <code>A</code> like any other: <code>Ada</code>, <code>Eda</code> and <code>Ida</code> all give <code>ATA1111111</code>.</li><li><code>y</code> is kept as a letter: <code>Smith</code> gives <code>SMAT111111</code> and <code>Smyth</code> gives <code>SMYT111111</code>, which do not match.</li><li>Names longer than ten sounds share a code when they start alike: <code>Christopherson</code> and <code>Christophersen</code> both give <code>KRASTAFARS</code>.</li><li>Case does not count.</li><li>The call runs for every document that reaches it. To look names up through an index, store the code in a field when the document is written.</li></ul>",
+ "examples": [
+  {
+   "title": "Two spellings of a surname",
+   "text_html": "",
+   "query": "RETURN [CAVERPHONE(\"Stevenson\"), CAVERPHONE(\"Stephenson\")]",
+   "bind": [],
+   "result": "[\"STAFANSAN1\", \"STAFANSAN1\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a customer from a last name spelled by ear",
+   "text_html": "<p><code>Petroff</code> for <code>Petrov</code> is a pair that <a class=\"ref\" href=\"/docs/sdbql/functions/nysiis\"><code>NYSIIS</code></a> keeps apart.</p>",
+   "query": "FOR c IN customers\n  LET last_name = LAST(SPLIT(c.name, \" \"))\n  FILTER CAVERPHONE(last_name) == CAVERPHONE(@heard)\n  RETURN c.name",
+   "bind": [
+    {
+     "name": "heard",
+     "value": "\"Petroff\""
+    }
+   ],
+   "result": "[\"Dmitri Petrov\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Looser than NYSIIS, and not the same as SOUNDEX",
+   "text_html": "<p>Whether the two names of each pair get the same code. The third pair is a false match that only <a class=\"ref\" href=\"/docs/sdbql/functions/nysiis\"><code>NYSIIS</code></a> avoids; the fourth is lost here to the <code>y</code>.</p>",
+   "query": "FOR pair IN [[\"Petrov\", \"Petroff\"], [\"Schmidt\", \"Schmitt\"], [\"Robert\", \"Rupert\"], [\"Smith\", \"Smyth\"]]\n  RETURN {\n    pair,\n    caverphone: CAVERPHONE(pair[0]) == CAVERPHONE(pair[1]),\n    nysiis: NYSIIS(pair[0]) == NYSIIS(pair[1]),\n    soundex: SOUNDEX(pair[0]) == SOUNDEX(pair[1])\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"caverphone\": true,\n    \"nysiis\": false,\n    \"pair\": [\"Petrov\", \"Petroff\"],\n    \"soundex\": true\n  },\n  {\n    \"caverphone\": true,\n    \"nysiis\": false,\n    \"pair\": [\"Schmidt\", \"Schmitt\"],\n    \"soundex\": true\n  },\n  {\n    \"caverphone\": true,\n    \"nysiis\": false,\n    \"pair\": [\"Robert\", \"Rupert\"],\n    \"soundex\": true\n  },\n  {\n    \"caverphone\": false,\n    \"nysiis\": false,\n    \"pair\": [\"Smith\", \"Smyth\"],\n    \"soundex\": true\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The codes of the customers' last names",
+   "text_html": "<p>Short names are mostly padding. The initial vowel of <code>Okafor</code> is an <code>A</code>, and the <code>è</code> of <code>Lefèvre</code> is dropped.</p>",
+   "query": "FOR c IN customers\n  SORT c.name\n  RETURN { name: c.name, code: CAVERPHONE(LAST(SPLIT(c.name, \" \"))) }",
+   "bind": [],
+   "result": "[\n  {\"code\": \"MARAL11111\", \"name\": \"Ada Morel\"},\n  {\"code\": \"AKAFAR1111\", \"name\": \"Ben Okafor\"},\n  {\"code\": \"LAFR111111\", \"name\": \"Chloé Lefèvre\"},\n  {\"code\": \"PATRAF1111\", \"name\": \"Dmitri Petrov\"},\n  {\"code\": \"SKMAT11111\", \"name\": \"Emma Schmidt\"},\n  {\"code\": \"ATAT111111\", \"name\": \"Farid Haddad\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Text without letters is ten 1s, not an empty string",
+   "text_html": "<p><code>null</code> and a number give <code>null</code>. A string with no letter, or an empty one, gives the padding alone, and the two are equal.</p>",
+   "query": "RETURN [CAVERPHONE(null), CAVERPHONE(42), CAVERPHONE(\"42\"), CAVERPHONE(\"\")]",
+   "bind": [],
+   "result": "[null, null, \"1111111111\", \"1111111111\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "NYSIIS",
+   "href": "/docs/sdbql/functions/nysiis",
+   "summary": "Returns the NYSIIS code of a name: a phonetic spelling in capital letters, as long as the name needs.",
+   "summary_html": "Returns the NYSIIS code of a name: a phonetic spelling in capital letters, as long as the name needs."
+  },
+  {
+   "name": "METAPHONE",
+   "href": "/docs/sdbql/functions/metaphone",
+   "summary": "Returns the Metaphone code of a word: its consonant sounds, as English spelling pronounces them.",
+   "summary_html": "Returns the Metaphone code of a word: its consonant sounds, as English spelling pronounces them."
+  },
+  {
+   "name": "SOUNDEX",
+   "href": "/docs/sdbql/functions/soundex",
+   "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+   "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+  },
+  {
+   "name": "COLOGNE",
+   "href": "/docs/sdbql/functions/cologne",
+   "summary": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German.",
+   "summary_html": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "COLOGNE",
+  "href": "/docs/sdbql/functions/cologne"
+ }
+}

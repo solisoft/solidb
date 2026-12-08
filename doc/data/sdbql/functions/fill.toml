@@ -1,0 +1,118 @@
+name = "FILL"
+category = "timeseries"
+signature = "FILL(series, mode)"
+summary = "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant."
+since = "1.0.0"
+see_also = ["RESAMPLE", "MOVING_AVG", "COALESCE", "DELTA"]
+
+description = '''
+Returns the series as `{ t, v }` objects, one per item and in the same order, with a value wherever there was none. A point has no value when it is `null`, an object whose `v` (or `value`) is `null` or missing, or anything that is not a number.
+
+`mode` says what goes in the gap:
+
+| Mode | Fills a gap with |
+|------|------------------|
+| `"prev"` or `"locf"` | the last value before it (last observation carried forward) |
+| `"next"` or `"nocb"` | the first value after it (next observation carried backward) |
+| `"interp"` or `"linear"` | the straight line between the values on each side, by time |
+| a number | that number |
+
+`"interp"` weighs by time, not by position: a gap one minute after a reading and three minutes before the next gets a quarter of the way. Times come from `t`, `ts` or `time` (milliseconds); a bare number's time is its position.
+
+`FILL` fills values; it does not add the points that are missing altogether. A series with no row at all for 11:00 stays without one: build the full timeline first (one point per bucket, `null` where nothing was measured), then fill it.
+'''
+
+notes = '''
+- A gap at the start has nothing before it: `"prev"` puts `0` there. A gap at the end has nothing after it: `"next"` puts `0` there. `"interp"` uses the one neighbour it has, and `0` when the series has no value at all.
+- Every `v` of the result is a float (`10.0`), and every point gets a `t`, its position when it had none.
+- The items keep their order: `FILL` does not sort by time. Sort the series first, or interpolation reads the wrong neighbours.
+- Other fields of an object are dropped: the result holds `t` and `v` only.
+- An unknown mode fails with `FILL: unknown mode 'avg' (prev, next, interp, or a number)`. A `mode` that is neither text nor a number (`null`, `true`) fills with `0`.
+- `FILL(null, …)` and any first argument that is not an array fail with `FILL: series must be an array`.
+- To replace one `null` by a fallback without reading the neighbours, [[COALESCE]] or `??` is enough.
+'''
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Numbers, `null`s, or objects with a time in `t`, `ts` or `time` (milliseconds) and a value in `v` or `value`."
+
+[[params]]
+name = "mode"
+type = "string | number"
+desc = "`\"prev\"`, `\"next\"`, `\"interp\"` (or their other names in the table above), or a number to fill with."
+
+[returns]
+type = "array"
+desc = "`[{ t, v }, …]`, as many as the items of `series`, in the same order, every `v` a float."
+
+[[examples]]
+title = "The four ways to fill a gap"
+query = '''
+LET s = [10, null, null, 40]
+RETURN {
+  prev: FILL(s, "prev")[*].v,
+  next: FILL(s, "next")[*].v,
+  interp: FILL(s, "interp")[*].v,
+  constant: FILL(s, -1)[*].v
+}
+'''
+result = '''
+{
+  "constant": [10.0, -1.0, -1.0, 40.0],
+  "interp": [10.0, 20.0, 30.0, 40.0],
+  "next": [10.0, 40.0, 40.0, 40.0],
+  "prev": [10.0, 10.0, 10.0, 40.0]
+}
+'''
+
+[[examples]]
+title = "The missing reading of the Lyon store"
+text = "Lyon has no count at 11:00. Interpolated between 18 at 10:00 and 31 at 12:00, it is 24.5."
+query = '''
+LET series = (
+  FOR f IN footfall
+    FILTER f.store == "lyon"
+    SORT f.ts
+    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors }
+)
+FOR p IN FILL(series, "interp")
+  RETURN { hour: DATE_FORMAT(p.t, "%H:%M"), visitors: p.v }
+'''
+result = '''
+[
+  {"hour": "09:00", "visitors": 12.0},
+  {"hour": "10:00", "visitors": 18.0},
+  {"hour": "11:00", "visitors": 24.5},
+  {"hour": "12:00", "visitors": 31.0},
+  {"hour": "13:00", "visitors": 27.0},
+  {"hour": "14:00", "visitors": 22.0}
+]
+'''
+
+[[examples]]
+title = "Interpolation follows the time, not the position"
+text = "The gap is one second after the reading of 0 and three seconds before the reading of 8."
+query = '''
+RETURN FILL([{ t: 0, v: 0 }, { t: 1000, v: null }, { t: 4000, v: 8 }], "interp")
+'''
+result = '''
+[{"t": 0, "v": 0.0}, {"t": 1000, "v": 2.0}, {"t": 4000, "v": 8.0}]
+'''
+
+[[examples]]
+title = "A gap at the start"
+text = "With nothing before it, `\"prev\"` fills the first point with 0, not `null`."
+query = '''
+RETURN FILL([null, 5, null], "prev")[*].v
+'''
+result = '''
+[0.0, 5.0, 5.0]
+'''
+
+[[examples]]
+title = "An unknown mode"
+query = '''
+RETURN FILL([1, null, 3], "avg")
+'''
+error = "Query execution error: FILL: unknown mode 'avg' (prev, next, interp, or a number)"

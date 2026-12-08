@@ -1,0 +1,119 @@
+name = "MASK"
+category = "string"
+signature = "MASK(text, start?, end?, char?)"
+summary = "Hides part of a text behind a repeated character."
+since = "1.0.0"
+see_also = ["LEFT", "RIGHT", "SUBSTRING", "REGEX_REPLACE", "TRUNCATE_TEXT"]
+
+description = '''
+Returns `text` with the characters from position `start` up to, but not including, position `end` replaced by `char`. Positions count characters from 0, and a negative position counts from the end. The result has as many characters as the text.
+
+With the text alone, everything is hidden except the last character. `MASK(card, 0, -4)` leaves the last four visible; `MASK(text, 2)` leaves the first two and the last one.
+
+Use it to show a card number, a phone number or an email address without giving it away. It changes what the query returns, not what is stored.
+'''
+
+notes = '''
+- `null` for `text` gives `null`.
+- A `text` that is not a string fails with `MASK: argument 1 must be a string`.
+- Every character in the range is replaced, spaces and punctuation included.
+- `null` for `start` or `end` keeps its default, which lets you change `char` alone: `MASK(text, null, null, "#")`.
+- The default `end` is the position of the last character, so a text of one character comes back as it is. To hide the whole text, give its length: `MASK(text, 0, CHAR_LENGTH(text))`.
+- A `start` at or past `end` changes nothing. An `end` past the text stops at its last character.
+- Only the first character of `char` is used. An empty `char` falls back to `*`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to mask."
+
+[[params]]
+name = "start"
+type = "number"
+optional = true
+default = "0"
+desc = "Position of the first character to hide. Negative counts from the end."
+
+[[params]]
+name = "end"
+type = "number"
+optional = true
+default = "-1"
+desc = "Position where hiding stops; the character at `end` stays visible. Negative counts from the end."
+
+[[params]]
+name = "char"
+type = "string"
+optional = true
+default = '"*"'
+desc = "The character to show in place of the hidden ones."
+
+[returns]
+type = "string | null"
+desc = "The masked text, of the same length. `null` when `text` is `null`."
+
+[[examples]]
+title = "All but the last character, the last four, the first two"
+query = '''
+RETURN [MASK("secret"), MASK("4111111111111111", 0, -4), MASK("secret", 2)]
+'''
+result = '''
+["*****t", "************1111", "se***t"]
+'''
+
+[[examples]]
+title = "Email addresses with the name hidden"
+text = "The first letter stays, and so does everything from the `@`, whose position [[FIND_FIRST]] gives."
+query = '''
+FOR c IN customers
+  FILTER c.email != null
+  SORT c._key
+  RETURN MASK(c.email, 1, FIND_FIRST(c.email, "@"))
+'''
+result = '''
+[
+  "a**@example.com",
+  "b**@example.org",
+  "c****@example.com",
+  "d*****@example.net",
+  "e***@example.org"
+]
+'''
+
+[[examples]]
+title = "Phone numbers behind another character"
+text = "The spaces inside the range are hidden like the digits. Dmitri has no phone: `null` in, `null` out."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, phone: MASK(c.phone, 4, -2, "•") }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "phone": "+33 •••••••••••78"},
+  {"name": "Ben Okafor", "phone": "+49 •••••••20"},
+  {"name": "Chloé Lefèvre", "phone": "01 4••••••••00"},
+  {"name": "Dmitri Petrov", "phone": null},
+  {"name": "Emma Schmidt", "phone": "+49 •••••••56"},
+  {"name": "Farid Haddad", "phone": "+33 •••••••••••77"}
+]
+'''
+
+[[examples]]
+title = "Changing the character and keeping the default range"
+query = '''
+RETURN [MASK("secret", null, null, "#"), MASK("secret", null, -2, "#")]
+'''
+result = '''
+["#####t", "####et"]
+'''
+
+[[examples]]
+title = "The edges: one character, a reversed range, the whole text"
+query = '''
+RETURN [MASK("a"), MASK("secret", 4, 2), MASK("secret", 0, CHAR_LENGTH("secret"))]
+'''
+result = '''
+["a", "secret", "******"]
+'''

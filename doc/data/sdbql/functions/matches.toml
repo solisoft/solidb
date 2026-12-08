@@ -1,0 +1,129 @@
+name = "MATCHES"
+category = "object"
+signature = "MATCHES(document, examples, returnIndex?)"
+summary = "Tells whether a document has all the fields of an example, with the same values."
+see_also = ["HAS", "EXISTS", "DIFF", "KEEP"]
+
+description = '''
+Returns `true` when every key of the example is in `document` with an equal value. Keys the document has and the example does not are ignored: `{tier: "gold"}` matches every gold customer, whatever else they hold.
+
+`examples` is one object, or an array of them. With an array, the document matches when any one example does. Pass `true` as `returnIndex` to get the position of the first example that matches instead of a boolean, or `-1` when none does: a way to classify documents by a list of rules.
+
+Use it for a query by example, where the conditions arrive as one object in a bind variable: `FILTER MATCHES(doc, @example)` stands for a chain of `doc.a == … AND doc.b == …` that you do not have to build.
+'''
+
+notes = '''
+- Values are compared in depth and as wholes. A nested object in the example must equal the document's nested object key for key: `{address: {city: "Lyon"}}` does not match a document whose `address` also has a `zip`. Arrays must have the same members in the same order.
+- Numbers are compared by value: `1` matches `1.0`.
+- A key with `null` in the example matches only a document that has the key, with the value `null`. A document without the key does not match, where `doc.key == null` would be `true`.
+- An empty example `{}` matches every object. An empty array of examples matches none.
+- A `document` that is not an object (`null`, text, an array) matches nothing: `false`, or `-1` with `returnIndex`. No error.
+- `examples` must be an object or an array: text or `null` fails with `MATCHES: examples must be an object or an array of objects`. In an array, a member that is not an object never matches.
+- `returnIndex` must be a boolean or `null`: `MATCHES: returnIndex must be a boolean`.
+- There are no operators in an example: equality only. For ranges or patterns, write the conditions in a [[filter]].
+'''
+
+[[params]]
+name = "document"
+type = "object | null"
+desc = "The document to test."
+
+[[params]]
+name = "examples"
+type = "object | array"
+desc = "The keys and values to look for, or an array of such objects, any of which may match."
+
+[[params]]
+name = "returnIndex"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` returns the position of the first matching example, from 0, or `-1`."
+
+[returns]
+type = "boolean | number"
+desc = "`true` or `false`. With `returnIndex`, a whole number: the position of the first example that matches, or `-1`. Never `null`."
+
+[[examples]]
+title = "The fields of the example, and nothing said about the others"
+query = '''
+RETURN MATCHES({ name: "Ada", tier: "gold", city: "Lyon" }, { tier: "gold", city: "Lyon" })
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Query by example, the example in a bind variable"
+query = '''
+FOR c IN customers
+  FILTER MATCHES(c, @example)
+  SORT c._key
+  RETURN c.name
+'''
+bind = '{"example": {"country": "FR", "tier": "gold"}}'
+result = '''
+["Ada Morel", "Chloé Lefèvre"]
+'''
+
+[[examples]]
+title = "Which rule applies to each customer"
+text = "Rule 0 is gold customers, rule 1 customers in Germany. The first that matches wins; `-1` is none."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, rule: MATCHES(c, [{ tier: "gold" }, { country: "DE" }], true) }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "rule": 0},
+  {"name": "Ben Okafor", "rule": 1},
+  {"name": "Chloé Lefèvre", "rule": 0},
+  {"name": "Dmitri Petrov", "rule": -1},
+  {"name": "Emma Schmidt", "rule": 1},
+  {"name": "Farid Haddad", "rule": -1}
+]
+'''
+
+[[examples]]
+title = "Nested values must be equal as wholes"
+text = "A number matches whether written `1` or `1.0`. Part of a nested object does not match; the whole of it does, in any key order. An array in another order does not."
+query = '''
+LET doc = { n: 1, address: { city: "Lyon", zip: "69002" }, tags: ["a", "b"] }
+RETURN {
+  number: MATCHES(doc, { n: 1.0 }),
+  part_of_nested: MATCHES(doc, { address: { city: "Lyon" } }),
+  whole_nested: MATCHES(doc, { address: { zip: "69002", city: "Lyon" } }),
+  array_order: MATCHES(doc, { tags: ["b", "a"] })
+}
+'''
+result = '''
+{
+  "array_order": false,
+  "number": true,
+  "part_of_nested": false,
+  "whole_nested": true
+}
+'''
+
+[[examples]]
+title = "null in an example, an empty example, nothing to test"
+text = "A stored `null` matches `null`; a missing key does not. `{}` asks for nothing and matches any object; `null` is not an object."
+query = '''
+RETURN [
+  MATCHES({ phone: null }, { phone: null }),
+  MATCHES({}, { phone: null }),
+  MATCHES({ a: 1 }, {}),
+  MATCHES(null, { a: 1 })
+]
+'''
+result = '''
+[true, false, true, false]
+'''
+
+[[examples]]
+title = "An example that is not an object"
+query = '''
+RETURN MATCHES({ a: 1 }, "a")
+'''
+error = "Query execution error: MATCHES: examples must be an object or an array of objects"

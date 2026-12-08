@@ -1,0 +1,57 @@
+name = "JSON_STRINGIFY_PRETTY"
+category = "json"
+signature = "JSON_STRINGIFY_PRETTY(value)"
+summary = "Writes any value as JSON text over several lines, indented by two spaces."
+see_also = ["JSON_STRINGIFY", "JSON_PARSE"]
+
+description = '''
+Returns `value` written as JSON, the way [[JSON_STRINGIFY]] does, but with a line break after each member and two spaces of indent per level, and a space after each colon. Keys come out sorted by name.
+
+Use it for text a person reads: a value shown in an e-mail, a log entry, a report. For text another program reads, or for comparing and hashing, the compact form of [[JSON_STRINGIFY]] is shorter and gives the same answer whatever the layout.
+'''
+
+notes = '''
+- The line breaks are `\n` characters in the returned string. Shown as a JSON result, as on this page, they appear as `\n`.
+- Empty objects and arrays stay on one line: `{}` and `[]`.
+- A string, a number, a boolean or `null` gives the same text as [[JSON_STRINGIFY]].
+- Indent width and key order cannot be changed.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to write."
+
+[returns]
+type = "string"
+desc = "The indented JSON text. Never `null`: the value `null` gives the text `\"null\"`."
+
+[[examples]]
+title = "An indented object"
+query = '''
+RETURN JSON_STRINGIFY_PRETTY({ b: [1, 2], a: { c: null } })
+'''
+result = '''
+"{\n  \"a\": {\n    \"c\": null\n  },\n  \"b\": [\n    1,\n    2\n  ]\n}"
+'''
+
+[[examples]]
+title = "An order, readable"
+text = "Two fields of a stored order, ready to paste in a support message."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o10"
+  RETURN JSON_STRINGIFY_PRETTY(KEEP(o, "status", "total"))
+'''
+result = '''
+["{\n  \"status\": \"paid\",\n  \"total\": 0.2\n}"]
+'''
+
+[[examples]]
+title = "Empty containers and plain values"
+query = '''
+RETURN [JSON_STRINGIFY_PRETTY({}), JSON_STRINGIFY_PRETTY([]), JSON_STRINGIFY_PRETTY("x"), JSON_STRINGIFY_PRETTY(null)]
+'''
+result = '''
+["{}", "[]", "\"x\"", "null"]
+'''

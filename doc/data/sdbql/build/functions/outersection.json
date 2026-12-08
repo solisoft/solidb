@@ -1,0 +1,146 @@
+{
+ "name": "OUTERSECTION",
+ "slug": "outersection",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the values that occur exactly once across several arrays.",
+ "summary_html": "Returns the values that occur exactly once across several arrays.",
+ "signatures": [
+  {
+   "text": "OUTERSECTION(array, others…)",
+   "html": "<span class=\"sg-fn\">OUTERSECTION</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"others\">others</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "SYMDIFF"
+ ],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first array."
+  },
+  {
+   "name": "others",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "One or more further arrays. All the arrays are treated alike; their order only decides the order of the result."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The values with a single occurrence, in order of first appearance. <code>null</code> when an argument is <code>null</code>."
+ },
+ "description_html": "<p>Counts how many times each value occurs in all the arrays taken together, and returns the values that occur exactly once, in the order in which they are first met.</p>\n<p>For two arrays without repeats that is the symmetric difference: what each one has and the other lacks, the same list as <code>UNION(MINUS(a, b), MINUS(b, a))</code>. With three or more arrays it is the values that a single array holds. A value shared by two of them is left out, and so is a value shared by all.</p>\n<p>Occurrences are counted, not arrays. A value that one array holds twice has two occurrences and is left out, even when no other array holds it. When the arrays may repeat values and the question is which values belong to one list only, pass each array through <a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a> first.</p>\n<p>Values are compared as <code>==</code> compares them: <code>1</code> and <code>1.0</code> are one value, <code>1</code> and <code>\"1\"</code> are two, text is case-sensitive, and arrays and objects are compared by content.</p>",
+ "notes_html": "<ul><li>A <code>null</code> argument, in any position, makes the result <code>null</code>. This differs from <a class=\"ref\" href=\"/docs/sdbql/functions/union\"><code>UNION</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/intersection\"><code>INTERSECTION</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/minus\"><code>MINUS</code></a>, which refuse <code>null</code>.</li><li>Any other argument that is not an array fails with <code>OUTERSECTION: every argument must be an array</code>.</li><li>It needs at least two arguments: <code>OUTERSECTION([1, 2])</code> fails with <code>OUTERSECTION requires at least 2 array arguments</code>.</li><li><code>SYMDIFF</code> is the same function. With three or more arrays the result is not the symmetric difference of set theory, which would keep a value held by all three: <code>OUTERSECTION([1, 2, 3], [1, 2], [1])</code> is <code>[3]</code>.</li><li>An empty result is <code>[]</code>: two arrays that hold the same values, each once, have no outersection.</li><li>Values are hashed, so the cost grows in step with the total number of members.</li></ul>",
+ "examples": [
+  {
+   "title": "What each array has and the other lacks",
+   "text_html": "",
+   "query": "RETURN OUTERSECTION([1, 2, 3], [2, 3, 4])",
+   "bind": [],
+   "result": "[1, 4]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Tags that only one of two books carries",
+   "text_html": "<p>Dune and Foundation share <code>classic</code>. <code>INTERSECTION</code> returns it, <code>OUTERSECTION</code> returns the rest.</p>",
+   "query": "LET dune = DOCUMENT(\"books/dune\").tags\nLET foundation = DOCUMENT(\"books/foundation\").tags\nRETURN {\n  shared: INTERSECTION(dune, foundation),\n  not_shared: OUTERSECTION(dune, foundation)\n}",
+   "bind": [],
+   "result": "{\"not_shared\": [\"desert\", \"politics\", \"empire\"], \"shared\": [\"classic\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Three arrays",
+   "text_html": "<p>A value is kept when it has one occurrence in all. <code>1</code>, which every array of the last call holds, is left out.</p>",
+   "query": "RETURN {\n  three: OUTERSECTION([1, 2], [2, 3], [3, 4]),\n  in_all_three: OUTERSECTION([1, 2, 3], [1, 2], [1])\n}",
+   "bind": [],
+   "result": "{\"in_all_three\": [3], \"three\": [1, 4]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A value repeated inside one array",
+   "text_html": "<p>Ada ordered a bookmark twice and Emma never did. Two occurrences are not one, so the bookmark is missing from the first answer. <code>UNIQUE</code> on each list brings it back.</p>",
+   "query": "LET ada = FLATTEN(FOR o IN orders FILTER o.customer == \"ada\" SORT o.placed_at RETURN o.items[*].sku)\nLET emma = FLATTEN(FOR o IN orders FILTER o.customer == \"emma\" SORT o.placed_at RETURN o.items[*].sku)\nRETURN {\n  as_is: OUTERSECTION(ada, emma),\n  unique_first: OUTERSECTION(UNIQUE(ada), UNIQUE(emma))\n}",
+   "bind": [],
+   "result": "{\n  \"as_is\": [\"earthsea\", \"sapiens\"],\n  \"unique_first\": [\"earthsea\", \"bookmark\", \"sapiens\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "null gives null",
+   "text_html": "<p>How each customer's tags differ from a reference list. Farid's <code>tags</code> are <code>null</code>, and so is his answer; the query does not fail.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, differs: OUTERSECTION(c.tags, [\"vip\", \"newsletter\"]) }",
+   "bind": [],
+   "result": "[\n  {\"differs\": [], \"name\": \"Ada Morel\"},\n  {\"differs\": [\"vip\"], \"name\": \"Ben Okafor\"},\n  {\"differs\": [\"newsletter\"], \"name\": \"Chloé Lefèvre\"},\n  {\"differs\": [\"vip\", \"newsletter\"], \"name\": \"Dmitri Petrov\"},\n  {\"differs\": [\"student\", \"vip\"], \"name\": \"Emma Schmidt\"},\n  {\"differs\": null, \"name\": \"Farid Haddad\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MINUS",
+   "href": "/docs/sdbql/functions/minus",
+   "summary": "Returns the values of an array that none of the other arrays hold.",
+   "summary_html": "Returns the values of an array that none of the other arrays hold."
+  },
+  {
+   "name": "INTERSECTION",
+   "href": "/docs/sdbql/functions/intersection",
+   "summary": "Returns the values that every one of several arrays holds.",
+   "summary_html": "Returns the values that every one of several arrays holds."
+  },
+  {
+   "name": "UNION",
+   "href": "/docs/sdbql/functions/union",
+   "summary": "Returns every different value found in any of several arrays.",
+   "summary_html": "Returns every different value found in any of several arrays."
+  },
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  },
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  }
+ ],
+ "prev": {
+  "name": "NTH",
+  "href": "/docs/sdbql/functions/nth"
+ },
+ "next": {
+  "name": "PAIRWISE",
+  "href": "/docs/sdbql/functions/pairwise"
+ }
+}

@@ -1,0 +1,97 @@
+name = "ARG_MAX"
+category = "aggregate"
+signature = "ARG_MAX(value, by)"
+summary = "Returns `value` from the row of the group where `by` is the largest."
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["ARG_MIN", "MAX_BY", "MAX", "LAST", "ARRAY_AGG"]
+
+description = '''
+In `COLLECT … AGGREGATE x = ARG_MAX(value, by)`, finds the row of the group with the largest `by` and returns its `value`. It answers "the status of each customer's latest order" or "the name of the most expensive book of each genre" in one pass, without keeping the group's rows with `INTO`.
+
+`by` is compared in the type order of [[sort]], so dates written in ISO 8601 compare as dates and any two values can be compared: a number is smaller than a text, a text smaller than an array. Rows where `by` is `null` are skipped; when every row's is, the result is `null`. Of two rows with the same largest `by`, the earlier one's `value` wins.
+
+`value` can be anything, a whole document or an object built for the occasion: `ARG_MAX({ key: o._key, total: o.total }, o.placed_at)`. See [[collect]].
+'''
+
+notes = '''
+- `ARG_MAX` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: ARG_MAX`, and there is no window form ([[LAST_VALUE]] with an `ORDER BY` covers that case).
+- `MAX_BY(value, by)` is the same aggregate. As a function, [[MAX_BY]] is something else: it takes an array and a lambda and returns the member with the largest result.
+- It takes exactly two arguments, both read on every row: `ARG_MAX(o.status)` is refused with `The aggregate ARG_MAX takes two arguments`.
+- A `value` of `null` on the winning row is returned as `null`: only `by` is checked for `null`.
+- Unlike [[LAST]], it does not depend on the order rows reach `COLLECT`, apart from ties.
+- For the largest `by` itself, use [[MAX]]; for the several largest rows, `ARRAY_AGG(value ORDER BY by DESC LIMIT n)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to return, read on each row."
+
+[[params]]
+name = "by"
+type = "any"
+desc = "What to compare, read on the same row. `null` skips the row."
+
+[returns]
+type = "any"
+desc = "`value` from the row with the largest `by`. `null` when every `by` of the group is `null`."
+
+[[examples]]
+title = "The status of each customer's latest order"
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE latest = ARG_MAX(o.status, o.placed_at), biggest = ARG_MAX(o._key, o.total)
+  SORT customer
+  RETURN { customer, latest, biggest }
+'''
+result = '''
+[
+  {"biggest": "o1", "customer": "ada", "latest": "paid"},
+  {"biggest": "o3", "customer": "ben", "latest": "paid"},
+  {"biggest": "o5", "customer": "chloe", "latest": "paid"},
+  {"biggest": "o6", "customer": "dmitri", "latest": "pending"},
+  {"biggest": "o7", "customer": "emma", "latest": "shipped"}
+]
+'''
+
+[[examples]]
+title = "The most expensive book of each genre, as an object"
+query = '''
+FOR b IN books
+  COLLECT genre = b.genre
+  AGGREGATE top = ARG_MAX({ title: b.title, price: b.price }, b.price)
+  SORT genre
+  RETURN { genre, top }
+'''
+result = '''
+[
+  {"genre": "fantasy", "top": {"price": 10.5, "title": "The Hobbit"}},
+  {"genre": "history", "top": {"price": 16.5, "title": "SPQR"}},
+  {"genre": "science", "top": {"price": 11.9, "title": "Cosmos"}},
+  {"genre": "science fiction", "top": {"price": 12.9, "title": "Dune"}}
+]
+'''
+
+[[examples]]
+title = "Ties and null"
+text = "`b` and `c` share the largest score: the earlier row wins. `d` has a `null` score and `e` none at all: both are skipped."
+query = '''
+FOR r IN [{ n: "a", s: 2 }, { n: "b", s: 5 }, { n: "c", s: 5 }, { n: "d", s: null }, { n: "e" }]
+  COLLECT AGGREGATE best = ARG_MAX(r.n, r.s)
+  RETURN best
+'''
+result = '''
+["b"]
+'''
+
+[[examples]]
+title = "Two arguments, always"
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE latest = ARG_MAX(o.placed_at)
+  RETURN latest
+'''
+error = "The aggregate ARG_MAX takes two arguments"

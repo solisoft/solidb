@@ -1,0 +1,108 @@
+{
+ "name": "DROP_GRAPH",
+ "slug": "drop_graph",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Removes a named graph from the catalog, leaving its collections untouched.",
+ "summary_html": "Removes a named graph from the catalog, leaving its collections untouched.",
+ "signatures": [
+  {
+   "text": "DROP_GRAPH(name)",
+   "html": "<span class=\"sg-fn\">DROP_GRAPH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"name\">name</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "name",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The graph's name."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code>. A name that does not exist is an error, not <code>false</code>."
+ },
+ "description_html": "<p>Deletes the entry <code>name</code> from the database's graph catalog (<code>_graphs</code>) and returns <code>true</code>. The vertex and edge collections the graph named are not touched: no document, edge or collection is removed.</p>\n<p>After it, <code>GRAPH \"name\"</code> in a traversal no longer resolves through the catalog; it is taken as the name of an edge collection, and fails when there is none by that name. See <a href=\"/docs/sdbql/traversals\">Graph traversals</a> and <a href=\"/docs/graphs\">Graphs</a>.</p>",
+ "notes_html": "<ul><li>A name that is not in the catalog fails with a not-found error whose message is the name alone (<code>social</code>). There is no \"if exists\" form: check with <a class=\"ref\" href=\"/docs/sdbql/functions/graph_info\"><code>GRAPH_INFO</code></a> or <code>FOR g IN _graphs</code> first.</li><li>A missing or non-string <code>name</code> fails with <code>DROP_GRAPH(name) required</code>.</li><li>It writes to the catalog, so it needs write permission on the database, and it cannot be called through <a class=\"ref\" href=\"/docs/sdbql/functions/call\"><code>CALL</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/apply\"><code>APPLY</code></a>.</li><li>In a database that has no <code>_graphs</code> collection yet, the call creates it before failing on the unknown name.</li></ul>",
+ "examples": [
+  {
+   "title": "Create a graph to drop",
+   "text_html": "",
+   "query": "RETURN CREATE_GRAPH(\"social\", { vertices: [\"customers\"], edges: [\"follows\"] })",
+   "bind": [],
+   "result": "{\"edges\": [\"follows\"], \"name\": \"social\", \"vertices\": [\"customers\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "follows"
+   ]
+  },
+  {
+   "title": "Drop it",
+   "text_html": "",
+   "query": "RETURN DROP_GRAPH(\"social\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The edges are still there",
+   "text_html": "<p>Only the catalog entry went: <code>follows</code> keeps its seven edges, and a traversal can still name it directly.</p>",
+   "query": "RETURN {\n  graphs: LENGTH(FOR g IN _graphs RETURN g),\n  edges: COLLECTION_COUNT(\"follows\"),\n  ada_follows: (FOR v IN 1..1 OUTBOUND \"customers/ada\" follows SORT v._key RETURN v._key)\n}",
+   "bind": [],
+   "result": "{\"ada_follows\": [\"ben\", \"chloe\"], \"edges\": 7, \"graphs\": 0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "follows"
+   ]
+  },
+  {
+   "title": "Dropping it twice",
+   "text_html": "",
+   "query": "RETURN DROP_GRAPH(\"social\")",
+   "bind": [],
+   "result": "",
+   "error": "social",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CREATE_GRAPH",
+   "href": "/docs/sdbql/functions/create_graph",
+   "summary": "Registers a named graph: a name that traversals can use in place of an edge collection.",
+   "summary_html": "Registers a named graph: a name that traversals can use in place of an edge collection."
+  },
+  {
+   "name": "GRAPH_INFO",
+   "href": "/docs/sdbql/functions/graph_info",
+   "summary": "Returns the catalog entry of a named graph: its vertex and edge collections.",
+   "summary_html": "Returns the catalog entry of a named graph: its vertex and edge collections."
+  }
+ ],
+ "prev": {
+  "name": "DEGREE_CENTRALITY",
+  "href": "/docs/sdbql/functions/degree_centrality"
+ },
+ "next": {
+  "name": "EXTRACT",
+  "href": "/docs/sdbql/functions/extract"
+ }
+}

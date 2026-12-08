@@ -1,0 +1,135 @@
+{
+ "name": "APPROX_PERCENTILE",
+ "slug": "approx_percentile",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns a percentile of the numbers of an array, or an estimate of it over the rows of a group from a bounded sketch.",
+ "summary_html": "Returns a percentile of the numbers of an array, or an estimate of it over the rows of a group from a bounded sketch.",
+ "signatures": [
+  {
+   "text": "APPROX_PERCENTILE(values, p)",
+   "html": "<span class=\"sg-fn\">APPROX_PERCENTILE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"p\">p</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>r.ms</code>."
+  },
+  {
+   "name": "p",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The percentile rank, from <code>0</code> to <code>100</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The percentile, as a float: exact from the function, within 1 % from the aggregate. <code>null</code> when <code>values</code> holds no number."
+ },
+ "description_html": "<p>Returns the value at rank <code>p</code> of the numbers in <code>values</code>, where <code>p</code> goes from <code>0</code> to <code>100</code>. The two forms do not work the same way, and only one of them approximates:</p>\n<ul><li><strong>Function</strong>: <code>APPROX_PERCENTILE(array, p)</code> is exact, despite the name. It returns the number at position <code>ROUND(p / 100 × (n - 1))</code> of the <code>n</code> sorted numbers, always one of the values.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE p95 = APPROX_PERCENTILE(r.ms, 95)</code> reads the same rank from a sketch. The numbers of a group are counted in buckets whose bounds grow by 2 % from one to the next, and the answer is the middle of the bucket the rank falls in: within 1 % of the true value. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>What the aggregate buys is memory. A group keeps at most 2 × 2048 counters, however many rows it has, where <a class=\"ref\" href=\"/docs/sdbql/functions/percentile\"><code>PERCENTILE</code></a> keeps every number until the group is complete. Speed is about the same. So take the sketch when groups hold millions of numbers or when there are very many groups, and the exact <code>PERCENTILE</code> whenever the numbers fit in memory, when the answer must be one of the stored values, or when you want an interpolated result.</p>",
+ "notes_html": "<ul><li>The rank is not the one <code>PERCENTILE</code> uses. On <code>[1, 2, 3, 4]</code> at <code>p = 50</code>, this function returns <code>3.0</code>, <code>PERCENTILE</code> (nearest rank) <code>2.0</code> and <a class=\"ref\" href=\"/docs/sdbql/functions/median\"><code>MEDIAN</code></a> <code>2.5</code>. On large inputs the three agree closely.</li><li>The aggregate never returns a stored value as it is, not even at <code>p = 0</code> or <code>p = 100</code>: the largest of <code>1</code> and <code>3</code> comes back as <code>2.9742334234766927</code>. For the exact extremes use <a class=\"ref\" href=\"/docs/sdbql/functions/min\"><code>MIN</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/max\"><code>MAX</code></a>.</li><li>A relative error of 1 % is small on a response time and large on a timestamp: 1 % of <code>1700000000000</code> milliseconds is about 200 days.</li><li><code>null</code>, text and booleans are skipped in both forms. With no number at all the result is <code>null</code>.</li><li>Unlike <code>PERCENTILE</code>, a bad rank is an error, not <code>null</code>: the function fails with <code>APPROX_PERCENTILE: p must be 0-100</code>, the aggregate with <code>APPROX_PERCENTILE: the rank is a number from 0 to 100</code>. In the aggregate, <code>p</code> is a constant or a bind variable.</li><li>The function form needs an array: <code>APPROX_PERCENTILE(null, 50)</code> fails with <code>APPROX_PERCENTILE expects an array</code>.</li><li>Sketches merge without loss, so the aggregate gives the same answer on one thread, in parallel scans, in <code>ROLLUP</code> subtotals and across shards.</li><li>The aggregate form exists since 3.3.0. There is no window form.</li></ul>",
+ "examples": [
+  {
+   "title": "The middle of five values",
+   "text_html": "<p>As a function, the result is exact.</p>",
+   "query": "RETURN APPROX_PERCENTILE([5, 1, 4, 2, 3], 50)",
+   "bind": [],
+   "result": "3.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Three answers to the middle of four values",
+   "text_html": "<p>The three functions place the rank differently when it falls between two values.</p>",
+   "query": "RETURN {\n  approx_percentile: APPROX_PERCENTILE([1, 2, 3, 4], 50),\n  percentile: PERCENTILE([1, 2, 3, 4], 50),\n  median: MEDIAN([1, 2, 3, 4])\n}",
+   "bind": [],
+   "result": "{\"approx_percentile\": 3.0, \"median\": 2.5, \"percentile\": 2.0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The sketch next to the exact percentile",
+   "text_html": "<p>As an aggregate over a hundred thousand numbers. The estimate lies about 0.75 % above the exact value.</p>",
+   "query": "FOR x IN 1..100000\n  COLLECT AGGREGATE sketch = APPROX_PERCENTILE(x, 99), exact = PERCENTILE(x, 99)\n  RETURN { sketch, exact }",
+   "bind": [],
+   "result": "[\n  {\"exact\": 99000.0, \"sketch\": 99741.15779741167}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The order value nine orders in ten stay under",
+   "text_html": "<p>On the ten sample orders the sketch answers 32.14 where the stored value is 32.3. On so few rows the exact <code>PERCENTILE</code> is the right tool.</p>",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE sketch = APPROX_PERCENTILE(o.total, 90), exact = PERCENTILE(o.total, 90)\n  RETURN { sketch, exact }",
+   "bind": [],
+   "result": "[\n  {\"exact\": 32.3, \"sketch\": 32.13885296950341}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A rank above 100",
+   "text_html": "",
+   "query": "RETURN APPROX_PERCENTILE([1, 2, 3], 150)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: APPROX_PERCENTILE: p must be 0-100",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PERCENTILE",
+   "href": "/docs/sdbql/functions/percentile",
+   "summary": "Returns the value that p percent of the numbers of an array or of a group do not exceed.",
+   "summary_html": "Returns the value that <code>p</code> percent of the numbers of an array or of a group do not exceed."
+  },
+  {
+   "name": "APPROX_PERCENTILES",
+   "href": "/docs/sdbql/functions/approx_percentiles",
+   "summary": "Estimates several percentiles over the rows of a group from one bounded sketch, as an array.",
+   "summary_html": "Estimates several percentiles over the rows of a group from one bounded sketch, as an array."
+  },
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "APPROX_COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/approx_count_distinct",
+   "summary": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch.",
+   "summary_html": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch."
+  }
+ ],
+ "prev": {
+  "name": "APPROX_COUNT_DISTINCT",
+  "href": "/docs/sdbql/functions/approx_count_distinct"
+ },
+ "next": {
+  "name": "APPROX_PERCENTILES",
+  "href": "/docs/sdbql/functions/approx_percentiles"
+ }
+}

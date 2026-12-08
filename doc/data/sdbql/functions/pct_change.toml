@@ -1,0 +1,94 @@
+name = "PCT_CHANGE"
+category = "timeseries"
+signature = "PCT_CHANGE(series, periods?)"
+summary = "Returns, for each point of a series, its change in percent from the point `periods` before."
+since = "3.3.0"
+see_also = ["DELTA", "RATE", "MOVING_AVG", "LAG"]
+
+description = '''
+Each point gets `(value − earlier) / earlier × 100`, where `earlier` is the value `periods` points before it: 100 then 110 is `10.0`. With the default of `1` it is the change from the point just before; with `7` on daily points, week over week; with `12` on monthly points, year over year.
+
+The result has the shape of `series`: an array of numbers gives an array of numbers of the same length; an array of `{ t, v }` objects gives the same objects, other fields kept, with `v` (or `value`) replaced. Objects take their time from `t`, `ts` or `time` (milliseconds) and are put in time order; a bare number's time is its position.
+
+The first `periods` points have nothing to compare with and get `null`. So does a point whose own value or earlier value is `null`, and a point whose earlier value is `0`, from which no percentage can be taken.
+'''
+
+notes = '''
+- The change is in percent, not a fraction: `10.0`, where pandas' `pct_change` gives `0.1`.
+- `periods` counts points, not time: on a series with holes, `PCT_CHANGE(s, 7)` compares with seven points back, whatever their dates.
+- `PCT_CHANGE(null)` is `null`. A first argument that is not an array fails with `PCT_CHANGE: expects an array of numbers or of {t, v} objects`.
+- `periods` must be a whole number of at least 1: `0` fails with `PCT_CHANGE: periods must be an integer >= 1`.
+- To compare the rows of a collection with an earlier row as they are read, use the window function [[LAG]]: `LAG(x, 7) OVER (ORDER BY …)`. See [[window-functions]].
+'''
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Numbers and `null`s, or objects with a time in `t`, `ts` or `time` (milliseconds) and a value in `v` or `value`."
+
+[[params]]
+name = "periods"
+type = "number"
+optional = true
+default = "1"
+desc = "How many points back the comparison goes."
+
+[returns]
+type = "array | null"
+desc = "The series with each value replaced by its change in percent, `null` where there is no earlier value, where either value is `null`, and after a `0`. `null` when `series` is `null`."
+
+[[examples]]
+title = "Growth from one point to the next"
+query = '''
+RETURN PCT_CHANGE([100, 110, 121])
+'''
+result = '''
+[null, 10.0, 10.0]
+'''
+
+[[examples]]
+title = "Zeros, nulls and a longer period"
+text = "Nothing is computed from a `0` or next to a `null`. With `periods` at 2, each point is compared with the one two places before."
+query = '''
+RETURN {
+  edges: PCT_CHANGE([100, 110, 99, 0, 5, null, 7]),
+  two_back: PCT_CHANGE([100, 50, 200, 100], 2)
+}
+'''
+result = '''
+{
+  "edges": [null, 10.0, -10.0, -100.0, null, null, null],
+  "two_back": [null, null, 100.0, 100.0]
+}
+'''
+
+[[examples]]
+title = "Hour-over-hour change in Lyon"
+text = "The missing reading at 11:00 leaves both 11:00 and 12:00 without a change."
+query = '''
+LET series = (
+  FOR f IN footfall
+    FILTER f.store == "lyon"
+    SORT f.ts
+    RETURN { hour: SUBSTRING(f.ts, 11, 5), v: f.visitors }
+)
+FOR p IN PCT_CHANGE(series)
+  RETURN { hour: p.hour, pct: p.v == null ? null : ROUND(p.v, 1) }
+'''
+result = '''
+[
+  {"hour": "09:00", "pct": null},
+  {"hour": "10:00", "pct": 50.0},
+  {"hour": "11:00", "pct": null},
+  {"hour": "12:00", "pct": null},
+  {"hour": "13:00", "pct": -12.9},
+  {"hour": "14:00", "pct": -18.5}
+]
+'''
+
+[[examples]]
+title = "A period of zero"
+query = '''
+RETURN PCT_CHANGE([1, 2, 3], 0)
+'''
+error = "Query execution error: PCT_CHANGE: periods must be an integer >= 1"

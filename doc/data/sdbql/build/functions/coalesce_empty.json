@@ -1,0 +1,116 @@
+{
+ "name": "COALESCE_EMPTY",
+ "slug": "coalesce_empty",
+ "category": "logic",
+ "category_title": "Conditions and null handling",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns the first argument that holds something: not null, not blank text, not an empty array or object.",
+ "summary_html": "Returns the first argument that holds something: not null, not blank text, not an empty array or object.",
+ "signatures": [
+  {
+   "text": "COALESCE_EMPTY(value, …)",
+   "html": "<span class=\"sg-fn\">COALESCE_EMPTY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The candidates, in order of preference. Any number of them."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The first argument that is not empty, as it is; <code>null</code> when there is none."
+ },
+ "description_html": "<p>Looks at its arguments from left to right and returns the first one that is not empty. Empty means <code>null</code>, text that is empty or holds only whitespace, <code>[]</code> and <code>{}</code>. <code>0</code> and <code>false</code> are values and are returned.</p>\n<p>Forms and APIs often send <code>\"\"</code> or <code>\"  \"</code> where they mean \"nothing\", and an import may write <code>[]</code> for a missing list. <a class=\"ref\" href=\"/docs/sdbql/functions/coalesce\"><code>COALESCE</code></a> keeps those, because they are not <code>null</code>; <code>COALESCE_EMPTY</code> skips them and reaches the fallback.</p>\n<p>The four functions of this family draw the line in different places:</p>\n<table><thead><tr><th><code>value</code></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/is_blank\"><code>IS_BLANK</code></a></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/is_empty\"><code>IS_EMPTY</code></a></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/blank_to_null\"><code>BLANK_TO_NULL</code></a></th><th><code>COALESCE_EMPTY(value, \"-\")</code></th></tr></thead><tbody><tr><td><code>null</code></td><td><code>true</code></td><td><code>true</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>\"\"</code></td><td><code>true</code></td><td><code>true</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>\"   \"</code></td><td><code>true</code></td><td><code>false</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>[]</code>, <code>{}</code></td><td><code>false</code></td><td><code>true</code></td><td>unchanged</td><td><code>\"-\"</code></td></tr><tr><td><code>0</code>, <code>false</code></td><td><code>false</code></td><td><code>false</code></td><td>unchanged</td><td>unchanged</td></tr></tbody></table>",
+ "notes_html": "<ul><li>Every argument is evaluated before the choice, unlike <a class=\"ref\" href=\"/docs/sdbql/functions/coalesce\"><code>COALESCE</code></a> and <code>??</code>, which stop at the first value: a failing expression in a later argument fails the query even when an earlier one is chosen.</li><li>The value returned is not trimmed: <code>COALESCE_EMPTY(\" a \")</code> is <code>\" a \"</code>.</li><li>An array holding only <code>null</code>, <code>[null]</code>, is not empty.</li><li>With no arguments, or only empty ones, it returns <code>null</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The same inputs through the four functions",
+   "text_html": "<p>Each row is <code>[value, IS_BLANK, IS_EMPTY, BLANK_TO_NULL, COALESCE_EMPTY(value, \"-\")]</code>.</p>",
+   "query": "FOR v IN [null, \"\", \"   \", \"a\", 0, false, [], {}]\n  RETURN [v, IS_BLANK(v), IS_EMPTY(v), BLANK_TO_NULL(v), COALESCE_EMPTY(v, \"-\")]",
+   "bind": [],
+   "result": "[\n  [null, true, true, null, \"-\"],\n  [\"\", true, true, null, \"-\"],\n  [\"   \", true, false, null, \"-\"],\n  [\"a\", false, false, \"a\", \"a\"],\n  [0, false, false, 0, 0],\n  [false, false, false, false, false],\n  [[], false, true, [], \"-\"],\n  [{}, false, true, {}, \"-\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A nickname sent as spaces",
+   "text_html": "",
+   "query": "LET form = {nickname: \"  \", name: \"Ann\"}\nRETURN {coalesce: COALESCE(form.nickname, form.name), coalesce_empty: COALESCE_EMPTY(form.nickname, form.name)}",
+   "bind": [],
+   "result": "{\"coalesce\": \"  \", \"coalesce_empty\": \"Ann\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Tags, or a default list",
+   "text_html": "<p>Dmitri's tags are <code>[]</code> and Farid's are <code>null</code>: both get the default.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"ada\", \"dmitri\", \"farid\"]\n  SORT c._key\n  RETURN {customer: c._key, tags: COALESCE_EMPTY(c.tags, [\"untagged\"])}",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"tags\": [\"vip\", \"newsletter\"]},\n  {\"customer\": \"dmitri\", \"tags\": [\"untagged\"]},\n  {\"customer\": \"farid\", \"tags\": [\"untagged\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Every argument runs",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/coalesce\"><code>COALESCE</code></a> would return <code>\"found\"</code> here without evaluating the <code>ASSERT</code>.</p>",
+   "query": "RETURN COALESCE_EMPTY(\"found\", ASSERT(false, \"evaluated anyway\"))",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ASSERT: evaluated anyway",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  },
+  {
+   "name": "BLANK_TO_NULL",
+   "href": "/docs/sdbql/functions/blank_to_null",
+   "summary": "Returns null for text that is empty or holds only whitespace, and any other value unchanged.",
+   "summary_html": "Returns null for text that is empty or holds only whitespace, and any other value unchanged."
+  },
+  {
+   "name": "IS_BLANK",
+   "href": "/docs/sdbql/functions/is_blank",
+   "summary": "Returns true for null and for text that is empty or holds only whitespace.",
+   "summary_html": "Returns true for null and for text that is empty or holds only whitespace."
+  },
+  {
+   "name": "IS_EMPTY",
+   "href": "/docs/sdbql/functions/is_empty",
+   "summary": "Returns true for null, empty text, an empty array and an empty object.",
+   "summary_html": "Returns true for null, empty text, an empty array and an empty object."
+  }
+ ],
+ "prev": {
+  "name": "COALESCE",
+  "href": "/docs/sdbql/functions/coalesce"
+ },
+ "next": {
+  "name": "IF",
+  "href": "/docs/sdbql/functions/if"
+ }
+}

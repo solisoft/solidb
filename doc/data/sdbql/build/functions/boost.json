@@ -1,0 +1,119 @@
+{
+ "name": "BOOST",
+ "slug": "boost",
+ "category": "search",
+ "category_title": "Full-text search",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Turns a condition or a score into a weighted number, to add up several criteria in a SEARCH clause.",
+ "summary_html": "Turns a condition or a score into a weighted number, to add up several criteria in a SEARCH clause.",
+ "signatures": [
+  {
+   "text": "BOOST(value, factor)",
+   "html": "<span class=\"sg-fn\">BOOST</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"factor\">factor</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "boolean | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A condition, or a score such as one from <a class=\"ref\" href=\"/docs/sdbql/functions/bm25\"><code>BM25</code></a>."
+  },
+  {
+   "name": "factor",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The weight to multiply by."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "<code>value × factor</code>, with <code>true</code> as 1 and anything else that is not a number as 0."
+ },
+ "description_html": "<p>Returns <code>value × factor</code>, where <code>true</code> counts as 1 and <code>false</code> as 0. It gives each criterion of a <a href=\"/docs/sdbql/search\">SEARCH</a> clause its weight: the sum of several <code>BOOST</code> terms is the row's score, a row with a sum of zero is dropped, and <a class=\"ref\" href=\"/docs/sdbql/functions/search_score\"><code>SEARCH_SCORE</code></a> reads the sum back to sort the best rows first.</p>\n<p><code>BOOST</code> is plain arithmetic and works in any expression; it has no link to an index. <code>BOOST(PHRASE(t, \"x\"), 2)</code> is <code>PHRASE(t, \"x\") ? 2 : 0</code>.</p>",
+ "notes_html": "<ul><li>A <code>value</code> that is neither a boolean nor a number (<code>null</code>, text, an array) counts as <code>0</code>.</li><li>A <code>factor</code> that is not a number counts as <code>1</code>.</li><li>The result is always a float: <code>BOOST(true, 2)</code> is <code>2.0</code>.</li><li>A negative <code>factor</code> makes a criterion count against a row; a row whose total is zero or less is dropped by <a href=\"/docs/sdbql/search\">SEARCH</a>.</li><li>Not exactly two arguments fail with <code>BOOST requires 2 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Weigh a condition",
+   "text_html": "",
+   "query": "RETURN [BOOST(true, 2), BOOST(false, 2), BOOST(1.5, 2)]",
+   "bind": [],
+   "result": "[2.0, 0.0, 3.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Rank books by several criteria",
+   "text_html": "<p>A description that says <em>empire</em> is worth 2, a book published since 2000 is worth 1. The books that meet neither are dropped.</p>",
+   "query": "FOR b IN books\n  SEARCH BOOST(PHRASE(b.description, \"empire\"), 2) + BOOST(b.year >= 2000, 1)\n  SORT SEARCH_SCORE() DESC, b.title\n  RETURN { title: b.title, year: b.year, score: SEARCH_SCORE() }",
+   "bind": [],
+   "result": "[\n  {\"score\": 3.0, \"title\": \"SPQR\", \"year\": 2015},\n  {\"score\": 2.0, \"title\": \"Foundation\", \"year\": 1951},\n  {\"score\": 1.0, \"title\": \"Sapiens\", \"year\": 2011}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Weigh a relevance score",
+   "text_html": "<p>The title counts three times as much as the description.</p>",
+   "query": "FOR b IN books\n  SEARCH BOOST(BM25(b.title, \"gene\"), 3) + BM25(b.description, \"gene\")\n  RETURN { title: b.title, score: ROUND(SEARCH_SCORE(), 3) }",
+   "bind": [],
+   "result": "[\n  {\"score\": 5.959, \"title\": \"The Selfish Gene\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Values that are not numbers",
+   "text_html": "",
+   "query": "RETURN [BOOST(null, 3), BOOST(\"yes\", 3), BOOST(2, \"x\")]",
+   "bind": [],
+   "result": "[0.0, 0.0, 2.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SEARCH_SCORE",
+   "href": "/docs/sdbql/functions/search_score",
+   "summary": "Returns the score that the SEARCH clause gave the current row, or 0 outside one.",
+   "summary_html": "Returns the score that the SEARCH clause gave the current row, or 0 outside one."
+  },
+  {
+   "name": "PHRASE",
+   "href": "/docs/sdbql/functions/phrase",
+   "summary": "Returns true when the words appear in text one after the other, ignoring case, punctuation and a few stop words.",
+   "summary_html": "Returns true when the words appear in <code>text</code> one after the other, ignoring case, punctuation and a few stop words."
+  },
+  {
+   "name": "BM25",
+   "href": "/docs/sdbql/functions/bm25",
+   "summary": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection.",
+   "summary_html": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection."
+  }
+ ],
+ "prev": {
+  "name": "BM25",
+  "href": "/docs/sdbql/functions/bm25"
+ },
+ "next": {
+  "name": "FULLTEXT",
+  "href": "/docs/sdbql/functions/fulltext"
+ }
+}

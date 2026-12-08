@@ -1,0 +1,83 @@
+name = "SHIFT"
+category = "array"
+signature = "SHIFT(array)"
+summary = "Returns an array without its first member."
+see_also = ["POP", "FIRST", "UNSHIFT", "DROP", "REMOVE_NTH"]
+
+description = '''
+Returns a new array holding every member of `array` but the first. An empty array stays empty, and `null` in place of the array gives `null`.
+
+Unlike the `shift` of most programming languages, it does not give you the member it removed, and it does not change `array`. The member itself is [[FIRST]]; `SHIFT` is the rest. Together they take a queue apart: the next item, and what is left.
+
+[[POP]] is the same operation at the other end: it removes the last member. `SHIFT(array)` equals `DROP(array, 1)`; to remove more than one member from the start, use [[DROP]].
+'''
+
+notes = '''
+- `null` for `array` gives `null`, where [[POP]] fails. A text or any other value fails with `SHIFT: argument must be an array`.
+- It takes one argument: `SHIFT requires 1 argument(s)`.
+- `SHIFT` changes nothing that is stored: write the result back with [[update]] to keep it.
+- [[UNSHIFT]] is the reverse: it adds a member at the start.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to shorten."
+
+[returns]
+type = "array | null"
+desc = "A new array without the first member. `[]` when `array` has one member or none; `null` when `array` is `null`."
+
+[[examples]]
+title = "Everything but the first member"
+query = '''
+RETURN SHIFT([1, 2, 3])
+'''
+result = '''
+[2, 3]
+'''
+
+[[examples]]
+title = "The next item of a queue, and what is left"
+query = '''
+LET queue = ["o6", "o7", "o8"]
+RETURN { next: FIRST(queue), rest: SHIFT(queue) }
+'''
+result = '''
+{"next": "o6", "rest": ["o7", "o8"]}
+'''
+
+[[examples]]
+title = "A customer's first tag and the others"
+text = "One tag leaves `[]`. Dmitri's empty array stays empty, and Farid's `null` stays `null`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, first: FIRST(c.tags), others: SHIFT(c.tags) }
+'''
+result = '''
+[
+  {"first": "vip", "name": "Ada Morel", "others": ["newsletter"]},
+  {"first": "newsletter", "name": "Ben Okafor", "others": []},
+  {"first": "vip", "name": "Chloé Lefèvre", "others": []},
+  {"first": null, "name": "Dmitri Petrov", "others": []},
+  {"first": "newsletter", "name": "Emma Schmidt", "others": ["student"]},
+  {"first": null, "name": "Farid Haddad", "others": null}
+]
+'''
+
+[[examples]]
+title = "One member, none, and null"
+query = '''
+RETURN [SHIFT(["only"]), SHIFT([]), SHIFT(null)]
+'''
+result = '''
+[[], [], null]
+'''
+
+[[examples]]
+title = "A text is not an array"
+query = '''
+RETURN SHIFT("abc")
+'''
+error = "Query execution error: SHIFT: argument must be an array"

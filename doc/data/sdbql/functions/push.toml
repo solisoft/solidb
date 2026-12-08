@@ -1,0 +1,144 @@
+name = "PUSH"
+category = "array"
+signature = "PUSH(array, value, unique?)"
+summary = "Adds one value at the end of an array, or gathers the values of a group into an array."
+forms = ["function", "aggregate"]
+see_also = ["APPEND", "UNSHIFT", "POP", "REMOVE_VALUE", "ARRAY_AGG"]
+
+description = '''
+Returns a new array: the members of `array`, then `value`. The value is added as one member, whatever it is: pushing an array adds that array as a single nested member. To add the members of another array one by one, use [[APPEND]].
+
+With `unique` set, `value` is added only when no member of `array` equals it; otherwise the array comes back as it was. `PUSH(doc.tags, "vip", true)` adds a tag without creating a duplicate.
+
+`PUSH` changes nothing that is stored. The new array exists in the query; to keep it, write it back with [[update]], as the third example does.
+
+As an aggregate, `COLLECT … AGGREGATE xs = PUSH(expr)` gathers the value of `expr` on every row of a group into one array, `null` values included. In that form it is another name for [[ARRAY_AGG]], and takes the same `ORDER BY` and `LIMIT` inside the call. See [[collect]].
+'''
+
+notes = '''
+- `null` for `array` fails with `PUSH: first argument must be an array`, as does a text. On an attribute that may be `null` or missing, fall back to an empty array: `PUSH(NOT_NULL(doc.tags, []), "vip")`.
+- `unique` is read as a truth value: `true`, a number other than `0` and a text that is not empty all set it; `false`, `0`, `""` and `null` do not. [[APPEND]] and [[UNSHIFT]] are stricter and accept only a boolean.
+- `unique` decides whether `value` is added. It does not remove duplicates that `array` already holds: `PUSH([1, 1], 2, true)` is `[1, 1, 2]`.
+- Members are compared whole, with their type: `1` equals `1.0`, but `"a"` does not equal `"A"` and `1` does not equal `"1"`. Arrays and objects are equal when their contents are.
+- The function takes two or three arguments: `PUSH requires 2-3 arguments: array, value, [unique]`. The aggregate takes one: `PUSH(c.email, true)` in `AGGREGATE` is refused with `The aggregate PUSH takes one argument`, so there is no `unique` flag there. For the distinct values of a group, use [[UNIQUE]] as the aggregate.
+- A `null` value is pushed like any other: `PUSH([], null)` is `[null]`.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to add to. `null` is refused. In the aggregate form, the only argument is the expression to gather, such as `o.total`."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to add, as one member."
+
+[[params]]
+name = "unique"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to leave the array unchanged when it already holds `value`."
+
+[returns]
+type = "array"
+desc = "A new array with `value` at the end. As an aggregate, the values of the group in the order the rows were read."
+
+[[examples]]
+title = "One value at the end"
+text = "An array is pushed as one member; `APPEND` would add its members."
+query = '''
+RETURN { number: PUSH([1, 2], 3), array: PUSH([1, 2], [3, 4]), appended: APPEND([1, 2], [3, 4]) }
+'''
+result = '''
+{"appended": [1, 2, 3, 4], "array": [1, 2, [3, 4]], "number": [1, 2, 3]}
+'''
+
+[[examples]]
+title = "Only if it is not there yet"
+query = '''
+RETURN [
+  PUSH(["vip", "newsletter"], "vip"),
+  PUSH(["vip", "newsletter"], "vip", true),
+  PUSH(["vip", "newsletter"], "student", true)
+]
+'''
+result = '''
+[
+  ["vip", "newsletter", "vip"],
+  ["vip", "newsletter"],
+  ["vip", "newsletter", "student"]
+]
+'''
+
+[[examples]]
+title = "Store the result: tag two customers as vip"
+text = "Ada already has the tag and keeps her array as it is; Ben gains it."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["ada", "ben"]
+  UPDATE c WITH { tags: PUSH(c.tags, "vip", true) } IN customers
+  RETURN { name: NEW.name, before: OLD.tags, after: NEW.tags }
+'''
+result = '''
+[
+  {
+    "after": ["vip", "newsletter"],
+    "before": ["vip", "newsletter"],
+    "name": "Ada Morel"
+  },
+  {
+    "after": ["newsletter", "vip"],
+    "before": ["newsletter"],
+    "name": "Ben Okafor"
+  }
+]
+'''
+
+[[examples]]
+title = "An attribute that may be null needs a fallback"
+text = "Farid's `tags` is `null`. `NOT_NULL` replaces it with an empty array before the push."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["dmitri", "farid"]
+  SORT c._key
+  RETURN { name: c.name, tags: c.tags, pushed: PUSH(NOT_NULL(c.tags, []), "welcome") }
+'''
+result = '''
+[
+  {"name": "Dmitri Petrov", "pushed": ["welcome"], "tags": []},
+  {"name": "Farid Haddad", "pushed": ["welcome"], "tags": null}
+]
+'''
+
+[[examples]]
+title = "As an aggregate: the orders of each customer"
+text = "`totals` takes the rows as they are read, in key order. `latest_two` sorts them inside the call and keeps two."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE totals = PUSH(o.total), latest_two = PUSH(o._key ORDER BY o.placed_at DESC LIMIT 2)
+  SORT customer
+  RETURN { customer, totals, latest_two }
+'''
+result = '''
+[
+  {
+    "customer": "ada",
+    "latest_two": ["o9", "o2"],
+    "totals": [32.3, 14.0, 0.1]
+  },
+  {"customer": "ben", "latest_two": ["o10", "o3"], "totals": [0.2, 21.4]},
+  {"customer": "chloe", "latest_two": ["o5", "o4"], "totals": [16.5, 47.6]},
+  {"customer": "dmitri", "latest_two": ["o6"], "totals": [8.9]},
+  {"customer": "emma", "latest_two": ["o8", "o7"], "totals": [25.8, 9.5]}
+]
+'''
+
+[[examples]]
+title = "A null array is refused"
+query = '''
+RETURN PUSH(null, "welcome")
+'''
+error = "Query execution error: PUSH: first argument must be an array"

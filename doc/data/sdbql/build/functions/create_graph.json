@@ -1,0 +1,122 @@
+{
+ "name": "CREATE_GRAPH",
+ "slug": "create_graph",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Registers a named graph: a name that traversals can use in place of an edge collection.",
+ "summary_html": "Registers a named graph: a name that traversals can use in place of an edge collection.",
+ "signatures": [
+  {
+   "text": "CREATE_GRAPH(name, definition)",
+   "html": "<span class=\"sg-fn\">CREATE_GRAPH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"name\">name</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"definition\">definition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "name",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The graph's name, used after <code>GRAPH</code> in traversals."
+  },
+  {
+   "name": "definition",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "<code>{vertices: [...], edges: [...]}</code>: arrays of collection names. Traversals use the first of <code>edges</code>."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "<code>{name, vertices, edges}</code>, as stored."
+ },
+ "description_html": "<p>Stores <code>definition</code>, an object <code>{vertices, edges}</code> of collection names, under <code>name</code> in the database's graph catalog (the <code>_graphs</code> collection), and returns <code>{name, vertices, edges}</code>. A graph of the same name is replaced.</p>\n<p>A traversal can then say <code>GRAPH \"name\"</code> where it would name an edge collection: <code>FOR v IN 1..2 OUTBOUND \"customers/ada\" GRAPH \"social\"</code>. The name resolves to the <strong>first</strong> collection of <code>edges</code>; the other edge collections and <code>vertices</code> are recorded, and <a class=\"ref\" href=\"/docs/sdbql/functions/graph_info\"><code>GRAPH_INFO</code></a> returns them, but traversals do not read them. A name that is not in the catalog is taken as an edge collection's name, so <code>GRAPH \"follows\"</code> works without any <code>CREATE_GRAPH</code>. See <a href=\"/docs/sdbql/traversals\">Graph traversals</a> and <a href=\"/docs/graphs\">Graphs</a>.</p>\n<p>The catalog lets queries refer to a graph by its role (<code>social</code>) rather than by the collection that currently holds its edges: point the name elsewhere with another <code>CREATE_GRAPH</code>, and the queries follow.</p>",
+ "notes_html": "<ul><li>The collections are not checked: a graph can name collections that do not exist yet. Nothing is created but the catalog entry.</li><li><code>vertices</code> and <code>edges</code> default to <code>[]</code>; either one, given as anything but an array, fails with <code>CREATE_GRAPH: vertices and edges must be arrays</code>. Other keys of <code>definition</code> are ignored.</li><li>A <code>name</code> that is not a string fails with <code>CREATE_GRAPH: name must be a string</code>; a missing <code>definition</code> with <code>CREATE_GRAPH(name, {vertices, edges}) required</code>.</li><li>It writes to the catalog, so it needs write permission on the database, and it cannot be called through <a class=\"ref\" href=\"/docs/sdbql/functions/call\"><code>CALL</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/apply\"><code>APPLY</code></a>.</li><li><code>_graphs</code> cannot be written with <a href=\"/docs/sdbql/insert\">INSERT</a> or the document API; this function and <a class=\"ref\" href=\"/docs/sdbql/functions/drop_graph\"><code>DROP_GRAPH</code></a> are the way to change it.</li></ul>",
+ "examples": [
+  {
+   "title": "Name the customers' follower graph",
+   "text_html": "<p>The next example traverses it by name.</p>",
+   "query": "RETURN CREATE_GRAPH(\"social\", { vertices: [\"customers\"], edges: [\"follows\"] })",
+   "bind": [],
+   "result": "{\"edges\": [\"follows\"], \"name\": \"social\", \"vertices\": [\"customers\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "follows"
+   ]
+  },
+  {
+   "title": "Traverse by the graph's name",
+   "text_html": "<p><code>GRAPH \"social\"</code> resolves to <code>follows</code>, the first edge collection of the graph created above.</p>",
+   "query": "FOR v, e, p IN 1..2 OUTBOUND \"customers/ada\" GRAPH \"social\"\n  RETURN p.vertices[*]._key",
+   "bind": [],
+   "result": "[\n  [\"ada\", \"ben\"],\n  [\"ada\", \"chloe\"],\n  [\"ada\", \"ben\", \"emma\"],\n  [\"ada\", \"chloe\", \"farid\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Drop it again",
+   "text_html": "",
+   "query": "RETURN DROP_GRAPH(\"social\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Edges must be an array",
+   "text_html": "",
+   "query": "RETURN CREATE_GRAPH(\"social\", { edges: \"follows\" })",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CREATE_GRAPH: vertices and edges must be arrays",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GRAPH_INFO",
+   "href": "/docs/sdbql/functions/graph_info",
+   "summary": "Returns the catalog entry of a named graph: its vertex and edge collections.",
+   "summary_html": "Returns the catalog entry of a named graph: its vertex and edge collections."
+  },
+  {
+   "name": "DROP_GRAPH",
+   "href": "/docs/sdbql/functions/drop_graph",
+   "summary": "Removes a named graph from the catalog, leaving its collections untouched.",
+   "summary_html": "Removes a named graph from the catalog, leaving its collections untouched."
+  },
+  {
+   "name": "NEIGHBORS",
+   "href": "/docs/sdbql/functions/neighbors",
+   "summary": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance.",
+   "summary_html": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance."
+  }
+ ],
+ "prev": {
+  "name": "CONNECTED_COMPONENTS",
+  "href": "/docs/sdbql/functions/connected_components"
+ },
+ "next": {
+  "name": "DEGREE_CENTRALITY",
+  "href": "/docs/sdbql/functions/degree_centrality"
+ }
+}

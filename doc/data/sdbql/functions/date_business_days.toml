@@ -1,0 +1,128 @@
+name = "DATE_BUSINESS_DAYS"
+category = "date"
+signature = "DATE_BUSINESS_DAYS(start, end, holidays?, timezone?, weekend?)"
+summary = "Counts the working days between two dates, skipping weekends and the holidays you list."
+since = "3.3.0"
+see_also = ["DATE_ADD_BUSINESS_DAYS", "HOLIDAYS", "DATE_DIFF", "DATE_DAYOFWEEK", "DATE_AGE"]
+
+description = '''
+Returns the number of working days from `start` to `end`. The day of `start` counts when it is a working day; the day of `end` does not. From a Monday to the next Monday there are 5 working days, and from a Monday to the same Monday, 0. When `end` is before `start` the count is negative.
+
+A working day is a day that is neither in the weekend nor in `holidays`. The weekend is Saturday and Sunday unless you pass `weekend`, an array of day numbers as [[DATE_DAYOFWEEK]] gives them: 0 for Sunday to 6 for Saturday. `[5, 6]` is a Friday and Saturday weekend. No day is a holiday unless it is in `holidays`, an array of dates: [[HOLIDAYS]] returns the public holidays of a country in that form, as in `HOLIDAYS("FR", 2026)`.
+
+Only days count, not the time of day. The day a date falls on is its day in `timezone`, UTC by default.
+'''
+
+notes = '''
+- `null` for `start` or `end` gives `null`. `null` for `holidays`, `timezone` or `weekend` is the default of each: no holidays, UTC, Saturday and Sunday. To set a later argument, pass `null` for the ones before it.
+- The count is that of [[DATE_DIFF]] in days, weekends and holidays removed. Excel's `NETWORKDAYS` counts both ends: Monday to Friday is 5 there and 4 here.
+- A holiday written as a day alone, `"2026-12-25"`, is that day in any zone. A holiday on a weekend day changes nothing, and listing one twice counts it once.
+- `holidays` must be an array: a single date as text fails with `DATE_BUSINESS_DAYS: holidays must be an array of dates`. A `null` inside the array fails with `DATE_BUSINESS_DAYS: a date is null`.
+- `weekend` must be an array, or the query fails with `DATE_BUSINESS_DAYS: weekend must be an array of day numbers, like [0, 6]`. Its members must be whole numbers from 0 to 6, or it fails with `DATE_BUSINESS_DAYS: weekend days are numbers from 0 (Sunday) to 6 (Saturday)`. An empty array means every day is worked.
+- With a time zone, a date late on Friday evening in UTC can be a Saturday locally and stop counting.
+- A date that cannot be read fails the query: `Invalid date string 'never'`. A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.
+'''
+
+[[params]]
+name = "start"
+type = "string | number"
+desc = 'The first day counted. An ISO 8601 date (`"2024-03-10"`, `"2024-03-10T08:00:00Z"`) or a Unix timestamp in milliseconds.'
+
+[[params]]
+name = "end"
+type = "string | number"
+desc = "The day the count stops at, in the same forms. It is not counted."
+
+[[params]]
+name = "holidays"
+type = "array"
+optional = true
+default = "[]"
+desc = 'Dates that are not worked, such as `["2026-12-25", "2027-01-01"]`.'
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = 'An IANA time zone name, such as `"Europe/Paris"`: the zone in which the days are read.'
+
+[[params]]
+name = "weekend"
+type = "array"
+optional = true
+default = "[0, 6]"
+desc = "The days of the week that are not worked, as numbers from 0 (Sunday) to 6 (Saturday)."
+
+[returns]
+type = "number | null"
+desc = "The count of working days, as a whole number; negative when `end` is before `start`. `null` when `start` or `end` is `null`."
+
+[[examples]]
+title = "A week of work"
+text = "7 December 2026 is a Monday. The end day is not counted, so Monday to Friday is 4."
+query = '''
+RETURN {
+  monday_to_next_monday: DATE_BUSINESS_DAYS("2026-12-07", "2026-12-14"),
+  monday_to_friday: DATE_BUSINESS_DAYS("2026-12-07", "2026-12-11"),
+  same_day: DATE_BUSINESS_DAYS("2026-12-07", "2026-12-07"),
+  backward: DATE_BUSINESS_DAYS("2026-12-14", "2026-12-07")
+}
+'''
+result = '''
+{
+  "backward": -5,
+  "monday_to_friday": 4,
+  "monday_to_next_monday": 5,
+  "same_day": 0
+}
+'''
+
+[[examples]]
+title = "Over Christmas and New Year"
+text = "Two weeks hold ten working days; the two holidays fall on Fridays and take two away."
+query = '''
+RETURN DATE_BUSINESS_DAYS("2026-12-21", "2027-01-04", ["2026-12-25", "2027-01-01"])
+'''
+result = '''
+8
+'''
+
+[[examples]]
+title = "How many working days each open order has waited"
+text = "Counted up to Monday 9 December 2024. Order `o6` was placed on a Sunday, which does not count."
+query = '''
+FOR o IN orders
+  FILTER o.status IN ["paid", "pending"]
+  SORT o.placed_at DESC
+  LIMIT 4
+  RETURN { order: o._key, placed: DATE_FORMAT(o.placed_at, "%a %-d %b"), waiting: DATE_BUSINESS_DAYS(o.placed_at, "2024-12-09") }
+'''
+result = '''
+[
+  {"order": "o10", "placed": "Fri 6 Dec", "waiting": 1},
+  {"order": "o9", "placed": "Fri 6 Dec", "waiting": 1},
+  {"order": "o7", "placed": "Mon 2 Dec", "waiting": 5},
+  {"order": "o6", "placed": "Sun 1 Dec", "waiting": 5}
+]
+'''
+
+[[examples]]
+title = "A weekend on Friday and Saturday"
+text = "From Thursday 10 to Sunday 13 December 2026. The two unused arguments are `null`."
+query = '''
+RETURN {
+  saturday_sunday: DATE_BUSINESS_DAYS("2026-12-10", "2026-12-13"),
+  friday_saturday: DATE_BUSINESS_DAYS("2026-12-10", "2026-12-13", null, null, [5, 6])
+}
+'''
+result = '''
+{"friday_saturday": 1, "saturday_sunday": 2}
+'''
+
+[[examples]]
+title = "A week with no working day"
+query = '''
+RETURN DATE_BUSINESS_DAYS("2026-12-07", "2026-12-14", [], "UTC", [0, 1, 2, 3, 4, 5, 6])
+'''
+error = "Query execution error: DATE_BUSINESS_DAYS: a week needs at least one working day"

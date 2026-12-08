@@ -1,0 +1,151 @@
+{
+ "name": "BETWEENNESS",
+ "slug": "betweenness",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Scores each vertex of an edge collection by betweenness centrality: how many shortest paths between two other vertices pass through it.",
+ "summary_html": "Scores each vertex of an edge collection by betweenness centrality: how many shortest paths between two other vertices pass through it.",
+ "signatures": [
+  {
+   "text": "BETWEENNESS(edge_collection, options?)",
+   "html": "<span class=\"sg-fn\">BETWEENNESS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"edge_collection\">edge_collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "edge_collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the edge collection whose edges form the graph."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>directed</code> (<code>true</code>): follow each edge from <code>_from</code> to <code>_to</code>; <code>false</code> walks it both ways. <code>normalized</code> (<code>false</code>): divide by the number of pairs, for a score from 0 to 1. <code>sample</code>: search from that many vertices only, at least 1; every vertex by default. <code>limit</code>: how many vertices to return; all of them by default."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Objects <code>{node, score}</code>, one per vertex, highest score first, then by <code>node</code>, at most <code>limit</code> of them. <code>[]</code> for a collection without edges."
+ },
+ "description_html": "<p>Reads every edge of <code>edge_collection</code>, finds the shortest paths between its vertices, and returns <code>[{node, score}, …]</code>, highest score first, equal scores in the order of <code>node</code>. The score of a vertex is the number of pairs of other vertices whose shortest path passes through it. When several paths between two vertices are equally short, each counts for its share: a vertex on one of two such paths gets one half. The length of a path is its number of edges; a <code>weight</code> field on an edge is not read.</p>\n<p>By default a path follows the edges from <code>_from</code> to <code>_to</code>, and the way from one vertex to another is counted apart from the way back. With <code>directed: false</code> an edge is walked both ways and a pair of vertices counts once. <code>normalized: true</code> divides each score by the number of pairs a vertex could stand between, <code>(n - 1) * (n - 2)</code> for <code>n</code> vertices, half that with <code>directed: false</code>: the score then goes from 0 to 1 and can be compared between graphs of different sizes.</p>\n<p>The exact score takes a search from every vertex. On a large graph, <code>sample: k</code> searches from <code>k</code> vertices only and multiplies what it counts by <code>n / k</code>: an estimate, at <code>k / n</code> of the work. The <code>k</code> vertices are picked by a hash of their ids, which scatters the picks among the vertices whatever the ids look like, numbered ids included. The choice is not random: the same collection gives the same estimate on every call.</p>\n<p>A high score marks a broker or a bottleneck: a vertex that many of the shortest routes depend on, even with few edges of its own. <a class=\"ref\" href=\"/docs/sdbql/functions/degree_centrality\"><code>DEGREE_CENTRALITY</code></a> counts a vertex's edges, <a class=\"ref\" href=\"/docs/sdbql/functions/pagerank\"><code>PAGERANK</code></a> weighs who points to it, and <a class=\"ref\" href=\"/docs/sdbql/functions/closeness\"><code>CLOSENESS</code></a> measures how near the rest of the graph is. <code>node</code> is an id as the edges hold it: read the document with <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a>. <a href=\"/docs/graphs\">Graphs</a> covers the rest of the graph features.</p>",
+ "notes_html": "<ul><li><code>sample</code> must be at least 1: <code>{ sample: 0 }</code> fails with <code>BETWEENNESS: option 'sample' must be at least 1</code>. A <code>sample</code> equal to or above the number of vertices is the exact computation.</li><li>A sampled score is an estimate, and the fewer the vertices searched from, the further it can be from the exact score: compare the fourth example with the first. It is not bounded as the exact score is: on the sample data <code>{ sample: 1, normalized: true }</code> gives Ada 1.2.</li><li>The work is counted as the vertices searched from × (vertices + edges), an edge counting twice with <code>directed: false</code>, and a call may not exceed 2,000,000,000. Past that it fails before searching, and the message gives the largest <code>sample</code> that fits: <code>BETWEENNESS: counting the paths from 40006 nodes of a graph of 40006 nodes and 40007 edges is too much work: pass {sample: n}, 24995 at most here</code>.</li><li>Options are checked strictly. An unknown key fails, as the last example shows. So does a value of the wrong type (<code>BETWEENNESS: option 'directed' must be a boolean</code>, <code>BETWEENNESS: option 'sample' must be a non-negative integer</code>) and an <code>options</code> argument that is not an object (<code>BETWEENNESS: options must be an object</code>). <code>null</code>, as <code>options</code> or as the value of an option, means the default.</li><li><code>limit</code> shortens the result, not the work: every vertex is scored first. Without <code>limit</code> every vertex is returned, where <a class=\"ref\" href=\"/docs/sdbql/functions/pagerank\"><code>PAGERANK</code></a> stops at 100 by default.</li><li>An edge from a vertex to itself is ignored, and several edges from one vertex to the same other count as one: repeating an edge does not add shortest paths.</li><li>Only ids that appear in an edge are scored, whether or not a document has them. A vertex that no shortest path passes through is listed with a score of 0.</li><li><code>node</code> is the id as the edge holds it. When edges hold the short form, as the sample data does, it differs from a document's stored <code>_id</code>, which has the database in front (<code>bookshop:customers/ada</code>): <code>FILTER c._id == row.node</code> matches nothing. <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a> accepts both forms.</li><li>The whole edge collection is read on every call, within the query's row ceiling. Inside a <a href=\"/docs/sdbql/for\">FOR</a> loop the call runs again for every row: compute it once with <a href=\"/docs/sdbql/let\">LET</a> before the loop.</li><li>A first argument that is not a string fails with <code>BETWEENNESS: edge_collection must be string</code>: the edges must be stored, a list of edges is not accepted. A collection that does not exist fails with a not-found error (HTTP 404) whose message is the collection's name. A collection whose documents have no <code>_from</code> and <code>_to</code> gives <code>[]</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Who the shortest paths pass through",
+   "text_html": "<p>Following who follows whom, nine shortest paths between two other customers pass through Ada and six through Chloé. Dmitri follows no one, so no path passes through him.</p>",
+   "query": "RETURN BETWEENNESS(\"follows\")",
+   "bind": [],
+   "result": "[\n  {\"node\": \"customers/ada\", \"score\": 9.0},\n  {\"node\": \"customers/chloe\", \"score\": 6.0},\n  {\"node\": \"customers/emma\", \"score\": 4.0},\n  {\"node\": \"customers/farid\", \"score\": 4.0},\n  {\"node\": \"customers/ben\", \"score\": 2.0},\n  {\"node\": \"customers/dmitri\", \"score\": 0.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Ignore direction, score from 0 to 1",
+   "text_html": "<p>Read as links that work both ways, the graph gives each customer 10 pairs of others to stand between. Ada and Chloé each stand between 6 of them, and Farid between 4: he is all that links Dmitri to the rest.</p>",
+   "query": "RETURN BETWEENNESS(\"follows\", { directed: false, normalized: true, limit: 3 })",
+   "bind": [],
+   "result": "[\n  {\"node\": \"customers/ada\", \"score\": 0.6},\n  {\"node\": \"customers/chloe\", \"score\": 0.6},\n  {\"node\": \"customers/farid\", \"score\": 0.4}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "The brokers, by name",
+   "text_html": "<p>Compute once before the loop, then read each customer.</p>",
+   "query": "LET scores = BETWEENNESS(\"follows\")\nFOR s IN scores\n  FILTER s.score > 0\n  LET c = DOCUMENT(s.node)\n  RETURN { name: c.name, city: c.city, score: s.score }",
+   "bind": [],
+   "result": "[\n  {\"city\": \"Lyon\", \"name\": \"Ada Morel\", \"score\": 9.0},\n  {\"city\": \"Paris\", \"name\": \"Chloé Lefèvre\", \"score\": 6.0},\n  {\"city\": \"Berlin\", \"name\": \"Emma Schmidt\", \"score\": 4.0},\n  {\"city\": \"Paris\", \"name\": \"Farid Haddad\", \"score\": 4.0},\n  {\"city\": \"Berlin\", \"name\": \"Ben Okafor\", \"score\": 2.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "An estimate from a sample",
+   "text_html": "<p>Paths are counted from three of the six customers and the counts doubled. On so small a graph the estimate is rough: Ada gets 18 where the exact score is 9, and Emma 8 for 4. The order of the six is unchanged.</p>",
+   "query": "RETURN BETWEENNESS(\"follows\", { sample: 3 })",
+   "bind": [],
+   "result": "[\n  {\"node\": \"customers/ada\", \"score\": 18.0},\n  {\"node\": \"customers/chloe\", \"score\": 8.0},\n  {\"node\": \"customers/emma\", \"score\": 8.0},\n  {\"node\": \"customers/farid\", \"score\": 6.0},\n  {\"node\": \"customers/ben\", \"score\": 2.0},\n  {\"node\": \"customers/dmitri\", \"score\": 0.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Edge weights are not an option",
+   "text_html": "<p>Every edge is one step. <a class=\"ref\" href=\"/docs/sdbql/functions/pagerank\"><code>PAGERANK</code></a> reads a <code>weight</code> field; this function has no such option.</p>",
+   "query": "RETURN BETWEENNESS(\"follows\", { weight: \"since\" })",
+   "bind": [],
+   "result": "",
+   "error": "BETWEENNESS: unknown option 'weight'",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CLOSENESS",
+   "href": "/docs/sdbql/functions/closeness",
+   "summary": "Scores each vertex of an edge collection by closeness centrality: how few steps it is from the vertices it reaches, scaled by the share of the graph it reaches.",
+   "summary_html": "Scores each vertex of an edge collection by closeness centrality: how few steps it is from the vertices it reaches, scaled by the share of the graph it reaches."
+  },
+  {
+   "name": "PAGERANK",
+   "href": "/docs/sdbql/functions/pagerank",
+   "summary": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one.",
+   "summary_html": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one."
+  },
+  {
+   "name": "DEGREE_CENTRALITY",
+   "href": "/docs/sdbql/functions/degree_centrality",
+   "summary": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together.",
+   "summary_html": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together."
+  },
+  {
+   "name": "CONNECTED_COMPONENTS",
+   "href": "/docs/sdbql/functions/connected_components",
+   "summary": "Splits the vertices of an edge collection into connected components: the groups that edges join, whichever way the edges point.",
+   "summary_html": "Splits the vertices of an edge collection into connected components: the groups that edges join, whichever way the edges point."
+  },
+  {
+   "name": "TRIANGLE_COUNT",
+   "href": "/docs/sdbql/functions/triangle_count",
+   "summary": "Counts the triangles each vertex of an edge collection is a corner of and gives its local clustering coefficient, the direction of edges ignored.",
+   "summary_html": "Counts the triangles each vertex of an edge collection is a corner of and gives its local clustering coefficient, the direction of edges ignored."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "CITE",
+  "href": "/docs/sdbql/functions/cite"
+ }
+}

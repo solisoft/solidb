@@ -1,0 +1,125 @@
+{
+ "name": "SNIPPET",
+ "slug": "snippet",
+ "category": "search",
+ "category_title": "Full-text search",
+ "forms": [
+  "function"
+ ],
+ "since": "2.4.0",
+ "summary": "Cuts a passage of about width characters out of a search hit's field, around the words that matched.",
+ "summary_html": "Cuts a passage of about <code>width</code> characters out of a search hit's field, around the words that matched.",
+ "signatures": [
+  {
+   "text": "SNIPPET(hit, width)",
+   "html": "<span class=\"sg-fn\">SNIPPET</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"hit\">hit</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"width\">width</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "hit",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "A hit of <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/search_index\"><code>SEARCH_INDEX</code></a>, or any <code>{doc, field, spans?, matched?, terms?}</code>."
+  },
+  {
+   "name": "width",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The length of the passage in characters, before it is widened to whole words."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The passage, with <code>…</code> where it was cut. <code>null</code> when <code>hit</code> is <code>null</code> or its field holds no text."
+ },
+ "description_html": "<p>Takes a hit of <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/search_index\"><code>SEARCH_INDEX</code></a> and returns a passage of its matched field, <code>hit.doc[hit.field]</code>, chosen to hold as many of the matched words as <code>width</code> characters allow, rather than the start of the text. Among equal windows, the earliest wins.</p>\n<p>The window is then widened to whole words (by at most 16 characters at each end), and a cut end is marked with <code>…</code>, which does not count in <code>width</code>. A field no longer than <code>width</code> comes back whole, with no mark.</p>\n<p>The positions come from <code>hit.spans</code>. A hit without spans is searched for its <code>matched</code> or <code>terms</code> words, as whole words and ignoring case; with none of those, the passage is the start of the field. So <code>SNIPPET</code> also works on an object you build, <code>{doc, field, matched}</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>hit</code> gives <code>null</code>, as does a hit whose <code>field</code> is missing or not text.</li><li>A <code>hit</code> that is not an object fails with <code>SNIPPET: hit must be an object</code>; a negative or non-integer <code>width</code>, with <code>SNIPPET: width must be a non-negative integer</code>.</li><li><code>width</code> <code>0</code> gives <code>\"\"</code>.</li><li>The passage is plain text, not escaped: escape it before putting it into HTML, or wrap the words with <a class=\"ref\" href=\"/docs/sdbql/functions/highlight\"><code>HIGHLIGHT</code></a>, which escapes.</li><li>With <code>FULLTEXT</code>'s <code>phrase</code> option, the spans are the words of that one occurrence, so the passage quotes the phrase.</li></ul>",
+ "examples": [
+  {
+   "title": "A passage around the matched words",
+   "text_html": "<p>Foundation's description starts far from <em>empire</em>: the passage moves to it.</p>",
+   "query": "FOR h IN FULLTEXT(\"books\", \"description\", \"empire history\")\n  RETURN { title: h.doc.title, passage: SNIPPET(h, 40) }",
+   "bind": [],
+   "result": "[\n  {\n    \"passage\": \"A history of ancient Rome: how a small village…\",\n    \"title\": \"SPQR\"\n  },\n  {\n    \"passage\": \"A brief history of humankind, from the first…\",\n    \"title\": \"Sapiens\"\n  },\n  {\n    \"passage\": \"…mathematician predicts the fall of a galactic empire…\",\n    \"title\": \"Foundation\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Quote the phrase that matched",
+   "text_html": "",
+   "query": "FOR h IN FULLTEXT(\"books\", \"description\", \"galactic empire\", { phrase: 0 })\n  RETURN SNIPPET(h, 30)",
+   "bind": [],
+   "result": "[\"…the fall of a galactic empire…\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A hit built by hand",
+   "text_html": "<p>Without spans, the <code>matched</code> words are looked up in the field. A width larger than the text returns it whole; a width of 0 returns nothing.</p>",
+   "query": "LET hit = { doc: { body: \"one two three four five six seven eight nine ten\" }, field: \"body\", matched: [\"Eight\"] }\nRETURN [SNIPPET(hit, 15), SNIPPET(hit, 100), SNIPPET(hit, 0), SNIPPET(null, 15)]",
+   "bind": [],
+   "result": "[\n  \"…six seven eight…\",\n  \"one two three four five six seven eight nine ten\",\n  \"\",\n  null\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text is not a hit",
+   "text_html": "",
+   "query": "RETURN SNIPPET(\"A journey through space and time\", 10)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SNIPPET: hit must be an object",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  },
+  {
+   "name": "SEARCH_INDEX",
+   "href": "/docs/sdbql/functions/search_index",
+   "summary": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first."
+  },
+  {
+   "name": "HIGHLIGHT",
+   "href": "/docs/sdbql/functions/highlight",
+   "summary": "Wraps every occurrence of the given terms in <b> tags and escapes the rest of the text for HTML.",
+   "summary_html": "Wraps every occurrence of the given terms in <code>&lt;b&gt;</code> tags and escapes the rest of the text for HTML."
+  },
+  {
+   "name": "TRUNCATE_TEXT",
+   "href": "/docs/sdbql/functions/truncate_text",
+   "summary": "Shortens a text to at most length characters and marks the cut with a suffix.",
+   "summary_html": "Shortens a text to at most <code>length</code> characters and marks the cut with a suffix."
+  }
+ ],
+ "prev": {
+  "name": "SEARCH_SCORE",
+  "href": "/docs/sdbql/functions/search_score"
+ },
+ "next": {
+  "name": "TOKENS",
+  "href": "/docs/sdbql/functions/tokens"
+ }
+}

@@ -1,0 +1,103 @@
+name = "DISTINCT_BY"
+category = "lambda"
+signature = "DISTINCT_BY(array, key)"
+summary = "Returns the first element of an array for each distinct key."
+since = "3.2.0"
+see_also = ["UNIQUE", "KEY_BY", "GROUP_BY", "COUNT_BY"]
+
+description = '''
+Walks `array` in order and keeps an element when its key has not been met before. The result is an array with one element per distinct key, the first one, in the order of `array`. `key` is either a lambda, `x -> expression`, or the path of an attribute as text: `"user"`, `"address.city"`. See [[lambdas]] for the lambda form.
+
+[[UNIQUE]] removes the elements that are equal as a whole. `DISTINCT_BY` compares one part of each element, or a value computed from it: one event per user, one address per lower-cased email.
+
+Since the first element wins, the order of `array` decides which one is kept. Sort it first: by date for the earliest of each key, by date descending for the latest. [[KEY_BY]] keeps the last element of each key and returns an object; [[GROUP_BY]] keeps them all.
+'''
+
+notes = '''
+- Keys are compared by value, as [[UNIQUE]] compares elements: `1` and `1.0` are the same key, `1` and `"1"` are not. [[KEY_BY]] and [[COUNT_BY]] differ here, since they turn keys into text.
+- `null` is a key like any other, and a missing attribute reads as `null`: the first such element is kept, the next ones are dropped.
+- A `null` array gives `null` with a path. With a lambda the same call fails: `DISTINCT_BY expects an array as first argument, got Null`.
+- `key` is required: `DISTINCT_BY(arr)` fails with `DISTINCT_BY requires 2 arguments: array, key (an attribute path or a lambda)`. To deduplicate plain values, use [[UNIQUE]].
+- In a path, a number between dots is a position in an array: `"items.0.sku"`.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to read, in the order that decides which element of a key is kept."
+
+[[params]]
+name = "key"
+type = "lambda | string"
+desc = "What makes two elements the same: a lambda `x -> expression`, or an attribute path as text."
+
+[returns]
+type = "array | null"
+desc = "The first element of each key, in the order of `array`. `null` when `array` is `null` (path form)."
+
+[[examples]]
+title = "One visit per user"
+query = '''
+LET visits = [
+  { user: "ada", page: "/" },
+  { user: "ben", page: "/books" },
+  { user: "ada", page: "/cart" }
+]
+RETURN DISTINCT_BY(visits, "user")
+'''
+result = '''
+[{"page": "/", "user": "ada"}, {"page": "/books", "user": "ben"}]
+'''
+
+[[examples]]
+title = "The first order of each customer"
+text = "The orders are sorted by date before the call, so the one kept for each customer is the earliest."
+query = '''
+LET by_date = (
+  FOR o IN orders
+    SORT o.placed_at
+    RETURN { customer: o.customer, order: o._key, placed_at: o.placed_at }
+)
+RETURN DISTINCT_BY(by_date, "customer")
+'''
+result = '''
+[
+  {"customer": "ada", "order": "o1", "placed_at": "2024-11-04T10:12:00Z"},
+  {"customer": "ben", "order": "o3", "placed_at": "2024-11-05T09:03:00Z"},
+  {"customer": "chloe", "order": "o4", "placed_at": "2024-11-07T19:25:00Z"},
+  {"customer": "dmitri", "order": "o6", "placed_at": "2024-12-01T08:30:00Z"},
+  {"customer": "emma", "order": "o7", "placed_at": "2024-12-02T14:55:00Z"}
+]
+'''
+
+[[examples]]
+title = "A computed key: emails that differ only by case"
+query = '''
+RETURN DISTINCT_BY(
+  ["Ada@Example.com", "ada@example.com", "ben@example.org"],
+  e -> LOWER(e)
+)
+'''
+result = '''
+["Ada@Example.com", "ben@example.org"]
+'''
+
+[[examples]]
+title = "Keys keep their type, and null is a key"
+text = "`1.0` repeats `1`; `\"1\"` does not. The element without an `id` is kept as the first `null` key, the one with `id: null` is its repeat."
+query = '''
+RETURN DISTINCT_BY(
+  [{ id: 1, n: "a" }, { id: 1.0, n: "b" }, { id: "1", n: "c" }, { n: "d" }, { id: null, n: "e" }],
+  "id"
+)[*].n
+'''
+result = '''
+["a", "c", "d"]
+'''
+
+[[examples]]
+title = "Without a key"
+query = '''
+RETURN DISTINCT_BY([1, 2, 2])
+'''
+error = "Query execution error: DISTINCT_BY requires 2 arguments: array, key (an attribute path or a lambda)"

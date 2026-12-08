@@ -1,0 +1,93 @@
+name = "SNIPPET"
+category = "search"
+signature = "SNIPPET(hit, width)"
+summary = "Cuts a passage of about `width` characters out of a search hit's field, around the words that matched."
+since = "2.4.0"
+see_also = ["FULLTEXT", "SEARCH_INDEX", "HIGHLIGHT", "TRUNCATE_TEXT"]
+
+description = '''
+Takes a hit of [[FULLTEXT]] or [[SEARCH_INDEX]] and returns a passage of its matched field, `hit.doc[hit.field]`, chosen to hold as many of the matched words as `width` characters allow, rather than the start of the text. Among equal windows, the earliest wins.
+
+The window is then widened to whole words (by at most 16 characters at each end), and a cut end is marked with `…`, which does not count in `width`. A field no longer than `width` comes back whole, with no mark.
+
+The positions come from `hit.spans`. A hit without spans is searched for its `matched` or `terms` words, as whole words and ignoring case; with none of those, the passage is the start of the field. So `SNIPPET` also works on an object you build, `{doc, field, matched}`.
+'''
+
+notes = '''
+- `null` for `hit` gives `null`, as does a hit whose `field` is missing or not text.
+- A `hit` that is not an object fails with `SNIPPET: hit must be an object`; a negative or non-integer `width`, with `SNIPPET: width must be a non-negative integer`.
+- `width` `0` gives `""`.
+- The passage is plain text, not escaped: escape it before putting it into HTML, or wrap the words with [[HIGHLIGHT]], which escapes.
+- With `FULLTEXT`'s `phrase` option, the spans are the words of that one occurrence, so the passage quotes the phrase.
+'''
+
+[[params]]
+name = "hit"
+type = "object | null"
+desc = "A hit of [[FULLTEXT]] or [[SEARCH_INDEX]], or any `{doc, field, spans?, matched?, terms?}`."
+
+[[params]]
+name = "width"
+type = "number"
+desc = "The length of the passage in characters, before it is widened to whole words."
+
+[returns]
+type = "string | null"
+desc = "The passage, with `…` where it was cut. `null` when `hit` is `null` or its field holds no text."
+
+[[examples]]
+title = "A passage around the matched words"
+text = "Foundation's description starts far from *empire*: the passage moves to it."
+query = '''
+FOR h IN FULLTEXT("books", "description", "empire history")
+  RETURN { title: h.doc.title, passage: SNIPPET(h, 40) }
+'''
+result = '''
+[
+  {
+    "passage": "A history of ancient Rome: how a small village…",
+    "title": "SPQR"
+  },
+  {
+    "passage": "A brief history of humankind, from the first…",
+    "title": "Sapiens"
+  },
+  {
+    "passage": "…mathematician predicts the fall of a galactic empire…",
+    "title": "Foundation"
+  }
+]
+'''
+
+[[examples]]
+title = "Quote the phrase that matched"
+query = '''
+FOR h IN FULLTEXT("books", "description", "galactic empire", { phrase: 0 })
+  RETURN SNIPPET(h, 30)
+'''
+result = '''
+["…the fall of a galactic empire…"]
+'''
+
+[[examples]]
+title = "A hit built by hand"
+text = "Without spans, the `matched` words are looked up in the field. A width larger than the text returns it whole; a width of 0 returns nothing."
+query = '''
+LET hit = { doc: { body: "one two three four five six seven eight nine ten" }, field: "body", matched: ["Eight"] }
+RETURN [SNIPPET(hit, 15), SNIPPET(hit, 100), SNIPPET(hit, 0), SNIPPET(null, 15)]
+'''
+result = '''
+[
+  "…six seven eight…",
+  "one two three four five six seven eight nine ten",
+  "",
+  null
+]
+'''
+
+[[examples]]
+title = "Text is not a hit"
+query = '''
+RETURN SNIPPET("A journey through space and time", 10)
+'''
+error = "Query execution error: SNIPPET: hit must be an object"

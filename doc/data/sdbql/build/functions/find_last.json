@@ -1,0 +1,145 @@
+{
+ "name": "FIND_LAST",
+ "slug": "find_last",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the position of the last occurrence of a text in another, or -1.",
+ "summary_html": "Returns the position of the last occurrence of a text in another, or -1.",
+ "signatures": [
+  {
+   "text": "FIND_LAST(text, search, start?, end?)",
+   "html": "<span class=\"sg-fn\">FIND_LAST</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"search\">search</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"start\">start</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"end\">end</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "RFIND"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to search in."
+  },
+  {
+   "name": "search",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to look for."
+  },
+  {
+   "name": "start",
+   "type": "number",
+   "optional": true,
+   "default": "0",
+   "desc_html": "First character position of the window. Negative counts from the end."
+  },
+  {
+   "name": "end",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "Last character position of the window, inclusive. Negative counts from the end. Left out, the window runs to the end of the text."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The position from 0 where the last occurrence begins, or <code>-1</code> when there is none. <code>null</code> when <code>text</code> or <code>search</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the position of the last occurrence of <code>search</code> in <code>text</code>, counted in characters from 0, or <code>-1</code> when <code>search</code> does not occur. The position is where the occurrence begins, as with <a class=\"ref\" href=\"/docs/sdbql/functions/find_first\"><code>FIND_FIRST</code></a>.</p>\n<p><code>start</code> and <code>end</code> restrict the search to a window of the text. Both are character positions, both are inclusive, and the whole occurrence must lie inside the window. A negative bound counts from the end of the text.</p>\n<p>Use it to cut at the last separator of a value: the extension after the last dot, the last word after the last space, the file name after the last slash.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> or <code>search</code> gives <code>null</code>.</li><li>A value that is not text fails with <code>FIND_LAST: argument 1 must be a string</code> (or <code>argument 2</code>).</li><li>Positions count characters, not bytes.</li><li>An empty <code>search</code> is found after the last character of the window: <code>FIND_LAST(\"hello\", \"\")</code> is 5.</li><li><code>null</code> for <code>start</code> or <code>end</code> keeps the default. A fraction is cut to its whole part.</li><li>The search is case-sensitive.</li><li>Unlike <a class=\"ref\" href=\"/docs/sdbql/functions/find_first\"><code>FIND_FIRST</code></a>, it has no array form: <code>FIND_LAST(array, x -&gt; …)</code> fails with <code>Function FIND_LAST does not support lambda arguments</code>. To get the last member that passes a test, take <a class=\"ref\" href=\"/docs/sdbql/functions/last\"><code>LAST</code></a> of a <a class=\"ref\" href=\"/docs/sdbql/functions/filter\"><code>FILTER</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Where a letter last appears",
+   "text_html": "",
+   "query": "RETURN [FIND_LAST(\"hello\", \"l\"), FIND_LAST(\"hello\", \"x\"), FIND_LAST(\"hello\", \"\")]",
+   "bind": [],
+   "result": "[3, -1, 5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The last word of an author's name",
+   "text_html": "<p>Everything after the last space. A name in several parts, such as Le Guin, shows the limit of the method.</p>",
+   "query": "FOR b IN books\n  SORT b._key\n  LIMIT 4\n  RETURN { author: b.author, last_word: SUBSTRING(b.author, FIND_LAST(b.author, \" \") + 1) }",
+   "bind": [],
+   "result": "[\n  {\"author\": \"Carl Sagan\", \"last_word\": \"Sagan\"},\n  {\"author\": \"Frank Herbert\", \"last_word\": \"Herbert\"},\n  {\"author\": \"Ursula K. Le Guin\", \"last_word\": \"Guin\"},\n  {\"author\": \"Isaac Asimov\", \"last_word\": \"Asimov\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Searching a window of the text",
+   "text_html": "<p><code>\"ba\"</code> occurs at 3 and at 6. A window that ends at 6 cuts the second occurrence in two, so the answer falls back to 3; one that ends at 7 holds it.</p>",
+   "query": "RETURN [\n  FIND_LAST(\"foobarbaz\", \"ba\"),\n  FIND_LAST(\"foobarbaz\", \"ba\", 0, 6),\n  FIND_LAST(\"foobarbaz\", \"ba\", 0, 7),\n  FIND_LAST(\"foobarbaz\", \"ba\", -2)\n]",
+   "bind": [],
+   "result": "[6, 3, 6, -1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "No array form",
+   "text_html": "",
+   "query": "RETURN FIND_LAST([1, 2, 3, 4], x -> x > 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Function FIND_LAST does not support lambda arguments",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FIND_FIRST",
+   "href": "/docs/sdbql/functions/find_first",
+   "summary": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test.",
+   "summary_html": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test."
+  },
+  {
+   "name": "CONTAINS",
+   "href": "/docs/sdbql/functions/contains",
+   "summary": "Tells whether a text holds another text, or an array holds a value.",
+   "summary_html": "Tells whether a text holds another text, or an array holds a value."
+  },
+  {
+   "name": "SUBSTRING",
+   "href": "/docs/sdbql/functions/substring",
+   "summary": "Returns the part of a text that starts at a position and runs for a given number of characters.",
+   "summary_html": "Returns the part of a text that starts at a position and runs for a given number of characters."
+  },
+  {
+   "name": "RIGHT",
+   "href": "/docs/sdbql/functions/right",
+   "summary": "Returns the last length characters of a text.",
+   "summary_html": "Returns the last <code>length</code> characters of a text."
+  },
+  {
+   "name": "SPLIT_PART",
+   "href": "/docs/sdbql/functions/split_part",
+   "summary": "Returns the n-th part of text cut at a separator, counting from 1.",
+   "summary_html": "Returns the n-th part of text cut at a separator, counting from 1."
+  }
+ ],
+ "prev": {
+  "name": "FIND_FIRST",
+  "href": "/docs/sdbql/functions/find_first"
+ },
+ "next": {
+  "name": "FORMAT",
+  "href": "/docs/sdbql/functions/format"
+ }
+}

@@ -1,0 +1,141 @@
+{
+ "name": "COUNT_DISTINCT",
+ "slug": "count_distinct",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Counts the different values of an array or of the rows of a group.",
+ "summary_html": "Counts the different values of an array or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "COUNT_DISTINCT(values)",
+   "html": "<span class=\"sg-fn\">COUNT_DISTINCT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "COUNT_UNIQUE",
+  "UNIQUE_COUNT"
+ ],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>o.customer</code>."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The number of different values, an integer. <code>0</code> for an empty array or a group without rows."
+ },
+ "description_html": "<p>Returns how many different values <code>values</code> holds, as an integer. A value that appears ten times counts once.</p>\n<p>Values of any type are counted, and they are compared as <code>==</code> compares them: <code>1</code> and <code>1.0</code> are one value, <code>1</code> and <code>\"1\"</code> are two, <code>\"a\"</code> and <code>\"A\"</code> are two. Arrays and objects are compared by content. <code>null</code> is a value like any other and counts for one.</p>\n<p><code>COUNT_DISTINCT</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>COUNT_DISTINCT(array)</code>, the same number as <code>LENGTH(UNIQUE(array))</code>.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE customers = COUNT_DISTINCT(o.customer)</code>, the different values over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>The count is exact, which means every different value is kept until the count is known. On millions of different values, <a class=\"ref\" href=\"/docs/sdbql/functions/approx_count_distinct\"><code>APPROX_COUNT_DISTINCT</code></a> answers within about 1 % from a sketch of fixed size.</p>",
+ "notes_html": "<ul><li>The function form takes an array and nothing else: <code>COUNT_DISTINCT(null)</code> fails with <code>COUNT_DISTINCT: not applicable to (null)</code>. An attribute that may be <code>null</code> needs a fallback: <code>COUNT_DISTINCT(doc.tags ?? [])</code>.</li><li>In SQL, <code>COUNT(DISTINCT x)</code> ignores <code>NULL</code>. Here a <code>null</code> among the values adds one to the count, in both forms. To leave it out of a group's count, use <code>COUNT_DISTINCT_IF(x, x != null)</code>.</li><li>An empty array, or a group without rows, gives <code>0</code>.</li><li><code>COUNT_UNIQUE</code> is the same function and the same aggregate. <code>UNIQUE_COUNT</code> is the same function, but not an aggregate: <code>AGGREGATE n = UNIQUE_COUNT(x)</code> fails with <code>Unknown aggregate function: UNIQUE_COUNT</code>.</li><li>There is no window form: <code>COUNT_DISTINCT(x) OVER (…)</code> fails with <code>Unknown window function: COUNT_DISTINCT</code>.</li><li>For the values themselves rather than their number, use <a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a>. For how many times each one occurs, use <a class=\"ref\" href=\"/docs/sdbql/functions/count_by\"><code>COUNT_BY</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Three different values among six",
+   "text_html": "",
+   "query": "RETURN COUNT_DISTINCT([1, 2, 2, 3, 3, 3])",
+   "bind": [],
+   "result": "3",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "How many customers ordered in each store",
+   "text_html": "<p>As an aggregate, next to the number of orders.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE customers = COUNT_DISTINCT(o.customer), orders = COUNT()\n  SORT store\n  RETURN { store, orders, customers }",
+   "bind": [],
+   "result": "[\n  {\"customers\": 2, \"orders\": 4, \"store\": \"berlin\"},\n  {\"customers\": 1, \"orders\": 2, \"store\": \"lyon\"},\n  {\"customers\": 1, \"orders\": 1, \"store\": \"madrid\"},\n  {\"customers\": 2, \"orders\": 3, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "null counts as a value",
+   "text_html": "<p>Five customers have an email and Farid has <code>null</code>: six different values. <code>COUNT_DISTINCT_IF</code> leaves the <code>null</code> out.</p>",
+   "query": "FOR c IN customers\n  COLLECT AGGREGATE with_null = COUNT_DISTINCT(c.email), without_null = COUNT_DISTINCT_IF(c.email, c.email != null)\n  RETURN { with_null, without_null }",
+   "bind": [],
+   "result": "[\n  {\"with_null\": 6, \"without_null\": 5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "What counts as the same value",
+   "text_html": "<p><code>1</code> and <code>1.0</code> are equal, <code>1</code> and <code>\"1\"</code> are not; text is case-sensitive; arrays are compared by content; two <code>null</code> are one value.</p>",
+   "query": "RETURN [\n  COUNT_DISTINCT([1, 1.0, \"1\"]),\n  COUNT_DISTINCT([\"a\", \"A\"]),\n  COUNT_DISTINCT([[1, 2], [1, 2]]),\n  COUNT_DISTINCT([null, null]),\n  COUNT_DISTINCT([])\n]",
+   "bind": [],
+   "result": "[2, 2, 1, 1, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An attribute that is null on one document",
+   "text_html": "<p>Farid's <code>tags</code> are <code>null</code>, and <code>null</code> is not an array. Write <code>COUNT_DISTINCT(c.tags ?? [])</code> to count it as no tags.</p>",
+   "query": "FOR c IN customers\n  SORT c.name\n  RETURN { name: c.name, tags: COUNT_DISTINCT(c.tags) }",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: COUNT_DISTINCT: not applicable to (null)",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  },
+  {
+   "name": "APPROX_COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/approx_count_distinct",
+   "summary": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch.",
+   "summary_html": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch."
+  },
+  {
+   "name": "COUNT_DISTINCT_IF",
+   "href": "/docs/sdbql/functions/count_distinct_if",
+   "summary": "Counts the distinct values of value among the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the distinct values of <code>value</code> among the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "COUNT",
+   "href": "/docs/sdbql/functions/count",
+   "summary": "Counts the rows of a group or of a window, or the members of an array.",
+   "summary_html": "Counts the rows of a group or of a window, or the members of an array."
+  },
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  }
+ ],
+ "prev": {
+  "name": "CORR",
+  "href": "/docs/sdbql/functions/corr"
+ },
+ "next": {
+  "name": "COVAR_POP",
+  "href": "/docs/sdbql/functions/covar_pop"
+ }
+}

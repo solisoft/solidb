@@ -12,6 +12,8 @@ use serde_json::Value;
 use super::builtins::approx::{Hll, QuantileSketch};
 use super::builtins::array::as_int;
 use super::builtins::math::{median_of, percentile_of, Moments};
+use super::builtins::stats::{float_or_null, Bivariate, Comoments, Shape};
+use super::builtins::vector::Centroid;
 use super::datum::Datum;
 use super::exact_sum::ExactSum;
 use super::helpers::{hash_f64, hash_str};
@@ -221,6 +223,9 @@ pub(super) enum AggKind {
         sample: bool,
     },
     Median,
+    /// `MAD`, `SKEWNESS`, `KURTOSIS`: a statistic of all the group's
+    /// numbers, kept as `MEDIAN` keeps them.
+    Shape(Shape),
     /// `PERCENTILE(expr, p[, method])` — the function of that name over
     /// the group's numbers.
     Percentile,
@@ -281,6 +286,14 @@ pub(super) enum AggKind {
     ApproxPercentile {
         many: bool,
     },
+    /// `CORR(y, x)`, `COVAR_POP`, `COVAR_SAMP`, `REGR_SLOPE`,
+    /// `REGR_INTERCEPT`, `REGR_R2`: a statistic of the rows where both are
+    /// numbers, `y` the dependent one as in SQL.
+    Bivariate(Bivariate),
+    /// `VECTOR_AVG(expr)`: the mean of the group's vectors, dimension by
+    /// dimension; a value that is not a vector, or vectors of several
+    /// dimensions, fail the query.
+    VectorAvg,
 }
 
 impl AggKind {
@@ -308,6 +321,8 @@ impl AggKind {
             "BIT_AND" => Self::BitAnd,
             "BIT_OR" => Self::BitOr,
             "BIT_XOR" => Self::BitXor,
+            // (Without its argument, the mean of nothing: null, as `AVG()`.)
+            "VECTOR_AVG" => Self::VectorAvg,
             // The functions below need an argument; without one they are
             // unknown, which the parser reports first.
             _ if !has_argument => return None,
@@ -334,6 +349,16 @@ impl AggKind {
             "OBJECT_AGG" => Self::ObjectAgg,
             "APPROX_PERCENTILE" => Self::ApproxPercentile { many: false },
             "APPROX_PERCENTILES" => Self::ApproxPercentile { many: true },
+            "CORR" => Self::Bivariate(Bivariate::Corr),
+            "COVAR_POP" => Self::Bivariate(Bivariate::CovarPop),
+            "COVAR_SAMP" => Self::Bivariate(Bivariate::CovarSamp),
+            "REGR_SLOPE" => Self::Bivariate(Bivariate::Slope),
+            "REGR_INTERCEPT" => Self::Bivariate(Bivariate::Intercept),
+            "REGR_R2" => Self::Bivariate(Bivariate::R2),
+            "WEIGHTED_AVG" => Self::Bivariate(Bivariate::WeightedAvg),
+            "MAD" => Self::Shape(Shape::Mad),
+            "SKEWNESS" => Self::Shape(Shape::Skewness),
+            "KURTOSIS" => Self::Shape(Shape::Kurtosis),
             _ => return None,
         })
     }
@@ -511,6 +536,7 @@ pub(super) enum AggregateAccumulator {
         sqrt: bool,
     },
     Median(Vec<f64>),
+    Shape(Shape, Vec<f64>),
     Percentile(Vec<f64>),
     ApproxDistinct(Hll),
     /// Null values are skipped; any other non-integer makes the result null.
@@ -587,6 +613,14 @@ pub(super) enum AggregateAccumulator {
         sketch: QuantileSketch,
         many: bool,
     },
+    /// `CORR` and its kin: exact sums of the pairs, their squares and
+    /// their products, so the result does not depend on the rows' order.
+    Pairs {
+        acc: Comoments,
+        what: Bivariate,
+    },
+    /// `VECTOR_AVG`: exact sums per dimension.
+    Vectors(Centroid),
 }
 
 /// What a shard sends of an accumulator whose state merges exactly
@@ -867,6 +901,7 @@ impl AggregateAccumulator {
                 sqrt: true,
             },
             AggKind::Median => Self::Median(Vec::new()),
+            AggKind::Shape(what) => Self::Shape(what, Vec::new()),
             AggKind::Percentile => Self::Percentile(Vec::new()),
             AggKind::ApproxDistinct => Self::ApproxDistinct(Hll::default()),
             AggKind::BitAnd | AggKind::BitOr | AggKind::BitXor => Self::Bits {
@@ -931,6 +966,11 @@ impl AggregateAccumulator {
                 sketch: QuantileSketch::default(),
                 many,
             },
+            AggKind::Bivariate(what) => Self::Pairs {
+                acc: Comoments::default(),
+                what,
+            },
+            AggKind::VectorAvg => Self::Vectors(Centroid::default()),
         }
     }
 
@@ -1016,7 +1056,7 @@ impl AggregateAccumulator {
                 }
                 false
             }
-            Self::Median(nums) | Self::Percentile(nums) => {
+            Self::Median(nums) | Self::Percentile(nums) | Self::Shape(_, nums) => {
                 match value.as_ref().and_then(Datum::as_f64) {
                     Some(n) => {
                         nums.push(n);
@@ -1247,6 +1287,23 @@ impl AggregateAccumulator {
                     }
                 }
             }
+            Self::Pairs { acc, .. } => {
+                if let Some((y, x)) = value.and_then(pair_of) {
+                    if let (Some(y), Some(x)) = (y.as_f64(), x.as_f64()) {
+                        acc.push(y, x);
+                    }
+                }
+                false
+            }
+            Self::Vectors(centroid) => {
+                match value {
+                    None | Some(Datum::Null) => {}
+                    Some(Datum::Val(vector)) => centroid.push(&vector),
+                    // Not an array: said once the group is folded.
+                    Some(_) => centroid.push(&Value::Null),
+                }
+                false
+            }
         }
     }
 
@@ -1268,14 +1325,17 @@ impl AggregateAccumulator {
     pub(super) fn holds_numbers(&self) -> bool {
         matches!(
             self,
-            Self::Median(_) | Self::Percentile(_) | Self::Percentiles(_)
+            Self::Median(_) | Self::Percentile(_) | Self::Percentiles(_) | Self::Shape(..)
         )
     }
 
     /// The numbers a median or a percentile holds.
     pub(super) fn numbers_mut(&mut self) -> Option<&mut Vec<f64>> {
         match self {
-            Self::Median(nums) | Self::Percentile(nums) | Self::Percentiles(nums) => Some(nums),
+            Self::Median(nums)
+            | Self::Percentile(nums)
+            | Self::Percentiles(nums)
+            | Self::Shape(_, nums) => Some(nums),
             _ => None,
         }
     }
@@ -1286,6 +1346,7 @@ impl AggregateAccumulator {
     pub(super) fn finish_over(&self, nums: &mut [f64], options: &[Value]) -> Value {
         match self {
             Self::Median(_) => Self::median(nums),
+            Self::Shape(what, _) => float_or_null(what.of(nums)),
             Self::Percentile(_) => Self::percentile(nums, options),
             Self::Percentiles(_) => Self::percentiles(nums, options),
             _ => Value::Null,
@@ -1366,7 +1427,7 @@ impl AggregateAccumulator {
     pub(super) fn takes_numbers(kind: AggKind) -> bool {
         matches!(
             kind,
-            AggKind::Median | AggKind::Percentile | AggKind::Percentiles
+            AggKind::Median | AggKind::Percentile | AggKind::Percentiles | AggKind::Shape(_)
         )
     }
 
@@ -1533,7 +1594,10 @@ impl AggregateAccumulator {
                     acc.add(*rows as u64, sum, squares);
                 }
             }
-            Self::Median(nums) | Self::Percentile(nums) | Self::Percentiles(nums) => {
+            Self::Median(nums)
+            | Self::Percentile(nums)
+            | Self::Percentiles(nums)
+            | Self::Shape(_, nums) => {
                 if let Some(Slice::Float(xs)) = values {
                     nums.extend_from_slice(xs);
                     retained = xs.len();
@@ -1587,6 +1651,7 @@ impl AggregateAccumulator {
                 sqrt: *sqrt,
             },
             Self::Median(nums) => Self::Median(nums.clone()),
+            Self::Shape(what, nums) => Self::Shape(*what, nums.clone()),
             Self::Percentile(nums) => Self::Percentile(nums.clone()),
             Self::ApproxDistinct(sketch) => Self::ApproxDistinct(sketch.clone()),
             Self::Bits { kind, acc, invalid } => Self::Bits {
@@ -1632,6 +1697,11 @@ impl AggregateAccumulator {
                 sketch: sketch.clone(),
                 many: *many,
             },
+            Self::Pairs { acc, what } => Self::Pairs {
+                acc: acc.clone(),
+                what: *what,
+            },
+            Self::Vectors(centroid) => Self::Vectors(centroid.clone()),
             Self::Ordered {
                 items,
                 desc,
@@ -1674,6 +1744,7 @@ impl AggregateAccumulator {
                 | AggKind::Variance { .. }
                 | AggKind::Stddev { .. }
                 | AggKind::Median
+                | AggKind::Shape(_)
                 | AggKind::Percentile
                 | AggKind::ApproxDistinct
                 | AggKind::BitAnd
@@ -1701,6 +1772,8 @@ impl AggregateAccumulator {
                 | AggKind::Percentiles
                 | AggKind::ObjectAgg
                 | AggKind::ApproxPercentile { .. }
+                | AggKind::Bivariate(_)
+                | AggKind::VectorAvg
         )
     }
 
@@ -1765,7 +1838,9 @@ impl AggregateAccumulator {
                 acc.merge(&other);
                 0
             }
-            (Self::Median(a), Self::Median(b)) | (Self::Percentile(a), Self::Percentile(b)) => {
+            (Self::Median(a), Self::Median(b))
+            | (Self::Percentile(a), Self::Percentile(b))
+            | (Self::Shape(_, a), Self::Shape(_, b)) => {
                 a.extend(b);
                 0
             }
@@ -1941,6 +2016,14 @@ impl AggregateAccumulator {
                 sketch.merge(&other);
                 0
             }
+            (Self::Pairs { acc, .. }, Self::Pairs { acc: other, .. }) => {
+                acc.merge(&other);
+                0
+            }
+            (Self::Vectors(centroid), Self::Vectors(other)) => {
+                centroid.merge(&other);
+                0
+            }
             (Self::Object(a), Self::Object(b)) => {
                 let mut dropped = 0;
                 for (key, (first, last, value)) in b {
@@ -1975,6 +2058,7 @@ impl AggregateAccumulator {
                 bad.as_deref()
             }
             Self::If { inner, .. } => inner.failure(),
+            Self::Vectors(centroid) => centroid.failure(),
             _ => None,
         }
     }
@@ -2027,6 +2111,7 @@ impl AggregateAccumulator {
                 None => Value::Null,
             },
             Self::Median(mut nums) => Self::median(&mut nums),
+            Self::Shape(what, mut nums) => float_or_null(what.of(&mut nums)),
             Self::Percentile(mut nums) => Self::percentile(&mut nums, options),
             Self::ApproxDistinct(sketch) => float_value(sketch.estimate()),
             Self::Bits { acc, invalid, .. } => match (acc, invalid) {
@@ -2078,6 +2163,8 @@ impl AggregateAccumulator {
                         .collect(),
                 )
             }
+            Self::Pairs { acc, what } => super::builtins::stats::float_or_null(acc.result(what)),
+            Self::Vectors(centroid) => centroid.mean().unwrap_or(Value::Null),
             Self::Strings(items) if items.is_empty() => Value::Null,
             Self::Strings(mut items) => {
                 items.sort_by_key(|(at, _)| *at);
@@ -2398,6 +2485,13 @@ mod tests {
                 ("DEC_MAX", "dec", vec![]),
                 ("DEC_AVG", "dec", vec![]),
                 ("OBJECT_AGG", "entry", vec![]),
+                ("CORR", "nums", vec![]),
+                ("COVAR_POP", "nums", vec![]),
+                ("COVAR_SAMP", "nums", vec![]),
+                ("REGR_SLOPE", "nums", vec![]),
+                ("REGR_INTERCEPT", "nums", vec![]),
+                ("REGR_R2", "nums", vec![]),
+                ("VECTOR_AVG", "vector", vec![]),
             ]
         }
 
@@ -2442,6 +2536,18 @@ mod tests {
                 "entry" => ("[a-c]{1}", scalar())
                     .prop_map(|(k, v)| json!([k, v]))
                     .boxed(),
+                "nums" => (number(), number())
+                    .prop_map(|(y, x)| json!([y, x]))
+                    .boxed(),
+                // Mostly of one dimension; now and then another, or not a
+                // vector, which fails the same way however it is folded.
+                "vector" => prop_oneof![
+                    2 => Just(Value::Null),
+                    20 => prop::collection::vec(-1e3f64..1e3, 3).prop_map(|v| json!(v)),
+                    1 => prop::collection::vec(-1e3f64..1e3, 0..5).prop_map(|v| json!(v)),
+                    1 => scalar(),
+                ]
+                .boxed(),
                 _ => unreachable!(),
             }
         }

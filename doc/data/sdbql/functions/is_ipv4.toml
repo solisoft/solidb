@@ -1,0 +1,89 @@
+name = "IS_IPV4"
+category = "validation"
+signature = "IS_IPV4(value)"
+summary = "Tells whether a value is text holding one IPv4 address in dotted form."
+see_also = ["IS_IP", "IS_IPV6", "IPV4_TO_NUMBER", "IPV4_FROM_NUMBER", "CIDR_CONTAINS"]
+
+description = '''
+Returns `true` when `value` is a string made of four decimal numbers from 0 to 255 separated by dots, such as `192.168.1.10`, and `false` for everything else.
+
+The reading is strict. A part with a leading zero is refused (`192.168.1.010`): some systems read it as octal, others as decimal, and an address that means two things is not one to store. Shortened forms (`10.1`), a port, a prefix length and spaces around the text are refused too.
+
+Only the syntax is checked, not whether the address is assigned or reachable. It gives the same answer as `IS_IP(value, 4)`, and it is `true` exactly when [[IPV4_TO_NUMBER]] returns a number. To accept IPv6 as well, use [[IS_IP]].
+'''
+
+notes = '''
+- `null`, a number, a boolean, an array or an object gives `false`, never an error. The 32-bit number of an address is not an address: turn it into text with [[IPV4_FROM_NUMBER]].
+- An IPv6 address is `false`, the IPv4-mapped form `::ffff:10.0.0.1` included.
+- Only ASCII digits count, and each part has one to three of them.
+- It takes exactly one argument: `IS_IPV4()` fails with `IS_IPV4 requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be an address."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is a string holding one dotted IPv4 address, `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Check one address"
+query = '''
+RETURN IS_IPV4("192.168.1.10")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Four parts, 0 to 255, no leading zero"
+query = '''
+RETURN {
+  leading_zero: IS_IPV4("192.168.1.010"),
+  three_parts: IS_IPV4("192.168.1"),
+  too_large: IS_IPV4("192.168.1.256"),
+  with_port: IS_IPV4("192.168.1.10:80"),
+  network: IS_IPV4("192.168.1.0/24"),
+  ipv6: IS_IPV4("::ffff:192.168.1.10")
+}
+'''
+result = '''
+{
+  "ipv6": false,
+  "leading_zero": false,
+  "network": false,
+  "three_parts": false,
+  "too_large": false,
+  "with_port": false
+}
+'''
+
+[[examples]]
+title = "Keep the rows with a usable client address"
+text = "The log is written in the query; a collection works the same way."
+query = '''
+LET log = [
+  { ip: "203.0.113.9", path: "/cart" },
+  { ip: "-", path: "/books" },
+  { ip: null, path: "/" },
+  { ip: "10.1.2.3", path: "/books/dune" }
+]
+FOR l IN log
+  FILTER IS_IPV4(l.ip)
+  RETURN l.ip
+'''
+result = '''
+["203.0.113.9", "10.1.2.3"]
+'''
+
+[[examples]]
+title = "A number is not an address"
+text = "`2130706433` is `127.0.0.1` as a number. `IS_IPV4` tests text only."
+query = '''
+RETURN [IS_IPV4(2130706433), IS_IPV4(IPV4_FROM_NUMBER(2130706433))]
+'''
+result = '''
+[false, true]
+'''

@@ -1,0 +1,152 @@
+{
+ "name": "NORMALIZE_PHONE",
+ "slug": "normalize_phone",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Rewrites a phone number in one standard form, E.164 by default, or returns null when it is not a valid number.",
+ "summary_html": "Rewrites a phone number in one standard form, E.164 by default, or returns <code>null</code> when it is not a valid number.",
+ "signatures": [
+  {
+   "text": "NORMALIZE_PHONE(text, country?, format?)",
+   "html": "<span class=\"sg-fn\">NORMALIZE_PHONE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"country\">country</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"format\">format</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The phone number as it was typed or stored."
+  },
+  {
+   "name": "country",
+   "type": "string",
+   "optional": true,
+   "default": "null",
+   "desc_html": "The ISO 3166 code (<code>\"FR\"</code>, <code>\"de\"</code>) of the country whose rules read a number written without <code>+</code>."
+  },
+  {
+   "name": "format",
+   "type": "string",
+   "optional": true,
+   "default": "\"e164\"",
+   "desc_html": "The form to return: <code>\"e164\"</code>, <code>\"international\"</code>, <code>\"national\"</code> or <code>\"rfc3966\"</code>."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The number in the form asked for. <code>null</code> when <code>text</code> is <code>null</code> or is not a valid phone number."
+ },
+ "description_html": "<p>Reads <code>text</code> as a phone number and returns it in E.164: a <code>+</code>, the country code, then the digits, with no space, as in <code>\"+33612345678\"</code>. Spaces, dots, hyphens, parentheses and a <code>tel:</code> prefix in the input are ignored. A number that is not valid gives <code>null</code>.</p>\n<p>A number written with its <code>+</code> and country code is read on its own. One written the national way (<code>06 12 34 56 78</code>) needs <code>country</code>, the ISO code of the country whose rules apply. The rules are the numbering plans of libphonenumber, so each country is handled as it works: France drops the leading 0, Italy keeps it. Without a <code>+</code> and without <code>country</code>, the result is <code>null</code>.</p>\n<p>Valid means that the length and the first digits fit a range the country's plan defines. It does not mean that the number is assigned to someone or in service. Store the E.164 form and every spelling of a number becomes the same text: that is the form to put a unique index on, to join on, and to hand to an SMS or telephony provider. <code>format</code> asks for a form meant to be shown instead.</p>\n<table><thead><tr><th><code>format</code></th><th>Result for <code>06 12 34 56 78</code>, France</th></tr></thead><tbody><tr><td><code>\"e164\"</code></td><td><code>+33612345678</code></td></tr><tr><td><code>\"international\"</code></td><td><code>+33 6 12 34 56 78</code></td></tr><tr><td><code>\"national\"</code></td><td><code>06 12 34 56 78</code></td></tr><tr><td><code>\"rfc3966\"</code></td><td><code>tel:+33-6-12-34-56-78</code></td></tr></tbody></table>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> gives <code>null</code>. A boolean, an array or an object gives <code>null</code> too.</li><li>A number is accepted for <code>text</code> and read as its digits, but a number cannot hold a <code>+</code> or a leading zero: keep phone numbers as text.</li><li>When <code>text</code> starts with <code>+</code>, <code>country</code> is not used: <code>NORMALIZE_PHONE(\"+33 6 12 34 56 78\", \"DE\")</code> is <code>\"+33612345678\"</code>.</li><li><code>country</code> is a two-letter ISO 3166 code in any case. An unknown one fails the query with <code>NORMALIZE_PHONE: 'FRA' is not a country code (ISO 3166, like \"FR\")</code>, even when <code>text</code> is <code>null</code>. A <code>country</code> that is not text fails too.</li><li>The country is taken literally. A number of a French overseas department written the national way is <code>null</code> with <code>\"FR\"</code> and needs its own code: <code>NORMALIZE_PHONE(\"0692 12 34 56\", \"RE\")</code> is <code>\"+262692123456\"</code>.</li><li>A national number can be valid in more than one country: <code>0612345678</code> is <code>+33612345678</code> with <code>\"FR\"</code> and <code>+49612345678</code> with <code>\"DE\"</code>. The hint has to be right.</li><li>An unknown <code>format</code> fails with <code>NORMALIZE_PHONE: unknown format 'pretty' (e164, international, national, rfc3966)</code>. The name is not case-sensitive. A <code>format</code> that is not text is ignored.</li><li>Letters are read as on a keypad (<code>+1 800 FLOWERS</code> is <code>+18003569377</code>). An extension (<code>ext. 12</code>) is left out of E.164 and kept by the three other formats.</li><li>Short and emergency numbers such as <code>112</code> are not valid numbers and give <code>null</code>. Text longer than 250 bytes gives <code>null</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A French number typed the national way",
+   "text_html": "",
+   "query": "RETURN NORMALIZE_PHONE(\"06 12 34 56 78\", \"FR\")",
+   "bind": [],
+   "result": "\"+33612345678\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Rewrite a phone column in E.164",
+   "text_html": "<p>Each customer's own country reads the numbers written without <code>+</code>, such as Chloé's. The filter leaves alone the documents whose number cannot be read (Dmitri has none): without it, an unreadable number would be overwritten with <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  LET e164 = NORMALIZE_PHONE(c.phone, c.country)\n  FILTER e164 != null\n  SORT c._key\n  UPDATE c WITH { phone: e164 } IN customers\n  RETURN { key: NEW._key, was: OLD.phone, now: NEW.phone }",
+   "bind": [],
+   "result": "[\n  {\"key\": \"ada\", \"now\": \"+33612345678\", \"was\": \"+33 6 12 34 56 78\"},\n  {\"key\": \"ben\", \"now\": \"+4930901820\", \"was\": \"+49 30 901820\"},\n  {\"key\": \"chloe\", \"now\": \"+33142685300\", \"was\": \"01 42 68 53 00\"},\n  {\"key\": \"emma\", \"now\": \"+4930123456\", \"was\": \"+49 30 123456\"},\n  {\"key\": \"farid\", \"now\": \"+33144556677\", \"was\": \"+33 1 44 55 66 77\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Find the same number under several spellings",
+   "text_html": "<p>A unique index on the text as typed sees four different values here. Group by the normalised form to find the duplicates before you store that form and index it.</p>",
+   "query": "LET typed = [\"06 12 34 56 78\", \"+33 6 12 34 56 78\", \"0612345678\", \"+33 (0)6 12 34 56 78\", \"01 42 68 53 00\"]\nFOR t IN typed\n  COLLECT e164 = NORMALIZE_PHONE(t, \"FR\") INTO spellings = t\n  FILTER LENGTH(spellings) > 1\n  RETURN { e164, spellings }",
+   "bind": [],
+   "result": "[\n  {\n    \"e164\": \"+33612345678\",\n    \"spellings\": [\n      \"06 12 34 56 78\",\n      \"+33 6 12 34 56 78\",\n      \"0612345678\",\n      \"+33 (0)6 12 34 56 78\"\n    ]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The four formats",
+   "text_html": "",
+   "query": "LET phone = \"0142685300\"\nRETURN {\n  e164: NORMALIZE_PHONE(phone, \"FR\"),\n  international: NORMALIZE_PHONE(phone, \"FR\", \"international\"),\n  national: NORMALIZE_PHONE(phone, \"FR\", \"national\"),\n  rfc3966: NORMALIZE_PHONE(phone, \"FR\", \"rfc3966\")\n}",
+   "bind": [],
+   "result": "{\n  \"e164\": \"+33142685300\",\n  \"international\": \"+33 1 42 68 53 00\",\n  \"national\": \"01 42 68 53 00\",\n  \"rfc3966\": \"tel:+33-1-42-68-53-00\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What the country changes, and what gives null",
+   "text_html": "<p>Italy keeps the leading zero that France drops. A <code>+</code> makes the country unnecessary, and wins over it. With neither, or with too few digits, there is no number.</p>",
+   "query": "RETURN {\n  italy: NORMALIZE_PHONE(\"06 1234 5678\", \"IT\"),\n  usa: NORMALIZE_PHONE(\"(202) 555-0143\", \"us\"),\n  plus_wins: NORMALIZE_PHONE(\"+33 6 12 34 56 78\", \"DE\"),\n  no_country: NORMALIZE_PHONE(\"06 12 34 56 78\"),\n  too_short: NORMALIZE_PHONE(\"06 12 34\", \"FR\"),\n  missing: NORMALIZE_PHONE(null, \"FR\")\n}",
+   "bind": [],
+   "result": "{\n  \"italy\": \"+390612345678\",\n  \"missing\": null,\n  \"no_country\": null,\n  \"plus_wins\": \"+33612345678\",\n  \"too_short\": null,\n  \"usa\": \"+12025550143\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A country code it does not know",
+   "text_html": "<p>The code has two letters, <code>\"FR\"</code>, not three.</p>",
+   "query": "RETURN NORMALIZE_PHONE(\"06 12 34 56 78\", \"FRA\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: NORMALIZE_PHONE: 'FRA' is not a country code (ISO 3166, like \"FR\")",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_PHONE",
+   "href": "/docs/sdbql/functions/is_phone",
+   "summary": "Tells whether a value is a valid phone number under its country's numbering plan.",
+   "summary_html": "Tells whether a value is a valid phone number under its country's numbering plan."
+  },
+  {
+   "name": "PHONE_COUNTRY",
+   "href": "/docs/sdbql/functions/phone_country",
+   "summary": "Returns the ISO code of the country a valid phone number belongs to.",
+   "summary_html": "Returns the ISO code of the country a valid phone number belongs to."
+  },
+  {
+   "name": "IS_EMAIL",
+   "href": "/docs/sdbql/functions/is_email",
+   "summary": "Tells whether a value is text shaped like an email address.",
+   "summary_html": "Tells whether a value is text shaped like an email address."
+  },
+  {
+   "name": "REGEX_REPLACE",
+   "href": "/docs/sdbql/functions/regex_replace",
+   "summary": "Replaces every match of a regular expression in a text.",
+   "summary_html": "Replaces every match of a regular expression in a text."
+  }
+ ],
+ "prev": {
+  "name": "LUHN",
+  "href": "/docs/sdbql/functions/luhn"
+ },
+ "next": {
+  "name": "PARSE_URL",
+  "href": "/docs/sdbql/functions/parse_url"
+ }
+}

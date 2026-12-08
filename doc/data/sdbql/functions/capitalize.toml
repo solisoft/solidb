@@ -1,0 +1,80 @@
+name = "CAPITALIZE"
+category = "string"
+signature = "CAPITALIZE(text)"
+summary = "Returns the text with its first character in upper case."
+see_also = ["TITLE_CASE", "UPPER", "LOWER", "TRIM"]
+
+description = '''
+Puts the first character of `text` in upper case and copies the rest unchanged. Letters that are already capitals further in the text stay capitals: `CAPITALIZE("hELLO")` is `"HELLO"`.
+
+Use it to turn a stored value into a label or the start of a sentence. To capitalise every word, use [[TITLE_CASE]]. For a text whose case is unknown, lower it first: `CAPITALIZE(LOWER(text))`.
+'''
+
+notes = '''
+- `null` gives `null`. An empty string gives an empty string.
+- A number, a boolean, an array or an object fails with `CAPITALIZE requires a string argument`.
+- Only the very first character is looked at. When it is a space, a digit or a punctuation mark, the text comes back unchanged: trim it first with [[TRIM]] if it may start with spaces.
+- An accented first letter is converted: `"élan"` gives `"Élan"`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to capitalise."
+
+[returns]
+type = "string | null"
+desc = "The text with its first character in upper case. `null` when `text` is `null`."
+
+[[examples]]
+title = "Capitalise the first word"
+query = '''
+RETURN CAPITALIZE("hello world")
+'''
+result = '''
+"Hello world"
+'''
+
+[[examples]]
+title = "Genres as labels"
+text = "Only the first word takes a capital: [[TITLE_CASE]] would give `Science Fiction`."
+query = '''
+FOR b IN books
+  COLLECT genre = CAPITALIZE(b.genre) WITH COUNT INTO books
+  RETURN { genre, books }
+'''
+result = '''
+[
+  {"books": 2, "genre": "Fantasy"},
+  {"books": 2, "genre": "History"},
+  {"books": 2, "genre": "Science"},
+  {"books": 2, "genre": "Science fiction"}
+]
+'''
+
+[[examples]]
+title = "The rest of the text is not touched"
+text = "Lower the text first when it may hold capitals in the wrong places."
+query = '''
+RETURN [CAPITALIZE("hELLO wORLD"), CAPITALIZE(LOWER("hELLO wORLD"))]
+'''
+result = '''
+["HELLO wORLD", "Hello world"]
+'''
+
+[[examples]]
+title = "A first character that is not a letter"
+text = "A leading space or digit has no upper case, so nothing changes. An accented letter does."
+query = '''
+RETURN [CAPITALIZE(" hello"), CAPITALIZE("3rd floor"), CAPITALIZE("élan"), CAPITALIZE(null)]
+'''
+result = '''
+[" hello", "3rd floor", "Élan", null]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN CAPITALIZE(42)
+'''
+error = "Query execution error: CAPITALIZE requires a string argument"

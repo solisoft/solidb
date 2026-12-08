@@ -1,0 +1,111 @@
+{
+ "name": "ROW_NUMBER",
+ "slug": "row_number",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": null,
+ "summary": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row.",
+ "summary_html": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row.",
+ "signatures": [
+  {
+   "text": "ROW_NUMBER() OVER (PARTITION BY …? ORDER BY …?)",
+   "html": "<span class=\"sg-fn\">ROW_NUMBER</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-kw\">PARTITION</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "number",
+  "desc_html": "The row's position in its partition, from <code>1</code>."
+ },
+ "description_html": "<p><code>ROW_NUMBER() OVER (…)</code> gives each row its position in its partition: <code>1</code> for the first row in the <code>ORDER BY</code> of the window, then <code>2</code>, <code>3</code> and so on. Every row gets its own number, also when rows tie on the <code>ORDER BY</code> value; rows that tie keep the order they arrived in. <a class=\"ref\" href=\"/docs/sdbql/functions/rank\"><code>RANK</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/dense_rank\"><code>DENSE_RANK</code></a> give tied rows the same number.</p>\n<p><code>PARTITION BY</code> restarts the numbering for each group of rows; without it, the whole result is one partition. Without <code>ORDER BY</code>, the rows are numbered in the order they come: after the query's <code>SORT</code> when there is no <code>QUALIFY</code>.</p>\n<p>Its classic use is \"the first <code>n</code> rows of each group\": the most expensive book of each genre, the latest order of each customer. Number the rows, then keep those numbered up to <code>n</code> with <code>QUALIFY</code>, or with a <code>LET</code> and a <code>FILTER</code>. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li>A window function written directly in a <code>FILTER</code> is not an error but keeps no row: <code>FILTER ROW_NUMBER() OVER (…) &lt;= 2</code> returns <code>[]</code>. Use <code>QUALIFY</code>, or a <code>LET</code> that the <code>FILTER</code> reads.</li><li><code>ROW_NUMBER</code> exists only with <code>OVER</code>: <code>RETURN ROW_NUMBER()</code> fails with <code>Unknown function: ROW_NUMBER</code>. Arguments are ignored: <code>ROW_NUMBER(7) OVER ()</code> numbers from 1.</li><li>Windows are computed before <code>LIMIT</code>: after <code>LIMIT 2, 2</code>, the numbers are <code>3</code> and <code>4</code>, not <code>1</code> and <code>2</code>.</li><li>A frame (<code>ROWS BETWEEN …</code>) is accepted and ignored.</li><li>On a columnar collection, <code>LET n = ROW_NUMBER() OVER (PARTITION BY … ORDER BY …) FILTER n &lt;= k</code> reads only the rows that can be among the first <code>k</code> of their partition.</li></ul>",
+ "examples": [
+  {
+   "title": "Books from the most expensive",
+   "text_html": "",
+   "query": "FOR b IN books\n  SORT b.price DESC\n  LIMIT 4\n  RETURN { title: b.title, price: b.price, n: ROW_NUMBER() OVER (ORDER BY b.price DESC) }",
+   "bind": [],
+   "result": "[\n  {\"n\": 1, \"price\": 16.5, \"title\": \"SPQR\"},\n  {\"n\": 2, \"price\": 14.0, \"title\": \"Sapiens\"},\n  {\"n\": 3, \"price\": 12.9, \"title\": \"Dune\"},\n  {\"n\": 4, \"price\": 11.9, \"title\": \"Cosmos\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The most expensive book of each genre",
+   "text_html": "<p><code>PARTITION BY</code> restarts the numbering for each genre; <code>QUALIFY</code> keeps the rows numbered <code>1</code>.</p>",
+   "query": "FOR b IN books\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY b.genre ORDER BY b.price DESC) == 1\n  SORT b.genre\n  RETURN { genre: b.genre, title: b.title, price: b.price }",
+   "bind": [],
+   "result": "[\n  {\"genre\": \"fantasy\", \"price\": 10.5, \"title\": \"The Hobbit\"},\n  {\"genre\": \"history\", \"price\": 16.5, \"title\": \"SPQR\"},\n  {\"genre\": \"science\", \"price\": 11.9, \"title\": \"Cosmos\"},\n  {\"genre\": \"science fiction\", \"price\": 12.9, \"title\": \"Dune\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Ties: ROW_NUMBER, RANK and DENSE_RANK side by side",
+   "text_html": "<p>Ben, Chloé and Emma each have two orders. <code>ROW_NUMBER</code> still numbers them 2, 3, 4, in the order the rows come.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer WITH COUNT INTO orders\n  SORT orders DESC, customer\n  RETURN {\n    customer,\n    orders,\n    row: ROW_NUMBER() OVER (ORDER BY orders DESC),\n    rank: RANK() OVER (ORDER BY orders DESC),\n    dense: DENSE_RANK() OVER (ORDER BY orders DESC)\n  }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"dense\": 1, \"orders\": 3, \"rank\": 1, \"row\": 1},\n  {\"customer\": \"ben\", \"dense\": 2, \"orders\": 2, \"rank\": 2, \"row\": 2},\n  {\"customer\": \"chloe\", \"dense\": 2, \"orders\": 2, \"rank\": 2, \"row\": 3},\n  {\"customer\": \"emma\", \"dense\": 2, \"orders\": 2, \"rank\": 2, \"row\": 4},\n  {\"customer\": \"dmitri\", \"dense\": 3, \"orders\": 1, \"rank\": 5, \"row\": 5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "In a FILTER, a window keeps nothing",
+   "text_html": "<p>No error, no row. The <code>LET</code> form below it works.</p>",
+   "query": "RETURN {\n  in_filter: (FOR b IN books FILTER ROW_NUMBER() OVER (ORDER BY b.price DESC) <= 2 RETURN b.title),\n  with_let: (\n    FOR b IN books\n      LET n = ROW_NUMBER() OVER (ORDER BY b.price DESC)\n      FILTER n <= 2\n      SORT n\n      RETURN b.title\n  )\n}",
+   "bind": [],
+   "result": "{\"in_filter\": [], \"with_let\": [\"SPQR\", \"Sapiens\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RANK",
+   "href": "/docs/sdbql/functions/rank",
+   "summary": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving gaps after them.",
+   "summary_html": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving gaps after them."
+  },
+  {
+   "name": "DENSE_RANK",
+   "href": "/docs/sdbql/functions/dense_rank",
+   "summary": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving no gaps.",
+   "summary_html": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving no gaps."
+  },
+  {
+   "name": "NTILE",
+   "href": "/docs/sdbql/functions/ntile",
+   "summary": "Splits each partition into buckets groups of nearly equal size, in window order, and returns the group number of each row.",
+   "summary_html": "Splits each partition into <code>buckets</code> groups of nearly equal size, in window order, and returns the group number of each row."
+  },
+  {
+   "name": "COUNT",
+   "href": "/docs/sdbql/functions/count",
+   "summary": "Counts the rows of a group or of a window, or the members of an array.",
+   "summary_html": "Counts the rows of a group or of a window, or the members of an array."
+  }
+ ],
+ "prev": {
+  "name": "RANK",
+  "href": "/docs/sdbql/functions/rank"
+ },
+ "next": null
+}

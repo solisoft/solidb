@@ -1,0 +1,146 @@
+name = "SANITIZE"
+category = "string"
+signature = "SANITIZE(text, options?)"
+summary = "Cleans a text with one or more named operations: trim, change case, keep some characters, escape or strip HTML."
+see_also = ["TRIM", "LOWER", "SLUGIFY", "REGEX_REPLACE", "IS_EMAIL"]
+
+description = '''
+Returns `text` after the operations named in `options` have been applied, one after the other, in the order given. `options` is one name or an array of names. Without `options`, the text is trimmed.
+
+| Option | What it does |
+|---|---|
+| `"trim"` | Removes whitespace at both ends. |
+| `"lowercase"`, `"lower"` | Puts the text in lower case. |
+| `"uppercase"`, `"upper"` | Puts the text in upper case. |
+| `"alphanumeric"`, `"alnum"` | Keeps letters, digits and whitespace. |
+| `"alpha"` | Keeps letters and whitespace. |
+| `"numeric"`, `"digits"` | Keeps digits, `.` and `-`. |
+| `"email"` | Trims, lower-cases, then keeps letters, digits and `@ . _ - +`. |
+| `"url"` | Trims, then keeps letters, digits and `- _ . ~ : / ? # [ ] @ ! $ & ' ( ) * + , ; = %`. |
+| `"html"` | Escapes `&`, `<`, `>`, `"` and `'` as HTML entities. |
+| `"strip_html"` | Removes HTML tags and keeps the text between them. |
+| `"normalize_whitespace"`, `"normalize"` | Replaces each run of whitespace with one space and trims both ends. |
+
+Naming an option replaces the default: `SANITIZE(text, "lower")` lower-cases and does not trim. Ask for both with `["trim", "lower"]`.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A `text` that is not a string fails with `SANITIZE requires a string argument`.
+- Option names are not case-sensitive. A name it does not know is skipped without an error, so a typo such as `"lowercas"` does nothing at all, not even the default trim.
+- An empty array applies nothing. An `options` that is neither text nor an array, `null` included, counts as `"trim"`.
+- Letters and digits are those of every script: `"alnum"` keeps `é` and `٣`, and `"numeric"` keeps `½`.
+- `"numeric"` keeps every `.` and `-` wherever it stands, so the result is not always a number: `"12-34.5 -6"` gives `"12-34.5-6"`.
+- `"email"` and `"url"` remove characters; they do not check that what is left is an address. Test it with [[IS_EMAIL]] or [[IS_URL]].
+- `"html"` escapes again what is already escaped: `&amp;` becomes `&amp;amp;`. The apostrophe is written `&#x27;`.
+- `"strip_html"` removes a tag left open at the end of the text and keeps a `<` that does not start a tag, as in `1 < 2`. The text inside a `<script>` or `<style>` element stays: `<script>alert(1)</script>` gives `alert(1)`. What it returns is plain text, still to be escaped with `"html"` where it is shown in a page.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to clean."
+
+[[params]]
+name = "options"
+type = "string | array"
+optional = true
+default = '"trim"'
+desc = "One option of the table above, or an array of options applied in order."
+
+[returns]
+type = "string | null"
+desc = "The cleaned text. `null` when `text` is `null`."
+
+[[examples]]
+title = "The default trims; a named option replaces it"
+text = "`\"lower\"` alone leaves the spaces. The last call misspells its option: nothing is applied, not even the trim."
+query = '''
+RETURN [
+  SANITIZE("  Hello  "),
+  SANITIZE("  Hello  ", "lower"),
+  SANITIZE("  Hello  ", ["trim", "lower"]),
+  SANITIZE("  Hello  ", "lowercas")
+]
+'''
+result = '''
+["Hello", "  hello  ", "hello", "  Hello  "]
+'''
+
+[[examples]]
+title = "Keeping one kind of character"
+query = '''
+RETURN {
+  alnum: SANITIZE("Hello, World! 42", "alnum"),
+  alpha: SANITIZE("Hello, World! 42", "alpha"),
+  numeric: SANITIZE("Tel: +33 6 12-34.56", "numeric")
+}
+'''
+result = '''
+{
+  "alnum": "Hello World 42",
+  "alpha": "Hello World ",
+  "numeric": "33612-34.56"
+}
+'''
+
+[[examples]]
+title = "Phone numbers reduced to their digits"
+text = "Dmitri has no phone: `null` in, `null` out."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, digits: SANITIZE(c.phone, "digits") }
+'''
+result = '''
+[
+  {"digits": "33612345678", "name": "Ada Morel"},
+  {"digits": "4930901820", "name": "Ben Okafor"},
+  {"digits": "0142685300", "name": "Chloé Lefèvre"},
+  {"digits": null, "name": "Dmitri Petrov"},
+  {"digits": "4930123456", "name": "Emma Schmidt"},
+  {"digits": "33144556677", "name": "Farid Haddad"}
+]
+'''
+
+[[examples]]
+title = "An email address and a URL as typed in a form"
+text = "Characters that have no place in an address are removed, the space in the middle of the URL included. Neither result is checked for validity."
+query = '''
+RETURN [
+  SANITIZE("  Ada.Morel+shop@Example.COM ", "email"),
+  SANITIZE(" https://example.com/a b?q=<x> ", "url")
+]
+'''
+result = '''
+["ada.morel+shop@example.com", "https://example.com/ab?q=x"]
+'''
+
+[[examples]]
+title = "HTML escaped, or stripped"
+text = "Stripping keeps the text of the `script` element; only the tags go."
+query = '''
+RETURN {
+  escaped: SANITIZE("<b>Tom & \"Jerry\"</b>", "html"),
+  stripped: SANITIZE("<p>Hello <b>World</b></p><script>alert(1)</script>", "strip_html"),
+  not_a_tag: SANITIZE("1 < 2 and 3 > 2", "strip_html")
+}
+'''
+result = '''
+{
+  "escaped": "&lt;b&gt;Tom &amp; &quot;Jerry&quot;&lt;/b&gt;",
+  "not_a_tag": "1 < 2 and 3 > 2",
+  "stripped": "Hello Worldalert(1)"
+}
+'''
+
+[[examples]]
+title = "Several options, applied in order"
+text = "A comment from a form loses its tags, then its extra whitespace."
+query = '''
+RETURN SANITIZE(@comment, ["strip_html", "normalize"])
+'''
+bind = '{"comment": "  <p>Great   book!</p>\n<i>Thanks</i>  "}'
+result = '''
+"Great book! Thanks"
+'''

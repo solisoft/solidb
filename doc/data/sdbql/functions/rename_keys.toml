@@ -1,0 +1,102 @@
+name = "RENAME_KEYS"
+category = "object"
+signature = "RENAME_KEYS(object, renames)"
+summary = "Returns a copy of an object with some of its top-level keys renamed."
+since = "3.3.0"
+see_also = ["MAP_KEYS", "KEEP", "MERGE", "UNSET"]
+
+description = '''
+Returns `object` with each key that `renames` lists given its new name. `renames` is an object that maps an old name to a new one: `{ fname: "first_name" }`. Keys it does not mention are kept as they are, and a name it mentions that the object does not have is ignored.
+
+Use it at the edge between the names you store and the names someone else expects: a payload for an API in camelCase, a CSV export with readable headers, a record imported from another system. To change every key by a rule (upper-case, a prefix), [[MAP_KEYS]] takes a function instead of a list.
+'''
+
+notes = '''
+- Only the top level is renamed. A key of the same name inside a nested object keeps its name.
+- All renames are applied at once, from the original names, so two keys can be swapped: `{ lat: "lon", lon: "lat" }`.
+- When two keys end up with the same name, one value is lost. The keys are handled in the alphabetical order of their original names and the last one written stays: `RENAME_KEYS({a: 1, b: 2}, {a: "b"})` is `{b: 2}`, the value `b` already had, and `RENAME_KEYS({a: 1, b: 2}, {b: "a"})` is `{a: 2}`. Remove the key you do not want with [[UNSET]] first.
+- `null` for `object` gives `null`. Anything else that is not an object fails with `RENAME_KEYS: expects an object, not array`.
+- A new name must be a string: `{ a: 5 }` fails with `RENAME_KEYS: a new name is text, not 5`. A new name of `null` leaves the key as it is.
+- `renames` must be an object. An array, or `null`, fails with `RENAME_KEYS: the renames are an object, like {"old": "new"}`.
+'''
+
+[[params]]
+name = "object"
+type = "object | null"
+desc = "The object to copy."
+
+[[params]]
+name = "renames"
+type = "object"
+desc = "The old names as keys, each with its new name as a string value."
+
+[returns]
+type = "object | null"
+desc = "The object with its keys renamed. `null` when `object` is `null`."
+
+[[examples]]
+title = "Two keys renamed, one left alone"
+query = '''
+RETURN RENAME_KEYS(
+  { fname: "Ann", lname: "Lee", age: 41 },
+  { fname: "first_name", lname: "last_name" }
+)
+'''
+result = '''
+{"age": 41, "first_name": "Ann", "last_name": "Lee"}
+'''
+
+[[examples]]
+title = "A payload with the names an API expects"
+text = "[[KEEP]] chooses the fields, `RENAME_KEYS` gives them their public names, [[MERGE]] adds a constant."
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 2
+  RETURN MERGE(
+    { source: "bookshop" },
+    RENAME_KEYS(KEEP(c, "name", "joined_at", "tier"), { name: "fullName", joined_at: "memberSince" })
+  )
+'''
+result = '''
+[
+  {
+    "fullName": "Ada Morel",
+    "memberSince": "2023-03-14T09:30:00Z",
+    "source": "bookshop",
+    "tier": "gold"
+  },
+  {
+    "fullName": "Ben Okafor",
+    "memberSince": "2023-07-02T14:05:00Z",
+    "source": "bookshop",
+    "tier": "silver"
+  }
+]
+'''
+
+[[examples]]
+title = "Swap two keys; a name the object lacks is ignored"
+query = '''
+RETURN RENAME_KEYS({ lat: 4.83, lon: 45.76 }, { lat: "lon", lon: "lat", alt: "altitude" })
+'''
+result = '''
+{"lat": 45.76, "lon": 4.83}
+'''
+
+[[examples]]
+title = "A new name that is already taken"
+text = "In both calls the value that was under `b` is the one that stays."
+query = '''
+RETURN [RENAME_KEYS({ a: 1, b: 2 }, { a: "b" }), RENAME_KEYS({ a: 1, b: 2 }, { b: "a" })]
+'''
+result = '''
+[{"b": 2}, {"a": 2}]
+'''
+
+[[examples]]
+title = "A new name that is not text"
+query = '''
+RETURN RENAME_KEYS({ a: 1 }, { a: 5 })
+'''
+error = "Query execution error: RENAME_KEYS: a new name is text, not 5"

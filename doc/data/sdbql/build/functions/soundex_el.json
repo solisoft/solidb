@@ -1,0 +1,136 @@
+{
+ "name": "SOUNDEX_EL",
+ "slug": "soundex_el",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a Soundex code for Greek names, the same whether they are written in Greek letters or in Latin ones.",
+ "summary_html": "Returns a Soundex code for Greek names, the same whether they are written in Greek letters or in Latin ones.",
+ "signatures": [
+  {
+   "text": "SOUNDEX_EL(text)",
+   "html": "<span class=\"sg-fn\">SOUNDEX_EL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name to encode, in Greek or Latin letters, read as a single word."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The code: a Latin letter and three digits. An empty string when <code>text</code> has no letter, <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns a code of four characters, a letter and three digits like <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a>. The text is first written in Latin letters the way modern Greek is pronounced: <code>η</code>, <code>ι</code>, <code>υ</code>, <code>ει</code> and <code>οι</code> are <code>i</code>, <code>αι</code> is <code>e</code>, <code>ου</code> is <code>u</code>, <code>β</code> is <code>v</code>, <code>μπ</code> is <code>b</code>, <code>ντ</code> is <code>d</code>, <code>γκ</code> is <code>g</code>, <code>θ</code> is <code>th</code>, <code>χ</code> is <code>ch</code>, <code>ξ</code> is <code>ks</code>, <code>ψ</code> is <code>ps</code>, and the accent marks are ignored. Latin letters in the text are kept as they are. Then <code>th</code> becomes <code>t</code>, <code>ch</code> becomes <code>k</code>, <code>ks</code> and <code>ps</code> become <code>s</code>, a doubled consonant counts once, and the digits are assigned.</p>\n<p>A name therefore gets one code in both alphabets: <code>Παπαδόπουλος</code> and <code>Papadopoulos</code> both give <code>P131</code>. Plain <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> reads the letters <code>a</code> to <code>z</code> only and returns an empty string for anything in Greek script. <code>SOUNDEX(text, \"el\")</code> is the same call.</p>\n<p>The first character of the code is the first letter of the Latin form. The digits are not those of English Soundex: <code>b p</code> are 1, <code>g k</code> are 2, <code>d t</code> are 3, <code>l</code> is 4, <code>m n</code> are 5, <code>r</code> is 6, <code>s z</code> are 7 and <code>f v</code> are 8.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string gives <code>null</code>, never an error. Text without a Greek or Latin letter gives an empty string.</li><li>The Latin letters <code>c</code>, <code>j</code>, <code>q</code>, <code>x</code>, <code>h</code>, <code>w</code> and <code>y</code> have no digit. <code>Nikos</code> matches <code>Νίκος</code> (<code>N270</code>) and <code>Nicos</code> does not (<code>N700</code>); <code>Christos</code> is safe, since <code>ch</code> is read as <code>k</code>.</li><li><code>ντ</code>, <code>μπ</code> and <code>γκ</code> are read as <code>d</code>, <code>b</code> and <code>g</code> in Greek script only: <code>Αντώνης</code> gives <code>A357</code>, like <code>Adonis</code>, and the usual Latin spelling <code>Antonis</code> gives <code>A535</code>.</li><li>The first character follows the pronunciation: <code>Βασίλης</code> gives <code>V747</code>, like <code>Vasilis</code>, and not <code>B747</code> like <code>Basilis</code>.</li><li>The whole text is one word and only its first four sounds count: encode each word of a full name on its own.</li><li>Case does not count, and a final <code>ς</code> is read as <code>σ</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "One code in both alphabets",
+   "text_html": "<p>English <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> has nothing to read in the Greek spelling and returns an empty string.</p>",
+   "query": "RETURN {\n  soundex: [SOUNDEX(\"Παπαδόπουλος\"), SOUNDEX(\"Papadopoulos\")],\n  soundex_el: [SOUNDEX_EL(\"Παπαδόπουλος\"), SOUNDEX_EL(\"Papadopoulos\")]\n}",
+   "bind": [],
+   "result": "{\"soundex\": [\"\", \"P131\"], \"soundex_el\": [\"P131\", \"P131\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a person stored in Greek from a name typed in Latin letters",
+   "text_html": "<p>The list stands for a collection of people.</p>",
+   "query": "LET people = [\"Γιώργος Παπαδόπουλος\", \"Ελένη Δημητρίου\", \"Νίκος Θεοδωράκης\", \"Χρήστος Βασιλείου\"]\nFOR name IN people\n  LET last_name = LAST(SPLIT(name, \" \"))\n  FILTER SOUNDEX_EL(last_name) == SOUNDEX_EL(@typed)\n  RETURN name",
+   "bind": [
+    {
+     "name": "typed",
+     "value": "\"Theodorakis\""
+    }
+   ],
+   "result": "[\"Νίκος Θεοδωράκης\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Group first names written in either alphabet",
+   "text_html": "",
+   "query": "LET names = [\"Γιώργος\", \"Giorgos\", \"Ελένη\", \"Eleni\", \"Χρήστος\", \"Christos\", \"Kristos\", \"Δημήτρης\", \"Dimitris\", \"Μπάμπης\", \"Babis\"]\nFOR name IN names\n  COLLECT code = SOUNDEX_EL(name) INTO spellings = name\n  RETURN { code, spellings }",
+   "bind": [],
+   "result": "[\n  {\"code\": \"B170\", \"spellings\": [\"Μπάμπης\", \"Babis\"]},\n  {\"code\": \"D536\", \"spellings\": [\"Δημήτρης\", \"Dimitris\"]},\n  {\"code\": \"E450\", \"spellings\": [\"Ελένη\", \"Eleni\"]},\n  {\"code\": \"G627\", \"spellings\": [\"Γιώργος\", \"Giorgos\"]},\n  {\"code\": \"K673\", \"spellings\": [\"Χρήστος\", \"Christos\", \"Kristos\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Latin spellings that do not match",
+   "text_html": "<p>A Latin <code>c</code> has no digit. <code>ντ</code> is a <code>d</code> in Greek script, but <code>nt</code> stays <code>n</code> and <code>t</code>. <code>Β</code> is a <code>v</code>, so a transliteration with <code>B</code> gets another first character.</p>",
+   "query": "RETURN {\n  latin_c: [SOUNDEX_EL(\"Νίκος\"), SOUNDEX_EL(\"Nikos\"), SOUNDEX_EL(\"Nicos\")],\n  nt: [SOUNDEX_EL(\"Αντώνης\"), SOUNDEX_EL(\"Adonis\"), SOUNDEX_EL(\"Antonis\")],\n  beta: [SOUNDEX_EL(\"Βασίλης\"), SOUNDEX_EL(\"Vasilis\"), SOUNDEX_EL(\"Basilis\")]\n}",
+   "bind": [],
+   "result": "{\n  \"beta\": [\"V747\", \"V747\", \"B747\"],\n  \"latin_c\": [\"N270\", \"N270\", \"N700\"],\n  \"nt\": [\"A357\", \"A357\", \"A535\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is not text, and text without letters",
+   "text_html": "",
+   "query": "RETURN [SOUNDEX_EL(null), SOUNDEX_EL(42), SOUNDEX_EL(\"42\")]",
+   "bind": [],
+   "result": "[null, null, \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SOUNDEX",
+   "href": "/docs/sdbql/functions/soundex",
+   "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+   "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+  },
+  {
+   "name": "SOUNDEX_JA",
+   "href": "/docs/sdbql/functions/soundex_ja",
+   "summary": "Returns a Soundex code for Japanese names, the same in hiragana, katakana and romaji.",
+   "summary_html": "Returns a Soundex code for Japanese names, the same in hiragana, katakana and romaji."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "LEVENSHTEIN",
+   "href": "/docs/sdbql/functions/levenshtein",
+   "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+   "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+  }
+ ],
+ "prev": {
+  "name": "SOUNDEX",
+  "href": "/docs/sdbql/functions/soundex"
+ },
+ "next": {
+  "name": "SOUNDEX_ES",
+  "href": "/docs/sdbql/functions/soundex_es"
+ }
+}

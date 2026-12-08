@@ -1,0 +1,143 @@
+{
+ "name": "GROUP_BY",
+ "slug": "group_by",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Groups the elements of an array by a key computed for each of them.",
+ "summary_html": "Groups the elements of an array by a key computed for each of them.",
+ "signatures": [
+  {
+   "text": "GROUP_BY(array, key)",
+   "html": "<span class=\"sg-fn\">GROUP_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to group."
+  },
+  {
+   "name": "key",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of one element that returns the value to group on, written <code>x -&gt; expression</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "One <code>{ key, items }</code> object per distinct key, in the order the keys first appear."
+ },
+ "description_html": "<p>Calls <code>key</code> on each element of <code>array</code> and returns one object per distinct key, of the form <code>{ key, items }</code>: the key, and the elements that gave it, in the order they had. The groups come in the order their key first appears. The key is a lambda of one parameter, <code>x -&gt; expression</code>: see <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p>This is the function, not the clause. <a href=\"/docs/sdbql/collect\">COLLECT</a> groups the <em>rows</em> of a query and computes aggregates per group. <code>GROUP_BY(…)</code> groups an array inside one row: the lines of an order, a list built by a subquery. When the array is all the rows of a collection, <code>COLLECT</code> is the tool.</p>\n<p>To compute something per group, feed the result to <a class=\"ref\" href=\"/docs/sdbql/functions/map\"><code>MAP</code></a>. When a count per key is all you need, <a class=\"ref\" href=\"/docs/sdbql/functions/count_by\"><code>COUNT_BY</code></a> returns it directly. For one element per key, see <a class=\"ref\" href=\"/docs/sdbql/functions/distinct_by\"><code>DISTINCT_BY</code></a> (the first, in an array) and <a class=\"ref\" href=\"/docs/sdbql/functions/key_by\"><code>KEY_BY</code></a> (the last, in an object).</p>",
+ "notes_html": "<ul><li>Keys are compared by value and keep their type: <code>1</code> and <code>1.0</code> form one group, <code>1</code> and <code>\"1\"</code> two.</li><li>A <code>null</code> key and a missing attribute fall into the same group, whose <code>key</code> is <code>null</code>.</li><li>The key can be any value. An array groups on several values at once: <code>x -&gt; [x.country, x.tier]</code>.</li><li>The key is a lambda and nothing else. A path as text, which <a class=\"ref\" href=\"/docs/sdbql/functions/count_by\"><code>COUNT_BY</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/key_by\"><code>KEY_BY</code></a> accept, fails here with <code>Unknown function: GROUP_BY</code>.</li><li><code>array</code> must be an array. <code>null</code> fails with <code>GROUP_BY expects an array as first argument, got Null</code>. An empty array gives an empty array.</li></ul>",
+ "examples": [
+  {
+   "title": "Odd and even numbers",
+   "text_html": "",
+   "query": "RETURN GROUP_BY([1, 2, 3, 4, 5], x -> x % 2 == 0 ? \"even\" : \"odd\")",
+   "bind": [],
+   "result": "[{\"items\": [1, 3, 5], \"key\": \"odd\"}, {\"items\": [2, 4], \"key\": \"even\"}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The orders of a customer, by status",
+   "text_html": "<p><code>mine</code> is an array held by one row: the orders of that customer. The grouping happens inside the row.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key == \"ada\"\n  LET mine = (\n    FOR o IN orders\n      FILTER o.customer == c._key\n      SORT o.placed_at\n      RETURN { order: o._key, status: o.status }\n  )\n  RETURN { customer: c._key, by_status: GROUP_BY(mine, o -> o.status) }",
+   "bind": [],
+   "result": "[\n  {\n    \"by_status\": [\n      {\n        \"items\": [\n          {\"order\": \"o1\", \"status\": \"paid\"},\n          {\"order\": \"o9\", \"status\": \"paid\"}\n        ],\n        \"key\": \"paid\"\n      },\n      {\n        \"items\": [{\"order\": \"o2\", \"status\": \"shipped\"}],\n        \"key\": \"shipped\"\n      }\n    ],\n    \"customer\": \"ada\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "A total per group",
+   "text_html": "<p>The lines of Ada's three orders, grouped by SKU, then each group turned into a summary with <code>MAP</code>.</p>",
+   "query": "LET lines = (\n  FOR o IN orders\n    FILTER o.customer == \"ada\"\n    FOR i IN o.items\n      SORT o.placed_at\n      RETURN i\n)\nRETURN MAP(\n  GROUP_BY(lines, i -> i.sku),\n  g -> { sku: g.key, lines: LENGTH(g.items), units: SUM_BY(g.items, \"qty\") }\n)",
+   "bind": [],
+   "result": "[\n  {\"lines\": 1, \"sku\": \"dune\", \"units\": 1},\n  {\"lines\": 1, \"sku\": \"foundation\", \"units\": 1},\n  {\"lines\": 1, \"sku\": \"earthsea\", \"units\": 1},\n  {\"lines\": 2, \"sku\": \"bookmark\", \"units\": 2},\n  {\"lines\": 1, \"sku\": \"sapiens\", \"units\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Keys keep their type, and null is a group",
+   "text_html": "<p><code>1</code> and <code>1.0</code> are the same key, <code>\"1\"</code> is another. The element without an <code>id</code> joins the one whose <code>id</code> is <code>null</code>.</p>",
+   "query": "RETURN GROUP_BY([{ id: 1 }, { id: 1.0 }, { id: \"1\" }, { id: null }, {}], x -> x.id)",
+   "bind": [],
+   "result": "[\n  {\"items\": [{\"id\": 1}, {\"id\": 1.0}], \"key\": 1},\n  {\"items\": [{\"id\": \"1\"}], \"key\": \"1\"},\n  {\"items\": [{\"id\": null}, {}], \"key\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A field name is not a key",
+   "text_html": "",
+   "query": "RETURN GROUP_BY([{ city: \"Lyon\" }, { city: \"Paris\" }], \"city\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown function: GROUP_BY",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  },
+  {
+   "name": "KEY_BY",
+   "href": "/docs/sdbql/functions/key_by",
+   "summary": "Turns an array into an object, each element stored under the key computed for it.",
+   "summary_html": "Turns an array into an object, each element stored under the key computed for it."
+  },
+  {
+   "name": "DISTINCT_BY",
+   "href": "/docs/sdbql/functions/distinct_by",
+   "summary": "Returns the first element of an array for each distinct key.",
+   "summary_html": "Returns the first element of an array for each distinct key."
+  },
+  {
+   "name": "PARTITION",
+   "href": "/docs/sdbql/functions/partition",
+   "summary": "Splits an array in two: the elements that pass a test and those that fail it.",
+   "summary_html": "Splits an array in two: the elements that pass a test and those that fail it."
+  },
+  {
+   "name": "MAP",
+   "href": "/docs/sdbql/functions/map",
+   "summary": "Returns a new array holding the result of a function for each element of an array.",
+   "summary_html": "Returns a new array holding the result of a function for each element of an array."
+  }
+ ],
+ "prev": {
+  "name": "FLAT_MAP",
+  "href": "/docs/sdbql/functions/flat_map"
+ },
+ "next": {
+  "name": "KEY_BY",
+  "href": "/docs/sdbql/functions/key_by"
+ }
+}

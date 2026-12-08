@@ -1,0 +1,156 @@
+{
+ "name": "NONE",
+ "slug": "none",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a function answers true for no element of an array.",
+ "summary_html": "Tells whether a function answers true for no element of an array.",
+ "signatures": [
+  {
+   "text": "NONE(array, predicate)",
+   "html": "<span class=\"sg-fn\">NONE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "NONE element IN array SATISFIES condition",
+   "html": "<span class=\"sg-fn\">NONE</span> <span class=\"sg-p\" data-p=\"element\">element</span> <span class=\"sg-kw\">IN</span> <span class=\"sg-p\" data-p=\"array\">array</span> <span class=\"sg-kw\">SATISFIES</span> <span class=\"sg-p\" data-p=\"condition\">condition</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to test."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of one element, written <code>x -&gt; condition</code>."
+  },
+  {
+   "name": "element",
+   "type": "name",
+   "optional": false,
+   "default": null,
+   "desc_html": "Quantifier form: a variable name of your choice. It holds the current element inside <code>condition</code>."
+  },
+  {
+   "name": "condition",
+   "type": "expression",
+   "optional": false,
+   "default": null,
+   "desc_html": "Quantifier form: what no element may satisfy."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when no element passes or <code>array</code> is empty, <code>false</code> as soon as one does."
+ },
+ "description_html": "<p>Returns <code>false</code> as soon as <code>predicate</code> is truthy for an element of <code>array</code>, and <code>true</code> when it is truthy for none. An empty array gives <code>true</code>. It is the opposite of <a class=\"ref\" href=\"/docs/sdbql/functions/some\"><code>SOME</code></a>. <code>null</code>, <code>false</code>, <code>0</code> and <code>\"\"</code> are falsy; anything else is truthy.</p>\n<p><code>NONE</code> is written as a call with a <a href=\"/docs/sdbql/lambdas\">lambda</a>, <code>NONE(array, x -&gt; condition)</code>, or as a quantifier, <code>NONE element IN array SATISFIES condition</code>, where <code>element</code> names each element in turn inside <code>condition</code>. The two run the same test.</p>\n<p>To check that one given value is absent, <code>value NOT IN array</code> or <code>array NONE == value</code> is shorter: see <a href=\"/docs/sdbql/operators\">Operators</a>.</p>",
+ "notes_html": "<ul><li><code>array</code> must be an array. <code>null</code> fails with <code>NONE expects an array as first argument, got Null</code>. In a <a href=\"/docs/sdbql/filter\">FILTER</a> clause that error does not stop the query: the row is dropped, so a document without the array is left out even though none of its elements match. Write <code>NONE(doc.tags ?? [], …)</code> to keep it.</li><li>In the quantifier form <code>SATISFIES</code> takes everything to its right: <code>NONE t IN c.tags SATISFIES t == \"vip\" AND c.country == \"FR\"</code> tests each tag against the whole <code>AND</code>. Put the quantifier in parentheses to end it sooner. <code>NONE(t IN c.tags SATISFIES t == \"vip\")</code> is accepted too.</li><li>The test stops at the first match. Later elements are not evaluated.</li><li>Without a lambda the call fails with <code>Unknown function: NONE</code>.</li><li>In a pipeline it reads <code>array |&gt; NONE(x -&gt; x &gt; 4)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Is no number above a threshold",
+   "text_html": "<p>No match, one match, and an empty array.</p>",
+   "query": "RETURN [\n  NONE([1, 2, 3], x -> x > 5),\n  NONE([1, 2, 3], x -> x > 2),\n  NONE([], x -> true)\n]",
+   "bind": [],
+   "result": "[true, false, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders with no line under 10",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER NONE(o.items, i -> i.price < 10)\n  SORT o._key\n  RETURN { order: o._key, prices: o.items[*].price }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o2\", \"prices\": [14.0]},\n  {\"order\": \"o3\", \"prices\": [10.5, 10.9]},\n  {\"order\": \"o4\", \"prices\": [16.5]},\n  {\"order\": \"o5\", \"prices\": [11.9]},\n  {\"order\": \"o7\", \"prices\": [12.9]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Customers who are not on the newsletter",
+   "text_html": "<p>Farid's <code>tags</code> is <code>null</code>. Without a fallback the <code>FILTER</code> drops his row; with <code>?? []</code> he is counted among those who have no such tag.</p>",
+   "query": "RETURN {\n  as_stored: (\n    FOR c IN customers\n      FILTER NONE(c.tags, t -> t == \"newsletter\")\n      SORT c._key\n      RETURN c._key\n  ),\n  with_fallback: (\n    FOR c IN customers\n      FILTER NONE(c.tags ?? [], t -> t == \"newsletter\")\n      SORT c._key\n      RETURN c._key\n  )\n}",
+   "bind": [],
+   "result": "{\n  \"as_stored\": [\"chloe\", \"dmitri\"],\n  \"with_fallback\": [\"chloe\", \"dmitri\", \"farid\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "The quantifier form, in parentheses",
+   "text_html": "<p>French customers without the <code>vip</code> tag. The parentheses end the condition before <code>AND</code>.</p>",
+   "query": "FOR c IN customers\n  FILTER (NONE t IN c.tags ?? [] SATISFIES t == \"vip\") AND c.country == \"FR\"\n  SORT c._key\n  RETURN c._key",
+   "bind": [],
+   "result": "[\"farid\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "null is not an empty array",
+   "text_html": "",
+   "query": "RETURN NONE(null, x -> x > 1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: NONE expects an array as first argument, got Null",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SOME",
+   "href": "/docs/sdbql/functions/some",
+   "summary": "Tells whether a function answers true for at least one element of an array.",
+   "summary_html": "Tells whether a function answers true for at least one element of an array."
+  },
+  {
+   "name": "ANY",
+   "href": "/docs/sdbql/functions/any",
+   "summary": "Tells whether at least one element of an array satisfies a condition.",
+   "summary_html": "Tells whether at least one element of an array satisfies a condition."
+  },
+  {
+   "name": "ALL",
+   "href": "/docs/sdbql/functions/all",
+   "summary": "Tells whether a function answers true for every element of an array.",
+   "summary_html": "Tells whether a function answers true for every element of an array."
+  },
+  {
+   "name": "FILTER",
+   "href": "/docs/sdbql/functions/filter",
+   "summary": "Returns the elements of an array for which a function answers true.",
+   "summary_html": "Returns the elements of an array for which a function answers true."
+  }
+ ],
+ "prev": {
+  "name": "MIN_BY",
+  "href": "/docs/sdbql/functions/min_by"
+ },
+ "next": {
+  "name": "PARTITION",
+  "href": "/docs/sdbql/functions/partition"
+ }
+}

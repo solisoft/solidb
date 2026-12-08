@@ -1,0 +1,129 @@
+name = "H3_BOUNDARY"
+category = "geo"
+signature = "H3_BOUNDARY(cell)"
+summary = "Returns the outline of an H3 cell as GeoJSON: a Polygon, or a MultiPolygon for a cell cut by the antimeridian."
+see_also = ["H3_CENTER", "H3_CELL", "H3_NEIGHBORS", "GEO_AREA", "GEO_CONTAINS", "GEO_SIMPLIFY"]
+
+description = '''
+Returns the hexagon (or pentagon) of `cell` as a GeoJSON Polygon: one ring of `[lon, lat]` corners, closed by its first corner. A hexagon has 7 positions, a pentagon 6. Draw it on a map, or pass it to the other `GEO_*` functions: [[GEO_AREA]] gives the cell's area, [[GEO_CONTAINS]] tells whether a point lies in it.
+
+A cell that crosses the antimeridian comes back as a MultiPolygon of its two sides, cut at longitude 180 and -180, as the GeoJSON standard (RFC 7946) recommends. [[GEO_CONTAINS]] and [[GEO_AREA]] read the two halves as one cell: a point on either side lies in it, and the area is that of the whole cell.
+
+`cell` is written as [[H3_CELL]] writes it. Upper case and surrounding spaces are accepted.
+'''
+
+notes = '''
+- `null` gives `null`.
+- Text that is not a cell fails the query with `H3_BOUNDARY: 'abc' is not an H3 cell (15 hexadecimal digits, as H3_CELL writes)`; a number or any other type with `H3_BOUNDARY: an H3 cell is text, as H3_CELL writes it`.
+- At odd resolutions, a cell that crosses an edge of the icosahedron H3 is built on has extra corners where its sides bend: around Europe at resolution 1, outlines have 7, 8, 9 or 11 positions.
+- A query that reads `coordinates[0]` as the ring must test `type` first: for a cell cut by the antimeridian, `coordinates[0]` is the first half, a list of rings. Around longitude 180 at resolution 2, 7 of the 37 cells within 3 steps of `H3_CELL([180, 0], 2)` are MultiPolygons.
+- The cut adds two sides along the antimeridian, which [[GEO_LENGTH]] counts: the perimeter of `H3_CELL([180, 0], 3)` comes out at 586 km, against 359 km for the cell at `[0, 0]`. [[GEO_CENTROID]] averages the two halves in plain longitude and lands far from the cell, at longitude 27.7: use [[H3_CENTER]].
+- The corners are those of the H3 library, to the last digit of a double: compare them with a tolerance, not with `==`.
+'''
+
+[[params]]
+name = "cell"
+type = "string"
+desc = "An H3 cell, as [[H3_CELL]] returns it."
+
+[returns]
+type = "object | null"
+desc = "A GeoJSON Polygon with one closed ring, or a MultiPolygon of two when the cell crosses the antimeridian. `null` when `cell` is `null`."
+
+[[examples]]
+title = "The outline of a cell in central Paris"
+query = '''
+RETURN H3_BOUNDARY("871fb4662ffffff")
+'''
+result = '''
+{
+  "coordinates": [
+    [
+      [2.3566379878109185, 48.8723588530329],
+      [2.342678832036043, 48.865563138551636],
+      [2.3450152487186027, 48.85319382376231],
+      [2.3613039682833588, 48.84762155340605],
+      [2.3752584977853304, 48.85441646318687],
+      [2.372928933615162, 48.86678444763623],
+      [2.3566379878109185, 48.8723588530329]
+    ]
+  ],
+  "type": "Polygon"
+}
+'''
+
+[[examples]]
+title = "The area of a cell at each resolution"
+text = "In square metres, for the cell that holds the centre of Paris."
+query = '''
+FOR r IN [5, 7, 9, 11]
+  RETURN { resolution: r, m2: ROUND(GEO_AREA(H3_BOUNDARY(H3_CELL([2.3522, 48.8566], r)))) }
+'''
+result = '''
+[
+  {"m2": 225337281.0, "resolution": 5},
+  {"m2": 4599587.0, "resolution": 7},
+  {"m2": 93880.0, "resolution": 9},
+  {"m2": 1916.0, "resolution": 11}
+]
+'''
+
+[[examples]]
+title = "Each store lies in the outline of its cell"
+query = '''
+FOR s IN stores
+  SORT s.city
+  RETURN { city: s.city, inside: GEO_CONTAINS(H3_BOUNDARY(H3_CELL(s.location, 7)), s.location) }
+'''
+result = '''
+[
+  {"city": "Berlin", "inside": true},
+  {"city": "Lyon", "inside": true},
+  {"city": "Madrid", "inside": true},
+  {"city": "Paris", "inside": true}
+]
+'''
+
+[[examples]]
+title = "Corners of a pentagon and of a bent cell"
+text = "`8009fffffffffff` is a pentagon. `81083ffffffffff`, at resolution 1, has ten corners."
+query = '''
+RETURN [
+  LENGTH(H3_BOUNDARY("8009fffffffffff").coordinates[0]),
+  LENGTH(H3_BOUNDARY("81083ffffffffff").coordinates[0])
+]
+'''
+result = '''
+[6, 11]
+'''
+
+[[examples]]
+title = "A cell cut by the antimeridian"
+text = "Its two halves, then a point on each side, a point outside, and the area in km²."
+query = '''
+LET cell = H3_CELL([180, 0], 3)
+LET outline = H3_BOUNDARY(cell)
+RETURN {
+  type: outline.type,
+  east: GEO_CONTAINS(outline, [179.99, 0]),
+  west: GEO_CONTAINS(outline, [-179.8, 0]),
+  outside: GEO_CONTAINS(outline, [170, 0]),
+  km2: ROUND(GEO_AREA(outline) / 1e6)
+}
+'''
+result = '''
+{
+  "east": true,
+  "km2": 9182.0,
+  "outside": false,
+  "type": "MultiPolygon",
+  "west": true
+}
+'''
+
+[[examples]]
+title = "Not a cell"
+query = '''
+RETURN H3_BOUNDARY("abc")
+'''
+error = "Query execution error: H3_BOUNDARY: 'abc' is not an H3 cell (15 hexadecimal digits, as H3_CELL writes)"

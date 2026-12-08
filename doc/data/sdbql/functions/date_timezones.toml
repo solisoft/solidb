@@ -1,0 +1,93 @@
+name = "DATE_TIMEZONES"
+category = "date"
+signature = "DATE_TIMEZONES()"
+summary = "Returns the names of every time zone the date functions accept."
+see_also = ["DATE_TIMEZONE", "DATE_UTCTOLOCAL", "DATE_LOCALTOUTC", "DATE_FORMAT"]
+
+description = '''
+Returns an array of IANA time zone names, such as `"Europe/Paris"` and `"America/New_York"`, in alphabetical order. These are the values a `timezone` argument takes, in [[DATE_ADD]], [[DATE_TRUNC]], [[DATE_FORMAT]], [[DATE_UTCTOLOCAL]] and the others. Any other text there fails with `unknown timezone '…'`.
+
+Use it to check a zone before storing it in a user's settings, or to build the list a form offers.
+'''
+
+notes = '''
+- The list is compiled into the server from the IANA time zone database, version 2025b in SoliDB 3.4.0: 597 names. It does not depend on the machine.
+- Names are case-sensitive: `"Europe/Paris"` is in the list, `"europe/paris"` is not, and the date functions refuse it.
+- Old names and abbreviations that the database still carries are included: `"UTC"`, `"GMT"`, `"CET"`, `"EST"`, `"Japan"`, `"Etc/GMT+5"`. Offsets such as `"+02:00"` and the letter `"Z"` are not zones.
+- Several names can designate the same zone: `"Asia/Kathmandu"` and `"Asia/Katmandu"`.
+- It takes no argument: `DATE_TIMEZONES(1)` fails with `DATE_TIMEZONES requires 0 argument(s)`.
+- The array is built again at each call. In a loop, put it in a variable with [[let]] first.
+'''
+
+[returns]
+type = "array"
+desc = "The zone names, as an array of strings in alphabetical order. Never `null`."
+
+[[examples]]
+title = "How many zones, and the first ones"
+query = '''
+LET zones = DATE_TIMEZONES()
+RETURN { count: LENGTH(zones), first: SLICE(zones, 0, 3) }
+'''
+result = '''
+{
+  "count": 597,
+  "first": ["Africa/Abidjan", "Africa/Accra", "Africa/Addis_Ababa"]
+}
+'''
+
+[[examples]]
+title = "Is this a zone the server knows?"
+text = "A check to run before saving a zone typed or sent by a client."
+query = '''
+LET zones = DATE_TIMEZONES()
+FOR candidate IN ["Europe/Paris", "Paris", "europe/paris", "UTC", "+02:00"]
+  RETURN { candidate, valid: candidate IN zones }
+'''
+result = '''
+[
+  {"candidate": "Europe/Paris", "valid": true},
+  {"candidate": "Paris", "valid": false},
+  {"candidate": "europe/paris", "valid": false},
+  {"candidate": "UTC", "valid": true},
+  {"candidate": "+02:00", "valid": false}
+]
+'''
+
+[[examples]]
+title = "The zones of a region, with their offset on a given day"
+text = "[[DATE_FORMAT]] with `%:z` gives the offset each zone had on 1 July 2024."
+query = '''
+FOR zone IN DATE_TIMEZONES()
+  FILTER STARTS_WITH(zone, "Australia/")
+  LIMIT 6
+  RETURN { zone, offset: DATE_FORMAT("2024-07-01T00:00:00Z", "%:z", zone) }
+'''
+result = '''
+[
+  {"offset": "+10:00", "zone": "Australia/ACT"},
+  {"offset": "+09:30", "zone": "Australia/Adelaide"},
+  {"offset": "+10:00", "zone": "Australia/Brisbane"},
+  {"offset": "+09:30", "zone": "Australia/Broken_Hill"},
+  {"offset": "+10:00", "zone": "Australia/Canberra"},
+  {"offset": "+10:00", "zone": "Australia/Currie"}
+]
+'''
+
+[[examples]]
+title = "Zones per region"
+query = '''
+FOR zone IN DATE_TIMEZONES()
+  COLLECT region = SPLIT(zone, "/")[0] WITH COUNT INTO n
+  SORT n DESC
+  LIMIT 4
+  RETURN { region, zones: n }
+'''
+result = '''
+[
+  {"region": "America", "zones": 169},
+  {"region": "Asia", "zones": 99},
+  {"region": "Europe", "zones": 64},
+  {"region": "Africa", "zones": 54}
+]
+'''

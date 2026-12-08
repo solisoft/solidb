@@ -1,0 +1,150 @@
+{
+ "name": "BIT_OR",
+ "slug": "bit_or",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the bits set in either of two integers, or in any integer of a group.",
+ "summary_html": "Returns the bits set in either of two integers, or in any integer of a group.",
+ "signatures": [
+  {
+   "text": "BIT_OR(a, b)",
+   "html": "<span class=\"sg-fn\">BIT_OR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "BIT_OR(value)",
+   "html": "<span class=\"sg-fn\">BIT_OR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An integer."
+  },
+  {
+   "name": "b",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A second integer."
+  },
+  {
+   "name": "value",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "In the aggregate form, an expression evaluated on each row of the group, such as <code>g.perms</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "An integer holding every bit set in at least one operand. <code>null</code> as described in the notes."
+ },
+ "description_html": "<p>Combines integers bit by bit: a bit of the result is 1 where it is 1 in at least one operand. <code>BIT_OR(12, 10)</code> is <code>14</code>, because 1100 and 1010 together cover 1110.</p>\n<p><code>BIT_OR</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>BIT_OR(a, b)</code>, with exactly two integers.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE effective = BIT_OR(g.perms)</code> combines the expression over the rows of each group, and so collects every bit that some row has. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>With flags packed into one number, it is how a flag is set (<code>BIT_OR(perms, 2)</code> adds the flag worth 2 and leaves the others alone) and how several masks are merged into one.</p>",
+ "notes_html": "<ul><li>The function returns <code>null</code> when either argument is <code>null</code>.</li><li>The aggregate skips <code>null</code> rows. A group with no integer at all gives <code>null</code>.</li><li>The function fails on a fraction or on text: <code>BIT_OR: arguments must be integers</code>. The aggregate does not fail: one row holding a fraction, text or a boolean makes the result of its group <code>null</code>.</li><li>A float with no fractional part, such as <code>6.0</code>, is read as the integer in both forms.</li><li>The function takes two arguments, no more: <code>BIT_OR(1, 2, 8)</code> fails with <code>BIT_OR requires 2 arguments</code>. Nest the calls, or fold an array with <a class=\"ref\" href=\"/docs/sdbql/functions/reduce\"><code>REDUCE</code></a>.</li><li>Integers are 64 bits wide and signed: setting bit 63 gives a negative number.</li><li>There is no window form: <code>BIT_OR(x) OVER (…)</code> fails with <code>Unknown window function: BIT_OR</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The bits of two numbers put together",
+   "text_html": "<p>12 is 1100 in binary and 10 is 1010. Together they cover 1110, which is 14.</p>",
+   "query": "RETURN BIT_OR(12, 10)",
+   "bind": [],
+   "result": "14",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Grant a permission",
+   "text_html": "<p>Permissions kept as one number: 1 to read, 2 to write, 4 to administer. Setting the write bit changes nothing for Ben, who already has it.</p>",
+   "query": "LET staff = [\n  { name: \"Ben\", perms: 3 },\n  { name: \"Chloé\", perms: 1 },\n  { name: \"Dmitri\", perms: 5 }\n]\nFOR s IN staff\n  RETURN { name: s.name, before: s.perms, after: BIT_OR(s.perms, 2) }",
+   "bind": [],
+   "result": "[\n  {\"after\": 3, \"before\": 3, \"name\": \"Ben\"},\n  {\"after\": 3, \"before\": 1, \"name\": \"Chloé\"},\n  {\"after\": 7, \"before\": 5, \"name\": \"Dmitri\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "As an aggregate: what a user may do through all their roles",
+   "text_html": "",
+   "query": "LET grants = [\n  { user: \"ada\", role: \"editor\", perms: 3 },\n  { user: \"ada\", role: \"billing\", perms: 8 },\n  { user: \"ben\", role: \"reader\", perms: 1 }\n]\nFOR g IN grants\n  COLLECT user = g.user AGGREGATE effective = BIT_OR(g.perms)\n  RETURN { user, effective }",
+   "bind": [],
+   "result": "[\n  {\"effective\": 11, \"user\": \"ada\"},\n  {\"effective\": 1, \"user\": \"ben\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Merge an array of masks",
+   "text_html": "<p>The function takes two integers. <code>REDUCE</code> applies it along an array, starting from <code>0</code>.</p>",
+   "query": "RETURN REDUCE([1, 2, 8], (acc, m) -> BIT_OR(acc, m), 0)",
+   "bind": [],
+   "result": "11",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Null in the function, null and text in the aggregate",
+   "text_html": "<p>The function answers <code>null</code> as soon as one side is <code>null</code>. The aggregate skips the <code>null</code> of group <code>a</code>, and answers <code>null</code> for group <code>b</code> because of the text.</p>",
+   "query": "LET rows = [\n  { g: \"a\", n: 4 }, { g: \"a\", n: null }, { g: \"a\", n: 1 },\n  { g: \"b\", n: 4 }, { g: \"b\", n: \"x\" }\n]\nLET grouped = (FOR r IN rows COLLECT g = r.g AGGREGATE bits = BIT_OR(r.n) RETURN { g, bits })\nRETURN { function: BIT_OR(4, null), aggregate: grouped }",
+   "bind": [],
+   "result": "{\n  \"aggregate\": [{\"bits\": 5, \"g\": \"a\"}, {\"bits\": null, \"g\": \"b\"}],\n  \"function\": null\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BIT_AND",
+   "href": "/docs/sdbql/functions/bit_and",
+   "summary": "Returns the bits set in both of two integers, or in every integer of a group.",
+   "summary_html": "Returns the bits set in both of two integers, or in every integer of a group."
+  },
+  {
+   "name": "BIT_XOR",
+   "href": "/docs/sdbql/functions/bit_xor",
+   "summary": "Returns the bits set in exactly one of two integers, or in an odd number of the integers of a group.",
+   "summary_html": "Returns the bits set in exactly one of two integers, or in an odd number of the integers of a group."
+  },
+  {
+   "name": "BIT_NOT",
+   "href": "/docs/sdbql/functions/bit_not",
+   "summary": "Flips every bit of an integer.",
+   "summary_html": "Flips every bit of an integer."
+  },
+  {
+   "name": "BIT_SHIFT_LEFT",
+   "href": "/docs/sdbql/functions/bit_shift_left",
+   "summary": "Moves the bits of an integer to the left, which multiplies it by a power of two.",
+   "summary_html": "Moves the bits of an integer to the left, which multiplies it by a power of two."
+  },
+  {
+   "name": "BOOL_OR",
+   "href": "/docs/sdbql/functions/bool_or",
+   "summary": "Tells whether expr is truthy on at least one row of a group.",
+   "summary_html": "Tells whether <code>expr</code> is truthy on at least one row of a group."
+  }
+ ],
+ "prev": {
+  "name": "BIT_NOT",
+  "href": "/docs/sdbql/functions/bit_not"
+ },
+ "next": {
+  "name": "BIT_SHIFT_LEFT",
+  "href": "/docs/sdbql/functions/bit_shift_left"
+ }
+}

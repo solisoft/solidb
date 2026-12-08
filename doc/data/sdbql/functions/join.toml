@@ -1,0 +1,96 @@
+name = "JOIN"
+category = "string"
+signature = "JOIN(array, separator?)"
+summary = "Joins the members of an array into one text, with a separator between them."
+see_also = ["SPLIT", "CONCAT_SEPARATOR", "CONCAT", "REVERSE"]
+
+description = '''
+Writes each member of `array` as text and joins them with `separator` between one member and the next: a comma when `separator` is left out. An empty array gives an empty string.
+
+Every member keeps its place. A `null` member adds no text but its separators stay, so `JOIN(["a", null, "c"], "-")` is `"a--c"`. [[CONCAT_SEPARATOR]] leaves `null` members out instead, and also takes separate values. `JOIN` is the opposite of [[SPLIT]].
+'''
+
+notes = '''
+- `null` for `array` gives `null`. Any other value that is not an array fails the query.
+- A `separator` that is not text, such as a number or `null`, is ignored: the comma is used.
+- Numbers and booleans are written as a query result shows them, a float with no fractional part without one. An object, or an array inside the array, is written as JSON.
+- This function joins text. To combine the documents of two collections, see [[joins]].
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The values to join, in order."
+
+[[params]]
+name = "separator"
+type = "string"
+optional = true
+default = '","'
+desc = "What to write between two members."
+
+[returns]
+type = "string | null"
+desc = "The joined text. `null` when `array` is `null`."
+
+[[examples]]
+title = "Join words with a comma and a space"
+query = '''
+RETURN JOIN(["red", "green", "blue"], ", ")
+'''
+result = '''
+"red, green, blue"
+'''
+
+[[examples]]
+title = "The tags of each book on one line"
+query = '''
+FOR b IN books
+  SORT b.title
+  LIMIT 3
+  RETURN { title: b.title, tags: JOIN(b.tags, ", ") }
+'''
+result = '''
+[
+  {"tags": "classic, magic, coming of age", "title": "A Wizard of Earthsea"},
+  {"tags": "astronomy, classic", "title": "Cosmos"},
+  {"tags": "classic, desert, politics", "title": "Dune"}
+]
+'''
+
+[[examples]]
+title = "The default separator, and what a null member leaves"
+text = "The third call is [[CONCAT_SEPARATOR]] on the same array: it leaves the `null` out."
+query = '''
+RETURN [
+  JOIN(["a", "b", "c"]),
+  JOIN(["a", null, "c"]),
+  CONCAT_SEPARATOR(",", ["a", null, "c"])
+]
+'''
+result = '''
+["a,b,c", "a,,c", "a,c"]
+'''
+
+[[examples]]
+title = "An empty array and a missing one"
+text = "Dmitri's `tags` is an empty array, Farid's is `null`."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["dmitri", "farid"]
+  SORT c._key
+  RETURN { name: c.name, tags: JOIN(c.tags, ", ") }
+'''
+result = '''
+[
+  {"name": "Dmitri Petrov", "tags": ""},
+  {"name": "Farid Haddad", "tags": null}
+]
+'''
+
+[[examples]]
+title = "Text is not an array"
+query = '''
+RETURN JOIN("a,b,c", ",")
+'''
+error = "Query execution error: JOIN requires an array as first argument"

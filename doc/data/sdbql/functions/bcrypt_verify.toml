@@ -1,0 +1,115 @@
+name = "BCRYPT_VERIFY"
+category = "crypto"
+signature = "BCRYPT_VERIFY(hash, password)"
+summary = "Tells whether a password matches a stored bcrypt hash, for accounts imported from a system that hashed with bcrypt."
+see_also = ["ARGON2_HASH", "ARGON2_VERIFY", "TRY", "HMAC_SHA512"]
+
+description = '''
+Hashes `password` again with the salt and the cost written in `hash`, and returns `true` when the result is the same, `false` when it is not. The hash comes first and the password second, as in [[ARGON2_VERIFY]].
+
+It reads the bcrypt hashes other systems store: 60 characters that start with `$2a$`, `$2b$`, `$2x$` or `$2y$`, then the cost on two digits, such as `$2b$12$…`.
+
+There is no `BCRYPT_HASH`. The function exists for accounts that come from a system that hashed with bcrypt: import the hashes as they are, check each login with `BCRYPT_VERIFY`, and when it answers `true` store an [[ARGON2_HASH]] of the password the user typed and clear the bcrypt hash. Accounts move to Argon2 one login at a time, and no one has to reset a password. The last examples run those two steps on the sample data. New passwords are hashed with [[ARGON2_HASH]] from the start.
+
+A wrong password is `false`. A `hash` that is not a bcrypt hash (an Argon2 hash, plain text, a truncated string) is not `false`: it fails the query with `BCRYPT_VERIFY: invalid hash format`. Wrap the call in [[TRY]] when stored hashes may be of another kind.
+
+The cost written in the hash decides how long the call takes: each step doubles the work. On the docs server a hash of cost 10 takes about 40 ms, cost 12 about 0.2 s and cost 14 about 0.7 s. A hash that asks for more than 14 fails the query before any work is done, since the hash is data and a hostile one could otherwise keep a core busy for hours.
+'''
+
+notes = '''
+- `null` for `hash` or `password` gives `null`, not `false`. Test `BCRYPT_VERIFY(h, p) == true` when a missing hash must count as a failed login.
+- A hash is read only when it is the 60 characters bcrypt writes, with a cost of 4 at least, the lowest bcrypt has. A hash cut short by a column that was too narrow, a hash with a space in front, a cost written on one digit (`$2a$4$…`) and a cost of 3 all fail with `BCRYPT_VERIFY: invalid hash format`. None of them answers `false`. Pass stored hashes through [[TRIM]] when the import may have left spaces around them.
+- The cost policy error reads `BCRYPT_VERIFY: the cost of the hash exceeds the policy (cost <= 14)`.
+- A query may make at most 64 password hashing calls, counting this function, [[ARGON2_HASH]] and [[ARGON2_VERIFY]] together. The 65th fails with `BCRYPT_VERIFY: at most 64 password hashing calls per query`. Check one login per query, not a whole collection.
+- The calls running at once on the server are capped at the number of CPU cores, a cap shared with the Argon2 functions. A call that waits more than 5 seconds for its turn fails with `BCRYPT_VERIFY: too many concurrent password hashing operations, try again`.
+- In a [[filter]] an error does not stop the query: the row is dropped. A hash that cannot be read, and any call past the 64th, then look like a wrong password.
+- Only the first 72 bytes of the password count, as with every bcrypt: two passwords that share them both verify.
+- A `password` that is not text is turned into text first.
+- The password reaches the server in the query or its bind variables: pass it as a bind variable, send it over TLS and keep it out of query logs.
+- It takes exactly two arguments: `BCRYPT_VERIFY requires 2 arguments: hash, password`.
+'''
+
+[[params]]
+name = "hash"
+type = "string"
+desc = "The stored bcrypt hash, such as `$2b$12$…`."
+
+[[params]]
+name = "password"
+type = "string"
+desc = "The password to check. Other values are turned into text first."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when the password matches, `false` when it does not. `null` when `hash` or `password` is `null`."
+
+[[examples]]
+title = "Check a password"
+text = "The hash is the example of the Wikipedia article on bcrypt, made with cost 12: the call takes about 0.2 s."
+query = '''
+RETURN BCRYPT_VERIFY("$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW", "abc123xyz")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "A wrong password, and no hash at all"
+text = "The stored hash was made with cost 10 by another tool. A missing hash or a missing password gives `null`, not `false`."
+query = '''
+RETURN {
+  right: BCRYPT_VERIFY(@stored, "s3cret"),
+  wrong: BCRYPT_VERIFY(@stored, "S3cret"),
+  no_hash: BCRYPT_VERIFY(null, "s3cret"),
+  no_password: BCRYPT_VERIFY(@stored, null)
+}
+'''
+bind = '{"stored": "$2b$10$CFmH4hJrZIIHtxKAx4/icOYuYFz2PnDtIh.Zw5BBNUCE7CrK2oiiK"}'
+result = '''
+{"no_hash": null, "no_password": null, "right": true, "wrong": false}
+'''
+
+[[examples]]
+title = "An account imported with its bcrypt hash"
+text = "The hash is stored as the old system had it. The next example reads it."
+query = '''
+UPDATE "ada" WITH { bcrypt_hash: @hash } IN customers
+RETURN { customer: NEW._key, bcrypt_hash: NEW.bcrypt_hash }
+'''
+bind = '{"hash": "$2b$10$CFmH4hJrZIIHtxKAx4/icOYuYFz2PnDtIh.Zw5BBNUCE7CrK2oiiK"}'
+keep = true
+result = '''
+{
+  "bcrypt_hash": "$2b$10$CFmH4hJrZIIHtxKAx4/icOYuYFz2PnDtIh.Zw5BBNUCE7CrK2oiiK",
+  "customer": "ada"
+}
+'''
+
+[[examples]]
+title = "Move the account to Argon2 at its next login"
+text = "When the password matches the bcrypt hash, the same query stores an Argon2 hash of it and clears the old one. A wrong password, or an account already moved, updates nothing and returns no row. The salt is random, so only the start of the new hash is shown."
+query = '''
+FOR c IN customers
+  FILTER c.email == @email
+  FILTER BCRYPT_VERIFY(c.bcrypt_hash, @password) == true
+  UPDATE c WITH { password_hash: ARGON2_HASH(@password), bcrypt_hash: null } IN customers
+  RETURN { customer: NEW._key, bcrypt_hash: NEW.bcrypt_hash, password_hash: LEFT(NEW.password_hash, 31) }
+'''
+bind = '{"email": "ada@example.com", "password": "s3cret"}'
+result = '''
+[
+  {
+    "bcrypt_hash": null,
+    "customer": "ada",
+    "password_hash": "$argon2id$v=19$m=19456,t=2,p=1$"
+  }
+]
+'''
+
+[[examples]]
+title = "An Argon2 hash is not a bcrypt hash"
+text = "This one goes to `ARGON2_VERIFY`."
+query = '''
+RETURN BCRYPT_VERIFY("$argon2id$v=19$m=19456,t=2,p=1$xJWg7LJp5jaCqh/9a1oHYg$7VZELL6s5qGiCPqxziaNrvFri7z6WGCFnhjTK3EJeoU", "pw")
+'''
+error = "Query execution error: BCRYPT_VERIFY: invalid hash format"

@@ -1,0 +1,98 @@
+name = "REMOVE_NTH"
+category = "array"
+signature = "REMOVE_NTH(array, position)"
+summary = "Returns an array without the member at a given position."
+see_also = ["REMOVE_VALUE", "REPLACE_NTH", "NTH", "POP", "SHIFT"]
+
+description = '''
+Returns a new array holding every member of `array` but the one at `position`. Positions start at 0, and a negative `position` counts from the end: `-1` removes the last member.
+
+A position outside the array, on either side, removes nothing: the array comes back whole, without an error.
+
+Use it when you know where the member is. When you know what it is, [[REMOVE_VALUE]] removes it by value; when you want to put something else in its place, use [[REPLACE_NTH]]. For the two ends, [[SHIFT]] and [[POP]] say it shorter.
+'''
+
+notes = '''
+- `null` for `array` gives `null`. A text or any other value fails with `REMOVE_NTH: first argument must be an array`.
+- `position` must be a whole number: a fraction, a text or `null` fails with `REMOVE_NTH: position must be an integer`. A computed whole number is fine: `REMOVE_NTH(a, n - 1)` works although the subtraction gives a float.
+- Do not feed it the result of [[INDEX_OF]] without a check. `INDEX_OF` answers `-1` when the value is absent, and `-1` is the last member: the wrong member is removed. To remove a value that may not be there, use [[REMOVE_VALUE]].
+- It takes exactly two arguments: `REMOVE_NTH requires 2 argument(s)`.
+- `REMOVE_NTH` changes nothing that is stored: write the result back with [[update]] to keep it.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to remove from."
+
+[[params]]
+name = "position"
+type = "number"
+desc = "The position of the member to remove, from 0. Negative counts from the end. A whole number."
+
+[returns]
+type = "array | null"
+desc = "A new array without that member, or the same members when `position` is outside the array. `null` when `array` is `null`."
+
+[[examples]]
+title = "Remove the second member"
+query = '''
+RETURN REMOVE_NTH(["a", "b", "c"], 1)
+'''
+result = '''
+["a", "c"]
+'''
+
+[[examples]]
+title = "From the end, and outside the array"
+text = "`-1` removes the last member. Positions that do not exist leave the array as it is."
+query = '''
+RETURN [REMOVE_NTH(["a", "b", "c"], -1), REMOVE_NTH(["a", "b", "c"], 9), REMOVE_NTH(["a", "b", "c"], -9)]
+'''
+result = '''
+[["a", "b"], ["a", "b", "c"], ["a", "b", "c"]]
+'''
+
+[[examples]]
+title = "Store the result: delete the second line of an order"
+query = '''
+FOR o IN orders
+  FILTER o._key == "o1"
+  UPDATE o WITH { items: REMOVE_NTH(o.items, 1) } IN orders
+  RETURN { before: OLD.items[*].sku, after: NEW.items[*].sku }
+'''
+result = '''
+[
+  {
+    "after": ["dune", "earthsea", "bookmark"],
+    "before": ["dune", "foundation", "earthsea", "bookmark"]
+  }
+]
+'''
+
+[[examples]]
+title = "A position from INDEX_OF needs a check"
+text = "`\"cosmos\"` is not in the list. `INDEX_OF` answers `-1`, and `REMOVE_NTH` removes the last member, `\"sapiens\"`."
+query = '''
+LET skus = ["dune", "hobbit", "sapiens"]
+RETURN [REMOVE_NTH(skus, INDEX_OF(skus, "hobbit")), REMOVE_NTH(skus, INDEX_OF(skus, "cosmos"))]
+'''
+result = '''
+[["dune", "sapiens"], ["dune", "hobbit"]]
+'''
+
+[[examples]]
+title = "null and an empty array"
+query = '''
+RETURN [REMOVE_NTH(null, 0), REMOVE_NTH([], 0)]
+'''
+result = '''
+[null, []]
+'''
+
+[[examples]]
+title = "The position must be a whole number"
+query = '''
+RETURN REMOVE_NTH(["a", "b"], 0.5)
+'''
+error = "Query execution error: REMOVE_NTH: position must be an integer"

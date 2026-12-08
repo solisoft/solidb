@@ -1,0 +1,99 @@
+name = "REGEX_MATCHES"
+category = "string"
+signature = "REGEX_MATCHES(text, pattern, caseInsensitive?)"
+summary = "Returns every match of a regular expression in a text, as an array."
+see_also = ["REGEX_EXTRACT", "REGEX_TEST", "REGEX_SPLIT", "REGEX_REPLACE", "TOKENS"]
+
+description = '''
+Returns the pieces of `text` that `pattern` matches, from left to right, as an array of texts. Matches do not overlap: the search resumes where the previous match ended. When nothing matches, the array is empty.
+
+Each member is a whole match. Capture groups in the pattern change nothing to what comes back; for one group of the first match, use [[REGEX_EXTRACT]]. The pattern syntax is described on the page of [[REGEX_TEST]].
+
+> In AQL, `REGEX_MATCHES` returns the first match followed by its groups. Here it returns all the matches and no group.
+'''
+
+notes = '''
+- `null` for `text` or `pattern` gives `null`, not an empty array.
+- `text` must be a string: a number fails with `REGEX_MATCHES: argument 1 must be a string`.
+- A pattern that can match nothing, such as `""` or `x*`, matches between every character and returns empty texts: `REGEX_MATCHES("ab", "x*")` is `["", "", ""]`.
+- `LENGTH(REGEX_MATCHES(text, pattern))` counts the occurrences.
+- In a query string every backslash of the pattern is written twice: `"\\d+"`.
+- No look-around, no back-references, and a pattern of 1024 bytes at most: the limits are those of [[REGEX_TEST]]. Patterns are compiled once and cached.
+- `caseInsensitive` counts only as the boolean `true`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to search."
+
+[[params]]
+name = "pattern"
+type = "string"
+desc = "The regular expression."
+
+[[params]]
+name = "caseInsensitive"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to ignore the difference between upper and lower case."
+
+[returns]
+type = "array | null"
+desc = "The matched texts in order, `[]` when there is none. `null` when `text` or `pattern` is `null`."
+
+[[examples]]
+title = "Every number in a text"
+query = '''
+RETURN REGEX_MATCHES("Call 555-0142 or 555-0199", "\\d{3}-\\d{4}")
+'''
+result = '''
+["555-0142", "555-0199"]
+'''
+
+[[examples]]
+title = "The hashtags of a message"
+query = '''
+RETURN REGEX_MATCHES("New in: #sale and #new-in, until #2024", "#[\\w-]+")
+'''
+result = '''
+["#sale", "#new-in", "#2024"]
+'''
+
+[[examples]]
+title = "The long words of each book description"
+text = "Words of ten letters or more. A description without one gives an empty array."
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 4
+  RETURN { title: b.title, long_words: REGEX_MATCHES(b.description, "\\w{10,}") }
+'''
+result = '''
+[
+  {"long_words": ["understand"], "title": "Cosmos"},
+  {"long_words": ["interstellar"], "title": "Dune"},
+  {"long_words": [], "title": "A Wizard of Earthsea"},
+  {"long_words": ["mathematician"], "title": "Foundation"}
+]
+'''
+
+[[examples]]
+title = "Groups are not returned, and matches do not overlap"
+text = "The first pattern has two groups; each member is still the whole match. In `\"aaa\"`, `aa` matches once: the third `a` is all that is left after it."
+query = '''
+RETURN [REGEX_MATCHES("a1b22", "([a-z])(\\d+)"), REGEX_MATCHES("aaa", "aa")]
+'''
+result = '''
+[["a1", "b22"], ["aa"]]
+'''
+
+[[examples]]
+title = "No match is an empty array, a null text is null"
+query = '''
+RETURN [REGEX_MATCHES("abc", "\\d"), REGEX_MATCHES(null, "\\d")]
+'''
+result = '''
+[[], null]
+'''

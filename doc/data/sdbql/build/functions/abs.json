@@ -1,0 +1,117 @@
+{
+ "name": "ABS",
+ "slug": "abs",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the absolute value of a number: an integer for an integer, a float for a float.",
+ "summary_html": "Returns the absolute value of a number: an integer for an integer, a float for a float.",
+ "signatures": [
+  {
+   "text": "ABS(number)",
+   "html": "<span class=\"sg-fn\">ABS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value, integer or float."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The value without its sign, of the same kind (integer or float). Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns <code>number</code> without its sign: its distance from zero. An integer gives an integer and a float a float: <code>ABS(-5)</code> is <code>5</code>, <code>ABS(-5.0)</code> is <code>5.0</code>.</p>\n<p>The usual reason to call it is to measure a gap whatever its direction. <code>ABS(a - b)</code> says how far apart two values are, and <code>SORT ABS(doc.value - @target)</code> orders rows by how close they are to a target.</p>",
+ "notes_html": "<ul><li><code>null</code> is not read as zero: <code>ABS(null)</code> fails with <code>ABS: argument must be a number</code>, and so does an attribute the document does not have. Filter those rows out, or give a default with <code>??</code>: <code>ABS(doc.delta ?? 0)</code>.</li><li>Text, booleans, arrays and objects fail the same way. A number written as text needs <a class=\"ref\" href=\"/docs/sdbql/functions/to_number\"><code>TO_NUMBER</code></a> first.</li><li>An integer stays exact at any size: <code>ABS(-9007199254740993)</code> is <code>9007199254740993</code>.</li><li>Up to 3.4.0 the result was always a float (<code>ABS(-5)</code> was <code>5.0</code>). It compared equal to the integer, so only code that read the JSON text sees a difference.</li><li>For amounts kept as decimal text, <a class=\"ref\" href=\"/docs/sdbql/functions/dec_abs\"><code>DEC_ABS</code></a> is exact and keeps the text form.</li></ul>",
+ "examples": [
+  {
+   "title": "Drop the sign",
+   "text_html": "",
+   "query": "RETURN [ABS(-5), ABS(3.2), ABS(0)]",
+   "bind": [],
+   "result": "[5, 3.2, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The three customers closest to 30",
+   "text_html": "<p>Sorting by the absolute gap finds the nearest values on both sides of a target.</p>",
+   "query": "FOR c IN customers\n  SORT ABS(c.age - 30)\n  LIMIT 3\n  RETURN { name: c.name, age: c.age, gap: ABS(c.age - 30) }",
+   "bind": [],
+   "result": "[\n  {\"age\": 29, \"gap\": 1, \"name\": \"Chloé Lefèvre\"},\n  {\"age\": 34, \"gap\": 4, \"name\": \"Ada Morel\"},\n  {\"age\": 23, \"gap\": 7, \"name\": \"Emma Schmidt\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A null inside a subtraction counts as zero",
+   "text_html": "<p>Lyon's 11:00 reading is <code>null</code>. The <code>-</code> operator reads it as 0, so <code>ABS</code> receives <code>-20</code> and the row looks like a real gap of 20. Filter the nulls out when that is not what you mean.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"lyon\"\n  SORT f.ts\n  RETURN { hour: DATE_HOUR(f.ts), visitors: f.visitors, off_target: ABS(f.visitors - 20) }",
+   "bind": [],
+   "result": "[\n  {\"hour\": 9, \"off_target\": 8, \"visitors\": 12},\n  {\"hour\": 10, \"off_target\": 2, \"visitors\": 18},\n  {\"hour\": 11, \"off_target\": 20, \"visitors\": null},\n  {\"hour\": 12, \"off_target\": 11, \"visitors\": 31},\n  {\"hour\": 13, \"off_target\": 7, \"visitors\": 27},\n  {\"hour\": 14, \"off_target\": 2, \"visitors\": 22}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A null on its own fails the query",
+   "text_html": "",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"lyon\"\n  RETURN ABS(f.visitors)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ABS: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SIGN",
+   "href": "/docs/sdbql/functions/sign",
+   "summary": "Returns -1, 0 or 1 according to the sign of a number.",
+   "summary_html": "Returns -1, 0 or 1 according to the sign of a number."
+  },
+  {
+   "name": "ROUND",
+   "href": "/docs/sdbql/functions/round",
+   "summary": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode.",
+   "summary_html": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode."
+  },
+  {
+   "name": "CLAMP",
+   "href": "/docs/sdbql/functions/clamp",
+   "summary": "Limits a number to a range: below min it becomes min, above max it becomes max.",
+   "summary_html": "Limits a number to a range: below <code>min</code> it becomes <code>min</code>, above <code>max</code> it becomes <code>max</code>."
+  },
+  {
+   "name": "DEC_ABS",
+   "href": "/docs/sdbql/functions/dec_abs",
+   "summary": "Returns a decimal written as text without its sign, as text.",
+   "summary_html": "Returns a decimal written as text without its sign, as text."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "ACOS",
+  "href": "/docs/sdbql/functions/acos"
+ }
+}

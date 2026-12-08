@@ -1,0 +1,89 @@
+{
+ "name": "E",
+ "slug": "e",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns Euler's number e, 2.718281828459045, the base of natural logarithms.",
+ "summary_html": "Returns Euler's number e, 2.718281828459045, the base of natural logarithms.",
+ "signatures": [
+  {
+   "text": "E()",
+   "html": "<span class=\"sg-fn\">E</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "number",
+  "desc_html": "The float <code>2.718281828459045</code>."
+ },
+ "description_html": "<p>Returns the constant e as the nearest 64-bit float. It is the base of <a class=\"ref\" href=\"/docs/sdbql/functions/log\"><code>LOG</code></a> and of <a class=\"ref\" href=\"/docs/sdbql/functions/exp\"><code>EXP</code></a>: <code>LOG(E())</code> is <code>1.0</code> and <code>EXP(1)</code> is the same value as <code>E()</code>.</p>\n<p>It takes no argument, and the parentheses are required: a bare <code>E</code> is read as the name of a variable. To raise e to a power, call <a class=\"ref\" href=\"/docs/sdbql/functions/exp\"><code>EXP</code></a> instead of <code>POW(E(), x)</code>: it is shorter and more exact.</p>",
+ "notes_html": "<ul><li>Arguments are not checked: <code>E(1)</code> returns the same value instead of failing.</li><li>The <code>e</code> in a number such as <code>1e3</code> is exponent notation for 1000 and has nothing to do with this function.</li></ul>",
+ "examples": [
+  {
+   "title": "The constant",
+   "text_html": "",
+   "query": "RETURN E()",
+   "bind": [],
+   "result": "2.718281828459045",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "EXP is the better way to raise e to a power",
+   "text_html": "<p>The same value as <code>EXP(1)</code>, the base of <code>LOG</code>, and two ways to square it that differ in the last digit.</p>",
+   "query": "RETURN [E() == EXP(1), LOG(E()), POW(E(), 2), EXP(2)]",
+   "bind": [],
+   "result": "[true, 1.0, 7.3890560989306495, 7.38905609893065]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Without parentheses it is a variable",
+   "text_html": "",
+   "query": "RETURN E",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Variable 'E' not found",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "EXP",
+   "href": "/docs/sdbql/functions/exp",
+   "summary": "Returns e raised to the power of a number.",
+   "summary_html": "Returns e raised to the power of a number."
+  },
+  {
+   "name": "LOG",
+   "href": "/docs/sdbql/functions/log",
+   "summary": "Returns the natural logarithm of a positive number.",
+   "summary_html": "Returns the natural logarithm of a positive number."
+  },
+  {
+   "name": "PI",
+   "href": "/docs/sdbql/functions/pi",
+   "summary": "Returns the constant π, 3.141592653589793.",
+   "summary_html": "Returns the constant π, 3.141592653589793."
+  }
+ ],
+ "prev": {
+  "name": "DEGREES",
+  "href": "/docs/sdbql/functions/degrees"
+ },
+ "next": {
+  "name": "EXP",
+  "href": "/docs/sdbql/functions/exp"
+ }
+}

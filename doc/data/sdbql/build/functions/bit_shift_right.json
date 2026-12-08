@@ -1,0 +1,132 @@
+{
+ "name": "BIT_SHIFT_RIGHT",
+ "slug": "bit_shift_right",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Moves the bits of an integer to the right, which divides it by a power of two and rounds down.",
+ "summary_html": "Moves the bits of an integer to the right, which divides it by a power of two and rounds down.",
+ "signatures": [
+  {
+   "text": "BIT_SHIFT_RIGHT(value, shift)",
+   "html": "<span class=\"sg-fn\">BIT_SHIFT_RIGHT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"shift\">shift</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The integer whose bits are moved."
+  },
+  {
+   "name": "shift",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many places to move them, an integer from 0 to 63."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The shifted integer. <code>null</code> when <code>value</code> or <code>shift</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>value</code> with its bits moved <code>shift</code> places toward the low end; the bits that fall off the right are lost. That is <code>value</code> divided by 2 to the power <code>shift</code>, rounded down to a whole number: <code>BIT_SHIFT_RIGHT(256, 4)</code> is <code>16</code>, <code>BIT_SHIFT_RIGHT(7, 1)</code> is <code>3</code>.</p>\n<p>The shift keeps the sign. A negative number stays negative and is rounded toward minus infinity, not toward zero: <code>BIT_SHIFT_RIGHT(-7, 1)</code> is <code>-4</code>.</p>\n<p>Use it with <a class=\"ref\" href=\"/docs/sdbql/functions/bit_and\"><code>BIT_AND</code></a> to read one bit of a mask (<code>BIT_AND(BIT_SHIFT_RIGHT(perms, n), 1)</code>), or to take apart numbers that were packed into one integer with <a class=\"ref\" href=\"/docs/sdbql/functions/bit_shift_left\"><code>BIT_SHIFT_LEFT</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for either argument gives <code>null</code>.</li><li><code>shift</code> is brought into the range 0 to 63 instead of being refused: a negative shift moves nothing, and <code>64</code> or more shifts by 63, which leaves <code>0</code> for a positive number and <code>-1</code> for a negative one.</li><li>A fraction or text fails the query: <code>BIT_SHIFT_RIGHT: arguments must be integers</code>. A float with no fractional part is read as the integer.</li><li>The result is an integer, where <code>value / 2</code> may be a float: <code>7 / 2</code> is <code>3.5</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Shift by four places",
+   "text_html": "<p>The same as dividing by 16.</p>",
+   "query": "RETURN BIT_SHIFT_RIGHT(256, 4)",
+   "bind": [],
+   "result": "16",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Unpack two numbers stored in one integer",
+   "text_html": "<p><code>196612</code> holds a version number: the major number above bit 16, the minor number in the low 16 bits.</p>",
+   "query": "LET packed = 196612\nRETURN { major: BIT_SHIFT_RIGHT(packed, 16), minor: BIT_AND(packed, 65535) }",
+   "bind": [],
+   "result": "{\"major\": 3, \"minor\": 4}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Read a mask bit by bit",
+   "text_html": "<p>13 is 1101 in binary: bits 0, 2 and 3 are set.</p>",
+   "query": "LET perms = 13\nFOR i IN 0..3\n  RETURN { bit: i, set: BIT_AND(BIT_SHIFT_RIGHT(perms, i), 1) == 1 }",
+   "bind": [],
+   "result": "[\n  {\"bit\": 0, \"set\": true},\n  {\"bit\": 1, \"set\": false},\n  {\"bit\": 2, \"set\": true},\n  {\"bit\": 3, \"set\": true}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A negative number keeps its sign and rounds down",
+   "text_html": "",
+   "query": "RETURN { shifted: BIT_SHIFT_RIGHT(-7, 1), divided: -7 / 2, positive: BIT_SHIFT_RIGHT(7, 1) }",
+   "bind": [],
+   "result": "{\"divided\": -3.5, \"positive\": 3, \"shifted\": -4}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A shift that is too large, a negative shift, and null",
+   "text_html": "",
+   "query": "RETURN [BIT_SHIFT_RIGHT(16, 100), BIT_SHIFT_RIGHT(-16, 100), BIT_SHIFT_RIGHT(16, -3), BIT_SHIFT_RIGHT(null, 2)]",
+   "bind": [],
+   "result": "[0, -1, 16, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BIT_SHIFT_LEFT",
+   "href": "/docs/sdbql/functions/bit_shift_left",
+   "summary": "Moves the bits of an integer to the left, which multiplies it by a power of two.",
+   "summary_html": "Moves the bits of an integer to the left, which multiplies it by a power of two."
+  },
+  {
+   "name": "BIT_AND",
+   "href": "/docs/sdbql/functions/bit_and",
+   "summary": "Returns the bits set in both of two integers, or in every integer of a group.",
+   "summary_html": "Returns the bits set in both of two integers, or in every integer of a group."
+  },
+  {
+   "name": "FLOOR",
+   "href": "/docs/sdbql/functions/floor",
+   "summary": "Rounds a number down to the previous whole number, returned as a float.",
+   "summary_html": "Rounds a number down to the previous whole number, returned as a float."
+  },
+  {
+   "name": "MOD",
+   "href": "/docs/sdbql/functions/mod",
+   "summary": "Returns the remainder of dividing one number by another, as a float.",
+   "summary_html": "Returns the remainder of dividing one number by another, as a float."
+  }
+ ],
+ "prev": {
+  "name": "BIT_SHIFT_LEFT",
+  "href": "/docs/sdbql/functions/bit_shift_left"
+ },
+ "next": {
+  "name": "BIT_XOR",
+  "href": "/docs/sdbql/functions/bit_xor"
+ }
+}

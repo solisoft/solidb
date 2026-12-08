@@ -1,0 +1,130 @@
+{
+ "name": "GREATEST",
+ "slug": "greatest",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": "3.2.0",
+ "summary": "Returns the largest of its arguments, skipping nulls.",
+ "summary_html": "Returns the largest of its arguments, skipping nulls.",
+ "signatures": [
+  {
+   "text": "GREATEST(value, …)",
+   "html": "<span class=\"sg-fn\">GREATEST</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A value to compare. Any number of further values may follow."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The largest argument that is not <code>null</code>, unchanged. <code>null</code> when all arguments are <code>null</code>."
+ },
+ "description_html": "<p>Returns the largest of the values it is given, as SQL's <code>GREATEST</code> does. The value comes back as it went in: an integer stays an integer, a date written as text stays that text.</p>\n<p>A <code>null</code> argument is skipped. The result is <code>null</code> only when every argument is <code>null</code>.</p>\n<p>Values of any type are accepted and compared in the order <a href=\"/docs/sdbql/sort\">SORT</a> uses: <code>null</code>, then booleans, numbers, strings, arrays, objects. Any string is therefore greater than any number. Strings compare character by character, which puts ISO 8601 dates in chronological order as long as they share one format and one time zone.</p>\n<p><code>GREATEST</code> compares its arguments. To find the largest member of an array, use <a class=\"ref\" href=\"/docs/sdbql/functions/max\"><code>MAX</code></a>, which looks inside the array.</p>",
+ "notes_html": "<ul><li><code>GREATEST(x, 0)</code> is the usual way to stop a number from going below zero. Remember that a <code>null</code> is skipped: <code>GREATEST(null, 0)</code> is <code>0</code>, not <code>null</code>.</li><li>An array is one value: <code>GREATEST([3, 7, 5])</code> returns <code>[3, 7, 5]</code>.</li><li>Between two values that compare as equal, such as <code>2</code> and <code>2.0</code>, the first one written is returned.</li><li>Text is compared by character code: upper-case letters come before lower-case ones, and <code>\"10\"</code> is smaller than <code>\"9\"</code>.</li><li><code>MAX(3, null, 7)</code> is <code>null</code> and <code>MAX(3, 7)</code> is <code>7</code>: the scalar form of <a class=\"ref\" href=\"/docs/sdbql/functions/max\"><code>MAX</code></a> takes numbers only and does not skip nulls.</li><li>With no argument the query fails: <code>GREATEST needs at least one value</code>. One argument is returned as it is.</li></ul>",
+ "examples": [
+  {
+   "title": "The largest of three numbers",
+   "text_html": "",
+   "query": "RETURN GREATEST(3, 7, 5)",
+   "bind": [],
+   "result": "7",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "How many copies to reorder, never a negative number",
+   "text_html": "<p>The shop wants ten copies of each book on the shelf. Where the stock is already above ten, the difference is negative and <code>GREATEST</code> replaces it with <code>0</code>.</p>",
+   "query": "FOR b IN books\n  SORT b.title\n  LIMIT 4\n  RETURN { title: b.title, stock: b.stock, reorder: GREATEST(10 - b.stock, 0) }",
+   "bind": [],
+   "result": "[\n  {\"reorder\": 3, \"stock\": 7, \"title\": \"A Wizard of Earthsea\"},\n  {\"reorder\": 5, \"stock\": 5, \"title\": \"Cosmos\"},\n  {\"reorder\": 0, \"stock\": 14, \"title\": \"Dune\"},\n  {\"reorder\": 10, \"stock\": 0, \"title\": \"Foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The latest of several dates, some of them missing",
+   "text_html": "<p>When each customer was last seen: the day they joined or their most recent order. Farid has no order, so <code>last_order</code> is <code>null</code> and is skipped.</p>",
+   "query": "FOR c IN customers\n  LET last_order = FIRST(\n    FOR o IN orders FILTER o.customer == c._key SORT o.placed_at DESC LIMIT 1 RETURN o.placed_at\n  )\n  SORT c._key\n  RETURN { customer: c._key, last_seen: GREATEST(c.joined_at, last_order) }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"last_seen\": \"2024-12-06T11:45:00Z\"},\n  {\"customer\": \"ben\", \"last_seen\": \"2024-12-06T13:20:00Z\"},\n  {\"customer\": \"chloe\", \"last_seen\": \"2024-11-21T12:00:00Z\"},\n  {\"customer\": \"dmitri\", \"last_seen\": \"2024-12-01T08:30:00Z\"},\n  {\"customer\": \"emma\", \"last_seen\": \"2024-12-03T17:10:00Z\"},\n  {\"customer\": \"farid\", \"last_seen\": \"2024-09-03T16:20:00Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "Nulls, mixed types, and an array taken as one value",
+   "text_html": "",
+   "query": "RETURN [GREATEST(3, null, 7), GREATEST(null, null), GREATEST(100, \"a\"), GREATEST(2, 2.0), GREATEST([3, 7, 5])]",
+   "bind": [],
+   "result": "[7, null, \"a\", 2, [3, 7, 5]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "GREATEST and MAX do not treat null alike",
+   "text_html": "",
+   "query": "RETURN { greatest: GREATEST(3, null, 7), max: MAX(3, null, 7), max_of_array: MAX([3, null, 7]) }",
+   "bind": [],
+   "result": "{\"greatest\": 7, \"max\": null, \"max_of_array\": 7}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LEAST",
+   "href": "/docs/sdbql/functions/least",
+   "summary": "Returns the smallest of its arguments, skipping nulls.",
+   "summary_html": "Returns the smallest of its arguments, skipping nulls."
+  },
+  {
+   "name": "MAX",
+   "href": "/docs/sdbql/functions/max",
+   "summary": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers."
+  },
+  {
+   "name": "CLAMP",
+   "href": "/docs/sdbql/functions/clamp",
+   "summary": "Limits a number to a range: below min it becomes min, above max it becomes max.",
+   "summary_html": "Limits a number to a range: below <code>min</code> it becomes <code>min</code>, above <code>max</code> it becomes <code>max</code>."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  }
+ ],
+ "prev": {
+  "name": "GCD",
+  "href": "/docs/sdbql/functions/gcd"
+ },
+ "next": {
+  "name": "HYPOT",
+  "href": "/docs/sdbql/functions/hypot"
+ }
+}

@@ -1045,6 +1045,46 @@ impl<'a> QueryExecutor<'a> {
                 }
                 Ok(Value::Null)
             }
+            "FIND_INDEX" => {
+                // Where FIND finds: the position of the first item the
+                // condition takes, -1 when there is none (as INDEX_OF).
+                let mut scope = LambdaScope::new(params, body, ctx);
+                for (at, item) in arr.into_iter().enumerate() {
+                    if to_bool(&scope.eval(self, body, item)?) {
+                        return Ok(Value::from(at));
+                    }
+                }
+                Ok(Value::from(-1))
+            }
+            "TAKE_WHILE" => {
+                // The items before the first one the condition refuses.
+                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut out = Vec::new();
+                for item in arr {
+                    let (keep, item) = scope.eval_keep(self, body, item)?;
+                    if !to_bool(&keep) {
+                        break;
+                    }
+                    out.push(item);
+                }
+                Ok(Value::Array(out))
+            }
+            "DROP_WHILE" => {
+                // What TAKE_WHILE leaves: the first item the condition
+                // refuses and all that follow, whatever it says of them.
+                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut items = arr.into_iter();
+                let mut out = Vec::new();
+                for item in items.by_ref() {
+                    let (drop, item) = scope.eval_keep(self, body, item)?;
+                    if !to_bool(&drop) {
+                        out.push(item);
+                        break;
+                    }
+                }
+                out.extend(items);
+                Ok(Value::Array(out))
+            }
             "ALL" | "EVERY" => {
                 let mut scope = LambdaScope::new(params, body, ctx);
                 for item in arr {

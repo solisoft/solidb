@@ -1,0 +1,73 @@
+name = "PRODUCT"
+category = "statistics"
+signature = "PRODUCT(values)"
+summary = "Multiplies the numbers of an array together."
+see_also = ["SUM", "POW", "REDUCE", "AVG"]
+
+description = '''
+Returns the product of the numbers in `values`, always as a float: `PRODUCT([2, 3, 4])` is `24.0`.
+
+Whatever is not a number is skipped: `null`, booleans, and text even when it reads as a number. With nothing to multiply the result is `1.0`, the empty product, as the sum of nothing is `0`.
+
+Use it to compound rates (growth factors, discounts, probabilities of independent events) held in an array.
+'''
+
+notes = '''
+- `PRODUCT(null)` is `null`. Any other value that is not an array fails with `PRODUCT: argument must be an array`.
+- The numbers are multiplied as floats. Past 2^53 the result is no longer exact to the unit (`PRODUCT(1..25)` is `1.5511210043330986e+25`), and a product outside the range of a float is `null`.
+- A single `0` in the array makes the product `0.0`.
+- `PRODUCT` is a function only: it is neither a `COLLECT` aggregate nor a window function. To multiply over the rows of a group, gather the values with `ARRAY_AGG` and pass the array.
+'''
+
+[[params]]
+name = "values"
+type = "array | null"
+desc = "The array of numbers to multiply."
+
+[returns]
+type = "number | null"
+desc = "The product, as a float. `1.0` when `values` holds no number, `null` when `values` is `null` or the product is too large for a float."
+
+[[examples]]
+title = "Multiply the numbers of an array"
+query = '''
+RETURN PRODUCT([2, 3, 4])
+'''
+result = '''
+24.0
+'''
+
+[[examples]]
+title = "Compound three years of growth"
+text = "Growth of 5 %, 2 % and 10 % over three years, as one factor."
+query = '''
+RETURN ROUND(PRODUCT([1.05, 1.02, 1.10]), 4)
+'''
+result = '''
+1.1781
+'''
+
+[[examples]]
+title = "A factorial from a range"
+query = '''
+RETURN [PRODUCT(1..5), PRODUCT(1..10)]
+'''
+result = '''
+[120.0, 3628800.0]
+'''
+
+[[examples]]
+title = "What is skipped, an empty array and null"
+query = '''
+RETURN [PRODUCT([2, null, "3", 4]), PRODUCT([]), PRODUCT(null)]
+'''
+result = '''
+[8.0, 1.0, null]
+'''
+
+[[examples]]
+title = "A number is not an array"
+query = '''
+RETURN PRODUCT(5)
+'''
+error = "Query execution error: PRODUCT: argument must be an array"

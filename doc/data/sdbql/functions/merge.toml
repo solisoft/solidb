@@ -1,0 +1,113 @@
+name = "MERGE"
+category = "object"
+signatures = ["MERGE(object, …)", "MERGE(objects)"]
+summary = "Merges objects into one; when a key is in several of them, the last one wins."
+see_also = ["DEEP_MERGE", "MERGE_PATCH", "KEEP", "UNSET", "ZIP_OBJECT"]
+
+description = '''
+Returns one object holding the top-level keys of every argument. When several arguments have the same key, the value of the last one is kept, and it is kept whole: a nested object is replaced, not merged, and so is an array. To merge nested objects key by key, use [[DEEP_MERGE]].
+
+Called with one array, it merges the objects of that array. A subquery is an array, so `MERGE(FOR … RETURN { [key]: value })` folds rows into one object.
+
+Use it to add or override fields of a document in a `RETURN`, to lay defaults under a partial object (defaults first, the object after), or to attach a document fetched with [[DOCUMENT]] to the row that names it.
+'''
+
+notes = '''
+- A `null` argument is skipped: `MERGE({a: 1}, null)` is `{a: 1}`, and `MERGE(null)` is `{}`.
+- Any other value that is not an object fails the query, and the message shows the value: `MERGE: all arguments must be objects, got: "gold"`.
+- A key that a later object holds with the value `null` overrides the earlier one: `null` is a value like any other. Defaults therefore do not fill a field stored as `null`; pass the object through [[COMPACT]] first to drop its nulls. [[MERGE_PATCH]] is the variant where a `null` removes the key.
+- The keys of the result come back in alphabetical order, as the keys of every object do, not in the order of the arguments.
+- The arguments are not changed: `MERGE(doc, {…})` in a `RETURN` writes nothing. To store the result, use it in [[update]] or [[replace]].
+- The one-array form exists since 2.13.0.
+'''
+
+[[params]]
+name = "object"
+type = "object | null"
+desc = "An object to merge. Later arguments override earlier ones. `null` is skipped."
+
+[[params]]
+name = "objects"
+type = "array"
+desc = "An array of objects, or a subquery that returns objects, merged in order as if they had been passed one by one."
+
+[returns]
+type = "object"
+desc = "The merged object. `{}` when every argument is `null` or the array is empty. Never `null`."
+
+[[examples]]
+title = "The last object wins, and a nested object is replaced whole"
+text = "`prefs.theme` is gone: the second `prefs` took the place of the first."
+query = '''
+RETURN MERGE(
+  { name: "Ada", prefs: { lang: "fr", theme: "dark" } },
+  { tier: "gold", prefs: { lang: "en" } }
+)
+'''
+result = '''
+{"name": "Ada", "prefs": {"lang": "en"}, "tier": "gold"}
+'''
+
+[[examples]]
+title = "Defaults under a customer's own fields"
+text = "The defaults come first, so the customer's values override them. Dmitri's `phone` is stored as `null`, and that `null` overrides the default too."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["ada", "dmitri"]
+  SORT c._key
+  RETURN MERGE({ phone: "unknown", newsletter: false }, KEEP(c, "name", "phone"))
+'''
+result = '''
+[
+  {"name": "Ada Morel", "newsletter": false, "phone": "+33 6 12 34 56 78"},
+  {"name": "Dmitri Petrov", "newsletter": false, "phone": null}
+]
+'''
+
+[[examples]]
+title = "Attach the customer to each order"
+text = "A join by key: [[DOCUMENT]] fetches the customer, [[KEEP]] takes two of its fields, `MERGE` adds them to the order."
+query = '''
+FOR o IN orders
+  FILTER o.status == "shipped"
+  SORT o._key
+  RETURN MERGE(
+    KEEP(o, "_key", "total"),
+    { customer: KEEP(DOCUMENT("customers", o.customer), "name", "city") }
+  )
+'''
+result = '''
+[
+  {
+    "_key": "o2",
+    "customer": {"city": "Lyon", "name": "Ada Morel"},
+    "total": 14.0
+  },
+  {
+    "_key": "o8",
+    "customer": {"city": "Berlin", "name": "Emma Schmidt"},
+    "total": 9.5
+  }
+]
+'''
+
+[[examples]]
+title = "Fold the rows of a subquery into one object"
+text = "Each row is an object with one computed key. `MERGE` of the array makes a lookup object: the stock of every fantasy book, by key."
+query = '''
+RETURN MERGE(
+  FOR b IN books
+    FILTER b.genre == "fantasy"
+    RETURN { [b._key]: b.stock }
+)
+'''
+result = '''
+{"earthsea": 7, "hobbit": 21}
+'''
+
+[[examples]]
+title = "A value that is not an object"
+query = '''
+RETURN MERGE({ name: "Ada" }, "gold")
+'''
+error = "Query execution error: MERGE: all arguments must be objects, got: \"gold\""

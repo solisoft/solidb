@@ -1,0 +1,123 @@
+{
+ "name": "HIGHLIGHT",
+ "slug": "highlight",
+ "category": "search",
+ "category_title": "Full-text search",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Wraps every occurrence of the given terms in <b> tags and escapes the rest of the text for HTML.",
+ "summary_html": "Wraps every occurrence of the given terms in <code>&lt;b&gt;</code> tags and escapes the rest of the text for HTML.",
+ "signatures": [
+  {
+   "text": "HIGHLIGHT(text, terms)",
+   "html": "<span class=\"sg-fn\">HIGHLIGHT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"terms\">terms</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to highlight."
+  },
+  {
+   "name": "terms",
+   "type": "string | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "One term, or an array of terms. Case is ignored."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The escaped text with the terms in <code>&lt;b&gt;</code> tags. <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns <code>text</code> as HTML, with each occurrence of a term of <code>terms</code> wrapped in <code>&lt;b&gt;…&lt;/b&gt;</code>. Matching ignores case, and the text inside the tags keeps its own case. Everything else is escaped (<code>&amp;</code>, <code>&lt;</code>, <code>&gt;</code>, <code>\"</code>, <code>'</code>), so the result can go into a page as it is.</p>\n<p>Terms are found anywhere, not only as whole words: <code>the</code> is highlighted inside <code>other</code>. Where two terms could match at the same place, the longer one wins. The tags are always <code>&lt;b&gt;</code> and <code>&lt;/b&gt;</code>; there is no option to change them.</p>\n<p>Pass it the <code>matched</code> words of a <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a> hit, or the <code>terms</code> of a <a class=\"ref\" href=\"/docs/sdbql/functions/search_index\"><code>SEARCH_INDEX</code></a> hit, to show why a document was found; combine it with <a class=\"ref\" href=\"/docs/sdbql/functions/snippet\"><code>SNIPPET</code></a> to highlight only a passage.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code>, a number or anything but a string gives <code>null</code>.</li><li><code>terms</code> that is <code>null</code>, missing, or not a string or an array leaves the text unhighlighted but still escaped. Empty strings and non-text items of the array are skipped.</li><li>A near-miss that <code>FULLTEXT</code> counted (Sapiens' <em>empires</em> for the query <em>empire</em>) is highlighted only where the query word occurs inside it: <code>&lt;b&gt;empire&lt;/b&gt;s</code>.</li><li>Since the result is HTML, render it as HTML: escaping it again shows the tags.</li></ul>",
+ "examples": [
+  {
+   "title": "Two terms, any case",
+   "text_html": "",
+   "query": "RETURN HIGHLIGHT(\"A journey through space and time\", [\"space\", \"TIME\"])",
+   "bind": [],
+   "result": "\"A journey through <b>space</b> and <b>time</b>\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Show why each book was found",
+   "text_html": "",
+   "query": "FOR h IN FULLTEXT(\"books\", \"description\", \"empire history\")\n  RETURN HIGHLIGHT(h.doc.description, h.matched)",
+   "bind": [],
+   "result": "[\n  \"A <b>history</b> of ancient Rome: how a small village grew into an <b>empire</b>, and what its citizens thought of it.\",\n  \"A brief <b>history</b> of humankind, from the first tool makers to the <b>empire</b>s, money and science that shaped the modern world.\",\n  \"A mathematician predicts the fall of a galactic <b>empire</b> and founds a colony of scholars to shorten the dark age that follows.\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Inside words, and HTML in the text",
+   "text_html": "<p>The term matches inside longer words, and the <code>&amp;</code> and angle brackets of the text are escaped.</p>",
+   "query": "RETURN [HIGHLIGHT(\"the other theme\", \"the\"), HIGHLIGHT(\"Fish & <Chips>\", \"chips\")]",
+   "bind": [],
+   "result": "[\"<b>the</b> o<b>the</b>r <b>the</b>me\", \"Fish &amp; &lt;<b>Chips</b>&gt;\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a string",
+   "text_html": "",
+   "query": "RETURN [HIGHLIGHT(null, \"x\"), HIGHLIGHT(1965, \"19\"), HIGHLIGHT(\"Dune\", null)]",
+   "bind": [],
+   "result": "[null, null, \"Dune\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SNIPPET",
+   "href": "/docs/sdbql/functions/snippet",
+   "summary": "Cuts a passage of about width characters out of a search hit's field, around the words that matched.",
+   "summary_html": "Cuts a passage of about <code>width</code> characters out of a search hit's field, around the words that matched."
+  },
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  },
+  {
+   "name": "SEARCH_INDEX",
+   "href": "/docs/sdbql/functions/search_index",
+   "summary": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first."
+  },
+  {
+   "name": "SANITIZE",
+   "href": "/docs/sdbql/functions/sanitize",
+   "summary": "Cleans a text with one or more named operations: trim, change case, keep some characters, escape or strip HTML.",
+   "summary_html": "Cleans a text with one or more named operations: trim, change case, keep some characters, escape or strip HTML."
+  }
+ ],
+ "prev": {
+  "name": "FULLTEXT",
+  "href": "/docs/sdbql/functions/fulltext"
+ },
+ "next": {
+  "name": "HYBRID_SEARCH",
+  "href": "/docs/sdbql/functions/hybrid_search"
+ }
+}

@@ -1,0 +1,90 @@
+name = "TOKENS"
+category = "search"
+signature = "TOKENS(text, analyzer?)"
+summary = "Splits text into lowercase words and drops a few English stop words, as PHRASE compares them."
+since = "1.0.0"
+see_also = ["PHRASE", "SPLIT", "WORD_COUNT", "BM25"]
+
+description = '''
+Returns the words of `text`, in order: the text is cut at every character that is not a letter or a digit, each piece is lowercased, and the stop words `a`, `an`, `the`, `and`, `or`, `of`, `to` and `in` are dropped. Repeated words are kept. Accented letters are letters, and keep their accents.
+
+With the analyzer `"identity"`, the text is not split at all: the result is the whole text as one token, or `[]` for empty text.
+
+`TOKENS` shows how [[PHRASE]] sees a text. It is not the tokenizer of fulltext indexes: those keep stop words and drop words shorter than the index's minimum length, so `TOKENS` does not tell you what [[FULLTEXT]] or [[BM25]] will match.
+'''
+
+notes = '''
+- `null`, a number, or any non-text `text` gives `[]`, as does a call with no argument.
+- Any analyzer name other than `"identity"` gives the default splitting: `"text_en"`, `"text_fr"` and `"anything"` all do the same thing. There is no stemming and no other language's stop words.
+- AQL's `TOKENS` uses a named analyzer of an ArangoSearch view; here the analyzers are built in, and there are two.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to split."
+
+[[params]]
+name = "analyzer"
+type = "string"
+optional = true
+default = '"text_en"'
+desc = "`\"identity\"` to keep the text whole; any other value splits it into words."
+
+[returns]
+type = "array"
+desc = "The words, lowercase, in order. `[]` when `text` is not text or holds no word."
+
+[[examples]]
+title = "The words of a sentence"
+query = '''
+RETURN TOKENS("The Quick Brown Fox, and the café!")
+'''
+result = '''
+["quick", "brown", "fox", "café"]
+'''
+
+[[examples]]
+title = "The words of a book description"
+query = '''
+FOR b IN books
+  FILTER b._key == "foundation"
+  RETURN TOKENS(b.description)
+'''
+result = '''
+[
+  [
+    "mathematician",
+    "predicts",
+    "fall",
+    "galactic",
+    "empire",
+    "founds",
+    "colony",
+    "scholars",
+    "shorten",
+    "dark",
+    "age",
+    "that",
+    "follows"
+  ]
+]
+'''
+
+[[examples]]
+title = "Keep the text whole"
+query = '''
+RETURN [TOKENS("The Quick Brown Fox", "identity"), TOKENS("x-ray 3D", "text_fr")]
+'''
+result = '''
+[["The Quick Brown Fox"], ["x", "ray", "3d"]]
+'''
+
+[[examples]]
+title = "Not text"
+query = '''
+RETURN [TOKENS(null), TOKENS(1965), TOKENS("")]
+'''
+result = '''
+[[], [], []]
+'''

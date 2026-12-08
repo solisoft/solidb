@@ -1,0 +1,62 @@
+name = "DROP_VIEW"
+category = "database"
+signature = "DROP_VIEW(name)"
+summary = "Removes a search view created with CREATE_VIEW and returns true."
+since = "1.0.0"
+see_also = ["CREATE_VIEW", "COLLECTION_COUNT"]
+
+description = '''
+Deletes the search view `name` from the database's `_views` collection and returns `true`. The collection the view read is left as it was; only the second name goes. A loop over the name then fails as for an unknown collection.
+
+It removes search views only: a materialized view (see [Views](/docs/views)) is refused, and is dropped by its own statement.
+'''
+
+notes = '''
+- A name that is not a view fails the query, rather than returning `false`. The error message is the bare name (`catalogue`), as for an unknown collection.
+- A materialized view fails with `DROP_VIEW: not a search view`.
+- `name` must be a string: `DROP_VIEW(name) required`.
+- The call writes: it needs write permission on the database, and it cannot be called through [[APPLY]] or `CALL`.
+'''
+
+[[params]]
+name = "name"
+type = "string"
+desc = "The name of the search view to remove."
+
+[returns]
+type = "boolean"
+desc = "`true` once the view is removed."
+
+[[examples]]
+title = "Create a view, then drop it"
+query = '''
+LET created = CREATE_VIEW("catalogue", { collection: "books" })
+RETURN DROP_VIEW("catalogue")
+'''
+keep = true
+result = '''
+true
+'''
+
+[[examples]]
+title = "The name no longer reads anything"
+text = "The view of the first example is gone; the loop fails as on an unknown collection. The `books` collection is untouched."
+query = '''
+FOR b IN catalogue RETURN b.title
+'''
+error = "catalogue"
+keep = true
+
+[[examples]]
+title = "A view that does not exist"
+query = '''
+RETURN DROP_VIEW("catalogue")
+'''
+error = "catalogue"
+
+[[examples]]
+title = "No name"
+query = '''
+RETURN DROP_VIEW()
+'''
+error = "Query execution error: DROP_VIEW(name) required"

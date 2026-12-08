@@ -1,0 +1,120 @@
+{
+ "name": "ATAN",
+ "slug": "atan",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the angle, in radians, whose tangent is the given number.",
+ "summary_html": "Returns the angle, in radians, whose tangent is the given number.",
+ "signatures": [
+  {
+   "text": "ATAN(number)",
+   "html": "<span class=\"sg-fn\">ATAN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A tangent, that is a slope. Any number."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The angle in radians, a float between -π/2 and π/2. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns the arc tangent of <code>number</code>: the angle between -π/2 and π/2 whose tangent is <code>number</code>. Any number is accepted, and the result is a float in radians. Since a tangent is a slope, <code>ATAN</code> turns a slope into the angle of the line.</p>\n<p>When the slope comes from a division, as in <code>ATAN(y / x)</code>, give the two values to <a class=\"ref\" href=\"/docs/sdbql/functions/atan2\"><code>ATAN2</code></a> instead. A single number cannot say in which quadrant the point lies, and the division makes the call fail when <code>x</code> is <code>0</code>.</p>",
+ "notes_html": "<ul><li><code>null</code>, text, booleans, arrays and objects fail with <code>ATAN: argument must be a number</code>.</li><li>A division by zero gives <code>null</code> in SDBQL, so <code>ATAN(y / 0)</code> fails with that same message. <a class=\"ref\" href=\"/docs/sdbql/functions/atan2\"><code>ATAN2</code></a> handles a zero <code>x</code>.</li><li>Very large values approach a quarter turn: <code>ATAN(1e308)</code> is <code>1.5707963267948966</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "From a tangent back to the angle",
+   "text_html": "",
+   "query": "RETURN [ATAN(0), ATAN(1), ATAN(-1), ATAN(1e308)]",
+   "bind": [],
+   "result": "[0.0, 0.7853981633974483, -0.7853981633974483, 1.5707963267948966]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A 5 % slope, in degrees",
+   "text_html": "",
+   "query": "RETURN ROUND(DEGREES(ATAN(0.05)), 2)",
+   "bind": [],
+   "result": "2.86",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "ATAN cannot tell opposite directions apart",
+   "text_html": "<p>The point one step left and one step up is at 135 degrees. Its slope, -1, is also the slope of the opposite direction, and that is the one <code>ATAN</code> answers.</p>",
+   "query": "RETURN [DEGREES(ATAN(1 / -1)), DEGREES(ATAN2(1, -1))]",
+   "bind": [],
+   "result": "[-45.0, 135.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A vertical line: the division gives null, and ATAN refuses it",
+   "text_html": "",
+   "query": "RETURN ATAN(1 / 0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ATAN: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ATAN2",
+   "href": "/docs/sdbql/functions/atan2",
+   "summary": "Returns the angle, in radians, of the point (x, y) seen from the origin.",
+   "summary_html": "Returns the angle, in radians, of the point (x, y) seen from the origin."
+  },
+  {
+   "name": "TAN",
+   "href": "/docs/sdbql/functions/tan",
+   "summary": "Returns the tangent of an angle given in radians.",
+   "summary_html": "Returns the tangent of an angle given in radians."
+  },
+  {
+   "name": "ASIN",
+   "href": "/docs/sdbql/functions/asin",
+   "summary": "Returns the angle, in radians, whose sine is the given number.",
+   "summary_html": "Returns the angle, in radians, whose sine is the given number."
+  },
+  {
+   "name": "ACOS",
+   "href": "/docs/sdbql/functions/acos",
+   "summary": "Returns the angle, in radians, whose cosine is the given number.",
+   "summary_html": "Returns the angle, in radians, whose cosine is the given number."
+  },
+  {
+   "name": "DEGREES",
+   "href": "/docs/sdbql/functions/degrees",
+   "summary": "Converts an angle from radians to degrees.",
+   "summary_html": "Converts an angle from radians to degrees."
+  }
+ ],
+ "prev": {
+  "name": "ASIN",
+  "href": "/docs/sdbql/functions/asin"
+ },
+ "next": {
+  "name": "ATAN2",
+  "href": "/docs/sdbql/functions/atan2"
+ }
+}

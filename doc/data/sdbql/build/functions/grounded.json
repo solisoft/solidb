@@ -1,0 +1,108 @@
+{
+ "name": "GROUNDED",
+ "slug": "grounded",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Scores how many sources share words with an answer, from 0 to 1, with the supporting sources.",
+ "summary_html": "Scores how many sources share words with an answer, from 0 to 1, with the supporting sources.",
+ "signatures": [
+  {
+   "text": "GROUNDED(answer, sources)",
+   "html": "<span class=\"sg-fn\">GROUNDED</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"answer\">answer</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"sources\">sources</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "answer",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The generated answer to check."
+  },
+  {
+   "name": "sources",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The sources the answer was generated from: strings, or objects with a <code>content</code>, <code>text</code> or <code>body</code> field."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "<code>{score, supported, contradictions}</code>. Never <code>null</code>."
+ },
+ "description_html": "<p>Runs <a class=\"ref\" href=\"/docs/sdbql/functions/cite\"><code>CITE</code></a> on <code>answer</code> and <code>sources</code>, then returns:</p>\n<table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td><code>score</code></td><td>The number of sources that share at least one word with the answer, divided by 5 and capped at 1: 0, 0.2, 0.4 … 1.</td></tr><tr><td><code>supported</code></td><td>Those sources, as <a class=\"ref\" href=\"/docs/sdbql/functions/cite\"><code>CITE</code></a> returns them: <code>{doc, score}</code>.</td></tr><tr><td><code>contradictions</code></td><td>Always <code>[]</code>.</td></tr></tbody></table>\n<p>It is a cheap check that an answer generated from retrieved documents is tied to them at all, for instance to flag answers whose <code>score</code> is 0. It calls no model, and the score measures how many sources overlap, not how much: one source that backs every word scores 0.2, five that each share the word <code>planet</code> score 1. Read the per-source scores in <code>supported</code> for more. The matching rules, and their traps, are those of <a class=\"ref\" href=\"/docs/sdbql/functions/cite\"><code>CITE</code></a>.</p>",
+ "notes_html": "<ul><li><code>contradictions</code> is always empty: nothing looks for disagreement.</li><li>Five supporting sources reach the maximum; more do not change <code>score</code>.</li><li>No argument is checked: without arguments, or with a non-string <code>answer</code>, the result is <code>{score: 0, supported: [], contradictions: []}</code>.</li><li>Sources are read as in <a class=\"ref\" href=\"/docs/sdbql/functions/cite\"><code>CITE</code></a>: strings, or objects with <code>content</code>, <code>text</code> or <code>body</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "An answer checked against every description",
+   "text_html": "<p>Two of the eight descriptions share words with the answer: 2 / 5 = 0.4. The Hobbit's is one of them only because <code>heir</code> is found in \"their\".</p>",
+   "query": "RETURN GROUNDED(\n  \"A young heir fights over the spice on a desert planet.\",\n  (FOR b IN books SORT b._key RETURN b.description)\n)",
+   "bind": [],
+   "result": "{\n  \"contradictions\": [],\n  \"score\": 0.4,\n  \"supported\": [\n    {\n      \"doc\": \"On the desert planet Arrakis, a young heir is drawn into a war over the spice that powers interstellar travel.\",\n      \"score\": 0.7142857142857143\n    },\n    {\n      \"doc\": \"A quiet hobbit joins a company of dwarves on a journey to win back their mountain and its treasure from a dragon.\",\n      \"score\": 0.14285714285714285\n    }\n  ]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Flag answers with no support",
+   "text_html": "",
+   "query": "FOR answer IN [\"The spice powers interstellar travel.\", \"Penguins cannot fly.\"]\n  LET check = GROUNDED(answer, (FOR b IN books RETURN { text: b.description }))\n  RETURN { answer, score: check.score, sources: LENGTH(check.supported) }",
+   "bind": [],
+   "result": "[\n  {\n    \"answer\": \"The spice powers interstellar travel.\",\n    \"score\": 0.2,\n    \"sources\": 1\n  },\n  {\"answer\": \"Penguins cannot fly.\", \"score\": 0.0, \"sources\": 0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "One strong source scores lower than many weak ones",
+   "text_html": "",
+   "query": "RETURN [\n  GROUNDED(\"desert planet spice\", [\"desert planet spice\"]).score,\n  GROUNDED(\"planet\", [\"planet a\", \"planet b\", \"planet c\", \"planet d\", \"planet e\", \"planet f\"]).score\n]",
+   "bind": [],
+   "result": "[0.2, 1.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CITE",
+   "href": "/docs/sdbql/functions/cite",
+   "summary": "Finds which sources share words with an answer, with the share of the answer's words each one contains.",
+   "summary_html": "Finds which sources share words with an answer, with the share of the answer's words each one contains."
+  },
+  {
+   "name": "EXTRACT",
+   "href": "/docs/sdbql/functions/extract",
+   "summary": "Asks the configured LLM to read a text and return the fields a schema describes, as an object; null when no LLM answers.",
+   "summary_html": "Asks the configured LLM to read a text and return the fields a schema describes, as an object; null when no LLM answers."
+  },
+  {
+   "name": "GRAPH_RAG",
+   "href": "/docs/sdbql/functions/graph_rag",
+   "summary": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list.",
+   "summary_html": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list."
+  }
+ ],
+ "prev": {
+  "name": "GRAPH_RAG",
+  "href": "/docs/sdbql/functions/graph_rag"
+ },
+ "next": {
+  "name": "LLM",
+  "href": "/docs/sdbql/functions/llm"
+ }
+}

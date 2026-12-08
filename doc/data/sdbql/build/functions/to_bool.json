@@ -1,0 +1,107 @@
+{
+ "name": "TO_BOOL",
+ "slug": "to_bool",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Converts a value to true or false with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true.",
+ "summary_html": "Converts a value to <code>true</code> or <code>false</code> with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true.",
+ "signatures": [
+  {
+   "text": "TO_BOOL(value)",
+   "html": "<span class=\"sg-fn\">TO_BOOL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "TO_BOOLEAN"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to convert."
+  }
+ ],
+ "returns": {
+  "type": "bool",
+  "desc_html": "<code>false</code> for <code>null</code>, <code>false</code>, <code>0</code> and <code>\"\"</code>; <code>true</code> for anything else."
+ },
+ "description_html": "<p>Returns <code>false</code> for five values and <code>true</code> for every other:</p>\n<table><thead><tr><th><code>value</code></th><th>Result</th></tr></thead><tbody><tr><td><code>null</code>, <code>false</code></td><td><code>false</code></td></tr><tr><td><code>0</code>, <code>0.0</code>, <code>-0.0</code></td><td><code>false</code></td></tr><tr><td><code>\"\"</code>, empty text</td><td><code>false</code></td></tr><tr><td>any other number, negative ones included</td><td><code>true</code></td></tr><tr><td>any other text: <code>\" \"</code>, <code>\"0\"</code>, <code>\"false\"</code>, <code>\"no\"</code></td><td><code>true</code></td></tr><tr><td>any array or object, <code>[]</code> and <code>{}</code> included</td><td><code>true</code></td></tr></tbody></table>\n<p>This is the rule <a href=\"/docs/sdbql/filter\">FILTER</a>, the <code>!</code> operator, <code>? :</code> and <a class=\"ref\" href=\"/docs/sdbql/functions/if\"><code>IF</code></a> apply to a condition, so <code>FILTER x</code> and <code>FILTER TO_BOOL(x)</code> keep the same rows.</p>\n<p>Text is not read for its meaning: <code>\"false\"</code>, <code>\"0\"</code> and <code>\"no\"</code> are non-empty text, so they are <code>true</code>. To read a flag stored as text, compare it: <code>LOWER(TRIM(flag)) IN [\"true\", \"1\", \"yes\"]</code>.</p>",
+ "notes_html": "<ul><li><code>[]</code> and <code>{}</code> are <code>true</code>, unlike in Python. To ask whether a value is empty, use <a class=\"ref\" href=\"/docs/sdbql/functions/is_empty\"><code>IS_EMPTY</code></a>.</li><li>Exactly one argument: <code>TO_BOOL()</code> fails with <code>TO_BOOL requires 1 argument(s)</code>.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/assert\"><code>ASSERT</code></a> reads its condition differently: only <code>false</code> and <code>null</code> make it fail.</li></ul>",
+ "examples": [
+  {
+   "title": "What each awkward input becomes",
+   "text_html": "",
+   "query": "FOR v IN [null, false, 0, 0.5, -1, \"\", \" \", \"0\", \"false\", [], [0], {}]\n  RETURN {v, bool: TO_BOOL(v)}",
+   "bind": [],
+   "result": "[\n  {\"bool\": false, \"v\": null},\n  {\"bool\": false, \"v\": false},\n  {\"bool\": false, \"v\": 0},\n  {\"bool\": true, \"v\": 0.5},\n  {\"bool\": true, \"v\": -1},\n  {\"bool\": false, \"v\": \"\"},\n  {\"bool\": true, \"v\": \" \"},\n  {\"bool\": true, \"v\": \"0\"},\n  {\"bool\": true, \"v\": \"false\"},\n  {\"bool\": true, \"v\": []},\n  {\"bool\": true, \"v\": [0]},\n  {\"bool\": true, \"v\": {}}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Has the book any stock?",
+   "text_html": "",
+   "query": "FOR b IN books\n  SORT b._key\n  LIMIT 4\n  RETURN {book: b._key, stock: b.stock, available: TO_BOOLEAN(b.stock)}",
+   "bind": [],
+   "result": "[\n  {\"available\": true, \"book\": \"cosmos\", \"stock\": 5},\n  {\"available\": true, \"book\": \"dune\", \"stock\": 14},\n  {\"available\": true, \"book\": \"earthsea\", \"stock\": 7},\n  {\"available\": false, \"book\": \"foundation\", \"stock\": 0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A flag stored as text",
+   "text_html": "<p>Every non-empty text is <code>true</code>. Compare the text to read what it says.</p>",
+   "query": "FOR flag IN [\"yes\", \"no\", \"false\", \"\"]\n  RETURN {flag, to_bool: TO_BOOL(flag), meant: LOWER(TRIM(flag)) IN [\"true\", \"1\", \"yes\"]}",
+   "bind": [],
+   "result": "[\n  {\"flag\": \"yes\", \"meant\": true, \"to_bool\": true},\n  {\"flag\": \"no\", \"meant\": false, \"to_bool\": true},\n  {\"flag\": \"false\", \"meant\": false, \"to_bool\": true},\n  {\"flag\": \"\", \"meant\": false, \"to_bool\": false}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_BOOLEAN",
+   "href": "/docs/sdbql/functions/is_boolean",
+   "summary": "Returns true when the value is true or false, and false for anything else.",
+   "summary_html": "Returns true when the value is <code>true</code> or <code>false</code>, and false for anything else."
+  },
+  {
+   "name": "IF",
+   "href": "/docs/sdbql/functions/if",
+   "summary": "Returns then when the condition is true and otherwise when it is not, evaluating only the branch it returns.",
+   "summary_html": "Returns <code>then</code> when the condition is true and <code>otherwise</code> when it is not, evaluating only the branch it returns."
+  },
+  {
+   "name": "TO_NUMBER",
+   "href": "/docs/sdbql/functions/to_number",
+   "summary": "Converts a value to a number, and returns 0 for anything it cannot read as one.",
+   "summary_html": "Converts a value to a number, and returns 0 for anything it cannot read as one."
+  },
+  {
+   "name": "IS_EMPTY",
+   "href": "/docs/sdbql/functions/is_empty",
+   "summary": "Returns true for null, empty text, an empty array and an empty object.",
+   "summary_html": "Returns true for null, empty text, an empty array and an empty object."
+  }
+ ],
+ "prev": {
+  "name": "TO_ARRAY",
+  "href": "/docs/sdbql/functions/to_array"
+ },
+ "next": {
+  "name": "TO_NUMBER",
+  "href": "/docs/sdbql/functions/to_number"
+ }
+}

@@ -1,0 +1,101 @@
+name = "DATE_SECOND"
+category = "date"
+signature = "DATE_SECOND(date, timezone?)"
+summary = "Returns the second of a date within its minute, from 0 to 59."
+see_also = ["DATE_MINUTE", "DATE_MILLISECOND", "DATE_TIMESTAMP", "DATE_DIFF", "DATE_TRUNC"]
+
+description = '''
+Returns the second at which `date` falls within its minute, as a whole number. The fraction is dropped, not rounded: 45.999 seconds is `45`. A date written without seconds, or without a time, gives `0`.
+
+This is the second shown on a clock, not a count of seconds. For the seconds elapsed since 1970, divide [[DATE_TIMESTAMP]] by 1000; for the seconds between two dates, use [[DATE_DIFF]].
+
+The `timezone` argument is accepted, as on the other parts of a date, but every zone in use today is a whole number of minutes away from UTC, so it does not change the second of a present-day date. It does for dates before a zone adopted standard time: until March 1911, Paris time was 9 minutes and 21 seconds ahead of Greenwich.
+'''
+
+notes = '''
+- `null` for `date` gives `null`. `null` for `timezone` means UTC.
+- A date that cannot be read fails the query: `Invalid date string '…'`. A boolean, an array or an object fails with `Date must be a timestamp or date string`.
+- A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000. Both give the second on the clock, never the number itself.
+- A leap second written as `23:59:60` is accepted and reads as `59`, never `60`. On such a date [[DATE_MILLISECOND]] returns 1000 or more.
+- `timezone` is an IANA name in its exact spelling; anything else fails with `unknown timezone '…'`. [[DATE_TIMEZONES]] lists the names.
+- To cut a date to the whole second and keep it as a date, use `DATE_TRUNC(date, "second")`.
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = "An ISO 8601 date (`\"2024-03-10\"`, `\"2024-03-10T08:00:00Z\"`) or a Unix timestamp in milliseconds."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = "An IANA time zone name, such as `\"Europe/Paris\"`. Changes the answer only for dates old enough that the zone's offset had seconds."
+
+[returns]
+type = "number | null"
+desc = "A whole number from 0 to 59. `null` when `date` is `null`."
+
+[[examples]]
+title = "The fraction is dropped, and missing seconds are zero"
+query = '''
+RETURN [
+  DATE_SECOND("2024-06-15T22:30:45Z"),
+  DATE_SECOND("2024-06-15T22:30:45.999Z"),
+  DATE_SECOND("2024-06-15T22:30Z")
+]
+'''
+result = '''
+[45, 45, 0]
+'''
+
+[[examples]]
+title = "Events that do not fall on a whole minute"
+text = "The clickstream of the sample shop stores `ts` as milliseconds since 1970."
+query = '''
+FOR e IN events
+  FILTER DATE_SECOND(e.ts) != 0
+  SORT e.ts
+  RETURN { event: e._key, at: DATE_ISO8601(e.ts), second: DATE_SECOND(e.ts) }
+'''
+result = '''
+[
+  {"at": "2024-12-06T10:00:30.000Z", "event": "e7", "second": 30},
+  {"at": "2024-12-06T10:00:45.000Z", "event": "e8", "second": 45},
+  {"at": "2024-12-06T10:01:30.000Z", "event": "e5", "second": 30},
+  {"at": "2024-12-06T11:06:40.000Z", "event": "e6", "second": 40}
+]
+'''
+
+[[examples]]
+title = "A timestamp in milliseconds, and the same one in seconds"
+query = '''
+RETURN [DATE_SECOND(1700000000123), DATE_SECOND(1700000000)]
+'''
+result = '''
+[20, 20]
+'''
+
+[[examples]]
+title = "A leap second reads as 59"
+text = "The last minute of 2016 had 61 seconds."
+query = '''
+RETURN [DATE_SECOND("2016-12-31T23:59:59Z"), DATE_SECOND("2016-12-31T23:59:60Z")]
+'''
+result = '''
+[59, 59]
+'''
+
+[[examples]]
+title = "Paris in 1900 was not a whole minute away from UTC"
+query = '''
+RETURN {
+  utc: DATE_SECOND("1900-01-01T00:00:00Z"),
+  paris_1900: DATE_SECOND("1900-01-01T00:00:00Z", "Europe/Paris"),
+  paris_2024: DATE_SECOND("2024-01-01T00:00:00Z", "Europe/Paris")
+}
+'''
+result = '''
+{"paris_1900": 21, "paris_2024": 0, "utc": 0}
+'''

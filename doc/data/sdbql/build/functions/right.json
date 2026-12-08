@@ -1,0 +1,140 @@
+{
+ "name": "RIGHT",
+ "slug": "right",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the last length characters of a text.",
+ "summary_html": "Returns the last <code>length</code> characters of a text.",
+ "signatures": [
+  {
+   "text": "RIGHT(text, length)",
+   "html": "<span class=\"sg-fn\">RIGHT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"length\">length</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to take the end of."
+  },
+  {
+   "name": "length",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many characters to keep. Give at least 1: zero keeps everything."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The last <code>length</code> characters, or the whole text when it is shorter. <code>null</code> when <code>text</code> or <code>length</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the end of <code>text</code>, <code>length</code> characters long. A text shorter than <code>length</code> comes back whole: nothing is added to it.</p>\n<p>Use it for a suffix of a known size: the last digits of a card number, a three-letter extension, a top-level domain. For a positive <code>length</code> it is the same as <code>SUBSTRING(text, -length)</code>. When the size of the suffix varies, cut on a separator with <a class=\"ref\" href=\"/docs/sdbql/functions/split_part\"><code>SPLIT_PART</code></a> and a negative position.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> or <code>length</code> gives <code>null</code>.</li><li>A <code>length</code> of <code>0</code> returns the whole text, not an empty string, and so does a negative <code>length</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/left\"><code>LEFT</code></a> returns <code>\"\"</code> in both cases. Test a computed length before passing it when it can reach zero.</li><li>A <code>length</code> that is not a number, such as <code>\"2\"</code>, reads as <code>0</code> and also returns the whole text.</li><li>A fraction is cut to its whole part.</li><li><code>text</code> must be a string: a number fails with <code>RIGHT: argument 1 must be a string</code>. Convert it first with <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a>.</li><li>Characters are counted, not bytes: <code>RIGHT(\"Lefèvre\", 4)</code> is <code>\"èvre\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The last five characters",
+   "text_html": "",
+   "query": "RETURN RIGHT(\"hello world\", 5)",
+   "bind": [],
+   "result": "\"world\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Show only the last four digits of a card number",
+   "text_html": "",
+   "query": "RETURN CONCAT(\"**** \", RIGHT(\"4539578763621486\", 4))",
+   "bind": [],
+   "result": "\"**** 1486\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers per top-level domain",
+   "text_html": "<p>The addresses of the sample shop all end in three letters. Farid has no email and is filtered out first.</p>",
+   "query": "FOR c IN customers\n  FILTER c.email != null\n  COLLECT tld = RIGHT(c.email, 3) WITH COUNT INTO customers\n  RETURN { tld, customers }",
+   "bind": [],
+   "result": "[\n  {\"customers\": 2, \"tld\": \"com\"},\n  {\"customers\": 1, \"tld\": \"net\"},\n  {\"customers\": 2, \"tld\": \"org\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A short text, an accent, null",
+   "text_html": "",
+   "query": "RETURN [RIGHT(\"Chloé\", 10), RIGHT(\"Lefèvre\", 4), RIGHT(null, 2)]",
+   "bind": [],
+   "result": "[\"Chloé\", \"èvre\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A length of zero keeps everything",
+   "text_html": "<p>Zero and negative lengths return the whole text. <a class=\"ref\" href=\"/docs/sdbql/functions/left\"><code>LEFT</code></a>, last in the list, returns an empty string.</p>",
+   "query": "RETURN [RIGHT(\"hello\", 0), RIGHT(\"hello\", -2), LEFT(\"hello\", 0)]",
+   "bind": [],
+   "result": "[\"hello\", \"hello\", \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LEFT",
+   "href": "/docs/sdbql/functions/left",
+   "summary": "Returns the first length characters of a text.",
+   "summary_html": "Returns the first <code>length</code> characters of a text."
+  },
+  {
+   "name": "SUBSTRING",
+   "href": "/docs/sdbql/functions/substring",
+   "summary": "Returns the part of a text that starts at a position and runs for a given number of characters.",
+   "summary_html": "Returns the part of a text that starts at a position and runs for a given number of characters."
+  },
+  {
+   "name": "ENDS_WITH",
+   "href": "/docs/sdbql/functions/ends_with",
+   "summary": "Tells whether a text ends with a given suffix.",
+   "summary_html": "Tells whether a text ends with a given suffix."
+  },
+  {
+   "name": "SPLIT_PART",
+   "href": "/docs/sdbql/functions/split_part",
+   "summary": "Returns the n-th part of text cut at a separator, counting from 1.",
+   "summary_html": "Returns the n-th part of text cut at a separator, counting from 1."
+  },
+  {
+   "name": "MASK",
+   "href": "/docs/sdbql/functions/mask",
+   "summary": "Hides part of a text behind a repeated character.",
+   "summary_html": "Hides part of a text behind a repeated character."
+  }
+ ],
+ "prev": {
+  "name": "REVERSE",
+  "href": "/docs/sdbql/functions/reverse"
+ },
+ "next": {
+  "name": "RTRIM",
+  "href": "/docs/sdbql/functions/rtrim"
+ }
+}

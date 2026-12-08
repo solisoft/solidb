@@ -1,0 +1,114 @@
+{
+ "name": "COUNT_DISTINCT_IF",
+ "slug": "count_distinct_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Counts the distinct values of value among the rows of a group where a condition is truthy.",
+ "summary_html": "Counts the distinct values of <code>value</code> among the rows of a group where a condition is truthy.",
+ "signatures": [
+  {
+   "text": "COUNT_DISTINCT_IF(value, condition)",
+   "html": "<span class=\"sg-fn\">COUNT_DISTINCT_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to count, read on each row."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Read on the same row. The row is considered when it is truthy."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "A whole number, <code>0</code> or more."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE n = COUNT_DISTINCT_IF(value, condition)</code>, counts how many different values <code>value</code> takes on the rows of the group whose <code>condition</code> is truthy, as <a class=\"ref\" href=\"/docs/sdbql/functions/count_distinct\"><code>COUNT_DISTINCT</code></a> would over those rows alone. A group where no row passes gives <code>0</code>.</p>\n<p>Values are compared as <code>==</code> compares them: <code>1</code> and <code>1.0</code> are one value, <code>\"1\"</code> is another. <code>null</code> is a value like any other: rows that pass with a <code>null</code> value add one to the count.</p>\n<p>Use it for \"how many different customers paid at each store\" next to the number of orders, in one <code>COLLECT</code>. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>COUNT_DISTINCT_IF</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: COUNT_DISTINCT_IF</code>, and there is no window form.</li><li>It takes exactly two arguments, both read on every row: one alone is refused with <code>The aggregate COUNT_DISTINCT_IF takes two arguments</code>.</li><li>It is not <code>COUNT_DISTINCT(condition ? value : null)</code>: that form counts the rows that fail as one more value, <code>null</code>. The rows that fail the condition are not seen at all here.</li><li>To leave <code>null</code> out of the count, put it in the condition: <code>COUNT_DISTINCT_IF(x, x != null AND …)</code>.</li><li>The distinct values are held in memory, one copy each, per group. For an estimate in bounded memory over very many values, use <a class=\"ref\" href=\"/docs/sdbql/functions/approx_count_distinct\"><code>APPROX_COUNT_DISTINCT</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Customers who paid, per store",
+   "text_html": "<p>Berlin has three paid orders from two customers.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE customers = COUNT_DISTINCT(o.customer),\n            paying = COUNT_DISTINCT_IF(o.customer, o.status == \"paid\"),\n            paid_orders = COUNT_IF(o.status == \"paid\")\n  SORT store\n  RETURN { store, customers, paying, paid_orders }",
+   "bind": [],
+   "result": "[\n  {\"customers\": 2, \"paid_orders\": 3, \"paying\": 2, \"store\": \"berlin\"},\n  {\"customers\": 1, \"paid_orders\": 1, \"paying\": 1, \"store\": \"lyon\"},\n  {\"customers\": 1, \"paid_orders\": 0, \"paying\": 0, \"store\": \"madrid\"},\n  {\"customers\": 2, \"paid_orders\": 2, \"paying\": 2, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Not the same as a ternary inside COUNT_DISTINCT",
+   "text_html": "<p>Only Berlin's paid customers pass. The ternary turns every other row into <code>null</code> and counts it as one more value.</p>",
+   "query": "FOR o IN orders\n  FILTER o.store == \"berlin\"\n  COLLECT AGGREGATE\n    if_form = COUNT_DISTINCT_IF(o.customer, o.status == \"paid\"),\n    ternary = COUNT_DISTINCT(o.status == \"paid\" ? o.customer : null)\n  RETURN { if_form, ternary }",
+   "bind": [],
+   "result": "[\n  {\"if_form\": 2, \"ternary\": 3}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "1 and 1.0 are one value; null is one too",
+   "text_html": "",
+   "query": "FOR r IN [{ x: 1 }, { x: 1.0 }, { x: \"1\" }, { x: null }, { x: null }]\n  COLLECT AGGREGATE all = COUNT_DISTINCT_IF(r.x, true), not_null = COUNT_DISTINCT_IF(r.x, r.x != null)\n  RETURN { all, not_null }",
+   "bind": [],
+   "result": "[\n  {\"all\": 3, \"not_null\": 2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "APPROX_COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/approx_count_distinct",
+   "summary": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch.",
+   "summary_html": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch."
+  },
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  }
+ ],
+ "prev": {
+  "name": "COUNT",
+  "href": "/docs/sdbql/functions/count"
+ },
+ "next": {
+  "name": "COUNT_IF",
+  "href": "/docs/sdbql/functions/count_if"
+ }
+}

@@ -1,0 +1,80 @@
+name = "ARGON2_VERIFY"
+category = "crypto"
+signature = "ARGON2_VERIFY(hash, password)"
+summary = "Tells whether a password matches a stored Argon2 hash in PHC string format."
+see_also = ["ARGON2_HASH", "BCRYPT_VERIFY", "HMAC_SHA256", "SHA256"]
+
+description = '''
+Hashes `password` again with the salt and the parameters written in `hash`, and returns `true` when the result is the same, `false` when it is not. Use it to check a login against the hash [[ARGON2_HASH]] stored at sign-up.
+
+It reads Argon2 hashes in the PHC string format, Argon2id or Argon2i, made by SoliDB or by another library, with its own memory, passes and lanes. So hashes imported from another system keep working, as long as their parameters stay within the server's policy: at most 64 MiB of memory (`m=65536`), 10 passes and 4 lanes. A hash that asks for more fails the query before any work is done, since a hostile hash could otherwise make each call allocate gigabytes.
+
+A wrong password is `false`. A `hash` that is not an Argon2 PHC string (a bcrypt hash, plain text, a truncated string) is not `false`: it fails the query with `ARGON2_VERIFY: invalid hash format`. Wrap the call in [[TRY]] when stored hashes may be of another kind.
+'''
+
+notes = '''
+- `null` for `hash` or `password` gives `null`, not `false`. Test `ARGON2_VERIFY(h, p) == true` when a missing hash must count as a failed login.
+- Each call costs as much as the hash it checks: about 18 ms and 19 MiB for a hash from [[ARGON2_HASH]].
+- A query may make at most 64 password hashing calls in all, counting this function, [[ARGON2_HASH]] and [[BCRYPT_VERIFY]] together; the 65th fails with `ARGON2_VERIFY: at most 64 Argon2 calls per query`. Calls running at once on the server, bcrypt checks included, are capped at the number of CPU cores.
+- The password is compared, not the hash: two different hashes of the same password both give `true`.
+- The parameter policy error reads `ARGON2_VERIFY: hash parameters exceed the policy (m <= 65536 KiB, t <= 10, p <= 4)`.
+'''
+
+[[params]]
+name = "hash"
+type = "string"
+desc = "The stored hash, a PHC string such as `$argon2id$v=19$m=19456,t=2,p=1$…`."
+
+[[params]]
+name = "password"
+type = "string"
+desc = "The password to check. Other values are turned into text first."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when the password matches, `false` when it does not. `null` when `hash` or `password` is `null`."
+
+[[examples]]
+title = "Check a login"
+text = "The hash was stored at sign-up; the password is what the user typed."
+query = '''
+RETURN [ARGON2_VERIFY(@stored, "pw"), ARGON2_VERIFY(@stored, "PW")]
+'''
+bind = '{"stored": "$argon2id$v=19$m=19456,t=2,p=1$xJWg7LJp5jaCqh/9a1oHYg$7VZELL6s5qGiCPqxziaNrvFri7z6WGCFnhjTK3EJeoU"}'
+result = '''
+[true, false]
+'''
+
+[[examples]]
+title = "A hash made by another library"
+text = "An Argon2i hash with other parameters, from the `argon2` command-line tool, is read with its own settings."
+query = '''
+RETURN ARGON2_VERIFY("$argon2i$v=19$m=4096,t=1,p=1$c29tZXNhbHR2YWx1ZQ$0dfDheX0M5qLj7EKl2yPdJvRkk8CQNAK2AMzo3zzyvE", "pw")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Hash and check in one query"
+query = '''
+LET h = ARGON2_HASH("s3cret")
+RETURN { right: ARGON2_VERIFY(h, "s3cret"), wrong: ARGON2_VERIFY(h, "S3cret"), no_hash: ARGON2_VERIFY(null, "s3cret") }
+'''
+result = '''
+{"no_hash": null, "right": true, "wrong": false}
+'''
+
+[[examples]]
+title = "Something that is not an Argon2 hash"
+query = '''
+RETURN ARGON2_VERIFY("5f4dcc3b5aa765d61d8327deb882cf99", "password")
+'''
+error = "Query execution error: ARGON2_VERIFY: invalid hash format"
+
+[[examples]]
+title = "A hash that asks for too much memory"
+query = '''
+RETURN ARGON2_VERIFY("$argon2id$v=19$m=131072,t=2,p=1$xJWg7LJp5jaCqh/9a1oHYg$7VZELL6s5qGiCPqxziaNrvFri7z6WGCFnhjTK3EJeoU", "pw")
+'''
+error = "Query execution error: ARGON2_VERIFY: hash parameters exceed the policy (m <= 65536 KiB, t <= 10, p <= 4)"

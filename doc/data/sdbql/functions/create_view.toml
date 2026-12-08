@@ -1,0 +1,92 @@
+name = "CREATE_VIEW"
+category = "database"
+signature = "CREATE_VIEW(name, spec)"
+summary = "Creates or replaces a search view: a second name under which FOR reads a collection."
+since = "1.0.0"
+see_also = ["DROP_VIEW", "FULLTEXT", "COLLECTION_COUNT"]
+
+description = '''
+Records a search view called `name` in the database's `_views` collection and returns its definition, `{name, type: "search", collection, fields, analyzer}`. From then on, `FOR d IN name` reads the documents of `spec.collection`, as if the loop named that collection.
+
+A search view is an alias, nothing more. It stores no documents and builds no index, and `fields` and `analyzer` are kept in the definition but used by nothing: the view neither filters nor projects. Only a [[for]] loop resolves the name; [[FULLTEXT]], [[COLLECTION_COUNT]], [[DOCUMENT]] and the HTTP API do not know it, and fail as for an unknown collection, with the bare name as the message. A collection of the same name wins over the view.
+
+Calling `CREATE_VIEW` again with the same name replaces the search view. A materialized view (`CREATE MATERIALIZED VIEW`, see [Views](/docs/views)) lives in the same `_views` collection, so the two kinds of view cannot share a name. Remove a search view with [[DROP_VIEW]].
+'''
+
+notes = '''
+- The call writes: it needs write permission on the database, a query that contains it counts as a write, and it cannot be called through [[APPLY]] or `CALL` (`APPLY/CALL cannot invoke CREATE_VIEW, which changes server state; call it directly`).
+- `spec.collection` is not checked when the view is created: a view on a collection that does not exist is accepted, and a loop over it fails then.
+- `name` must be a string (`CREATE_VIEW: name must be a string`), `spec` an object (`CREATE_VIEW: spec must be an object`) with a `collection` (`CREATE_VIEW: collection is required`).
+- The name of a materialized view is refused with `CREATE_VIEW: 'name' is already a materialized view`, rather than replacing it.
+- `fields` defaults to `[]` and `analyzer` to `"identity"`. Both are returned as given, whatever their type.
+- An ArangoSearch view indexes its collections for `SEARCH`; this view does not. The [[search]] clause works on any loop, through the view or not.
+'''
+
+[[params]]
+name = "name"
+type = "string"
+desc = "The name of the view."
+
+[[params]]
+name = "spec"
+type = "object"
+desc = "`collection`: the collection the view reads (required). `fields` and `analyzer`: stored with the view, not used."
+
+[returns]
+type = "object"
+desc = "The definition recorded: `{name, type, collection, fields, analyzer}`."
+
+[[examples]]
+title = "Create a view on the books"
+query = '''
+RETURN CREATE_VIEW("catalogue", { collection: "books", fields: ["title", "description"] })
+'''
+keep = true
+result = '''
+{
+  "analyzer": "identity",
+  "collection": "books",
+  "fields": ["title", "description"],
+  "name": "catalogue",
+  "type": "search"
+}
+'''
+
+[[examples]]
+title = "Read the collection through the view"
+text = "The loop names the view; the documents come from `books`."
+query = '''
+FOR b IN catalogue
+  FILTER b.genre == "fantasy"
+  SORT b.title
+  RETURN b.title
+'''
+keep = true
+result = '''
+["A Wizard of Earthsea", "The Hobbit"]
+'''
+
+[[examples]]
+title = "Only a loop knows the name"
+text = "Functions that take a collection name do not resolve views."
+query = '''
+RETURN COLLECTION_COUNT("catalogue")
+'''
+error = "catalogue"
+keep = true
+
+[[examples]]
+title = "Drop it again"
+query = '''
+RETURN DROP_VIEW("catalogue")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "A spec without a collection"
+query = '''
+RETURN CREATE_VIEW("catalogue", { fields: ["title"] })
+'''
+error = "Query execution error: CREATE_VIEW: collection is required"

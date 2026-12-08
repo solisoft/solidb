@@ -1,0 +1,84 @@
+name = "PAD_RIGHT"
+category = "string"
+signature = "PAD_RIGHT(text, length, pad?)"
+summary = "Pads text on the right until it is `length` characters long."
+aliases = ["RPAD"]
+see_also = ["PAD_LEFT", "REPEAT", "TRUNCATE_TEXT", "RTRIM"]
+
+description = '''
+Adds `pad` after `text`, repeating it as many times as needed, until the result has `length` characters. Text that is already that long, or longer, comes back unchanged: `PAD_RIGHT` never cuts.
+
+Use it to line values up in a fixed-width column, with the text on the left and the filling on the right. To line numbers up on their last digit, pad on the other side with [[PAD_LEFT]].
+'''
+
+notes = '''
+- `null` for `text` or `length` gives `null`.
+- An empty `pad` leaves the text as it is.
+- A `pad` that is not text, such as a number or `null`, is ignored: the space is used.
+- The result is capped at 1 MiB; past that the query fails with `PAD: result would exceed 1 MiB`.
+- To bring longer text down to `length` as well, cut it first with [[LEFT]] or [[TRUNCATE_TEXT]].
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to pad. A number is refused: convert it first with [[TO_STRING]]."
+
+[[params]]
+name = "length"
+type = "number"
+desc = "The length to reach, counted in characters, not bytes."
+
+[[params]]
+name = "pad"
+type = "string"
+optional = true
+default = '" "'
+desc = "What to fill with. A pad of several characters is repeated and cut to fit."
+
+[returns]
+type = "string | null"
+desc = "The padded text, or `null` when `text` or `length` is `null`."
+
+[[examples]]
+title = "Fill the end of a label with dots"
+query = '''
+RETURN PAD_RIGHT("Total", 12, ".")
+'''
+result = '''
+"Total......."
+'''
+
+[[examples]]
+title = "A price list in fixed-width columns"
+text = "Titles are padded on the right, prices on the left with [[PAD_LEFT]], so that every line is 28 characters long."
+query = '''
+FOR b IN books
+  SORT b.title
+  LIMIT 4
+  RETURN CONCAT(PAD_RIGHT(b.title, 22, "."), " ", PAD_LEFT(NUMBER_FORMAT(b.price, 2), 5))
+'''
+result = '''
+[
+  "A Wizard of Earthsea..  8.90",
+  "Cosmos................ 11.90",
+  "Dune.................. 12.90",
+  "Foundation............  9.50"
+]
+'''
+
+[[examples]]
+title = "A pad of several characters, and text that is already long enough"
+query = '''
+RETURN [PAD_RIGHT("7", 6, "ab"), PAD_RIGHT("abcdef", 3, "0"), PAD_RIGHT("é", 3, "*")]
+'''
+result = '''
+["7ababa", "abcdef", "é**"]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN PAD_RIGHT(42, 5, "0")
+'''
+error = "Query execution error: PAD_RIGHT: argument 1 must be a string"

@@ -1,0 +1,109 @@
+name = "ALL"
+category = "lambda"
+signature = "ALL(array, predicate)"
+summary = "Tells whether a function answers true for every element of an array."
+see_also = ["EVERY", "SOME", "NONE", "FILTER"]
+
+description = '''
+Returns `false` as soon as `predicate` is falsy for an element of `array`, and `true` when it is truthy for all of them. An empty array gives `true`: no element fails the test. `null`, `false`, `0` and `""` are falsy; anything else is truthy. The predicate is a lambda of one parameter, `x -> condition`: see [[lambdas]].
+
+[[EVERY]] is the same function under another name. The one difference between the two names is in a [[collect]]: `EVERY` is also an aggregate, `ALL` is not.
+
+Unlike `ANY` and `NONE`, `ALL` has no quantifier form: `ALL x IN array SATISFIES …` does not parse. Write the call. To compare every element with one value, the operator form `array ALL > 0` is shorter: see [[operators]].
+'''
+
+notes = '''
+- An empty array passes. When it must not, test the length too: `LENGTH(doc.tags) > 0 AND ALL(doc.tags, …)`.
+- The test stops at the first element that fails. Later elements are not evaluated.
+- `array` must be an array. `null` fails with `ALL expects an array as first argument, got Null`. In a [[filter]] clause that error does not stop the query: the row is dropped. Write `ALL(doc.tags ?? [], …)` to treat a missing array as empty, which then passes.
+- Without a lambda the call fails with `Unknown function: ALL`.
+- `AGGREGATE x = ALL(…)` fails with `Unknown aggregate function: ALL`. Over the rows of a group, use [[EVERY]] or [[BOOL_AND]].
+- In a pipeline it reads `array |> ALL(x -> x > 0)`.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to test."
+
+[[params]]
+name = "predicate"
+type = "lambda"
+desc = "A function of one element, written `x -> condition`."
+
+[returns]
+type = "boolean"
+desc = "`true` when every element passes or `array` is empty, `false` as soon as one fails."
+
+[[examples]]
+title = "Are all the numbers positive"
+text = "All pass, one fails, and an empty array."
+query = '''
+RETURN [
+  ALL([1, 2, 3], x -> x > 0),
+  ALL([1, 2, 3], x -> x > 1),
+  ALL([], x -> false)
+]
+'''
+result = '''
+[true, false, true]
+'''
+
+[[examples]]
+title = "Orders whose lines all cost less than 10"
+query = '''
+FOR o IN orders
+  FILTER ALL(o.items, i -> i.price < 10)
+  SORT o._key
+  RETURN { order: o._key, prices: o.items[*].price }
+'''
+result = '''
+[
+  {"order": "o10", "prices": [0.1]},
+  {"order": "o6", "prices": [8.9]},
+  {"order": "o8", "prices": [9.5]},
+  {"order": "o9", "prices": [0.1]}
+]
+'''
+
+[[examples]]
+title = "Customers who carry marketing tags only"
+text = "Emma's `student` tag fails the test. Dmitri has no tags and Farid's are `null`, read here as an empty array: both pass, since nothing fails."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN {
+    customer: c._key,
+    tags: c.tags,
+    marketing_only: ALL(c.tags ?? [], t -> t IN ["vip", "newsletter"])
+  }
+'''
+result = '''
+[
+  {"customer": "ada", "marketing_only": true, "tags": ["vip", "newsletter"]},
+  {"customer": "ben", "marketing_only": true, "tags": ["newsletter"]},
+  {"customer": "chloe", "marketing_only": true, "tags": ["vip"]},
+  {"customer": "dmitri", "marketing_only": true, "tags": []},
+  {
+    "customer": "emma",
+    "marketing_only": false,
+    "tags": ["newsletter", "student"]
+  },
+  {"customer": "farid", "marketing_only": true, "tags": null}
+]
+'''
+
+[[examples]]
+title = "There is no ALL … SATISFIES"
+text = "The quantifier form exists for `ANY` and `NONE` only."
+query = '''
+RETURN ALL x IN [1, 2, 3] SATISFIES x > 0
+'''
+error = "Unexpected token after query: Identifier(\"x\")"
+
+[[examples]]
+title = "null is not an empty array"
+query = '''
+RETURN ALL(null, x -> x > 0)
+'''
+error = "Query execution error: ALL expects an array as first argument, got Null"

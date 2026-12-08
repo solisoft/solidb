@@ -1,0 +1,97 @@
+name = "BOOL_AND"
+category = "aggregate"
+signature = "BOOL_AND(expr)"
+summary = "Tells whether `expr` is truthy on every row of a group where it is not null."
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["BOOL_OR", "EVERY", "COUNT_IF", "ALL"]
+
+description = '''
+In `COLLECT … AGGREGATE ok = BOOL_AND(expr)`, returns `true` when `expr` is truthy on every row of the group, and `false` as soon as one row's is not. Rows where `expr` is `null` are left out; a group where it is always `null` gives `null`, neither `true` nor `false`.
+
+Truthy follows the rules of [[filter]]: `false`, `0` and `""` are false; any other number or text, and every array and object, `[]` and `{}` included, is true. A comparison such as `c.age > 30` gives a boolean and is the usual argument.
+
+Use it to flag the groups where a condition always holds: the countries whose customers are all over 30, the orders whose lines are all in stock. [[BOOL_OR]] asks whether it holds at least once; [[COUNT_IF]] says how many times. See [[collect]].
+'''
+
+notes = '''
+- `BOOL_AND` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: BOOL_AND`, and there is no window form. Over an array, use [[EVERY]] or [[ALL]] with a lambda.
+- `EVERY(expr)` is the same aggregate. As a function, [[EVERY]] takes an array and a lambda.
+- A comparison with a missing attribute is not `null`: `c.score > 30` is `false` when `score` is missing, so the row counts as false. Pass the attribute itself to skip such rows.
+- It takes one argument: `BOOL_AND(a, b)` is refused with `The aggregate BOOL_AND takes one argument`.
+- As in SQL, `null` values are ignored and a group of only `null` gives `null`. Unlike SQL, the values need not be booleans.
+'''
+
+[[params]]
+name = "expr"
+type = "any"
+desc = "The condition, read on each row. Usually a comparison. `null` leaves the row out."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when every value that is not `null` is truthy, `false` otherwise. `null` when the group has no such value."
+
+[[examples]]
+title = "Tiers whose customers are all over 30"
+text = "`EVERY` is the same aggregate under another name."
+query = '''
+FOR c IN customers
+  COLLECT tier = c.tier
+  AGGREGATE all_over_30 = BOOL_AND(c.age > 30), same = EVERY(c.age > 30)
+  SORT tier
+  RETURN { tier, all_over_30, same }
+'''
+result = '''
+[
+  {"all_over_30": true, "same": true, "tier": "bronze"},
+  {"all_over_30": false, "same": false, "tier": "gold"},
+  {"all_over_30": false, "same": false, "tier": "silver"}
+]
+'''
+
+[[examples]]
+title = "Has every order of a customer been paid?"
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE all_paid = BOOL_AND(o.status == "paid"), orders = COUNT()
+  SORT customer
+  RETURN { customer, orders, all_paid }
+'''
+result = '''
+[
+  {"all_paid": false, "customer": "ada", "orders": 3},
+  {"all_paid": true, "customer": "ben", "orders": 2},
+  {"all_paid": false, "customer": "chloe", "orders": 2},
+  {"all_paid": false, "customer": "dmitri", "orders": 1},
+  {"all_paid": false, "customer": "emma", "orders": 2}
+]
+'''
+
+[[examples]]
+title = "What counts as true, and a group of nulls"
+query = '''
+FOR r IN [
+  { g: "truthy", x: 1 }, { g: "truthy", x: "a" }, { g: "truthy", x: [] },
+  { g: "falsy", x: 1 }, { g: "falsy", x: 0 },
+  { g: "nulls", x: null }, { g: "nulls" }
+]
+  COLLECT g = r.g
+  AGGREGATE all = BOOL_AND(r.x)
+  SORT g
+  RETURN { g, all }
+'''
+result = '''
+[
+  {"all": false, "g": "falsy"},
+  {"all": null, "g": "nulls"},
+  {"all": true, "g": "truthy"}
+]
+'''
+
+[[examples]]
+title = "Not a function"
+query = '''
+RETURN BOOL_AND([true, false])
+'''
+error = "Query execution error: Unknown function: BOOL_AND"

@@ -1,0 +1,100 @@
+name = "LAST_VALUE"
+category = "window"
+signature = "LAST_VALUE(value) OVER (PARTITION BY …? ORDER BY …? frame?)"
+summary = "Returns `value` from the last row of the partition, or of the window frame when one is given."
+forms = ["window"]
+see_also = ["FIRST_VALUE", "NTH_VALUE", "LEAD", "ARG_MAX", "LAST"]
+
+description = '''
+`LAST_VALUE(value) OVER (PARTITION BY … ORDER BY …)` puts on every row the `value` of the partition's last row in window order: each order next to the customer's latest, each reading next to the day's closing reading. Without a frame, it is the same on every row of the partition, `ORDER BY` or not.
+
+This is where SoliDB differs from SQL. In SQL, a window with `ORDER BY` and no frame ends at the current row, so `LAST_VALUE` returns the current row's own value, a classic trap. SoliDB reads the whole partition when no frame is given, and `LAST_VALUE` returns what its name says. To get SQL's behaviour, write the frame: `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`.
+
+With a frame, it reads the last row of the frame, and a frame that holds no row gives `null`. The last row's `value` is returned as it is, `null` included. See [[window-functions]] for frames.
+'''
+
+notes = '''
+- A query written for PostgreSQL or MySQL that relies on the default frame (`LAST_VALUE(x) OVER (ORDER BY t)` to mean "the current row") gives the partition's last value here. Add the frame to keep its meaning.
+- `LAST_VALUE` does not skip `null`: there is no `IGNORE NULLS`. For the last value that is not `null`, use `COLLECT … AGGREGATE` with [[ARG_MAX]], whose `by` you can set to `null` on the rows to skip.
+- `LAST_VALUE` exists only with `OVER`: `RETURN LAST_VALUE([1])` fails with `Unknown function: LAST_VALUE`. The aggregate [[LAST]] and the array function `LAST` are other things.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to read on the last row."
+
+[returns]
+type = "any"
+desc = "`value` on the last row of the partition or frame. `null` when the frame is empty."
+
+[[examples]]
+title = "Each order next to the customer's latest"
+text = "With `ORDER BY` and no frame, still the partition's last row, on every row."
+query = '''
+FOR o IN orders
+  FILTER o.customer IN ["ada", "emma"]
+  SORT o.customer, o.placed_at
+  RETURN {
+    customer: o.customer,
+    order: o._key,
+    latest: LAST_VALUE(o._key) OVER (PARTITION BY o.customer ORDER BY o.placed_at)
+  }
+'''
+result = '''
+[
+  {"customer": "ada", "latest": "o9", "order": "o1"},
+  {"customer": "ada", "latest": "o9", "order": "o2"},
+  {"customer": "ada", "latest": "o9", "order": "o9"},
+  {"customer": "emma", "latest": "o8", "order": "o7"},
+  {"customer": "emma", "latest": "o8", "order": "o8"}
+]
+'''
+
+[[examples]]
+title = "SQL's default frame, written out"
+text = "With the frame SQL uses by default, the last row of the frame is the current row."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "paris"
+  SORT f.ts
+  RETURN {
+    hour: DATE_HOUR(f.ts),
+    visitors: f.visitors,
+    closing: LAST_VALUE(f.visitors) OVER (ORDER BY f.ts),
+    sql_style: LAST_VALUE(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+  }
+'''
+result = '''
+[
+  {"closing": 35, "hour": 9, "sql_style": 40, "visitors": 40},
+  {"closing": 35, "hour": 10, "sql_style": 52, "visitors": 52},
+  {"closing": 35, "hour": 11, "sql_style": 61, "visitors": 61},
+  {"closing": 35, "hour": 12, "sql_style": 58, "visitors": 58},
+  {"closing": 35, "hour": 13, "sql_style": 49, "visitors": 49},
+  {"closing": 35, "hour": 14, "sql_style": 35, "visitors": 35}
+]
+'''
+
+[[examples]]
+title = "A null last row is returned as null"
+text = "Lyon's last reading of the day is 22, but in the frame ending at 11:00 the last row is the missing reading."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "lyon"
+  SORT f.ts
+  LIMIT 4
+  RETURN {
+    hour: DATE_HOUR(f.ts),
+    closing: LAST_VALUE(f.visitors) OVER (ORDER BY f.ts),
+    so_far: LAST_VALUE(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+  }
+'''
+result = '''
+[
+  {"closing": 22, "hour": 9, "so_far": 12},
+  {"closing": 22, "hour": 10, "so_far": 18},
+  {"closing": 22, "hour": 11, "so_far": null},
+  {"closing": 22, "hour": 12, "so_far": 31}
+]
+'''

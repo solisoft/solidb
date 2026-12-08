@@ -1,0 +1,114 @@
+{
+ "name": "CBRT",
+ "slug": "cbrt",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Returns the cube root of a number, negative numbers included.",
+ "summary_html": "Returns the cube root of a number, negative numbers included.",
+ "signatures": [
+  {
+   "text": "CBRT(number)",
+   "html": "<span class=\"sg-fn\">CBRT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Any number, positive or negative."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The cube root, as a float, with the sign of <code>number</code>. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns the number whose cube is <code>number</code>, as a float: <code>CBRT(27)</code> is <code>3.0</code>. Unlike a square root, a cube root exists for negative numbers, and <code>CBRT(-27)</code> is <code>-3.0</code>.</p>\n<p>Prefer it to <code>POW(x, 1 / 3)</code>. The exponent <code>1 / 3</code> is not exactly a third as a float, so <code>POW</code> gives <code>null</code> for a negative base and can miss an exact root by one digit.</p>",
+ "notes_html": "<ul><li><code>null</code>, text, booleans, arrays and objects fail with <code>CBRT: argument must be a number</code>.</li><li>The cube root of three numbers multiplied together is their geometric mean, as in the third example.</li></ul>",
+ "examples": [
+  {
+   "title": "Cube roots, also of a negative number",
+   "text_html": "",
+   "query": "RETURN [CBRT(27), CBRT(-27), CBRT(2)]",
+   "bind": [],
+   "result": "[3.0, -3.0, 1.2599210498948732]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "POW with 1/3 is not a cube root",
+   "text_html": "",
+   "query": "RETURN [CBRT(-8), POW(-8, 1 / 3), CBRT(64), POW(64, 1 / 3)]",
+   "bind": [],
+   "result": "[-2.0, null, 4.0, 3.9999999999999996]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Average yearly growth over three years",
+   "text_html": "<p>Sales grew by 10 %, then 25 %, then fell by 5 %. The cube root of the three factors multiplied together is the steady yearly rate that gives the same total, here in percent.</p>",
+   "query": "LET factors = [1.10, 1.25, 0.95]\nRETURN ROUND((CBRT(PRODUCT(factors)) - 1) * 100, 2)",
+   "bind": [],
+   "result": "9.31",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null fails the query",
+   "text_html": "",
+   "query": "RETURN CBRT(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CBRT: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SQRT",
+   "href": "/docs/sdbql/functions/sqrt",
+   "summary": "Returns the square root of a number that is zero or positive.",
+   "summary_html": "Returns the square root of a number that is zero or positive."
+  },
+  {
+   "name": "POW",
+   "href": "/docs/sdbql/functions/pow",
+   "summary": "Raises a number to a power, or returns null when the result is not a finite number.",
+   "summary_html": "Raises a number to a power, or returns <code>null</code> when the result is not a finite number."
+  },
+  {
+   "name": "HYPOT",
+   "href": "/docs/sdbql/functions/hypot",
+   "summary": "Returns the square root of the sum of the squares of its arguments.",
+   "summary_html": "Returns the square root of the sum of the squares of its arguments."
+  },
+  {
+   "name": "PRODUCT",
+   "href": "/docs/sdbql/functions/product",
+   "summary": "Multiplies the numbers of an array together.",
+   "summary_html": "Multiplies the numbers of an array together."
+  }
+ ],
+ "prev": {
+  "name": "BIT_XOR",
+  "href": "/docs/sdbql/functions/bit_xor"
+ },
+ "next": {
+  "name": "CEIL",
+  "href": "/docs/sdbql/functions/ceil"
+ }
+}

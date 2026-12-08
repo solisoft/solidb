@@ -1,0 +1,114 @@
+{
+ "name": "RANK",
+ "slug": "rank",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": null,
+ "summary": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving gaps after them.",
+ "summary_html": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving gaps after them.",
+ "signatures": [
+  {
+   "text": "RANK() OVER (PARTITION BY …? ORDER BY …)",
+   "html": "<span class=\"sg-fn\">RANK</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-kw\">PARTITION</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "number",
+  "desc_html": "The rank, from <code>1</code>. Tied rows share it."
+ },
+ "description_html": "<p><code>RANK() OVER (ORDER BY …)</code> gives each row <code>1</code> plus the number of rows that come strictly before it in the window's order. Rows with the same <code>ORDER BY</code> value are peers and share a rank; the next row's rank skips the places they took: <code>1, 2, 2, 2, 5</code>. This is the ranking of a sports table.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/dense_rank\"><code>DENSE_RANK</code></a> gives <code>1, 2, 2, 2, 3</code> on the same rows, and <a class=\"ref\" href=\"/docs/sdbql/functions/row_number\"><code>ROW_NUMBER</code></a> <code>1, 2, 3, 4, 5</code>. <code>PARTITION BY</code> ranks each group of rows on its own.</p>\n<p>Without <code>ORDER BY</code>, every row is a peer of every other and gets rank <code>1</code>. Values are compared as <a href=\"/docs/sdbql/sort\">SORT</a> compares them, so <code>1</code> and <code>1.0</code> tie. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li><code>RANK</code> exists only with <code>OVER</code>: <code>RETURN RANK()</code> fails with <code>Unknown function: RANK</code>. Arguments and a frame are ignored.</li><li>With several <code>ORDER BY</code> keys, rows are peers only when every key is equal.</li><li>To keep the rows ranked up to <code>n</code>, rank in <code>QUALIFY</code> or in a <code>LET</code>: in a <code>FILTER</code>, a window function keeps no row.</li><li>On a columnar collection, <code>RANK</code> builds every row first; only <code>ROW_NUMBER</code> has a shortcut for the first rows of each partition.</li></ul>",
+ "examples": [
+  {
+   "title": "Ties: ROW_NUMBER, RANK and DENSE_RANK side by side",
+   "text_html": "<p>Ben, Chloé and Emma each have two orders and share rank 2. Dmitri comes fifth, not third.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer WITH COUNT INTO orders\n  SORT orders DESC, customer\n  RETURN {\n    customer,\n    orders,\n    row: ROW_NUMBER() OVER (ORDER BY orders DESC),\n    rank: RANK() OVER (ORDER BY orders DESC),\n    dense: DENSE_RANK() OVER (ORDER BY orders DESC)\n  }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"dense\": 1, \"orders\": 3, \"rank\": 1, \"row\": 1},\n  {\"customer\": \"ben\", \"dense\": 2, \"orders\": 2, \"rank\": 2, \"row\": 2},\n  {\"customer\": \"chloe\", \"dense\": 2, \"orders\": 2, \"rank\": 2, \"row\": 3},\n  {\"customer\": \"emma\", \"dense\": 2, \"orders\": 2, \"rank\": 2, \"row\": 4},\n  {\"customer\": \"dmitri\", \"dense\": 3, \"orders\": 1, \"rank\": 5, \"row\": 5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Books by stock, the out-of-stock ones tied first",
+   "text_html": "",
+   "query": "FOR b IN books\n  SORT b.stock, b.title\n  LIMIT 4\n  RETURN { title: b.title, stock: b.stock, rank: RANK() OVER (ORDER BY b.stock) }",
+   "bind": [],
+   "result": "[\n  {\"rank\": 1, \"stock\": 0, \"title\": \"Foundation\"},\n  {\"rank\": 1, \"stock\": 0, \"title\": \"The Selfish Gene\"},\n  {\"rank\": 3, \"stock\": 3, \"title\": \"SPQR\"},\n  {\"rank\": 4, \"stock\": 5, \"title\": \"Cosmos\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Price rank within each genre",
+   "text_html": "",
+   "query": "FOR b IN books\n  FILTER b.genre IN [\"fantasy\", \"science\"]\n  SORT b.genre, b.price DESC\n  RETURN {\n    genre: b.genre,\n    title: b.title,\n    rank: RANK() OVER (PARTITION BY b.genre ORDER BY b.price DESC)\n  }",
+   "bind": [],
+   "result": "[\n  {\"genre\": \"fantasy\", \"rank\": 1, \"title\": \"The Hobbit\"},\n  {\"genre\": \"fantasy\", \"rank\": 2, \"title\": \"A Wizard of Earthsea\"},\n  {\"genre\": \"science\", \"rank\": 1, \"title\": \"Cosmos\"},\n  {\"genre\": \"science\", \"rank\": 2, \"title\": \"The Selfish Gene\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Without ORDER BY, every row ranks first",
+   "text_html": "",
+   "query": "FOR c IN customers\n  SORT c.age\n  LIMIT 3\n  RETURN { name: c.name, rank: RANK() OVER () }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Emma Schmidt\", \"rank\": 1},\n  {\"name\": \"Chloé Lefèvre\", \"rank\": 1},\n  {\"name\": \"Ada Morel\", \"rank\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DENSE_RANK",
+   "href": "/docs/sdbql/functions/dense_rank",
+   "summary": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving no gaps.",
+   "summary_html": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving no gaps."
+  },
+  {
+   "name": "ROW_NUMBER",
+   "href": "/docs/sdbql/functions/row_number",
+   "summary": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row.",
+   "summary_html": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row."
+  },
+  {
+   "name": "PERCENT_RANK",
+   "href": "/docs/sdbql/functions/percent_rank",
+   "summary": "Returns the relative rank of each row in its partition, from 0 for the first to 1 for the last.",
+   "summary_html": "Returns the relative rank of each row in its partition, from 0 for the first to 1 for the last."
+  },
+  {
+   "name": "CUME_DIST",
+   "href": "/docs/sdbql/functions/cume_dist",
+   "summary": "Returns the share of the partition's rows that come before or tie with each row.",
+   "summary_html": "Returns the share of the partition's rows that come before or tie with each row."
+  }
+ ],
+ "prev": {
+  "name": "PERCENT_RANK",
+  "href": "/docs/sdbql/functions/percent_rank"
+ },
+ "next": {
+  "name": "ROW_NUMBER",
+  "href": "/docs/sdbql/functions/row_number"
+ }
+}

@@ -1,0 +1,100 @@
+name = "APPROX_PERCENTILE"
+category = "statistics"
+signature = "APPROX_PERCENTILE(values, p)"
+summary = "Returns a percentile of the numbers of an array, or an estimate of it over the rows of a group from a bounded sketch."
+forms = ["function", "aggregate"]
+since = "1.0.0"
+see_also = ["PERCENTILE", "APPROX_PERCENTILES", "MEDIAN", "APPROX_COUNT_DISTINCT"]
+
+description = '''
+Returns the value at rank `p` of the numbers in `values`, where `p` goes from `0` to `100`. The two forms do not work the same way, and only one of them approximates:
+
+- **Function**: `APPROX_PERCENTILE(array, p)` is exact, despite the name. It returns the number at position `ROUND(p / 100 × (n - 1))` of the `n` sorted numbers, always one of the values.
+- **Aggregate**: `COLLECT … AGGREGATE p95 = APPROX_PERCENTILE(r.ms, 95)` reads the same rank from a sketch. The numbers of a group are counted in buckets whose bounds grow by 2 % from one to the next, and the answer is the middle of the bucket the rank falls in: within 1 % of the true value. See [[collect]].
+
+What the aggregate buys is memory. A group keeps at most 2 × 2048 counters, however many rows it has, where [[PERCENTILE]] keeps every number until the group is complete. Speed is about the same. So take the sketch when groups hold millions of numbers or when there are very many groups, and the exact `PERCENTILE` whenever the numbers fit in memory, when the answer must be one of the stored values, or when you want an interpolated result.
+'''
+
+notes = '''
+- The rank is not the one `PERCENTILE` uses. On `[1, 2, 3, 4]` at `p = 50`, this function returns `3.0`, `PERCENTILE` (nearest rank) `2.0` and [[MEDIAN]] `2.5`. On large inputs the three agree closely.
+- The aggregate never returns a stored value as it is, not even at `p = 0` or `p = 100`: the largest of `1` and `3` comes back as `2.9742334234766927`. For the exact extremes use [[MIN]] and [[MAX]].
+- A relative error of 1 % is small on a response time and large on a timestamp: 1 % of `1700000000000` milliseconds is about 200 days.
+- `null`, text and booleans are skipped in both forms. With no number at all the result is `null`.
+- Unlike `PERCENTILE`, a bad rank is an error, not `null`: the function fails with `APPROX_PERCENTILE: p must be 0-100`, the aggregate with `APPROX_PERCENTILE: the rank is a number from 0 to 100`. In the aggregate, `p` is a constant or a bind variable.
+- The function form needs an array: `APPROX_PERCENTILE(null, 50)` fails with `APPROX_PERCENTILE expects an array`.
+- Sketches merge without loss, so the aggregate gives the same answer on one thread, in parallel scans, in `ROLLUP` subtotals and across shards.
+- The aggregate form exists since 3.3.0. There is no window form.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `r.ms`."
+
+[[params]]
+name = "p"
+type = "number"
+desc = "The percentile rank, from `0` to `100`."
+
+[returns]
+type = "number | null"
+desc = "The percentile, as a float: exact from the function, within 1 % from the aggregate. `null` when `values` holds no number."
+
+[[examples]]
+title = "The middle of five values"
+text = "As a function, the result is exact."
+query = '''
+RETURN APPROX_PERCENTILE([5, 1, 4, 2, 3], 50)
+'''
+result = '''
+3.0
+'''
+
+[[examples]]
+title = "Three answers to the middle of four values"
+text = "The three functions place the rank differently when it falls between two values."
+query = '''
+RETURN {
+  approx_percentile: APPROX_PERCENTILE([1, 2, 3, 4], 50),
+  percentile: PERCENTILE([1, 2, 3, 4], 50),
+  median: MEDIAN([1, 2, 3, 4])
+}
+'''
+result = '''
+{"approx_percentile": 3.0, "median": 2.5, "percentile": 2.0}
+'''
+
+[[examples]]
+title = "The sketch next to the exact percentile"
+text = "As an aggregate over a hundred thousand numbers. The estimate lies about 0.75 % above the exact value."
+query = '''
+FOR x IN 1..100000
+  COLLECT AGGREGATE sketch = APPROX_PERCENTILE(x, 99), exact = PERCENTILE(x, 99)
+  RETURN { sketch, exact }
+'''
+result = '''
+[
+  {"exact": 99000.0, "sketch": 99741.15779741167}
+]
+'''
+
+[[examples]]
+title = "The order value nine orders in ten stay under"
+text = "On the ten sample orders the sketch answers 32.14 where the stored value is 32.3. On so few rows the exact `PERCENTILE` is the right tool."
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE sketch = APPROX_PERCENTILE(o.total, 90), exact = PERCENTILE(o.total, 90)
+  RETURN { sketch, exact }
+'''
+result = '''
+[
+  {"exact": 32.3, "sketch": 32.13885296950341}
+]
+'''
+
+[[examples]]
+title = "A rank above 100"
+query = '''
+RETURN APPROX_PERCENTILE([1, 2, 3], 150)
+'''
+error = "Query execution error: APPROX_PERCENTILE: p must be 0-100"

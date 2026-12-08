@@ -1,0 +1,105 @@
+{
+ "name": "IS_STRING",
+ "slug": "is_string",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns true when the value is text, empty text included.",
+ "summary_html": "Returns true when the value is text, empty text included.",
+ "signatures": [
+  {
+   "text": "IS_STRING(value)",
+   "html": "<span class=\"sg-fn\">IS_STRING</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  }
+ ],
+ "returns": {
+  "type": "bool",
+  "desc_html": "<code>true</code> when <code>value</code> is a string."
+ },
+ "description_html": "<p>Returns <code>true</code> for any text, whatever it holds: <code>\"\"</code>, <code>\"   \"</code>, <code>\"12\"</code>, <code>\"2024-11-04\"</code>. Every other value gives <code>false</code>.</p>\n<p>Text functions such as <a class=\"ref\" href=\"/docs/sdbql/functions/pad_left\"><code>PAD_LEFT</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/trim\"><code>TRIM</code></a> refuse a number, so <code>IS_STRING</code> is the guard to put before them when a field may hold either. To make text out of any value instead, use <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a>.</p>\n<p>Empty text is still text. To ask whether text holds something, use <a class=\"ref\" href=\"/docs/sdbql/functions/is_blank\"><code>IS_BLANK</code></a>.</p>",
+ "notes_html": "<ul><li>Exactly one argument: <code>IS_STRING()</code> fails with <code>IS_STRING requires 1 argument(s)</code>.</li><li>A date stored as ISO 8601 is text; <a class=\"ref\" href=\"/docs/sdbql/functions/is_date\"><code>IS_DATE</code></a> tells whether the text reads as a date.</li></ul>",
+ "examples": [
+  {
+   "title": "Empty text is text; a number is not",
+   "text_html": "",
+   "query": "RETURN [IS_STRING(\"abc\"), IS_STRING(\"\"), IS_STRING(\"12\"), IS_STRING(12), IS_STRING(null)]",
+   "bind": [],
+   "result": "[true, true, true, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Guard a text function",
+   "text_html": "<p>Values that are not text are converted first, so <code>PAD_LEFT</code> never sees a number. <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> turns <code>null</code> into empty text, which pads to zeros: filter nulls out first if they mean \"no reference\".</p>",
+   "query": "FOR ref IN [\"42\", 7, null]\n  RETURN IS_STRING(ref) ? PAD_LEFT(ref, 5, \"0\") : PAD_LEFT(TO_STRING(ref), 5, \"0\")",
+   "bind": [],
+   "result": "[\"00042\", \"00007\", \"00000\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers with an email address",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER IS_STRING(c.email)\n  SORT c._key\n  RETURN c._key",
+   "bind": [],
+   "result": "[\"ada\", \"ben\", \"chloe\", \"dmitri\", \"emma\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_BLANK",
+   "href": "/docs/sdbql/functions/is_blank",
+   "summary": "Returns true for null and for text that is empty or holds only whitespace.",
+   "summary_html": "Returns true for null and for text that is empty or holds only whitespace."
+  },
+  {
+   "name": "TO_STRING",
+   "href": "/docs/sdbql/functions/to_string",
+   "summary": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON.",
+   "summary_html": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON."
+  },
+  {
+   "name": "TYPENAME",
+   "href": "/docs/sdbql/functions/typename",
+   "summary": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+   "summary_html": "Returns the JSON type of a value as text: null, bool, number, string, array or object."
+  },
+  {
+   "name": "IS_NUMBER",
+   "href": "/docs/sdbql/functions/is_number",
+   "summary": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included.",
+   "summary_html": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included."
+  }
+ ],
+ "prev": {
+  "name": "IS_OBJECT",
+  "href": "/docs/sdbql/functions/is_object"
+ },
+ "next": {
+  "name": "TO_ARRAY",
+  "href": "/docs/sdbql/functions/to_array"
+ }
+}

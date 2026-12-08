@@ -1,0 +1,102 @@
+name = "FLATTEN"
+category = "array"
+signature = "FLATTEN(array, depth?)"
+summary = "Replaces the arrays inside an array by their members, down to a given depth."
+see_also = ["FLAT_MAP", "UNIQUE", "APPEND", "COMPACT", "CHUNK"]
+
+description = '''
+Returns a new array in which every member of `array` that is itself an array has been replaced by its own members, in place and in order. Members that are not arrays are copied as they are.
+
+`depth` says how many levels of nesting to open. With the default, `1`, the arrays directly inside `array` are opened and what they hold is left alone. `2` opens those as well, and so on; a depth larger than the nesting flattens everything. `0` returns the array unchanged.
+
+Reach for it when a subquery returns one array per row and you want one list: every tag of every customer, every line of every order. `FLATTEN(FOR … RETURN doc.items)` is the usual shape. When the inner arrays have to be computed from each member first, [[FLAT_MAP]] does both steps in one call.
+'''
+
+notes = '''
+- `array` must be an array. `FLATTEN(null)` fails with `FLATTEN: first argument must be an array`; it does not give `null`.
+- A member that is `null` stays in the result as `null`, while a member that is an empty array adds nothing. A document whose attribute is `null` therefore leaves a `null` in the flattened list. Write `doc.tags ?? []` in the subquery, or pass the result through [[COMPACT]].
+- Objects are never opened, even when their attributes hold arrays.
+- A `depth` that is not a whole number (`"2"`, `2.5`, `null`) is ignored and `1` is used. A negative `depth` counts as `0`.
+- Arguments after `depth` are accepted and ignored.
+- The expansion `array[**]` flattens one level, as `FLATTEN(array)` does.
+- `FLATTEN` keeps repeated values. Wrap it in [[UNIQUE]] to keep each value once.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to flatten. Its members can be of any type; only those that are arrays are opened."
+
+[[params]]
+name = "depth"
+type = "number"
+optional = true
+default = "1"
+desc = "How many levels of nested arrays to open. `0` opens none."
+
+[returns]
+type = "array"
+desc = "A new array. Never `null`: a first argument that is not an array fails the query."
+
+[[examples]]
+title = "One list out of nested arrays"
+text = "The arrays inside are opened; `4`, which is not an array, is copied."
+query = '''
+RETURN FLATTEN([[1, 2], [3], 4])
+'''
+result = '''
+[1, 2, 3, 4]
+'''
+
+[[examples]]
+title = "How deep to go"
+text = "The default opens one level. A depth larger than the nesting opens everything."
+query = '''
+LET nested = [1, [2, [3, [4]]]]
+RETURN {
+  depth_0: FLATTEN(nested, 0),
+  depth_1: FLATTEN(nested),
+  depth_2: FLATTEN(nested, 2),
+  depth_9: FLATTEN(nested, 9)
+}
+'''
+result = '''
+{
+  "depth_0": [1, [2, [3, [4]]]],
+  "depth_1": [1, 2, [3, [4]]],
+  "depth_2": [1, 2, 3, [4]],
+  "depth_9": [1, 2, 3, 4]
+}
+'''
+
+[[examples]]
+title = "Everything Ada ordered"
+text = "The subquery returns one array of skus per order. `FLATTEN` makes one list of them, in the order of the orders. The bookmark is there twice, once for each order that holds it."
+query = '''
+RETURN FLATTEN(
+  FOR o IN orders
+    FILTER o.customer == "ada"
+    SORT o.placed_at
+    RETURN o.items[*].sku
+)
+'''
+result = '''
+["dune", "foundation", "earthsea", "bookmark", "sapiens", "bookmark"]
+'''
+
+[[examples]]
+title = "The tags customers use, and the null that stays"
+text = "Dmitri's `tags` are an empty array and add nothing. Farid's are `null`, and that `null` is still in the list. `RETURN c.tags ?? []` in the subquery would leave it out."
+query = '''
+RETURN UNIQUE(FLATTEN(FOR c IN customers SORT c._key RETURN c.tags))
+'''
+result = '''
+["vip", "newsletter", "student", null]
+'''
+
+[[examples]]
+title = "null is not an empty array"
+query = '''
+RETURN FLATTEN(null)
+'''
+error = "Query execution error: FLATTEN: first argument must be an array"

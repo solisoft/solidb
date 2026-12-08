@@ -1,0 +1,108 @@
+{
+ "name": "IPV4_FROM_NUMBER",
+ "slug": "ipv4_from_number",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the dotted IPv4 address that a 32-bit number stands for.",
+ "summary_html": "Returns the dotted IPv4 address that a 32-bit number stands for.",
+ "signatures": [
+  {
+   "text": "IPV4_FROM_NUMBER(number)",
+   "html": "<span class=\"sg-fn\">IPV4_FROM_NUMBER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A whole number from 0 to 4294967295."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The address in dotted form. <code>null</code> when <code>number</code> is not a whole number from 0 to 4294967295."
+ },
+ "description_html": "<p>Writes an integer from 0 to 4294967295 as the IPv4 address <code>a.b.c.d</code>, the highest byte first: <code>2130706433</code> is <code>127.0.0.1</code>. It is the reverse of <a class=\"ref\" href=\"/docs/sdbql/functions/ipv4_to_number\"><code>IPV4_TO_NUMBER</code></a>.</p>\n<p>Use it to show addresses that are stored as numbers, or to get an address back after arithmetic: the next address is the number plus one, the network address is the number masked with <a class=\"ref\" href=\"/docs/sdbql/functions/bit_and\"><code>BIT_AND</code></a>.</p>\n<p>A value that is not such an integer gives <code>null</code>: a negative number, one above 4294967295, one with a fraction, and text, even text made of digits.</p>",
+ "notes_html": "<ul><li><code>null</code>, text, a boolean, an array or an object gives <code>null</code>, never an error. A number held as text must go through <a class=\"ref\" href=\"/docs/sdbql/functions/to_number\"><code>TO_NUMBER</code></a> first.</li><li>A decimal with no fraction is accepted: <code>2130706433.0</code> gives <code>\"127.0.0.1\"</code>.</li><li>Nothing wraps around: <code>4294967295 + 1</code> is out of range and gives <code>null</code>.</li><li>It takes exactly one argument; otherwise the query fails with <code>IPV4_FROM_NUMBER requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "One number as an address",
+   "text_html": "",
+   "query": "RETURN IPV4_FROM_NUMBER(2130706433)",
+   "bind": [],
+   "result": "\"127.0.0.1\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Show a log that stores addresses as numbers",
+   "text_html": "<p>The rows are written in the query; a collection works the same way. The third value is one past the last address.</p>",
+   "query": "LET hits = [\n  { ip: 3405803785, requests: 3 },\n  { ip: 167838211, requests: 12 },\n  { ip: 4294967296, requests: 1 }\n]\nFOR h IN hits\n  RETURN { ip: IPV4_FROM_NUMBER(h.ip), requests: h.requests }",
+   "bind": [],
+   "result": "[\n  {\"ip\": \"203.0.113.9\", \"requests\": 3},\n  {\"ip\": \"10.1.2.3\", \"requests\": 12},\n  {\"ip\": null, \"requests\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The addresses that follow one",
+   "text_html": "<p>Adding to the number carries into the next byte, which adding to the text could not do.</p>",
+   "query": "LET start = IPV4_TO_NUMBER(\"192.168.1.254\")\nFOR i IN 0..3\n  RETURN IPV4_FROM_NUMBER(start + i)",
+   "bind": [],
+   "result": "[\"192.168.1.254\", \"192.168.1.255\", \"192.168.2.0\", \"192.168.2.1\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Out of range, a fraction, and digits held as text",
+   "text_html": "",
+   "query": "RETURN {\n  negative: IPV4_FROM_NUMBER(-1),\n  fraction: IPV4_FROM_NUMBER(1.5),\n  text: IPV4_FROM_NUMBER(\"2130706433\"),\n  converted: IPV4_FROM_NUMBER(TO_NUMBER(\"2130706433\")),\n  missing: IPV4_FROM_NUMBER(null)\n}",
+   "bind": [],
+   "result": "{\n  \"converted\": \"127.0.0.1\",\n  \"fraction\": null,\n  \"missing\": null,\n  \"negative\": null,\n  \"text\": null\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IPV4_TO_NUMBER",
+   "href": "/docs/sdbql/functions/ipv4_to_number",
+   "summary": "Returns the 32-bit number of an IPv4 address written in dotted form.",
+   "summary_html": "Returns the 32-bit number of an IPv4 address written in dotted form."
+  },
+  {
+   "name": "IS_IPV4",
+   "href": "/docs/sdbql/functions/is_ipv4",
+   "summary": "Tells whether a value is text holding one IPv4 address in dotted form.",
+   "summary_html": "Tells whether a value is text holding one IPv4 address in dotted form."
+  },
+  {
+   "name": "CIDR_CONTAINS",
+   "href": "/docs/sdbql/functions/cidr_contains",
+   "summary": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several.",
+   "summary_html": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several."
+  }
+ ],
+ "prev": {
+  "name": "CIDR_CONTAINS",
+  "href": "/docs/sdbql/functions/cidr_contains"
+ },
+ "next": {
+  "name": "IPV4_TO_NUMBER",
+  "href": "/docs/sdbql/functions/ipv4_to_number"
+ }
+}

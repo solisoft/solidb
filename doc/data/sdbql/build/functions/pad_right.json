@@ -1,0 +1,132 @@
+{
+ "name": "PAD_RIGHT",
+ "slug": "pad_right",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Pads text on the right until it is length characters long.",
+ "summary_html": "Pads text on the right until it is <code>length</code> characters long.",
+ "signatures": [
+  {
+   "text": "PAD_RIGHT(text, length, pad?)",
+   "html": "<span class=\"sg-fn\">PAD_RIGHT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"length\">length</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"pad\">pad</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "RPAD"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to pad. A number is refused: convert it first with <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a>."
+  },
+  {
+   "name": "length",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The length to reach, counted in characters, not bytes."
+  },
+  {
+   "name": "pad",
+   "type": "string",
+   "optional": true,
+   "default": "\" \"",
+   "desc_html": "What to fill with. A pad of several characters is repeated and cut to fit."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The padded text, or <code>null</code> when <code>text</code> or <code>length</code> is <code>null</code>."
+ },
+ "description_html": "<p>Adds <code>pad</code> after <code>text</code>, repeating it as many times as needed, until the result has <code>length</code> characters. Text that is already that long, or longer, comes back unchanged: <code>PAD_RIGHT</code> never cuts.</p>\n<p>Use it to line values up in a fixed-width column, with the text on the left and the filling on the right. To line numbers up on their last digit, pad on the other side with <a class=\"ref\" href=\"/docs/sdbql/functions/pad_left\"><code>PAD_LEFT</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> or <code>length</code> gives <code>null</code>.</li><li>An empty <code>pad</code> leaves the text as it is.</li><li>A <code>pad</code> that is not text, such as a number or <code>null</code>, is ignored: the space is used.</li><li>The result is capped at 1 MiB; past that the query fails with <code>PAD: result would exceed 1 MiB</code>.</li><li>To bring longer text down to <code>length</code> as well, cut it first with <a class=\"ref\" href=\"/docs/sdbql/functions/left\"><code>LEFT</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/truncate_text\"><code>TRUNCATE_TEXT</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Fill the end of a label with dots",
+   "text_html": "",
+   "query": "RETURN PAD_RIGHT(\"Total\", 12, \".\")",
+   "bind": [],
+   "result": "\"Total.......\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A price list in fixed-width columns",
+   "text_html": "<p>Titles are padded on the right, prices on the left with <a class=\"ref\" href=\"/docs/sdbql/functions/pad_left\"><code>PAD_LEFT</code></a>, so that every line is 28 characters long.</p>",
+   "query": "FOR b IN books\n  SORT b.title\n  LIMIT 4\n  RETURN CONCAT(PAD_RIGHT(b.title, 22, \".\"), \" \", PAD_LEFT(NUMBER_FORMAT(b.price, 2), 5))",
+   "bind": [],
+   "result": "[\n  \"A Wizard of Earthsea..  8.90\",\n  \"Cosmos................ 11.90\",\n  \"Dune.................. 12.90\",\n  \"Foundation............  9.50\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A pad of several characters, and text that is already long enough",
+   "text_html": "",
+   "query": "RETURN [PAD_RIGHT(\"7\", 6, \"ab\"), PAD_RIGHT(\"abcdef\", 3, \"0\"), PAD_RIGHT(\"é\", 3, \"*\")]",
+   "bind": [],
+   "result": "[\"7ababa\", \"abcdef\", \"é**\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN PAD_RIGHT(42, 5, \"0\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: PAD_RIGHT: argument 1 must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PAD_LEFT",
+   "href": "/docs/sdbql/functions/pad_left",
+   "summary": "Pads text on the left until it is length characters long.",
+   "summary_html": "Pads text on the left until it is <code>length</code> characters long."
+  },
+  {
+   "name": "REPEAT",
+   "href": "/docs/sdbql/functions/repeat",
+   "summary": "Returns a text written count times in a row, with an optional separator between the copies.",
+   "summary_html": "Returns a text written <code>count</code> times in a row, with an optional separator between the copies."
+  },
+  {
+   "name": "TRUNCATE_TEXT",
+   "href": "/docs/sdbql/functions/truncate_text",
+   "summary": "Shortens a text to at most length characters and marks the cut with a suffix.",
+   "summary_html": "Shortens a text to at most <code>length</code> characters and marks the cut with a suffix."
+  },
+  {
+   "name": "RTRIM",
+   "href": "/docs/sdbql/functions/rtrim",
+   "summary": "Removes whitespace, or the characters you name, from the end of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from the end of a text."
+  }
+ ],
+ "prev": {
+  "name": "PAD_LEFT",
+  "href": "/docs/sdbql/functions/pad_left"
+ },
+ "next": {
+  "name": "REGEX_COUNT",
+  "href": "/docs/sdbql/functions/regex_count"
+ }
+}

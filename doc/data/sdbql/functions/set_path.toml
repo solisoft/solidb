@@ -1,0 +1,106 @@
+name = "SET_PATH"
+category = "object"
+signature = "SET_PATH(object, path, value)"
+summary = "Returns a copy of an object with one nested value set, creating the levels that are missing."
+since = "1.2.2"
+see_also = ["UNSET_PATH", "GET", "DEEP_MERGE", "MERGE", "JSON_PATCH"]
+
+description = '''
+Returns `object` with `value` written at `path`. The original is not changed. `path` is a dotted string like [[GET]]'s (`"address.zip"`, `"items.0.qty"`), or an array of segments (`["meta", "v1.2"]`) for keys that hold a dot.
+
+A level that is missing, or that holds `null`, is created as an object. A segment that meets an array must be a position in it: an existing position is replaced, and the position equal to the array's length appends. A missing level is never created as an array: `SET_PATH({}, "list.0", "x")` gives `{list: {"0": "x"}}`.
+
+Its main use is in [[update]]. `UPDATE doc WITH { address: { zip: "69002" } }` replaces the whole `address`, and an array in the patch replaces the whole array. `SET_PATH` builds the nested value with one thing changed, so the rest is kept.
+'''
+
+notes = '''
+- `null` for `object` starts from an empty object: `SET_PATH(null, "a", 1)` is `{a: 1}`.
+- Walking through text, a number or a boolean is an error, not an overwrite: `SET_PATH: 'address' is a string, not an object or array`.
+- A position past the end of an array, or a segment that is not a number where an array stands, fails with `SET_PATH: 'tags.5' is not an index into an array of length 2`. Negative positions are refused.
+- Setting `null` keeps the key, with the value `null`. To remove it, use [[UNSET_PATH]].
+- `object` may be an array: `SET_PATH([1, 2], "0", 9)` is `[9, 2]`.
+- An empty path fails with `SET_PATH: path is empty`; a path that is neither a string nor an array with `SET_PATH: path must be a string or an array`. Segments of an array path are strings or non-negative whole numbers.
+- To set several nested values at once, [[DEEP_MERGE]] with a partial object is shorter, as long as no array is involved.
+'''
+
+[[params]]
+name = "object"
+type = "object | array | null"
+desc = "The value to copy and change."
+
+[[params]]
+name = "path"
+type = "string | array"
+desc = "Where to write: keys and array positions separated by dots, or an array of segments."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to write there."
+
+[returns]
+type = "object | array"
+desc = "The changed copy. Never `null`."
+
+[[examples]]
+title = "Add a field inside a nested object"
+query = '''
+RETURN SET_PATH({ name: "Ada", address: { city: "Lyon" } }, "address.zip", "69002")
+'''
+result = '''
+{"address": {"city": "Lyon", "zip": "69002"}, "name": "Ada"}
+'''
+
+[[examples]]
+title = "Change one line of an order in an UPDATE"
+text = "The patch is the whole `items` array with the quantity of its second line changed. The other lines, and the other fields of that line, stay as they were."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o1"
+  UPDATE o WITH { items: SET_PATH(o.items, "1.qty", 2) } IN orders
+  RETURN NEW.items[1]
+'''
+result = '''
+[
+  {"price": 9.5, "qty": 2, "sku": "foundation"}
+]
+'''
+
+[[examples]]
+title = "In an array: replace a position, or append at the end"
+query = '''
+LET doc = { tags: ["a", "b"] }
+RETURN { replaced: SET_PATH(doc, "tags.1", "z"), appended: SET_PATH(doc, "tags.2", "c") }
+'''
+result = '''
+{"appended": {"tags": ["a", "b", "c"]}, "replaced": {"tags": ["a", "z"]}}
+'''
+
+[[examples]]
+title = "Missing levels, null levels, and a key that holds a dot"
+text = "Levels are created as objects, also where the segment is a number."
+query = '''
+RETURN {
+  deep: SET_PATH({}, "a.b.c", 1),
+  from_null: SET_PATH(null, "a", 1),
+  through_null: SET_PATH({ a: null }, "a.b", 1),
+  not_an_array: SET_PATH({}, "list.0", "x"),
+  dotted_key: SET_PATH({ meta: {} }, ["meta", "v1.2"], true)
+}
+'''
+result = '''
+{
+  "deep": {"a": {"b": {"c": 1}}},
+  "dotted_key": {"meta": {"v1.2": true}},
+  "from_null": {"a": 1},
+  "not_an_array": {"list": {"0": "x"}},
+  "through_null": {"a": {"b": 1}}
+}
+'''
+
+[[examples]]
+title = "The path goes through text"
+query = '''
+RETURN SET_PATH({ address: "Lyon" }, "address.city", "Paris")
+'''
+error = "Query execution error: SET_PATH: 'address' is a string, not an object or array"

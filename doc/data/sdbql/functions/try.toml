@@ -1,0 +1,96 @@
+name = "TRY"
+category = "logic"
+signature = "TRY(expression, fallback?)"
+summary = "Evaluates an expression and returns `fallback`, or null, when it fails, instead of stopping the query."
+since = "1.2.2"
+see_also = ["ASSERT", "IF", "COALESCE", "SAFE_DIV"]
+
+description = '''
+Returns the value of `expression`. If evaluating it raises an error, `TRY` returns `fallback` instead, or `null` without one, and the query goes on. One row that a function cannot read no longer aborts the whole query.
+
+`fallback` is evaluated only when `expression` fails. A failure in `fallback` itself is not caught.
+
+What is caught: the errors of the expression's own values. A function given an argument of the wrong type, a date it cannot read, an [[ASSERT]] that fails, a subquery whose rows fail one of those. What is not caught, and still stops the query: a collection that does not exist, a permission refused, the query's timeout and the limit on intermediate rows.
+'''
+
+notes = '''
+- A mistake in the query is an error like any other and is caught too: a misspelt function name (`TRY(UPPR(x), "-")` returns `"-"`) or a bind variable that was not sent. Run the expression once without `TRY` while writing it.
+- Many functions do not fail on bad input and so give `TRY` nothing to catch: [[JSON_PARSE]] of bad JSON, `1 / 0` and [[DOCUMENT]] of a missing key return `null`, [[TO_NUMBER]] of text that is not a number returns `0`. Test their results instead.
+- One or two arguments: `TRY()` fails with `TRY requires 1-2 arguments: expression, [fallback]`.
+- It cannot be called through [[CALL]] or [[APPLY]]: `CALL("TRY", 1)` fails with `Unknown function: TRY`.
+'''
+
+[[params]]
+name = "expression"
+type = "any"
+desc = "The expression to evaluate. Write it inline: it is evaluated inside `TRY`."
+
+[[params]]
+name = "fallback"
+type = "any"
+optional = true
+default = "null"
+desc = "What to return when `expression` fails. Evaluated only then."
+
+[returns]
+type = "any"
+desc = "The value of `expression`, or `fallback` when it fails (`null` without one)."
+
+[[examples]]
+title = "Dates that cannot be read"
+text = "The second value is not a date the date functions know. Without `TRY`, it would fail the whole query."
+query = '''
+FOR v IN ["2024-11-04", "4/11/2024", null, 1700000000000]
+  RETURN {v, next_day: TRY(DATE_ADD(v, 1, "day"), "unreadable")}
+'''
+result = '''
+[
+  {"next_day": "2024-11-05T00:00:00.000Z", "v": "2024-11-04"},
+  {"next_day": "unreadable", "v": "4/11/2024"},
+  {"next_day": null, "v": null},
+  {"next_day": "2023-11-15T22:13:20.000Z", "v": 1700000000000}
+]
+'''
+
+[[examples]]
+title = "A failed ASSERT, caught"
+query = '''
+FOR o IN orders
+  FILTER o.customer == "ada"
+  SORT o._key
+  RETURN {order: o._key, checked: TRY(ASSERT(o.total >= 1, "below the minimum"), false)}
+'''
+result = '''
+[
+  {"checked": true, "order": "o1"},
+  {"checked": true, "order": "o2"},
+  {"checked": false, "order": "o9"}
+]
+'''
+
+[[examples]]
+title = "Without a fallback, null"
+query = '''
+RETURN [TRY(PAD_LEFT(42, 5, "0")), TRY(PAD_LEFT("42", 5, "0"))]
+'''
+result = '''
+[null, "00042"]
+'''
+
+[[examples]]
+title = "A misspelt function is caught too"
+text = "`UPPR` does not exist. The fallback hides the mistake."
+query = '''
+RETURN TRY(UPPR("dune"), "fallback")
+'''
+result = '''
+"fallback"
+'''
+
+[[examples]]
+title = "A missing collection is not caught"
+text = "The server answers 404 `CollectionNotFound`, whose message is the name of the collection."
+query = '''
+RETURN TRY(LENGTH(FOR x IN no_such_collection RETURN x), 0)
+'''
+error = "no_such_collection"

@@ -1,0 +1,76 @@
+name = "DOUBLE_METAPHONE"
+category = "matching"
+signature = "DOUBLE_METAPHONE(text)"
+summary = "Returns an array of two phonetic codes for a word, a primary and a secondary one."
+see_also = ["METAPHONE", "SOUNDEX", "NYSIIS", "COLOGNE"]
+
+description = '''
+Returns `[primary, secondary]`, two codes for the sound of `text`. In SoliDB 3.4.0 both hold the [[METAPHONE]] code of the word: the secondary code is always equal to the primary one. Names that the Double Metaphone algorithm gives a second pronunciation, such as `Schmidt` or `Jose`, get the same code twice here.
+
+The function gives queries the shape Double Metaphone has elsewhere: compare the primary codes with `DOUBLE_METAPHONE(a)[0] == DOUBLE_METAPHONE(b)[0]`, or ask whether a code is `IN` the array. The matches are those of [[METAPHONE]], which returns the code as a plain string and is the simpler call.
+
+The rules are those of [[METAPHONE]]: English spelling, letters `a` to `z` only, the whole text as one word, six letters at most.
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, not an array. So does a call with no argument.
+- Text without a letter from `a` to `z` gives `["", ""]`.
+- Accented letters are dropped: run [[UNACCENT]] first.
+- Case does not count.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The word to encode, read as a single word."
+
+[returns]
+type = "array | null"
+desc = "An array of two strings, `[primary, secondary]`, the second equal to the first. `null` when `text` is not a string."
+
+[[examples]]
+title = "The two codes of a name"
+query = '''
+RETURN DOUBLE_METAPHONE("Smith")
+'''
+result = '''
+["SM0", "SM0"]
+'''
+
+[[examples]]
+title = "The secondary code repeats the primary one"
+text = "Three names with two pronunciations each. Both entries are the [[METAPHONE]] code."
+query = '''
+FOR name IN ["Schmidt", "Jose", "Michael"]
+  RETURN { name, codes: DOUBLE_METAPHONE(name), metaphone: METAPHONE(name) }
+'''
+result = '''
+[
+  {"codes": ["SXMTT", "SXMTT"], "metaphone": "SXMTT", "name": "Schmidt"},
+  {"codes": ["JS", "JS"], "metaphone": "JS", "name": "Jose"},
+  {"codes": ["MXL", "MXL"], "metaphone": "MXL", "name": "Michael"}
+]
+'''
+
+[[examples]]
+title = "Find a customer by the primary code of a last name"
+query = '''
+FOR c IN customers
+  LET last_name = LAST(SPLIT(c.name, " "))
+  FILTER DOUBLE_METAPHONE(last_name)[0] == DOUBLE_METAPHONE(@heard)[0]
+  RETURN c.name
+'''
+bind = '{"heard": "Petroff"}'
+result = '''
+["Dmitri Petrov"]
+'''
+
+[[examples]]
+title = "What is not text, and text without letters"
+text = "`null` and a number give `null`, so `[0]` on the result is `null` too. A string without letters gives two empty codes."
+query = '''
+RETURN [DOUBLE_METAPHONE(null), DOUBLE_METAPHONE(42), DOUBLE_METAPHONE("42")]
+'''
+result = '''
+[null, null, ["", ""]]
+'''

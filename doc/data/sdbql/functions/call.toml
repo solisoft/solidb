@@ -1,0 +1,90 @@
+name = "CALL"
+category = "lambda"
+signature = "CALL(name, argument…)"
+summary = "Calls a function chosen by name, with the arguments that follow the name."
+since = "1.0.0"
+see_also = ["APPLY", "MAP", "TRY", "IF"]
+
+description = '''
+Calls the function called `name` with the remaining arguments, and returns what that function returns. `CALL("SUBSTRING", "hello", 0, 2)` is `SUBSTRING("hello", 0, 2)`. The name is not case-sensitive.
+
+Use it when the function is decided as the query runs: its name comes from a bind variable, a document, a list of names to try. When the arguments themselves are an array to spread, [[APPLY]] takes them as one array.
+
+Only functions that are called with values can be reached this way. Those that take a function, such as [[MAP]] or [[FILTER]], cannot: a [[lambdas|lambda]] is not a value and cannot be passed through `CALL`. Neither can window functions.
+'''
+
+notes = '''
+- Every argument is evaluated before the call. `IF` and `COALESCE` written directly evaluate only the branch they need; through `CALL` all of them are computed, and an error in a branch that would not have run fails the query.
+- Functions that change the state of the server are refused: `CREATE_VIEW`, `DROP_VIEW`, `CREATE_GRAPH`, `DROP_GRAPH`, and `ROW_POLICY` when it sets a policy. The message is `APPLY/CALL cannot invoke DROP_VIEW, which changes server state; call it directly`.
+- When `name` is anything but text written in the query (a variable, a bind variable, an expression), the server cannot know in advance what will run and treats the whole query as a write: it then needs write permission on the database.
+- `name` must be text: `null` or a number fails with `CALL: name must be a string`. A name that is not a function fails with `Unknown function: NOPE`. Spaces around the name are not trimmed.
+- With a lambda among the arguments the call is read as a function that takes one, and fails with `CALL expects an array as first argument, got String("MAP")`.
+- `CALL` and `APPLY` can call each other up to 8 levels deep; past that the query fails with `APPLY/CALL recursion limit (8)`.
+'''
+
+[[params]]
+name = "name"
+type = "string"
+desc = "The name of the function to call, in any case."
+
+[[params]]
+name = "argument"
+type = "any"
+optional = true
+desc = "The arguments of that function, in order. As many as it takes."
+
+[returns]
+type = "any"
+desc = "Whatever the function called returns."
+
+[[examples]]
+title = "Three calls by name"
+text = "One argument, three arguments, none."
+query = '''
+RETURN [CALL("UPPER", "dune"), CALL("SUBSTRING", "hello world", 0, 5), CALL("PI")]
+'''
+result = '''
+["DUNE", "hello", 3.141592653589793]
+'''
+
+[[examples]]
+title = "A list of functions to try on one value"
+query = '''
+FOR fn IN ["UPPER", "LOWER", "REVERSE", "LENGTH"]
+  RETURN { fn, result: CALL(fn, "Dune") }
+'''
+result = '''
+[
+  {"fn": "UPPER", "result": "DUNE"},
+  {"fn": "LOWER", "result": "dune"},
+  {"fn": "REVERSE", "result": "enuD"},
+  {"fn": "LENGTH", "result": 4}
+]
+'''
+
+[[examples]]
+title = "A statistic chosen by the caller"
+text = "The name comes in as a bind variable; the totals of the paid orders are its one argument."
+query = '''
+LET totals = (FOR o IN orders FILTER o.status == "paid" RETURN o.total)
+RETURN { stat: @stat, value: CALL(@stat, totals) }
+'''
+bind = '{"stat": "MAX"}'
+result = '''
+{"stat": "MAX", "value": 47.6}
+'''
+
+[[examples]]
+title = "Every argument is computed first"
+text = "`IF(true, 1, UPPER(1))` returns `1` and never looks at its last argument. Through `CALL` that argument is evaluated, and fails."
+query = '''
+RETURN CALL("IF", true, 1, UPPER(1))
+'''
+error = "Query execution error: UPPER: argument 1 must be a string"
+
+[[examples]]
+title = "A lambda cannot go through CALL"
+query = '''
+RETURN CALL("MAP", [1, 2], x -> x * 2)
+'''
+error = "Query execution error: CALL expects an array as first argument, got String(\"MAP\")"

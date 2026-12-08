@@ -1,0 +1,142 @@
+{
+ "name": "DEC_CMP",
+ "slug": "dec_cmp",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function"
+ ],
+ "since": "3.2.0",
+ "summary": "Compares two decimals written as text by value and returns -1, 0 or 1.",
+ "summary_html": "Compares two decimals written as text by value and returns -1, 0 or 1.",
+ "signatures": [
+  {
+   "text": "DEC_CMP(a, b)",
+   "html": "<span class=\"sg-fn\">DEC_CMP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first decimal: text such as <code>\"19.90\"</code>, or an integer."
+  },
+  {
+   "name": "b",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to compare it with."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "<code>-1</code>, <code>0</code> or <code>1</code>, an integer. <code>null</code> when <code>a</code> or <code>b</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>-1</code> when <code>a</code> is smaller than <code>b</code>, <code>0</code> when they are equal and <code>1</code> when <code>a</code> is larger. Both are decimals written as text (<code>\"19.90\"</code>) or integers, and they are compared as numbers: <code>\"2.50\"</code> and <code>\"2.5\"</code> are equal, and <code>\"9.00\"</code> is smaller than <code>\"100.00\"</code>.</p>\n<p>The comparison operators do not do that on text. <code>&lt;</code>, <code>&gt;</code> and <code>==</code> compare the characters, so <code>\"10\" &lt; \"9.99\"</code> is true and <code>\"2.50\" == \"2.5\"</code> is false. Whenever an amount is kept as decimal text, compare it with <code>DEC_CMP</code> and test the result: <code>FILTER DEC_CMP(o.amount, \"20\") &gt;= 0</code> keeps the amounts of 20 and more.</p>\n<p><code>DEC_CMP</code> answers for one pair. To sort rows by a decimal, or to filter a range with an index, use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_key\"><code>DEC_KEY</code></a>. For the smallest or largest of a set, use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_min\"><code>DEC_MIN</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/dec_max\"><code>DEC_MAX</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>a</code> or <code>b</code> gives <code>null</code>.</li><li>In a <code>FILTER</code>, <code>null</code> is smaller than any number: <code>DEC_CMP(doc.amount, \"1\") &lt;= 0</code> is true for a document whose <code>amount</code> is <code>null</code> or missing. Test <code>== -1</code> for \"smaller than\", or filter the <code>null</code> amounts out first.</li><li>A float is refused, even a whole one: <code>RETURN DEC_CMP(\"1\", 1.0)</code> fails with <code>1.0 is a float, which holds no exact decimal</code>. So is text that is not a decimal. To compare with a stored float, pass it through <code>TO_STRING</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li>Inside a <a href=\"/docs/sdbql/filter\">FILTER</a> that error does not stop the query: the row is dropped. A <code>FILTER DEC_CMP(…)</code> on a field stored as floats returns nothing at all, without a message. Check the type of the field when such a filter comes back empty.</li><li>Zeros at the end, a <code>+</code> in front and an exponent do not make two decimals differ: <code>DEC_CMP(\"1.5e3\", \"1500.00\")</code> is <code>0</code>. Negative zero equals zero.</li><li>The function takes exactly two arguments.</li></ul>",
+ "examples": [
+  {
+   "title": "Smaller, equal, larger",
+   "text_html": "",
+   "query": "RETURN [DEC_CMP(\"9.99\", \"10\"), DEC_CMP(\"2.50\", \"2.5\"), DEC_CMP(\"10\", \"9.99\")]",
+   "bind": [],
+   "result": "[-1, 0, 1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What the operators answer on the same text",
+   "text_html": "<p>As text, <code>\"10\"</code> sorts before <code>\"9.99\"</code> and <code>\"2.50\"</code> is not <code>\"2.5\"</code>.</p>",
+   "query": "RETURN {\n  smaller_as_text: \"10\" < \"9.99\",\n  smaller_as_decimal: DEC_CMP(\"10\", \"9.99\") < 0,\n  equal_as_text: \"2.50\" == \"2.5\",\n  equal_as_decimal: DEC_CMP(\"2.50\", \"2.5\") == 0\n}",
+   "bind": [],
+   "result": "{\n  \"equal_as_decimal\": true,\n  \"equal_as_text\": false,\n  \"smaller_as_decimal\": false,\n  \"smaller_as_text\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders of 20.00 or more",
+   "text_html": "<p>The same filter written with <code>DEC_CMP</code> and with <code>&gt;=</code> on the text. The operator lets six orders pass instead of four: <code>\"8.90\"</code> and <code>\"9.50\"</code> come after <code>\"20\"</code> in text order.</p>",
+   "query": "RETURN {\n  as_decimal: (FOR o IN orders FILTER DEC_CMP(o.amount, \"20\") >= 0 SORT DEC_KEY(o.amount) RETURN o.amount),\n  as_text: (FOR o IN orders FILTER o.amount >= \"20\" SORT o.amount RETURN o.amount)\n}",
+   "bind": [],
+   "result": "{\n  \"as_decimal\": [\"21.40\", \"25.80\", \"32.30\", \"47.60\"],\n  \"as_text\": [\"21.40\", \"25.80\", \"32.30\", \"47.60\", \"8.90\", \"9.50\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A null amount passes a <= filter",
+   "text_html": "<p><code>DEC_CMP</code> gives <code>null</code> for a <code>null</code> operand, and <code>null &lt;= 0</code> is true. Testing for <code>-1</code> leaves the <code>null</code> out.</p>",
+   "query": "LET amounts = [null, \"0.50\", \"2.00\"]\nRETURN {\n  at_most_zero: (FOR a IN amounts FILTER DEC_CMP(a, \"1\") <= 0 RETURN a),\n  is_minus_one: (FOR a IN amounts FILTER DEC_CMP(a, \"1\") == -1 RETURN a)\n}",
+   "bind": [],
+   "result": "{\"at_most_zero\": [null, \"0.50\"], \"is_minus_one\": [\"0.50\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A float field in a FILTER: no error, no rows",
+   "text_html": "<p><code>total</code> is a float, which <code>DEC_CMP</code> refuses. In a <code>RETURN</code> the query would fail; in a <code>FILTER</code> every row is dropped instead. Four orders are worth 20 or more.</p>",
+   "query": "FOR o IN orders\n  FILTER DEC_CMP(o.total, \"20\") >= 0\n  RETURN o._key",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_KEY",
+   "href": "/docs/sdbql/functions/dec_key",
+   "summary": "Returns a text key that sorts the way the decimal does, for SORT, range filters and indexes.",
+   "summary_html": "Returns a text key that sorts the way the decimal does, for SORT, range filters and indexes."
+  },
+  {
+   "name": "DEC_MIN",
+   "href": "/docs/sdbql/functions/dec_min",
+   "summary": "Returns the smallest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+   "summary_html": "Returns the smallest of decimals written as text, compared as numbers: of an array or of the rows of a group."
+  },
+  {
+   "name": "DEC_MAX",
+   "href": "/docs/sdbql/functions/dec_max",
+   "summary": "Returns the largest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+   "summary_html": "Returns the largest of decimals written as text, compared as numbers: of an array or of the rows of a group."
+  },
+  {
+   "name": "DEC_SUB",
+   "href": "/docs/sdbql/functions/dec_sub",
+   "summary": "Subtracts one decimal written as text from another, exactly, and returns the difference as text.",
+   "summary_html": "Subtracts one decimal written as text from another, exactly, and returns the difference as text."
+  },
+  {
+   "name": "SEMVER_COMPARE",
+   "href": "/docs/sdbql/functions/semver_compare",
+   "summary": "Compares two semantic versions and returns -1, 0 or 1.",
+   "summary_html": "Compares two semantic versions and returns -1, 0 or 1."
+  }
+ ],
+ "prev": {
+  "name": "DEC_AVG",
+  "href": "/docs/sdbql/functions/dec_avg"
+ },
+ "next": {
+  "name": "DEC_DIV",
+  "href": "/docs/sdbql/functions/dec_div"
+ }
+}

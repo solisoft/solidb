@@ -1,0 +1,121 @@
+name = "JSON_SCHEMA_ERRORS"
+category = "json"
+signature = "JSON_SCHEMA_ERRORS(value, schema)"
+summary = "Lists where and why a value breaks a JSON Schema, as `{path, message}` objects; `[]` when it follows it."
+see_also = ["JSON_SCHEMA_VALID", "JSON_POINTER", "JSON_PATCH", "LENGTH"]
+
+description = '''
+Checks `value` against `schema` as [[JSON_SCHEMA_VALID]] does, and returns what is wrong: an array with one object per broken rule. `path` is a JSON Pointer to the part of `value` at fault (`"/items/1/qty"`, or `""` for the value itself, as when a required property is missing); [[JSON_POINTER]] reads it back. `message` says what is wrong, in English, as the validator writes it. A value that follows the schema gives `[]`.
+
+`schema` is a JSON Schema written as an SDBQL object, or `true` or `false`. Without a `$schema` key it is read as draft 2020-12; a `$schema` naming an older draft is honoured.
+
+Use it to report the problems of a document to whoever has to fix it, or to count stored documents by the rule they break. To keep only the faulty documents, `FILTER LENGTH(errors) > 0`; when only the yes-or-no answer matters, [[JSON_SCHEMA_VALID]] does less work: it builds no list.
+'''
+
+notes = '''
+- At most 100 errors are listed. A value that breaks more rules gives the first 100.
+- A `null` schema gives `null`. A `null` value is checked like any other value.
+- A `$ref` or `$dynamicRef` may only point inside the schema (`"#/$defs/price"`). A reference to a URL or a file is refused and never fetched: the query fails with `JSON_SCHEMA_ERRORS: the $ref '…' points outside the schema; only references inside it ("#/$defs/…") are followed, nothing is fetched`. A `$ref` key inside `enum`, `const`, `default` or `examples` is data and is accepted. The specification's meta-schemas (`https://json-schema.org/…`) are the exception: the library holds them, so they are read without a fetch.
+- A schema that is neither an object nor `true` or `false` fails with `JSON_SCHEMA_ERRORS: the schema is an object (or true or false)`; one the validator cannot read fails with `JSON_SCHEMA_ERRORS: the schema is not valid:` and the reason.
+- `pattern` runs on a linear-time regular expression engine, without look-around or backreferences: a schema that uses them fails with `"…" is not a "regex"`.
+- `format` is checked, for text only: `"ada@"` against `{format: "email"}` gives `"\"ada@\" is not a \"email\""`. A format the validator does not know gives no error.
+- A stored document carries `_key`, `_id`, `_rev`, `_created_at` and `_updated_at`: with `additionalProperties: false` they are reported as unexpected unless the schema allows them, for instance with `patternProperties: {"^_": true}`.
+- Compiled schemas are kept by the server, keyed by their text (64 of them; the cache is emptied when a 65th arrives), so a query over a whole collection compiles its schema once.
+- It takes exactly two arguments; otherwise the query fails with `JSON_SCHEMA_ERRORS requires 2 arguments: value, schema`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to check: a document, an object, an array or a scalar."
+
+[[params]]
+name = "schema"
+type = "object | boolean | null"
+desc = "The JSON Schema, as an object, or `true` or `false`."
+
+[returns]
+type = "array | null"
+desc = "One `{path, message}` object per broken rule, at most 100; `[]` when `value` follows `schema`. `null` when `schema` is `null`."
+
+[[examples]]
+title = "What is wrong, and where"
+query = '''
+LET schema = {
+  type: "object",
+  required: ["name", "age"],
+  properties: {
+    name: { type: "string", minLength: 1 },
+    age: { type: "integer", minimum: 0 },
+    email: { type: "string", format: "email" },
+    tags: { type: "array", items: { type: "string" } }
+  }
+}
+RETURN JSON_SCHEMA_ERRORS({ name: "", age: -1, email: "ada@", tags: ["vip", 3] }, schema)
+'''
+result = '''
+[
+  {"message": "-1 is less than the minimum of 0", "path": "/age"},
+  {"message": "\"ada@\" is not a \"email\"", "path": "/email"},
+  {"message": "\"\" is shorter than 1 character", "path": "/name"},
+  {"message": "3 is not of type \"string\"", "path": "/tags/1"}
+]
+'''
+
+[[examples]]
+title = "A missing property is reported on the whole value"
+text = "Its `path` is `\"\"`: the object that lacks it."
+query = '''
+RETURN JSON_SCHEMA_ERRORS({ name: "Ben" }, { type: "object", required: ["name", "age"] })
+'''
+result = '''
+[{"message": "\"age\" is a required property", "path": ""}]
+'''
+
+[[examples]]
+title = "Customers whose record must be completed"
+text = "Dmitri has no phone, Farid no email and no tags. Customers without errors are left out."
+query = '''
+LET schema = {
+  type: "object",
+  required: ["name", "email", "tags"],
+  properties: {
+    name: { type: "string" },
+    email: { type: "string" },
+    phone: { type: "string" },
+    tags: { type: "array", items: { type: "string" } }
+  }
+}
+FOR c IN customers
+  LET errors = JSON_SCHEMA_ERRORS(c, schema)
+  FILTER LENGTH(errors) > 0
+  SORT c._key
+  RETURN { customer: c._key, at: errors[*].path }
+'''
+result = '''
+[
+  {"at": ["/phone"], "customer": "dmitri"},
+  {"at": ["/email", "/tags"], "customer": "farid"}
+]
+'''
+
+[[examples]]
+title = "No error, and at most 100"
+text = "A valid value gives `[]`. An array of 150 numbers checked against `items: {type: \"string\"}` breaks the rule 150 times; 100 are listed."
+query = '''
+RETURN {
+  valid: JSON_SCHEMA_ERRORS({ a: 1 }, { type: "object" }),
+  listed: LENGTH(JSON_SCHEMA_ERRORS(1..150, { items: { type: "string" } })),
+  null_schema: JSON_SCHEMA_ERRORS({ a: 1 }, null)
+}
+'''
+result = '''
+{"listed": 100, "null_schema": null, "valid": []}
+'''
+
+[[examples]]
+title = "A pattern with look-ahead is refused"
+query = '''
+RETURN JSON_SCHEMA_ERRORS("guest", { type: "string", pattern: "^(?!admin)" })
+'''
+error = "Query execution error: JSON_SCHEMA_ERRORS: the schema is not valid: \"^(?!admin)\" is not a \"regex\""

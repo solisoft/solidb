@@ -1,0 +1,129 @@
+{
+ "name": "LEAST",
+ "slug": "least",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": "3.2.0",
+ "summary": "Returns the smallest of its arguments, skipping nulls.",
+ "summary_html": "Returns the smallest of its arguments, skipping nulls.",
+ "signatures": [
+  {
+   "text": "LEAST(value, …)",
+   "html": "<span class=\"sg-fn\">LEAST</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A value to compare. Any number of further values may follow."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The smallest argument that is not <code>null</code>, unchanged. <code>null</code> when all arguments are <code>null</code>."
+ },
+ "description_html": "<p>Returns the smallest of the values it is given, as SQL's <code>LEAST</code> does. The value comes back as it went in: an integer stays an integer, a date written as text stays that text.</p>\n<p>A <code>null</code> argument is skipped. The result is <code>null</code> only when every argument is <code>null</code>.</p>\n<p>Values of any type are accepted and compared in the order <a href=\"/docs/sdbql/sort\">SORT</a> uses: <code>null</code>, then booleans, numbers, strings, arrays, objects. Any boolean is therefore smaller than any number, and any number smaller than any string. Strings compare character by character, which puts ISO 8601 dates in chronological order as long as they share one format and one time zone.</p>\n<p><code>LEAST</code> compares its arguments. To find the smallest member of an array, use <a class=\"ref\" href=\"/docs/sdbql/functions/min\"><code>MIN</code></a>, which looks inside the array.</p>",
+ "notes_html": "<ul><li><code>LEAST(x, cap)</code> is the usual way to cap a number. Remember that a <code>null</code> is skipped: <code>LEAST(null, 25)</code> is <code>25</code>, so a missing value comes back as the cap.</li><li>An array is one value: <code>LEAST([3, 7, 5])</code> returns <code>[3, 7, 5]</code>.</li><li>Between two values that compare as equal, such as <code>2.0</code> and <code>2</code>, the first one written is returned.</li><li>Text is compared by character code: upper-case letters come before lower-case ones, so <code>LEAST(\"apple\", \"Banana\")</code> is <code>\"Banana\"</code>.</li><li><code>MIN(3, null, 7)</code> is <code>null</code> and <code>MIN(3, 7)</code> is <code>3</code>: the scalar form of <a class=\"ref\" href=\"/docs/sdbql/functions/min\"><code>MIN</code></a> takes numbers only and does not skip nulls.</li><li>With no argument the query fails: <code>LEAST needs at least one value</code>. One argument is returned as it is.</li></ul>",
+ "examples": [
+  {
+   "title": "The smallest of three numbers",
+   "text_html": "",
+   "query": "RETURN LEAST(3, 7, 5)",
+   "bind": [],
+   "result": "3",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A 10 % discount capped at 3 euros",
+   "text_html": "<p>The result is whichever argument won, as it was written: the integer <code>3</code> for the large orders, a float for the others.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status == \"paid\"\n  SORT o.total DESC\n  LIMIT 4\n  RETURN { order: o._key, total: o.total, discount: LEAST(o.total * 0.1, 3) }",
+   "bind": [],
+   "result": "[\n  {\"discount\": 3, \"order\": \"o5\", \"total\": 47.6},\n  {\"discount\": 3, \"order\": \"o1\", \"total\": 32.3},\n  {\"discount\": 2.58, \"order\": \"o7\", \"total\": 25.8},\n  {\"discount\": 2.14, \"order\": \"o3\", \"total\": 21.4}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A missing value comes back as the cap",
+   "text_html": "<p>Visitors per hour in Lyon, capped at 25 for a chart. The 11:00 reading is <code>null</code>: <code>LEAST</code> skips it and answers <code>25</code>, which reads like a busy hour.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"lyon\"\n  SORT f.ts\n  LIMIT 4\n  RETURN { hour: SUBSTRING(f.ts, 11, 5), visitors: f.visitors, capped: LEAST(f.visitors, 25) }",
+   "bind": [],
+   "result": "[\n  {\"capped\": 12, \"hour\": \"09:00\", \"visitors\": 12},\n  {\"capped\": 18, \"hour\": \"10:00\", \"visitors\": 18},\n  {\"capped\": 25, \"hour\": \"11:00\", \"visitors\": null},\n  {\"capped\": 25, \"hour\": \"12:00\", \"visitors\": 31}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Nulls, mixed types and text",
+   "text_html": "",
+   "query": "RETURN [LEAST(3, null, 7), LEAST(null, null), LEAST(100, \"a\", false), LEAST(\"apple\", \"Banana\"), LEAST(2.0, 2)]",
+   "bind": [],
+   "result": "[3, null, false, \"Banana\", 2.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "LEAST and MIN do not treat null alike",
+   "text_html": "",
+   "query": "RETURN { least: LEAST(3, null, 7), min: MIN(3, null, 7), min_of_array: MIN([3, null, 7]) }",
+   "bind": [],
+   "result": "{\"least\": 3, \"min\": null, \"min_of_array\": 3}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GREATEST",
+   "href": "/docs/sdbql/functions/greatest",
+   "summary": "Returns the largest of its arguments, skipping nulls.",
+   "summary_html": "Returns the largest of its arguments, skipping nulls."
+  },
+  {
+   "name": "MIN",
+   "href": "/docs/sdbql/functions/min",
+   "summary": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers."
+  },
+  {
+   "name": "CLAMP",
+   "href": "/docs/sdbql/functions/clamp",
+   "summary": "Limits a number to a range: below min it becomes min, above max it becomes max.",
+   "summary_html": "Limits a number to a range: below <code>min</code> it becomes <code>min</code>, above <code>max</code> it becomes <code>max</code>."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  }
+ ],
+ "prev": {
+  "name": "LCM",
+  "href": "/docs/sdbql/functions/lcm"
+ },
+ "next": {
+  "name": "LOG",
+  "href": "/docs/sdbql/functions/log"
+ }
+}

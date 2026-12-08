@@ -1,0 +1,124 @@
+name = "SEARCH_INDEX"
+category = "search"
+signature = "SEARCH_INDEX(collection, field, query, limit?)"
+summary = "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first."
+since = "1.0.0"
+see_also = ["FULLTEXT", "BM25", "SNIPPET", "HIGHLIGHT"]
+
+description = '''
+Looks up the words of `query` in the fulltext index on `field` of `collection`, and returns up to `limit` hits, highest score first. Each hit is `{doc, score, terms, field, spans}`: the document, its BM25 score, the query words it holds, the field that scored, and the character offsets `[[start, end], …]` of those words in the field.
+
+It is [[FULLTEXT]] with exact words only: no near-misses, no phrase option, and a plain number for the limit. The scores are the same as those of `FULLTEXT` with a distance of `0`, and as [[BM25]] on the same field. The list of words is called `terms` here and `matched` in a `FULLTEXT` hit; [[SNIPPET]] reads either.
+
+Words are split on anything that is not a letter or a digit and lowercased, with no stemming. Words shorter than the index's minimum length (3 by default) are left out of the query.
+'''
+
+notes = '''
+- `field` needs a fulltext index: without one the result is `[]`, not an error. A collection that does not exist fails the query.
+- `limit` defaults to 20 and is capped at 1,000. A `limit` that is not a number is ignored, and the default applies.
+- `collection`, `field` and `query` must be strings: `SEARCH_INDEX: query must be a string`.
+- Rows hidden from the caller by a row policy are left out.
+- The hit holds the whole document: project the fields you need.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The name of the collection to search."
+
+[[params]]
+name = "field"
+type = "string"
+desc = "The field that holds the fulltext index."
+
+[[params]]
+name = "query"
+type = "string"
+desc = "The words to look for, in any order."
+
+[[params]]
+name = "limit"
+type = "number"
+optional = true
+default = "20"
+desc = "The most hits to return, up to 1,000."
+
+[returns]
+type = "array"
+desc = "The hits `{doc, score, terms, field, spans}`, highest score first. Empty when nothing matches or the field has no fulltext index."
+
+[[examples]]
+title = "Find books by two words"
+query = '''
+FOR h IN SEARCH_INDEX("books", "description", "empire history")
+  RETURN { title: h.doc.title, score: ROUND(h.score, 3), terms: h.terms, spans: h.spans }
+'''
+result = '''
+[
+  {
+    "score": 2.583,
+    "spans": [[2, 9], [60, 66]],
+    "terms": ["empire", "history"],
+    "title": "SPQR"
+  },
+  {
+    "score": 1.263,
+    "spans": [[8, 15]],
+    "terms": ["history"],
+    "title": "Sapiens"
+  },
+  {
+    "score": 1.237,
+    "spans": [[48, 54]],
+    "terms": ["empire"],
+    "title": "Foundation"
+  }
+]
+'''
+
+[[examples]]
+title = "Only the exact words"
+text = "Sapiens says *empires*: unlike [[FULLTEXT]], `SEARCH_INDEX` does not let it stand in for *empire*, and the book scores on *history* alone."
+query = '''
+LET fulltext = FIRST(
+  FOR h IN FULLTEXT("books", "description", "empire history") FILTER h.doc._key == "sapiens" RETURN h.matched
+)
+LET search_index = FIRST(
+  FOR h IN SEARCH_INDEX("books", "description", "empire history") FILTER h.doc._key == "sapiens" RETURN h.terms
+)
+RETURN { fulltext, search_index }
+'''
+result = '''
+{"fulltext": ["empire", "history"], "search_index": ["history"]}
+'''
+
+[[examples]]
+title = "The best hit, with a passage"
+query = '''
+FOR h IN SEARCH_INDEX("books", "description", "journey", 1)
+  RETURN { title: h.doc.title, passage: SNIPPET(h, 40) }
+'''
+result = '''
+[
+  {
+    "passage": "A journey through space and time that explains…",
+    "title": "Cosmos"
+  }
+]
+'''
+
+[[examples]]
+title = "A field without a fulltext index"
+query = '''
+RETURN SEARCH_INDEX("books", "title", "dune")
+'''
+result = '''
+[]
+'''
+
+[[examples]]
+title = "Too few arguments"
+query = '''
+RETURN SEARCH_INDEX("books", "description")
+'''
+error = "Query execution error: SEARCH_INDEX(collection, field, query [, limit]) required"

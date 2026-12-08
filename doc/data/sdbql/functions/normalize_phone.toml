@@ -1,0 +1,162 @@
+name = "NORMALIZE_PHONE"
+category = "validation"
+signature = "NORMALIZE_PHONE(text, country?, format?)"
+summary = "Rewrites a phone number in one standard form, E.164 by default, or returns `null` when it is not a valid number."
+since = "3.3.0"
+see_also = ["IS_PHONE", "PHONE_COUNTRY", "IS_EMAIL", "REGEX_REPLACE"]
+
+description = '''
+Reads `text` as a phone number and returns it in E.164: a `+`, the country code, then the digits, with no space, as in `"+33612345678"`. Spaces, dots, hyphens, parentheses and a `tel:` prefix in the input are ignored. A number that is not valid gives `null`.
+
+A number written with its `+` and country code is read on its own. One written the national way (`06 12 34 56 78`) needs `country`, the ISO code of the country whose rules apply. The rules are the numbering plans of libphonenumber, so each country is handled as it works: France drops the leading 0, Italy keeps it. Without a `+` and without `country`, the result is `null`.
+
+Valid means that the length and the first digits fit a range the country's plan defines. It does not mean that the number is assigned to someone or in service. Store the E.164 form and every spelling of a number becomes the same text: that is the form to put a unique index on, to join on, and to hand to an SMS or telephony provider. `format` asks for a form meant to be shown instead.
+
+| `format` | Result for `06 12 34 56 78`, France |
+|----------|-------------------------------------|
+| `"e164"` | `+33612345678` |
+| `"international"` | `+33 6 12 34 56 78` |
+| `"national"` | `06 12 34 56 78` |
+| `"rfc3966"` | `tel:+33-6-12-34-56-78` |
+'''
+
+notes = '''
+- `null` for `text` gives `null`. A boolean, an array or an object gives `null` too.
+- A number is accepted for `text` and read as its digits, but a number cannot hold a `+` or a leading zero: keep phone numbers as text.
+- When `text` starts with `+`, `country` is not used: `NORMALIZE_PHONE("+33 6 12 34 56 78", "DE")` is `"+33612345678"`.
+- `country` is a two-letter ISO 3166 code in any case. An unknown one fails the query with `NORMALIZE_PHONE: 'FRA' is not a country code (ISO 3166, like "FR")`, even when `text` is `null`. A `country` that is not text fails too.
+- The country is taken literally. A number of a French overseas department written the national way is `null` with `"FR"` and needs its own code: `NORMALIZE_PHONE("0692 12 34 56", "RE")` is `"+262692123456"`.
+- A national number can be valid in more than one country: `0612345678` is `+33612345678` with `"FR"` and `+49612345678` with `"DE"`. The hint has to be right.
+- An unknown `format` fails with `NORMALIZE_PHONE: unknown format 'pretty' (e164, international, national, rfc3966)`. The name is not case-sensitive. A `format` that is not text is ignored.
+- Letters are read as on a keypad (`+1 800 FLOWERS` is `+18003569377`). An extension (`ext. 12`) is left out of E.164 and kept by the three other formats.
+- Short and emergency numbers such as `112` are not valid numbers and give `null`. Text longer than 250 bytes gives `null`.
+'''
+
+[[params]]
+name = "text"
+type = "string | number"
+desc = "The phone number as it was typed or stored."
+
+[[params]]
+name = "country"
+type = "string"
+optional = true
+default = "null"
+desc = "The ISO 3166 code (`\"FR\"`, `\"de\"`) of the country whose rules read a number written without `+`."
+
+[[params]]
+name = "format"
+type = "string"
+optional = true
+default = '"e164"'
+desc = "The form to return: `\"e164\"`, `\"international\"`, `\"national\"` or `\"rfc3966\"`."
+
+[returns]
+type = "string | null"
+desc = "The number in the form asked for. `null` when `text` is `null` or is not a valid phone number."
+
+[[examples]]
+title = "A French number typed the national way"
+query = '''
+RETURN NORMALIZE_PHONE("06 12 34 56 78", "FR")
+'''
+result = '''
+"+33612345678"
+'''
+
+[[examples]]
+title = "Rewrite a phone column in E.164"
+text = "Each customer's own country reads the numbers written without `+`, such as Chloé's. The filter leaves alone the documents whose number cannot be read (Dmitri has none): without it, an unreadable number would be overwritten with `null`."
+query = '''
+FOR c IN customers
+  LET e164 = NORMALIZE_PHONE(c.phone, c.country)
+  FILTER e164 != null
+  SORT c._key
+  UPDATE c WITH { phone: e164 } IN customers
+  RETURN { key: NEW._key, was: OLD.phone, now: NEW.phone }
+'''
+result = '''
+[
+  {"key": "ada", "now": "+33612345678", "was": "+33 6 12 34 56 78"},
+  {"key": "ben", "now": "+4930901820", "was": "+49 30 901820"},
+  {"key": "chloe", "now": "+33142685300", "was": "01 42 68 53 00"},
+  {"key": "emma", "now": "+4930123456", "was": "+49 30 123456"},
+  {"key": "farid", "now": "+33144556677", "was": "+33 1 44 55 66 77"}
+]
+'''
+
+[[examples]]
+title = "Find the same number under several spellings"
+text = "A unique index on the text as typed sees four different values here. Group by the normalised form to find the duplicates before you store that form and index it."
+query = '''
+LET typed = ["06 12 34 56 78", "+33 6 12 34 56 78", "0612345678", "+33 (0)6 12 34 56 78", "01 42 68 53 00"]
+FOR t IN typed
+  COLLECT e164 = NORMALIZE_PHONE(t, "FR") INTO spellings = t
+  FILTER LENGTH(spellings) > 1
+  RETURN { e164, spellings }
+'''
+result = '''
+[
+  {
+    "e164": "+33612345678",
+    "spellings": [
+      "06 12 34 56 78",
+      "+33 6 12 34 56 78",
+      "0612345678",
+      "+33 (0)6 12 34 56 78"
+    ]
+  }
+]
+'''
+
+[[examples]]
+title = "The four formats"
+query = '''
+LET phone = "0142685300"
+RETURN {
+  e164: NORMALIZE_PHONE(phone, "FR"),
+  international: NORMALIZE_PHONE(phone, "FR", "international"),
+  national: NORMALIZE_PHONE(phone, "FR", "national"),
+  rfc3966: NORMALIZE_PHONE(phone, "FR", "rfc3966")
+}
+'''
+result = '''
+{
+  "e164": "+33142685300",
+  "international": "+33 1 42 68 53 00",
+  "national": "01 42 68 53 00",
+  "rfc3966": "tel:+33-1-42-68-53-00"
+}
+'''
+
+[[examples]]
+title = "What the country changes, and what gives null"
+text = "Italy keeps the leading zero that France drops. A `+` makes the country unnecessary, and wins over it. With neither, or with too few digits, there is no number."
+query = '''
+RETURN {
+  italy: NORMALIZE_PHONE("06 1234 5678", "IT"),
+  usa: NORMALIZE_PHONE("(202) 555-0143", "us"),
+  plus_wins: NORMALIZE_PHONE("+33 6 12 34 56 78", "DE"),
+  no_country: NORMALIZE_PHONE("06 12 34 56 78"),
+  too_short: NORMALIZE_PHONE("06 12 34", "FR"),
+  missing: NORMALIZE_PHONE(null, "FR")
+}
+'''
+result = '''
+{
+  "italy": "+390612345678",
+  "missing": null,
+  "no_country": null,
+  "plus_wins": "+33612345678",
+  "too_short": null,
+  "usa": "+12025550143"
+}
+'''
+
+[[examples]]
+title = "A country code it does not know"
+text = "The code has two letters, `\"FR\"`, not three."
+query = '''
+RETURN NORMALIZE_PHONE("06 12 34 56 78", "FRA")
+'''
+error = "Query execution error: NORMALIZE_PHONE: 'FRA' is not a country code (ISO 3166, like \"FR\")"

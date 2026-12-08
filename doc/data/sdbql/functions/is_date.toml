@@ -1,0 +1,116 @@
+name = "IS_DATE"
+category = "date"
+signature = "IS_DATE(value)"
+summary = "Tells whether a value is text that the date functions can read as a date."
+aliases = ["IS_DATESTRING", "IS_DATETIME"]
+since = "1.0.0"
+see_also = ["DATE_PARSE", "DATE_ISO8601", "IS_STRING", "TYPENAME"]
+
+description = '''
+Returns `true` when `value` is a string in the form the `DATE_` functions accept, and `false` for anything else. It never fails and never returns `null`, which makes it the guard to put in front of a date function: those stop the query on text they cannot read.
+
+The form is ISO 8601: a date `YYYY-MM-DD`; then, optionally, `T` or a space and a time `HH:MM` or `HH:MM:SS`, with any number of decimals; then, optionally, `Z` or an offset such as `+02:00`, `+0200` or `+02`. The date must exist on the calendar: `"2024-02-30"` is `false`. Spaces around the text are ignored.
+
+A number is never a date here, although the date functions read numbers as timestamps: every number would pass. `IS_DATE(1718447400000)` is `false` while `DATE_YEAR(1718447400000)` is `2024`.
+
+`IS_DATESTRING` and `IS_DATETIME` are two more names for the same function, and neither adds a rule of its own. `IS_DATETIME("2024-06-15")` is `true` although the text has no time, and `IS_DATE("2024-06-15T10:30:00Z")` is `true` although it has one. To require a time, also test the length: a date alone is ten characters long.
+'''
+
+notes = '''
+- `null`, booleans, numbers, arrays and objects give `false`. So does an empty string.
+- A partial date is not a date: `"2024"`, `"2024-06"` and `"2024-06-15T10"` give `false`. So do months and days written with one digit, `"2024-6-5"`, and a time alone, `"10:30:00"`.
+- Years go from `0000` to `9999`. Hours stop at 23: `"2024-06-15T24:00:00"` is `false`. Seconds may be `60`, a leap second.
+- A named zone after the time is not accepted: `"2024-06-15T10:30:00 Europe/Paris"` is `false`. The zone is an argument of the date functions, not part of the text.
+- For dates written in another form, such as `"15/06/2024"`, use [[DATE_PARSE]] with a format.
+- It takes exactly one argument: `IS_DATE requires 1 argument(s)` otherwise.
+- `IS_DATESTRING` is the name AQL gives this test. The answer here follows SoliDB's own date functions: they read every string that gives `true` and fail on every string that gives `false`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be a date."
+
+[returns]
+type = "boolean"
+desc = "`true` for a string the date functions can read, `false` for everything else. Never `null`."
+
+[[examples]]
+title = "A date, a date with a time, and a date in another form"
+query = '''
+RETURN [IS_DATE("2024-06-15"), IS_DATE("2024-06-15T10:30:00Z"), IS_DATE("15/06/2024")]
+'''
+result = '''
+[true, true, false]
+'''
+
+[[examples]]
+title = "What each of the three names accepts"
+text = "Each row is a value, then the answers of `IS_DATE`, `IS_DATESTRING` and `IS_DATETIME`. The three columns never differ."
+query = '''
+FOR v IN [
+  "2024-06-15", "2024-06-15T10:30:00Z", "2024-06-15 10:30", "2024-06-15T10:30:00.5+02:00",
+  "2024-02-30", "2024-6-5", "15/06/2024", "2024-06", "10:30:00", 1718447400000, null
+]
+  RETURN [v, IS_DATE(v), IS_DATESTRING(v), IS_DATETIME(v)]
+'''
+result = '''
+[
+  ["2024-06-15", true, true, true],
+  ["2024-06-15T10:30:00Z", true, true, true],
+  ["2024-06-15 10:30", true, true, true],
+  ["2024-06-15T10:30:00.5+02:00", true, true, true],
+  ["2024-02-30", false, false, false],
+  ["2024-6-5", false, false, false],
+  ["15/06/2024", false, false, false],
+  ["2024-06", false, false, false],
+  ["10:30:00", false, false, false],
+  [1718447400000, false, false, false],
+  [null, false, false, false]
+]
+'''
+
+[[examples]]
+title = "Which fields of the sample shop hold dates as text"
+text = "`joined_at` and `opened` are ISO 8601 text. The events store `ts` as a number of milliseconds: the date functions read it, but it is not a date string."
+query = '''
+RETURN {
+  customers_joined_at: COUNT(FOR c IN customers FILTER IS_DATE(c.joined_at) RETURN 1),
+  stores_opened: COUNT(FOR s IN stores FILTER IS_DATE(s.opened) RETURN 1),
+  events_ts: COUNT(FOR e IN events FILTER IS_DATE(e.ts) RETURN 1)
+}
+'''
+result = '''
+{"customers_joined_at": 6, "events_ts": 0, "stores_opened": 4}
+'''
+
+[[examples]]
+title = "Guard a date function against values it cannot read"
+text = "Without the test, `DATE_YEAR` stops the query at the second value with `Invalid date string '14/03/2024'`."
+query = '''
+FOR raw IN ["2024-03-14", "14/03/2024", "", null]
+  RETURN { raw, year: IS_DATE(raw) ? DATE_YEAR(raw) : null }
+'''
+result = '''
+[
+  {"raw": "2024-03-14", "year": 2024},
+  {"raw": "14/03/2024", "year": null},
+  {"raw": "", "year": null},
+  {"raw": null, "year": null}
+]
+'''
+
+[[examples]]
+title = "Bring mixed input to one form"
+text = "Values that are already ISO 8601 are rewritten as they are; the others are read with the format they were typed in."
+query = '''
+FOR raw IN ["2024-03-14", "14/03/2024", "2024-03-14T09:30:00+01:00"]
+  RETURN IS_DATE(raw) ? DATE_ISO8601(raw) : DATE_PARSE(raw, "%d/%m/%Y")
+'''
+result = '''
+[
+  "2024-03-14T00:00:00.000Z",
+  "2024-03-14T00:00:00.000Z",
+  "2024-03-14T08:30:00.000Z"
+]
+'''

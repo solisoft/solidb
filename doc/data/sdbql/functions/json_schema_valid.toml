@@ -1,0 +1,150 @@
+name = "JSON_SCHEMA_VALID"
+category = "json"
+signature = "JSON_SCHEMA_VALID(value, schema)"
+summary = "Tells whether a value follows a JSON Schema."
+see_also = ["JSON_SCHEMA_ERRORS", "JSON_POINTER", "JSON_PARSE", "IS_OBJECT", "TYPENAME"]
+
+description = '''
+Returns `true` when `value` follows `schema`, `false` when it breaks any of its rules. `schema` is a JSON Schema written as an SDBQL object (or `true`, which accepts everything, or `false`, which accepts nothing). Without a `$schema` key it is read as draft 2020-12; a `$schema` naming an older draft, such as draft-07, is honoured.
+
+Use it in a `FILTER` to find the stored documents that do not have the shape the application expects, before a migration or after an import. To learn what is wrong with a value, and where, call [[JSON_SCHEMA_ERRORS]] with the same schema.
+
+A `$ref` may only point inside the schema (`"#/$defs/price"`). A reference to a URL or a file is refused, and the server never fetches it: the query fails with `JSON_SCHEMA_VALID: the $ref '…' points outside the schema; only references inside it ("#/$defs/…") are followed, nothing is fetched`. The same goes for `$dynamicRef`. A `$ref` key written inside `enum`, `const`, `default` or `examples` is data, not a reference, and is accepted.
+'''
+
+notes = '''
+- A `null` schema gives `null`. A `null` value is checked like any other value: against `{type: "string"}` it gives `false`.
+- A schema that is neither an object nor `true` or `false` fails with `JSON_SCHEMA_VALID: the schema is an object (or true or false)`. A schema the validator cannot read fails with `JSON_SCHEMA_VALID: the schema is not valid:` and the reason, for instance `12 is not valid under any of the schemas listed in the 'anyOf' keyword` for `{type: 12}`.
+- `pattern` runs on a linear-time regular expression engine: a schema cannot make a query run for ever. Look-around (`(?=…)`, `(?!…)`) and backreferences (`\1`) are not supported; a schema that uses them fails with `"…" is not a "regex"`. As in every JSON Schema, a `pattern` matches anywhere in the text unless it is anchored with `^` and `$`.
+- `format` is checked: `{format: "email"}` refuses `"nope"`, `{format: "date"}` refuses `"2024-02-30"`. A format the validator does not know (`"made-up"`) accepts everything, and a format applies to text only: `12` passes `{format: "email"}`.
+- The specification's meta-schemas are the one outside target allowed, as the library holds them: `{"$ref": "https://json-schema.org/draft/2020-12/schema"}` checks that a value is itself a valid schema, with no fetch. A `$schema` naming an unknown meta-schema fails with `Unknown meta-schema`.
+- A stored document carries its system attributes (`_key`, `_id`, `_rev`, `_created_at`, `_updated_at`). A schema with `additionalProperties: false` refuses them unless it also allows them, for instance with `patternProperties: {"^_": true}`.
+- A number with no fractional part is an integer, as JSON Schema says: `12.0` passes `{type: "integer"}`.
+- Compiled schemas are kept by the server, keyed by their text: a query that checks every document of a collection compiles the schema once. 64 schemas are kept; when a 65th arrives the cache is emptied.
+- It takes exactly two arguments; otherwise the query fails with `JSON_SCHEMA_VALID requires 2 arguments: value, schema`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to check: a document, an object, an array or a scalar."
+
+[[params]]
+name = "schema"
+type = "object | boolean | null"
+desc = "The JSON Schema, as an object, or `true` or `false`."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when `value` follows `schema`, `false` otherwise. `null` when `schema` is `null`."
+
+[[examples]]
+title = "Check one value"
+text = "The last one has every property, but its `notify` is not an email address."
+query = '''
+LET schema = {
+  type: "object",
+  required: ["sku", "qty"],
+  properties: {
+    sku: { type: "string" },
+    qty: { type: "integer", minimum: 1 },
+    notify: { type: "string", format: "email" }
+  }
+}
+RETURN [
+  JSON_SCHEMA_VALID({ sku: "dune", qty: 2, notify: "ada@example.com" }, schema),
+  JSON_SCHEMA_VALID({ sku: "dune", qty: 0 }, schema),
+  JSON_SCHEMA_VALID({ sku: "dune" }, schema),
+  JSON_SCHEMA_VALID({ sku: "dune", qty: 2, notify: "ada at example" }, schema)
+]
+'''
+result = '''
+[true, false, false, false]
+'''
+
+[[examples]]
+title = "Orders that break the rules"
+text = "The rules: a total of at least 1, at least one line, and at most 3 copies on a line. Two orders are too small and one has a line of 4."
+query = '''
+LET schema = {
+  type: "object",
+  required: ["customer", "total", "items"],
+  properties: {
+    total: { type: "number", minimum: 1 },
+    items: {
+      type: "array",
+      minItems: 1,
+      items: {
+        type: "object",
+        required: ["sku", "qty"],
+        properties: { qty: { type: "integer", minimum: 1, maximum: 3 } }
+      }
+    }
+  }
+}
+FOR o IN orders
+  FILTER NOT JSON_SCHEMA_VALID(o, schema)
+  SORT o.total
+  RETURN { order: o._key, total: o.total, quantities: o.items[*].qty }
+'''
+result = '''
+[
+  {"order": "o9", "quantities": [1], "total": 0.1},
+  {"order": "o10", "quantities": [2], "total": 0.2},
+  {"order": "o5", "quantities": [4], "total": 47.6}
+]
+'''
+
+[[examples]]
+title = "A closed schema and the system attributes"
+text = "With `additionalProperties: false`, the `_key`, `_id` and `_rev` of a stored document are extra properties. `patternProperties` lets them through."
+query = '''
+LET schema = {
+  properties: {
+    name: { type: "string" }, city: { type: "string" }, country: { type: "string" },
+    location: { type: "object" }, opened: { type: "string" }
+  },
+  patternProperties: { "^_": true },
+  additionalProperties: false
+}
+FOR s IN stores
+  SORT s._key
+  RETURN {
+    store: s._key,
+    system_attributes_allowed: JSON_SCHEMA_VALID(s, schema),
+    strict: JSON_SCHEMA_VALID(s, MERGE(schema, { patternProperties: {} }))
+  }
+'''
+result = '''
+[
+  {"store": "berlin", "strict": false, "system_attributes_allowed": true},
+  {"store": "lyon", "strict": false, "system_attributes_allowed": true},
+  {"store": "madrid", "strict": false, "system_attributes_allowed": true},
+  {"store": "paris", "strict": false, "system_attributes_allowed": true}
+]
+'''
+
+[[examples]]
+title = "A reference inside the schema"
+text = "`$ref` reads a definition of the same schema."
+query = '''
+LET schema = {
+  "$defs": { positive: { type: "number", exclusiveMinimum: 0 } },
+  properties: { qty: { "$ref": "#/$defs/positive" }, price: { "$ref": "#/$defs/positive" } }
+}
+RETURN [
+  JSON_SCHEMA_VALID({ qty: 2, price: 12.9 }, schema),
+  JSON_SCHEMA_VALID({ qty: 2, price: 0 }, schema)
+]
+'''
+result = '''
+[true, false]
+'''
+
+[[examples]]
+title = "A reference outside the schema is refused"
+text = "The URL is not fetched: the query fails before any value is checked."
+query = '''
+RETURN JSON_SCHEMA_VALID(3, { "$ref": "https://schemas.example/price.json" })
+'''
+error = "Query execution error: JSON_SCHEMA_VALID: the $ref 'https://schemas.example/price.json' points outside the schema; only references inside it (\"#/$defs/…\") are followed, nothing is fetched"

@@ -1,0 +1,117 @@
+name = "DATE_LOCALTOUTC"
+category = "date"
+signature = "DATE_LOCALTOUTC(date, timezone, zoneinfo?)"
+summary = "Reads a date as a local time in a time zone and returns the instant in UTC."
+see_also = ["DATE_UTCTOLOCAL", "DATE_PARSE", "DATE_TIMEZONES", "DATE_ISO8601"]
+
+description = '''
+Takes the day and time written in `date` as what a clock shows in `timezone`, and returns the instant in ISO 8601, in UTC: 14:05 in Paris in September is `"2026-09-24T12:05:00.000Z"`. It is the reverse of [[DATE_UTCTOLOCAL]].
+
+Use it for times typed by people, such as an appointment at 14:05 or opening hours, before storing or comparing them. The other date functions would read the same text as UTC.
+
+With `zoneinfo` set to `true`, the function returns an object: the instant under `utc`, and under `zoneInfo` the zone's abbreviation, its offset from UTC in seconds and whether daylight saving is in effect at that time.
+'''
+
+notes = '''
+- `null` for `date` gives `null`.
+- Only the day and time fields of `date` are used. An offset or a `Z` written in it is ignored: `"2026-09-24T14:05:00Z"` and `"2026-09-24T14:05:00-07:00"` are both read as 14:05 in `timezone`. A number is read as the UTC day and time of that timestamp.
+- A day alone is midnight in the zone: `"2026-09-24"` in Paris is `"2026-09-23T22:00:00.000Z"`.
+- A local time that does not exist, in the hour skipped when clocks go forward, moves forward by that hour: 02:30 becomes 03:30. A local time that happens twice, when clocks go back, is the first of the two.
+- `timezone` is required and must be an IANA name: `null` or a number fails with `DATE_LOCALTOUTC: timezone must be a string`, and a name that [[DATE_TIMEZONES]] does not list fails with `unknown timezone '…'`.
+- `zoneinfo` must be a boolean; `null` is `false`. In the object, `zoneInfo.begin` and `zoneInfo.end` are always `null`, and `tzdb` is the version of the IANA time zone database compiled into the server.
+- A date that cannot be read fails the query: `Invalid date string '…'`. For text that is not ISO 8601, [[DATE_PARSE]] takes a time zone as well.
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = 'The local day and time, as an ISO 8601 date without an offset: `"2026-09-24T14:05:00"`, `"2026-09-24"`.'
+
+[[params]]
+name = "timezone"
+type = "string"
+desc = 'An IANA time zone name, such as `"Europe/Paris"`: where the clock that shows `date` is.'
+
+[[params]]
+name = "zoneinfo"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to get an object with the instant and details of the zone at that time."
+
+[returns]
+type = "string | object | null"
+desc = "The instant in ISO 8601, in UTC with milliseconds, or with `zoneinfo` an object `{utc, tzdb, zoneInfo: {name, offset, dst, begin, end}}`. `null` when `date` is `null`."
+
+[[examples]]
+title = "14:05 in Paris, in UTC"
+query = '''
+RETURN DATE_LOCALTOUTC("2026-09-24T14:05:00", "Europe/Paris")
+'''
+result = '''
+"2026-09-24T12:05:00.000Z"
+'''
+
+[[examples]]
+title = "Footfall of the Paris store between noon and 14:00, local time"
+text = "The two bounds are typed as Paris times and turned into instants. Both sides of each comparison go through `DATE_TIMESTAMP`, since `ts` is stored without milliseconds."
+query = '''
+LET opens = DATE_TIMESTAMP(DATE_LOCALTOUTC("2024-12-06T12:00:00", "Europe/Paris"))
+LET closes = DATE_TIMESTAMP(DATE_LOCALTOUTC("2024-12-06T14:00:00", "Europe/Paris"))
+FOR f IN footfall
+  FILTER f.store == "paris"
+  FILTER DATE_TIMESTAMP(f.ts) >= opens AND DATE_TIMESTAMP(f.ts) < closes
+  SORT f.ts
+  RETURN { ts: f.ts, visitors: f.visitors }
+'''
+result = '''
+[
+  {"ts": "2024-12-06T11:00:00Z", "visitors": 61},
+  {"ts": "2024-12-06T12:00:00Z", "visitors": 58}
+]
+'''
+
+[[examples]]
+title = "A time that does not exist, and one that happens twice"
+text = "In Paris, 29 March 2026 has no 02:30 and 25 October 2026 has two. The first is moved to 03:30 summer time, the second is the earlier one, still in summer time."
+query = '''
+RETURN {
+  skipped: DATE_LOCALTOUTC("2026-03-29T02:30:00", "Europe/Paris"),
+  twice: DATE_LOCALTOUTC("2026-10-25T02:30:00", "Europe/Paris")
+}
+'''
+result = '''
+{"skipped": "2026-03-29T01:30:00.000Z", "twice": "2026-10-25T00:30:00.000Z"}
+'''
+
+[[examples]]
+title = "An offset in the text is ignored"
+query = '''
+RETURN [
+  DATE_LOCALTOUTC("2026-09-24T14:05:00", "Europe/Paris"),
+  DATE_LOCALTOUTC("2026-09-24T14:05:00Z", "Europe/Paris"),
+  DATE_LOCALTOUTC("2026-09-24T14:05:00-07:00", "Europe/Paris")
+]
+'''
+result = '''
+[
+  "2026-09-24T12:05:00.000Z",
+  "2026-09-24T12:05:00.000Z",
+  "2026-09-24T12:05:00.000Z"
+]
+'''
+
+[[examples]]
+title = "With the details of the zone"
+query = '''
+LET z = DATE_LOCALTOUTC("2026-01-24T14:05:00", "Europe/Paris", true)
+RETURN { utc: z.utc, zone: z.zoneInfo.name, offset: z.zoneInfo.offset, dst: z.zoneInfo.dst }
+'''
+result = '''
+{
+  "dst": false,
+  "offset": 3600,
+  "utc": "2026-01-24T13:05:00.000Z",
+  "zone": "CET"
+}
+'''

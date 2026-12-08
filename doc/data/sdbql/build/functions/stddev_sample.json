@@ -1,0 +1,113 @@
+{
+ "name": "STDDEV_SAMPLE",
+ "slug": "stddev_sample",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the sample standard deviation of the numbers of an array or of the rows of a group.",
+ "summary_html": "Returns the sample standard deviation of the numbers of an array or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "STDDEV_SAMPLE(values)",
+   "html": "<span class=\"sg-fn\">STDDEV_SAMPLE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "STDDEV_SAMP"
+ ],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The sample standard deviation, as a float. <code>null</code> when <code>values</code> holds fewer than two numbers."
+ },
+ "description_html": "<p>Estimates the spread of a larger population from the sample in <code>values</code>: the square root of <a class=\"ref\" href=\"/docs/sdbql/functions/variance_sample\"><code>VARIANCE_SAMPLE</code></a>. It divides the squared distances to the mean by <code>n - 1</code> rather than by <code>n</code>, which makes it a little larger than <a class=\"ref\" href=\"/docs/sdbql/functions/stddev\"><code>STDDEV</code></a> on the same values. The difference fades as the count grows.</p>\n<p>Use it when the values are a sample: the orders of one week taken as typical of the year, a hundred measured response times out of millions. When the values are everything there is to describe, use <code>STDDEV</code>.</p>\n<p>Only numbers count: <code>null</code>, text and booleans are skipped. A sample needs two numbers: with one or none, the result is <code>null</code>. The result is always a float.</p>\n<p><code>STDDEV_SAMPLE</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>STDDEV_SAMPLE(array)</code>.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE spread = STDDEV_SAMPLE(o.total)</code>, over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li>A group of one row gives <code>null</code>, where <code>STDDEV</code> gives <code>0.0</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> refuses <code>null</code>, so round only where a value is expected.</li><li>The function form takes an array and nothing else. Given something else, <code>STDDEV_SAMP</code> fails with <code>STDDEV_SAMP: not applicable to (…)</code> and the long name with <code>Unknown function: STDDEV_SAMPLE</code>, although the function exists.</li><li>This is what PostgreSQL calls <code>stddev</code> and <code>stddev_samp</code>.</li><li>There is no window form.</li><li>The result does not depend on the order of the values: it is computed from their exact sum and the exact sum of their squares, and rounded once.</li></ul>",
+ "examples": [
+  {
+   "title": "Sample and population deviation of the same values",
+   "text_html": "<p>The short name <code>STDDEV_SAMP</code> is the same function.</p>",
+   "query": "RETURN {\n  sample: STDDEV_SAMPLE([2, 4, 4, 4, 5, 5, 7, 9]),\n  short_name: STDDEV_SAMP([2, 4, 4, 4, 5, 5, 7, 9]),\n  population: STDDEV([2, 4, 4, 4, 5, 5, 7, 9])\n}",
+   "bind": [],
+   "result": "{\n  \"population\": 2.0,\n  \"sample\": 2.138089935299395,\n  \"short_name\": 2.138089935299395\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Spread of customer ages per country",
+   "text_html": "<p>As an aggregate. Spain has one customer: a sample of one has no deviation, and the population formula answers <code>0.0</code>.</p>",
+   "query": "FOR c IN customers\n  COLLECT country = c.country\n  AGGREGATE sample = STDDEV_SAMPLE(c.age), population = STDDEV(c.age), customers = COUNT()\n  SORT country\n  RETURN { country, customers, sample, population }",
+   "bind": [],
+   "result": "[\n  {\n    \"country\": \"DE\",\n    \"customers\": 2,\n    \"population\": 9.0,\n    \"sample\": 12.727922061357855\n  },\n  {\"country\": \"ES\", \"customers\": 1, \"population\": 0.0, \"sample\": null},\n  {\n    \"country\": \"FR\",\n    \"customers\": 3,\n    \"population\": 3.681787005729087,\n    \"sample\": 4.509249752822894\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Fewer than two numbers",
+   "text_html": "<p><code>null</code> and text do not count: the third array holds one number.</p>",
+   "query": "RETURN [STDDEV_SAMPLE([7]), STDDEV_SAMPLE([]), STDDEV_SAMPLE([7, null, \"x\"]), STDDEV_SAMPLE([7, 9])]",
+   "bind": [],
+   "result": "[null, null, null, 1.4142135623730951]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Something that is not an array",
+   "text_html": "<p>The message comes from the short name; the long one answers <code>Unknown function</code>.</p>",
+   "query": "RETURN STDDEV_SAMP(5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: STDDEV_SAMP: not applicable to (number)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "STDDEV",
+   "href": "/docs/sdbql/functions/stddev",
+   "summary": "Returns the population standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population standard deviation of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "VARIANCE_SAMPLE",
+   "href": "/docs/sdbql/functions/variance_sample",
+   "summary": "Returns the sample variance of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the sample variance of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  }
+ ],
+ "prev": {
+  "name": "STDDEV",
+  "href": "/docs/sdbql/functions/stddev"
+ },
+ "next": {
+  "name": "SUM",
+  "href": "/docs/sdbql/functions/sum"
+ }
+}

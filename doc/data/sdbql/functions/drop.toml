@@ -1,0 +1,107 @@
+name = "DROP"
+category = "array"
+signature = "DROP(array, n)"
+summary = "Returns an array without its first `n` members."
+aliases = ["SKIP"]
+since = "1.0.0"
+see_also = ["TAKE", "SLICE", "SHIFT", "POP", "REMOVE_NTH"]
+
+description = '''
+Returns a new array with everything in `array` after its first `n` members. When `n` is zero or negative the whole array comes back; when `n` is the length of the array or more, the result is `[]`.
+
+`DROP(array, n)` is the short form of `SLICE(array, n)`, and the counterpart of [[TAKE]], which returns the members `DROP` leaves out. The two together cut a page out of an array: `TAKE(DROP(array, offset), size)`.
+
+Unlike [[SLICE]], `DROP` accepts `null` in place of the array and returns `null`. To drop from the end instead, use [[SLICE]] with a negative length: `SLICE(array, 0, -n)`. To drop one member, [[SHIFT]] removes the first and [[POP]] the last.
+
+`SKIP` is another name for the same function.
+'''
+
+notes = '''
+- `null` for `array` gives `null`. A text or any other value fails with `DROP: first argument must be an array`; the message names `SKIP` when the function was called by that name.
+- `n` must be a whole number. Anything else is read as `0` without an error, so `DROP(a, 1.5)`, `DROP(a, "2")` and `DROP(a, null)` all return the whole array. A computed whole number is fine: `DROP(a, (@page - 1) * @size)` works although the arithmetic gives a float.
+- It takes exactly two arguments: `DROP requires 2 arguments: array, n`.
+- In a query, `LIMIT offset, count` skips rows the same way, see [[limit]]. `DROP` works on an array that already exists: an attribute, a variable, the rows of a group.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to read."
+
+[[params]]
+name = "n"
+type = "number"
+desc = "How many members to leave out, counted from the start. A whole number; zero or less leaves nothing out."
+
+[returns]
+type = "array | null"
+desc = "The members after the first `n`. `null` when `array` is `null`."
+
+[[examples]]
+title = "Everything after the first two members"
+query = '''
+RETURN DROP([1, 2, 3, 4, 5], 2)
+'''
+result = '''
+[3, 4, 5]
+'''
+
+[[examples]]
+title = "A page out of an array"
+text = "The book titles in alphabetical order, three to a page. `DROP` skips the pages before the one asked for and `TAKE` keeps one page."
+query = '''
+LET titles = (FOR b IN books SORT b.title RETURN b.title)
+RETURN TAKE(DROP(titles, (@page - 1) * @size), @size)
+'''
+bind = '{"page": 2, "size": 3}'
+result = '''
+["Foundation", "SPQR", "Sapiens"]
+'''
+
+[[examples]]
+title = "Skip a header line"
+text = "The lines of a pasted CSV, without the line that names the columns."
+query = '''
+LET lines = SPLIT("sku,qty\ndune,1\nhobbit,2", "\n")
+RETURN DROP(lines, 1)
+'''
+result = '''
+["dune,1", "hobbit,2"]
+'''
+
+[[examples]]
+title = "More than there is, nothing, and null"
+text = "Dropping more members than the array holds leaves `[]`. Zero and negative counts drop nothing. A `null` array stays `null`."
+query = '''
+RETURN [DROP([1, 2, 3], 9), DROP([1, 2, 3], 0), DROP([1, 2, 3], -1), DROP([], 2), DROP(null, 2)]
+'''
+result = '''
+[[], [1, 2, 3], [1, 2, 3], [], null]
+'''
+
+[[examples]]
+title = "A count that is not a whole number drops nothing"
+text = "No error is raised: a fraction, a text and `null` are read as `0`."
+query = '''
+RETURN [DROP([1, 2, 3], 1.5), DROP([1, 2, 3], "2"), DROP([1, 2, 3], null)]
+'''
+result = '''
+[[1, 2, 3], [1, 2, 3], [1, 2, 3]]
+'''
+
+[[examples]]
+title = "SKIP is the same function"
+query = '''
+RETURN SKIP([1, 2, 3, 4, 5], 2)
+'''
+result = '''
+[3, 4, 5]
+'''
+
+[[examples]]
+title = "A text is not an array"
+text = "The message names the function as it was called, here `SKIP`."
+query = '''
+RETURN SKIP("hello", 2)
+'''
+error = "Query execution error: SKIP: first argument must be an array"

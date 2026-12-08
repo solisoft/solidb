@@ -1,0 +1,74 @@
+name = "RADIANS"
+category = "numeric"
+signature = "RADIANS(degrees)"
+summary = "Converts an angle from degrees to radians."
+aliases = ["RAD"]
+see_also = ["DEGREES", "PI", "SIN", "COS", "TAN"]
+
+description = '''
+Returns `degrees` multiplied by π / 180, as a float: `RADIANS(180)` is the same value as `PI()`.
+
+[[SIN]], [[COS]] and [[TAN]] read their argument in radians and cannot tell that a number was meant as degrees. Latitudes, longitudes, bearings and most angles kept in documents are in degrees: convert them on the way in.
+'''
+
+notes = '''
+- The result is not brought back into a turn: `RADIANS(540)` is `9.42477796076938`, three times π.
+- `null`, text, booleans, arrays and objects fail with `RADIANS: argument must be a number`.
+- [[DISTANCE]] and the `GEO_` functions take coordinates in degrees: no conversion is needed for them.
+'''
+
+[[params]]
+name = "degrees"
+type = "number"
+desc = "An angle in degrees."
+
+[returns]
+type = "number"
+desc = "The angle in radians, as a float. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Half a turn, a quarter turn, one degree"
+query = '''
+RETURN [RADIANS(180), RADIANS(90), RADIANS(1)]
+'''
+result = '''
+[3.141592653589793, 1.5707963267948966, 0.017453292519943295]
+'''
+
+[[examples]]
+title = "The sine of 30 degrees"
+text = "Without the conversion, 30 is read as 30 radians."
+query = '''
+RETURN [SIN(30), SIN(RADIANS(30))]
+'''
+result = '''
+[-0.9880316240928618, 0.49999999999999994]
+'''
+
+[[examples]]
+title = "The stores' coordinates in radians"
+text = "The first step of any formula on the sphere."
+query = '''
+FOR s IN stores
+  SORT s._key
+  RETURN {
+    store: s._key,
+    lat: ROUND(RADIANS(s.location.lat), 4),
+    lon: ROUND(RADIANS(s.location.lon), 4)
+  }
+'''
+result = '''
+[
+  {"lat": 0.9167, "lon": 0.234, "store": "berlin"},
+  {"lat": 0.7986, "lon": 0.0843, "store": "lyon"},
+  {"lat": 0.7054, "lon": -0.0646, "store": "madrid"},
+  {"lat": 0.8528, "lon": 0.0412, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "A null fails the query"
+query = '''
+RETURN RADIANS(null)
+'''
+error = "Query execution error: RADIANS: argument must be a number"

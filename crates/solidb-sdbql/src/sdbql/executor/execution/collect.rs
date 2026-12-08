@@ -490,8 +490,8 @@ impl<'c> CollectFold<'c> {
         self.expand_grouping(ex)?;
         // AQL: with no group variables, COLLECT always yields exactly one
         // row — over empty input `WITH COUNT INTO n` is 0 and the aggregates
-        // are their empty values, not an empty result. A grouped ROLLUP of
-        // no rows yields nothing: there is no grand total of an empty input.
+        // are their empty values, not an empty result. ROLLUP and CUBE of
+        // no rows yield their grand total alone (`expand_grouping`).
         if collect.group_vars.is_empty() && self.groups.is_empty() {
             self.groups.push(new_group(collect, Vec::new(), 0)?);
         }
@@ -604,7 +604,8 @@ impl<'c> CollectFold<'c> {
     }
 
     /// Add one super-group per rolled mask. Detail groups stay as they are
-    /// (mask 0). An empty grouped input stays empty. No group variables is
+    /// (mask 0). An empty grouped input yields the grand total alone, as in
+    /// SQL. No group variables is
     /// already one group, so ROLLUP adds nothing.
     fn expand_grouping(&mut self, ex: &QueryExecutor<'_>) -> DbResult<()> {
         if self.collect.grouping == Grouping::None {
@@ -616,7 +617,16 @@ impl<'c> CollectFold<'c> {
                 "ROLLUP and CUBE accept at most 31 group variables".to_string(),
             ));
         }
-        if n == 0 || self.groups.is_empty() {
+        if n == 0 {
+            return Ok(());
+        }
+        // SQL's grouping sets end with the empty set, and the empty set of
+        // an empty input is still one row: the grand total, every variable
+        // rolled up, with a count of 0 and the empty value of each aggregate.
+        if self.groups.is_empty() {
+            let mut total = new_group(self.collect, vec![Value::Null; n], 0)?;
+            total.mask = ((1u64 << n) - 1) as u32;
+            self.groups.push(total);
             return Ok(());
         }
         // Masks are made one at a time: CUBE over 31 variables has 2^31 of

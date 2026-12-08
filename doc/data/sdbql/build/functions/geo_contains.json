@@ -1,0 +1,123 @@
+{
+ "name": "GEO_CONTAINS",
+ "slug": "geo_contains",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Tells whether the first geometry contains the whole of the second.",
+ "summary_html": "Tells whether the first geometry contains the whole of the second.",
+ "signatures": [
+  {
+   "text": "GEO_CONTAINS(outer, inner)",
+   "html": "<span class=\"sg-fn\">GEO_CONTAINS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"outer\">outer</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"inner\">inner</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "outer",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The container: a GeoJSON geometry, <code>{lat, lon}</code>, <code>[lon, lat]</code>, or a ring of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "inner",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "What must be inside, in the same forms."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> when <code>inner</code> lies entirely inside <code>outer</code> or on its edge. <code>null</code> when either is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when every part of <code>inner</code> lies inside <code>outer</code> or on its edge. The container comes <strong>first</strong>: <code>GEO_CONTAINS(zone, s.location)</code> asks whether the zone holds the store. Written the other way round, a point never contains a polygon and the answer is <code>false</code>, with no error.</p>\n<p>Both arguments take any geometry: a point, a line, a polygon (holes are honoured: a point in a hole is outside) or their multi forms. A point is a <code>{lat, lon}</code> object, a GeoJSON Point, or a bare pair read <strong><code>[lon, lat]</code></strong>. A bare array of three or more positions is read as a polygon ring, two as a segment.</p>\n<p>The test is planar: edges are straight lines in longitude and latitude, not great circles, and a point on an edge counts as inside. For a point in a polygon it gives the same answer as <a class=\"ref\" href=\"/docs/sdbql/functions/geo_within\"><code>GEO_WITHIN</code></a> with the arguments swapped; <code>GEO_CONTAINS</code> also tests lines and polygons inside a polygon, and anything inside a line or a set of points.</p>",
+ "notes_html": "<ul><li><code>null</code> for either argument gives <code>null</code>, which a <code>FILTER</code> treats as false.</li><li>A value that is not a geometry fails the query: <code>GEO_CONTAINS: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)</code>. Inside a <code>FILTER</code>, that error drops the row silently instead.</li><li>A point written <code>[lat, lon]</code> is read as another place: the answer is <code>false</code> where <code>true</code> was meant, with no error.</li><li>The geo index is <strong>not</strong> used: <code>FILTER GEO_CONTAINS(zone, s.location)</code> reads every document of the collection. To cut the candidates first, add a radius condition the index can serve, or start from <a class=\"ref\" href=\"/docs/sdbql/functions/near\"><code>NEAR</code></a>.</li><li>A line along the border of a polygon is contained; a line that leaves the polygon and comes back is not.</li><li>AQL's <code>GEO_CONTAINS</code> takes the same argument order, but tests on the sphere (S2), where edges are great circles.</li></ul>",
+ "examples": [
+  {
+   "title": "Stores inside a region",
+   "text_html": "<p>A box around France, longitude first in every pair.</p>",
+   "query": "LET france = GEO_POLYGON([[[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1], [-5, 42.3]]])\nFOR s IN stores\n  FILTER GEO_CONTAINS(france, s.location)\n  SORT s.name\n  RETURN s.name",
+   "bind": [],
+   "result": "[\"Lyon Bellecour\", \"Paris Marais\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "The container goes first",
+   "text_html": "<p>Swapped, a point is asked whether it holds the polygon.</p>",
+   "query": "LET square = GEO_POLYGON([[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]])\nRETURN { right: GEO_CONTAINS(square, [5, 5]), swapped: GEO_CONTAINS([5, 5], square) }",
+   "bind": [],
+   "result": "{\"right\": true, \"swapped\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Holes, edges and a line",
+   "text_html": "",
+   "query": "LET donut = GEO_POLYGON([\n  [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],\n  [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]\n])\nRETURN {\n  in_hole: GEO_CONTAINS(donut, [5, 5]),\n  on_edge: GEO_CONTAINS(donut, [0, 5]),\n  line_around_hole: GEO_CONTAINS(donut, GEO_LINESTRING([[1, 1], [9, 1]])),\n  line_over_hole: GEO_CONTAINS(donut, GEO_LINESTRING([[1, 5], [9, 5]]))\n}",
+   "bind": [],
+   "result": "{\n  \"in_hole\": false,\n  \"line_around_hole\": true,\n  \"line_over_hole\": false,\n  \"on_edge\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A point written latitude first",
+   "text_html": "<p>Paris as <code>[lat, lon]</code> lands in the Indian Ocean off Somalia, outside the box.</p>",
+   "query": "LET france = GEO_POLYGON([[[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1], [-5, 42.3]]])\nRETURN [GEO_CONTAINS(france, [2.3522, 48.8566]), GEO_CONTAINS(france, [48.8566, 2.3522])]",
+   "bind": [],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_WITHIN",
+   "href": "/docs/sdbql/functions/geo_within",
+   "summary": "Tells whether a point lies inside a polygon or on its edge.",
+   "summary_html": "Tells whether a point lies inside a polygon or on its edge."
+  },
+  {
+   "name": "GEO_INTERSECTS",
+   "href": "/docs/sdbql/functions/geo_intersects",
+   "summary": "Tells whether two geometries share at least one point.",
+   "summary_html": "Tells whether two geometries share at least one point."
+  },
+  {
+   "name": "GEO_POLYGON",
+   "href": "/docs/sdbql/functions/geo_polygon",
+   "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
+   "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes."
+  },
+  {
+   "name": "GEO_EQUALS",
+   "href": "/docs/sdbql/functions/geo_equals",
+   "summary": "Tells whether two geometries have the same type and the same coordinates, in the same order.",
+   "summary_html": "Tells whether two geometries have the same type and the same coordinates, in the same order."
+  }
+ ],
+ "prev": {
+  "name": "GEO_CENTROID",
+  "href": "/docs/sdbql/functions/geo_centroid"
+ },
+ "next": {
+  "name": "GEO_DESTINATION",
+  "href": "/docs/sdbql/functions/geo_destination"
+ }
+}

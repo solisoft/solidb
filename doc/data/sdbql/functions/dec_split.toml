@@ -1,0 +1,140 @@
+name = "DEC_SPLIT"
+category = "decimal"
+signature = "DEC_SPLIT(amount, parts, scale?)"
+summary = "Cuts an amount into parts that add up to it exactly, equal or in proportion to weights."
+since = "3.2.0"
+see_also = ["DEC_DIV", "DEC_SUM", "DEC_ROUND", "DEC_MUL"]
+
+description = '''
+Returns an array of decimals, as text, whose sum is `amount` to the last cent. `amount` is a decimal written as text (`"10.00"`) or an integer. `parts` says how to cut it:
+
+- a count, such as `3`, for that many equal parts;
+- an array of weights, such as `[50, 30, 20]`, for one part per weight, in proportion to it. The weights are decimals or integers and need not add up to 100 or to 1.
+
+Each part has `scale` digits after the point, two when you give none. A division rarely falls on a whole cent, so each part is first rounded down, then the cents left over are handed out one by one: to the parts that were cut the most, and among equals to the later ones. Ten split in three is `["3.33", "3.33", "3.34"]`.
+
+Use it for instalments, for a bill shared between people, for a discount or a shipping fee spread over the lines of an order, for a payment allocated across invoices. Dividing with [[DEC_DIV]] and multiplying back does not work: a third of 10 is 3.33, and three times 3.33 is 9.99. `DEC_SPLIT` is the function that does not lose the cent.
+'''
+
+notes = '''
+- `null` for `amount` gives `null`.
+- The parts come back in the order of the weights, and a weight of zero gets `"0.00"`. A negative `amount` gives negative parts, cut the same way: `DEC_SPLIT("-10", 3)` is `["-3.33", "-3.33", "-3.34"]`.
+- `amount` cannot be finer than `scale`: `DEC_SPLIT("10.005", 3)` fails with `10.005 has more digits than the scale 2; round it first`. Round it with [[DEC_ROUND]], or pass a larger `scale`. Zeros at the end do not count: `"10.500"` is accepted.
+- A count is a whole number from 1 to 10000. `0`, a negative number or a float such as `3.0` fails with `the number of parts must be from 1 to 10000`.
+- An array of weights holds 1 to 10000 members. A negative weight, or weights that are all zero, fail with `the weights must be zero or more, and not all zero`; a `null` among them fails with `a weight is null`. A float weight is refused: write `"0.5"`, not `0.5`.
+- Anything else for `parts`, `null` and text included, fails with `parts must be a count (3) or an array of weights ([50, 30, 20])`.
+- `scale` is an integer from 0 to 28; `null` means 2. With `0` the parts are whole numbers.
+- An amount that is smaller than one cent per part leaves some parts at zero: `DEC_SPLIT("0.01", 4)` is `["0.00", "0.00", "0.00", "0.01"]`.
+- Keep `amount` well under the 28 digits a decimal holds: counted in units of `scale`, it must still fit them. Past that the query fails with `the result needs more than 28 significant digits`, and at the very limit the request is dropped without an answer.
+'''
+
+[[params]]
+name = "amount"
+type = "string | number"
+desc = "The decimal to cut: text such as `\"100.00\"`, or an integer. No more digits after the point than `scale`."
+
+[[params]]
+name = "parts"
+type = "number | array"
+desc = "A count of equal parts, from 1 to 10000, or an array of weights (decimals as text, or integers), one per part."
+
+[[params]]
+name = "scale"
+type = "number"
+optional = true
+default = "2"
+desc = "How many digits each part has after the point, an integer from 0 to 28."
+
+[returns]
+type = "array | null"
+desc = "The parts, each a decimal as text with `scale` digits after the point. They add up to `amount`. `null` when `amount` is `null`."
+
+[[examples]]
+title = "Ten in three"
+text = "The cent left over goes to the last part."
+query = '''
+RETURN DEC_SPLIT("10", 3)
+'''
+result = '''
+["3.33", "3.33", "3.34"]
+'''
+
+[[examples]]
+title = "Three instalments for each order"
+text = "[[DEC_SUM]] on the parts gives the amount back."
+query = '''
+FOR o IN orders
+  FILTER o.status == "paid"
+  SORT o.placed_at
+  LIMIT 3
+  LET parts = DEC_SPLIT(o.amount, 3)
+  RETURN { order: o._key, amount: o.amount, parts, check: DEC_SUM(parts) }
+'''
+result = '''
+[
+  {
+    "amount": "32.30",
+    "check": "32.30",
+    "order": "o1",
+    "parts": ["10.76", "10.77", "10.77"]
+  },
+  {
+    "amount": "21.40",
+    "check": "21.40",
+    "order": "o3",
+    "parts": ["7.13", "7.13", "7.14"]
+  },
+  {
+    "amount": "47.60",
+    "check": "47.60",
+    "order": "o5",
+    "parts": ["15.86", "15.87", "15.87"]
+  }
+]
+'''
+
+[[examples]]
+title = "Spread a 5.00 voucher over the lines of an order"
+text = "Each line of order `o1` takes a share of the voucher in proportion to its total. The line totals are the weights; the shares add up to 5.00."
+query = '''
+LET o = DOCUMENT("orders/o1")
+LET lines = (FOR i IN o.items RETURN DEC_MUL(TO_STRING(i.price), i.qty))
+LET shares = DEC_SPLIT("5.00", lines)
+RETURN { lines, shares, check: DEC_SUM(shares) }
+'''
+result = '''
+{
+  "check": "5.00",
+  "lines": ["12.9", "9.5", "8.9", "1"],
+  "shares": ["2.00", "1.47", "1.38", "0.15"]
+}
+'''
+
+[[examples]]
+title = "Weights, whole units, a negative amount, less than a cent each"
+text = "Percentages as weights. Three equal small weights and a large one: the two cents left go to the later of the equal parts. A scale of `0`. A refund. One cent in four."
+query = '''
+RETURN [
+  DEC_SPLIT("100", [50, 30, 20]),
+  DEC_SPLIT("100", [1, 1, 1, 3]),
+  DEC_SPLIT("10", 3, 0),
+  DEC_SPLIT("-10", 3),
+  DEC_SPLIT("0.01", 4)
+]
+'''
+result = '''
+[
+  ["50.00", "30.00", "20.00"],
+  ["16.66", "16.67", "16.67", "50.00"],
+  ["3", "3", "4"],
+  ["-3.33", "-3.33", "-3.34"],
+  ["0.00", "0.00", "0.00", "0.01"]
+]
+'''
+
+[[examples]]
+title = "An amount finer than the scale"
+query = '''
+RETURN DEC_SPLIT("10.005", 3)
+'''
+error = "Query execution error: DEC_SPLIT: 10.005 has more digits than the scale 2; round it first"

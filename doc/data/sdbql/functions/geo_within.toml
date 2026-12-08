@@ -1,0 +1,85 @@
+name = "GEO_WITHIN"
+category = "geo"
+signature = "GEO_WITHIN(point, polygon)"
+summary = "Tells whether a point lies inside a polygon or on its edge."
+see_also = ["GEO_CONTAINS", "GEO_INTERSECTS", "GEO_POLYGON", "GEO_IN_RANGE"]
+
+description = '''
+Returns `true` when `point` is inside `polygon` or on its edge, and `false` when it is outside or in a hole. The point comes **first**, the polygon second: the reverse of [[GEO_CONTAINS]], which gives the same answer for a point in a polygon.
+
+`point` is a `{lat, lon}` object, a GeoJSON Point, or a bare pair read **`[lon, lat]`**. `polygon` is a GeoJSON Polygon or MultiPolygon, or a bare ring: an array of three or more `[lon, lat]` positions, closed or not.
+
+The test is planar: edges are straight lines in longitude and latitude. Use `GEO_WITHIN` when the first argument is always a point; for a line or a polygon inside a polygon, use [[GEO_CONTAINS]], since `GEO_WITHIN` refuses anything but a point first.
+'''
+
+notes = '''
+- `null` for either argument gives `null`.
+- A first argument that is not a point fails the query: `GEO_WITHIN: first argument must be a geo point`. A second that is a point or a line fails with `GEO_WITHIN: second argument must be a polygon (ring array or GeoJSON Polygon/MultiPolygon)`, and a ring of fewer than three positions with `GEO_WITHIN: polygon must have at least 3 points`.
+- Inside a `FILTER` those errors do not surface: the row is dropped, so arguments in the wrong order return no rows at all.
+- The geo index is **not** used: `FILTER GEO_WITHIN(s.location, zone)` reads every document.
+- A point written `[lat, lon]` is read as another place: a wrong answer, no error.
+'''
+
+[[params]]
+name = "point"
+type = "object | array"
+desc = "The point: `{lat, lon}`, a GeoJSON Point, or `[lon, lat]`."
+
+[[params]]
+name = "polygon"
+type = "object | array"
+desc = "A GeoJSON Polygon or MultiPolygon, or a ring of three or more `[lon, lat]` positions."
+
+[returns]
+type = "boolean | null"
+desc = "`true` inside or on the edge, `false` outside. `null` when either argument is `null`."
+
+[[examples]]
+title = "Which stores are in a region"
+text = "A box around France, written as a bare ring: longitude first, not closed."
+query = '''
+FOR s IN stores
+  SORT s.name
+  RETURN { store: s.name, in_france: GEO_WITHIN(s.location, [[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1]]) }
+'''
+result = '''
+[
+  {"in_france": false, "store": "Berlin Mitte"},
+  {"in_france": true, "store": "Lyon Bellecour"},
+  {"in_france": false, "store": "Madrid Centro"},
+  {"in_france": true, "store": "Paris Marais"}
+]
+'''
+
+[[examples]]
+title = "On the edge, in a hole"
+query = '''
+LET donut = GEO_POLYGON([
+  [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
+  [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]
+])
+RETURN { on_edge: GEO_WITHIN([10, 5], donut), in_hole: GEO_WITHIN([5, 5], donut) }
+'''
+result = '''
+{"in_hole": false, "on_edge": true}
+'''
+
+[[examples]]
+title = "The polygon second"
+text = "Swapped, the query fails. Inside a `FILTER` the same mistake returns no rows."
+query = '''
+RETURN GEO_WITHIN(GEO_POLYGON([[[0, 0], [10, 0], [10, 10], [0, 0]]]), [5, 5])
+'''
+error = "Query execution error: GEO_WITHIN: first argument must be a geo point"
+
+[[examples]]
+title = "The same mistake in a FILTER"
+query = '''
+LET france = GEO_POLYGON([[[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1], [-5, 42.3]]])
+FOR s IN stores
+  FILTER GEO_WITHIN(france, s.location)
+  RETURN s.name
+'''
+result = '''
+[]
+'''

@@ -1,0 +1,86 @@
+name = "BIT_NOT"
+category = "numeric"
+signature = "BIT_NOT(value)"
+summary = "Flips every bit of an integer."
+aliases = ["BIT_NEGATE"]
+since = "1.0.0"
+see_also = ["BIT_AND", "BIT_OR", "BIT_XOR", "BIT_SHIFT_LEFT"]
+
+description = '''
+Returns the integer whose bits are the opposite of those of `value`: every 1 becomes 0 and every 0 becomes 1, over the 64 bits of a signed integer.
+
+Read as a number, the result is `-value - 1`: `BIT_NOT(5)` is `-6`, `BIT_NOT(0)` is `-1`, and applying it twice gives the value back.
+
+On its own the result is rarely what you want. It is the mask that clears bits: `BIT_AND(perms, BIT_NOT(2))` removes the flag worth 2 from `perms` and keeps all the others. To get the complement within a few bits only, mask the result: `BIT_AND(BIT_NOT(5), 255)` is `250`.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A fraction or text fails the query. The message names the function `BIT_NEGATE` whichever name was used: `BIT_NEGATE: argument must be an integer`.
+- A float with no fractional part, such as `5.0`, is read as the integer.
+- It is a function only. In `COLLECT … AGGREGATE` it fails with `Unknown aggregate function: BIT_NOT`.
+'''
+
+[[params]]
+name = "value"
+type = "number"
+desc = "An integer."
+
+[returns]
+type = "number | null"
+desc = "The integer with every bit flipped, equal to `-value - 1`. `null` when `value` is `null`."
+
+[[examples]]
+title = "Flip the bits of a number"
+query = '''
+RETURN BIT_NOT(5)
+'''
+result = '''
+-6
+'''
+
+[[examples]]
+title = "Revoke a permission"
+text = "Permissions kept as one number: 1 to read, 2 to write, 4 to administer. `BIT_NOT(2)` has every bit set except the write bit, so `BIT_AND` with it clears that bit and nothing else."
+query = '''
+LET staff = [
+  { name: "Ada", perms: 7 },
+  { name: "Ben", perms: 3 },
+  { name: "Dmitri", perms: 5 }
+]
+FOR s IN staff
+  RETURN { name: s.name, before: s.perms, after: BIT_AND(s.perms, BIT_NOT(2)) }
+'''
+result = '''
+[
+  {"after": 5, "before": 7, "name": "Ada"},
+  {"after": 1, "before": 3, "name": "Ben"},
+  {"after": 5, "before": 5, "name": "Dmitri"}
+]
+'''
+
+[[examples]]
+title = "The complement within one byte"
+text = "Masked with 255, only the low eight bits of the result remain."
+query = '''
+RETURN BIT_AND(BIT_NOT(5), 255)
+'''
+result = '''
+250
+'''
+
+[[examples]]
+title = "Zero, minus one, twice in a row, and null"
+query = '''
+RETURN [BIT_NOT(0), BIT_NOT(-1), BIT_NOT(BIT_NOT(42)), BIT_NOT(null)]
+'''
+result = '''
+[-1, 0, 42, null]
+'''
+
+[[examples]]
+title = "A fraction is refused, under the name BIT_NEGATE"
+query = '''
+RETURN BIT_NOT(1.5)
+'''
+error = "Query execution error: BIT_NEGATE: argument must be an integer"

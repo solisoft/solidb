@@ -1,0 +1,114 @@
+{
+ "name": "IS_SIREN",
+ "slug": "is_siren",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Tells whether a value is a well-formed SIREN, the nine-digit number of a French company.",
+ "summary_html": "Tells whether a value is a well-formed SIREN, the nine-digit number of a French company.",
+ "signatures": [
+  {
+   "text": "IS_SIREN(value)",
+   "html": "<span class=\"sg-fn\">IS_SIREN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The SIREN to test, with or without spaces."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> holds nine digits that pass the Luhn check, <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> holds exactly nine digits and they pass the <a class=\"ref\" href=\"/docs/sdbql/functions/luhn\"><code>LUHN</code></a> check, the ninth digit being the check digit. Spaces are ignored, so <code>732 829 320</code> is tested as it is usually written.</p>\n<p>A SIREN is the number INSEE gives to every company and organisation registered in France. The check catches a mistyped digit and nothing else: the Sirene register is not consulted, so a number that passes may belong to no company, or to one that has closed.</p>\n<p>A SIRET, which names one establishment of a company, is the SIREN followed by five more digits: test it with <a class=\"ref\" href=\"/docs/sdbql/functions/is_siret\"><code>IS_SIRET</code></a>. A French VAT number is <code>FR</code>, a two-character key, then the SIREN.</p>",
+ "notes_html": "<ul><li><code>null</code>, a boolean, an array or an object gives <code>false</code>, never an error.</li><li>Only white space is removed. Dots, hyphens or a prefix (<code>FR</code>, <code>SIREN</code>) give <code>false</code>.</li><li>A whole number is read as its digits: <code>IS_SIREN(732829320)</code> is <code>true</code>. A SIREN that starts with a zero has fewer than nine digits once stored as a number and is then <code>false</code>: keep it as text.</li><li>Nine zeros pass, since Luhn accepts them.</li><li>It takes exactly one argument; otherwise the query fails with <code>IS_SIREN requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one SIREN",
+   "text_html": "",
+   "query": "RETURN IS_SIREN(\"732 829 320\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Suppliers whose company number is wrong",
+   "text_html": "<p>The rows are written in the query; a collection works the same way.</p>",
+   "query": "LET suppliers = [\n  { name: \"Éditions du Rhône\", siren: \"732 829 320\" },\n  { name: \"Papeterie Blanche\", siren: \"732 829 321\" },\n  { name: \"Reliure Martin\", siren: \"73282932\" },\n  { name: \"Page & Co\", siren: null }\n]\nFOR s IN suppliers\n  FILTER NOT IS_SIREN(s.siren)\n  RETURN s",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Papeterie Blanche\", \"siren\": \"732 829 321\"},\n  {\"name\": \"Reliure Martin\", \"siren\": \"73282932\"},\n  {\"name\": \"Page & Co\", \"siren\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Nine digits, nothing else",
+   "text_html": "",
+   "query": "RETURN {\n  wrong_check_digit: IS_SIREN(\"732 829 321\"),\n  a_siret: IS_SIREN(\"732 829 320 00074\"),\n  dots: IS_SIREN(\"732.829.320\"),\n  vat_number: IS_SIREN(\"FR44732829320\"),\n  as_a_number: IS_SIREN(732829320)\n}",
+   "bind": [],
+   "result": "{\n  \"a_siret\": false,\n  \"as_a_number\": true,\n  \"dots\": false,\n  \"vat_number\": false,\n  \"wrong_check_digit\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The SIREN inside a SIRET or a VAT number",
+   "text_html": "<p>It is the first nine digits of a SIRET and the last nine characters of a French VAT number.</p>",
+   "query": "LET siret = \"732 829 320 00074\"\nLET vat = \"FR44732829320\"\nRETURN {\n  from_siret: IS_SIREN(LEFT(SUBSTITUTE(siret, \" \", \"\"), 9)),\n  from_vat: IS_SIREN(RIGHT(vat, 9))\n}",
+   "bind": [],
+   "result": "{\"from_siret\": true, \"from_vat\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_SIRET",
+   "href": "/docs/sdbql/functions/is_siret",
+   "summary": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment.",
+   "summary_html": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment."
+  },
+  {
+   "name": "LUHN",
+   "href": "/docs/sdbql/functions/luhn",
+   "summary": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers.",
+   "summary_html": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers."
+  },
+  {
+   "name": "IS_IBAN",
+   "href": "/docs/sdbql/functions/is_iban",
+   "summary": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum.",
+   "summary_html": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum."
+  },
+  {
+   "name": "SUBSTITUTE",
+   "href": "/docs/sdbql/functions/substitute",
+   "summary": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements.",
+   "summary_html": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements."
+  }
+ ],
+ "prev": {
+  "name": "IS_POSTCODE",
+  "href": "/docs/sdbql/functions/is_postcode"
+ },
+ "next": {
+  "name": "IS_SIRET",
+  "href": "/docs/sdbql/functions/is_siret"
+ }
+}

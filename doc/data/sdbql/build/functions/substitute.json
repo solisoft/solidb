@@ -1,0 +1,168 @@
+{
+ "name": "SUBSTITUTE",
+ "slug": "substitute",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements.",
+ "summary_html": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements.",
+ "signatures": [
+  {
+   "text": "SUBSTITUTE(text, search, replace?, limit?)",
+   "html": "<span class=\"sg-fn\">SUBSTITUTE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"search\">search</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"replace\">replace</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"limit\">limit</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "SUBSTITUTE(text, mapping, limit?)",
+   "html": "<span class=\"sg-fn\">SUBSTITUTE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"mapping\">mapping</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"limit\">limit</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to change. A number or a boolean is read as its text."
+  },
+  {
+   "name": "search",
+   "type": "string | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to look for, or an array of texts."
+  },
+  {
+   "name": "replace",
+   "type": "string | array",
+   "optional": true,
+   "default": "\"\"",
+   "desc_html": "The replacement. One text serves every search; an array is matched to <code>search</code> by position. Left out, the matches are removed."
+  },
+  {
+   "name": "mapping",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "Pairs of search and replacement: each key is replaced by its value."
+  },
+  {
+   "name": "limit",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "The most replacements to make, counted from the left. Left out, every occurrence is replaced."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text after replacement. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>text</code> with the occurrences of <code>search</code> replaced by <code>replace</code>, or removed when <code>replace</code> is left out. <code>search</code> may be an array of texts: <code>replace</code> is then either one text used for all of them, or an array matched to <code>search</code> by position. The second form takes the pairs as an object, <code>{ search: replacement, … }</code>.</p>\n<p>Whatever the number of searches, the text is read once from left to right. At each position the longest search that matches wins, and what has been put in is never searched again. That is what makes a swap possible: <code>SUBSTITUTE(\"ab\", { a: \"b\", b: \"c\" })</code> is <code>\"bc\"</code>, where two nested <a class=\"ref\" href=\"/docs/sdbql/functions/replace\"><code>REPLACE</code></a> calls give <code>\"cc\"</code>.</p>\n<p><code>limit</code> caps the total number of replacements, counted from the left across all searches.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> gives <code>null</code>. So does a <code>null</code> <code>search</code> in the first form.</li><li>Values that are not text are turned into text, on every side: <code>SUBSTITUTE(12345, 3, 0)</code> is <code>\"12045\"</code>.</li><li><code>null</code> for <code>replace</code>, a missing entry in a <code>replace</code> array, or a <code>null</code> value in <code>mapping</code> removes the match.</li><li>An empty search text matches nothing: the text comes back unchanged.</li><li>A <code>limit</code> of 0, or a negative one, replaces nothing. <code>null</code> means no limit.</li><li>The search is literal and case-sensitive. For a pattern, use <a class=\"ref\" href=\"/docs/sdbql/functions/regex_replace\"><code>REGEX_REPLACE</code></a>.</li><li>The result may be at most 1 MiB longer than <code>text</code>. Past that the query fails with <code>SUBSTITUTE: result would grow the input by more than 1048576 bytes</code>.</li><li>Same arguments as AQL's <code>SUBSTITUTE</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Replace, remove, and stop after two",
+   "text_html": "",
+   "query": "RETURN [\n  SUBSTITUTE(\"2024-11-04\", \"-\", \"/\"),\n  SUBSTITUTE(\"banana\", \"a\"),\n  SUBSTITUTE(\"banana\", \"a\", \"o\", 2)\n]",
+   "bind": [],
+   "result": "[\"2024/11/04\", \"bnn\", \"bonona\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Phone numbers reduced to their digits",
+   "text_html": "<p>Two searches, no replacement: spaces and the plus sign are removed in one call.</p>",
+   "query": "FOR c IN customers\n  FILTER c.phone != null\n  SORT c._key\n  RETURN { name: c.name, digits: SUBSTITUTE(c.phone, [\" \", \"+\"]) }",
+   "bind": [],
+   "result": "[\n  {\"digits\": \"33612345678\", \"name\": \"Ada Morel\"},\n  {\"digits\": \"4930901820\", \"name\": \"Ben Okafor\"},\n  {\"digits\": \"0142685300\", \"name\": \"Chloé Lefèvre\"},\n  {\"digits\": \"4930123456\", \"name\": \"Emma Schmidt\"},\n  {\"digits\": \"33144556677\", \"name\": \"Farid Haddad\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Replacements matched by position",
+   "text_html": "<p>With a shorter <code>replace</code> array, the searches left without a partner are removed.</p>",
+   "query": "RETURN [\n  SUBSTITUTE(\"a-b_c\", [\"-\", \"_\"], [\"+\", \"=\"]),\n  SUBSTITUTE(\"a-b_c\", [\"-\", \"_\"], [\"+\"]),\n  SUBSTITUTE(\"a-b_c\", [\"-\", \"_\"], \" \")\n]",
+   "bind": [],
+   "result": "[\"a+b=c\", \"a+bc\", \"a b c\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Filling a message template",
+   "text_html": "<p>A mapping replaces every placeholder in one pass. The values come from the order and its customer.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status == \"shipped\"\n  FOR c IN customers\n    FILTER c._key == o.customer\n    SORT o._key\n    RETURN SUBSTITUTE(\"Hello {name}, your order {id} is on its way.\", { \"{name}\": c.name, \"{id}\": o._key })",
+   "bind": [],
+   "result": "[\n  \"Hello Ada Morel, your order o2 is on its way.\",\n  \"Hello Emma Schmidt, your order o8 is on its way.\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "One pass: replaced text is not replaced again",
+   "text_html": "<p>Escaping HTML needs <code>&amp;</code> handled together with <code>&lt;</code> and <code>&gt;</code>. Done one after the other, the <code>&amp;</code> of <code>&amp;lt;</code> would be escaped a second time.</p>",
+   "query": "RETURN SUBSTITUTE(\"<b>Tom & Jerry</b>\", { \"&\": \"&amp;\", \"<\": \"&lt;\", \">\": \"&gt;\" })",
+   "bind": [],
+   "result": "\"&lt;b&gt;Tom &amp; Jerry&lt;/b&gt;\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REPLACE",
+   "href": "/docs/sdbql/functions/replace",
+   "summary": "Replaces every occurrence of a text with another.",
+   "summary_html": "Replaces every occurrence of a text with another."
+  },
+  {
+   "name": "REGEX_REPLACE",
+   "href": "/docs/sdbql/functions/regex_replace",
+   "summary": "Replaces every match of a regular expression in a text.",
+   "summary_html": "Replaces every match of a regular expression in a text."
+  },
+  {
+   "name": "TRANSLATE",
+   "href": "/docs/sdbql/functions/translate",
+   "summary": "Looks a value up in an object and returns what it maps to, or a fallback.",
+   "summary_html": "Looks a value up in an object and returns what it maps to, or a fallback."
+  },
+  {
+   "name": "SPLIT",
+   "href": "/docs/sdbql/functions/split",
+   "summary": "Cuts text at every occurrence of a separator and returns the parts as an array.",
+   "summary_html": "Cuts text at every occurrence of a separator and returns the parts as an array."
+  },
+  {
+   "name": "CONCAT",
+   "href": "/docs/sdbql/functions/concat",
+   "summary": "Joins any number of values into one text, end to end.",
+   "summary_html": "Joins any number of values into one text, end to end."
+  }
+ ],
+ "prev": {
+  "name": "STRIP_HTML",
+  "href": "/docs/sdbql/functions/strip_html"
+ },
+ "next": {
+  "name": "SUBSTRING",
+  "href": "/docs/sdbql/functions/substring"
+ }
+}

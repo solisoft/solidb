@@ -1,0 +1,71 @@
+name = "EMBED"
+category = "vector"
+signature = "EMBED(text, options?)"
+summary = "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider."
+since = "1.0.0"
+see_also = ["VECTOR_SEARCH", "VECTOR_SIMILARITY", "EXTRACT", "GRAPH_RAG"]
+
+description = '''
+Sends `text` to an embedding provider and returns the vector it answers: an array of numbers whose length is set by the model (1,536 for OpenAI's `text-embedding-3-small`, 768 for Ollama's `nomic-embed-text`). Given an array of texts, it returns an array of vectors, in the same order.
+
+The provider is `options.provider` when given, else the `NL_DEFAULT_PROVIDER` setting, else `anthropic`, which has no embedding endpoint: in practice, name the provider. Its credentials and model are read from the `_env` collection of the current database, then of `_system`, then from the server's environment:
+
+| `provider` | Needs | Embedding model (default) |
+|---|---|---|
+| `"openai"` | `OPENAI_API_KEY` | `OPENAI_EMBEDDING_MODEL` (`text-embedding-3-small`) |
+| `"ollama"` | `OLLAMA_URL` (`http://localhost:11434`) | `OLLAMA_EMBEDDING_MODEL` (`nomic-embed-text`) |
+| `"gemini"` | `GEMINI_API_KEY` | `GEMINI_EMBEDDING_MODEL` (`text-embedding-004`) |
+
+`options.model` overrides the model for one call. To compare the result with stored vectors, embed with the model that made them; a vector index created with `embedding_source` embeds its documents and text queries itself (see [Vector search](/docs/vector-search) and [Graph RAG](/docs/graph-rag)).
+'''
+
+notes = '''
+- Without a provider configured, the call fails with the provider's message, such as `ANTHROPIC_API_KEY not found in _env collection` or `OPENAI_API_KEY not found in _env collection`. An unknown provider fails with `Unknown LLM provider: foo. Supported: openai, anthropic, ollama, gemini`.
+- `anthropic` cannot embed: with a key configured it fails with `Anthropic does not provide native embeddings in this client`.
+- Every call is a network round trip to the provider. Inside a [[for]] loop it runs once per row; embed in bulk with the array form, or let an `embedding_source` index embed documents as they are written.
+- In the array form, members that are not strings are skipped, so the result can be shorter than the input. A `text` that is neither a string nor an array fails with `EMBED: text must be a string or array of strings` (once a provider is configured; before that, the provider error comes first).
+- Called with no argument it fails with `EMBED requires text or [text]`.
+- The query cache never keeps the result of a query that calls `EMBED`.
+'''
+
+[[params]]
+name = "text"
+type = "string | array"
+desc = "The text to embed, or an array of texts."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`provider`: `\"openai\"`, `\"ollama\"`, `\"gemini\"` (or `\"anthropic\"`, which cannot embed). `model`: the embedding model, overriding the configured one."
+
+[returns]
+type = "array"
+desc = "The embedding, an array of numbers; or an array of embeddings for an array of texts."
+
+[[examples]]
+title = "Without a provider configured"
+text = "The docs server has no provider. With no `provider` option, `EMBED` asks the default one, Anthropic, and stops at its missing key."
+query = '''
+RETURN EMBED("a quiet hobbit and a dragon")
+'''
+error = "Query execution error: ANTHROPIC_API_KEY not found in _env collection"
+
+[[examples]]
+title = "A provider it does not know"
+query = '''
+RETURN EMBED("a quiet hobbit", { provider: "mistral" })
+'''
+error = "Query execution error: Unknown LLM provider: mistral. Supported: openai, anthropic, ollama, gemini"
+
+[[examples]]
+title = "Embed a question with OpenAI"
+text = "With `OPENAI_API_KEY` in `_env`. The vector can then be passed to [[VECTOR_SEARCH]] on an index whose vectors come from the same model. Only the first three of its 1,536 numbers are shown."
+query = '''
+LET q = EMBED("a war over a desert planet", { provider: "openai" })
+RETURN { dimension: LENGTH(q), first: SLICE(q, 0, 3) }
+'''
+not_run = "needs an embedding provider, which the docs server does not have"
+result = '''
+{"dimension": 1536, "first": [-0.0123, 0.0281, -0.0047]}
+'''

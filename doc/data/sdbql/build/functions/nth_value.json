@@ -1,0 +1,135 @@
+{
+ "name": "NTH_VALUE",
+ "slug": "nth_value",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": null,
+ "summary": "Returns value from the n-th row of the partition, counted from 1, or of the window frame when one is given.",
+ "summary_html": "Returns <code>value</code> from the n-th row of the partition, counted from 1, or of the window frame when one is given.",
+ "signatures": [
+  {
+   "text": "NTH_VALUE(value, n) OVER (PARTITION BY …? ORDER BY …? frame?)",
+   "html": "<span class=\"sg-fn\">NTH_VALUE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"n\">n</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-kw\">PARTITION</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-p\">frame</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to read on the n-th row."
+  },
+  {
+   "name": "n",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Which row, counted from <code>1</code>. A positive whole number, constant across the partition."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "<code>value</code> on the n-th row of the partition or frame. <code>null</code> when it has fewer than <code>n</code> rows."
+ },
+ "description_html": "<p><code>NTH_VALUE(value, 2) OVER (ORDER BY …)</code> puts on every row the <code>value</code> of the partition's second row in window order: the runner-up's score next to every score, each customer's second order. <code>n</code> counts from <code>1</code>: <code>NTH_VALUE(x, 1)</code> is <a class=\"ref\" href=\"/docs/sdbql/functions/first_value\"><code>FIRST_VALUE</code></a>. When the partition has fewer than <code>n</code> rows, the result is <code>null</code>.</p>\n<p>Without a frame, the whole partition is read, so every row gets the n-th value, the first rows included. In SQL, a window with <code>ORDER BY</code> and no frame ends at the current row, and the rows before the n-th one get <code>NULL</code>. To get that, write the frame <code>ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code>.</p>\n<p>With a frame, <code>n</code> counts from the start of the frame, and a frame shorter than <code>n</code> rows gives <code>null</code>. The n-th row's <code>value</code> is returned as it is, <code>null</code> included. See <a href=\"/docs/sdbql/window-functions\">Window functions</a> for frames.</p>",
+ "notes_html": "<ul><li><code>n</code> is read once per partition, on its first row: a constant or a bind variable. It must be a whole number from 1: <code>NTH_VALUE(x, 0)</code> and <code>NTH_VALUE(x)</code> fail with <code>NTH_VALUE: position must be a positive integer (1-based)</code>, <code>NTH_VALUE(x, \"2\")</code> with <code>NTH_VALUE: argument 2 must be an integer</code>.</li><li>There is no <code>FROM LAST</code> and no <code>IGNORE NULLS</code>. For the second-to-last row, reverse the <code>ORDER BY</code>.</li><li><code>NTH_VALUE</code> exists only with <code>OVER</code>. For the n-th member of an array, use <a class=\"ref\" href=\"/docs/sdbql/functions/nth\"><code>NTH</code></a> or <code>array[n - 1]</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The second most expensive book of each genre",
+   "text_html": "<p>Every row gets it, the most expensive book included.</p>",
+   "query": "FOR b IN books\n  FILTER b.genre IN [\"history\", \"science\"]\n  SORT b.genre, b.price DESC\n  RETURN {\n    genre: b.genre,\n    title: b.title,\n    runner_up: NTH_VALUE(b.title, 2) OVER (PARTITION BY b.genre ORDER BY b.price DESC)\n  }",
+   "bind": [],
+   "result": "[\n  {\"genre\": \"history\", \"runner_up\": \"Sapiens\", \"title\": \"SPQR\"},\n  {\"genre\": \"history\", \"runner_up\": \"Sapiens\", \"title\": \"Sapiens\"},\n  {\"genre\": \"science\", \"runner_up\": \"The Selfish Gene\", \"title\": \"Cosmos\"},\n  {\n    \"genre\": \"science\",\n    \"runner_up\": \"The Selfish Gene\",\n    \"title\": \"The Selfish Gene\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "SQL's behaviour needs the frame",
+   "text_html": "<p>With the frame up to the current row, the first row has no second row yet: <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c.age\n  LIMIT 3\n  RETURN {\n    name: c.name,\n    whole: NTH_VALUE(c.name, 2) OVER (ORDER BY c.age),\n    so_far: NTH_VALUE(c.name, 2) OVER (ORDER BY c.age ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)\n  }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Emma Schmidt\", \"so_far\": null, \"whole\": \"Chloé Lefèvre\"},\n  {\n    \"name\": \"Chloé Lefèvre\",\n    \"so_far\": \"Chloé Lefèvre\",\n    \"whole\": \"Chloé Lefèvre\"\n  },\n  {\"name\": \"Ada Morel\", \"so_far\": \"Chloé Lefèvre\", \"whole\": \"Chloé Lefèvre\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Fewer rows than n",
+   "text_html": "<p>Lyon has two orders: there is no third.</p>",
+   "query": "FOR o IN orders\n  FILTER o.store == \"lyon\"\n  SORT o.placed_at\n  RETURN { order: o._key, third: NTH_VALUE(o._key, 3) OVER (ORDER BY o.placed_at) }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o1\", \"third\": null},\n  {\"order\": \"o2\", \"third\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Counting starts at 1",
+   "text_html": "",
+   "query": "FOR c IN customers\n  RETURN NTH_VALUE(c.name, 0) OVER (ORDER BY c.age)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: NTH_VALUE: position must be a positive integer (1-based)",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FIRST_VALUE",
+   "href": "/docs/sdbql/functions/first_value",
+   "summary": "Returns value from the first row of the partition, or of the window frame when one is given.",
+   "summary_html": "Returns <code>value</code> from the first row of the partition, or of the window frame when one is given."
+  },
+  {
+   "name": "LAST_VALUE",
+   "href": "/docs/sdbql/functions/last_value",
+   "summary": "Returns value from the last row of the partition, or of the window frame when one is given.",
+   "summary_html": "Returns <code>value</code> from the last row of the partition, or of the window frame when one is given."
+  },
+  {
+   "name": "LAG",
+   "href": "/docs/sdbql/functions/lag",
+   "summary": "Returns value from the row offset rows before the current one in its partition, or default when there is none.",
+   "summary_html": "Returns <code>value</code> from the row <code>offset</code> rows before the current one in its partition, or <code>default</code> when there is none."
+  },
+  {
+   "name": "NTH",
+   "href": "/docs/sdbql/functions/nth",
+   "summary": "Returns the member of an array at a position counted from 0, or from the end when negative.",
+   "summary_html": "Returns the member of an array at a position counted from 0, or from the end when negative."
+  },
+  {
+   "name": "ROW_NUMBER",
+   "href": "/docs/sdbql/functions/row_number",
+   "summary": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row.",
+   "summary_html": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row."
+  }
+ ],
+ "prev": {
+  "name": "LEAD",
+  "href": "/docs/sdbql/functions/lead"
+ },
+ "next": {
+  "name": "NTILE",
+  "href": "/docs/sdbql/functions/ntile"
+ }
+}

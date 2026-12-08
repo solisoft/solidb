@@ -1,0 +1,141 @@
+{
+ "name": "JSON_POINTER",
+ "slug": "json_pointer",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Reads the part of a value that an RFC 6901 JSON Pointer such as /lines/0/sku designates.",
+ "summary_html": "Reads the part of a value that an RFC 6901 JSON Pointer such as <code>/lines/0/sku</code> designates.",
+ "signatures": [
+  {
+   "text": "JSON_POINTER(value, pointer, default?)",
+   "html": "<span class=\"sg-fn\">JSON_POINTER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"pointer\">pointer</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"default\">default</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object or array to read from."
+  },
+  {
+   "name": "pointer",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An RFC 6901 pointer: <code>\"\"</code> or steps that each start with <code>/</code>."
+  },
+  {
+   "name": "default",
+   "type": "any",
+   "optional": true,
+   "default": "null",
+   "desc_html": "What to return when the pointer leads nowhere."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The value at <code>pointer</code>, or <code>default</code> (<code>null</code> without one) when there is none."
+ },
+ "description_html": "<p>Follows <code>pointer</code> into <code>value</code> and returns what it finds there. A pointer is a list of steps, each one starting with <code>/</code>: an object key, or an array index counted from <code>0</code>. <code>\"/lines/0/sku\"</code> is the <code>sku</code> of the first member of <code>lines</code>. The empty pointer <code>\"\"</code> designates the whole value.</p>\n<p>When the path leads nowhere (a missing key, an index past the end, a step into a string), the answer is <code>default</code>, or <code>null</code> without one. A key that exists and holds <code>null</code> gives <code>null</code>, not <code>default</code>.</p>\n<p>Two characters are written with an escape inside a step, as RFC 6901 says: <code>~1</code> stands for <code>/</code> and <code>~0</code> for <code>~</code>. So <code>\"/a~1b\"</code> reads the key <code>a/b</code>. Use it when the path comes from outside (a JSON Patch, an API error, a configuration) in pointer form; inside a query, <code>value.lines[0].sku</code> or <a class=\"ref\" href=\"/docs/sdbql/functions/get\"><code>GET</code></a> read the same thing.</p>",
+ "notes_html": "<ul><li>A pointer that does not start with <code>/</code> (and is not <code>\"\"</code>) finds nothing: <code>JSON_POINTER({a: 1}, \"a\")</code> is <code>null</code>. It is not an error.</li><li><code>/</code> alone is the key <code>\"\"</code> (the empty string), not the whole value.</li><li>Array steps are plain decimal numbers. A negative index (<code>/-1</code>), a leading zero (<code>/01</code>) and <code>-</code> find nothing.</li><li><code>null</code> for <code>value</code> gives <code>default</code>, or <code>null</code>.</li><li><code>pointer</code> must be a string: a number or <code>null</code> fails with <code>JSON_POINTER: pointer must be a string</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Read a nested field",
+   "text_html": "",
+   "query": "LET o = { id: \"o1\", lines: [{ sku: \"dune\", qty: 1 }, { sku: \"emma\", qty: 2 }] }\nRETURN [JSON_POINTER(o, \"/lines/1/sku\"), JSON_POINTER(o, \"/lines/0/qty\")]",
+   "bind": [],
+   "result": "[\"emma\", 1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "First tag of each customer, with a default",
+   "text_html": "<p>Dmitri has no tags and Farid's <code>tags</code> is <code>null</code>: both get the default.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { customer: c._key, first_tag: JSON_POINTER(c, \"/tags/0\", \"none\") }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"first_tag\": \"vip\"},\n  {\"customer\": \"ben\", \"first_tag\": \"newsletter\"},\n  {\"customer\": \"chloe\", \"first_tag\": \"vip\"},\n  {\"customer\": \"dmitri\", \"first_tag\": \"none\"},\n  {\"customer\": \"emma\", \"first_tag\": \"newsletter\"},\n  {\"customer\": \"farid\", \"first_tag\": \"none\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Keys that hold / or ~",
+   "text_html": "<p><code>~1</code> is a <code>/</code> in a key, <code>~0</code> a <code>~</code>.</p>",
+   "query": "LET d = { \"a/b\": 1, \"m~n\": 2 }\nRETURN [JSON_POINTER(d, \"/a~1b\"), JSON_POINTER(d, \"/m~0n\")]",
+   "bind": [],
+   "result": "[1, 2]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Paths that lead nowhere",
+   "text_html": "<p>A missing index, a pointer without its leading <code>/</code>, a key that holds <code>null</code>: only the first two use the default.</p>",
+   "query": "LET d = { a: [10, 20], n: null }\nRETURN [JSON_POINTER(d, \"/a/5\", \"none\"), JSON_POINTER(d, \"a\", \"none\"), JSON_POINTER(d, \"/n\", \"none\")]",
+   "bind": [],
+   "result": "[\"none\", \"none\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The pointer must be text",
+   "text_html": "",
+   "query": "RETURN JSON_POINTER({ a: [10, 20] }, 1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: JSON_POINTER: pointer must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GET",
+   "href": "/docs/sdbql/functions/get",
+   "summary": "Reads a nested value by a dotted path, with a default for a path that leads nowhere.",
+   "summary_html": "Reads a nested value by a dotted path, with a default for a path that leads nowhere."
+  },
+  {
+   "name": "VALUE",
+   "href": "/docs/sdbql/functions/value",
+   "summary": "Reads a nested value by a path given as an array of keys and array positions.",
+   "summary_html": "Reads a nested value by a path given as an array of keys and array positions."
+  },
+  {
+   "name": "JSON_PATCH",
+   "href": "/docs/sdbql/functions/json_patch",
+   "summary": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value.",
+   "summary_html": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value."
+  },
+  {
+   "name": "HAS",
+   "href": "/docs/sdbql/functions/has",
+   "summary": "Tells whether an object has a key, even when the value of that key is null.",
+   "summary_html": "Tells whether an object has a key, even when the value of that key is <code>null</code>."
+  }
+ ],
+ "prev": {
+  "name": "JSON_PATCH",
+  "href": "/docs/sdbql/functions/json_patch"
+ },
+ "next": {
+  "name": "JSON_SCHEMA_ERRORS",
+  "href": "/docs/sdbql/functions/json_schema_errors"
+ }
+}

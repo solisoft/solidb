@@ -1,0 +1,95 @@
+{
+ "name": "CURRENT_USER",
+ "slug": "current_user",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the name of the user the query runs as.",
+ "summary_html": "Returns the name of the user the query runs as.",
+ "signatures": [
+  {
+   "text": "CURRENT_USER()",
+   "html": "<span class=\"sg-fn\">CURRENT_USER</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The user name, <code>api-key:{id}</code> for an API key, or <code>null</code> when the query has no user."
+ },
+ "description_html": "<p>Returns the user the server authenticated for this request: the user name of a login token or of Basic authentication, <code>api-key:{id}</code> for a request made with an API key. Returns <code>null</code> when the query runs with no user at all.</p>\n<p>Use it to keep a user to their own documents (<code>FILTER d.owner == CURRENT_USER()</code>), to stamp who wrote a document (<code>INSERT { …, author: CURRENT_USER() }</code>), and in <a class=\"ref\" href=\"/docs/sdbql/functions/row_policy\"><code>row policies</code></a>, where it makes one rule serve every user. See <a href=\"/docs/security#users-roles\">Security</a> for users and roles.</p>",
+ "notes_html": "<ul><li>Inside a row policy, <code>CURRENT_USER</code> without parentheses is also defined: the name of the user reading the collection. Elsewhere, <code>CURRENT_USER</code> without parentheses is a variable that does not exist: <code>Variable 'CURRENT_USER' not found</code>.</li><li>Arguments are ignored: <code>CURRENT_USER(\"x\")</code> is the same as <code>CURRENT_USER()</code>.</li><li>A query that calls it is never served from the query cache, so two users never share a cached answer.</li><li>The answers on this page come from the docs server, where queries run as <code>admin</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Who am I",
+   "text_html": "",
+   "query": "RETURN CURRENT_USER()",
+   "bind": [],
+   "result": "\"admin\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Only the notes of the current user",
+   "text_html": "<p>A filter that every user can run and that answers each of them with their own documents.</p>",
+   "query": "LET notes = [\n  { owner: \"admin\", text: \"renew the TLS certificate\" },\n  { owner: \"ada\", text: \"order more Dune\" },\n  { owner: \"admin\", text: \"rotate the API keys\" }\n]\nFOR n IN notes\n  FILTER n.owner == CURRENT_USER()\n  RETURN n.text",
+   "bind": [],
+   "result": "[\"renew the TLS certificate\", \"rotate the API keys\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Without parentheses it is a variable",
+   "text_html": "",
+   "query": "RETURN CURRENT_USER",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Variable 'CURRENT_USER' not found",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CURRENT_ROLES",
+   "href": "/docs/sdbql/functions/current_roles",
+   "summary": "Returns the names of the roles of the user the query runs as.",
+   "summary_html": "Returns the names of the roles of the user the query runs as."
+  },
+  {
+   "name": "CAN",
+   "href": "/docs/sdbql/functions/can",
+   "summary": "Tells whether the user running the query may read, write or administer, and, given a document, whether its owner or access list lets them.",
+   "summary_html": "Tells whether the user running the query may read, write or administer, and, given a document, whether its owner or access list lets them."
+  },
+  {
+   "name": "ROW_POLICY",
+   "href": "/docs/sdbql/functions/row_policy",
+   "summary": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator.",
+   "summary_html": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator."
+  },
+  {
+   "name": "CURRENT_DATABASE",
+   "href": "/docs/sdbql/functions/current_database",
+   "summary": "Returns the name of the database the query runs in.",
+   "summary_html": "Returns the name of the database the query runs in."
+  }
+ ],
+ "prev": {
+  "name": "CURRENT_ROLES",
+  "href": "/docs/sdbql/functions/current_roles"
+ },
+ "next": {
+  "name": "DOC_AS_OF",
+  "href": "/docs/sdbql/functions/doc_as_of"
+ }
+}

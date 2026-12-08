@@ -1,0 +1,72 @@
+name = "JSON_PARSE"
+category = "json"
+signature = "JSON_PARSE(text)"
+summary = "Reads a JSON text and returns the value it holds, or `null` when the text is not valid JSON."
+aliases = ["PARSE_JSON"]
+see_also = ["JSON_STRINGIFY", "JSON_POINTER", "TRY", "TO_NUMBER"]
+
+description = '''
+Returns the value written in `text`: an object, an array, a string, a number, a boolean or `null`. The text may be any JSON value, not only an object: `JSON_PARSE("42")` is the number `42` and `JSON_PARSE("\"hi\"")` the string `"hi"`. Spaces around the value are allowed.
+
+Text that is not valid JSON gives `null` instead of failing the query, so one malformed row does not stop the others. The parser is strict: single quotes, keys without quotes, a trailing comma and anything after the value are all refused.
+
+Reach for it when a field holds JSON written by another system (a webhook payload, a log line, a column imported as text). Its inverse is [[JSON_STRINGIFY]].
+'''
+
+notes = '''
+- `null`, a number, a boolean, an array or an object given as `text` gives `null`: only a string is parsed.
+- `null` is the answer both for the text `"null"` and for invalid text. To tell them apart, test `text == "null"` first.
+- When a key appears twice, the last value wins: `JSON_PARSE("{\"a\":1,\"a\":2}")` is `{"a": 2}`.
+- A number too large for a double (`"1e400"`) and nesting deeper than 128 levels make the text invalid: `null`.
+- The keys of a parsed object come back sorted by name, as in every SDBQL object.
+- `PARSE_JSON` is the same function under another name.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The JSON text to read."
+
+[returns]
+type = "any"
+desc = "The value the text holds. `null` when `text` is not a string, is not valid JSON, or is the text `null`."
+
+[[examples]]
+title = "Read a JSON object"
+query = '''
+RETURN JSON_PARSE("{\"sku\": \"dune\", \"qty\": 2, \"gift\": true}")
+'''
+result = '''
+{"gift": true, "qty": 2, "sku": "dune"}
+'''
+
+[[examples]]
+title = "Use a field of a JSON payload"
+text = "The parsed value is an ordinary SDBQL value: follow it with `.` and `[ ]` as with any object."
+query = '''
+LET payload = "{\"order\": \"o1\", \"lines\": [{\"sku\": \"dune\", \"qty\": 2}]}"
+LET p = JSON_PARSE(payload)
+RETURN { order: p.order, first_sku: p.lines[0].sku, qty: p.lines[0].qty * 10 }
+'''
+result = '''
+{"first_sku": "dune", "order": "o1", "qty": 20}
+'''
+
+[[examples]]
+title = "Any JSON value, not only objects"
+query = '''
+RETURN [JSON_PARSE("42"), JSON_PARSE("\"hi\""), JSON_PARSE(" [1, 2] "), JSON_PARSE("true")]
+'''
+result = '''
+[42, "hi", [1, 2], true]
+'''
+
+[[examples]]
+title = "Invalid JSON gives null"
+text = "Single quotes, unquoted keys, a trailing comma, extra text after the value: each gives `null`, and so does a value that is not text."
+query = '''
+RETURN [JSON_PARSE("{'a': 1}"), JSON_PARSE("{a: 1}"), JSON_PARSE("[1,]"), JSON_PARSE("{\"a\":1} x"), JSON_PARSE(42)]
+'''
+result = '''
+[null, null, null, null, null]
+'''

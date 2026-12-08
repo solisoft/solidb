@@ -1,0 +1,158 @@
+{
+ "name": "KEEP",
+ "slug": "keep",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a copy of an object with only the keys you name.",
+ "summary_html": "Returns a copy of an object with only the keys you name.",
+ "signatures": [
+  {
+   "text": "KEEP(object, key, …)",
+   "html": "<span class=\"sg-fn\">KEEP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "KEEP(object, keys)",
+   "html": "<span class=\"sg-fn\">KEEP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"keys\">keys</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to copy from."
+  },
+  {
+   "name": "key",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of a top-level key to keep. Repeat for more."
+  },
+  {
+   "name": "keys",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The names as an array of strings, for a list that comes from a bind variable or a setting."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "The object with only the named keys that it had. <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns an object holding the named top-level keys of <code>object</code> and their values, and nothing else. The names are given one by one, as an array, or as any mix of both. A name the object does not have is ignored: it does not appear in the result.</p>\n<p>That last point is the difference from a projection. <code>{ name: doc.name, fax: doc.fax }</code> always has a <code>fax</code> key, <code>null</code> when the document has none; <code>KEEP(doc, \"name\", \"fax\")</code> has it only when the document does.</p>\n<p>Use it to return a few fields of a document, to build a payload from a list of allowed fields, or to cut a document down before passing it to <a class=\"ref\" href=\"/docs/sdbql/functions/merge\"><code>MERGE</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/diff\"><code>DIFF</code></a>. <a class=\"ref\" href=\"/docs/sdbql/functions/unset\"><code>UNSET</code></a> is the reverse: it names what to leave out.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>object</code> gives <code>null</code>.</li><li>Anything else that is not an object, an array included, fails with <code>KEEP: first argument must be an object</code>. To apply it to each member of an array, use <code>array[* RETURN KEEP(CURRENT, …)]</code> or a <code>FOR</code>.</li><li>Names are top-level keys, not paths: <code>\"address.city\"</code> looks for a key spelled that way. To keep keys inside nested objects, use <a class=\"ref\" href=\"/docs/sdbql/functions/keep_recursive\"><code>KEEP_RECURSIVE</code></a>.</li><li>A name that is not a string fails with <code>KEEP: attribute names must be strings or arrays of strings</code>. An empty array of names gives <code>{}</code>.</li><li>The keys of the result are in alphabetical order, not in the order of the names.</li><li><code>KEEP</code> is also a keyword of <a href=\"/docs/sdbql/collect\">COLLECT</a> (<code>COLLECT … INTO group KEEP variable</code>). The two are unrelated.</li></ul>",
+ "examples": [
+  {
+   "title": "Two fields of each customer",
+   "text_html": "",
+   "query": "FOR c IN customers\n  SORT c._key\n  LIMIT 2\n  RETURN KEEP(c, \"name\", \"city\")",
+   "bind": [],
+   "result": "[\n  {\"city\": \"Lyon\", \"name\": \"Ada Morel\"},\n  {\"city\": \"Berlin\", \"name\": \"Ben Okafor\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "The caller chooses the fields",
+   "text_html": "<p>The list arrives as a bind variable. Books have no <code>isbn</code>, so that name is ignored.</p>",
+   "query": "FOR b IN books\n  SORT b._key\n  LIMIT 2\n  RETURN KEEP(b, @fields)",
+   "bind": [
+    {
+     "name": "fields",
+     "value": "[\"title\", \"price\", \"isbn\"]"
+    }
+   ],
+   "result": "[\n  {\"price\": 11.9, \"title\": \"Cosmos\"},\n  {\"price\": 12.9, \"title\": \"Dune\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A missing field is left out, where a projection writes null",
+   "text_html": "",
+   "query": "LET doc = { name: \"Ada\" }\nRETURN {\n  keep: KEEP(doc, \"name\", \"fax\"),\n  projection: { name: doc.name, fax: doc.fax }\n}",
+   "bind": [],
+   "result": "{\"keep\": {\"name\": \"Ada\"}, \"projection\": {\"fax\": null, \"name\": \"Ada\"}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Names are keys, not paths",
+   "text_html": "<p>No top-level key is called <code>address.city</code>, so only <code>name</code> is kept.</p>",
+   "query": "RETURN KEEP({ name: \"Ada\", address: { city: \"Lyon\", zip: \"69002\" } }, \"name\", \"address.city\")",
+   "bind": [],
+   "result": "{\"name\": \"Ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An array is not an object",
+   "text_html": "",
+   "query": "RETURN KEEP([{ a: 1 }], \"a\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: KEEP: first argument must be an object",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UNSET",
+   "href": "/docs/sdbql/functions/unset",
+   "summary": "Returns a copy of an object without the keys you name.",
+   "summary_html": "Returns a copy of an object without the keys you name."
+  },
+  {
+   "name": "KEEP_RECURSIVE",
+   "href": "/docs/sdbql/functions/keep_recursive",
+   "summary": "Keeps the named keys wherever they appear in an object, at any depth, and drops the rest.",
+   "summary_html": "Keeps the named keys wherever they appear in an object, at any depth, and drops the rest."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  },
+  {
+   "name": "RENAME_KEYS",
+   "href": "/docs/sdbql/functions/rename_keys",
+   "summary": "Returns a copy of an object with some of its top-level keys renamed.",
+   "summary_html": "Returns a copy of an object with some of its top-level keys renamed."
+  },
+  {
+   "name": "GET",
+   "href": "/docs/sdbql/functions/get",
+   "summary": "Reads a nested value by a dotted path, with a default for a path that leads nowhere.",
+   "summary_html": "Reads a nested value by a dotted path, with a default for a path that leads nowhere."
+  }
+ ],
+ "prev": {
+  "name": "IS_SAME_COLLECTION",
+  "href": "/docs/sdbql/functions/is_same_collection"
+ },
+ "next": {
+  "name": "KEEP_RECURSIVE",
+  "href": "/docs/sdbql/functions/keep_recursive"
+ }
+}

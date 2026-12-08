@@ -1,0 +1,119 @@
+name = "ZIP"
+category = "array"
+signature = "ZIP(first, second, more…)"
+summary = "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values."
+since = "1.0.0"
+see_also = ["ZIP_OBJECT", "TRANSPOSE", "INTERLEAVE", "FROM_ENTRIES"]
+
+description = '''
+Returns one of two things, depending on what it is given.
+
+- With exactly two arrays, the first of which holds only strings, `ZIP` returns an **object**: each member of `first` is an attribute name, and the member of `second` at the same position is its value. This is the `ZIP(keys, values)` of AQL.
+- In every other case it returns an **array of rows**: the first row holds the first member of each array, the second row the second members, and so on. Two arrays give pairs, three give triples.
+
+Both shapes stop at the end of the shortest array. What the longer ones hold past that point is dropped.
+
+The data decides between the two shapes, not the query. Names paired with scores come back as an object, the same call on numbers paired with scores comes back as pairs, and two empty arrays give `{}`. When the content of `first` is not under your control, say which shape you want: [[ZIP_OBJECT]] always builds an object, and `TRANSPOSE([first, second])` always builds rows.
+'''
+
+notes = '''
+- A `null` argument, in any position, makes the result `null`. Any other argument that is not an array fails with `ZIP: all arguments must be arrays`.
+- Fewer than two arguments fail with `ZIP requires at least 2 array arguments`.
+- An empty `first` counts as holding only strings: `ZIP([], [])` and `ZIP([], [1])` are `{}`, while `ZIP([1], [])` is `[]`.
+- One member of `first` that is not a string is enough to get rows: `ZIP(["a", 1], [1, 2])` is `[["a", 1], [1, 2]]`.
+- In the object shape, a key that occurs twice keeps its last value, and the attributes are listed in alphabetical order, as in every object, not in the order of `first`.
+- `TRANSPOSE([first, second])` differs from the row shape in one more way: it fills the shorter array with `null` instead of cutting the longer one.
+- [[TRANSPOSE]] takes rows apart again: `TRANSPOSE(ZIP([1, 2], [3, 4]))` is `[[1, 2], [3, 4]]`.
+'''
+
+[[params]]
+name = "first"
+type = "array | null"
+desc = "The first array. When it holds only strings and there is one other array, its members become attribute names."
+
+[[params]]
+name = "second"
+type = "array | null"
+desc = "The second array: the other half of each pair, or the values of the object."
+
+[[params]]
+name = "more"
+type = "array | null"
+optional = true
+desc = "Further arrays. Each adds one member to every row. With a third array the result is always rows."
+
+[returns]
+type = "array | object | null"
+desc = "An array of rows, or an object when there are two arrays and the first holds only strings. `null` when an argument is `null`."
+
+[[examples]]
+title = "The same two arrays, in both orders"
+text = "Numbers first: pairs. Text first: an object."
+query = '''
+RETURN {
+  numbers_first: ZIP([1, 2, 3], ["a", "b", "c"]),
+  text_first: ZIP(["a", "b", "c"], [1, 2, 3])
+}
+'''
+result = '''
+{
+  "numbers_first": [[1, "a"], [2, "b"], [3, "c"]],
+  "text_first": {"a": 1, "b": 2, "c": 3}
+}
+'''
+
+[[examples]]
+title = "Lyon and Paris, hour by hour"
+text = "Two series read in the same order, paired by position. Lyon's reading at 11:00 is missing, and its `null` keeps its place."
+query = '''
+LET lyon = (FOR f IN footfall FILTER f.store == "lyon" SORT f.ts RETURN f.visitors)
+LET paris = (FOR f IN footfall FILTER f.store == "paris" SORT f.ts RETURN f.visitors)
+RETURN ZIP(lyon, paris)
+'''
+result = '''
+[[12, 40], [18, 52], [null, 61], [31, 58], [27, 49], [22, 35]]
+'''
+
+[[examples]]
+title = "Titles and prices: an object, or pairs"
+text = "The titles are text, so `ZIP` returns an object. `TRANSPOSE` returns pairs whatever the first array holds."
+query = '''
+LET fantasy = (FOR b IN books FILTER b.genre == "fantasy" SORT b.title RETURN b)
+RETURN {
+  zip: ZIP(fantasy[*].title, fantasy[*].price),
+  transpose: TRANSPOSE([fantasy[*].title, fantasy[*].price])
+}
+'''
+result = '''
+{
+  "transpose": [["A Wizard of Earthsea", 8.9], ["The Hobbit", 10.5]],
+  "zip": {"A Wizard of Earthsea": 8.9, "The Hobbit": 10.5}
+}
+'''
+
+[[examples]]
+title = "Three arrays, unequal lengths, empty arrays, null"
+text = "A third array always gives rows. The shortest array sets the length. Two empty arrays give an empty object, not an empty array."
+query = '''
+RETURN {
+  three_arrays: ZIP(["a", "b"], [1, 2], [true, false]),
+  shortest_wins: ZIP([1, 2, 3], ["x", "y"]),
+  both_empty: ZIP([], []),
+  null_argument: ZIP([1, 2], null)
+}
+'''
+result = '''
+{
+  "both_empty": {},
+  "null_argument": null,
+  "shortest_wins": [[1, "x"], [2, "y"]],
+  "three_arrays": [["a", 1, true], ["b", 2, false]]
+}
+'''
+
+[[examples]]
+title = "Text is not an array"
+query = '''
+RETURN ZIP([1, 2], "ab")
+'''
+error = "Query execution error: ZIP: all arguments must be arrays"

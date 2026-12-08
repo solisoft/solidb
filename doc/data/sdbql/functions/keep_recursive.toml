@@ -1,0 +1,113 @@
+name = "KEEP_RECURSIVE"
+category = "object"
+signatures = ["KEEP_RECURSIVE(value, key, …)", "KEEP_RECURSIVE(value, keys)"]
+summary = "Keeps the named keys wherever they appear in an object, at any depth, and drops the rest."
+since = "1.0.0"
+see_also = ["KEEP", "UNSET_RECURSIVE", "REDACT", "GET"]
+
+description = '''
+Returns a copy of `value` in which only the named keys remain, whatever their depth. Where [[KEEP]] looks at the top level, `KEEP_RECURSIVE` walks nested objects and the objects inside arrays, and applies the same list of names at every level.
+
+Two rules decide what stays:
+
+- A key that is **named** is kept with its value. If that value holds objects, they are filtered by the same list in turn.
+- A key that is **not named** stays only as the way to a named key below it, with nothing but that part. If nothing named is below, it is dropped.
+
+The first rule has a consequence that surprises: naming a parent does not keep its content. `KEEP_RECURSIVE(doc, "address")` gives `{address: {}}` when none of the keys inside `address` is named. Name them too, or use [[KEEP]] when the top level is all you need.
+'''
+
+notes = '''
+- Text, numbers and arrays of them under a named key are kept as they are. Under a key that is not named they are dropped, along with objects that hold nothing named.
+- An object under a named key that holds nothing named becomes `{}`; it is not removed.
+- An array as `value` is searched like the value of a key that is not named: members with nothing named are dropped, and the result is `[]` when none has any.
+- `null` gives `null`; text, a number or a boolean comes back unchanged.
+- A name that is not a string fails with `KEEP_RECURSIVE: attribute names must be strings or arrays of strings`. An empty array of names gives `{}`.
+- The names are key names, not paths: there is no way to keep `city` under `address` and drop it elsewhere.
+'''
+
+[[params]]
+name = "value"
+type = "object | array | null"
+desc = "The object to filter, or an array of objects."
+
+[[params]]
+name = "key"
+type = "string"
+desc = "A key name to keep at every depth. Repeat for more."
+
+[[params]]
+name = "keys"
+type = "array"
+desc = "The names as an array of strings."
+
+[returns]
+type = "object | array | null"
+desc = "The filtered copy. `null` when `value` is `null`."
+
+[[examples]]
+title = "Two names, kept at every depth"
+text = "`id` is kept at the top and inside each order. `address` and `orders` are not named: they stay as the way to `city` and to the nested `id`."
+query = '''
+RETURN KEEP_RECURSIVE(
+  {
+    id: 1,
+    name: "Ada",
+    address: { city: "Lyon", zip: "69002" },
+    orders: [{ id: 7, total: 32.3 }, { id: 9, total: 0.1 }]
+  },
+  "id", "city"
+)
+'''
+result = '''
+{"address": {"city": "Lyon"}, "id": 1, "orders": [{"id": 7}, {"id": 9}]}
+'''
+
+[[examples]]
+title = "An order with its lines cut down to two fields"
+query = '''
+FOR o IN orders
+  FILTER o._key == "o3"
+  RETURN KEEP_RECURSIVE(o, "customer", "sku", "qty")
+'''
+result = '''
+[
+  {
+    "customer": "ben",
+    "items": [{"qty": 1, "sku": "hobbit"}, {"qty": 1, "sku": "gene"}]
+  }
+]
+'''
+
+[[examples]]
+title = "Naming a parent does not keep what is inside"
+text = "The value of a named key is filtered too. To keep `address` whole, name its keys as well."
+query = '''
+LET doc = { name: "Ada", address: { city: "Lyon", zip: "69002" } }
+RETURN {
+  parent_only: KEEP_RECURSIVE(doc, "address"),
+  parent_and_keys: KEEP_RECURSIVE(doc, "address", "city", "zip")
+}
+'''
+result = '''
+{
+  "parent_and_keys": {"address": {"city": "Lyon", "zip": "69002"}},
+  "parent_only": {"address": {}}
+}
+'''
+
+[[examples]]
+title = "An array of objects"
+text = "The second object and the number hold nothing named `a`: they are dropped."
+query = '''
+RETURN KEEP_RECURSIVE([{ a: 1, b: 2 }, { b: 3 }, 4], "a")
+'''
+result = '''
+[{"a": 1}]
+'''
+
+[[examples]]
+title = "A name that is not text"
+query = '''
+RETURN KEEP_RECURSIVE({ a: 1 }, 1)
+'''
+error = "Query execution error: KEEP_RECURSIVE: attribute names must be strings or arrays of strings"

@@ -1,0 +1,138 @@
+{
+ "name": "SOUNDEX_FR",
+ "slug": "soundex_fr",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a Soundex code tuned for French names: a letter and three digits that ignore accents and silent final letters.",
+ "summary_html": "Returns a Soundex code tuned for French names: a letter and three digits that ignore accents and silent final letters.",
+ "signatures": [
+  {
+   "text": "SOUNDEX_FR(text)",
+   "html": "<span class=\"sg-fn\">SOUNDEX_FR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name to encode, read as a single word."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The code: the first letter and three digits. An empty string when <code>text</code> has no letter, <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns a code of four characters, a letter and three digits like <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a>, worked out for French spelling. Before the digits are assigned, accents are folded (<code>é è ê ë</code> to <code>e</code>, <code>ç</code> to <code>s</code>, <code>œ</code> to <code>oe</code>), one silent final letter among <code>t d s x z p</code> is dropped, and groups of letters are replaced by their sound: <code>eau</code> and <code>au</code> by <code>o</code>, <code>ou</code> by <code>u</code>, <code>oi</code> by <code>wa</code>, <code>ch</code> by <code>s</code>, <code>gn</code> by <code>n</code>, <code>ph</code> by <code>f</code>, <code>qu</code> and <code>ck</code> by <code>k</code>, <code>c</code> by <code>s</code> before <code>e</code>, <code>i</code>, <code>y</code> and by <code>k</code> elsewhere. The nasal vowels <code>an</code>, <code>en</code>, <code>in</code>, <code>on</code>, <code>un</code> (also written with <code>m</code>) each count as one sound.</p>\n<p>Plain <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> drops accented letters, so it gives <code>Lefèvre</code> and <code>Lefevre</code> two different codes, and it reads the silent <code>t</code> of <code>Dupont</code>. <code>SOUNDEX_FR</code> gives each of these pairs one code. <code>SOUNDEX(text, \"fr\")</code> is the same call.</p>\n<p>The digits are not those of English Soundex: <code>b p</code> are 1, <code>c k q</code> are 2, <code>d t</code> are 3, <code>l</code> is 4, <code>m n</code> are 5, <code>r</code> is 6, <code>g j</code> are 7, <code>s x z</code> are 8 and <code>f v</code> are 9. Compare its codes with each other only. As with every Soundex, equal codes mean \"sounds alike\", not \"is the same name\": rank the candidates with <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/levenshtein\"><code>LEVENSHTEIN</code></a> afterwards.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string gives <code>null</code>, never an error. Text without a letter gives an empty string.</li><li>The whole text is one word and only its first four sounds count: encode each word of a full name on its own, as in the second example.</li><li>The first character is the first letter as written, once accents are folded: <code>Philippe</code> gives <code>P410</code> and <code>Filipe</code> gives <code>F410</code>.</li><li>A <code>c</code> typed without its cedilla is read as <code>k</code>: <code>François</code> gives <code>F618</code>, <code>Francois</code> gives <code>F612</code>.</li><li>A letter that is written but not heard still counts unless it is the last one: <code>Lefebvre</code> (<code>L919</code>) does not match <code>Lefèvre</code> (<code>L996</code>), and <code>Renault</code> (<code>R140</code>) does not match <code>Renaud</code> (<code>R100</code>).</li><li>The nasal vowels are coded with the digits 1 to 4, which are also the digits of <code>b p</code>, <code>c k q</code>, <code>d t</code> and <code>l</code>. <code>Lin</code> and <code>Lic</code> both give <code>L200</code>.</li><li>Case does not count.</li></ul>",
+ "examples": [
+  {
+   "title": "Lefèvre, with and without its accent",
+   "text_html": "<p>English <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> drops the <code>è</code> and codes what is left. The French rules fold it to <code>e</code>.</p>",
+   "query": "RETURN {\n  soundex: [SOUNDEX(\"Lefèvre\"), SOUNDEX(\"Lefevre\")],\n  soundex_fr: [SOUNDEX_FR(\"Lefèvre\"), SOUNDEX_FR(\"Lefevre\")]\n}",
+   "bind": [],
+   "result": "{\"soundex\": [\"L160\", \"L116\"], \"soundex_fr\": [\"L996\", \"L996\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a customer from a full name typed by ear",
+   "text_html": "<p>Each word of both names is encoded, and the two lists of codes are compared. <code>Cloé Lefevre</code> finds Chloé Lefèvre.</p>",
+   "query": "FOR c IN customers\n  LET stored = (FOR word IN SPLIT(c.name, \" \") RETURN SOUNDEX_FR(word))\n  LET typed = (FOR word IN SPLIT(@typed, \" \") RETURN SOUNDEX_FR(word))\n  FILTER stored == typed\n  RETURN c.name",
+   "bind": [
+    {
+     "name": "typed",
+     "value": "\"Cloé Lefevre\""
+    }
+   ],
+   "result": "[\"Chloé Lefèvre\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Silent endings and vowel groups",
+   "text_html": "<p>One row per code. English <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> would put <code>Dupon</code> and <code>Morot</code> in rows of their own.</p>",
+   "query": "LET names = [\"Dupont\", \"Dupond\", \"Dupon\", \"Moreau\", \"Morot\", \"Moro\", \"Gauthier\", \"Gautier\"]\nFOR name IN names\n  COLLECT code = SOUNDEX_FR(name) INTO spellings = name\n  RETURN { code, spellings }",
+   "bind": [],
+   "result": "[\n  {\"code\": \"D130\", \"spellings\": [\"Dupont\", \"Dupond\", \"Dupon\"]},\n  {\"code\": \"G360\", \"spellings\": [\"Gauthier\", \"Gautier\"]},\n  {\"code\": \"M600\", \"spellings\": [\"Moreau\", \"Morot\", \"Moro\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What it does not catch, and what it merges",
+   "text_html": "<p>A missing cedilla, another first letter and a silent <code>b</code> each change the code. The last pair matches for the wrong reason: the nasal <code>in</code> shares its digit with <code>c</code>.</p>",
+   "query": "RETURN {\n  cedilla: [SOUNDEX_FR(\"François\"), SOUNDEX_FR(\"Francois\")],\n  first_letter: [SOUNDEX_FR(\"Philippe\"), SOUNDEX_FR(\"Filipe\")],\n  silent_b: [SOUNDEX_FR(\"Lefèvre\"), SOUNDEX_FR(\"Lefebvre\")],\n  nasal: [SOUNDEX_FR(\"Lin\"), SOUNDEX_FR(\"Lic\")]\n}",
+   "bind": [],
+   "result": "{\n  \"cedilla\": [\"F618\", \"F612\"],\n  \"first_letter\": [\"P410\", \"F410\"],\n  \"nasal\": [\"L200\", \"L200\"],\n  \"silent_b\": [\"L996\", \"L919\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is not text, and text without letters",
+   "text_html": "",
+   "query": "RETURN [SOUNDEX_FR(null), SOUNDEX_FR(42), SOUNDEX_FR(\"42\")]",
+   "bind": [],
+   "result": "[null, null, \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SOUNDEX",
+   "href": "/docs/sdbql/functions/soundex",
+   "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+   "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "LEVENSHTEIN",
+   "href": "/docs/sdbql/functions/levenshtein",
+   "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+   "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+  },
+  {
+   "name": "COLOGNE",
+   "href": "/docs/sdbql/functions/cologne",
+   "summary": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German.",
+   "summary_html": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German."
+  }
+ ],
+ "prev": {
+  "name": "SOUNDEX_ES",
+  "href": "/docs/sdbql/functions/soundex_es"
+ },
+ "next": {
+  "name": "SOUNDEX_IT",
+  "href": "/docs/sdbql/functions/soundex_it"
+ }
+}

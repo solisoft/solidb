@@ -1,0 +1,137 @@
+{
+ "name": "PAIRWISE",
+ "slug": "pairwise",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Returns each member of an array together with the one that follows it.",
+ "summary_html": "Returns each member of an array together with the one that follows it.",
+ "signatures": [
+  {
+   "text": "PAIRWISE(array)",
+   "html": "<span class=\"sg-fn\">PAIRWISE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read, already in the order in which neighbours should be paired."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "An array of <code>[member, next member]</code> pairs, one fewer than the members. <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns an array of two-member arrays: the first and second members of <code>array</code>, then the second and third, and so on to the last two. There is one pair fewer than there are members: five members give four pairs. Every member except the first and the last appears twice, at the end of one pair and at the start of the next.</p>\n<p>Use it for whatever is measured between neighbours: the change from one reading to the next, the days between a customer's consecutive orders, the legs of a route. <code>PAIRWISE</code> pairs positions, not values, so sort the array first.</p>\n<p><code>PAIRWISE(array)</code> is <code>SLIDING_WINDOW(array, 2)</code>. For runs of three or more, or for pairs that do not overlap, use <a class=\"ref\" href=\"/docs/sdbql/functions/sliding_window\"><code>SLIDING_WINDOW</code></a>. On the rows of a query, the window functions <a class=\"ref\" href=\"/docs/sdbql/functions/lag\"><code>LAG</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/lead\"><code>LEAD</code></a> read the neighbouring row without building an array; see <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li><code>PAIRWISE(null)</code> is <code>null</code>. Any other value that is not an array fails with <code>PAIRWISE: the argument must be an array</code>.</li><li>An array of fewer than two members gives <code>[]</code>.</li><li>A <code>null</code> member is paired like any other. In arithmetic <code>null</code> counts as <code>0</code>, so a missing reading shows as a fall to zero followed by a rise: filter those pairs out, or remove the missing readings before pairing.</li><li>Each pair is a copy of its two members. Pairing an array of large objects doubles them in memory: pair the one attribute you need, or the keys.</li></ul>",
+ "examples": [
+  {
+   "title": "Each member with the next",
+   "text_html": "",
+   "query": "RETURN PAIRWISE([1, 2, 3, 4])",
+   "bind": [],
+   "result": "[[1, 2], [2, 3], [3, 4]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Paris footfall, from one hour to the next",
+   "text_html": "<p>Six readings make five pairs. <code>p[0]</code> is the earlier hour and <code>p[1]</code> the later one.</p>",
+   "query": "LET hours = (FOR f IN footfall FILTER f.store == \"paris\" SORT f.ts RETURN f)\nFOR p IN PAIRWISE(hours)\n  RETURN { from: p[0]._key, to: p[1]._key, change: p[1].visitors - p[0].visitors }",
+   "bind": [],
+   "result": "[\n  {\"change\": 12, \"from\": \"paris-09\", \"to\": \"paris-10\"},\n  {\"change\": 9, \"from\": \"paris-10\", \"to\": \"paris-11\"},\n  {\"change\": -3, \"from\": \"paris-11\", \"to\": \"paris-12\"},\n  {\"change\": -9, \"from\": \"paris-12\", \"to\": \"paris-13\"},\n  {\"change\": -14, \"from\": \"paris-13\", \"to\": \"paris-14\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Days between Ada's orders",
+   "text_html": "",
+   "query": "LET dates = (FOR o IN orders FILTER o.customer == \"ada\" SORT o.placed_at RETURN o.placed_at)\nFOR p IN PAIRWISE(dates)\n  RETURN { from: p[0], to: p[1], days: DATE_DIFF(p[0], p[1], \"day\") }",
+   "bind": [],
+   "result": "[\n  {\"days\": 14, \"from\": \"2024-11-04T10:12:00Z\", \"to\": \"2024-11-18T16:40:00Z\"},\n  {\"days\": 17, \"from\": \"2024-11-18T16:40:00Z\", \"to\": \"2024-12-06T11:45:00Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A missing reading counts as zero",
+   "text_html": "<p>Lyon's reading at 11:00 is <code>null</code>. It is paired like the others, and the subtraction reads it as <code>0</code>: a fall of 18, then a rise of 31. Neither happened.</p>",
+   "query": "LET hours = (FOR f IN footfall FILTER f.store == \"lyon\" SORT f.ts RETURN f)\nFOR p IN PAIRWISE(hours)\n  RETURN { from: p[0]._key, to: p[1]._key, change: p[1].visitors - p[0].visitors }",
+   "bind": [],
+   "result": "[\n  {\"change\": 6, \"from\": \"lyon-09\", \"to\": \"lyon-10\"},\n  {\"change\": -18, \"from\": \"lyon-10\", \"to\": \"lyon-11\"},\n  {\"change\": 31, \"from\": \"lyon-11\", \"to\": \"lyon-12\"},\n  {\"change\": -4, \"from\": \"lyon-12\", \"to\": \"lyon-13\"},\n  {\"change\": -5, \"from\": \"lyon-13\", \"to\": \"lyon-14\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Fewer than two members, and null",
+   "text_html": "",
+   "query": "RETURN [PAIRWISE([1]), PAIRWISE([]), PAIRWISE(null)]",
+   "bind": [],
+   "result": "[[], [], null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SLIDING_WINDOW",
+   "href": "/docs/sdbql/functions/sliding_window",
+   "summary": "Returns every run of size consecutive members of an array.",
+   "summary_html": "Returns every run of <code>size</code> consecutive members of an array."
+  },
+  {
+   "name": "LAG",
+   "href": "/docs/sdbql/functions/lag",
+   "summary": "Returns value from the row offset rows before the current one in its partition, or default when there is none.",
+   "summary_html": "Returns <code>value</code> from the row <code>offset</code> rows before the current one in its partition, or <code>default</code> when there is none."
+  },
+  {
+   "name": "DELTA",
+   "href": "/docs/sdbql/functions/delta",
+   "summary": "Returns the change between each point of a series and the one before it.",
+   "summary_html": "Returns the change between each point of a series and the one before it."
+  },
+  {
+   "name": "CHUNK",
+   "href": "/docs/sdbql/functions/chunk",
+   "summary": "Splits an array into consecutive pieces of at most size members.",
+   "summary_html": "Splits an array into consecutive pieces of at most <code>size</code> members."
+  },
+  {
+   "name": "ZIP",
+   "href": "/docs/sdbql/functions/zip",
+   "summary": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values.",
+   "summary_html": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values."
+  }
+ ],
+ "prev": {
+  "name": "OUTERSECTION",
+  "href": "/docs/sdbql/functions/outersection"
+ },
+ "next": {
+  "name": "POP",
+  "href": "/docs/sdbql/functions/pop"
+ }
+}

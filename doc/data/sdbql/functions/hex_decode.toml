@@ -1,0 +1,63 @@
+name = "HEX_DECODE"
+category = "crypto"
+signature = "HEX_DECODE(text)"
+summary = "Reads hexadecimal text, two digits per byte, back into the UTF-8 text it encodes."
+aliases = ["FROM_HEX"]
+see_also = ["HEX_ENCODE", "BASE64_DECODE", "TRY"]
+
+description = '''
+Reads `text` as pairs of hexadecimal digits, upper or lower case, and returns the bytes they make as a UTF-8 string. It is the inverse of [[HEX_ENCODE]].
+
+The text must be hexadecimal from end to end, with an even number of digits: no `0x` prefix, no spaces or colons between the bytes. Anything else fails the query with `HEX_DECODE: invalid hex string`. Bytes that are not valid UTF-8 fail with `HEX_DECODE: result is not valid utf8`, so it cannot read a digest from [[SHA256]] back into raw bytes.
+'''
+
+notes = '''
+- `null` gives `null`. The empty string gives `""`.
+- It does not read a number in base 16: `HEX_DECODE("ff")` fails, because the byte `0xFF` alone is not UTF-8.
+- Wrap it in [[TRY]] to get `null` instead of a failure.
+- `FROM_HEX` is the same function. Its error messages still name `HEX_DECODE`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Hexadecimal digits, two per byte, without prefix or separators."
+
+[returns]
+type = "string | null"
+desc = "The decoded text. `null` when `text` is `null`."
+
+[[examples]]
+title = "Decode a text"
+query = '''
+RETURN HEX_DECODE("6869")
+'''
+result = '''
+"hi"
+'''
+
+[[examples]]
+title = "Upper and lower case, a round trip"
+query = '''
+RETURN [HEX_DECODE("4C796F6E"), HEX_DECODE(HEX_ENCODE("Chloé")), HEX_DECODE(null)]
+'''
+result = '''
+["Lyon", "Chloé", null]
+'''
+
+[[examples]]
+title = "An odd number of digits"
+query = '''
+RETURN HEX_DECODE("abc")
+'''
+error = "Query execution error: HEX_DECODE: invalid hex string"
+
+[[examples]]
+title = "Bytes that are not text"
+text = "`ff` is a valid byte but not valid UTF-8. [[TRY]] turns the failure into `null`."
+query = '''
+RETURN [TRY(HEX_DECODE("ff")), TRY(FROM_HEX("0x41"))]
+'''
+result = '''
+[null, null]
+'''

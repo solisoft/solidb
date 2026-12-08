@@ -1,0 +1,83 @@
+name = "BLANK_TO_NULL"
+category = "logic"
+signature = "BLANK_TO_NULL(value)"
+summary = "Returns null for text that is empty or holds only whitespace, and any other value unchanged."
+since = "3.3.0"
+see_also = ["COALESCE", "COALESCE_EMPTY", "IS_BLANK", "NULLIF", "TRIM"]
+
+description = '''
+Turns `""`, `"  "`, a tab or a line break into `null`. Any other value comes back as it is: text that holds something is not trimmed, and `[]`, `{}`, `0` and `false` are left alone.
+
+Put it where blank text should count as missing: before [[COALESCE]] (`COALESCE(BLANK_TO_NULL(x), default)`), or before an [[insert]] or [[update]] that should store `null` rather than `""`.
+
+How it compares with its neighbours:
+
+| `value` | [[IS_BLANK]] | [[IS_EMPTY]] | `BLANK_TO_NULL` | [[COALESCE_EMPTY]]`(value, "-")` |
+|---|---|---|---|---|
+| `null` | `true` | `true` | `null` | `"-"` |
+| `""` | `true` | `true` | `null` | `"-"` |
+| `"   "` | `true` | `false` | `null` | `"-"` |
+| `[]`, `{}` | `false` | `true` | unchanged | `"-"` |
+| `0`, `false` | `false` | `false` | unchanged | unchanged |
+'''
+
+notes = '''
+- Whitespace is Unicode whitespace: spaces, tabs, line breaks, the no-break space.
+- Text with content keeps its spaces: `BLANK_TO_NULL(" a ")` is `" a "`. Apply [[TRIM]] as well to clean it.
+- Exactly one argument: `BLANK_TO_NULL()` fails with `BLANK_TO_NULL requires 1 argument`.
+- To turn another placeholder into `null`, such as `"n/a"` or `0`, use [[NULLIF]].
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to clean."
+
+[returns]
+type = "any"
+desc = "`null` when `value` is blank text or `null`; `value` unchanged otherwise."
+
+[[examples]]
+title = "The same inputs through the four functions"
+text = "Each row is `[value, IS_BLANK, IS_EMPTY, BLANK_TO_NULL, COALESCE_EMPTY(value, \"-\")]`."
+query = '''
+FOR v IN [null, "", "   ", "a", 0, false, [], {}]
+  RETURN [v, IS_BLANK(v), IS_EMPTY(v), BLANK_TO_NULL(v), COALESCE_EMPTY(v, "-")]
+'''
+result = '''
+[
+  [null, true, true, null, "-"],
+  ["", true, true, null, "-"],
+  ["   ", true, false, null, "-"],
+  ["a", false, false, "a", "a"],
+  [0, false, false, 0, 0],
+  [false, false, false, false, false],
+  [[], false, true, [], "-"],
+  [{}, false, true, {}, "-"]
+]
+'''
+
+[[examples]]
+title = "Clean a form before storing it"
+text = "Blank fields become `null`; the others are trimmed."
+query = '''
+LET form = {name: " Ann ", phone: "  ", city: ""}
+RETURN {
+  name: BLANK_TO_NULL(TRIM(form.name)),
+  phone: BLANK_TO_NULL(TRIM(form.phone)),
+  city: BLANK_TO_NULL(TRIM(form.city))
+}
+'''
+result = '''
+{"city": null, "name": "Ann", "phone": null}
+'''
+
+[[examples]]
+title = "Blank text falls back"
+query = '''
+FOR v IN ["Lyon", "   ", null]
+  RETURN COALESCE(BLANK_TO_NULL(v), "unknown")
+'''
+result = '''
+["Lyon", "unknown", "unknown"]
+'''

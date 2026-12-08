@@ -1,0 +1,116 @@
+name = "LIKE"
+category = "string"
+signature = "LIKE(text, pattern, caseInsensitive?)"
+summary = "Tests a text against an SQL pattern, where `%` is any run of characters and `_` any one character."
+since = "1.0.0"
+see_also = ["STARTS_WITH", "CONTAINS", "REGEX_TEST", "UNACCENT", "FUZZY_MATCH"]
+
+description = '''
+Returns `true` when the whole of `text` matches `pattern`. In the pattern, `%` stands for any run of characters, an empty one included, and `_` for exactly one character; every other character stands for itself. Pass `true` as third argument to ignore case.
+
+The pattern covers the text from its first character to its last: `LIKE("hello", "hel")` is `false`, `LIKE("hello", "hel%")` is `true`. To match a real `%` or `_`, put a backslash before it. Inside a query string the backslash itself is doubled, as in `"50\\%"`.
+
+This is the function form of the `LIKE` operator (see [[operators]]). It differs from `text LIKE pattern` in three ways: it can ignore case, it answers `null` rather than `false` when `text` is `null`, and it reads a number or any other value as its text where the operator answers `false`.
+'''
+
+notes = '''
+- `null` for `text` or `pattern` gives `null`. A [[filter]] drops such a row, but `NOT LIKE(…)` keeps it: `NOT null` is `true`.
+- A `text` that is not a string is turned into text first: `LIKE(1965, "19_5")` is `true`. A `pattern` that is not a string fails with `LIKE: argument 2 must be a string`.
+- `caseInsensitive` counts only as the boolean `true`. `1` or `"true"` are read as `false`.
+- `%` and `_` match line breaks too.
+- There are no character classes: `[abc]` in a pattern is those five characters. For classes, alternatives or repetition, use [[REGEX_TEST]].
+- Ignoring case compares character by character: `"straße"` does not match `"STRASSE"`. Accents always count; pass both sides through [[UNACCENT]] to ignore them.
+- In a [[filter]], `LIKE(doc.field, "%term%")` reads a [trigram index](/docs/indexes) on the field when the pattern holds at least three literal characters in a row, with or without `caseInsensitive`. Without that index every document is read. The function form does not use a regular index for a prefix; `doc.field LIKE "abc%"` and [[STARTS_WITH]] do.
+- A pattern is compiled once and kept in a cache shared by all queries. A very long pattern, around a thousand characters, fails with `Regex pattern too long`.
+'''
+
+[[params]]
+name = "text"
+type = "any"
+desc = "The value to test. Anything that is not a string is read as its text."
+
+[[params]]
+name = "pattern"
+type = "string"
+desc = 'The pattern: `%` for any run of characters, `_` for one character, `\%`, `\_` and `\\` for the literal characters.'
+
+[[params]]
+name = "caseInsensitive"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to ignore the difference between upper and lower case."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when the whole text matches. `null` when `text` or `pattern` is `null`."
+
+[[examples]]
+title = "The two wildcards, and the case"
+query = '''
+RETURN [
+  LIKE("hello", "h%o"),
+  LIKE("hello", "h_llo"),
+  LIKE("hello", "hel"),
+  LIKE("Hello", "h%"),
+  LIKE("Hello", "h%", true)
+]
+'''
+result = '''
+[true, true, false, false, true]
+'''
+
+[[examples]]
+title = "A search box on book titles"
+text = "The term comes from the user, wrapped in `%` to be found anywhere, in any case."
+query = '''
+FOR b IN books
+  FILTER LIKE(b.title, CONCAT("%", @term, "%"), true)
+  SORT b.title
+  RETURN b.title
+'''
+bind = '{"term": "se"}'
+result = '''
+["A Wizard of Earthsea", "The Selfish Gene"]
+'''
+
+[[examples]]
+title = "A literal percent sign or underscore"
+text = "The backslash is written twice in the query string. `\"50\\\\%\"` matches the text `50%` and nothing longer."
+query = '''
+RETURN [LIKE("50%", "50\\%"), LIKE("500", "50\\%"), LIKE("a_b", "a\\_b"), LIKE("axb", "a\\_b")]
+'''
+result = '''
+[true, false, true, false]
+'''
+
+[[examples]]
+title = "The function and the operator on a missing value"
+text = "Farid has no email. The function answers `null` for him; the operator answers `false`."
+query = '''
+FOR c IN customers
+  FILTER c.country == "FR"
+  SORT c._key
+  RETURN { name: c.name, fn: LIKE(c.email, "%.com"), op: c.email LIKE "%.com" }
+'''
+result = '''
+[
+  {"fn": true, "name": "Ada Morel", "op": true},
+  {"fn": true, "name": "Chloé Lefèvre", "op": true},
+  {"fn": null, "name": "Farid Haddad", "op": false}
+]
+'''
+
+[[examples]]
+title = "A number is read as its text"
+text = "Books published in a year that reads 19, any digit, 5."
+query = '''
+FOR b IN books
+  FILTER LIKE(b.year, "19_5")
+  RETURN { title: b.title, year: b.year }
+'''
+result = '''
+[
+  {"title": "Dune", "year": 1965}
+]
+'''

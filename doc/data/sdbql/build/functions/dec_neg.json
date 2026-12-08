@@ -1,0 +1,118 @@
+{
+ "name": "DEC_NEG",
+ "slug": "dec_neg",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns the opposite of a decimal written as text, as text.",
+ "summary_html": "Returns the opposite of a decimal written as text, as text.",
+ "signatures": [
+  {
+   "text": "DEC_NEG(a)",
+   "html": "<span class=\"sg-fn\">DEC_NEG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A decimal: text such as <code>\"12.30\"</code>, or an integer."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The opposite of <code>a</code>, as text. <code>null</code> when <code>a</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>a</code> with its sign changed, as text: a positive decimal becomes negative and a negative one positive. <code>a</code> is a decimal written as text (<code>\"12.30\"</code>) or an integer. The digits after the point are kept: <code>DEC_NEG(\"12.30\")</code> is <code>\"-12.30\"</code>.</p>\n<p>Use it where an amount enters a total the other way round: a credit note, a refund, the debit side of a ledger. Once the amounts that count against a total are negated, <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum\"><code>DEC_SUM</code></a> give the net.</p>\n<p>The unary minus is not a substitute: on text it converts to a float, and <code>-\"12.30\"</code> is the number <code>-12.3</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A float is refused: <code>DEC_NEG(1.5)</code> fails with <code>1.5 is a float, which holds no exact decimal</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li>The opposite of zero is written with a minus sign: <code>DEC_NEG(\"0.00\")</code> is <code>\"-0.00\"</code> and <code>DEC_NEG(0)</code> is <code>\"-0\"</code>. It is still zero for every <code>DEC_</code> function: <a class=\"ref\" href=\"/docs/sdbql/functions/dec_cmp\"><code>DEC_CMP</code></a> finds it equal to <code>\"0\"</code>, and <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/dec_format\"><code>DEC_FORMAT</code></a> write it without the sign. Pass it through <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> before showing it.</li><li>The result is text even when <code>a</code> is an integer: <code>DEC_NEG(3)</code> is <code>\"-3\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Change the sign",
+   "text_html": "",
+   "query": "RETURN [DEC_NEG(\"12.30\"), DEC_NEG(\"-0.5\"), DEC_NEG(3), DEC_NEG(null)]",
+   "bind": [],
+   "result": "[\"-12.30\", \"0.5\", \"-3\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A credit note for a cancelled order",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o.status == \"cancelled\"\n  RETURN { order: o._key, amount: o.amount, credit_note: DEC_NEG(o.amount) }",
+   "bind": [],
+   "result": "[\n  {\"amount\": \"16.50\", \"credit_note\": \"-16.50\", \"order\": \"o4\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Invoiced, credited, net",
+   "text_html": "<p>Every order was invoiced; a cancelled one is credited back. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum\"><code>DEC_SUM</code></a> skips the <code>null</code> of the orders that have no credit note.</p>",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE\n    invoiced = DEC_SUM(o.amount),\n    credited = DEC_SUM(o.status == \"cancelled\" ? DEC_NEG(o.amount) : null)\n  RETURN { invoiced, credited, net: DEC_ADD(invoiced, credited) }",
+   "bind": [],
+   "result": "[\n  {\"credited\": \"-16.50\", \"invoiced\": \"176.30\", \"net\": \"159.80\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The opposite of zero keeps a minus sign",
+   "text_html": "<p>It compares equal to zero, and rounding writes it as zero.</p>",
+   "query": "LET zero = DEC_NEG(\"0.00\")\nRETURN { zero, equals_zero: DEC_CMP(zero, \"0\") == 0, rounded: DEC_ROUND(zero, 2) }",
+   "bind": [],
+   "result": "{\"equals_zero\": true, \"rounded\": \"0.00\", \"zero\": \"-0.00\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_ABS",
+   "href": "/docs/sdbql/functions/dec_abs",
+   "summary": "Returns a decimal written as text without its sign, as text.",
+   "summary_html": "Returns a decimal written as text without its sign, as text."
+  },
+  {
+   "name": "DEC_SUB",
+   "href": "/docs/sdbql/functions/dec_sub",
+   "summary": "Subtracts one decimal written as text from another, exactly, and returns the difference as text.",
+   "summary_html": "Subtracts one decimal written as text from another, exactly, and returns the difference as text."
+  },
+  {
+   "name": "DEC_SUM",
+   "href": "/docs/sdbql/functions/dec_sum",
+   "summary": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+   "summary_html": "Adds up decimals written as text, exactly: the members of an array or the rows of a group."
+  },
+  {
+   "name": "DEC_CMP",
+   "href": "/docs/sdbql/functions/dec_cmp",
+   "summary": "Compares two decimals written as text by value and returns -1, 0 or 1.",
+   "summary_html": "Compares two decimals written as text by value and returns -1, 0 or 1."
+  }
+ ],
+ "prev": {
+  "name": "DEC_MUL",
+  "href": "/docs/sdbql/functions/dec_mul"
+ },
+ "next": {
+  "name": "DEC_ROUND",
+  "href": "/docs/sdbql/functions/dec_round"
+ }
+}

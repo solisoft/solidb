@@ -1,0 +1,87 @@
+name = "APPLY"
+category = "lambda"
+signature = "APPLY(name, args?)"
+summary = "Calls a function chosen by name, with its arguments given as one array."
+since = "1.0.0"
+see_also = ["CALL", "MAP", "TRY", "IF"]
+
+description = '''
+Calls the function called `name` with the elements of `args` as its arguments, and returns what that function returns. `APPLY("SUBSTRING", ["hello", 0, 2])` is `SUBSTRING("hello", 0, 2)`. The name is not case-sensitive.
+
+It serves two needs. Either the function is decided when the query runs: its name comes from a bind variable, a document, a list. Or the arguments are: an array whose length you do not know is spread into a function that takes any number of arguments, as in `APPLY("MERGE", objects)`. [[CALL]] does the same with the arguments written one after the other.
+
+Only functions that are called with values can be reached this way. Those that take a function, such as [[MAP]] or [[FILTER]], cannot: a [[lambdas|lambda]] is not a value and cannot be put in `args`. Neither can window functions.
+'''
+
+notes = '''
+- `args` is the list of arguments, so an argument that is itself an array must be wrapped: `APPLY("SUM", [[1, 2, 3]])`.
+- An `args` that is not an array is ignored and the function is called with no arguments: `APPLY("UPPER", "dune")` fails with `UPPER requires 1 argument(s)`.
+- Every argument is evaluated before the call. `IF` and `COALESCE` written directly evaluate only the branch they need; through `APPLY` all of them are computed.
+- Functions that change the state of the server are refused: `CREATE_VIEW`, `DROP_VIEW`, `CREATE_GRAPH`, `DROP_GRAPH`, and `ROW_POLICY` when it sets a policy. The message is `APPLY/CALL cannot invoke DROP_VIEW, which changes server state; call it directly`.
+- When `name` is anything but text written in the query (a variable, a bind variable, an expression), the server cannot know in advance what will run and treats the whole query as a write: it then needs write permission on the database.
+- `name` must be text: `null` or a number fails with `APPLY: name must be a string`. A name that is not a function fails with `Unknown function: NOPE`.
+- `APPLY` and `CALL` can call each other up to 8 levels deep; past that the query fails with `APPLY/CALL recursion limit (8)`.
+'''
+
+[[params]]
+name = "name"
+type = "string"
+desc = "The name of the function to call, in any case."
+
+[[params]]
+name = "args"
+type = "array"
+optional = true
+default = "[]"
+desc = "The arguments, in order. Left out, the function is called with none."
+
+[returns]
+type = "any"
+desc = "Whatever the function called returns."
+
+[[examples]]
+title = "A call written as data"
+query = '''
+RETURN APPLY("SUBSTRING", ["hello world", 0, 5])
+'''
+result = '''
+"hello"
+'''
+
+[[examples]]
+title = "Spread an array into a function that takes any number of arguments"
+text = "`MERGE` takes its objects one by one. `APPLY` hands it a list of any length; later objects win."
+query = '''
+LET layers = [{ theme: "light", lang: "en" }, { lang: "fr" }, { beta: true }]
+RETURN APPLY("MERGE", layers)
+'''
+result = '''
+{"beta": true, "lang": "fr", "theme": "light"}
+'''
+
+[[examples]]
+title = "A statistic chosen by the caller"
+text = "The name comes in as a bind variable. `totals` is one argument, an array, hence the brackets around it."
+query = '''
+LET totals = (FOR o IN orders FILTER o.status == "paid" RETURN o.total)
+RETURN APPLY(@stat, [totals])
+'''
+bind = '{"stat": "MEDIAN"}'
+result = '''
+23.6
+'''
+
+[[examples]]
+title = "Arguments that are not in an array"
+text = "The text is not a list of arguments, so `UPPER` receives none."
+query = '''
+RETURN APPLY("UPPER", "dune")
+'''
+error = "Query execution error: UPPER requires 1 argument(s)"
+
+[[examples]]
+title = "A function that changes the server"
+query = '''
+RETURN APPLY("DROP_VIEW", ["recent_orders"])
+'''
+error = "Query execution error: APPLY/CALL cannot invoke DROP_VIEW, which changes server state; call it directly"

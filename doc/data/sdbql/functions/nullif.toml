@@ -1,0 +1,65 @@
+name = "NULLIF"
+category = "logic"
+signature = "NULLIF(value, sentinel)"
+summary = "Returns null when the value equals `sentinel`, and the value otherwise."
+see_also = ["COALESCE", "SAFE_DIV", "BLANK_TO_NULL", "IF", "AVG"]
+
+description = '''
+Compares `value` with `sentinel` as `==` does and returns `null` when they are equal. Otherwise it returns `value` unchanged.
+
+Use it to turn a placeholder back into the absence it stands for: a `0` that means "not measured", a `"n/a"`, a `-1`. Aggregates such as [[AVG]] and [[MIN]] skip `null`, so `AVG(NULLIF(x, 0))` averages the real values only. It is also the SQL way to avoid a division by zero, `a / NULLIF(b, 0)`; [[SAFE_DIV]] says the same thing with a fallback.
+'''
+
+notes = '''
+- Equality is the one of `==`: `1` equals `1.0`, `"1"` does not equal `1`, text is compared case-sensitively, arrays and objects are compared by content.
+- `NULLIF(null, null)` is `null`, and `NULLIF(0, null)` is `0`.
+- Exactly two arguments: `NULLIF(x)` fails with `NULLIF requires 2 arguments`.
+- Same as SQL's `NULLIF`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to return."
+
+[[params]]
+name = "sentinel"
+type = "any"
+desc = "The value that means \"nothing\"."
+
+[returns]
+type = "any"
+desc = "`null` when `value == sentinel`, `value` otherwise."
+
+[[examples]]
+title = "Equal as == compares"
+query = '''
+RETURN [NULLIF(1, 1.0), NULLIF("1", 1), NULLIF("a", "A"), NULLIF([1, 2], [1, 2]), NULLIF(5, 0)]
+'''
+result = '''
+[null, "1", "a", null, 5]
+'''
+
+[[examples]]
+title = "Average stock of the books in stock"
+text = "Two books of the sample data have `stock: 0`. As `null`, they leave the average."
+query = '''
+FOR b IN books
+  COLLECT AGGREGATE all_books = AVG(b.stock), in_stock = AVG(NULLIF(b.stock, 0))
+  RETURN {all_books, in_stock}
+'''
+result = '''
+[
+  {"all_books": 7.375, "in_stock": 9.833333333333334}
+]
+'''
+
+[[examples]]
+title = "A sentinel text"
+query = '''
+FOR v IN ["Lyon", "n/a", "Paris"]
+  RETURN COALESCE(NULLIF(v, "n/a"), "unknown")
+'''
+result = '''
+["Lyon", "unknown", "Paris"]
+'''

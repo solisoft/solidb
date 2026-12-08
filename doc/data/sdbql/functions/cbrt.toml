@@ -1,0 +1,62 @@
+name = "CBRT"
+category = "numeric"
+signature = "CBRT(number)"
+summary = "Returns the cube root of a number, negative numbers included."
+since = "1.3.0"
+see_also = ["SQRT", "POW", "HYPOT", "PRODUCT"]
+
+description = '''
+Returns the number whose cube is `number`, as a float: `CBRT(27)` is `3.0`. Unlike a square root, a cube root exists for negative numbers, and `CBRT(-27)` is `-3.0`.
+
+Prefer it to `POW(x, 1 / 3)`. The exponent `1 / 3` is not exactly a third as a float, so `POW` gives `null` for a negative base and can miss an exact root by one digit.
+'''
+
+notes = '''
+- `null`, text, booleans, arrays and objects fail with `CBRT: argument must be a number`.
+- The cube root of three numbers multiplied together is their geometric mean, as in the third example.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "Any number, positive or negative."
+
+[returns]
+type = "number"
+desc = "The cube root, as a float, with the sign of `number`. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Cube roots, also of a negative number"
+query = '''
+RETURN [CBRT(27), CBRT(-27), CBRT(2)]
+'''
+result = '''
+[3.0, -3.0, 1.2599210498948732]
+'''
+
+[[examples]]
+title = "POW with 1/3 is not a cube root"
+query = '''
+RETURN [CBRT(-8), POW(-8, 1 / 3), CBRT(64), POW(64, 1 / 3)]
+'''
+result = '''
+[-2.0, null, 4.0, 3.9999999999999996]
+'''
+
+[[examples]]
+title = "Average yearly growth over three years"
+text = "Sales grew by 10 %, then 25 %, then fell by 5 %. The cube root of the three factors multiplied together is the steady yearly rate that gives the same total, here in percent."
+query = '''
+LET factors = [1.10, 1.25, 0.95]
+RETURN ROUND((CBRT(PRODUCT(factors)) - 1) * 100, 2)
+'''
+result = '''
+9.31
+'''
+
+[[examples]]
+title = "A null fails the query"
+query = '''
+RETURN CBRT(null)
+'''
+error = "Query execution error: CBRT: argument must be a number"

@@ -1,0 +1,156 @@
+{
+ "name": "SEARCH_INDEX",
+ "slug": "search_index",
+ "category": "search",
+ "category_title": "Full-text search",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first.",
+ "summary_html": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first.",
+ "signatures": [
+  {
+   "text": "SEARCH_INDEX(collection, field, query, limit?)",
+   "html": "<span class=\"sg-fn\">SEARCH_INDEX</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"field\">field</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"query\">query</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"limit\">limit</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the collection to search."
+  },
+  {
+   "name": "field",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The field that holds the fulltext index."
+  },
+  {
+   "name": "query",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The words to look for, in any order."
+  },
+  {
+   "name": "limit",
+   "type": "number",
+   "optional": true,
+   "default": "20",
+   "desc_html": "The most hits to return, up to 1,000."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The hits <code>{doc, score, terms, field, spans}</code>, highest score first. Empty when nothing matches or the field has no fulltext index."
+ },
+ "description_html": "<p>Looks up the words of <code>query</code> in the fulltext index on <code>field</code> of <code>collection</code>, and returns up to <code>limit</code> hits, highest score first. Each hit is <code>{doc, score, terms, field, spans}</code>: the document, its BM25 score, the query words it holds, the field that scored, and the character offsets <code>[[start, end], …]</code> of those words in the field.</p>\n<p>It is <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a> with exact words only: no near-misses, no phrase option, and a plain number for the limit. The scores are the same as those of <code>FULLTEXT</code> with a distance of <code>0</code>, and as <a class=\"ref\" href=\"/docs/sdbql/functions/bm25\"><code>BM25</code></a> on the same field. The list of words is called <code>terms</code> here and <code>matched</code> in a <code>FULLTEXT</code> hit; <a class=\"ref\" href=\"/docs/sdbql/functions/snippet\"><code>SNIPPET</code></a> reads either.</p>\n<p>Words are split on anything that is not a letter or a digit and lowercased, with no stemming. Words shorter than the index's minimum length (3 by default) are left out of the query.</p>",
+ "notes_html": "<ul><li><code>field</code> needs a fulltext index: without one the result is <code>[]</code>, not an error. A collection that does not exist fails the query.</li><li><code>limit</code> defaults to 20 and is capped at 1,000. A <code>limit</code> that is not a number is ignored, and the default applies.</li><li><code>collection</code>, <code>field</code> and <code>query</code> must be strings: <code>SEARCH_INDEX: query must be a string</code>.</li><li>Rows hidden from the caller by a row policy are left out.</li><li>The hit holds the whole document: project the fields you need.</li></ul>",
+ "examples": [
+  {
+   "title": "Find books by two words",
+   "text_html": "",
+   "query": "FOR h IN SEARCH_INDEX(\"books\", \"description\", \"empire history\")\n  RETURN { title: h.doc.title, score: ROUND(h.score, 3), terms: h.terms, spans: h.spans }",
+   "bind": [],
+   "result": "[\n  {\n    \"score\": 2.583,\n    \"spans\": [[2, 9], [60, 66]],\n    \"terms\": [\"empire\", \"history\"],\n    \"title\": \"SPQR\"\n  },\n  {\n    \"score\": 1.263,\n    \"spans\": [[8, 15]],\n    \"terms\": [\"history\"],\n    \"title\": \"Sapiens\"\n  },\n  {\n    \"score\": 1.237,\n    \"spans\": [[48, 54]],\n    \"terms\": [\"empire\"],\n    \"title\": \"Foundation\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Only the exact words",
+   "text_html": "<p>Sapiens says <em>empires</em>: unlike <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a>, <code>SEARCH_INDEX</code> does not let it stand in for <em>empire</em>, and the book scores on <em>history</em> alone.</p>",
+   "query": "LET fulltext = FIRST(\n  FOR h IN FULLTEXT(\"books\", \"description\", \"empire history\") FILTER h.doc._key == \"sapiens\" RETURN h.matched\n)\nLET search_index = FIRST(\n  FOR h IN SEARCH_INDEX(\"books\", \"description\", \"empire history\") FILTER h.doc._key == \"sapiens\" RETURN h.terms\n)\nRETURN { fulltext, search_index }",
+   "bind": [],
+   "result": "{\"fulltext\": [\"empire\", \"history\"], \"search_index\": [\"history\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The best hit, with a passage",
+   "text_html": "",
+   "query": "FOR h IN SEARCH_INDEX(\"books\", \"description\", \"journey\", 1)\n  RETURN { title: h.doc.title, passage: SNIPPET(h, 40) }",
+   "bind": [],
+   "result": "[\n  {\n    \"passage\": \"A journey through space and time that explains…\",\n    \"title\": \"Cosmos\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A field without a fulltext index",
+   "text_html": "",
+   "query": "RETURN SEARCH_INDEX(\"books\", \"title\", \"dune\")",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Too few arguments",
+   "text_html": "",
+   "query": "RETURN SEARCH_INDEX(\"books\", \"description\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SEARCH_INDEX(collection, field, query [, limit]) required",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  },
+  {
+   "name": "BM25",
+   "href": "/docs/sdbql/functions/bm25",
+   "summary": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection.",
+   "summary_html": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection."
+  },
+  {
+   "name": "SNIPPET",
+   "href": "/docs/sdbql/functions/snippet",
+   "summary": "Cuts a passage of about width characters out of a search hit's field, around the words that matched.",
+   "summary_html": "Cuts a passage of about <code>width</code> characters out of a search hit's field, around the words that matched."
+  },
+  {
+   "name": "HIGHLIGHT",
+   "href": "/docs/sdbql/functions/highlight",
+   "summary": "Wraps every occurrence of the given terms in <b> tags and escapes the rest of the text for HTML.",
+   "summary_html": "Wraps every occurrence of the given terms in <code>&lt;b&gt;</code> tags and escapes the rest of the text for HTML."
+  }
+ ],
+ "prev": {
+  "name": "RERANK",
+  "href": "/docs/sdbql/functions/rerank"
+ },
+ "next": {
+  "name": "SEARCH_SCORE",
+  "href": "/docs/sdbql/functions/search_score"
+ }
+}

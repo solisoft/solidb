@@ -1,0 +1,87 @@
+name = "TYPENAME"
+category = "type"
+signature = "TYPENAME(value)"
+summary = "Returns the JSON type of a value as text: null, bool, number, string, array or object."
+aliases = ["TYPEOF", "TYPE_OF"]
+see_also = ["IS_NUMBER", "IS_INTEGER", "IS_STRING", "IS_NULL", "IS_DATE"]
+
+description = '''
+Returns one of six names, one per JSON type:
+
+| Value | `TYPENAME` |
+|---|---|
+| `null`, or a field the document does not have | `"null"` |
+| `true`, `false` | `"bool"` |
+| `3`, `2.0`, `2.5`, `-1e300` | `"number"` |
+| `"abc"`, `""`, `"12"` | `"string"` |
+| `[]`, `[1, "a"]` | `"array"` |
+| `{}`, a document | `"object"` |
+
+There is one number type: an integer and a float, even a whole one such as `2.0`, are both `"number"`. Ask [[IS_INTEGER]] when the difference matters. A date is whatever it is stored as: ISO 8601 text is `"string"`, a timestamp in milliseconds is `"number"`; [[IS_DATE]] tells whether text reads as a date.
+
+Reach for `TYPENAME` to see what a collection really holds, grouped with [[collect]], or to branch on several types at once. To test one type, the `IS_*` functions read better: `IS_STRING(x)` rather than `TYPENAME(x) == "string"`.
+'''
+
+notes = '''
+- The boolean type is named `"bool"`, not `"boolean"`, as in AQL.
+- A missing field and a stored `null` both give `"null"`: to tell them apart, use [[HAS]].
+- Exactly one argument: `TYPENAME()` fails with `TYPENAME requires 1 argument(s)`. The aliases name themselves in that message.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to name the type of."
+
+[returns]
+type = "string"
+desc = "`\"null\"`, `\"bool\"`, `\"number\"`, `\"string\"`, `\"array\"` or `\"object\"`. Never `null` itself."
+
+[[examples]]
+title = "Every name it can return"
+query = '''
+RETURN [TYPENAME(null), TYPENAME(true), TYPENAME(3), TYPENAME(2.0), TYPENAME("3"), TYPENAME([]), TYPENAME({})]
+'''
+result = '''
+["null", "bool", "number", "number", "string", "array", "object"]
+'''
+
+[[examples]]
+title = "What a field holds across a collection"
+text = "One customer of the sample data has `tags: null` instead of an array. Grouping by type finds such documents before a function that expects an array meets them."
+query = '''
+FOR c IN customers
+  COLLECT type = TYPENAME(c.tags) WITH COUNT INTO n
+  SORT type
+  RETURN {type, n}
+'''
+result = '''
+[
+  {"n": 5, "type": "array"},
+  {"n": 1, "type": "null"}
+]
+'''
+
+[[examples]]
+title = "A missing field is null too"
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["dmitri", "emma"]
+  SORT c._key
+  RETURN {customer: c._key, phone: TYPENAME(c.phone), fax: TYPENAME(c.fax)}
+'''
+result = '''
+[
+  {"customer": "dmitri", "fax": "null", "phone": "null"},
+  {"customer": "emma", "fax": "null", "phone": "string"}
+]
+'''
+
+[[examples]]
+title = "Dates are text or numbers"
+query = '''
+RETURN [TYPEOF("2024-11-04T10:12:00Z"), TYPE_OF(DATE_TIMESTAMP("2024-11-04T10:12:00Z"))]
+'''
+result = '''
+["string", "number"]
+'''

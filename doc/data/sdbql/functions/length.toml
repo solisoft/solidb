@@ -1,0 +1,150 @@
+name = "LENGTH"
+category = "array"
+signature = "LENGTH(value)"
+summary = "Counts the members of an array, the attributes of an object or the characters of a text."
+forms = ["function", "aggregate"]
+see_also = ["COUNT", "CHAR_LENGTH", "BYTE_LENGTH", "COLLECTION_COUNT", "COUNT_DISTINCT"]
+
+description = '''
+Returns how many things `value` holds, as a whole number. What is counted depends on the kind of value:
+
+| `value` | `LENGTH` counts |
+|---------|-----------------|
+| array | its members, `null` members included |
+| object | its attributes |
+| text | its characters, not its bytes |
+| `null`, a missing attribute | nothing: `0` |
+| `true`, `false` | `1`, `0` |
+| number | the characters it takes to write it: `LENGTH(-12)` is `3` |
+
+A subquery is an array, so `LENGTH(FOR … RETURN 1)` counts the rows it returns. A collection is not: `LENGTH(customers)` fails with `Variable 'customers' not found`. Count a whole collection with [[COLLECTION_COUNT]].
+
+In `COLLECT … AGGREGATE`, `LENGTH` counts the rows of each group, whatever its argument holds: a row where the argument is `null` is counted too. That is the one place where it differs from [[COUNT]], which counts only the rows where its argument is not `null`. Called as plain functions, the two names run the same code. See [[collect]].
+'''
+
+notes = '''
+- `LENGTH` never returns `null` and never fails on a value: `null` and a missing attribute count as `0`. `FILTER LENGTH(doc.tags) > 0` is therefore a safe test for "has at least one tag", where `FILTER doc.tags` alone also keeps the documents whose `tags` is `[]`: an empty array is truthy.
+- It takes exactly one argument. `LENGTH()` and `LENGTH(a, b)` fail with `LENGTH requires 1 argument(s)`. The aggregate also accepts no argument at all: `AGGREGATE n = LENGTH()`.
+- Text is counted in Unicode code points: `LENGTH("héllo")` is `5` where [[BYTE_LENGTH]] gives `6`. An emoji followed by a skin-tone modifier counts as `2`. [[CHAR_LENGTH]] counts the same way but accepts only text, and returns `null` for `null`.
+- A stored document counts its system attributes as well (`_key`, `_id`, `_rev`, `_created_at`, `_updated_at`): a store of the sample data with five fields has a length of `10`.
+- A number is counted as written in a result: `LENGTH(3.14)` is `4`, and `LENGTH(1.0)` is `1` because the float is written `1`. This follows AQL and is rarely what a query wants; to count digits, convert with [[TO_STRING]] first and decide what to do with the sign and the point.
+- `LENGTH(FOR d IN c FILTER d.f == x RETURN 1)` is counted from the [index](/docs/indexes) on `f` when there is one, without reading a document.
+- There is no window form: `LENGTH(x) OVER (…)` fails with `Unknown window function: LENGTH`. Use [[COUNT]] there.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to measure: an array, an object, a text or a subquery. In the aggregate form, any expression: it is not looked at, each row counts for one."
+
+[returns]
+type = "number"
+desc = "A whole number, `0` or more. Never `null`."
+
+[[examples]]
+title = "An array: how many tags each customer has"
+text = "Dmitri's `tags` is an empty array and Farid's is `null`: both count as `0`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, tags: c.tags, count: LENGTH(c.tags) }
+'''
+result = '''
+[
+  {"count": 2, "name": "Ada Morel", "tags": ["vip", "newsletter"]},
+  {"count": 1, "name": "Ben Okafor", "tags": ["newsletter"]},
+  {"count": 1, "name": "Chloé Lefèvre", "tags": ["vip"]},
+  {"count": 0, "name": "Dmitri Petrov", "tags": []},
+  {"count": 2, "name": "Emma Schmidt", "tags": ["newsletter", "student"]},
+  {"count": 0, "name": "Farid Haddad", "tags": null}
+]
+'''
+
+[[examples]]
+title = "A text: characters, not bytes"
+text = "The two accented letters of Chloé's name take two bytes each in UTF-8."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["ada", "chloe"]
+  SORT c._key
+  RETURN { name: c.name, characters: LENGTH(c.name), bytes: BYTE_LENGTH(c.name) }
+'''
+result = '''
+[
+  {"bytes": 9, "characters": 9, "name": "Ada Morel"},
+  {"bytes": 15, "characters": 13, "name": "Chloé Lefèvre"}
+]
+'''
+
+[[examples]]
+title = "An object: its attributes"
+text = "A literal object counts what is written in it. A stored document also counts its five system attributes."
+query = '''
+FOR s IN stores
+  FILTER s._key == "lyon"
+  RETURN {
+    literal: LENGTH({ title: "Dune", year: 1965 }),
+    location: LENGTH(s.location),
+    whole_document: LENGTH(s)
+  }
+'''
+result = '''
+[
+  {"literal": 2, "location": 2, "whole_document": 10}
+]
+'''
+
+[[examples]]
+title = "null, booleans and numbers"
+text = "None of them fails. A number counts the characters of its written form, sign and decimal point included."
+query = '''
+RETURN [LENGTH(null), LENGTH(true), LENGTH(false), LENGTH(12345), LENGTH(-12), LENGTH(3.14)]
+'''
+result = '''
+[0, 1, 0, 5, 3, 4]
+'''
+
+[[examples]]
+title = "A subquery: count the rows it returns"
+text = "Farid has no order: the subquery returns an empty array, whose length is `0`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, orders: LENGTH(FOR o IN orders FILTER o.customer == c._key RETURN 1) }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "orders": 3},
+  {"name": "Ben Okafor", "orders": 2},
+  {"name": "Chloé Lefèvre", "orders": 2},
+  {"name": "Dmitri Petrov", "orders": 1},
+  {"name": "Emma Schmidt", "orders": 2},
+  {"name": "Farid Haddad", "orders": 0}
+]
+'''
+
+[[examples]]
+title = "A collection name is not an array"
+text = "A bare name is read as a variable. `COLLECTION_COUNT(\"customers\")` or `LENGTH(FOR c IN customers RETURN 1)` gives the count."
+query = '''
+RETURN LENGTH(customers)
+'''
+error = "Query execution error: Variable 'customers' not found"
+
+[[examples]]
+title = "As an aggregate: rows per group, next to COUNT"
+text = "One of the two bronze customers has no email. `LENGTH` counts his row, `COUNT(c.email)` does not."
+query = '''
+FOR c IN customers
+  COLLECT tier = c.tier
+  AGGREGATE rows = LENGTH(c.email), with_email = COUNT(c.email)
+  SORT tier
+  RETURN { tier, rows, with_email }
+'''
+result = '''
+[
+  {"rows": 2, "tier": "bronze", "with_email": 1},
+  {"rows": 2, "tier": "gold", "with_email": 2},
+  {"rows": 2, "tier": "silver", "with_email": 2}
+]
+'''

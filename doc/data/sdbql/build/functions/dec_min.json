@@ -1,0 +1,123 @@
+{
+ "name": "DEC_MIN",
+ "slug": "dec_min",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns the smallest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+ "summary_html": "Returns the smallest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "DEC_MIN(values)",
+   "html": "<span class=\"sg-fn\">DEC_MIN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimals to compare: text such as <code>\"19.90\"</code>, integers, <code>null</code>. In the aggregate form, an expression evaluated on each row instead, such as <code>o.amount</code>."
+  }
+ ],
+ "returns": {
+  "type": "string | number | null",
+  "desc_html": "The smallest value, as it was given: text stays text, an integer stays a number. <code>null</code> when <code>values</code> is <code>null</code> or holds no decimal."
+ },
+ "description_html": "<p>Returns the value of <code>values</code> whose decimal is the smallest. The values are decimals written as text (<code>\"19.90\"</code>) or integers, and they are compared as numbers: <code>\"9.00\"</code> is smaller than <code>\"100.00\"</code>.</p>\n<p>The winner comes back exactly as it was given. <code>\"9.00\"</code> stays <code>\"9.00\"</code>, with its zeros, and an integer stays a number. <code>null</code> values are skipped; an array that is empty or holds only <code>null</code> gives <code>null</code>.</p>\n<p><code>DEC_MIN</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>DEC_MIN(array)</code>, on a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE smallest = DEC_MIN(o.amount)</code>, the smallest value over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/min\"><code>MIN</code></a> accepts text too, but compares it character by character: for <code>MIN</code>, <code>\"100.00\"</code> is smaller than <code>\"9.00\"</code> because <code>1</code> comes before <code>9</code>. Use <code>DEC_MIN</code> for every amount kept as decimal text.</p>",
+ "notes_html": "<ul><li>The function form takes an array or <code>null</code>: <code>DEC_MIN(null)</code> is <code>null</code>, and anything else fails with <code>DEC_MIN: expects an array, not …</code>.</li><li>A value that is not a decimal fails the query instead of being skipped: a float (<code>2.5 is a float, which holds no exact decimal</code>), a boolean, text such as <code>\"n/a\"</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li>Of equal decimals written differently, such as <code>\"1.00\"</code> and <code>\"1.0\"</code>, the first one met is returned.</li><li>The result is not rewritten: text given with spaces around it comes back with them. Pass it to <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> for a fixed number of decimals.</li><li>The aggregate takes one argument: <code>DEC_MIN(o.amount, 2)</code> is refused with <code>The aggregate DEC_MIN takes one argument</code>.</li><li>There is no window form: <code>DEC_MIN(o.amount) OVER (…)</code> fails with <code>Unknown window function: DEC_MIN</code>.</li><li><code>DEC_MIN</code> returns the value, not the row it came from. For the cheapest order itself, sort by <a class=\"ref\" href=\"/docs/sdbql/functions/dec_key\"><code>DEC_KEY</code></a> and keep the first row.</li></ul>",
+ "examples": [
+  {
+   "title": "The smallest of an array, as a decimal and as text",
+   "text_html": "<p><code>MIN</code> compares the characters and picks <code>\"100.00\"</code>.</p>",
+   "query": "LET prices = [\"9.00\", \"100.00\", \"25.5\", null]\nRETURN { dec_min: DEC_MIN(prices), min: MIN(prices) }",
+   "bind": [],
+   "result": "{\"dec_min\": \"9.00\", \"min\": \"100.00\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Each customer's smallest order",
+   "text_html": "<p>As an aggregate, next to <code>MIN</code> on the same text. Emma's orders are 25.80 and 9.50: in text order <code>\"25.80\"</code> comes first.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE smallest = DEC_MIN(o.amount), text_min = MIN(o.amount)\n  SORT customer\n  RETURN { customer, smallest, text_min }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"smallest\": \"0.10\", \"text_min\": \"0.10\"},\n  {\"customer\": \"ben\", \"smallest\": \"0.20\", \"text_min\": \"0.20\"},\n  {\"customer\": \"chloe\", \"smallest\": \"16.50\", \"text_min\": \"16.50\"},\n  {\"customer\": \"dmitri\", \"smallest\": \"8.90\", \"text_min\": \"8.90\"},\n  {\"customer\": \"emma\", \"smallest\": \"9.50\", \"text_min\": \"25.80\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The value comes back as it was given",
+   "text_html": "<p>The first of two equal decimals, a text with its zeros, an integer as a number, and <code>null</code> when there is nothing to compare.</p>",
+   "query": "RETURN [\n  DEC_MIN([\"1.00\", \"1.0\", 1]),\n  DEC_MIN([3, \"2.50\", 7]),\n  DEC_MIN([7, \"8.5\"]),\n  DEC_MIN([null]),\n  DEC_MIN([])\n]",
+   "bind": [],
+   "result": "[\"1.00\", \"2.50\", 7, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A float among the values",
+   "text_html": "",
+   "query": "RETURN DEC_MIN([\"1.50\", 2.5])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_MIN: 2.5 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(2.5) to take the float's shortest form",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_MAX",
+   "href": "/docs/sdbql/functions/dec_max",
+   "summary": "Returns the largest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+   "summary_html": "Returns the largest of decimals written as text, compared as numbers: of an array or of the rows of a group."
+  },
+  {
+   "name": "MIN",
+   "href": "/docs/sdbql/functions/min",
+   "summary": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers."
+  },
+  {
+   "name": "DEC_CMP",
+   "href": "/docs/sdbql/functions/dec_cmp",
+   "summary": "Compares two decimals written as text by value and returns -1, 0 or 1.",
+   "summary_html": "Compares two decimals written as text by value and returns -1, 0 or 1."
+  },
+  {
+   "name": "DEC_KEY",
+   "href": "/docs/sdbql/functions/dec_key",
+   "summary": "Returns a text key that sorts the way the decimal does, for SORT, range filters and indexes.",
+   "summary_html": "Returns a text key that sorts the way the decimal does, for SORT, range filters and indexes."
+  },
+  {
+   "name": "DEC_AVG",
+   "href": "/docs/sdbql/functions/dec_avg",
+   "summary": "Returns the exact average of decimals written as text, of an array or of the rows of a group, optionally rounded.",
+   "summary_html": "Returns the exact average of decimals written as text, of an array or of the rows of a group, optionally rounded."
+  }
+ ],
+ "prev": {
+  "name": "DEC_MAX",
+  "href": "/docs/sdbql/functions/dec_max"
+ },
+ "next": {
+  "name": "DEC_MUL",
+  "href": "/docs/sdbql/functions/dec_mul"
+ }
+}

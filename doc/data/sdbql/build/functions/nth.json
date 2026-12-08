@@ -1,0 +1,136 @@
+{
+ "name": "NTH",
+ "slug": "nth",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the member of an array at a position counted from 0, or from the end when negative.",
+ "summary_html": "Returns the member of an array at a position counted from 0, or from the end when negative.",
+ "signatures": [
+  {
+   "text": "NTH(array, position)",
+   "html": "<span class=\"sg-fn\">NTH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"position\">position</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. <code>null</code> is refused."
+  },
+  {
+   "name": "position",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The position, from 0. Negative counts from the end: <code>-1</code> is the last member."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The member at <code>position</code>, or <code>null</code> when the position is outside the array."
+ },
+ "description_html": "<p>Returns the member of <code>array</code> at <code>position</code>. Positions start at 0. A negative <code>position</code> counts from the end: <code>-1</code> is the last member, <code>-2</code> the one before it.</p>\n<p>A position outside the array, on either side, gives <code>null</code> rather than an error.</p>\n<p><code>NTH(array, n)</code> reads the same member as <code>array[n]</code>, described in <a href=\"/docs/sdbql/values\">Values and types</a>. The difference is what happens when the input is not what you expect: brackets answer <code>null</code> for anything they cannot read, while <code>NTH</code> refuses a <code>null</code> array and a position that is not a number. Use <code>NTH</code> when a wrong input should stop the query, and brackets when it should not.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> fails with <code>NTH: first argument must be an array</code>, where <a class=\"ref\" href=\"/docs/sdbql/functions/first\"><code>FIRST</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/last\"><code>LAST</code></a> return <code>null</code>. On an attribute that may be missing, write <code>NTH(NOT_NULL(doc.items, []), 0)</code>, or use brackets.</li><li>A text is not an array either: <code>NTH(\"abc\", 0)</code> fails. For a character of a text, use <a class=\"ref\" href=\"/docs/sdbql/functions/substring\"><code>SUBSTRING</code></a>.</li><li><code>position</code> must be a number: <code>null</code> and <code>\"1\"</code> fail with <code>NTH: index must be a number</code>. A fraction is cut to its whole part, towards zero: <code>1.7</code> reads position 1.</li><li><code>null</code> also comes back when the member at that position is <code>null</code>. Compare <code>position</code> with <a class=\"ref\" href=\"/docs/sdbql/functions/length\"><code>LENGTH</code></a> to tell a missing member from a <code>null</code> one.</li><li>Arguments after the second are ignored.</li><li>To find where a value is, rather than what is at a position, use <a class=\"ref\" href=\"/docs/sdbql/functions/index_of\"><code>INDEX_OF</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "From the start and from the end",
+   "text_html": "",
+   "query": "RETURN [NTH([\"a\", \"b\", \"c\"], 0), NTH([\"a\", \"b\", \"c\"], 2), NTH([\"a\", \"b\", \"c\"], -1), NTH([\"a\", \"b\", \"c\"], -3)]",
+   "bind": [],
+   "result": "[\"a\", \"c\", \"c\", \"a\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A position outside the array",
+   "text_html": "<p>Past the end, before the start, or in an empty array: <code>null</code> each time.</p>",
+   "query": "RETURN [NTH([\"a\", \"b\", \"c\"], 3), NTH([\"a\", \"b\", \"c\"], -4), NTH([], 0)]",
+   "bind": [],
+   "result": "[null, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The second line of each order",
+   "text_html": "<p>The position comes from a bind variable. Orders with a single line have no second one.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 4\n  RETURN { order: o._key, lines: LENGTH(o.items), second: NTH(o.items, @position).sku }",
+   "bind": [
+    {
+     "name": "position",
+     "value": "1"
+    }
+   ],
+   "result": "[\n  {\"lines\": 4, \"order\": \"o1\", \"second\": \"foundation\"},\n  {\"lines\": 2, \"order\": \"o3\", \"second\": \"gene\"},\n  {\"lines\": 1, \"order\": \"o4\", \"second\": null},\n  {\"lines\": 1, \"order\": \"o2\", \"second\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A null array is refused",
+   "text_html": "<p>Farid's <code>tags</code> is <code>null</code>. <code>c.tags[0]</code> would answer <code>null</code> for him; <code>NTH</code> stops the query.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN NTH(c.tags, 0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: NTH: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FIRST",
+   "href": "/docs/sdbql/functions/first",
+   "summary": "Returns the first member of an array, or the value on the first row of a group.",
+   "summary_html": "Returns the first member of an array, or the value on the first row of a group."
+  },
+  {
+   "name": "LAST",
+   "href": "/docs/sdbql/functions/last",
+   "summary": "Returns the last member of an array, or the value on the last row of a group.",
+   "summary_html": "Returns the last member of an array, or the value on the last row of a group."
+  },
+  {
+   "name": "SLICE",
+   "href": "/docs/sdbql/functions/slice",
+   "summary": "Returns a run of consecutive members of an array, from a start position and for a given length.",
+   "summary_html": "Returns a run of consecutive members of an array, from a start position and for a given length."
+  },
+  {
+   "name": "INDEX_OF",
+   "href": "/docs/sdbql/functions/index_of",
+   "summary": "Returns the position of the first member of an array that equals a value, or -1 when there is none.",
+   "summary_html": "Returns the position of the first member of an array that equals a value, or -1 when there is none."
+  },
+  {
+   "name": "REPLACE_NTH",
+   "href": "/docs/sdbql/functions/replace_nth",
+   "summary": "Returns an array with the member at a given position replaced, extending the array when the position is past its end.",
+   "summary_html": "Returns an array with the member at a given position replaced, extending the array when the position is past its end."
+  }
+ ],
+ "prev": {
+  "name": "MINUS",
+  "href": "/docs/sdbql/functions/minus"
+ },
+ "next": {
+  "name": "OUTERSECTION",
+  "href": "/docs/sdbql/functions/outersection"
+ }
+}

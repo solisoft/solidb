@@ -1,0 +1,108 @@
+name = "GEO_SIMPLIFY"
+category = "geo"
+signature = "GEO_SIMPLIFY(geometry, tolerance)"
+summary = "Returns a line or polygon with fewer positions, none of those dropped farther than `tolerance` metres from the shape that remains."
+see_also = ["GEO_LENGTH", "GEO_AREA", "GEO_LINESTRING", "GEO_POLYGON", "GEO_DESTINATION", "H3_BOUNDARY"]
+
+description = '''
+Returns `geometry` with the positions removed that lie within `tolerance` metres of the shape kept, by the Douglas-Peucker algorithm. The ends of a line are always kept, and every position farther than `tolerance` from the segment between the positions kept around it. A GPS track of thousands of points, a coastline or a drawn zone comes out lighter to store, send and draw, and close to the original.
+
+The answer is GeoJSON of the same type as the input: LineString, MultiLineString, Polygon or MultiPolygon, each line and each ring simplified on its own. A Point or a MultiPoint comes back unchanged. A polygon stays a polygon: a ring that would keep fewer than 3 corners is returned whole, and every ring stays closed by its first corner.
+
+`tolerance` is in metres, measured on a plane laid on the globe at the mean latitude of the line, which is close at the scale of a tolerance. `0` removes only the positions that lie exactly on the segment kept around them.
+'''
+
+notes = '''
+- `null` for either argument gives `null`, before the other is checked: `GEO_SIMPLIFY(null, -1)` is `null`.
+- A position off the globe, a latitude outside -90..90 or a longitude outside -180..180, gives `null`, as in [[GEO_LENGTH]].
+- A bare array of pairs is read as a polygon ring, not a line: `GEO_SIMPLIFY([[0, 0], [0.5, 0.1], [1, 0]], 100000)` returns a closed Polygon of 4 positions. Pass a line as GeoJSON, as [[GEO_LINESTRING]] builds it.
+- A value that is not a geometry, or a line with fewer than two positions, fails the query: `GEO_SIMPLIFY: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)`.
+- `tolerance` is a number of metres, `0` or more. A negative number or a string fails with `GEO_SIMPLIFY: the tolerance is a number of metres >= 0`.
+- The first corner of a ring is always kept, where another choice of start might have dropped it.
+- The simplified shape can cross itself, and the rings of one polygon can come to overlap: the algorithm does not check the topology.
+- Each split scans the positions between its two ends: about `n log n` distance computations for a typical track of `n` positions, `n²` at worst. The splits are kept on a list, not in recursive calls, so a track of any length runs.
+- PostGIS's `ST_Simplify` takes its tolerance in the units of the coordinates, degrees for longitude and latitude; `GEO_SIMPLIFY` takes metres.
+'''
+
+[[params]]
+name = "geometry"
+type = "object | array"
+desc = "A GeoJSON LineString, MultiLineString, Polygon or MultiPolygon. Points pass through unchanged."
+
+[[params]]
+name = "tolerance"
+type = "number"
+desc = "The largest distance, in metres, between a dropped position and the shape that remains. `0` or more."
+
+[returns]
+type = "object | null"
+desc = "GeoJSON of the same type as `geometry`. `null` when an argument is `null` or a position is off the globe."
+
+[[examples]]
+title = "A wiggle of 44 metres"
+text = "The second position is about 44 m off the straight path. A tolerance of 100 m drops it and the one after; 10 m keeps all five."
+query = '''
+LET track = GEO_LINESTRING([[2.0, 48.0], [2.001, 48.0004], [2.002, 48.0], [2.01, 48.0], [2.02, 48.01]])
+RETURN {
+  loose: GEO_SIMPLIFY(track, 100).coordinates,
+  tight: LENGTH(GEO_SIMPLIFY(track, 10).coordinates)
+}
+'''
+result = '''
+{"loose": [[2.0, 48.0], [2.01, 48.0], [2.02, 48.01]], "tight": 5}
+'''
+
+[[examples]]
+title = "A lighter delivery zone around the Paris store"
+text = "A 5 km circle of 36 corners, drawn with GEO_DESTINATION, at several tolerances: fewer positions, a little less area."
+query = '''
+LET paris = DOCUMENT("stores", "paris").location
+LET zone = GEO_POLYGON([(FOR b IN 0..36 RETURN GEO_DESTINATION(paris, 5000, (b % 36) * 10).coordinates)])
+FOR t IN [0, 50, 200, 1000]
+  LET s = GEO_SIMPLIFY(zone, t)
+  RETURN { tolerance: t, positions: LENGTH(s.coordinates[0]), km2: ROUND(GEO_AREA(s) / 1e6, 2) }
+'''
+result = '''
+[
+  {"km2": 78.14, "positions": 37, "tolerance": 0},
+  {"km2": 78.14, "positions": 37, "tolerance": 50},
+  {"km2": 76.3, "positions": 17, "tolerance": 200},
+  {"km2": 70.44, "positions": 9, "tolerance": 1000}
+]
+'''
+
+[[examples]]
+title = "A polygon stays a polygon"
+text = "A tolerance far larger than the triangle: the ring would keep 2 corners, so it is returned whole."
+query = '''
+RETURN GEO_SIMPLIFY(GEO_POLYGON([[[0, 0], [0.00001, 0], [0.00001, 0.00001], [0, 0]]]), 1000000)
+'''
+result = '''
+{
+  "coordinates": [
+    [
+      [0.0, 0.0],
+      [0.00001, 0.0],
+      [0.00001, 0.00001],
+      [0.0, 0.0]
+    ]
+  ],
+  "type": "Polygon"
+}
+'''
+
+[[examples]]
+title = "A position off the globe"
+query = '''
+RETURN GEO_SIMPLIFY(GEO_LINESTRING([[0, 0], [0, 95]]), 10)
+'''
+result = '''
+null
+'''
+
+[[examples]]
+title = "A negative tolerance"
+query = '''
+RETURN GEO_SIMPLIFY(GEO_LINESTRING([[0, 0], [1, 0]]), -1)
+'''
+error = "Query execution error: GEO_SIMPLIFY: the tolerance is a number of metres >= 0"

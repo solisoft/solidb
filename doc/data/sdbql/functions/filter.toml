@@ -1,0 +1,95 @@
+name = "FILTER"
+category = "lambda"
+signature = "FILTER(array, predicate)"
+summary = "Returns the elements of an array for which a function answers true."
+see_also = ["FIND_FIRST", "PARTITION", "MAP", "SOME", "REMOVE_VALUE"]
+
+description = '''
+Calls `predicate` on each element of `array` and returns a new array with the elements for which the result is truthy, in their original order. `null`, `false`, `0` and `""` are falsy; anything else is truthy, an empty array or object included. The predicate is a lambda of one parameter, `x -> condition`: see [[lambdas]].
+
+This is the function, not the clause. The [[filter]] clause drops *rows* of a query. `FILTER(…)` drops elements of an array inside one row: the lines of an order, the tags of a customer, the result of a subquery kept in a variable. A query often uses both, the function inside the clause.
+
+For the first match alone, use [[FIND_FIRST]]. For both the elements that pass and those that fail, [[PARTITION]]. To know only whether some or all pass, [[SOME]] and [[ALL]]. In a pipeline it reads `array |> FILTER(x -> x > 1)`.
+'''
+
+notes = '''
+- `array` must be an array. `null`, text or an object fail with `FILTER expects an array as first argument, got Null`. Give an attribute that may be missing a fallback: `FILTER(doc.tags ?? [], …)`.
+- A predicate that raises an error fails the call; the element is not read as a non-match. The clause behaves differently: it drops a row whose condition fails, see [[filter]].
+- The elements come back as they are. To change them as well, feed the result to [[MAP]].
+- Without a lambda the call fails with `Unknown function: FILTER`: `FILTER(array, 3)` is not a way to keep or remove a value. See [[REMOVE_VALUE]].
+- Inside an array expansion, `array[* FILTER CURRENT.price > 5]` keeps the same elements without a lambda.
+- An empty array gives an empty array.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to read. It is not modified."
+
+[[params]]
+name = "predicate"
+type = "lambda"
+desc = "A function of one element, written `x -> condition`. The element is kept when the result is truthy."
+
+[returns]
+type = "array"
+desc = "The elements that passed, in the order of `array`. Empty when none did."
+
+[[examples]]
+title = "Keep the even numbers"
+query = '''
+RETURN FILTER([1, 2, 3, 4, 5, 6], x -> x % 2 == 0)
+'''
+result = '''
+[2, 4, 6]
+'''
+
+[[examples]]
+title = "The lines of each order priced above 10"
+query = '''
+FOR o IN orders
+  SORT o._key
+  LIMIT 4
+  RETURN { order: o._key, above_10: FILTER(o.items, i -> i.price > 10)[*].sku }
+'''
+result = '''
+[
+  {"above_10": ["dune"], "order": "o1"},
+  {"above_10": [], "order": "o10"},
+  {"above_10": ["sapiens"], "order": "o2"},
+  {"above_10": ["hobbit", "gene"], "order": "o3"}
+]
+'''
+
+[[examples]]
+title = "The function inside the clause"
+text = "The clause keeps the orders; the function counts, in each order, the lines priced above 9. Only two orders have two such lines."
+query = '''
+FOR o IN orders
+  FILTER LENGTH(FILTER(o.items, i -> i.price > 9)) >= 2
+  SORT o._key
+  RETURN { order: o._key, skus: o.items[*].sku }
+'''
+result = '''
+[
+  {"order": "o1", "skus": ["dune", "foundation", "earthsea", "bookmark"]},
+  {"order": "o3", "skus": ["hobbit", "gene"]}
+]
+'''
+
+[[examples]]
+title = "What counts as true"
+text = "The predicate returns the element itself. `0`, `\"\"`, `null` and `false` are dropped; `\"0\"`, `[]` and `{}` stay."
+query = '''
+RETURN FILTER([0, 1, "", "a", null, false, true, [], {}, "0"], x -> x)
+'''
+result = '''
+[1, "a", true, [], {}, "0"]
+'''
+
+[[examples]]
+title = "null is not an empty array"
+query = '''
+RETURN FILTER(null, x -> x > 1)
+'''
+error = "Query execution error: FILTER expects an array as first argument, got Null"

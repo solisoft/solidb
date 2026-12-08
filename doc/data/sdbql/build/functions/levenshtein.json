@@ -1,0 +1,149 @@
+{
+ "name": "LEVENSHTEIN",
+ "slug": "levenshtein",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+ "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+ "signatures": [
+  {
+   "text": "LEVENSHTEIN(text1, text2)",
+   "html": "<span class=\"sg-fn\">LEVENSHTEIN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text1\">text1</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"text2\">text2</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "LEVENSHTEIN_DISTANCE"
+ ],
+ "params": [
+  {
+   "name": "text1",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first string."
+  },
+  {
+   "name": "text2",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The string to compare it with. The order of the two does not change the answer."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The number of edits, a whole number from 0 up to the length of the longer string. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Counts the insertions, deletions and substitutions of one character needed to turn <code>text1</code> into <code>text2</code>. <code>0</code> means the two strings are identical, and the largest possible answer is the length of the longer string. Lower is closer.</p>\n<p>The comparison is exact, character by character: upper and lower case differ, an accented letter differs from the plain one, and two swapped letters cost 2. To compare what a person typed with what is stored, lower-case both sides with <a class=\"ref\" href=\"/docs/sdbql/functions/lower\"><code>LOWER</code></a> and remove the accents with <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> first.</p>\n<p>A distance is an absolute count, so it weighs more on short text: 2 edits are a typo in a 13-letter name and another word in a 3-letter one. Use it to rank candidates with <a href=\"/docs/sdbql/sort\">SORT</a>. To keep or drop rows, <a class=\"ref\" href=\"/docs/sdbql/functions/levenshtein_match\"><code>LEVENSHTEIN_MATCH</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/fuzzy_match\"><code>FUZZY_MATCH</code></a> answer <code>true</code> or <code>false</code> for a maximum distance; for a score between 0 and 1 that does not depend on the length, see <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number or any other value that is not a string is an error: <code>LEVENSHTEIN: first argument must be a string</code>. In a <code>RETURN</code> or a <code>LET</code> that stops the query. Written directly in a <a href=\"/docs/sdbql/filter\">FILTER</a>, the error is not reported: the row is dropped and the query goes on. In a <a href=\"/docs/sdbql/sort\">SORT</a> it is not reported either, and the row sorts first, as <code>null</code> does.</li><li>To get <code>null</code> for such rows instead, wrap the call: <code>TRY(LEVENSHTEIN(c.email, @typed))</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/levenshtein_match\"><code>LEVENSHTEIN_MATCH</code></a> answers <code>false</code> for them.</li><li>Lengths are counted in characters, not bytes: <code>é</code> for <code>e</code> is one edit.</li><li>There is no transposition rule (this is not Damerau-Levenshtein): <code>form</code> and <code>from</code> are 2 apart.</li><li>An input longer than 4096 characters fails with <code>inputs longer than 4096 characters are not supported</code>. The time taken grows with the product of the two lengths.</li><li>No index serves it. In a <a href=\"/docs/sdbql/filter\">FILTER</a> it is computed for every document that reaches it, and <code>EXPLAIN</code> reports a full scan.</li><li><code>LEVENSHTEIN_DISTANCE</code> is the name AQL gives the same function.</li></ul>",
+ "examples": [
+  {
+   "title": "Count the edits between two words",
+   "text_html": "<p><code>k</code> becomes <code>s</code>, <code>e</code> becomes <code>i</code>, and a <code>g</code> is added.</p>",
+   "query": "RETURN LEVENSHTEIN(\"kitten\", \"sitting\")",
+   "bind": [],
+   "result": "3",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The customers closest to a name as it was typed",
+   "text_html": "<p>Someone typed the name of Chloé Lefèvre without the <code>h</code>, without the accents and with a <code>b</code> too many. Ranking by distance still puts her first, far ahead of the others.</p>",
+   "query": "FOR c IN customers\n  LET distance = LEVENSHTEIN(LOWER(c.name), LOWER(@typed))\n  SORT distance, c.name\n  LIMIT 3\n  RETURN { name: c.name, distance }",
+   "bind": [
+    {
+     "name": "typed",
+     "value": "\"Cloe Lefebvre\""
+    }
+   ],
+   "result": "[\n  {\"distance\": 4, \"name\": \"Chloé Lefèvre\"},\n  {\"distance\": 11, \"name\": \"Ada Morel\"},\n  {\"distance\": 11, \"name\": \"Ben Okafor\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Case, accents and swapped letters all count",
+   "text_html": "<p>An accent is one edit, a capital is one edit, two swapped letters are two. Lower-casing and <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> bring the third pair to 0.</p>",
+   "query": "RETURN [\n  LEVENSHTEIN(\"Chloé\", \"Chloe\"),\n  LEVENSHTEIN(\"Chloé\", \"chloé\"),\n  LEVENSHTEIN(UNACCENT(LOWER(\"Chloé\")), \"chloe\"),\n  LEVENSHTEIN(\"form\", \"from\")\n]",
+   "bind": [],
+   "result": "[1, 1, 0, 2]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The same distance on a short and on a long name",
+   "text_html": "<p>Dividing by the length shows what a distance of 2 means: two thirds of <code>Ada</code> changed, against 15% of the long name. A fixed maximum distance suits text of similar length only.</p>",
+   "query": "FOR pair IN [[\"Ada\", \"Eva\"], [\"Chloé Lefèvre\", \"Chloe Lefevre\"]]\n  LET distance = LEVENSHTEIN(pair[0], pair[1])\n  RETURN { pair, distance, share: ROUND(distance / CHAR_LENGTH(pair[0]), 2) }",
+   "bind": [],
+   "result": "[\n  {\"distance\": 2, \"pair\": [\"Ada\", \"Eva\"], \"share\": 0.67},\n  {\"distance\": 2, \"pair\": [\"Chloé Lefèvre\", \"Chloe Lefevre\"], \"share\": 0.15}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null field stops the query",
+   "text_html": "<p>Farid has no email. Add <code>FILTER c.email != null</code> before the call, or wrap it in <a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> to get <code>null</code> for his row.</p>",
+   "query": "FOR c IN customers\n  RETURN LEVENSHTEIN(c.email, \"ada@example.com\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: LEVENSHTEIN: first argument must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LEVENSHTEIN_MATCH",
+   "href": "/docs/sdbql/functions/levenshtein_match",
+   "summary": "Tells whether two strings are within a given edit distance of each other.",
+   "summary_html": "Tells whether two strings are within a given edit distance of each other."
+  },
+  {
+   "name": "FUZZY_MATCH",
+   "href": "/docs/sdbql/functions/fuzzy_match",
+   "summary": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise.",
+   "summary_html": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "NGRAM_POSITIONAL_SIMILARITY",
+   "href": "/docs/sdbql/functions/ngram_positional_similarity",
+   "summary": "Returns an n-gram similarity from 0 to 1 that also credits n-grams matching in part.",
+   "summary_html": "Returns an n-gram similarity from 0 to 1 that also credits n-grams matching in part."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": {
+  "name": "JARO_WINKLER",
+  "href": "/docs/sdbql/functions/jaro_winkler"
+ },
+ "next": {
+  "name": "LEVENSHTEIN_MATCH",
+  "href": "/docs/sdbql/functions/levenshtein_match"
+ }
+}

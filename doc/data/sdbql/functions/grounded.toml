@@ -1,0 +1,95 @@
+name = "GROUNDED"
+category = "graph"
+signature = "GROUNDED(answer, sources)"
+summary = "Scores how many sources share words with an answer, from 0 to 1, with the supporting sources."
+since = "1.0.0"
+see_also = ["CITE", "EXTRACT", "GRAPH_RAG"]
+
+description = '''
+Runs [[CITE]] on `answer` and `sources`, then returns:
+
+| Field | Meaning |
+|---|---|
+| `score` | The number of sources that share at least one word with the answer, divided by 5 and capped at 1: 0, 0.2, 0.4 … 1. |
+| `supported` | Those sources, as [[CITE]] returns them: `{doc, score}`. |
+| `contradictions` | Always `[]`. |
+
+It is a cheap check that an answer generated from retrieved documents is tied to them at all, for instance to flag answers whose `score` is 0. It calls no model, and the score measures how many sources overlap, not how much: one source that backs every word scores 0.2, five that each share the word `planet` score 1. Read the per-source scores in `supported` for more. The matching rules, and their traps, are those of [[CITE]].
+'''
+
+notes = '''
+- `contradictions` is always empty: nothing looks for disagreement.
+- Five supporting sources reach the maximum; more do not change `score`.
+- No argument is checked: without arguments, or with a non-string `answer`, the result is `{score: 0, supported: [], contradictions: []}`.
+- Sources are read as in [[CITE]]: strings, or objects with `content`, `text` or `body`.
+'''
+
+[[params]]
+name = "answer"
+type = "string"
+desc = "The generated answer to check."
+
+[[params]]
+name = "sources"
+type = "array"
+desc = "The sources the answer was generated from: strings, or objects with a `content`, `text` or `body` field."
+
+[returns]
+type = "object"
+desc = "`{score, supported, contradictions}`. Never `null`."
+
+[[examples]]
+title = "An answer checked against every description"
+text = "Two of the eight descriptions share words with the answer: 2 / 5 = 0.4. The Hobbit's is one of them only because `heir` is found in \"their\"."
+query = '''
+RETURN GROUNDED(
+  "A young heir fights over the spice on a desert planet.",
+  (FOR b IN books SORT b._key RETURN b.description)
+)
+'''
+result = '''
+{
+  "contradictions": [],
+  "score": 0.4,
+  "supported": [
+    {
+      "doc": "On the desert planet Arrakis, a young heir is drawn into a war over the spice that powers interstellar travel.",
+      "score": 0.7142857142857143
+    },
+    {
+      "doc": "A quiet hobbit joins a company of dwarves on a journey to win back their mountain and its treasure from a dragon.",
+      "score": 0.14285714285714285
+    }
+  ]
+}
+'''
+
+[[examples]]
+title = "Flag answers with no support"
+query = '''
+FOR answer IN ["The spice powers interstellar travel.", "Penguins cannot fly."]
+  LET check = GROUNDED(answer, (FOR b IN books RETURN { text: b.description }))
+  RETURN { answer, score: check.score, sources: LENGTH(check.supported) }
+'''
+result = '''
+[
+  {
+    "answer": "The spice powers interstellar travel.",
+    "score": 0.2,
+    "sources": 1
+  },
+  {"answer": "Penguins cannot fly.", "score": 0.0, "sources": 0}
+]
+'''
+
+[[examples]]
+title = "One strong source scores lower than many weak ones"
+query = '''
+RETURN [
+  GROUNDED("desert planet spice", ["desert planet spice"]).score,
+  GROUNDED("planet", ["planet a", "planet b", "planet c", "planet d", "planet e", "planet f"]).score
+]
+'''
+result = '''
+[0.2, 1.0]
+'''

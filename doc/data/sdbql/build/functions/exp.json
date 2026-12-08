@@ -1,0 +1,124 @@
+{
+ "name": "EXP",
+ "slug": "exp",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns e raised to the power of a number.",
+ "summary_html": "Returns e raised to the power of a number.",
+ "signatures": [
+  {
+   "text": "EXP(x)",
+   "html": "<span class=\"sg-fn\">EXP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"x\">x</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "x",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The exponent."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "e to the power <code>x</code>, as a float. <code>null</code> when the result overflows."
+ },
+ "description_html": "<p>Returns e, the base of natural logarithms (2.718281828459045), raised to <code>x</code>. The result is a float and is never negative. <code>EXP</code> undoes <a class=\"ref\" href=\"/docs/sdbql/functions/log\"><code>LOG</code></a>: <code>EXP(LOG(y))</code> gives <code>y</code> back, give or take the last digit.</p>\n<p>In a query it appears in two places: turning a sum or an average of logarithms back into a product or a geometric mean, and writing a decay, where <code>EXP(-age / scale)</code> falls from 1 towards 0 as <code>age</code> grows.</p>",
+ "notes_html": "<ul><li><code>EXP(x)</code> overflows a float once <code>x</code> passes 709.78: the result is then <code>null</code>, not an error. Large negative values give <code>0.0</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>EXP: argument must be a number</code>.</li><li><code>EXP(1)</code> and <code>E()</code> are the same value; see <a class=\"ref\" href=\"/docs/sdbql/functions/e\"><code>E</code></a>.</li><li>For ready-made decay curves over a distance or an age, see <a class=\"ref\" href=\"/docs/sdbql/functions/decay_exp\"><code>DECAY_EXP</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Powers of e",
+   "text_html": "",
+   "query": "RETURN [EXP(0), EXP(1), EXP(-1)]",
+   "bind": [],
+   "result": "[1.0, 2.718281828459045, 0.36787944117144233]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Weigh orders by how recent they are",
+   "text_html": "<p>A weight of 1 on the day itself that falls by a factor of e every seven days, counted from 7 December 2024.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at DESC\n  LIMIT 4\n  LET days = DATE_DIFF(o.placed_at, \"2024-12-07T00:00:00Z\", \"days\")\n  RETURN { order: o._key, days, weight: ROUND(EXP(-days / 7), 3) }",
+   "bind": [],
+   "result": "[\n  {\"days\": 0, \"order\": \"o10\", \"weight\": 1.0},\n  {\"days\": 0, \"order\": \"o9\", \"weight\": 1.0},\n  {\"days\": 3, \"order\": \"o8\", \"weight\": 0.651},\n  {\"days\": 4, \"order\": \"o7\", \"weight\": 0.565}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Geometric mean of the book prices",
+   "text_html": "<p>The average of the logarithms, turned back into a price.</p>",
+   "query": "RETURN EXP(AVG(FOR b IN books RETURN LOG(b.price)))",
+   "bind": [],
+   "result": "11.666343447864355",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Overflow gives null",
+   "text_html": "",
+   "query": "RETURN [EXP(709), EXP(710), EXP(-1000)]",
+   "bind": [],
+   "result": "[8.218407461554972e+307, null, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LOG",
+   "href": "/docs/sdbql/functions/log",
+   "summary": "Returns the natural logarithm of a positive number.",
+   "summary_html": "Returns the natural logarithm of a positive number."
+  },
+  {
+   "name": "EXP2",
+   "href": "/docs/sdbql/functions/exp2",
+   "summary": "Returns 2 raised to the power of a number.",
+   "summary_html": "Returns 2 raised to the power of a number."
+  },
+  {
+   "name": "POW",
+   "href": "/docs/sdbql/functions/pow",
+   "summary": "Raises a number to a power, or returns null when the result is not a finite number.",
+   "summary_html": "Raises a number to a power, or returns <code>null</code> when the result is not a finite number."
+  },
+  {
+   "name": "E",
+   "href": "/docs/sdbql/functions/e",
+   "summary": "Returns Euler's number e, 2.718281828459045, the base of natural logarithms.",
+   "summary_html": "Returns Euler's number e, 2.718281828459045, the base of natural logarithms."
+  },
+  {
+   "name": "DECAY_EXP",
+   "href": "/docs/sdbql/functions/decay_exp",
+   "summary": "Scores how close a number is to an origin, from 1 down toward 0, losing the same share at every step.",
+   "summary_html": "Scores how close a number is to an origin, from 1 down toward 0, losing the same share at every step."
+  }
+ ],
+ "prev": {
+  "name": "E",
+  "href": "/docs/sdbql/functions/e"
+ },
+ "next": {
+  "name": "EXP2",
+  "href": "/docs/sdbql/functions/exp2"
+ }
+}

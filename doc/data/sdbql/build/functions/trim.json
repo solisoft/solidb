@@ -1,0 +1,156 @@
+{
+ "name": "TRIM",
+ "slug": "trim",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Removes whitespace, or the characters you name, from both ends of a text.",
+ "summary_html": "Removes whitespace, or the characters you name, from both ends of a text.",
+ "signatures": [
+  {
+   "text": "TRIM(text, chars?)",
+   "html": "<span class=\"sg-fn\">TRIM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"chars\">chars</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "TRIM(text, side)",
+   "html": "<span class=\"sg-fn\">TRIM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"side\">side</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to trim."
+  },
+  {
+   "name": "chars",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "The characters to remove, as a set. Without it, whitespace is removed."
+  },
+  {
+   "name": "side",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Which end to trim whitespace from: <code>1</code> the start, <code>2</code> the end, any other number both."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The trimmed text. <code>null</code> when <code>text</code> or the second argument is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>text</code> without the whitespace at its start and at its end. Whitespace inside the text is not touched. Whitespace is any Unicode white-space character: spaces, tabs, line breaks, the no-break space.</p>\n<p>With <code>chars</code>, it removes those characters instead of whitespace. <code>chars</code> is a set, not a word: every character at either end that appears in it is removed, whatever the order, until a character that is not in the set is reached.</p>\n<p>The second form takes a number where <code>chars</code> would be, as AQL does: <code>1</code> trims the start only, <code>2</code> the end only, any other number both ends. <a class=\"ref\" href=\"/docs/sdbql/functions/ltrim\"><code>LTRIM</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/rtrim\"><code>RTRIM</code></a> say the same thing in clearer words, and they take <code>chars</code> too.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> gives <code>null</code>, and so does a second argument that is <code>null</code>.</li><li><code>text</code> must be a string: a number fails with <code>TRIM: argument 1 must be a string</code>.</li><li>With <code>chars</code>, whitespace is removed only when <code>chars</code> holds it: <code>TRIM(\" - hello - \", \"-\")</code> returns the text unchanged, because a space comes first at each end.</li><li>An empty <code>chars</code> removes nothing.</li><li>The zero-width space (U+200B) is not whitespace for Unicode and stays.</li><li>A second argument that is neither text nor a number, such as <code>true</code>, is ignored: whitespace is trimmed at both ends.</li><li>SQL's <code>TRIM(BOTH 'x' FROM text)</code> is written <code>TRIM(text, \"x\")</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Remove the spaces around a value",
+   "text_html": "",
+   "query": "RETURN TRIM(\"  hello  \")",
+   "bind": [],
+   "result": "\"hello\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Clean what a user typed before comparing",
+   "text_html": "<p>The city arrives with spaces on both sides. Trimmed, it matches the stored value.</p>",
+   "query": "FOR c IN customers\n  FILTER c.city == TRIM(@city)\n  SORT c.name\n  RETURN c.name",
+   "bind": [
+    {
+     "name": "city",
+     "value": "\"  Paris \""
+    }
+   ],
+   "result": "[\"Chloé Lefèvre\", \"Farid Haddad\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Remove other characters",
+   "text_html": "<p><code>chars</code> is a set: in the last call the <code>x</code> and <code>y</code> at both ends go, in whatever order they come.</p>",
+   "query": "RETURN [TRIM(\"--hello--\", \"-\"), TRIM(\"[hello]\", \"[]\"), TRIM(\"xyxhelloyyx\", \"xy\")]",
+   "bind": [],
+   "result": "[\"hello\", \"hello\", \"hello\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One end only, with a number",
+   "text_html": "<p><code>1</code> trims the start, <code>2</code> the end. <a class=\"ref\" href=\"/docs/sdbql/functions/ltrim\"><code>LTRIM</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/rtrim\"><code>RTRIM</code></a> do the same.</p>",
+   "query": "RETURN [TRIM(\"  hello  \", 1), TRIM(\"  hello  \", 2)]",
+   "bind": [],
+   "result": "[\"hello  \", \"  hello\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is left alone",
+   "text_html": "<p>Spaces inside the text stay, an empty <code>chars</code> removes nothing, and <code>null</code> stays <code>null</code>.</p>",
+   "query": "RETURN [TRIM(\"  two  words  \"), TRIM(\"  hello  \", \"\"), TRIM(null)]",
+   "bind": [],
+   "result": "[\"two  words\", \"  hello  \", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LTRIM",
+   "href": "/docs/sdbql/functions/ltrim",
+   "summary": "Removes whitespace, or the characters you name, from the start of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from the start of a text."
+  },
+  {
+   "name": "RTRIM",
+   "href": "/docs/sdbql/functions/rtrim",
+   "summary": "Removes whitespace, or the characters you name, from the end of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from the end of a text."
+  },
+  {
+   "name": "IS_BLANK",
+   "href": "/docs/sdbql/functions/is_blank",
+   "summary": "Returns true for null and for text that is empty or holds only whitespace.",
+   "summary_html": "Returns true for null and for text that is empty or holds only whitespace."
+  },
+  {
+   "name": "REGEX_REPLACE",
+   "href": "/docs/sdbql/functions/regex_replace",
+   "summary": "Replaces every match of a regular expression in a text.",
+   "summary_html": "Replaces every match of a regular expression in a text."
+  },
+  {
+   "name": "LOWER",
+   "href": "/docs/sdbql/functions/lower",
+   "summary": "Returns the text with every letter in lower case.",
+   "summary_html": "Returns the text with every letter in lower case."
+  }
+ ],
+ "prev": {
+  "name": "TITLE_CASE",
+  "href": "/docs/sdbql/functions/title_case"
+ },
+ "next": {
+  "name": "TRUNCATE_TEXT",
+  "href": "/docs/sdbql/functions/truncate_text"
+ }
+}

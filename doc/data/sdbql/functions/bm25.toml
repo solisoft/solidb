@@ -1,0 +1,102 @@
+name = "BM25"
+category = "search"
+signature = "BM25(field, query)"
+summary = "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection."
+see_also = ["FULLTEXT", "SEARCH_INDEX", "SEARCH_SCORE", "TOKENS"]
+
+description = '''
+Scores how well the text of `field` answers `query`, with the BM25 formula: each query word the text holds adds to the score, a rare word more than a common one, a repeated word less and less, and a long text less than a short one with the same matches. A text that holds none of the words scores `0`.
+
+When `field` is read from a document of the loop (`BM25(b.description, q)` inside `FOR b IN books`), the rarity of each word comes from that document's collection: how many of its documents hold the field as text, their average length, and how many hold each query word. These counts are read once per query, on a scan of the collection, and give the same scores as [[FULLTEXT]] and [[SEARCH_INDEX]] with exact words. Given any other text (a literal, a [[let]] variable), the collection is unknown and every word weighs the same.
+
+`BM25` needs no index: use it to rank the rows a [[filter]] already narrowed, or as the expression of a [[search]] clause, whose [[SEARCH_SCORE]] then holds it. On a large collection, [[FULLTEXT]] reads a fulltext index instead of scoring every document.
+'''
+
+notes = '''
+- Words are split as a fulltext index splits them: on anything that is not a letter or a digit, lowercased, with no stemming and no stop-word list. `empire` does not match `empires`, and accents count.
+- `null` for `field`, a missing field, gives `0`. A number or any other non-text `field` fails with `BM25: field must be a string`; a non-text `query` fails with `BM25: query must be a string`.
+- Scores are not on a fixed scale: compare them within one query only.
+- Read from a document, the score depends on the whole collection, so it changes when documents are added or edited, even ones the query does not return.
+- The collection is scanned once per query and per field and query text. A query that calls `BM25` on a small filtered set of a very large collection still pays for that scan.
+'''
+
+[[params]]
+name = "field"
+type = "string | null"
+desc = "The text to score, usually a document field such as `b.description`."
+
+[[params]]
+name = "query"
+type = "string"
+desc = "The words to look for."
+
+[returns]
+type = "number"
+desc = "`0` or more: `0` when the text holds none of the words, or when `field` is `null`."
+
+[[examples]]
+title = "Rank books by relevance"
+query = '''
+FOR b IN books
+  LET score = BM25(b.description, "empire history")
+  FILTER score > 0
+  SORT score DESC
+  RETURN { title: b.title, score: ROUND(score, 3) }
+'''
+result = '''
+[
+  {"score": 2.583, "title": "SPQR"},
+  {"score": 1.263, "title": "Sapiens"},
+  {"score": 1.237, "title": "Foundation"}
+]
+'''
+
+[[examples]]
+title = "As the expression of a SEARCH clause"
+text = "[[search]] keeps the rows with a score above zero, and [[SEARCH_SCORE]] reads the score back."
+query = '''
+FOR b IN books
+  SEARCH BM25(b.title, "the")
+  SORT SEARCH_SCORE() DESC
+  RETURN { title: b.title, score: ROUND(SEARCH_SCORE(), 3) }
+'''
+result = '''
+[
+  {"score": 1.204, "title": "The Hobbit"},
+  {"score": 0.969, "title": "The Selfish Gene"}
+]
+'''
+
+[[examples]]
+title = "No stemming"
+text = "Only Sapiens says *empires*. SPQR and Foundation, which say *empire*, score nothing."
+query = '''
+FOR b IN books
+  LET score = BM25(b.description, "empires")
+  FILTER score > 0
+  RETURN { title: b.title, score: ROUND(score, 3) }
+'''
+result = '''
+[
+  {"score": 1.767, "title": "Sapiens"}
+]
+'''
+
+[[examples]]
+title = "Text that is not from a document"
+text = "Without a collection to count words in, every word weighs the same, so the scores are not those of the same text read from a document."
+query = '''
+RETURN [BM25("A history of empires", "history"), BM25(null, "history")]
+'''
+result = '''
+[4.046825795450863, 0]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+FOR b IN books
+  FILTER b._key == "dune"
+  RETURN BM25(b.year, "1965")
+'''
+error = "Query execution error: BM25: field must be a string"

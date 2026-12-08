@@ -1,0 +1,126 @@
+name = "REGEX_TEST"
+category = "string"
+signature = "REGEX_TEST(text, pattern, caseInsensitive?)"
+summary = "Tells whether a regular expression matches somewhere in a text."
+aliases = ["REGEX_MATCH"]
+see_also = ["REGEX_EXTRACT", "REGEX_MATCHES", "REGEX_REPLACE", "LIKE", "CONTAINS"]
+
+description = '''
+Returns `true` when `pattern` matches anywhere in `text`. The pattern is not tied to the ends of the text: `REGEX_TEST("Dune", "un")` is `true`. Write `^` and `$` to anchor it. Pass `true` as third argument to ignore case.
+
+All `REGEX_` functions and the `=~` operator (see [[operators]]) read patterns in the syntax of [the Rust regex engine](https://docs.rs/regex/latest/regex/#syntax): classes such as `\d`, `\w`, `\s` and `\b`, groups, alternatives and counted repetition, all aware of Unicode. That engine has **no look-around and no back-references**: `(?=…)`, `(?!…)`, `(?<=…)` and `\1` are refused. In return, a match takes time in proportion to the length of the text, whatever the pattern.
+
+| Flag at the start of the pattern | Effect |
+|---|---|
+| `(?i)` | Ignore case, as `caseInsensitive` does. |
+| `(?m)` | `^` and `$` also match at the start and end of each line. |
+| `(?s)` | `.` also matches a line break. |
+| `(?x)` | Spaces in the pattern are ignored, to lay it out. |
+
+In a query string, every backslash of the pattern is written twice: `"\\d+"`. A single one vanishes without an error, and `"\d+"` is the pattern `d+`.
+'''
+
+notes = '''
+- `null` for `text` or `pattern` gives `null`. A [[filter]] drops such a row, but `NOT REGEX_TEST(…)` keeps it: `NOT null` is `true`.
+- `text` must be a string: a number fails with `REGEX_TEST: argument 1 must be a string`. The operator `text =~ pattern` answers `false` there, and for `null` too.
+- A pattern the engine cannot read fails with `Invalid regex pattern:` and the place of the fault.
+- Inside a [[filter]] neither error stops the query: the row is dropped without a word. A broken pattern, or a field that is not text, shows as an empty result. Try the expression in a `RETURN` first.
+- A pattern may be 1024 bytes long at most (`Regex pattern too long`), and its compiled form 1 MiB (`Compiled regex exceeds size limit`).
+- A pattern is compiled once and kept in a cache shared by all queries, so a pattern applied to every row of a scan costs one compilation. A pattern built from a field of each row is compiled again for each new value.
+- `\d` and `\w` follow Unicode: `\d` matches the Arabic digit `٣`. Write `[0-9]` for the ten ASCII digits only.
+- `caseInsensitive` counts only as the boolean `true`.
+- No index serves a regular expression: every document that reaches the test is read. Put a condition an index can serve, such as [[STARTS_WITH]] or an equality, in the same `FILTER` when the collection is large.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to test."
+
+[[params]]
+name = "pattern"
+type = "string"
+desc = "The regular expression. It may match any part of the text."
+
+[[params]]
+name = "caseInsensitive"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to ignore the difference between upper and lower case."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when the pattern matches somewhere in the text. `null` when `text` or `pattern` is `null`."
+
+[[examples]]
+title = "Anywhere in the text, anchored, and whatever the case"
+query = '''
+RETURN [
+  REGEX_TEST("Dune", "un"),
+  REGEX_TEST("Dune", "^un$"),
+  REGEX_TEST("Dune", "dune"),
+  REGEX_TEST("Dune", "dune", true)
+]
+'''
+result = '''
+[true, false, false, true]
+'''
+
+[[examples]]
+title = "Phone numbers written in international form"
+text = "A plus sign, two digits, a space. Dmitri has no phone, so the test answers `null` for him."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, phone: c.phone, international: REGEX_TEST(c.phone, "^\\+\\d{2} ") }
+'''
+result = '''
+[
+  {"international": true, "name": "Ada Morel", "phone": "+33 6 12 34 56 78"},
+  {"international": true, "name": "Ben Okafor", "phone": "+49 30 901820"},
+  {
+    "international": false,
+    "name": "Chloé Lefèvre",
+    "phone": "01 42 68 53 00"
+  },
+  {"international": null, "name": "Dmitri Petrov", "phone": null},
+  {"international": true, "name": "Emma Schmidt", "phone": "+49 30 123456"},
+  {
+    "international": true,
+    "name": "Farid Haddad",
+    "phone": "+33 1 44 55 66 77"
+  }
+]
+'''
+
+[[examples]]
+title = "A pattern passed as a bind variable"
+text = "Titles that begin with an article, in any case."
+query = '''
+FOR b IN books
+  FILTER REGEX_TEST(b.title, @pattern, true)
+  SORT b.title
+  RETURN b.title
+'''
+bind = '{"pattern": "^(the|a) "}'
+result = '''
+["A Wizard of Earthsea", "The Hobbit", "The Selfish Gene"]
+'''
+
+[[examples]]
+title = "One backslash is not enough"
+text = "`\"\\d\"` reaches the engine as the letter `d`, which `\"a1\"` does not contain."
+query = '''
+RETURN [REGEX_TEST("a1", "\d"), REGEX_TEST("a1", "\\d")]
+'''
+result = '''
+[false, true]
+'''
+
+[[examples]]
+title = "Look-ahead is not supported"
+query = '''
+RETURN REGEX_TEST("price: 12 EUR", "\\d+(?= EUR)")
+'''
+error = "Query execution error: Invalid regex pattern: regex parse error:\n    \\d+(?= EUR)\n       ^^^\nerror: look-around, including look-ahead and look-behind, is not supported"

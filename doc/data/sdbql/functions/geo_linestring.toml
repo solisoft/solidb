@@ -1,0 +1,73 @@
+name = "GEO_LINESTRING"
+category = "geo"
+signature = "GEO_LINESTRING(positions)"
+summary = "Builds a GeoJSON LineString from an array of `[lon, lat]` positions."
+see_also = ["GEO_MULTILINESTRING", "GEO_INTERSECTS", "GEO_POLYGON", "GEO_LENGTH"]
+
+description = '''
+Returns `{type: "LineString", coordinates: positions}`, with `positions` as you passed it: a path through two or more points, each written **`[lon, lat]`**, longitude first.
+
+Use it for a route, a border or a delivery round, then test it against a zone with [[GEO_INTERSECTS]] (does the route cross the zone?) or [[GEO_CONTAINS]] (does the zone hold all of it?).
+'''
+
+notes = '''
+- Fewer than two positions, `null`, or anything but an array of positions fails the query: `GEO_LINESTRING: invalid coordinates for a LineString`.
+- Coordinates are not checked against their ranges, and two equal positions are accepted.
+- A position can also be a `{lat, lon}` object; it is kept as is in the result, which is then not GeoJSON, but every `GEO_*` function reads it.
+- [[GEO_DISTANCE]] measures a line from the average of its vertices, not from its nearest point.
+'''
+
+[[params]]
+name = "positions"
+type = "array"
+desc = "Two or more positions, each `[lon, lat]`."
+
+[returns]
+type = "object"
+desc = "A GeoJSON LineString."
+
+[[examples]]
+title = "Paris to Lyon"
+query = '''
+RETURN GEO_LINESTRING([[2.3522, 48.8566], [4.8357, 45.7640]])
+'''
+result = '''
+{"coordinates": [[2.3522, 48.8566], [4.8357, 45.764]], "type": "LineString"}
+'''
+
+[[examples]]
+title = "Does a route cross a zone?"
+text = "A line across a square crosses it; the square does not contain it, since both ends are outside."
+query = '''
+LET zone = GEO_POLYGON([[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]])
+LET route = GEO_LINESTRING([[-5, 5], [15, 5]])
+RETURN { crosses: GEO_INTERSECTS(zone, route), inside: GEO_CONTAINS(zone, route) }
+'''
+result = '''
+{"crosses": true, "inside": false}
+'''
+
+[[examples]]
+title = "A route through the stores"
+text = "The stores in order of opening, joined into one line."
+query = '''
+RETURN GEO_LINESTRING(FOR s IN stores SORT s.opened RETURN [s.location.lon, s.location.lat])
+'''
+result = '''
+{
+  "coordinates": [
+    [2.3622, 48.8592],
+    [4.832, 45.7578],
+    [13.405, 52.5245],
+    [-3.7038, 40.4168]
+  ],
+  "type": "LineString"
+}
+'''
+
+[[examples]]
+title = "One point is not a line"
+query = '''
+RETURN GEO_LINESTRING([[2.3522, 48.8566]])
+'''
+error = "Query execution error: GEO_LINESTRING: invalid coordinates for a LineString"

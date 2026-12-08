@@ -1,0 +1,82 @@
+name = "MINHASH_ERROR"
+category = "matching"
+signature = "MINHASH_ERROR(numHashes?)"
+summary = "Returns the expected error of a similarity estimated from MinHash signatures of a given length."
+since = "1.0.0"
+see_also = ["MINHASH", "MINHASH_COUNT", "JACCARD"]
+
+description = '''
+Returns 1 / √`numHashes`: how far the [[JACCARD|Jaccard index]] estimated from two [[MINHASH]] signatures of that length is expected to be from the exact one. Signatures of 400 hashes give an error of 0.05, signatures of 100 hashes an error of 0.1. Lower is better.
+
+It is the inverse of [[MINHASH_COUNT]]. Use it to say how much to trust an estimate, or to set a margin around a threshold: with 64 hashes the error is 0.125, so an estimate of 0.5 does not tell a pair at 0.4 from a pair at 0.6.
+
+The figure describes the usual size of the gap, not a limit that no estimate crosses.
+'''
+
+notes = '''
+- With no argument, `null`, a value that is not a number, or a number below 1, the answer is `1`: the error of a signature of one hash.
+- [[MINHASH]] holds 1024 hashes at most, so the smallest error it reaches is `MINHASH_ERROR(1024)`, 0.03125.
+- The function is plain arithmetic: it reads no signature and no data.
+'''
+
+[[params]]
+name = "numHashes"
+type = "number"
+optional = true
+default = "1"
+desc = "The length of the signatures being compared, as passed to [[MINHASH]]."
+
+[returns]
+type = "number"
+desc = "The expected error, between 0 and 1. Never `null`."
+
+[[examples]]
+title = "The error of signatures of 400 hashes"
+query = '''
+RETURN MINHASH_ERROR(400)
+'''
+result = '''
+0.05
+'''
+
+[[examples]]
+title = "Four times the hashes, half the error"
+query = '''
+FOR n IN [16, 64, 256, 1024]
+  RETURN { hashes: n, error: MINHASH_ERROR(n) }
+'''
+result = '''
+[
+  {"error": 0.25, "hashes": 16},
+  {"error": 0.125, "hashes": 64},
+  {"error": 0.0625, "hashes": 256},
+  {"error": 0.03125, "hashes": 1024}
+]
+'''
+
+[[examples]]
+title = "An estimate next to its expected error"
+text = "The numbers 1 to 100 and 51 to 150 have an index of one third. With 256 hashes the estimate is 0.022 away, inside the expected 0.0625."
+query = '''
+LET a = MINHASH(1..100, 256)
+LET b = MINHASH(51..150, 256)
+LET same = LENGTH(FOR i IN 0..255 FILTER a[i] == b[i] RETURN 1)
+RETURN {
+  estimate: ROUND(same / 256, 3),
+  exact: ROUND(JACCARD(1..100, 51..150), 3),
+  expected_error: MINHASH_ERROR(256)
+}
+'''
+result = '''
+{"estimate": 0.355, "exact": 0.333, "expected_error": 0.0625}
+'''
+
+[[examples]]
+title = "No argument, and arguments that are not a count"
+text = "All of these are read as one hash."
+query = '''
+RETURN [MINHASH_ERROR(), MINHASH_ERROR(null), MINHASH_ERROR("100"), MINHASH_ERROR(0), MINHASH_ERROR(-4)]
+'''
+result = '''
+[1.0, 1.0, 1.0, 1.0, 1.0]
+'''

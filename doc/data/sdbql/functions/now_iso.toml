@@ -1,0 +1,67 @@
+name = "NOW_ISO"
+category = "date"
+signature = "NOW_ISO()"
+summary = "Returns the current time as ISO 8601 text, in UTC with milliseconds."
+aliases = ["DATE_NOW_ISO"]
+see_also = ["DATE_NOW", "DATE_ISO8601", "DATE_FORMAT", "DATE_UTCTOLOCAL"]
+
+description = '''
+Returns the server's current time written as `"2026-12-05T21:04:45.928Z"`: always UTC, always with three digits of milliseconds and a final `Z`. It is the text form of [[DATE_NOW]], which returns the same instant as a number.
+
+Reach for it when dates are stored as ISO 8601 text: to stamp a document with the time it was written, or to compare a stored date with the present.
+'''
+
+notes = '''
+- The clock is read at each call, not once per query: two calls in the same query can return different texts. Put the value in a variable with [[let]] when every row must see the same instant.
+- It takes no time zone. Arguments are ignored, not refused: `NOW_ISO("Europe/Paris")` is still UTC. For the local time of a zone, use `DATE_UTCTOLOCAL(DATE_NOW(), zone)` or [[DATE_FORMAT]] with a `timezone`.
+- `<` and `>` compare it with a stored date as text. That is right when the stored date is also in UTC with a `Z`. A stored date with an offset such as `+02:00` must be compared as a number, with [[DATE_TIMESTAMP]] on both sides.
+- Over the HTTP API, a read-only query sent again with the same text and bind variables is answered from the query cache, clock included: `RETURN NOW_ISO()` sent twice returns the same value, the second time with `"cached": true`. An answer stays in the cache for up to a minute. Send `"cache": false` with a query that must read the clock each time.
+'''
+
+[returns]
+type = "string"
+desc = "The current time in ISO 8601, in UTC with milliseconds: 24 characters. Never `null`."
+
+[[examples]]
+title = "The current time"
+query = '''
+RETURN NOW_ISO()
+'''
+volatile = true
+result = '''
+"2026-12-05T21:15:56.141Z"
+'''
+
+[[examples]]
+title = "Its shape never changes"
+text = "24 characters, the last one a `Z`, under both names."
+query = '''
+RETURN [LENGTH(NOW_ISO()), RIGHT(NOW_ISO(), 1), TYPENAME(DATE_NOW_ISO())]
+'''
+result = '''
+[24, "Z", "string"]
+'''
+
+[[examples]]
+title = "Orders placed before now"
+text = "`placed_at` is ISO 8601 text in UTC, so it compares with the current time as text. The orders of the sample shop date from 2024: all ten are in the past."
+query = '''
+LET now = NOW_ISO()
+FOR o IN orders
+  FILTER o.placed_at < now
+  COLLECT WITH COUNT INTO n
+  RETURN n
+'''
+result = '''
+[10]
+'''
+
+[[examples]]
+title = "As text and as a number"
+query = '''
+RETURN { text: NOW_ISO(), number: DATE_NOW() }
+'''
+volatile = true
+result = '''
+{"number": 1796505356142, "text": "2026-12-05T21:15:56.142Z"}
+'''

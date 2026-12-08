@@ -1,0 +1,112 @@
+{
+ "name": "MIN_IF",
+ "slug": "min_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Returns the smallest value among the rows of a group where a condition is truthy.",
+ "summary_html": "Returns the smallest <code>value</code> among the rows of a group where a condition is truthy.",
+ "signatures": [
+  {
+   "text": "MIN_IF(value, condition)",
+   "html": "<span class=\"sg-fn\">MIN_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to compare, read on each row. <code>null</code> is skipped."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Read on the same row. The row is considered when it is truthy."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The smallest value that passes, as stored. <code>null</code> when there is none."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE low = MIN_IF(value, condition)</code>, returns the smallest <code>value</code> among the rows of the group whose <code>condition</code> is truthy, as <a class=\"ref\" href=\"/docs/sdbql/functions/min\"><code>MIN</code></a> would over those rows alone. <code>null</code> values are skipped; the result is <code>null</code> when no row passes or every value that passes is <code>null</code>.</p>\n<p>Values are compared in the type order of <a href=\"/docs/sdbql/sort\">SORT</a>, so any kind of value works: numbers, ISO 8601 dates as text, texts. Mixed kinds follow that order: a number is smaller than a text.</p>\n<p>A typical use is the earliest date of an event of one kind per group, next to other figures, in one <code>COLLECT</code>. To get another field of that row, use <a class=\"ref\" href=\"/docs/sdbql/functions/arg_min\"><code>ARG_MIN</code></a> with a condition folded into <code>by</code> (<code>ARG_MIN(o._key, o.status == \"paid\" ? o.placed_at : null)</code>). See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>MIN_IF</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: MIN_IF</code>, and there is no window form.</li><li>It takes exactly two arguments, both read on every row: one alone is refused with <code>The aggregate MIN_IF takes two arguments</code>.</li><li>The value is returned as it is stored, not converted: the smallest of <code>\"9\"</code> and <code>\"10\"</code> as text is <code>\"10\"</code>.</li><li><code>MIN(condition ? value : null)</code> gives the same result. PostgreSQL writes it <code>MIN(value) FILTER (WHERE condition)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Each customer's first paid order and smallest paid amount",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE first_paid = MIN_IF(o.placed_at, o.status == \"paid\"),\n            smallest_paid = MIN_IF(o.total, o.status == \"paid\")\n  SORT customer\n  RETURN { customer, first_paid, smallest_paid }",
+   "bind": [],
+   "result": "[\n  {\n    \"customer\": \"ada\",\n    \"first_paid\": \"2024-11-04T10:12:00Z\",\n    \"smallest_paid\": 0.1\n  },\n  {\n    \"customer\": \"ben\",\n    \"first_paid\": \"2024-11-05T09:03:00Z\",\n    \"smallest_paid\": 0.2\n  },\n  {\n    \"customer\": \"chloe\",\n    \"first_paid\": \"2024-11-21T12:00:00Z\",\n    \"smallest_paid\": 47.6\n  },\n  {\"customer\": \"dmitri\", \"first_paid\": null, \"smallest_paid\": null},\n  {\n    \"customer\": \"emma\",\n    \"first_paid\": \"2024-12-02T14:55:00Z\",\n    \"smallest_paid\": 25.8\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Values of different kinds",
+   "text_html": "<p>A number sorts before a text, and a text before an array.</p>",
+   "query": "FOR r IN [{ x: \"b\" }, { x: 2 }, { x: [1] }, { x: null }, { x: -5, skip: true }]\n  COLLECT AGGREGATE low = MIN_IF(r.x, !r.skip)\n  RETURN low",
+   "bind": [],
+   "result": "[2]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a function",
+   "text_html": "",
+   "query": "RETURN MIN_IF([3, 1], [true, true])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown function: MIN_IF",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MIN",
+   "href": "/docs/sdbql/functions/min",
+   "summary": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers."
+  },
+  {
+   "name": "MAX_IF",
+   "href": "/docs/sdbql/functions/max_if",
+   "summary": "Returns the largest value among the rows of a group where a condition is truthy.",
+   "summary_html": "Returns the largest <code>value</code> among the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "ARG_MIN",
+   "href": "/docs/sdbql/functions/arg_min",
+   "summary": "Returns value from the row of the group where by is the smallest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the smallest."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  }
+ ],
+ "prev": {
+  "name": "MAX_IF",
+  "href": "/docs/sdbql/functions/max_if"
+ },
+ "next": {
+  "name": "OBJECT_AGG",
+  "href": "/docs/sdbql/functions/object_agg"
+ }
+}

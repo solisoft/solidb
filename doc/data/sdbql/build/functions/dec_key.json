@@ -1,0 +1,137 @@
+{
+ "name": "DEC_KEY",
+ "slug": "dec_key",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns a text key that sorts the way the decimal does, for SORT, range filters and indexes.",
+ "summary_html": "Returns a text key that sorts the way the decimal does, for SORT, range filters and indexes.",
+ "signatures": [
+  {
+   "text": "DEC_KEY(decimal)",
+   "html": "<span class=\"sg-fn\">DEC_KEY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"decimal\">decimal</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "decimal",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to make a key for: text such as <code>\"19.90\"</code>, or an integer."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The sort key. <code>null</code> when <code>decimal</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns a text whose order as text is the order of the decimals. Amounts kept as decimal text sort as text, character by character: <code>\"100.00\"</code> comes before <code>\"9.00\"</code>, and <code>\"47.60\"</code> before <code>\"8.90\"</code>. Their keys sort as the numbers do, negative amounts included, so <code>SORT DEC_KEY(o.amount)</code> puts the rows in the order of the amounts.</p>\n<p>Two keys compare with <code>&lt;</code>, <code>&gt;</code> and <code>==</code> as their decimals would. Equal decimals have the same key however they are written: <code>\"2.5\"</code>, <code>\"2.50\"</code> and <code>\"2.5e0\"</code> share one, which makes the key a way to group or join on an amount too.</p>\n<p>There are two ways to use it. In a query, <code>SORT DEC_KEY(doc.amount)</code> computes a key for every row before sorting, with no help from an index. For a large collection, store the key in a field next to the amount when the document is written, and index that field: a range such as <code>FILTER o.amount_key &gt;= DEC_KEY(\"20\")</code> is then read from the index, and <code>SORT o.amount_key</code> returns the amounts in order.</p>\n<p>The key is for ordering only. It is not meant to be read, and nothing turns it back into the decimal: return the amount itself. To compare one decimal with another, <a class=\"ref\" href=\"/docs/sdbql/functions/dec_cmp\"><code>DEC_CMP</code></a> is simpler.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>, which sorts before every key.</li><li>A float is refused, as is text that is not a decimal: <code>RETURN DEC_KEY(1.5)</code> fails with <code>1.5 is a float, which holds no exact decimal</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li>Inside <code>SORT</code> and <code>FILTER</code> that error does not stop the query. In a <a href=\"/docs/sdbql/sort\">SORT</a> the row is placed as if its key were <code>null</code>, before the others; in a <a href=\"/docs/sdbql/filter\">FILTER</a> it is dropped. <code>SORT DEC_KEY(o.total)</code> on a field stored as floats therefore returns the rows unsorted, without a message.</li><li>A key starts with <code>0</code> for a negative decimal, <code>1</code> for zero and <code>2</code> for a positive one, followed by the size of the number and its digits; a negative key ends with <code>~</code>. It holds digits and <code>~</code> only, so any text comparison orders it the same way.</li><li>Zero has one key, <code>\"1\"</code>, also when it is written <code>\"0.00\"</code> or <code>\"-0.00\"</code>.</li><li>Keys differ in length, from one character to 34. Do not pad or cut them.</li><li>A stored key does not follow its amount by itself: write both in the same <a href=\"/docs/sdbql/update\">UPDATE</a>.</li></ul>",
+ "examples": [
+  {
+   "title": "The four largest orders",
+   "text_html": "<p>Sorted on the text, <code>\"9.50\"</code> and <code>\"8.90\"</code> come out on top. Sorted on the key, the amounts are in order.</p>",
+   "query": "RETURN {\n  by_text: (FOR o IN orders SORT o.amount DESC LIMIT 4 RETURN o.amount),\n  by_key: (FOR o IN orders SORT DEC_KEY(o.amount) DESC LIMIT 4 RETURN o.amount)\n}",
+   "bind": [],
+   "result": "{\n  \"by_key\": [\"47.60\", \"32.30\", \"25.80\", \"21.40\"],\n  \"by_text\": [\"9.50\", \"8.90\", \"47.60\", \"32.30\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "What a key looks like",
+   "text_html": "<p>Six decimals in increasing order, and their keys, which increase as text. Two spellings of one decimal share a key.</p>",
+   "query": "RETURN {\n  keys: (FOR d IN [\"-100.5\", \"-9.99\", \"0\", \"0.5\", \"9.00\", \"100.00\"] RETURN DEC_KEY(d)),\n  same_key: DEC_KEY(\"2.5\") == DEC_KEY(\"2.50\"),\n  of_null: DEC_KEY(null)\n}",
+   "bind": [],
+   "result": "{\n  \"keys\": [\"04968994~\", \"0498000~\", \"1\", \"25005\", \"25019\", \"2503100\"],\n  \"of_null\": null,\n  \"same_key\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Store the key next to the amount",
+   "text_html": "<p>With an index on <code>amount_key</code>, the next query reads its range from the index.</p>",
+   "query": "FOR o IN orders\n  UPDATE o WITH { amount_key: DEC_KEY(o.amount) } IN orders",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Orders from 20.00 to under 40.00, on the stored key",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o.amount_key >= DEC_KEY(\"20\") AND o.amount_key < DEC_KEY(\"40\")\n  SORT o.amount_key\n  RETURN { order: o._key, amount: o.amount }",
+   "bind": [],
+   "result": "[\n  {\"amount\": \"21.40\", \"order\": \"o3\"},\n  {\"amount\": \"25.80\", \"order\": \"o7\"},\n  {\"amount\": \"32.30\", \"order\": \"o1\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A value that is not a decimal does not stop a SORT",
+   "text_html": "<p>The float and the text <code>\"n/a\"</code> have no key. In a <code>SORT</code> they are placed with the <code>null</code>, in front, and the query does not fail.</p>",
+   "query": "FOR a IN [\"9.00\", 1.5, \"100.00\", null, \"n/a\"]\n  SORT DEC_KEY(a)\n  RETURN a",
+   "bind": [],
+   "result": "[1.5, null, \"n/a\", \"9.00\", \"100.00\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_CMP",
+   "href": "/docs/sdbql/functions/dec_cmp",
+   "summary": "Compares two decimals written as text by value and returns -1, 0 or 1.",
+   "summary_html": "Compares two decimals written as text by value and returns -1, 0 or 1."
+  },
+  {
+   "name": "DEC_MAX",
+   "href": "/docs/sdbql/functions/dec_max",
+   "summary": "Returns the largest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+   "summary_html": "Returns the largest of decimals written as text, compared as numbers: of an array or of the rows of a group."
+  },
+  {
+   "name": "DEC_MIN",
+   "href": "/docs/sdbql/functions/dec_min",
+   "summary": "Returns the smallest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+   "summary_html": "Returns the smallest of decimals written as text, compared as numbers: of an array or of the rows of a group."
+  },
+  {
+   "name": "PAD_LEFT",
+   "href": "/docs/sdbql/functions/pad_left",
+   "summary": "Pads text on the left until it is length characters long.",
+   "summary_html": "Pads text on the left until it is <code>length</code> characters long."
+  },
+  {
+   "name": "TOP_K",
+   "href": "/docs/sdbql/functions/top_k",
+   "summary": "Returns the k largest items of an array, or the k smallest, in order.",
+   "summary_html": "Returns the <code>k</code> largest items of an array, or the <code>k</code> smallest, in order."
+  }
+ ],
+ "prev": {
+  "name": "DEC_FORMAT",
+  "href": "/docs/sdbql/functions/dec_format"
+ },
+ "next": {
+  "name": "DEC_MAX",
+  "href": "/docs/sdbql/functions/dec_max"
+ }
+}

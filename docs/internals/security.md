@@ -65,7 +65,13 @@ whether the caller is the admin of the script's database,
 `script_handlers::script_user`), never as the server, so a public
 "insert into `request.body.collection`" script cannot be steered at
 `_scripts`. The queue worker runs job and trigger scripts as `_system` with
-the admin role, which is what lets them write `_jobs`.
+the admin role, which is what lets them write `_jobs`. Since the script of a
+trigger runs as admin, whoever picks it holds that role for the run: creating,
+changing, deleting and toggling a trigger is Admin on the database, over HTTP
+(`authz_middleware::is_script_or_service_mutation`) and over the driver
+(`Command::required_action`). At Write, an editor could point a trigger at an
+installed script and have it run as admin on a document of their choosing
+(card #1286).
 
 Adding a collection that the server interprets after storing it means adding
 it to one of these lists.

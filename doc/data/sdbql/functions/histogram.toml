@@ -1,0 +1,119 @@
+name = "HISTOGRAM"
+category = "statistics"
+signatures = ["HISTOGRAM(values, buckets, low?, high?)", "HISTOGRAM(values, edges)"]
+summary = "Counts how many numbers of an array fall in each of a series of buckets."
+since = "3.3.0"
+see_also = ["WIDTH_BUCKET", "PERCENTILES", "COUNT_BY", "APPROX_TOP_K"]
+
+description = '''
+Splits a range into buckets and returns, for each, how many of the numbers in `values` fall in it: an array of `{ min, max, count }` objects, in the order of the buckets. Empty buckets are returned too, with a count of `0`.
+
+The buckets are given in one of two ways:
+
+- **A count**: `HISTOGRAM(values, 5)` cuts the range from the smallest to the largest value into five buckets of equal width. `low` and `high` fix the range instead, which keeps the buckets the same from one query to the next: `HISTOGRAM(values, 5, 0, 50)`.
+- **The edges**: `HISTOGRAM(values, [0, 10, 20, 50])` makes one bucket between each pair of neighbours, of any width.
+
+A bucket holds its `min` and not its `max`: a value of exactly `10` goes to the bucket that starts at `10`. The last bucket is the exception and holds both ends. A value outside the range is not counted anywhere.
+'''
+
+notes = '''
+- `null`, text and booleans in `values` are skipped. Since values outside the range are left out as well, the counts can add up to less than the length of the array.
+- `HISTOGRAM(null, …)` is `null`. A first argument that is neither an array nor `null` fails with `HISTOGRAM: expects an array of numbers`.
+- `buckets` is a whole number from 1 to 10 000; anything else fails with `HISTOGRAM: buckets must be a count from 1 to 10000, or an array of edges`.
+- Edges are at least two numbers in strictly increasing order, or the query fails with `HISTOGRAM: edges must be at least 2 increasing numbers`. `low` and `high` go with a count only.
+- With a count and no range, an empty array gives `[]`, and values that are all equal give one bucket whose `min` and `max` are that value.
+- `low` above `high` fails with `HISTOGRAM: low must not be above high`. A `null` bound is taken from the values.
+- A bound that is a whole number is written as an integer (`10`, not `10.0`). Any other bound is a float with all its digits, such as `1.1666666666666665`.
+- It is a function only, not a `COLLECT` aggregate. To build one histogram per group, gather the values with `ARRAY_AGG` and pass the array.
+- To find the bucket of a single value, row by row, use [[WIDTH_BUCKET]].
+'''
+
+[[params]]
+name = "values"
+type = "array | null"
+desc = "The numbers to count."
+
+[[params]]
+name = "buckets"
+type = "number"
+desc = "How many buckets of equal width to make, from 1 to 10 000."
+
+[[params]]
+name = "low"
+type = "number"
+optional = true
+desc = "The lower end of the range. By default the smallest value."
+
+[[params]]
+name = "high"
+type = "number"
+optional = true
+desc = "The upper end of the range. By default the largest value."
+
+[[params]]
+name = "edges"
+type = "array"
+desc = "In the second form, the bounds of the buckets: at least two numbers, increasing."
+
+[returns]
+type = "array | null"
+desc = "One `{ min, max, count }` object per bucket, in order. `null` when `values` is `null`."
+
+[[examples]]
+title = "Three equal buckets over the values' own range"
+text = "The range runs from 1 to 4. The value `4` is the top of the range and belongs to the last bucket."
+query = '''
+RETURN HISTOGRAM([1, 2, 2, 3, 4], 3)
+'''
+result = '''
+[
+  {"count": 1, "max": 2, "min": 1},
+  {"count": 2, "max": 3, "min": 2},
+  {"count": 2, "max": 4, "min": 3}
+]
+'''
+
+[[examples]]
+title = "Orders by price band"
+text = "With the edges written out: under 10, from 10 to under 20, and 20 to 50."
+query = '''
+RETURN HISTOGRAM((FOR o IN orders RETURN o.total), [0, 10, 20, 50])
+'''
+result = '''
+[
+  {"count": 4, "max": 10, "min": 0},
+  {"count": 2, "max": 20, "min": 10},
+  {"count": 4, "max": 50, "min": 20}
+]
+'''
+
+[[examples]]
+title = "A fixed range leaves out what lies beyond it"
+text = "Four buckets from 0 to 40. The largest of the ten orders is 47.6 and is not counted: the counts add up to nine."
+query = '''
+RETURN HISTOGRAM((FOR o IN orders RETURN o.total), 4, 0, 40)
+'''
+result = '''
+[
+  {"count": 4, "max": 10, "min": 0},
+  {"count": 2, "max": 20, "min": 10},
+  {"count": 2, "max": 30, "min": 20},
+  {"count": 1, "max": 40, "min": 30}
+]
+'''
+
+[[examples]]
+title = "Equal values, no values, and null"
+query = '''
+RETURN [HISTOGRAM([5, 5], 4), HISTOGRAM([], 4), HISTOGRAM(null, 4)]
+'''
+result = '''
+[[{"count": 2, "max": 5, "min": 5}], [], null]
+'''
+
+[[examples]]
+title = "Edges that do not increase"
+query = '''
+RETURN HISTOGRAM([1, 2, 3], [10, 5])
+'''
+error = "Query execution error: HISTOGRAM: edges must be at least 2 increasing numbers"

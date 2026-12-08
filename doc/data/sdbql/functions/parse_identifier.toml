@@ -1,0 +1,86 @@
+name = "PARSE_IDENTIFIER"
+category = "object"
+signature = "PARSE_IDENTIFIER(id)"
+summary = "Splits a document id into its collection and its key."
+since = "1.0.0"
+see_also = ["PARSE_COLLECTION", "PARSE_KEY", "DOCUMENT", "IS_SAME_COLLECTION", "IS_KEY"]
+
+description = '''
+Returns `{ collection, key }` for an id written `"collection/key"`: what stands before the first `/`, and what stands after it. Given a document instead of text, it reads the document's `_id`.
+
+It only cuts the text. Nothing is looked up, so the collection and the document do not have to exist.
+
+Two kinds of id go around in SoliDB, and they do not split the same way. The short id that an edge holds in `_from` and `_to`, `"customers/ada"`, gives the collection `"customers"`. The `_id` stored on a document has the database in front, `"bookshop:customers/ada"`, and that prefix stays in the collection part: `"bookshop:customers"`. The key is the same for both.
+
+When you need one of the two parts, [[PARSE_COLLECTION]] and [[PARSE_KEY]] return it directly.
+'''
+
+notes = '''
+- Text with no `/` is taken as a bare key: `{ collection: null, key: "ada" }`.
+- Only the first `/` splits: `"a/b/c"` gives the collection `"a"` and the key `"b/c"`.
+- `null`, a number, a boolean, an array, and an object without a `_id` string give `null`. There is no error for a value that is not an id.
+- To get the bare collection name from a stored `_id`, cut the prefix: `LAST(SPLIT(PARSE_COLLECTION(doc._id), ":"))`.
+'''
+
+[[params]]
+name = "id"
+type = "string | object | null"
+desc = "A document id, short or with the database in front, or a document, whose `_id` is used."
+
+[returns]
+type = "object | null"
+desc = "`{ collection, key }`, where `collection` is `null` when the text has no `/`. `null` when `id` is not text or a document with a `_id`."
+
+[[examples]]
+title = "A short id"
+query = '''
+RETURN PARSE_IDENTIFIER("customers/ada")
+'''
+result = '''
+{"collection": "customers", "key": "ada"}
+'''
+
+[[examples]]
+title = "Where each edge points"
+query = '''
+FOR f IN follows
+  SORT f._key
+  LIMIT 2
+  RETURN PARSE_IDENTIFIER(f._to)
+'''
+result = '''
+[
+  {"collection": "customers", "key": "ben"},
+  {"collection": "customers", "key": "chloe"}
+]
+'''
+
+[[examples]]
+title = "A stored document: the database stays with the collection"
+query = '''
+RETURN PARSE_IDENTIFIER(DOCUMENT("customers/ada"))
+'''
+result = '''
+{"collection": "bookshop:customers", "key": "ada"}
+'''
+
+[[examples]]
+title = "Text without a slash, more than one slash, and values that are not ids"
+query = '''
+RETURN [
+  PARSE_IDENTIFIER("ada"),
+  PARSE_IDENTIFIER("a/b/c"),
+  PARSE_IDENTIFIER(42),
+  PARSE_IDENTIFIER({ name: "no id" }),
+  PARSE_IDENTIFIER(null)
+]
+'''
+result = '''
+[
+  {"collection": null, "key": "ada"},
+  {"collection": "a", "key": "b/c"},
+  null,
+  null,
+  null
+]
+'''

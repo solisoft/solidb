@@ -1,0 +1,113 @@
+name = "SAFE_DIV"
+category = "numeric"
+signature = "SAFE_DIV(a, b, fallback?)"
+summary = "Divides `a` by `b`, and returns `fallback` when `b` is zero or either side is not a number."
+since = "3.3.0"
+see_also = ["MOD", "DEC_DIV", "COALESCE", "NULLIF", "ROUND"]
+
+description = '''
+Returns `a / b`. When `b` is `0`, or when `a` or `b` is anything other than a number, it returns `fallback` instead, which is `null` unless you give one.
+
+The `/` operator also answers `null` for a zero divisor, but it converts its operands first: `null / 5` is `0` and `"6" / 3` is `2`. `SAFE_DIV` converts nothing, so a missing measurement stays unknown instead of turning into a zero that looks like data.
+
+Reach for it in rates, ratios and averages whose divisor can be zero: a conversion rate without visits, an average basket without orders. The fallback replaces the `b == 0 ? 0 : a / b` these would otherwise need.
+'''
+
+notes = '''
+- The quotient has the type `/` gives it: an integer when two integers divide exactly (`SAFE_DIV(6, 3)` is `2`), a float otherwise (`SAFE_DIV(7, 2)` is `3.5`).
+- `fallback` may be of any type and comes back as it is: `0`, `"n/a"`, an object.
+- Text, booleans, arrays and objects are "not a number": no error, the fallback.
+- A quotient too large for a float also gives the fallback: `SAFE_DIV(1e308, 1e-308)` is `null`.
+- Only the number of arguments can fail the query: `SAFE_DIV requires 2-3 arguments: a, b, [fallback]`.
+- The division is a floating-point one. For money kept as decimal text, use [[DEC_DIV]].
+'''
+
+[[params]]
+name = "a"
+type = "number"
+desc = "The dividend."
+
+[[params]]
+name = "b"
+type = "number"
+desc = "The divisor."
+
+[[params]]
+name = "fallback"
+type = "any"
+optional = true
+default = "null"
+desc = "What to return when the division cannot be done."
+
+[returns]
+type = "number | any"
+desc = "The quotient, or `fallback` (`null` by default) when `b` is `0` or `a` or `b` is not a number."
+
+[[examples]]
+title = "A division, a zero divisor, and a fallback"
+query = '''
+RETURN [SAFE_DIV(1, 4), SAFE_DIV(1, 0), SAFE_DIV(1, 0, 0)]
+'''
+result = '''
+[0.25, null, 0]
+'''
+
+[[examples]]
+title = "The average paid basket per store, 0 where nothing was paid"
+text = "Madrid has one order and it is still pending: zero paid orders to divide by."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE revenue = SUM(o.status == "paid" ? o.total : 0), paid = SUM(o.status == "paid" ? 1 : 0)
+  RETURN { store, paid, average: ROUND(SAFE_DIV(revenue, paid, 0), 2) }
+'''
+result = '''
+[
+  {"average": 15.8, "paid": 3, "store": "berlin"},
+  {"average": 32.3, "paid": 1, "store": "lyon"},
+  {"average": 0.0, "paid": 0, "store": "madrid"},
+  {"average": 23.85, "paid": 2, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "A missing reading stays missing"
+text = "Visitors per member of staff in Lyon, two on the floor. The 11:00 count is `null`: the `/` operator reads it as `0`, `SAFE_DIV` answers `null`."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "lyon"
+  SORT f.ts
+  LIMIT 4
+  RETURN {
+    hour: SUBSTRING(f.ts, 11, 5),
+    visitors: f.visitors,
+    slash: f.visitors / 2,
+    safe_div: SAFE_DIV(f.visitors, 2)
+  }
+'''
+result = '''
+[
+  {"hour": "09:00", "safe_div": 6, "slash": 6, "visitors": 12},
+  {"hour": "10:00", "safe_div": 9, "slash": 9, "visitors": 18},
+  {"hour": "11:00", "safe_div": null, "slash": 0, "visitors": null},
+  {"hour": "12:00", "safe_div": 15.5, "slash": 15.5, "visitors": 31}
+]
+'''
+
+[[examples]]
+title = "Integer or float"
+query = '''
+RETURN [SAFE_DIV(6, 3), SAFE_DIV(7, 2), SAFE_DIV(6.0, 3)]
+'''
+result = '''
+[2, 3.5, 2.0]
+'''
+
+[[examples]]
+title = "Text is not converted"
+query = '''
+RETURN { slash: "6" / 3, safe_div: SAFE_DIV("6", 3), with_fallback: SAFE_DIV("6", 3, "n/a") }
+'''
+result = '''
+{"safe_div": null, "slash": 2, "with_fallback": "n/a"}
+'''

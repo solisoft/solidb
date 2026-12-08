@@ -1,0 +1,149 @@
+{
+ "name": "CORR",
+ "slug": "corr",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group.",
+ "summary_html": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "CORR(ys, xs)",
+   "html": "<span class=\"sg-fn\">CORR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"ys\">ys</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"xs\">xs</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "ys",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The dependent values, <code>y</code>. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  },
+  {
+   "name": "xs",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The independent values, <code>x</code>: an array of the same length as <code>ys</code>, paired with it by position. In the aggregate form, an expression evaluated on each row."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The coefficient, a float from -1 to 1. <code>null</code> when an array is <code>null</code>, when no pair holds two numbers, or when <code>ys</code> or <code>xs</code> never varies."
+ },
+ "description_html": "<p>Measures how closely the pairs <code>(x, y)</code> follow a straight line. <code>1.0</code> means that <code>y</code> rises with <code>x</code> along a line, <code>-1.0</code> that it falls along a line, and a value near <code>0</code> that no line relates the two. Neither the units of the two variables nor the steepness of the line change the result: multiply every <code>y</code> by 100 and the correlation stays the same, to within the last digit.</p>\n<p>A pair counts only when both of its values are numbers. A pair with <code>null</code>, text or a boolean on either side is skipped, as if it were not there. The result is <code>null</code> when the pairs that are left cannot show a line: there is none, or <code>ys</code> or <code>xs</code> holds the same value in all of them. A single pair is one such case.</p>\n<p><code>CORR</code> is the covariance divided by the two standard deviations, <code>COVAR_POP(ys, xs) / (STDDEV(ys) * STDDEV(xs))</code>, and its square is <a class=\"ref\" href=\"/docs/sdbql/functions/regr_r2\"><code>REGR_R2</code></a>. Swapping the two arguments does not change it. It does change <a class=\"ref\" href=\"/docs/sdbql/functions/regr_slope\"><code>REGR_SLOPE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/regr_intercept\"><code>REGR_INTERCEPT</code></a>, so keep one order everywhere: the dependent variable first, as in SQL.</p>\n<p><code>CORR</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>CORR(ys, xs)</code>, on two arrays of the same length, paired by position. Each is a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE r = CORR(d.y, d.x)</code>, two expressions evaluated on each row of the group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li><code>null</code> in place of either array gives <code>null</code>. Any other value that is not an array fails with <code>CORR: expects two arrays of numbers, y then x</code>.</li><li>Arrays of different lengths fail with <code>CORR: the two arrays must have the same length (2 and 1)</code>. The function pairs by position, so take both arrays from the same rows: one subquery, then <code>rows[*].total</code> and <code>rows[*].units</code>.</li><li>Both forms take two arguments. The function fails with <code>CORR requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length</code>; the aggregate is refused with <code>The aggregate CORR takes two arguments</code>.</li><li>In the aggregate form, a row where either expression is <code>null</code>, missing or not a number is skipped and does not fail. An array is not a number: on the sample orders <code>CORR(o.total, o.items)</code> is <code>null</code>, because <code>items</code> is the list of an order's lines. Count them with <code>LENGTH(o.items)</code>.</li><li>Any two points lie on a line, so two pairs correlate at 1 or -1 whatever the data (or give <code>null</code> when they share an <code>x</code> or a <code>y</code>). Return the number of rows next to a correlation before reading much into it.</li><li>A value near <code>0</code> says that no straight line fits, not that the two are unrelated: <code>CORR([4, 1, 0, 1, 4], [-2, -1, 0, 1, 2])</code> is <code>0.0</code> although each <code>y</code> is the square of its <code>x</code>.</li><li>Points on a line give <code>1.0</code> or <code>-1.0</code>, at times a digit short when the values are decimals that a float cannot hold exactly: <code>CORR([0.1, 0.2], [0.2, 0.7])</code> is <code>0.9999999999999999</code>. Compare with a tolerance, not with <code>== 1</code>.</li><li>The last digit is a float's. The formula above written out with <code>COVAR_POP</code> and <code>STDDEV</code> can differ from <code>CORR</code> there, and so can the square of <code>CORR</code> from <a class=\"ref\" href=\"/docs/sdbql/functions/regr_r2\"><code>REGR_R2</code></a>, or the same values in another unit: <code>CORR([2, 4, 6, 9], [1, 2, 3, 4])</code> is <code>0.9943767126843689</code> and <code>CORR([200, 400, 600, 900], [1, 2, 3, 4])</code> is <code>0.994376712684369</code>.</li><li>The result does not depend on the order of the pairs. The sums behind it are exact, so the aggregate, a <code>ROLLUP</code> subtotal and the function give the same digits for the same pairs. The aggregate keeps running sums for each group, not its rows.</li><li>When the squares of the values leave the range of a float (values around <code>1e200</code>), the result is <code>null</code>.</li><li>There is no window form: <code>CORR(a, b) OVER (…)</code> fails with <code>Unknown window function: CORR</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "How closely four points follow a line",
+   "text_html": "<p><code>y</code> grows by 2, 2 and 3 while <code>x</code> grows by 1 each time: almost a line.</p>",
+   "query": "RETURN CORR([2, 4, 6, 9], [1, 2, 3, 4])",
+   "bind": [],
+   "result": "0.9943767126843689",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Do larger orders cost more, store by store",
+   "text_html": "<p>As an aggregate. <code>units</code> is how many articles an order holds. Lyon's two orders correlate at 1, as any two points do; Madrid's single order gives <code>null</code>.</p>",
+   "query": "FOR o IN orders\n  LET units = SUM(o.items[*].qty)\n  COLLECT store = o.store\n  AGGREGATE r = CORR(o.total, units), orders = COUNT()\n  SORT store\n  RETURN { store, orders, r }",
+   "bind": [],
+   "result": "[\n  {\"orders\": 4, \"r\": 0.27128053211627173, \"store\": \"berlin\"},\n  {\"orders\": 2, \"r\": 1.0, \"store\": \"lyon\"},\n  {\"orders\": 1, \"r\": null, \"store\": \"madrid\"},\n  {\"orders\": 3, \"r\": 0.9404686320977789, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Over all the orders, with the function form",
+   "text_html": "<p>The function reads two arrays and pairs them by position. Taking both from the rows of one subquery keeps each total with its units.</p>",
+   "query": "LET rows = (\n  FOR o IN orders\n    RETURN { total: o.total, units: SUM(o.items[*].qty) }\n)\nRETURN CORR(rows[*].total, rows[*].units)",
+   "bind": [],
+   "result": "0.807226581429898",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A falling line, skipped pairs, and nothing to correlate",
+   "text_html": "<p>The second call keeps the pairs <code>(1, 1)</code> and <code>(4, 5)</code>. In the third <code>ys</code> never varies; the last two have fewer than two pairs.</p>",
+   "query": "RETURN [\n  CORR([3, 2, 1], [1, 2, 3]),\n  CORR([1, 2, null, 4], [1, \"x\", 3, 5]),\n  CORR([1, 1, 1], [1, 2, 3]),\n  CORR([5], [5]),\n  CORR([], [])\n]",
+   "bind": [],
+   "result": "[-1.0, 1.0, null, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Arrays of different lengths",
+   "text_html": "",
+   "query": "RETURN CORR([2, 4, 6, 9], [1, 2, 3])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CORR: the two arrays must have the same length (4 and 3)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REGR_R2",
+   "href": "/docs/sdbql/functions/regr_r2",
+   "summary": "Returns the share of the variance of y that the least-squares line on x explains, from 0 to 1, for two arrays or for the rows of a group.",
+   "summary_html": "Returns the share of the variance of <code>y</code> that the least-squares line on <code>x</code> explains, from 0 to 1, for two arrays or for the rows of a group."
+  },
+  {
+   "name": "REGR_SLOPE",
+   "href": "/docs/sdbql/functions/regr_slope",
+   "summary": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "REGR_INTERCEPT",
+   "href": "/docs/sdbql/functions/regr_intercept",
+   "summary": "Returns the value at x = 0 of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the value at <code>x = 0</code> of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "COVAR_POP",
+   "href": "/docs/sdbql/functions/covar_pop",
+   "summary": "Returns the population covariance of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the population covariance of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "COVAR_SAMP",
+   "href": "/docs/sdbql/functions/covar_samp",
+   "summary": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "STDDEV",
+   "href": "/docs/sdbql/functions/stddev",
+   "summary": "Returns the population standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population standard deviation of the numbers of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "AVG",
+  "href": "/docs/sdbql/functions/avg"
+ },
+ "next": {
+  "name": "COUNT_DISTINCT",
+  "href": "/docs/sdbql/functions/count_distinct"
+ }
+}

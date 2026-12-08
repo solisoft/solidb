@@ -1,0 +1,135 @@
+{
+ "name": "DURATION",
+ "slug": "duration",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "3.2.0",
+ "summary": "Returns the number of milliseconds in a duration written as text, such as 1h30m or P1DT2H.",
+ "summary_html": "Returns the number of milliseconds in a duration written as text, such as <code>1h30m</code> or <code>P1DT2H</code>.",
+ "signatures": [
+  {
+   "text": "DURATION(text)",
+   "html": "<span class=\"sg-fn\">DURATION</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The duration, in the compact or the ISO 8601 form."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The duration in milliseconds, as a whole number; negative when the text starts with <code>-</code>. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Reads a duration and returns it in milliseconds, as a whole number. Use it to keep delays readable in a query or in a settings document (<code>\"36h\"</code> rather than <code>129600000</code>), to compare a difference between two timestamps with a delay, or to add a delay to a date with <code>DATE_ADD(date, DURATION(text), \"ms\")</code>.</p>\n<p>The text is in one of two forms:</p>\n<table><thead><tr><th>Form</th><th>Examples</th><th>Rules</th></tr></thead><tbody><tr><td>Compact</td><td><code>\"1h30m\"</code>, <code>\"90s\"</code>, <code>\"2d\"</code>, <code>\"500ms\"</code>, <code>\"1.5h\"</code>, <code>\"1w 2d\"</code></td><td>Numbers each followed by a unit: <code>w</code>, <code>d</code>, <code>h</code>, <code>m</code>, <code>s</code>, <code>ms</code>. Largest unit first, each unit once, lower case. Any number may have decimals. Spaces are allowed between the parts.</td></tr><tr><td>ISO 8601</td><td><code>\"P1DT2H\"</code>, <code>\"PT90M\"</code>, <code>\"P2W\"</code>, <code>\"PT1.5S\"</code></td><td><code>P</code>, then weeks and days, then <code>T</code> and hours, minutes, seconds. Only seconds may have decimals. Upper or lower case.</td></tr></tbody></table>\n<p>Either form may start with <code>-</code> for a negative duration. A day is 24 hours and a week 7 days.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>Months and years have no fixed length and are refused: <code>DURATION(\"P1M\")</code> fails. Add them to a date instead, with <code>DATE_ADD(date, \"P1M\")</code> or <code>DATE_ADD(date, 1, \"month\")</code>.</li><li>In the compact form <code>m</code> is a minute, as in ISO 8601 after the <code>T</code> (<code>\"PT1M\"</code>). In the unit names of <a class=\"ref\" href=\"/docs/sdbql/functions/date_add\"><code>DATE_ADD</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/date_diff\"><code>DATE_DIFF</code></a>, <code>\"m\"</code> is a month.</li><li>Text that is not a duration fails with <code>DURATION: '…' is not a duration: use ISO 8601 ('P1DT2H') or numbers with units, largest first ('1h30m', '90s', '500ms'; units w d h m s ms)</code>. That covers units out of order (<code>\"30m1h\"</code>), a unit used twice, upper case (<code>\"1H\"</code>), unit words (<code>\"1hour\"</code>), a space between a number and its unit (<code>\"1 h\"</code>), a number without a unit (<code>\"90\"</code>) and the empty text.</li><li>A number is refused: <code>DURATION(90)</code> fails with <code>DURATION: expects a text like 'P1DT2H' or '1h30m', not 90</code>.</li><li>The result is rounded to the nearest millisecond: <code>DURATION(\"0.0004s\")</code> is <code>0</code>.</li><li>Because a day is always 24 hours here, adding <code>DURATION(\"1d\")</code> to a date as milliseconds is not the same as adding one calendar day in a time zone with daylight saving. <code>DATE_ADD(date, 1, \"day\", timezone)</code> keeps the local time.</li></ul>",
+ "examples": [
+  {
+   "title": "The two forms, and a negative duration",
+   "text_html": "",
+   "query": "RETURN [DURATION(\"1h30m\"), DURATION(\"PT90M\"), DURATION(\"P1DT2H\"), DURATION(\"1.5d\"), DURATION(\"-5m\")]",
+   "bind": [],
+   "result": "[5400000, 5400000, 93600000, 129600000, -300000]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A deadline from a delay kept as text",
+   "text_html": "<p>Each status has its own delay. <code>DATE_ADD</code> takes the milliseconds with the unit <code>\"ms\"</code>.</p>",
+   "query": "LET delays = { paid: \"36h\", pending: \"2d\" }\nFOR o IN orders\n  FILTER o.status IN [\"paid\", \"pending\"]\n  SORT o.placed_at\n  LIMIT 4\n  RETURN { order: o._key, status: o.status, due: DATE_ADD(o.placed_at, DURATION(delays[o.status]), \"ms\") }",
+   "bind": [],
+   "result": "[\n  {\"due\": \"2024-11-05T22:12:00.000Z\", \"order\": \"o1\", \"status\": \"paid\"},\n  {\"due\": \"2024-11-06T21:03:00.000Z\", \"order\": \"o3\", \"status\": \"paid\"},\n  {\"due\": \"2024-11-23T00:00:00.000Z\", \"order\": \"o5\", \"status\": \"paid\"},\n  {\"due\": \"2024-12-03T08:30:00.000Z\", \"order\": \"o6\", \"status\": \"pending\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Events more than an hour after the first one",
+   "text_html": "<p><code>events.ts</code> is in milliseconds, so a difference of two of them compares with a duration.</p>",
+   "query": "LET start = MIN(FOR e IN events RETURN e.ts)\nFOR e IN events\n  FILTER e.ts - start > DURATION(\"1h\")\n  SORT e.ts\n  RETURN { event: e._key, type: e.type }",
+   "bind": [],
+   "result": "[\n  {\"event\": \"e6\", \"type\": \"add_to_cart\"},\n  {\"event\": \"e9\", \"type\": \"view\"},\n  {\"event\": \"e10\", \"type\": \"checkout\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "A month has no fixed length",
+   "text_html": "",
+   "query": "RETURN DURATION(\"P1M\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DURATION: 'P1M' counts months or years, which have no fixed length; add them to a date with DATE_ADD(date, 'P1M')",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Units out of order",
+   "text_html": "",
+   "query": "RETURN DURATION(\"30m1h\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DURATION: '30m1h' is not a duration: use ISO 8601 ('P1DT2H') or numbers with units, largest first ('1h30m', '90s', '500ms'; units w d h m s ms)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_ADD",
+   "href": "/docs/sdbql/functions/date_add",
+   "summary": "Adds an amount of time to a date and returns the new date.",
+   "summary_html": "Adds an amount of time to a date and returns the new date."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  },
+  {
+   "name": "DATE_SUBTRACT",
+   "href": "/docs/sdbql/functions/date_subtract",
+   "summary": "Subtracts an amount of time from a date and returns the new date.",
+   "summary_html": "Subtracts an amount of time from a date and returns the new date."
+  },
+  {
+   "name": "HUMAN_TIME",
+   "href": "/docs/sdbql/functions/human_time",
+   "summary": "Returns how long ago a date was, or how far ahead it is, as a phrase such as 5 minutes ago or il y a 5 minutes.",
+   "summary_html": "Returns how long ago a date was, or how far ahead it is, as a phrase such as <code>5 minutes ago</code> or <code>il y a 5 minutes</code>."
+  },
+  {
+   "name": "TIME_BUCKET",
+   "href": "/docs/sdbql/functions/time_bucket",
+   "summary": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month.",
+   "summary_html": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month."
+  }
+ ],
+ "prev": {
+  "name": "DATE_YEAR",
+  "href": "/docs/sdbql/functions/date_year"
+ },
+ "next": {
+  "name": "HOLIDAYS",
+  "href": "/docs/sdbql/functions/holidays"
+ }
+}

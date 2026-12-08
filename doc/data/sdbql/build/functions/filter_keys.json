@@ -1,0 +1,142 @@
+{
+ "name": "FILTER_KEYS",
+ "slug": "filter_keys",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Returns a copy of an object with only the entries for which a function answers true.",
+ "summary_html": "Returns a copy of an object with only the entries for which a function answers true.",
+ "signatures": [
+  {
+   "text": "FILTER_KEYS(object, predicate)",
+   "html": "<span class=\"sg-fn\">FILTER_KEYS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to read. It is not modified."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of a key, and of its value when a second parameter is declared: <code>k -&gt; condition</code> or <code>(k, v) -&gt; condition</code>. The entry is kept when the result is truthy."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "The entries that passed. Empty when none did; <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Calls <code>predicate</code> for each top-level entry of <code>object</code> and returns an object with the entries for which the result is truthy. The predicate is a lambda that receives the key and, when it has a second parameter, the value: <code>k -&gt; condition</code> or <code>(k, v) -&gt; condition</code>. So, whatever the name says, the test can be on the value as well. See <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p>Use it when the entries to keep follow a rule instead of a list: every key that does not start with an underscore, every value above a threshold. For a known list of names, <a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/unset\"><code>UNSET</code></a> are shorter. To drop the <code>null</code> values only, use <a class=\"ref\" href=\"/docs/sdbql/functions/compact\"><code>COMPACT</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code>, <code>false</code>, <code>0</code> and <code>\"\"</code> are falsy; anything else is truthy, an empty array or object included.</li><li>A <code>null</code> object gives <code>null</code>. Any other value that is not an object fails with <code>FILTER_KEYS expects an object as first argument, got array</code>.</li><li>Only the top level is tested. A nested object is kept or dropped whole.</li><li>Without a lambda the call fails with <code>Unknown function: FILTER_KEYS</code>: a list of names is not a predicate. Use <a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a>.</li><li>An error raised for one entry fails the whole call.</li><li>In a pipeline it reads <code>object |&gt; FILTER_KEYS(k -&gt; k != \"password\")</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Drop the keys that start with an underscore",
+   "text_html": "",
+   "query": "RETURN FILTER_KEYS(\n  { name: \"Ada\", _rev: \"x\", _key: \"ada\", city: \"Lyon\" },\n  k -> !STARTS_WITH(k, \"_\")\n)",
+   "bind": [],
+   "result": "{\"city\": \"Lyon\", \"name\": \"Ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A stored document without its system attributes",
+   "text_html": "<p><code>_key</code>, <code>_id</code>, <code>_rev</code> and the timestamps all start with an underscore. What is left is what was stored.</p>",
+   "query": "FOR s IN stores\n  FILTER s._key == \"lyon\"\n  RETURN FILTER_KEYS(s, k -> !STARTS_WITH(k, \"_\"))",
+   "bind": [],
+   "result": "[\n  {\n    \"city\": \"Lyon\",\n    \"country\": \"FR\",\n    \"location\": {\"lat\": 45.7578, \"lon\": 4.832},\n    \"name\": \"Lyon Bellecour\",\n    \"opened\": \"2019-04-01\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Filter on the value",
+   "text_html": "<p>The second parameter is the value.</p>",
+   "query": "RETURN FILTER_KEYS({ math: 12, art: 8, music: 15 }, (subject, mark) -> mark >= 10)",
+   "bind": [],
+   "result": "{\"math\": 12, \"music\": 15}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Only the fields that are filled in",
+   "text_html": "<p>Dmitri has no phone; Farid has no email and no tags. Dmitri's empty <code>tags</code> array is not <code>null</code> and stays.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"dmitri\", \"farid\"]\n  SORT c._key\n  RETURN FILTER_KEYS(KEEP(c, \"name\", \"email\", \"phone\", \"tags\"), (k, v) -> v != null)",
+   "bind": [],
+   "result": "[\n  {\"email\": \"dmitri@example.net\", \"name\": \"Dmitri Petrov\", \"tags\": []},\n  {\"name\": \"Farid Haddad\", \"phone\": \"+33 1 44 55 66 77\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A list of names is not a predicate",
+   "text_html": "<p>To keep named keys, use <code>KEEP(object, \"a\")</code>.</p>",
+   "query": "RETURN FILTER_KEYS({ a: 1, b: 2 }, [\"a\"])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown function: FILTER_KEYS",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  },
+  {
+   "name": "UNSET",
+   "href": "/docs/sdbql/functions/unset",
+   "summary": "Returns a copy of an object without the keys you name.",
+   "summary_html": "Returns a copy of an object without the keys you name."
+  },
+  {
+   "name": "COMPACT",
+   "href": "/docs/sdbql/functions/compact",
+   "summary": "Returns an array without its null members, or an object without its null attributes.",
+   "summary_html": "Returns an array without its null members, or an object without its null attributes."
+  },
+  {
+   "name": "MAP_KEYS",
+   "href": "/docs/sdbql/functions/map_keys",
+   "summary": "Returns a copy of an object with each key renamed to the result of a function.",
+   "summary_html": "Returns a copy of an object with each key renamed to the result of a function."
+  },
+  {
+   "name": "MAP_VALUES",
+   "href": "/docs/sdbql/functions/map_values",
+   "summary": "Returns a copy of an object with each value replaced by the result of a function.",
+   "summary_html": "Returns a copy of an object with each value replaced by the result of a function."
+  }
+ ],
+ "prev": {
+  "name": "FILTER",
+  "href": "/docs/sdbql/functions/filter"
+ },
+ "next": {
+  "name": "FIND_INDEX",
+  "href": "/docs/sdbql/functions/find_index"
+ }
+}

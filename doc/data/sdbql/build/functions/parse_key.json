@@ -1,0 +1,121 @@
+{
+ "name": "PARSE_KEY",
+ "slug": "parse_key",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the key part of a document id.",
+ "summary_html": "Returns the key part of a document id.",
+ "signatures": [
+  {
+   "text": "PARSE_KEY(id)",
+   "html": "<span class=\"sg-fn\">PARSE_KEY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"id\">id</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "id",
+   "type": "string | object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "A document id, short or with the database in front, or a document, whose <code>_id</code> is used."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text after the first <code>/</code>, or the whole text when it has none. <code>null</code> when <code>id</code> is not text or a document with a <code>_id</code>."
+ },
+ "description_html": "<p>Returns what stands after the first <code>/</code> of an id: <code>\"ada\"</code> for <code>\"customers/ada\"</code>. Given a document instead of text, it reads the document's <code>_id</code>. Nothing is looked up, so the document does not have to exist.</p>\n<p>The answer is the same for the short id an edge holds, <code>\"customers/ada\"</code>, and for the <code>_id</code> stored on a document, <code>\"bookshop:customers/ada\"</code>: the database prefix is in front of the slash.</p>\n<p>Use it to turn the <code>_from</code> or <code>_to</code> of an edge into a key you can compare with a <code>_key</code>, pass to <code>DOCUMENT(collection, key)</code>, or return to a client that does not need the collection.</p>",
+ "notes_html": "<ul><li>Text with no <code>/</code> is taken as a key already: <code>PARSE_KEY(\"ada\")</code> is <code>\"ada\"</code>.</li><li>Only the first <code>/</code> splits: <code>\"a/b/c\"</code> gives <code>\"b/c\"</code>.</li><li><code>null</code>, a number, a boolean, an array, and an object without a <code>_id</code> string give <code>null</code>. There is no error for a value that is not an id.</li><li>On a document, <code>doc._key</code> is the same value and costs nothing.</li><li>It is the <code>key</code> of <a class=\"ref\" href=\"/docs/sdbql/functions/parse_identifier\"><code>PARSE_IDENTIFIER</code></a>'s result.</li></ul>",
+ "examples": [
+  {
+   "title": "The key of a short id",
+   "text_html": "",
+   "query": "RETURN PARSE_KEY(\"customers/ada\")",
+   "bind": [],
+   "result": "\"ada\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Who Ada follows, as keys",
+   "text_html": "",
+   "query": "FOR f IN follows\n  FILTER f._from == \"customers/ada\"\n  SORT f._key\n  RETURN PARSE_KEY(f._to)",
+   "bind": [],
+   "result": "[\"ben\", \"chloe\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "follows"
+   ]
+  },
+  {
+   "title": "The same key from a stored _id, a document and a short id",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c._key == \"ada\"\n  RETURN [c._id, PARSE_KEY(c._id), PARSE_KEY(c), PARSE_KEY(\"customers/ada\")]",
+   "bind": [],
+   "result": "[\n  [\"bookshop:customers/ada\", \"ada\", \"ada\", \"ada\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "No slash, more than one slash, not an id",
+   "text_html": "",
+   "query": "RETURN [PARSE_KEY(\"ada\"), PARSE_KEY(\"a/b/c\"), PARSE_KEY(42), PARSE_KEY(null)]",
+   "bind": [],
+   "result": "[\"ada\", \"b/c\", null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_COLLECTION",
+   "href": "/docs/sdbql/functions/parse_collection",
+   "summary": "Returns the collection part of a document id.",
+   "summary_html": "Returns the collection part of a document id."
+  },
+  {
+   "name": "PARSE_IDENTIFIER",
+   "href": "/docs/sdbql/functions/parse_identifier",
+   "summary": "Splits a document id into its collection and its key.",
+   "summary_html": "Splits a document id into its collection and its key."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  },
+  {
+   "name": "IS_KEY",
+   "href": "/docs/sdbql/functions/is_key",
+   "summary": "Tells whether a value is text that is safe to use as a document key.",
+   "summary_html": "Tells whether a value is text that is safe to use as a document key."
+  }
+ ],
+ "prev": {
+  "name": "PARSE_IDENTIFIER",
+  "href": "/docs/sdbql/functions/parse_identifier"
+ },
+ "next": {
+  "name": "REDACT",
+  "href": "/docs/sdbql/functions/redact"
+ }
+}

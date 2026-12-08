@@ -1,0 +1,85 @@
+name = "ASSERT"
+category = "logic"
+signature = "ASSERT(condition, message?)"
+summary = "Stops the query with an error when the condition is false or null, and returns true otherwise."
+see_also = ["TRY", "IF", "IS_NULL", "TO_BOOL"]
+
+description = '''
+Returns `true` when `condition` holds. When `condition` is `false` or `null`, the query stops and fails with `ASSERT: ` followed by `message`, or `ASSERT: Assertion failed` without one. No row is returned.
+
+Use it to make a query refuse data that breaks an assumption, rather than return a wrong answer quietly: a bind variable out of range, a document that should exist, a total that should balance. Put it in a [[let]] (`LET ok = ASSERT(…)`) or in a [[filter]], where its `true` keeps every row.
+
+The condition is read more strictly than by [[filter]] and [[IF]]: only `false` and `null` fail. `0`, `""`, `[]` and any other value pass. Compare explicitly (`x != 0`, `LENGTH(x) > 0`) to assert on those.
+'''
+
+notes = '''
+- `ASSERT(0)` and `ASSERT("")` pass, though `0` and `""` are false for [[filter]] and [[TO_BOOL]].
+- A `message` that is not text is ignored: `ASSERT(false, 42)` fails with `ASSERT: Assertion failed`. Build the text with [[CONCAT]] to name the offending value. Arguments after `message` are ignored.
+- Without an argument the query fails with `ASSERT requires at least 1 argument`.
+- In a loop, the first row that fails stops the query; the rows after it are not checked.
+- [[TRY]] catches the failure: `TRY(ASSERT(x > 0, "…"), fallback)` returns `fallback` instead of stopping.
+'''
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "The assumption. Only `false` and `null` make it fail."
+
+[[params]]
+name = "message"
+type = "string"
+optional = true
+default = '"Assertion failed"'
+desc = "The text of the error, after `ASSERT: `."
+
+[returns]
+type = "bool"
+desc = "`true`, when the query goes on. Otherwise there is no result: the query fails."
+
+[[examples]]
+title = "A broken assumption stops the query"
+text = "Every customer is expected to have a phone number. Dmitri has none."
+query = '''
+FOR c IN customers
+  LET ok = ASSERT(c.phone != null, CONCAT("no phone number for ", c._key))
+  RETURN c.phone
+'''
+error = "Query execution error: ASSERT: no phone number for dmitri"
+
+[[examples]]
+title = "Check a bind variable before using it"
+query = '''
+LET ok = ASSERT(@limit >= 1 AND @limit <= 100, "limit must be between 1 and 100")
+FOR b IN books
+  SORT b.price DESC
+  LIMIT @limit
+  RETURN b.title
+'''
+bind = '{"limit": 500}'
+error = "Query execution error: ASSERT: limit must be between 1 and 100"
+
+[[examples]]
+title = "Only false and null fail"
+text = "Unlike [[filter]], `ASSERT` lets `0` and `\"\"` through."
+query = '''
+RETURN [ASSERT(true), ASSERT(0), ASSERT(""), ASSERT([])]
+'''
+result = '''
+[true, true, true, true]
+'''
+
+[[examples]]
+title = "When the assumption holds"
+query = '''
+FOR o IN orders
+  FILTER ASSERT(o.total >= 0, CONCAT("negative total in ", o._key))
+  FILTER o.customer == "ben"
+  SORT o._key
+  RETURN {order: o._key, total: o.total}
+'''
+result = '''
+[
+  {"order": "o10", "total": 0.2},
+  {"order": "o3", "total": 21.4}
+]
+'''

@@ -1,0 +1,106 @@
+name = "DATE_MINUTE"
+category = "date"
+signature = "DATE_MINUTE(date, timezone?)"
+summary = "Returns the minute of a date within its hour, from 0 to 59."
+see_also = ["DATE_HOUR", "DATE_SECOND", "DATE_TRUNC", "TIME_BUCKET"]
+
+description = '''
+Returns the minute at which `date` falls within its hour: `47` for 22:47:10. Seconds are dropped, not rounded. A date written without a time gives `0`.
+
+The minute is read in UTC unless you pass a `timezone`. Most zones are a whole number of hours away from UTC and leave the minute unchanged. India (`+05:30`), Nepal (`+05:45`) and a few others do not.
+
+With [[DATE_HOUR]], it gives the time of day as a number of minutes since midnight, `DATE_HOUR(date) * 60 + DATE_MINUTE(date)`, which compares times whatever the day. To cut dates into slots of several minutes, use [[TIME_BUCKET]].
+'''
+
+notes = '''
+- `null` for `date` gives `null`. `null` for `timezone` means UTC.
+- A date that cannot be read fails the query: `Invalid date string '…'`. A boolean, an array or an object fails with `Date must be a timestamp or date string`.
+- A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.
+- Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: `DATE_MINUTE("2024-06-15T22:30:00+05:45")` is `45`, the minute of that instant in UTC.
+- `timezone` is an IANA name in its exact spelling: `"+05:30"` and `"asia/kolkata"` fail with `unknown timezone '…'`. [[DATE_TIMEZONES]] lists the names.
+- To group by minute and keep the day and the hour, use `DATE_TRUNC(date, "minute")`.
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = "An ISO 8601 date (`\"2024-03-10\"`, `\"2024-03-10T08:00:00Z\"`) or a Unix timestamp in milliseconds."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = "An IANA time zone name, such as `\"Asia/Kolkata\"`. The minute is then the one on the clock of that zone."
+
+[returns]
+type = "number | null"
+desc = "A whole number from 0 to 59. `null` when `date` is `null`."
+
+[[examples]]
+title = "The minute of a time"
+query = '''
+RETURN DATE_MINUTE("2024-06-15T22:47:10Z")
+'''
+result = '''
+47
+'''
+
+[[examples]]
+title = "Clicks per minute"
+text = "The clickstream of the sample shop stores `ts` as milliseconds since 1970. These are the events of the hour that starts at 10:00 UTC."
+query = '''
+FOR e IN events
+  FILTER DATE_HOUR(e.ts) == 10
+  COLLECT minute = DATE_MINUTE(e.ts) WITH COUNT INTO clicks
+  SORT minute
+  RETURN { minute, clicks }
+'''
+result = '''
+[
+  {"clicks": 3, "minute": 0},
+  {"clicks": 2, "minute": 1},
+  {"clicks": 1, "minute": 2},
+  {"clicks": 1, "minute": 5}
+]
+'''
+
+[[examples]]
+title = "Orders placed after 16:30, on any day"
+text = "Hours and minutes together make a time of day that compares as one number."
+query = '''
+FOR o IN orders
+  FILTER DATE_HOUR(o.placed_at) * 60 + DATE_MINUTE(o.placed_at) >= 16 * 60 + 30
+  SORT o.placed_at
+  RETURN { order: o._key, placed_at: o.placed_at }
+'''
+result = '''
+[
+  {"order": "o4", "placed_at": "2024-11-07T19:25:00Z"},
+  {"order": "o2", "placed_at": "2024-11-18T16:40:00Z"},
+  {"order": "o8", "placed_at": "2024-12-03T17:10:00Z"}
+]
+'''
+
+[[examples]]
+title = "Zones that are not a whole hour away"
+text = "22:30 UTC is 04:00 in India and 04:15 in Nepal."
+query = '''
+RETURN {
+  utc: DATE_MINUTE("2024-06-15T22:30:00Z"),
+  kolkata: DATE_MINUTE("2024-06-15T22:30:00Z", "Asia/Kolkata"),
+  kathmandu: DATE_MINUTE("2024-06-15T22:30:00Z", "Asia/Kathmandu")
+}
+'''
+result = '''
+{"kathmandu": 15, "kolkata": 0, "utc": 30}
+'''
+
+[[examples]]
+title = "No date, and a date without a time"
+query = '''
+RETURN [DATE_MINUTE(null), DATE_MINUTE("2024-06-15")]
+'''
+result = '''
+[null, 0]
+'''

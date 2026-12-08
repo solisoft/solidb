@@ -1,0 +1,129 @@
+name = "TOP_K"
+category = "array"
+signature = "TOP_K(values, k, key?, order?)"
+summary = "Returns the `k` largest items of an array, or the `k` smallest, in order."
+since = "3.3.0"
+see_also = ["SORT_BY", "MAX_BY", "MIN_BY", "TAKE", "APPROX_TOP_K"]
+
+description = '''
+Returns the `k` items of `values` with the largest keys, the largest first. With `"asc"` as `order`, it returns the `k` smallest, the smallest first. Items with equal keys stay in the order of the array.
+
+The key of an item is the item itself unless `key` says otherwise. `key` is either an attribute path given as text (`"total"`, `"address.city"`) or a function of the item (`o -> o.price * o.qty`). The result holds the whole items, not their keys.
+
+Keys are compared in the order [[sort]] uses, so they can be numbers, text or dates in ISO 8601. A missing attribute is a `null` key, which sorts below everything: last by default, first with `"asc"`.
+
+`TOP_K` gives the same items as sorting the array and taking the first `k`, without sorting the rest. For the rows of a collection, write [[sort]] and [[limit]]; `TOP_K` is for an array you already hold: an array attribute, the values of a group, the result of a subquery.
+'''
+
+notes = '''
+- A `k` larger than the array returns the whole array, sorted. `k = 0` returns `[]`.
+- `k` must be a whole number, zero or more. Anything else, `null` included, fails with `TOP_K: k must be an integer >= 0`.
+- `TOP_K(null, k)` is `null`, with or without a path. With a function as `key`, a `null` array fails instead: `TOP_K expects an array as first argument, got Null`.
+- A first argument that is neither an array nor `null` fails with `TOP_K: the first argument must be an array`.
+- To give an order without a key, pass `null` as the key: `TOP_K(values, 3, null, "asc")`. The order is not case-sensitive; any other text fails with `TOP_K: the order is "desc" or "asc", not …`.
+- A key that is neither text, a function nor `null` fails with `TOP_K: the key is an attribute path or a lambda`.
+- With values of mixed types, the type decides first: text ranks above numbers, numbers above booleans, `null` last.
+- For the single largest or smallest item, [[MAX_BY]] and [[MIN_BY]] return the item itself rather than an array. For the most frequent values, see [[APPROX_TOP_K]].
+'''
+
+[[params]]
+name = "values"
+type = "array | null"
+desc = "The array to pick from."
+
+[[params]]
+name = "k"
+type = "number"
+desc = "How many items to return: a whole number, zero or more."
+
+[[params]]
+name = "key"
+type = "string | function | null"
+optional = true
+desc = "What to compare the items by: an attribute path such as `\"total\"`, or a function such as `o -> o.total`. Without it, or with `null`, the items themselves are compared."
+
+[[params]]
+name = "order"
+type = "string"
+optional = true
+default = '"desc"'
+desc = '`"desc"` for the largest first, `"asc"` for the smallest first.'
+
+[returns]
+type = "array | null"
+desc = "At most `k` items of `values`, ordered by their key. `null` when `values` is `null`."
+
+[[examples]]
+title = "The three largest numbers"
+query = '''
+RETURN TOP_K([5, 1, 9, 3, 7], 3)
+'''
+result = '''
+[9, 7, 5]
+'''
+
+[[examples]]
+title = "The three longest books"
+text = "With an attribute path as the key. The items come back whole."
+query = '''
+RETURN TOP_K((FOR b IN books RETURN { title: b.title, pages: b.pages }), 3, "pages")
+'''
+result = '''
+[
+  {"pages": 612, "title": "Dune"},
+  {"pages": 608, "title": "SPQR"},
+  {"pages": 498, "title": "Sapiens"}
+]
+'''
+
+[[examples]]
+title = "The two cheapest lines of an order"
+text = "With a function as the key and `\"asc\"` for the smallest first."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o1"
+  RETURN TOP_K(o.items, 2, line -> line.price * line.qty, "asc")
+'''
+result = '''
+[
+  [
+    {"price": 1.0, "qty": 1, "sku": "bookmark"},
+    {"price": 8.9, "qty": 1, "sku": "earthsea"}
+  ]
+]
+'''
+
+[[examples]]
+title = "Each customer's two largest orders"
+text = "On the values of a group. Dmitri has one order, so his array holds one."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE totals = ARRAY_AGG(o.total)
+  SORT customer
+  RETURN { customer, top2: TOP_K(totals, 2) }
+'''
+result = '''
+[
+  {"customer": "ada", "top2": [32.3, 14.0]},
+  {"customer": "ben", "top2": [21.4, 0.2]},
+  {"customer": "chloe", "top2": [47.6, 16.5]},
+  {"customer": "dmitri", "top2": [8.9]},
+  {"customer": "emma", "top2": [25.8, 9.5]}
+]
+'''
+
+[[examples]]
+title = "More than there is, none, a missing key, and null"
+text = "The item without `n` has a `null` key and comes first in ascending order."
+query = '''
+RETURN [
+  TOP_K([3, 1, 2], 10),
+  TOP_K([3, 1, 2], 0),
+  TOP_K([{ n: 1 }, {}, { n: 3 }], 2, "n", "asc"),
+  TOP_K(null, 2)
+]
+'''
+result = '''
+[[3, 2, 1], [], [{}, {"n": 1}], null]
+'''

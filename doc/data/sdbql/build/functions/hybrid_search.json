@@ -1,0 +1,157 @@
+{
+ "name": "HYBRID_SEARCH",
+ "slug": "hybrid_search",
+ "category": "search",
+ "category_title": "Full-text search",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one.",
+ "summary_html": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one.",
+ "signatures": [
+  {
+   "text": "HYBRID_SEARCH(collection, vector_index, fulltext_field, query_vector, text_query, options?)",
+   "html": "<span class=\"sg-fn\">HYBRID_SEARCH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"vector_index\">vector_index</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"fulltext_field\">fulltext_field</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"query_vector\">query_vector</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"text_query\">text_query</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The collection to search."
+  },
+  {
+   "name": "vector_index",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the vector index, such as <code>\"books_embedding\"</code>."
+  },
+  {
+   "name": "fulltext_field",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The field that holds the fulltext index."
+  },
+  {
+   "name": "query_vector",
+   "type": "array | string | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The vector to search for, of the index's dimension. A text, or <code>null</code> for <code>text_query</code>, is embedded by the index's provider."
+  },
+  {
+   "name": "text_query",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The words for the fulltext search."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>vector_weight</code> and <code>text_weight</code> (default <code>0.5</code> each), <code>limit</code> (default 10), <code>fusion</code>: <code>\"weighted\"</code> (default) or <code>\"rrf\"</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The hits <code>{doc, score, vector_score, text_score, sources}</code>, highest <code>score</code> first."
+ },
+ "description_html": "<p>Searches <code>collection</code> twice, with <code>query_vector</code> on the vector index <code>vector_index</code> and with the words of <code>text_query</code> on the fulltext index of <code>fulltext_field</code>, then merges the two lists. Each hit is an object:</p>\n<table><thead><tr><th>Key</th><th>Holds</th></tr></thead><tbody><tr><td><code>doc</code></td><td>The document.</td></tr><tr><td><code>score</code></td><td>The merged score, highest first.</td></tr><tr><td><code>vector_score</code></td><td>Its similarity in the vector search, or <code>null</code> when that search did not find it.</td></tr><tr><td><code>text_score</code></td><td>Its BM25 score in the fulltext search, or <code>null</code>.</td></tr><tr><td><code>sources</code></td><td>Which searches found it: <code>\"vector\"</code>, <code>\"fulltext\"</code>, or both.</td></tr></tbody></table>\n<p>With <code>fusion: \"weighted\"</code> (the default), each search's scores are rescaled from 0 for its worst hit to 1 for its best, and the merged score is <code>vector_weight × vector + text_weight × text</code>, between 0 and 1 with the default weights. With <code>fusion: \"rrf\"</code> (reciprocal rank fusion), a document gets <code>1 / (60 + rank)</code> from each search that found it: only ranks count, not scores, so it is robust when one search's scores are spread out and the other's are not.</p>\n<p>Use it for retrieval where a meaning and a few exact words both matter: the vector finds the documents about the subject, the words lift those that name it. Each search fetches three times <code>limit</code> candidates before merging. See <a href=\"/docs/hybrid-search\">Hybrid search</a> and <a href=\"/docs/vector-search\">Vector search</a>.</p>",
+ "notes_html": "<ul><li>The fulltext leg matches exact words only, like <a class=\"ref\" href=\"/docs/sdbql/functions/search_index\"><code>SEARCH_INDEX</code></a>: <code>text_score</code> can differ from the score <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a> gives with near-misses.</li><li><code>query_vector</code> may be a text, or <code>null</code> to use <code>text_query</code>: the index's embedding provider then turns it into a vector. An index without one fails with <code>vector index 'books_embedding' has no embedding source: search it with a vector, or create it with embedding_source so a text can be embedded</code>.</li><li>A vector of the wrong length fails: <code>Query vector dimension mismatch: expected 4, got 2</code>. An unknown vector index fails with <code>Vector Index 'nope' not found</code>. A field with no fulltext index is not an error: the text search finds nothing and only <code>vector</code> hits remain.</li><li><code>limit</code> defaults to 10 and is capped at 10,000. Unknown options and an unknown <code>fusion</code> are ignored (the weighted fusion applies).</li><li>Two documents with the same merged score come in no fixed order; add a <a href=\"/docs/sdbql/sort\">SORT</a> on a second key when the order matters.</li><li>A Euclidean index's distances are turned around before they are rescaled, so the nearest document still scores 1.</li><li>Rows hidden from the caller by a row policy are left out.</li></ul>",
+ "examples": [
+  {
+   "title": "Books about history that mention empires",
+   "text_html": "<p>The vector <code>[0.15, 0.1, 0.9, 0.4]</code> points at the history books of the sample data. SPQR is near it and holds both words, so it comes first; Sapiens is nearer but holds only <em>history</em>.</p>",
+   "query": "FOR h IN HYBRID_SEARCH(\"books\", \"books_embedding\", \"description\", [0.15, 0.1, 0.9, 0.4], \"empire history\", { limit: 4 })\n  RETURN {\n    title: h.doc.title,\n    score: ROUND(h.score, 3),\n    vector: ROUND(h.vector_score, 3),\n    text: h.text_score == null ? null : ROUND(h.text_score, 3),\n    sources: h.sources\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"score\": 0.989,\n    \"sources\": [\"vector\", \"fulltext\"],\n    \"text\": 2.583,\n    \"title\": \"SPQR\",\n    \"vector\": 0.977\n  },\n  {\n    \"score\": 0.51,\n    \"sources\": [\"vector\", \"fulltext\"],\n    \"text\": 1.263,\n    \"title\": \"Sapiens\",\n    \"vector\": 0.994\n  },\n  {\n    \"score\": 0.317,\n    \"sources\": [\"vector\"],\n    \"text\": null,\n    \"title\": \"Cosmos\",\n    \"vector\": 0.714\n  },\n  {\n    \"score\": 0.295,\n    \"sources\": [\"vector\"],\n    \"text\": null,\n    \"title\": \"The Selfish Gene\",\n    \"vector\": 0.68\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "More weight on the words",
+   "text_html": "",
+   "query": "FOR h IN HYBRID_SEARCH(\"books\", \"books_embedding\", \"description\", [0.15, 0.1, 0.9, 0.4], \"empire history\",\n                       { vector_weight: 0.2, text_weight: 0.8, limit: 3 })\n  RETURN { title: h.doc.title, score: ROUND(h.score, 3) }",
+   "bind": [],
+   "result": "[\n  {\"score\": 0.996, \"title\": \"SPQR\"},\n  {\"score\": 0.216, \"title\": \"Sapiens\"},\n  {\"score\": 0.127, \"title\": \"Cosmos\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Reciprocal rank fusion",
+   "text_html": "<p>SPQR and Sapiens are first and second in one search and second and first in the other: by rank they tie. The <code>SORT</code> on the title fixes their order.</p>",
+   "query": "FOR h IN HYBRID_SEARCH(\"books\", \"books_embedding\", \"description\", [0.15, 0.1, 0.9, 0.4], \"empire history\", { fusion: \"rrf\", limit: 3 })\n  SORT h.score DESC, h.doc.title\n  RETURN { title: h.doc.title, score: ROUND(h.score, 5), sources: h.sources }",
+   "bind": [],
+   "result": "[\n  {\"score\": 0.03252, \"sources\": [\"vector\", \"fulltext\"], \"title\": \"SPQR\"},\n  {\"score\": 0.03252, \"sources\": [\"vector\", \"fulltext\"], \"title\": \"Sapiens\"},\n  {\n    \"score\": 0.03126,\n    \"sources\": [\"vector\", \"fulltext\"],\n    \"title\": \"Foundation\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A text instead of a vector, with no embedding provider",
+   "text_html": "<p>The sample index stores vectors made elsewhere and has no provider to turn a text into one.</p>",
+   "query": "RETURN HYBRID_SEARCH(\"books\", \"books_embedding\", \"description\", null, \"empire history\")",
+   "bind": [],
+   "result": "",
+   "error": "vector index 'books_embedding' has no embedding source: search it with a vector, or create it with embedding_source so a text can be embedded",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  },
+  {
+   "name": "SEARCH_INDEX",
+   "href": "/docs/sdbql/functions/search_index",
+   "summary": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first."
+  },
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  },
+  {
+   "name": "RERANK",
+   "href": "/docs/sdbql/functions/rerank",
+   "summary": "Reorders an array of documents by how many words of a query their text holds, or by an LLM's judgement.",
+   "summary_html": "Reorders an array of documents by how many words of a query their text holds, or by an LLM's judgement."
+  }
+ ],
+ "prev": {
+  "name": "HIGHLIGHT",
+  "href": "/docs/sdbql/functions/highlight"
+ },
+ "next": {
+  "name": "PHRASE",
+  "href": "/docs/sdbql/functions/phrase"
+ }
+}

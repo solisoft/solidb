@@ -1,0 +1,122 @@
+{
+ "name": "COS",
+ "slug": "cos",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the cosine of an angle given in radians.",
+ "summary_html": "Returns the cosine of an angle given in radians.",
+ "signatures": [
+  {
+   "text": "COS(angle)",
+   "html": "<span class=\"sg-fn\">COS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"angle\">angle</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "angle",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The angle, in radians."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The cosine, a float between -1 and 1. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns the cosine of <code>angle</code>, a float between -1 and 1. The angle is in radians: half a turn is <code>PI()</code>, not <code>180</code>. Wrap an angle in degrees in <a class=\"ref\" href=\"/docs/sdbql/functions/radians\"><code>RADIANS</code></a>.</p>\n<p>On geographic coordinates the cosine of the latitude is the factor by which a degree of longitude shrinks away from the equator, which is what a quick east-west distance needs. For real distances between two points, <a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a> does the whole computation.</p>",
+ "notes_html": "<ul><li>An angle in degrees passed as is gives a valid but wrong answer, not an error: <code>COS(180)</code> is <code>-0.5984600690578581</code>, not <code>-1</code>.</li><li>π has no exact float, so results that should be zero come out as tiny numbers: <code>COS(PI() / 2)</code> is <code>6.123233995736766e-17</code>. Round before comparing with <code>0</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>COS: argument must be a number</code>.</li><li>This is the cosine of an angle. The cosine similarity of two vectors is <a class=\"ref\" href=\"/docs/sdbql/functions/vector_similarity\"><code>VECTOR_SIMILARITY</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Cosines of zero, half a turn and 60 degrees",
+   "text_html": "",
+   "query": "RETURN [COS(0), COS(PI()), COS(PI() / 3)]",
+   "bind": [],
+   "result": "[1.0, -1.0, 0.5000000000000001]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "How long a degree of longitude is at each store",
+   "text_html": "<p>A degree of longitude spans 111.32 km at the equator and less towards the poles, in proportion to the cosine of the latitude.</p>",
+   "query": "FOR s IN stores\n  SORT s.location.lat\n  RETURN {\n    store: s._key,\n    lat: s.location.lat,\n    km_per_degree: ROUND(111.32 * COS(RADIANS(s.location.lat)), 1)\n  }",
+   "bind": [],
+   "result": "[\n  {\"km_per_degree\": 84.8, \"lat\": 40.4168, \"store\": \"madrid\"},\n  {\"km_per_degree\": 77.7, \"lat\": 45.7578, \"store\": \"lyon\"},\n  {\"km_per_degree\": 73.2, \"lat\": 48.8592, \"store\": \"paris\"},\n  {\"km_per_degree\": 67.7, \"lat\": 52.5245, \"store\": \"berlin\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "The cosine of a quarter turn is not exactly zero",
+   "text_html": "",
+   "query": "RETURN [COS(PI() / 2), ROUND(COS(RADIANS(90)), 12)]",
+   "bind": [],
+   "result": "[6.123233995736766e-17, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text is refused",
+   "text_html": "",
+   "query": "RETURN COS(\"0\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: COS: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SIN",
+   "href": "/docs/sdbql/functions/sin",
+   "summary": "Returns the sine of an angle given in radians.",
+   "summary_html": "Returns the sine of an angle given in radians."
+  },
+  {
+   "name": "TAN",
+   "href": "/docs/sdbql/functions/tan",
+   "summary": "Returns the tangent of an angle given in radians.",
+   "summary_html": "Returns the tangent of an angle given in radians."
+  },
+  {
+   "name": "ACOS",
+   "href": "/docs/sdbql/functions/acos",
+   "summary": "Returns the angle, in radians, whose cosine is the given number.",
+   "summary_html": "Returns the angle, in radians, whose cosine is the given number."
+  },
+  {
+   "name": "RADIANS",
+   "href": "/docs/sdbql/functions/radians",
+   "summary": "Converts an angle from degrees to radians.",
+   "summary_html": "Converts an angle from degrees to radians."
+  },
+  {
+   "name": "PI",
+   "href": "/docs/sdbql/functions/pi",
+   "summary": "Returns the constant π, 3.141592653589793.",
+   "summary_html": "Returns the constant π, 3.141592653589793."
+  }
+ ],
+ "prev": {
+  "name": "CLAMP",
+  "href": "/docs/sdbql/functions/clamp"
+ },
+ "next": {
+  "name": "DECAY_EXP",
+  "href": "/docs/sdbql/functions/decay_exp"
+ }
+}

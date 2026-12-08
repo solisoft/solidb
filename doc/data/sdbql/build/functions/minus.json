@@ -1,0 +1,145 @@
+{
+ "name": "MINUS",
+ "slug": "minus",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the values of an array that none of the other arrays hold.",
+ "summary_html": "Returns the values of an array that none of the other arrays hold.",
+ "signatures": [
+  {
+   "text": "MINUS(array, others…)",
+   "html": "<span class=\"sg-fn\">MINUS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"others\">others</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "DIFFERENCE"
+ ],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to start from. The result keeps its order."
+  },
+  {
+   "name": "others",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "One or more arrays whose values are taken out."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The values of <code>array</code> found in none of the <code>others</code>, each once. <code>[]</code> when nothing is left. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns the values of <code>array</code> that occur in none of the <code>others</code>, each once, in the order in which <code>array</code> holds them. With several <code>others</code>, a value is left out as soon as one of them holds it.</p>\n<p>The result is a set: a value that <code>array</code> repeats comes out once. To take values out and leave the rest of the array as it is, repeats included, use <a class=\"ref\" href=\"/docs/sdbql/functions/remove_values\"><code>REMOVE_VALUES</code></a>.</p>\n<p>Values are compared as <code>==</code> compares them. <code>1</code> and <code>1.0</code> are one value, <code>1</code> and <code>\"1\"</code> are two, and text is case-sensitive. Arrays are compared member by member, and objects by their attributes, in whatever order these were written. A <code>null</code> in one of the <code>others</code> takes out a <code>null</code> in <code>array</code>.</p>\n<p>The order of the arguments matters: <code>MINUS(a, b)</code> is what <code>a</code> has and <code>b</code> lacks. For what either one has and the other lacks, see <a class=\"ref\" href=\"/docs/sdbql/functions/outersection\"><code>OUTERSECTION</code></a>. This page is about the function on arrays. Between the results of two whole queries the operator is <code>EXCEPT</code>; see <a href=\"/docs/sdbql/set-operations\">UNION, INTERSECT, EXCEPT</a>.</p>",
+ "notes_html": "<ul><li>It needs at least two arrays: <code>MINUS([1, 2])</code> fails with <code>MINUS requires at least 2 arguments</code>.</li><li>Every argument must be an array, and <code>null</code> is refused like any other value: <code>MINUS: first argument must be an array</code> for the first, <code>MINUS: all arguments must be arrays</code> for the others. Give an attribute that may be missing a fallback, <code>doc.tags ?? []</code>.</li><li><code>DIFFERENCE</code> is the same function. Called under that name, the two messages about the first argument and the number of arguments still say <code>MINUS</code>.</li><li>An empty <code>array</code> gives <code>[]</code>. Empty <code>others</code> take nothing out, but repeats are still removed: <code>MINUS([1, 1], [])</code> is <code>[1]</code>.</li><li>The <code>-</code> operator does not subtract arrays. It turns both sides into numbers: <code>[1, 2] - [2]</code> is <code>-2</code>.</li><li>Each of the <code>others</code> is hashed once, so the cost grows in step with the total number of members.</li></ul>",
+ "examples": [
+  {
+   "title": "What the first array has and the second lacks",
+   "text_html": "",
+   "query": "RETURN MINUS([1, 2, 3, 4], [2, 4])",
+   "bind": [],
+   "result": "[1, 3]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Books that no paid order contains",
+   "text_html": "<p>Every key of the catalogue, minus the skus of the paid orders. Sapiens was only shipped, and the order for SPQR was cancelled.</p>",
+   "query": "LET paid = FLATTEN(FOR o IN orders FILTER o.status == \"paid\" RETURN o.items[*].sku)\nRETURN MINUS(FOR b IN books SORT b._key RETURN b._key, paid)",
+   "bind": [],
+   "result": "[\"sapiens\", \"spqr\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books",
+    "orders"
+   ]
+  },
+  {
+   "title": "Several arrays, repeats, and the order of the arguments",
+   "text_html": "<p><code>MINUS</code> returns each value once, where <code>REMOVE_VALUES</code> leaves the repeats in place. Turned around, the same two arrays leave nothing.</p>",
+   "query": "RETURN {\n  several: MINUS([1, 2, 2, 3, 4], [2], [4]),\n  each_once: MINUS([1, 1, 2, 3, 3], [2]),\n  remove_values: REMOVE_VALUES([1, 1, 2, 3, 3], [2]),\n  other_way: MINUS([2], [1, 1, 2, 3, 3])\n}",
+   "bind": [],
+   "result": "{\n  \"each_once\": [1, 3],\n  \"other_way\": [],\n  \"remove_values\": [1, 1, 3, 3],\n  \"several\": [1, 3]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What counts as the same value",
+   "text_html": "<p><code>2</code> takes out <code>2.0</code>, <code>null</code> takes out <code>null</code> and <code>[1.0]</code> takes out <code>[1]</code>. <code>\"A\"</code> does not take out <code>\"a\"</code>.</p>",
+   "query": "RETURN MINUS([1, 2.0, \"a\", null, [1]], [2, null, [1.0], \"A\"])",
+   "bind": [],
+   "result": "[1, \"a\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An attribute that is null on one document",
+   "text_html": "<p>Farid's <code>tags</code> are <code>null</code>, and <code>null</code> is not an array. Write <code>MINUS([\"vip\", \"newsletter\"], c.tags ?? [])</code> to read it as no tags.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, missing: MINUS([\"vip\", \"newsletter\"], c.tags) }",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MINUS: all arguments must be arrays",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "INTERSECTION",
+   "href": "/docs/sdbql/functions/intersection",
+   "summary": "Returns the values that every one of several arrays holds.",
+   "summary_html": "Returns the values that every one of several arrays holds."
+  },
+  {
+   "name": "UNION",
+   "href": "/docs/sdbql/functions/union",
+   "summary": "Returns every different value found in any of several arrays.",
+   "summary_html": "Returns every different value found in any of several arrays."
+  },
+  {
+   "name": "OUTERSECTION",
+   "href": "/docs/sdbql/functions/outersection",
+   "summary": "Returns the values that occur exactly once across several arrays.",
+   "summary_html": "Returns the values that occur exactly once across several arrays."
+  },
+  {
+   "name": "REMOVE_VALUES",
+   "href": "/docs/sdbql/functions/remove_values",
+   "summary": "Returns an array without the members that equal any value of a list.",
+   "summary_html": "Returns an array without the members that equal any value of a list."
+  },
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  }
+ ],
+ "prev": {
+  "name": "LENGTH",
+  "href": "/docs/sdbql/functions/length"
+ },
+ "next": {
+  "name": "NTH",
+  "href": "/docs/sdbql/functions/nth"
+ }
+}

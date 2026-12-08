@@ -1,0 +1,134 @@
+{
+ "name": "APPROX_TOP_K",
+ "slug": "approx_top_k",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the k most frequent values of an array with their counts, most frequent first.",
+ "summary_html": "Returns the <code>k</code> most frequent values of an array with their counts, most frequent first.",
+ "signatures": [
+  {
+   "text": "APPROX_TOP_K(values, k)",
+   "html": "<span class=\"sg-fn\">APPROX_TOP_K</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"k\">k</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array whose values are counted."
+  },
+  {
+   "name": "k",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many values to return. At most 10 000."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Up to <code>k</code> objects <code>{ value, count }</code>, by decreasing count. <code>[]</code> when <code>values</code> is empty or <code>k</code> is not a positive number."
+ },
+ "description_html": "<p>Counts how often each value of <code>values</code> occurs and returns the <code>k</code> most frequent as <code>[{ value, count }, …]</code>, the most frequent first. Values with the same count stay in the order they first appear.</p>\n<p>The counting is done in a table of <code>4 × k</code> counters, whatever the size of the array. While the array holds no more different values than that, every count is exact. Past it, the table makes room by lowering all its counters, so what is approximated is the count: it becomes a lower bound, and a value that is not frequent enough can be missing from the result. A value that dominates the array is still found.</p>\n<p>Use it for the heavy hitters of a long array with many different values: the most searched terms, the busiest IP addresses. When the different values are few, or when the counts are reported as facts, count exactly: <a class=\"ref\" href=\"/docs/sdbql/functions/count_by\"><code>COUNT_BY</code></a> returns the count of every value, and <code>COLLECT value = x WITH COUNT INTO n SORT n DESC LIMIT k</code> does the same over rows.</p>",
+ "notes_html": "<ul><li>Values of any type are counted, <code>null</code> included: <code>null</code> can be the most frequent value. <code>1</code> and <code>1.0</code> are one value.</li><li>A <code>k</code> that is zero, negative, <code>null</code> or not a number gives <code>[]</code>, not an error. <code>k</code> is capped at 10 000.</li><li>The first argument must be an array: <code>APPROX_TOP_K(null, 3)</code> fails with <code>APPROX_TOP_K expects an array</code>.</li><li>The result can hold fewer than <code>k</code> entries, when the array has fewer different values.</li><li>It is a function only. In <code>AGGREGATE</code> it is refused with <code>The aggregate APPROX_TOP_K takes one argument</code>; gather the group's values with <code>ARRAY_AGG</code> and pass the array.</li><li>Not to be confused with <a class=\"ref\" href=\"/docs/sdbql/functions/top_k\"><code>TOP_K</code></a>, which returns the <code>k</code> largest items of an array, not the most frequent.</li></ul>",
+ "examples": [
+  {
+   "title": "The two most frequent values",
+   "text_html": "",
+   "query": "RETURN APPROX_TOP_K([\"a\", \"a\", \"b\", \"a\", \"c\", \"b\"], 2)",
+   "bind": [],
+   "result": "[{\"count\": 3, \"value\": \"a\"}, {\"count\": 2, \"value\": \"b\"}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The best-selling items",
+   "text_html": "<p>On the lines of the sample orders. Nine different items fit the twelve counters of <code>k = 3</code>, so the counts are exact.</p>",
+   "query": "RETURN APPROX_TOP_K((FOR o IN orders FOR line IN o.items RETURN line.sku), 3)",
+   "bind": [],
+   "result": "[\n  {\"count\": 3, \"value\": \"bookmark\"},\n  {\"count\": 2, \"value\": \"dune\"},\n  {\"count\": 2, \"value\": \"foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "More different values than counters",
+   "text_html": "<p><code>k = 1</code> keeps four counters. The fifth different value pushes every count down by one: <code>\"a\"</code> occurs three times and is reported twice.</p>",
+   "query": "RETURN APPROX_TOP_K([\"a\", \"a\", \"a\", \"b\", \"c\", \"d\", \"e\"], 1)",
+   "bind": [],
+   "result": "[{\"count\": 2, \"value\": \"a\"}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "No k, an empty array, and null as a value",
+   "text_html": "",
+   "query": "RETURN [APPROX_TOP_K([\"a\", \"b\"], 0), APPROX_TOP_K([], 3), APPROX_TOP_K([null, null, 1], 1)]",
+   "bind": [],
+   "result": "[[], [], [{\"count\": 2, \"value\": null}]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null is not an array",
+   "text_html": "",
+   "query": "RETURN APPROX_TOP_K(null, 3)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: APPROX_TOP_K expects an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  },
+  {
+   "name": "MODE",
+   "href": "/docs/sdbql/functions/mode",
+   "summary": "Returns the value that occurs most often in an array.",
+   "summary_html": "Returns the value that occurs most often in an array."
+  },
+  {
+   "name": "TOP_K",
+   "href": "/docs/sdbql/functions/top_k",
+   "summary": "Returns the k largest items of an array, or the k smallest, in order.",
+   "summary_html": "Returns the <code>k</code> largest items of an array, or the <code>k</code> smallest, in order."
+  },
+  {
+   "name": "APPROX_COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/approx_count_distinct",
+   "summary": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch.",
+   "summary_html": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch."
+  }
+ ],
+ "prev": {
+  "name": "APPROX_PERCENTILES",
+  "href": "/docs/sdbql/functions/approx_percentiles"
+ },
+ "next": {
+  "name": "AVG",
+  "href": "/docs/sdbql/functions/avg"
+ }
+}

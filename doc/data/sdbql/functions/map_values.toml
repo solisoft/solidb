@@ -1,0 +1,102 @@
+name = "MAP_VALUES"
+category = "lambda"
+signature = "MAP_VALUES(object, function)"
+summary = "Returns a copy of an object with each value replaced by the result of a function."
+since = "1.3.0"
+see_also = ["MAP_KEYS", "FILTER_KEYS", "MAP", "ENTRIES", "MERGE"]
+
+description = '''
+Calls `function` for each top-level entry of `object` and returns an object with the same keys, each holding what the function returned for it. The function is a lambda that receives the value and, when it has a second parameter, the key: `v -> expression` or `(v, k) -> expression`. See [[lambdas]].
+
+Use it to apply one change to every value of an object whose keys you do not know in advance: round every coordinate, turn counts into shares, mask some fields. To change the keys instead, use [[MAP_KEYS]]; to drop entries, [[FILTER_KEYS]]. For the elements of an array, [[MAP]].
+
+Only the top level is visited. A value that is itself an object or an array is handed to the function whole.
+'''
+
+notes = '''
+- A `null` object gives `null`, where [[MAP]] fails on a `null` array. Any other value that is not an object fails with `MAP_VALUES expects an object as first argument, got array`.
+- The value comes first here; in [[MAP_KEYS]] and [[FILTER_KEYS]] the key does.
+- An error raised for one entry fails the whole call.
+- Without a lambda the call fails with `Unknown function: MAP_VALUES`.
+- An empty object gives an empty object. In a pipeline it reads `object |> MAP_VALUES(v -> v * 2)`.
+'''
+
+[[params]]
+name = "object"
+type = "object | null"
+desc = "The object to read. It is not modified."
+
+[[params]]
+name = "function"
+type = "lambda"
+desc = "A function of a value, and of its key when a second parameter is declared, that returns the new value: `v -> expression` or `(v, k) -> expression`."
+
+[returns]
+type = "object | null"
+desc = "The same keys with the new values. `null` when `object` is `null`."
+
+[[examples]]
+title = "Multiply every value"
+query = '''
+RETURN MAP_VALUES({ a: 1, b: 2 }, v -> v * 10)
+'''
+result = '''
+{"a": 10, "b": 20}
+'''
+
+[[examples]]
+title = "Round the coordinates of each store"
+text = "`location` holds a latitude and a longitude; the same rounding goes to both."
+query = '''
+FOR s IN stores
+  SORT s._key
+  RETURN { store: s._key, location: MAP_VALUES(s.location, v -> ROUND(v, 1)) }
+'''
+result = '''
+[
+  {"location": {"lat": 52.5, "lon": 13.4}, "store": "berlin"},
+  {"location": {"lat": 45.8, "lon": 4.8}, "store": "lyon"},
+  {"location": {"lat": 40.4, "lon": -3.7}, "store": "madrid"},
+  {"location": {"lat": 48.9, "lon": 2.4}, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "Counts turned into shares"
+text = "`COUNT_BY` gives the number of orders per status; each count becomes a percentage of the whole."
+query = '''
+LET statuses = (FOR o IN orders RETURN o.status)
+RETURN MAP_VALUES(
+  COUNT_BY(statuses),
+  n -> CONCAT(ROUND(100 * n / LENGTH(statuses)), " %")
+)
+'''
+result = '''
+{"cancelled": "10 %", "paid": "60 %", "pending": "10 %", "shipped": "20 %"}
+'''
+
+[[examples]]
+title = "Use the key to decide what to do with the value"
+text = "The second parameter is the key. Contact fields that are filled in are masked; the others are left alone."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["ada", "dmitri"]
+  SORT c._key
+  RETURN MAP_VALUES(
+    KEEP(c, "name", "email", "phone", "city"),
+    (v, k) -> k IN ["email", "phone"] AND v != null ? "***" : v
+  )
+'''
+result = '''
+[
+  {"city": "Lyon", "email": "***", "name": "Ada Morel", "phone": "***"},
+  {"city": "Madrid", "email": "***", "name": "Dmitri Petrov", "phone": null}
+]
+'''
+
+[[examples]]
+title = "An array is not an object"
+query = '''
+RETURN MAP_VALUES([1, 2], v -> v * 10)
+'''
+error = "Query execution error: MAP_VALUES expects an object as first argument, got array"

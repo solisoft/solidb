@@ -1,0 +1,136 @@
+{
+ "name": "MINHASH",
+ "slug": "minhash",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns a MinHash signature of an array: a fixed number of hashes from which the overlap of two sets can be estimated.",
+ "summary_html": "Returns a MinHash signature of an array: a fixed number of hashes from which the overlap of two sets can be estimated.",
+ "signatures": [
+  {
+   "text": "MINHASH(array, numHashes)",
+   "html": "<span class=\"sg-fn\">MINHASH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"numHashes\">numHashes</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The set of values to summarise. Duplicates count once."
+  },
+  {
+   "name": "numHashes",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many hashes the signature holds, a whole number from 1 to 1024."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "An array of <code>numHashes</code> strings, each 16 hexadecimal digits. Never <code>null</code>: a <code>null</code> array is an error."
+ },
+ "description_html": "<p>Returns an array of <code>numHashes</code> strings of 16 hexadecimal digits. Each one is the smallest hash of the values of <code>array</code> under one hash function, a different function for each position. Two sets that share a given fraction of their values agree on about that fraction of the positions, so the share of positions where two signatures hold the same string estimates the <a class=\"ref\" href=\"/docs/sdbql/functions/jaccard\"><code>Jaccard index</code></a> of the two sets.</p>\n<p>A signature has the same size whatever the size of the set. Store it with the document, and compare signatures where comparing the full sets would cost too much. There is no function for the comparison: count the equal positions, as the examples do. The more hashes, the closer the estimate: <a class=\"ref\" href=\"/docs/sdbql/functions/minhash_error\"><code>MINHASH_ERROR</code></a> gives the expected error for a number of hashes, and <a class=\"ref\" href=\"/docs/sdbql/functions/minhash_count\"><code>MINHASH_COUNT</code></a> the number of hashes for an error.</p>\n<p>The signature depends on the set of values only. Duplicates and order do not change it, and the same values give the same signature on every call. For two small sets, <a class=\"ref\" href=\"/docs/sdbql/functions/jaccard\"><code>JACCARD</code></a> is exact and cheaper.</p>",
+ "notes_html": "<ul><li><code>array</code> that is <code>null</code> or not an array fails with <code>MINHASH: first argument must be an array</code>. Both arguments are required.</li><li><code>numHashes</code> is brought into the range 1 to 1024: <code>0</code> or a negative number gives one hash, <code>5000</code> gives 1024.</li><li>A <code>numHashes</code> that is not a whole number, such as <code>2.5</code>, <code>\"64\"</code> or <code>null</code>, is not refused: the signature has one hash.</li><li>An empty array gives <code>ffffffffffffffff</code> in every position. Two empty arrays agree everywhere, which estimates 1, as <code>JACCARD([], [])</code> answers.</li><li>Values are hashed as values: <code>1</code> and <code>1.0</code> are the same, <code>1</code> and <code>\"1\"</code> are not.</li><li>Compare signatures of the same length only, position by position. <code>JACCARD</code> of two signatures is not the estimate: it ignores the positions and comes out lower.</li></ul>",
+ "examples": [
+  {
+   "title": "A signature of three hashes",
+   "text_html": "<p>The same values in another order, with one repeated, give the same signature.</p>",
+   "query": "RETURN [\n  MINHASH([\"dune\", \"desert\", \"spice\"], 3),\n  MINHASH([\"spice\", \"dune\", \"desert\", \"dune\"], 3)\n]",
+   "bind": [],
+   "result": "[\n  [\"027ee2d06c575926\", \"b727784d50a34407\", \"16d1c7ec22c38035\"],\n  [\"027ee2d06c575926\", \"b727784d50a34407\", \"16d1c7ec22c38035\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Estimate the overlap of two sets, with more and more hashes",
+   "text_html": "<p>The numbers 1 to 100 and 51 to 150 share 50 values out of 150: an index of one third. The estimate is the share of positions where the two signatures agree.</p>",
+   "query": "FOR n IN [16, 64, 256, 1024]\n  LET a = MINHASH(1..100, n)\n  LET b = MINHASH(51..150, n)\n  LET same = LENGTH(FOR i IN 0..(n - 1) FILTER a[i] == b[i] RETURN 1)\n  RETURN { hashes: n, estimate: ROUND(same / n, 3), exact: ROUND(JACCARD(1..100, 51..150), 3) }",
+   "bind": [],
+   "result": "[\n  {\"estimate\": 0.438, \"exact\": 0.333, \"hashes\": 16},\n  {\"estimate\": 0.391, \"exact\": 0.333, \"hashes\": 64},\n  {\"estimate\": 0.355, \"exact\": 0.333, \"hashes\": 256},\n  {\"estimate\": 0.346, \"exact\": 0.333, \"hashes\": 1024}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers who bought the same books, from signatures",
+   "text_html": "<p>Each customer's products are reduced to a signature of 64 hashes, then the signatures are compared pair by pair. The exact figures, on the page of <a class=\"ref\" href=\"/docs/sdbql/functions/jaccard\"><code>JACCARD</code></a>, are 0.4, 0.2 and 0.14.</p>",
+   "query": "LET baskets = (\n  FOR o IN orders\n    COLLECT customer = o.customer INTO lines = o.items[*].sku\n    RETURN { customer, signature: MINHASH(FLATTEN(lines), 64) }\n)\nFOR a IN baskets\n  FOR b IN baskets\n    FILTER a.customer < b.customer\n    LET same = LENGTH(FOR i IN 0..63 FILTER a.signature[i] == b.signature[i] RETURN 1)\n    FILTER same > 0\n    SORT same DESC, a.customer, b.customer\n    RETURN { a: a.customer, b: b.customer, estimate: ROUND(same / 64, 2) }",
+   "bind": [],
+   "result": "[\n  {\"a\": \"ada\", \"b\": \"emma\", \"estimate\": 0.39},\n  {\"a\": \"ada\", \"b\": \"dmitri\", \"estimate\": 0.19},\n  {\"a\": \"ada\", \"b\": \"ben\", \"estimate\": 0.16}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "How many hashes you get, and the signature of an empty array",
+   "text_html": "<p>Asked for 0, 5000 and 2.5 hashes, the function returns 1, 1024 and 1. An empty array has the largest possible hash in every position.</p>",
+   "query": "RETURN {\n  lengths: [LENGTH(MINHASH([\"a\"], 0)), LENGTH(MINHASH([\"a\"], 5000)), LENGTH(MINHASH([\"a\"], 2.5))],\n  empty: MINHASH([], 2)\n}",
+   "bind": [],
+   "result": "{\"empty\": [\"ffffffffffffffff\", \"ffffffffffffffff\"], \"lengths\": [1, 1024, 1]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null field stops the query",
+   "text_html": "<p>Farid's <code>tags</code> field is <code>null</code>. Add <code>FILTER c.tags != null</code> before the call.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { customer: c._key, signature: MINHASH(c.tags, 2) }",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MINHASH: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MINHASH_COUNT",
+   "href": "/docs/sdbql/functions/minhash_count",
+   "summary": "Returns how many hashes a MinHash signature needs for its similarity estimate to stay within a given error.",
+   "summary_html": "Returns how many hashes a MinHash signature needs for its similarity estimate to stay within a given error."
+  },
+  {
+   "name": "MINHASH_ERROR",
+   "href": "/docs/sdbql/functions/minhash_error",
+   "summary": "Returns the expected error of a similarity estimated from MinHash signatures of a given length.",
+   "summary_html": "Returns the expected error of a similarity estimated from MinHash signatures of a given length."
+  },
+  {
+   "name": "JACCARD",
+   "href": "/docs/sdbql/functions/jaccard",
+   "summary": "Returns how much two arrays overlap as sets, from 0 to 1: the values in both, divided by the values in either.",
+   "summary_html": "Returns how much two arrays overlap as sets, from 0 to 1: the values in both, divided by the values in either."
+  },
+  {
+   "name": "APPROX_COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/approx_count_distinct",
+   "summary": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch.",
+   "summary_html": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch."
+  }
+ ],
+ "prev": {
+  "name": "METAPHONE",
+  "href": "/docs/sdbql/functions/metaphone"
+ },
+ "next": {
+  "name": "MINHASH_COUNT",
+  "href": "/docs/sdbql/functions/minhash_count"
+ }
+}

@@ -1,0 +1,90 @@
+name = "CONCAT_SEPARATOR"
+category = "string"
+signature = "CONCAT_SEPARATOR(separator, value…)"
+summary = "Joins values into one text with a separator between them, leaving out `null`."
+aliases = ["CONCAT_WS"]
+see_also = ["CONCAT", "JOIN", "SPLIT", "COALESCE_EMPTY"]
+
+description = '''
+Writes each value as text and joins them, with `separator` between one value and the next. A `null` value is left out together with its separator, so a missing field never leaves two separators in a row or one at the end. An array is spread: each of its members is joined as a value of its own.
+
+Use it for a contact line, a full name or any list of fields where some may be missing. [[CONCAT]] joins without a separator and never skips punctuation you wrote yourself; [[JOIN]] joins the members of one array and keeps an empty place for each `null`.
+'''
+
+notes = '''
+- A `null` separator gives `null`. With no value at all, or only `null` values, the result is `""`.
+- Only `null` is left out. An empty string is a value: `CONCAT_SEPARATOR("-", "a", "", "b")` is `"a--b"`.
+- A separator that is not text is written as text: with `1`, the values are joined by `"1"`.
+- An array is spread one level deep. An array inside an array, or an object, is written as JSON.
+- `CONCAT_WS` is the name MySQL and PostgreSQL give this function; it behaves the same there, `null` values left out.
+'''
+
+[[params]]
+name = "separator"
+type = "string"
+desc = "What to write between two values."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "A value to join: text, a number, a boolean, or an array whose members are joined one by one. Pass as many as needed."
+
+[returns]
+type = "string | null"
+desc = "The joined text. `null` when `separator` is `null`."
+
+[[examples]]
+title = "Join fields with a comma"
+query = '''
+RETURN CONCAT_SEPARATOR(", ", "Lyon", "Rhône", "FR")
+'''
+result = '''
+"Lyon, Rhône, FR"
+'''
+
+[[examples]]
+title = "A contact line where fields can be missing"
+text = "Dmitri has no phone and Farid no email. Neither leaves an empty place between two bars."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["ada", "dmitri", "farid"]
+  SORT c._key
+  RETURN CONCAT_SEPARATOR(" | ", c.name, c.email, c.phone)
+'''
+result = '''
+[
+  "Ada Morel | ada@example.com | +33 6 12 34 56 78",
+  "Dmitri Petrov | dmitri@example.net",
+  "Farid Haddad | +33 1 44 55 66 77"
+]
+'''
+
+[[examples]]
+title = "An array is spread into its members"
+text = "The genre is one value, the tags an array: every tag is joined as if it had been passed on its own."
+query = '''
+FOR b IN books
+  SORT b.title
+  LIMIT 3
+  RETURN CONCAT_SEPARATOR(" / ", b.genre, b.tags)
+'''
+result = '''
+[
+  "fantasy / classic / magic / coming of age",
+  "science / astronomy / classic",
+  "science fiction / classic / desert / politics"
+]
+'''
+
+[[examples]]
+title = "An empty string is kept, a null separator gives null"
+query = '''
+RETURN [
+  CONCAT_SEPARATOR("-", "a", null, "b"),
+  CONCAT_SEPARATOR("-", "a", "", "b"),
+  CONCAT_SEPARATOR(null, "a", "b")
+]
+'''
+result = '''
+["a-b", "a--b", null]
+'''

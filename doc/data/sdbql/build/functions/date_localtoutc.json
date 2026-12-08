@@ -1,0 +1,141 @@
+{
+ "name": "DATE_LOCALTOUTC",
+ "slug": "date_localtoutc",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Reads a date as a local time in a time zone and returns the instant in UTC.",
+ "summary_html": "Reads a date as a local time in a time zone and returns the instant in UTC.",
+ "signatures": [
+  {
+   "text": "DATE_LOCALTOUTC(date, timezone, zoneinfo?)",
+   "html": "<span class=\"sg-fn\">DATE_LOCALTOUTC</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"timezone\">timezone</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"zoneinfo\">zoneinfo</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The local day and time, as an ISO 8601 date without an offset: <code>\"2026-09-24T14:05:00\"</code>, <code>\"2026-09-24\"</code>."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>: where the clock that shows <code>date</code> is."
+  },
+  {
+   "name": "zoneinfo",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to get an object with the instant and details of the zone at that time."
+  }
+ ],
+ "returns": {
+  "type": "string | object | null",
+  "desc_html": "The instant in ISO 8601, in UTC with milliseconds, or with <code>zoneinfo</code> an object <code>{utc, tzdb, zoneInfo: {name, offset, dst, begin, end}}</code>. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Takes the day and time written in <code>date</code> as what a clock shows in <code>timezone</code>, and returns the instant in ISO 8601, in UTC: 14:05 in Paris in September is <code>\"2026-09-24T12:05:00.000Z\"</code>. It is the reverse of <a class=\"ref\" href=\"/docs/sdbql/functions/date_utctolocal\"><code>DATE_UTCTOLOCAL</code></a>.</p>\n<p>Use it for times typed by people, such as an appointment at 14:05 or opening hours, before storing or comparing them. The other date functions would read the same text as UTC.</p>\n<p>With <code>zoneinfo</code> set to <code>true</code>, the function returns an object: the instant under <code>utc</code>, and under <code>zoneInfo</code> the zone's abbreviation, its offset from UTC in seconds and whether daylight saving is in effect at that time.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>.</li><li>Only the day and time fields of <code>date</code> are used. An offset or a <code>Z</code> written in it is ignored: <code>\"2026-09-24T14:05:00Z\"</code> and <code>\"2026-09-24T14:05:00-07:00\"</code> are both read as 14:05 in <code>timezone</code>. A number is read as the UTC day and time of that timestamp.</li><li>A day alone is midnight in the zone: <code>\"2026-09-24\"</code> in Paris is <code>\"2026-09-23T22:00:00.000Z\"</code>.</li><li>A local time that does not exist, in the hour skipped when clocks go forward, moves forward by that hour: 02:30 becomes 03:30. A local time that happens twice, when clocks go back, is the first of the two.</li><li><code>timezone</code> is required and must be an IANA name: <code>null</code> or a number fails with <code>DATE_LOCALTOUTC: timezone must be a string</code>, and a name that <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> does not list fails with <code>unknown timezone '…'</code>.</li><li><code>zoneinfo</code> must be a boolean; <code>null</code> is <code>false</code>. In the object, <code>zoneInfo.begin</code> and <code>zoneInfo.end</code> are always <code>null</code>, and <code>tzdb</code> is the version of the IANA time zone database compiled into the server.</li><li>A date that cannot be read fails the query: <code>Invalid date string '…'</code>. For text that is not ISO 8601, <a class=\"ref\" href=\"/docs/sdbql/functions/date_parse\"><code>DATE_PARSE</code></a> takes a time zone as well.</li></ul>",
+ "examples": [
+  {
+   "title": "14:05 in Paris, in UTC",
+   "text_html": "",
+   "query": "RETURN DATE_LOCALTOUTC(\"2026-09-24T14:05:00\", \"Europe/Paris\")",
+   "bind": [],
+   "result": "\"2026-09-24T12:05:00.000Z\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Footfall of the Paris store between noon and 14:00, local time",
+   "text_html": "<p>The two bounds are typed as Paris times and turned into instants. Both sides of each comparison go through <code>DATE_TIMESTAMP</code>, since <code>ts</code> is stored without milliseconds.</p>",
+   "query": "LET opens = DATE_TIMESTAMP(DATE_LOCALTOUTC(\"2024-12-06T12:00:00\", \"Europe/Paris\"))\nLET closes = DATE_TIMESTAMP(DATE_LOCALTOUTC(\"2024-12-06T14:00:00\", \"Europe/Paris\"))\nFOR f IN footfall\n  FILTER f.store == \"paris\"\n  FILTER DATE_TIMESTAMP(f.ts) >= opens AND DATE_TIMESTAMP(f.ts) < closes\n  SORT f.ts\n  RETURN { ts: f.ts, visitors: f.visitors }",
+   "bind": [],
+   "result": "[\n  {\"ts\": \"2024-12-06T11:00:00Z\", \"visitors\": 61},\n  {\"ts\": \"2024-12-06T12:00:00Z\", \"visitors\": 58}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A time that does not exist, and one that happens twice",
+   "text_html": "<p>In Paris, 29 March 2026 has no 02:30 and 25 October 2026 has two. The first is moved to 03:30 summer time, the second is the earlier one, still in summer time.</p>",
+   "query": "RETURN {\n  skipped: DATE_LOCALTOUTC(\"2026-03-29T02:30:00\", \"Europe/Paris\"),\n  twice: DATE_LOCALTOUTC(\"2026-10-25T02:30:00\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\"skipped\": \"2026-03-29T01:30:00.000Z\", \"twice\": \"2026-10-25T00:30:00.000Z\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An offset in the text is ignored",
+   "text_html": "",
+   "query": "RETURN [\n  DATE_LOCALTOUTC(\"2026-09-24T14:05:00\", \"Europe/Paris\"),\n  DATE_LOCALTOUTC(\"2026-09-24T14:05:00Z\", \"Europe/Paris\"),\n  DATE_LOCALTOUTC(\"2026-09-24T14:05:00-07:00\", \"Europe/Paris\")\n]",
+   "bind": [],
+   "result": "[\n  \"2026-09-24T12:05:00.000Z\",\n  \"2026-09-24T12:05:00.000Z\",\n  \"2026-09-24T12:05:00.000Z\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "With the details of the zone",
+   "text_html": "",
+   "query": "LET z = DATE_LOCALTOUTC(\"2026-01-24T14:05:00\", \"Europe/Paris\", true)\nRETURN { utc: z.utc, zone: z.zoneInfo.name, offset: z.zoneInfo.offset, dst: z.zoneInfo.dst }",
+   "bind": [],
+   "result": "{\n  \"dst\": false,\n  \"offset\": 3600,\n  \"utc\": \"2026-01-24T13:05:00.000Z\",\n  \"zone\": \"CET\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_UTCTOLOCAL",
+   "href": "/docs/sdbql/functions/date_utctolocal",
+   "summary": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset.",
+   "summary_html": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset."
+  },
+  {
+   "name": "DATE_PARSE",
+   "href": "/docs/sdbql/functions/date_parse",
+   "summary": "Reads a date written in a given format, such as 24/09/2026, and returns it in ISO 8601.",
+   "summary_html": "Reads a date written in a given format, such as <code>24/09/2026</code>, and returns it in ISO 8601."
+  },
+  {
+   "name": "DATE_TIMEZONES",
+   "href": "/docs/sdbql/functions/date_timezones",
+   "summary": "Returns the names of every time zone the date functions accept.",
+   "summary_html": "Returns the names of every time zone the date functions accept."
+  },
+  {
+   "name": "DATE_ISO8601",
+   "href": "/docs/sdbql/functions/date_iso8601",
+   "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+   "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+  }
+ ],
+ "prev": {
+  "name": "DATE_LEAPYEAR",
+  "href": "/docs/sdbql/functions/date_leapyear"
+ },
+ "next": {
+  "name": "DATE_MILLISECOND",
+  "href": "/docs/sdbql/functions/date_millisecond"
+ }
+}

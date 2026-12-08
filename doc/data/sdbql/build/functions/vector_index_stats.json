@@ -1,0 +1,110 @@
+{
+ "name": "VECTOR_INDEX_STATS",
+ "slug": "vector_index_stats",
+ "category": "vector",
+ "category_title": "Vectors",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the settings of a vector index and the number of vectors it holds.",
+ "summary_html": "Returns the settings of a vector index and the number of vectors it holds.",
+ "signatures": [
+  {
+   "text": "VECTOR_INDEX_STATS(collection, index)",
+   "html": "<span class=\"sg-fn\">VECTOR_INDEX_STATS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"index\">index</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The collection that holds the index."
+  },
+  {
+   "name": "index",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the vector index."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "The fields in the table above. Never <code>null</code>: an unknown index is an error."
+ },
+ "description_html": "<p>Reads one vector index of <code>collection</code> and returns an object with its definition and size:</p>\n<table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td><code>name</code>, <code>field</code></td><td>The index and the document field it reads.</td></tr><tr><td><code>dimension</code></td><td>The length every vector must have.</td></tr><tr><td><code>metric</code></td><td><code>\"cosine\"</code>, <code>\"euclidean\"</code> or <code>\"dotproduct\"</code>.</td></tr><tr><td><code>quantization</code></td><td><code>\"none\"</code> or <code>\"scalar\"</code>, as the index was configured.</td></tr><tr><td><code>vectors</code></td><td>How many vectors the index holds.</td></tr><tr><td><code>m</code>, <code>ef_construction</code></td><td>The HNSW graph's parameters.</td></tr><tr><td><code>memory_bytes</code>, <code>compression_ratio</code></td><td>See the notes: always <code>0</code> and <code>1.0</code> here.</td></tr></tbody></table>\n<p>Use it to check a query vector's expected length and the metric before writing a <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a>, or to compare <code>vectors</code> with the number of documents and see which ones have no embedding. <a href=\"/docs/vector-search\">Vector search</a> explains the settings.</p>",
+ "notes_html": "<ul><li><code>memory_bytes</code> is always <code>0</code> and <code>compression_ratio</code> always <code>1.0</code> in SoliDB 3.4.0, quantized index or not: this function reads the index's stored definition, not its memory.</li><li><code>vectors</code> counts the vectors the index holds; it is lower than the number of documents when some documents have no vector in the indexed field.</li><li><code>quantization</code> is the configured value; <code>metric</code> spells the dot-product metric <code>\"dotproduct\"</code>.</li><li>An index name the collection does not have fails: <code>VECTOR_INDEX_STATS: index 'nope' not found in collection 'books'</code>. Arguments that are not strings fail too. A full-text or persistent index is not a vector index and is not found.</li></ul>",
+ "examples": [
+  {
+   "title": "The sample shop's vector index",
+   "text_html": "",
+   "query": "RETURN VECTOR_INDEX_STATS(\"books\", \"books_embedding\")",
+   "bind": [],
+   "result": "{\n  \"compression_ratio\": 1.0,\n  \"dimension\": 4,\n  \"ef_construction\": 200,\n  \"field\": \"embedding\",\n  \"m\": 16,\n  \"memory_bytes\": 0,\n  \"metric\": \"cosine\",\n  \"name\": \"books_embedding\",\n  \"quantization\": \"none\",\n  \"vectors\": 8\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Books without an indexed embedding",
+   "text_html": "<p>Compare the index's count with the collection's. Every book of the sample has an embedding.</p>",
+   "query": "LET stats = VECTOR_INDEX_STATS(\"books\", \"books_embedding\")\nRETURN { indexed: stats.vectors, documents: COLLECTION_COUNT(\"books\"), missing: COLLECTION_COUNT(\"books\") - stats.vectors }",
+   "bind": [],
+   "result": "{\"documents\": 8, \"indexed\": 8, \"missing\": 0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "An index the collection does not have",
+   "text_html": "<p><code>books_description</code> exists, but it is a full-text index.</p>",
+   "query": "RETURN VECTOR_INDEX_STATS(\"books\", \"books_description\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: VECTOR_INDEX_STATS: index 'books_description' not found in collection 'books'",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  },
+  {
+   "name": "COLLECTION_COUNT",
+   "href": "/docs/sdbql/functions/collection_count",
+   "summary": "Returns the number of documents in a collection, from its stored count, without reading them.",
+   "summary_html": "Returns the number of documents in a collection, from its stored count, without reading them."
+  },
+  {
+   "name": "VECTOR_SIMILARITY",
+   "href": "/docs/sdbql/functions/vector_similarity",
+   "summary": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions.",
+   "summary_html": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions."
+  }
+ ],
+ "prev": {
+  "name": "VECTOR_DISTANCE",
+  "href": "/docs/sdbql/functions/vector_distance"
+ },
+ "next": {
+  "name": "VECTOR_NORMALIZE",
+  "href": "/docs/sdbql/functions/vector_normalize"
+ }
+}

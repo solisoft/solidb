@@ -1,0 +1,88 @@
+name = "REVERSE"
+category = "string"
+signature = "REVERSE(value)"
+summary = "Returns a text with its characters in reverse order, or an array with its members in reverse order."
+see_also = ["SORTED", "SORTED_DESC", "SPLIT", "JOIN", "LAST"]
+
+description = '''
+Given a text, returns its characters from the last to the first. Given an array, returns a new array with the same members from the last to the first. The members themselves are not changed: a text or an array inside the array stays as it is.
+
+On arrays, use it to turn an ascending list into a descending one, or to read parts from the end. On text, it serves to test a palindrome or to compare endings as if they were beginnings.
+'''
+
+notes = '''
+- Only text and arrays are accepted. `null`, a number, a boolean or an object fails the query: `REVERSE: not applicable to (null)`. Most text functions return `null` for `null`; this one does not, so a missing field stops the whole query. Write `REVERSE(doc.tags ?? [])` when the field can be missing.
+- An empty string gives an empty string, an empty array an empty array.
+- Text is reversed one Unicode code point at a time. A letter followed by a separate combining accent, or an emoji followed by a skin-tone modifier, comes out with its two parts in the wrong order.
+- To sort an array in descending order, [[SORTED_DESC]] does it in one step.
+'''
+
+[[params]]
+name = "value"
+type = "string | array"
+desc = "The text or the array to reverse."
+
+[returns]
+type = "string | array"
+desc = "A text when `value` is a text, an array when it is an array."
+
+[[examples]]
+title = "Reverse a text, reverse an array"
+query = '''
+RETURN [REVERSE("stressed"), REVERSE([1, 2, 3])]
+'''
+result = '''
+["desserts", [3, 2, 1]]
+'''
+
+[[examples]]
+title = "Last name first"
+text = "The name is cut into words with [[SPLIT]], the words are reversed, and [[JOIN]] puts them back together."
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 3
+  RETURN JOIN(REVERSE(SPLIT(c.name, " ")), ", ")
+'''
+result = '''
+["Morel, Ada", "Okafor, Ben", "Lefèvre, Chloé"]
+'''
+
+[[examples]]
+title = "Find the palindromes"
+query = '''
+FOR word IN ["level", "Dune", "Kayak"]
+  RETURN { word, palindrome: LOWER(word) == REVERSE(LOWER(word)) }
+'''
+result = '''
+[
+  {"palindrome": true, "word": "level"},
+  {"palindrome": false, "word": "Dune"},
+  {"palindrome": true, "word": "Kayak"}
+]
+'''
+
+[[examples]]
+title = "A missing field stops the query"
+text = "Farid's `tags` is `null`, and `REVERSE` refuses `null`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN REVERSE(c.tags)
+'''
+error = "Query execution error: REVERSE: not applicable to (null)"
+
+[[examples]]
+title = "Give a missing array a default"
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["emma", "farid"]
+  SORT c._key
+  RETURN { name: c.name, tags: REVERSE(c.tags ?? []) }
+'''
+result = '''
+[
+  {"name": "Emma Schmidt", "tags": ["student", "newsletter"]},
+  {"name": "Farid Haddad", "tags": []}
+]
+'''

@@ -1,0 +1,144 @@
+{
+ "name": "ZIP_OBJECT",
+ "slug": "zip_object",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Builds an object from an array of attribute names and an array of values.",
+ "summary_html": "Builds an object from an array of attribute names and an array of values.",
+ "signatures": [
+  {
+   "text": "ZIP_OBJECT(keys, values)",
+   "html": "<span class=\"sg-fn\">ZIP_OBJECT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"keys\">keys</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "keys",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The attribute names, as strings. A member that is not a string is skipped, and the value at its position with it."
+  },
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The values, in the order of <code>keys</code>. They can be of any type."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "An object with one attribute per usable key. <code>{}</code> when either array is empty. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns an object in which the member of <code>keys</code> at each position is an attribute name and the member of <code>values</code> at the same position is its value.</p>\n<p>It stops at the end of the shorter array: a key without a value is not added, and a value without a key is dropped. A key that occurs twice keeps the value of its last occurrence.</p>\n<p>Use it when the attribute names are data: column headers sent as a bind variable, names and values read from two parallel arrays. <a class=\"ref\" href=\"/docs/sdbql/functions/zip\"><code>ZIP</code></a> builds the same object, but only when every key happens to be a string, and returns pairs otherwise; <code>ZIP_OBJECT</code> always returns an object. For names known when the query is written, an object literal is clearer, and it takes a computed name between brackets: <code>{ [name]: value }</code>.</p>",
+ "notes_html": "<ul><li>Both arguments must be arrays, and <code>null</code> is not one: <code>ZIP_OBJECT(null, [1])</code> fails with <code>ZIP_OBJECT: keys must be an array</code>, <code>ZIP_OBJECT([\"a\"], null)</code> with <code>ZIP_OBJECT: values must be an array</code>.</li><li>A key that is not a string is skipped together with its value, without an error. Numbers, booleans and <code>null</code> are not converted: <code>ZIP_OBJECT([1, 2], [\"a\", \"b\"])</code> is <code>{}</code>. Convert the keys first, <code>ZIP_OBJECT(MAP(keys, k -&gt; TO_STRING(k)), values)</code>.</li><li>The attributes are listed in alphabetical order, as in every object, not in the order of <code>keys</code>.</li><li>An object literal with a computed name, <code>{ [expr]: value }</code>, is built by this function. There the name is converted to text first, so <code>{ [5]: 1 }</code> is <code>{\"5\": 1}</code>.</li><li>From an array of <code>[key, value]</code> pairs, use <a class=\"ref\" href=\"/docs/sdbql/functions/from_entries\"><code>FROM_ENTRIES</code></a>. To index an array of objects by one of their attributes, use <a class=\"ref\" href=\"/docs/sdbql/functions/key_by\"><code>KEY_BY</code></a>. Over the rows of a <code>COLLECT</code> group, use <a class=\"ref\" href=\"/docs/sdbql/functions/object_agg\"><code>OBJECT_AGG</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Names and values from two arrays",
+   "text_html": "",
+   "query": "RETURN ZIP_OBJECT([\"title\", \"year\"], [\"Dune\", 1965])",
+   "bind": [],
+   "result": "{\"title\": \"Dune\", \"year\": 1965}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A price lookup by book key",
+   "text_html": "<p>The keys and the prices of the fantasy books, read from the same rows, become one object.</p>",
+   "query": "LET fantasy = (FOR b IN books FILTER b.genre == \"fantasy\" SORT b._key RETURN b)\nRETURN ZIP_OBJECT(fantasy[*]._key, fantasy[*].price)",
+   "bind": [],
+   "result": "{\"earthsea\": 8.9, \"hobbit\": 10.5}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Column headers sent by the caller",
+   "text_html": "<p>The attribute names come from a bind variable, so the same query serves every language.</p>",
+   "query": "FOR b IN books\n  SORT b.year\n  LIMIT 2\n  RETURN ZIP_OBJECT(@labels, [b.title, b.year])",
+   "bind": [
+    {
+     "name": "labels",
+     "value": "[\"Titre\", \"Année\"]"
+    }
+   ],
+   "result": "[\n  {\"Année\": 1937, \"Titre\": \"The Hobbit\"},\n  {\"Année\": 1951, \"Titre\": \"Foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Unequal lengths, a repeated key, keys that are not text",
+   "text_html": "<p>The shorter array sets the length. Of two values for one key the last is kept. The keys <code>1</code> and <code>null</code> are skipped with their values, <code>2</code> and <code>3</code>.</p>",
+   "query": "RETURN {\n  shorter_values: ZIP_OBJECT([\"a\", \"b\", \"c\"], [1, 2]),\n  repeated_key: ZIP_OBJECT([\"a\", \"a\"], [1, 2]),\n  not_text: ZIP_OBJECT([\"a\", 1, null, \"b\"], [1, 2, 3, 4])\n}",
+   "bind": [],
+   "result": "{\n  \"not_text\": {\"a\": 1, \"b\": 4},\n  \"repeated_key\": {\"a\": 2},\n  \"shorter_values\": {\"a\": 1, \"b\": 2}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null is not an array",
+   "text_html": "",
+   "query": "RETURN ZIP_OBJECT(null, [1])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ZIP_OBJECT: keys must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ZIP",
+   "href": "/docs/sdbql/functions/zip",
+   "summary": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values.",
+   "summary_html": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values."
+  },
+  {
+   "name": "FROM_ENTRIES",
+   "href": "/docs/sdbql/functions/from_entries",
+   "summary": "Builds an object from an array of [key, value] pairs.",
+   "summary_html": "Builds an object from an array of <code>[key, value]</code> pairs."
+  },
+  {
+   "name": "KEY_BY",
+   "href": "/docs/sdbql/functions/key_by",
+   "summary": "Turns an array into an object, each element stored under the key computed for it.",
+   "summary_html": "Turns an array into an object, each element stored under the key computed for it."
+  },
+  {
+   "name": "OBJECT_AGG",
+   "href": "/docs/sdbql/functions/object_agg",
+   "summary": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another.",
+   "summary_html": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  }
+ ],
+ "prev": {
+  "name": "ZIP",
+  "href": "/docs/sdbql/functions/zip"
+ },
+ "next": null
+}

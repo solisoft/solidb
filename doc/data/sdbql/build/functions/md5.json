@@ -1,0 +1,111 @@
+{
+ "name": "MD5",
+ "slug": "md5",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the MD5 digest of a value as 32 lower-case hexadecimal characters.",
+ "summary_html": "Returns the MD5 digest of a value as 32 lower-case hexadecimal characters.",
+ "signatures": [
+  {
+   "text": "MD5(value)",
+   "html": "<span class=\"sg-fn\">MD5</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to hash. Other values are turned into text first."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "32 lower-case hexadecimal digits. <code>null</code> when <code>value</code> is <code>null</code>."
+ },
+ "description_html": "<p>Computes the 128-bit MD5 digest of the UTF-8 bytes of <code>value</code> and returns it as 32 hexadecimal digits in lower case, the form <code>md5sum</code> prints. The same input always gives the same digest, on every node and in every version.</p>\n<p>Text is hashed as it is. Any other value is first turned into text: a number as <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> writes it (<code>2.0</code> becomes <code>\"2\"</code>), a boolean as <code>\"true\"</code> or <code>\"false\"</code>, an array or object as compact JSON with its keys sorted, as <a class=\"ref\" href=\"/docs/sdbql/functions/json_stringify\"><code>JSON_STRINGIFY</code></a> writes it. So <code>MD5(1)</code> equals <code>MD5(\"1\")</code>, and two objects with the same content give the same digest whatever their key order.</p>\n<p>MD5 is fast and its collisions are easy to make on purpose: use it for checksums, cache keys and services that ask for it (Gravatar), never to protect anything. For integrity against tampering use <a class=\"ref\" href=\"/docs/sdbql/functions/sha256\"><code>SHA256</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/hmac_sha256\"><code>HMAC_SHA256</code></a>; for passwords, <a class=\"ref\" href=\"/docs/sdbql/functions/argon2_hash\"><code>ARGON2_HASH</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>Not for passwords: an MD5 of a password is cracked in seconds. Use <a class=\"ref\" href=\"/docs/sdbql/functions/argon2_hash\"><code>ARGON2_HASH</code></a>.</li><li>Inside an array or an object, numbers keep their JSON form: <code>MD5({a: 2.0})</code> differs from <code>MD5({a: 2})</code>, while <code>MD5(2.0)</code> equals <code>MD5(2)</code>.</li><li>The empty string has a digest of its own: <code>d41d8cd98f00b204e9800998ecf8427e</code>.</li><li>A wrong number of arguments fails with <code>MD5 requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Digest of a text",
+   "text_html": "",
+   "query": "RETURN MD5(\"hello world\")",
+   "bind": [],
+   "result": "\"5eb63bbbe01eeed093cb22bb8f5acdc3\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Gravatar ids of the customers",
+   "text_html": "<p>Gravatar wants the MD5 of the trimmed, lower-case e-mail. Farid has no e-mail, so his id is <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { customer: c._key, gravatar: MD5(LOWER(TRIM(c.email))) }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"gravatar\": \"3e3417d7ef77d5932a6734b916515ed5\"},\n  {\"customer\": \"ben\", \"gravatar\": \"1e2892f88e92ea05dcbd2136c294393e\"},\n  {\"customer\": \"chloe\", \"gravatar\": \"bd54dbcd3a7aee85f56ea2e161760ae3\"},\n  {\"customer\": \"dmitri\", \"gravatar\": \"d06cc76ffaf59cdf04c9a58dd8fa563f\"},\n  {\"customer\": \"emma\", \"gravatar\": \"ba1355786d571376dc878e08416f0ced\"},\n  {\"customer\": \"farid\", \"gravatar\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Numbers and objects are hashed as text",
+   "text_html": "<p>A number is hashed as the text it prints as; an object as its JSON with sorted keys.</p>",
+   "query": "RETURN {\n  number_is_text: MD5(1) == MD5(\"1\"),\n  key_order_ignored: MD5({ b: 1, a: 2 }) == MD5({ a: 2, b: 1 }),\n  object_is_json: MD5({ a: 1 }) == MD5(\"{\\\"a\\\":1}\"),\n  null_input: MD5(null)\n}",
+   "bind": [],
+   "result": "{\n  \"key_order_ignored\": true,\n  \"null_input\": null,\n  \"number_is_text\": true,\n  \"object_is_json\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SHA256",
+   "href": "/docs/sdbql/functions/sha256",
+   "summary": "Returns the SHA-256 digest of a value as 64 lower-case hexadecimal characters.",
+   "summary_html": "Returns the SHA-256 digest of a value as 64 lower-case hexadecimal characters."
+  },
+  {
+   "name": "SHA1",
+   "href": "/docs/sdbql/functions/sha1",
+   "summary": "Returns the SHA-1 digest of a value as 40 lower-case hexadecimal characters.",
+   "summary_html": "Returns the SHA-1 digest of a value as 40 lower-case hexadecimal characters."
+  },
+  {
+   "name": "CRC32",
+   "href": "/docs/sdbql/functions/crc32",
+   "summary": "Returns the CRC-32C checksum of a value as upper-case hexadecimal text without leading zeros.",
+   "summary_html": "Returns the CRC-32C checksum of a value as upper-case hexadecimal text without leading zeros."
+  },
+  {
+   "name": "HASH",
+   "href": "/docs/sdbql/functions/hash",
+   "summary": "Returns a stable 52-bit number computed from any value, for grouping, bucketing and change detection.",
+   "summary_html": "Returns a stable 52-bit number computed from any value, for grouping, bucketing and change detection."
+  },
+  {
+   "name": "ARGON2_HASH",
+   "href": "/docs/sdbql/functions/argon2_hash",
+   "summary": "Hashes a password with Argon2id and a random salt, and returns the result as a PHC string to store.",
+   "summary_html": "Hashes a password with Argon2id and a random salt, and returns the result as a PHC string to store."
+  }
+ ],
+ "prev": {
+  "name": "HMAC_SHA512",
+  "href": "/docs/sdbql/functions/hmac_sha512"
+ },
+ "next": {
+  "name": "SHA1",
+  "href": "/docs/sdbql/functions/sha1"
+ }
+}

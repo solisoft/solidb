@@ -1,6 +1,6 @@
 [package]
 name = "solidb-sdbql"
-version = "3.4.0"
+version = "3.5.0"
 # Part of the solidb workspace, never published on its own: lets cargo-deny
 # accept its path dependencies (`allow-wildcard-paths` holds for unpublished
 # crates only).
@@ -13,6 +13,9 @@ repository = "https://github.com/solisoft/solidb"
 [dependencies]
 argon2 = "0.5"
 base64 = "0.22"
+# BCRYPT_VERIFY only: hashes carried over from another system are checked,
+# none is made.
+bcrypt = { version = "0.15", default-features = false, features = ["std"] }
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
@@ -29,6 +32,8 @@ rand = "0.8"
 rand_core = "0.6"
 rayon = "1.8"
 regex = "1.10"
+jsonschema = "0.45"
+h3o = "0.11"
 rust_decimal = { version = "1.36", default-features = false, features = ["std"] }
 reqwest = { version = "0.13", default-features = false, features = [
     "json",
@@ -54,7 +59,7 @@ tokio = { version = "1.35", features = ["full"] }
 tracing = "0.1"
 ulid = "1.1"
 url = "2.4"
-uuid = { version = "1.6", features = ["v4", "v7", "serde"] }
+uuid = { version = "1.6", features = ["v4", "v5", "v7", "serde"] }
 uuid7 = "1.0"
 phonenumber = "0.3"
 

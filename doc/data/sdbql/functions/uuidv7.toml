@@ -1,0 +1,87 @@
+name = "UUIDV7"
+category = "id"
+signature = "UUIDV7()"
+summary = "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits."
+aliases = ["UUID_V7"]
+see_also = ["UUIDV7_TIMESTAMP", "UUID", "ULID", "IS_UUID", "NANOID"]
+
+description = '''
+Returns a new version 7 UUID (RFC 9562), in the same 36-character lower-case form as [[UUID]]. Its first 48 bits are the current time in milliseconds since the Unix epoch, so the first 12 hexadecimal digits grow with time; the 13th digit is `7`; the rest is random, with a counter that keeps ids made in the same millisecond in order.
+
+So UUIDs made later sort after UUIDs made earlier, as text and as keys. Made by one server, they come out in the order they were made: 2,000 made in one query on the docs server sorted in that order. Inserted as `_key`, they keep new documents together at the end of the index, and [[UUIDV7_TIMESTAMP]] reads back when each one was made.
+
+It is what the server itself uses: a document inserted without `_key` gets a version 7 UUID as its key. Reach for [[UUID]] instead when the identifier must not reveal when it was made, and for [[ULID]] when you want 26 characters instead of 36.
+'''
+
+notes = '''
+- It takes no argument: `UUIDV7(1)` fails with `UUID_V7 takes no arguments`, a message that names the other spelling.
+- The query cache does not know the result changes. Over the HTTP API, `RETURN UUIDV7()` sent twice with the default settings answers the same UUID twice, the second time with `"cached": true`. Send `"cache": false` with a query that relies on a fresh identifier.
+- The time comes from the server's clock. Ids made on different nodes of a cluster sort by each node's clock, and within the same millisecond in no particular order between nodes.
+- Anyone who sees the id knows when it was made, to the millisecond.
+- `UUID_V7()` is the same function.
+'''
+
+[returns]
+type = "string"
+desc = "A version 7 UUID, 36 characters, lower case."
+
+[[examples]]
+title = "A new time-ordered UUID"
+volatile = true
+query = '''
+RETURN UUIDV7()
+'''
+result = '''
+"01a24810-1589-7135-9198-34190d779e5e"
+'''
+
+[[examples]]
+title = "Made later, sorts later"
+text = "Two ids made one after the other in one query: the second is greater, as text."
+query = '''
+LET a = UUIDV7()
+LET b = UUIDV7()
+RETURN { ordered: a < b, version: SUBSTRING(a, 14, 1), is_uuid: IS_UUID(a), length: LENGTH(a) }
+'''
+result = '''
+{"is_uuid": true, "length": 36, "ordered": true, "version": "7"}
+'''
+
+[[examples]]
+title = "When it was made"
+text = "[[UUIDV7_TIMESTAMP]] reads the milliseconds back; they are within a second of now."
+query = '''
+LET id = UUIDV7()
+RETURN ABS(UUIDV7_TIMESTAMP(id) - DATE_NOW()) < 1000
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Keys for new documents"
+text = "Three books inserted with a UUIDv7 key each. The keys come back in the order the rows were written."
+query = '''
+FOR title IN ["Draft A", "Draft B", "Draft C"]
+  INSERT { _key: UUIDV7(), title } INTO books
+  RETURN NEW._key
+'''
+volatile = true
+result = '''
+[
+  "01a24810-158a-77eb-91fc-c486e837f301",
+  "01a24810-158a-77eb-91fc-c48765bb121c",
+  "01a24810-158a-77eb-91fc-c4882ff2c0ab"
+]
+'''
+
+[[examples]]
+title = "The key the server makes"
+text = "Inserted without `_key`, a document gets a version 7 UUID."
+query = '''
+INSERT { title: "Untitled" } INTO books
+RETURN { is_uuid: IS_UUID(NEW._key), version: SUBSTRING(NEW._key, 14, 1) }
+'''
+result = '''
+{"is_uuid": true, "version": "7"}
+'''

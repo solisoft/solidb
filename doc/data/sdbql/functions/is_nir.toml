@@ -1,0 +1,119 @@
+name = "IS_NIR"
+category = "validation"
+signature = "IS_NIR(value)"
+summary = "Tells whether a value is a well-formed NIR, the French social security number, with the right two-digit key."
+see_also = ["IS_SIREN", "IS_SIRET", "IS_VAT", "IS_IBAN", "SUBSTITUTE"]
+
+description = '''
+Returns `true` when `value` holds the fifteen characters of a French social security number, the *numéro d'inscription au répertoire* or NIR, and its key is right. The first thirteen characters give the sex, the year and the month of birth, the department, the commune and a rank. The last two are the key: 97 minus the remainder of the thirteen-digit number divided by 97. Spaces are ignored, so `2 55 08 14 168 025 38` is tested as it is usually written.
+
+For a birth in Corsica the department is `2A` or `2B`, the only letters a NIR can hold. The key is then computed with `19` or `18` in their place, and the function does so. The first digit must be `1` or `2`; `3`, `4`, `7` and `8`, which temporary numbers start with, are accepted too.
+
+The month must be `01` to `12`, or `20` or more, which a number holds when the birth record does not give the month for sure: `00` and `13` to `19` are refused. The department cannot be `00`. Beyond that, the key catches a mistyped digit and no register is consulted: the commune and the rank may hold any digits, and a number that passes may belong to nobody.
+'''
+
+notes = '''
+- `null`, a number, a boolean, an array or an object gives `false`, never an error. A number is not read as its digits: `IS_NIR(255081416802538)` is `false`. Keep the number as text.
+- Only white space is removed. Dots or hyphens between the groups give `false`.
+- The key is required: the thirteen characters alone give `false`. `97 - (TO_NUMBER(thirteen_digits) % 97)` computes it for a number without a letter.
+- A right key is not enough: `2 55 13 14 168 025 21` has the key of its thirteen digits and is `false`, 13 not being a month. Departments are not looked up in a list: any two digits but `00` pass.
+- `2a` and `2b` are accepted in lower case. Any other letter gives `false`.
+- The value is not changed. To store one spelling, remove the spaces and upper-case it: `UPPER(SUBSTITUTE(nir, " ", ""))`.
+- It takes exactly one argument; otherwise the query fails with `IS_NIR requires 1 argument`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be a NIR."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is text holding fifteen characters that start with an accepted digit and end with the right key; `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Check one number, written in groups"
+query = '''
+RETURN IS_NIR("2 55 08 14 168 025 38")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "People whose number must be asked again"
+text = "The rows are written in the query; a collection works the same way. The second has the two digits of its key swapped, the fourth has no key, and the missing one comes back too."
+query = '''
+LET people = [
+  { name: "Ada Morel", nir: "2 55 08 14 168 025 38" },
+  { name: "Chloé Lefèvre", nir: "2 55 08 14 168 025 83" },
+  { name: "Farid Haddad", nir: "1 85 05 2A 123 456 33" },
+  { name: "Paul Rossi", nir: "1 84 06 75 111 001" },
+  { name: "Léa Faure", nir: null }
+]
+FOR p IN people
+  FILTER NOT IS_NIR(p.nir)
+  RETURN p
+'''
+result = '''
+[
+  {"name": "Chloé Lefèvre", "nir": "2 55 08 14 168 025 83"},
+  {"name": "Paul Rossi", "nir": "1 84 06 75 111 001"},
+  {"name": "Léa Faure", "nir": null}
+]
+'''
+
+[[examples]]
+title = "Born in Corsica"
+text = "`2A` counts as 19 and `2B` as 18 in the key, so the same digits around them need different keys."
+query = '''
+RETURN {
+  corse_du_sud: IS_NIR("1 85 05 2A 123 456 33"),
+  haute_corse: IS_NIR("1 85 05 2B 123 456 60"),
+  haute_corse_wrong_key: IS_NIR("1 85 05 2B 123 456 33"),
+  lower_case: IS_NIR("1 85 05 2a 123 456 33")
+}
+'''
+result = '''
+{
+  "corse_du_sud": true,
+  "haute_corse": true,
+  "haute_corse_wrong_key": false,
+  "lower_case": true
+}
+'''
+
+[[examples]]
+title = "Why a number is refused"
+query = '''
+RETURN {
+  one_digit_wrong: IS_NIR("2 55 08 14 168 024 38"),
+  no_key: IS_NIR("2 55 08 14 168 025"),
+  dots: IS_NIR("2.55.08.14.168.025.38"),
+  first_digit_5: IS_NIR("5 55 08 14 168 025 82"),
+  as_a_number: IS_NIR(255081416802538)
+}
+'''
+result = '''
+{
+  "as_a_number": false,
+  "dots": false,
+  "first_digit_5": false,
+  "no_key": false,
+  "one_digit_wrong": false
+}
+'''
+
+[[examples]]
+title = "A right key is not enough"
+text = "Each of the three has the key of its thirteen digits. 13 is not a month. 20 and more stand for a month the birth record does not give, and pass. There is no department 00."
+query = '''
+RETURN {
+  month_13: IS_NIR("2 55 13 14 168 025 21"),
+  month_20: IS_NIR("2 55 20 14 168 025 36"),
+  department_00: IS_NIR("2 55 08 00 168 025 28")
+}
+'''
+result = '''
+{"department_00": false, "month_13": false, "month_20": true}
+'''

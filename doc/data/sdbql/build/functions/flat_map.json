@@ -1,0 +1,139 @@
+{
+ "name": "FLAT_MAP",
+ "slug": "flat_map",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Calls a function on each element of an array and joins the arrays it returns into one.",
+ "summary_html": "Calls a function on each element of an array and joins the arrays it returns into one.",
+ "signatures": [
+  {
+   "text": "FLAT_MAP(array, function)",
+   "html": "<span class=\"sg-fn\">FLAT_MAP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"function\">function</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read."
+  },
+  {
+   "name": "function",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of one element, written <code>x -&gt; expression</code>. An array it returns is spliced into the result; any other value is appended."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Everything the function returned, with the arrays opened by one level. Empty when <code>array</code> is empty."
+ },
+ "description_html": "<p>Calls <code>function</code> on each element of <code>array</code>, in order, and puts the results end to end. When the function returns an array, its elements are appended one by one; any other value is appended as it is. Only that one level is opened: an array inside the returned array stays an array. The function is a lambda of one parameter, <code>x -&gt; expression</code>: see <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p>Use it when an element gives zero, one or several results: every line of several orders, every tag of several books. Returning <code>[]</code> for an element leaves it out, which makes <code>FLAT_MAP</code> a filter and a map in one pass.</p>\n<p><code>FLAT_MAP(array, x -&gt; x)</code> opens an array of arrays by one level, as <a class=\"ref\" href=\"/docs/sdbql/functions/flatten\"><code>FLATTEN</code></a> does. In a pipeline it reads <code>array |&gt; FLAT_MAP(x -&gt; x.items)</code>.</p>",
+ "notes_html": "<ul><li>A <code>null</code> returned by the function is appended as <code>null</code>, not skipped. Return <code>[]</code> to add nothing: <code>FLAT_MAP(docs, d -&gt; d.tags ?? [])</code>.</li><li><code>array</code> must be an array. <code>null</code> fails with <code>FLAT_MAP expects an array as first argument, got Null</code>.</li><li>The order is that of <code>array</code>, then that of each returned array. Nothing is deduplicated: wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a> for distinct values.</li><li>An error raised by the function fails the call.</li><li>Without a lambda the call fails with <code>Unknown function: FLAT_MAP</code>. To open nested arrays without a function, use <a class=\"ref\" href=\"/docs/sdbql/functions/flatten\"><code>FLATTEN</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Two results per element",
+   "text_html": "",
+   "query": "RETURN FLAT_MAP([1, 2, 3], x -> [x, x * 10])",
+   "bind": [],
+   "result": "[1, 10, 2, 20, 3, 30]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Every SKU a customer has ordered",
+   "text_html": "<p><code>mine</code> is the array of a customer's orders. Each order gives the SKUs of its lines; <code>FLAT_MAP</code> joins them and <code>UNIQUE</code> removes the repeats.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"ada\", \"emma\"]\n  SORT c._key\n  LET mine = (FOR o IN orders FILTER o.customer == c._key SORT o.placed_at RETURN o)\n  RETURN { customer: c._key, skus: UNIQUE(FLAT_MAP(mine, o -> o.items[*].sku)) }",
+   "bind": [],
+   "result": "[\n  {\n    \"customer\": \"ada\",\n    \"skus\": [\"dune\", \"foundation\", \"earthsea\", \"bookmark\", \"sapiens\"]\n  },\n  {\"customer\": \"emma\", \"skus\": [\"dune\", \"foundation\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "One entry per unit ordered",
+   "text_html": "<p>A line with a quantity of 2 gives two entries. The inner lambda reads <code>i</code>, the parameter of the outer one.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key IN [\"o1\", \"o7\"]\n  SORT o._key\n  RETURN { order: o._key, units: FLAT_MAP(o.items, i -> MAP(RANGE(1, i.qty), n -> i.sku)) }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o1\", \"units\": [\"dune\", \"foundation\", \"earthsea\", \"bookmark\"]},\n  {\"order\": \"o7\", \"units\": [\"dune\", \"dune\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "One level only, and values that are not arrays",
+   "text_html": "<p><code>[2]</code> stays nested in the first call. In the second, <code>1</code> and <code>null</code> are appended as they are.</p>",
+   "query": "RETURN [\n  FLAT_MAP([[1, [2]], [3]], x -> x),\n  FLAT_MAP([1, null, [2]], x -> x)\n]",
+   "bind": [],
+   "result": "[[1, [2], 3], [1, null, 2]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The tags of every customer, with and without a fallback",
+   "text_html": "<p>Farid's <code>tags</code> is <code>null</code>: without <code>?? []</code> it lands in the result.</p>",
+   "query": "LET tags = (FOR c IN customers SORT c._key RETURN c.tags)\nRETURN {\n  as_stored: FLAT_MAP(tags, t -> t),\n  with_fallback: FLAT_MAP(tags, t -> t ?? [])\n}",
+   "bind": [],
+   "result": "{\n  \"as_stored\": [\n    \"vip\",\n    \"newsletter\",\n    \"newsletter\",\n    \"vip\",\n    \"newsletter\",\n    \"student\",\n    null\n  ],\n  \"with_fallback\": [\n    \"vip\",\n    \"newsletter\",\n    \"newsletter\",\n    \"vip\",\n    \"newsletter\",\n    \"student\"\n  ]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MAP",
+   "href": "/docs/sdbql/functions/map",
+   "summary": "Returns a new array holding the result of a function for each element of an array.",
+   "summary_html": "Returns a new array holding the result of a function for each element of an array."
+  },
+  {
+   "name": "FLATTEN",
+   "href": "/docs/sdbql/functions/flatten",
+   "summary": "Replaces the arrays inside an array by their members, down to a given depth.",
+   "summary_html": "Replaces the arrays inside an array by their members, down to a given depth."
+  },
+  {
+   "name": "FILTER",
+   "href": "/docs/sdbql/functions/filter",
+   "summary": "Returns the elements of an array for which a function answers true.",
+   "summary_html": "Returns the elements of an array for which a function answers true."
+  },
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  }
+ ],
+ "prev": {
+  "name": "FIND_INDEX",
+  "href": "/docs/sdbql/functions/find_index"
+ },
+ "next": {
+  "name": "GROUP_BY",
+  "href": "/docs/sdbql/functions/group_by"
+ }
+}

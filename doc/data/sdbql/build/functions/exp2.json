@@ -1,0 +1,116 @@
+{
+ "name": "EXP2",
+ "slug": "exp2",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns 2 raised to the power of a number.",
+ "summary_html": "Returns 2 raised to the power of a number.",
+ "signatures": [
+  {
+   "text": "EXP2(x)",
+   "html": "<span class=\"sg-fn\">EXP2</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"x\">x</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "x",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The exponent."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "2 to the power <code>x</code>, as a float. <code>null</code> when the result overflows."
+ },
+ "description_html": "<p>Returns 2 to the power <code>x</code>, as a float: <code>EXP2(10)</code> is <code>1024.0</code>. The exponent can be negative or fractional: <code>EXP2(-1)</code> is <code>0.5</code>. It gives the same value as <code>POW(2, x)</code> and undoes <a class=\"ref\" href=\"/docs/sdbql/functions/log2\"><code>LOG2</code></a>.</p>\n<p>Use it for anything that doubles at each step: retry delays, the bounds of buckets that grow by powers of two, sizes counted in binary units.</p>",
+ "notes_html": "<ul><li>The result overflows a float at <code>x = 1024</code> and is then <code>null</code>, not an error. Below about -1075 it is <code>0.0</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>EXP2: argument must be a number</code>.</li><li>The result is a float even for a whole power. When you need the integer, <code>BIT_SHIFT_LEFT(1, 10)</code> is <code>1024</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Powers of two",
+   "text_html": "",
+   "query": "RETURN [EXP2(10), EXP2(0.5), EXP2(-1)]",
+   "bind": [],
+   "result": "[1024.0, 1.4142135623730951, 0.5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Retry delays that double each time",
+   "text_html": "",
+   "query": "FOR attempt IN 0..5\n  RETURN { attempt, wait_ms: 100 * EXP2(attempt) }",
+   "bind": [],
+   "result": "[\n  {\"attempt\": 0, \"wait_ms\": 100.0},\n  {\"attempt\": 1, \"wait_ms\": 200.0},\n  {\"attempt\": 2, \"wait_ms\": 400.0},\n  {\"attempt\": 3, \"wait_ms\": 800.0},\n  {\"attempt\": 4, \"wait_ms\": 1600.0},\n  {\"attempt\": 5, \"wait_ms\": 3200.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Books by page count, in buckets that double",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/log2\"><code>LOG2</code></a> finds the bucket a page count falls in; <code>EXP2</code> turns the bucket number back into its bounds.</p>",
+   "query": "FOR b IN books\n  COLLECT bucket = FLOOR(LOG2(b.pages)) WITH COUNT INTO n\n  SORT bucket\n  RETURN { from: EXP2(bucket), below: EXP2(bucket + 1), books: n }",
+   "bind": [],
+   "result": "[\n  {\"below\": 256.0, \"books\": 2, \"from\": 128.0},\n  {\"below\": 512.0, \"books\": 4, \"from\": 256.0},\n  {\"below\": 1024.0, \"books\": 2, \"from\": 512.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Overflow gives null",
+   "text_html": "",
+   "query": "RETURN [EXP2(1023), EXP2(1024), EXP2(-1075)]",
+   "bind": [],
+   "result": "[8.98846567431158e+307, null, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LOG2",
+   "href": "/docs/sdbql/functions/log2",
+   "summary": "Returns the base-2 logarithm of a positive number.",
+   "summary_html": "Returns the base-2 logarithm of a positive number."
+  },
+  {
+   "name": "EXP",
+   "href": "/docs/sdbql/functions/exp",
+   "summary": "Returns e raised to the power of a number.",
+   "summary_html": "Returns e raised to the power of a number."
+  },
+  {
+   "name": "POW",
+   "href": "/docs/sdbql/functions/pow",
+   "summary": "Raises a number to a power, or returns null when the result is not a finite number.",
+   "summary_html": "Raises a number to a power, or returns <code>null</code> when the result is not a finite number."
+  },
+  {
+   "name": "BIT_SHIFT_LEFT",
+   "href": "/docs/sdbql/functions/bit_shift_left",
+   "summary": "Moves the bits of an integer to the left, which multiplies it by a power of two.",
+   "summary_html": "Moves the bits of an integer to the left, which multiplies it by a power of two."
+  }
+ ],
+ "prev": {
+  "name": "EXP",
+  "href": "/docs/sdbql/functions/exp"
+ },
+ "next": {
+  "name": "FLOOR",
+  "href": "/docs/sdbql/functions/floor"
+ }
+}

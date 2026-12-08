@@ -1,0 +1,152 @@
+{
+ "name": "NGRAM_POSITIONAL_SIMILARITY",
+ "slug": "ngram_positional_similarity",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": "1.2.1",
+ "summary": "Returns an n-gram similarity from 0 to 1 that also credits n-grams matching in part.",
+ "summary_html": "Returns an n-gram similarity from 0 to 1 that also credits n-grams matching in part.",
+ "signatures": [
+  {
+   "text": "NGRAM_POSITIONAL_SIMILARITY(input, target, ngramSize)",
+   "html": "<span class=\"sg-fn\">NGRAM_POSITIONAL_SIMILARITY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"input\">input</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"target\">target</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"ngramSize\">ngramSize</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "input",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first string."
+  },
+  {
+   "name": "target",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The string to compare it with."
+  },
+  {
+   "name": "ngramSize",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many characters an n-gram has. At least 1."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "A score from <code>0</code> to <code>1</code>. <code>null</code> when any argument is <code>null</code>."
+ },
+ "description_html": "<p>Cuts both strings into n-grams of <code>ngramSize</code> characters and lines them up in order, as <a class=\"ref\" href=\"/docs/sdbql/functions/ngram_similarity\"><code>NGRAM_SIMILARITY</code></a> does, with two differences. Two n-grams that are not equal still earn the share of positions where their characters agree: <code>abc</code> against <code>abd</code> is worth 2/3, not 0. And the total is divided by the larger of the two n-gram counts, not by the count of <code>target</code>.</p>\n<p>The result goes from <code>0</code> to <code>1</code>, higher is closer, and it is the same whichever string comes first. A wrong letter costs a fraction of each n-gram it touches, where it costs the whole n-gram in <a class=\"ref\" href=\"/docs/sdbql/functions/ngram_similarity\"><code>NGRAM_SIMILARITY</code></a>, so the score moves little with <code>ngramSize</code>. A short term inside a long text scores low, because the long text has many more n-grams.</p>\n<p>Use it to compare two whole values of about the same length, such as two names or two titles, when the differences are substituted letters: accents left out, a neighbouring key. To search for a term inside longer text, use <a class=\"ref\" href=\"/docs/sdbql/functions/ngram_similarity\"><code>NGRAM_SIMILARITY</code></a>. Nothing is normalised here either: lower-case both sides first.</p>",
+ "notes_html": "<ul><li><code>null</code> for any of the three arguments gives <code>null</code>.</li><li><code>input</code> or <code>target</code> that is not a string is an error: <code>NGRAM_POSITIONAL_SIMILARITY: argument 1 must be a string</code>.</li><li><code>ngramSize</code> is required and must be a number of 1 or more. A fraction is cut to its whole part. <code>0</code>, a negative number or a string fails with <code>ngramSize must be a positive integer</code>.</li><li>With <code>ngramSize</code> 1 an n-gram is one character and cannot match in part: the score is the one of <a class=\"ref\" href=\"/docs/sdbql/functions/ngram_similarity\"><code>NGRAM_SIMILARITY</code></a> when both strings have the same length.</li><li>A string shorter than <code>ngramSize</code> is taken as one n-gram. Two empty strings score <code>1</code>.</li><li>Inputs longer than 4096 characters are not compared: the answer is <code>1</code> when the two strings are identical and <code>0</code> otherwise.</li><li>The work grows with the product of the two lengths, and no index serves it.</li></ul>",
+ "examples": [
+  {
+   "title": "A name typed without its accents",
+   "text_html": "<p>Each accent sits in three trigrams. They keep two characters out of three, so the name still scores high.</p>",
+   "query": "RETURN NGRAM_POSITIONAL_SIMILARITY(\"Chloé Lefèvre\", \"Chloe Lefevre\", 3)",
+   "bind": [],
+   "result": "0.8181818181818182",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Against NGRAM_SIMILARITY, size by size",
+   "text_html": "<p>The plain score drops as the n-grams grow, since a wrong letter spoils each n-gram it is in. The positional score stays near 0.8.</p>",
+   "query": "FOR n IN 1..4\n  RETURN {\n    n,\n    plain: ROUND(NGRAM_SIMILARITY(\"Chloé Lefèvre\", \"Chloe Lefevre\", n), 2),\n    positional: ROUND(NGRAM_POSITIONAL_SIMILARITY(\"Chloé Lefèvre\", \"Chloe Lefevre\", n), 2)\n  }",
+   "bind": [],
+   "result": "[\n  {\"n\": 1, \"plain\": 0.85, \"positional\": 0.85},\n  {\"n\": 2, \"plain\": 0.67, \"positional\": 0.83},\n  {\"n\": 3, \"plain\": 0.45, \"positional\": 0.82},\n  {\"n\": 4, \"plain\": 0.2, \"positional\": 0.8}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Rank customers against a misspelled name",
+   "text_html": "<p>Unrelated names keep a score around 0.25 from letters that happen to line up. A threshold near 0.5 separates them from the match.</p>",
+   "query": "FOR c IN customers\n  LET score = NGRAM_POSITIONAL_SIMILARITY(LOWER(c.name), LOWER(@typed), 2)\n  SORT score DESC, c.name\n  LIMIT 3\n  RETURN { name: c.name, score: ROUND(score, 2) }",
+   "bind": [
+    {
+     "name": "typed",
+     "value": "\"Cloe Lefebvre\""
+    }
+   ],
+   "result": "[\n  {\"name\": \"Chloé Lefèvre\", \"score\": 0.71},\n  {\"name\": \"Ben Okafor\", \"score\": 0.25},\n  {\"name\": \"Dmitri Petrov\", \"score\": 0.25}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A short term inside a long text scores low",
+   "text_html": "<p>Both orders give the same number. <a class=\"ref\" href=\"/docs/sdbql/functions/ngram_similarity\"><code>NGRAM_SIMILARITY</code></a> answers 1 for the first pair.</p>",
+   "query": "RETURN [\n  NGRAM_POSITIONAL_SIMILARITY(\"a wizard of earthsea\", \"wizard\", 3),\n  NGRAM_POSITIONAL_SIMILARITY(\"wizard\", \"a wizard of earthsea\", 3)\n]",
+   "bind": [],
+   "result": "[0.2222222222222222, 0.2222222222222222]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null argument gives null",
+   "text_html": "",
+   "query": "RETURN NGRAM_POSITIONAL_SIMILARITY(null, \"Chloe Lefevre\", 3)",
+   "bind": [],
+   "result": "null",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "NGRAM_SIMILARITY",
+   "href": "/docs/sdbql/functions/ngram_similarity",
+   "summary": "Returns the share of the n-grams of target that are found, in the same order, in input.",
+   "summary_html": "Returns the share of the n-grams of <code>target</code> that are found, in the same order, in <code>input</code>."
+  },
+  {
+   "name": "NGRAM_MATCH",
+   "href": "/docs/sdbql/functions/ngram_match",
+   "summary": "Tells whether two strings share enough n-grams: whether their n-gram similarity reaches a threshold.",
+   "summary_html": "Tells whether two strings share enough n-grams: whether their n-gram similarity reaches a threshold."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "LEVENSHTEIN",
+   "href": "/docs/sdbql/functions/levenshtein",
+   "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+   "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": {
+  "name": "NGRAM_MATCH",
+  "href": "/docs/sdbql/functions/ngram_match"
+ },
+ "next": {
+  "name": "NGRAM_SIMILARITY",
+  "href": "/docs/sdbql/functions/ngram_similarity"
+ }
+}

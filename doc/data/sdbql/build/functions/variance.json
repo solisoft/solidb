@@ -1,0 +1,125 @@
+{
+ "name": "VARIANCE",
+ "slug": "variance",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the population variance of the numbers of an array or of the rows of a group.",
+ "summary_html": "Returns the population variance of the numbers of an array or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "VARIANCE(values)",
+   "html": "<span class=\"sg-fn\">VARIANCE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "VAR_POP",
+  "VARIANCE_POPULATION"
+ ],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The population variance, as a float. <code>null</code> when <code>values</code> holds no number."
+ },
+ "description_html": "<p>Returns the mean of the squared distances between the numbers in <code>values</code> and their mean. It is the square of <a class=\"ref\" href=\"/docs/sdbql/functions/stddev\"><code>STDDEV</code></a>, and so is expressed in the square of the values' unit: for a spread you can read next to the values, take <code>STDDEV</code>.</p>\n<p>This is the population formula, which divides by the count <code>n</code>. When the values are a sample of something larger, use <a class=\"ref\" href=\"/docs/sdbql/functions/variance_sample\"><code>VARIANCE_SAMPLE</code></a>, which divides by <code>n - 1</code>.</p>\n<p>Only numbers count: <code>null</code>, text and booleans are skipped. One number gives <code>0.0</code>; no number gives <code>null</code>. The result is always a float.</p>\n<p><code>VARIANCE</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>VARIANCE(array)</code>, on a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE v = VARIANCE(o.total)</code>, over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li>The function form takes an array and nothing else: <code>VARIANCE(null)</code> and <code>VARIANCE(5)</code> fail with <code>VARIANCE: not applicable to (…)</code>.</li><li><code>VARIANCE</code> is the population variance, as in AQL and MySQL. In PostgreSQL the function of that name is the sample variance: when porting a query from there, use <a class=\"ref\" href=\"/docs/sdbql/functions/variance_sample\"><code>VARIANCE_SAMPLE</code></a>.</li><li>There is no window form: <code>VARIANCE(x) OVER (…)</code> fails with <code>Unknown window function: VARIANCE</code>.</li><li>The result does not depend on the order of the values: it is computed from their exact sum and the exact sum of their squares, and rounded once.</li><li>When the squares of the values leave the range of a float, the result is <code>null</code>: <code>VARIANCE([1e200, -1e200])</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The variance of eight values",
+   "text_html": "<p>It is the square of their standard deviation.</p>",
+   "query": "RETURN [VARIANCE([2, 4, 4, 4, 5, 5, 7, 9]), STDDEV([2, 4, 4, 4, 5, 5, 7, 9])]",
+   "bind": [],
+   "result": "[4.0, 2.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Variance of the hourly visitors of each store",
+   "text_html": "<p>As an aggregate. The variance is in visitors squared, the deviation in visitors.</p>",
+   "query": "FOR f IN footfall\n  COLLECT store = f.store\n  AGGREGATE mean = AVG(f.visitors), variance = VARIANCE(f.visitors), deviation = STDDEV(f.visitors)\n  SORT store\n  RETURN { store, mean: ROUND(mean, 1), variance: ROUND(variance, 1), deviation: ROUND(deviation, 1) }",
+   "bind": [],
+   "result": "[\n  {\"deviation\": 6.7, \"mean\": 22.0, \"store\": \"lyon\", \"variance\": 44.4},\n  {\"deviation\": 9.2, \"mean\": 49.2, \"store\": \"paris\", \"variance\": 85.1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "The three names of the population variance",
+   "text_html": "",
+   "query": "RETURN [VARIANCE([1, 2, 3, 4, 5]), VAR_POP([1, 2, 3, 4, 5]), VARIANCE_POPULATION([1, 2, 3, 4, 5])]",
+   "bind": [],
+   "result": "[2.0, 2.0, 2.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One value, no value, and what is skipped",
+   "text_html": "",
+   "query": "RETURN [VARIANCE([7]), VARIANCE([]), VARIANCE([1, null, \"x\", 3])]",
+   "bind": [],
+   "result": "[0.0, null, 1.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not an array",
+   "text_html": "",
+   "query": "RETURN VARIANCE(5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: VARIANCE: not applicable to (number)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VARIANCE_SAMPLE",
+   "href": "/docs/sdbql/functions/variance_sample",
+   "summary": "Returns the sample variance of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the sample variance of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "STDDEV",
+   "href": "/docs/sdbql/functions/stddev",
+   "summary": "Returns the population standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population standard deviation of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  }
+ ],
+ "prev": {
+  "name": "T_TEST",
+  "href": "/docs/sdbql/functions/t_test"
+ },
+ "next": {
+  "name": "VARIANCE_SAMPLE",
+  "href": "/docs/sdbql/functions/variance_sample"
+ }
+}

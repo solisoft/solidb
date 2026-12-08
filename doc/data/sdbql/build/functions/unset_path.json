@@ -1,0 +1,134 @@
+{
+ "name": "UNSET_PATH",
+ "slug": "unset_path",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.2.2",
+ "summary": "Returns a copy of an object without the value at a nested path.",
+ "summary_html": "Returns a copy of an object without the value at a nested path.",
+ "signatures": [
+  {
+   "text": "UNSET_PATH(object, path)",
+   "html": "<span class=\"sg-fn\">UNSET_PATH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"path\">path</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to copy and change."
+  },
+  {
+   "name": "path",
+   "type": "string | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to remove: keys and array positions separated by dots, or an array of segments."
+  }
+ ],
+ "returns": {
+  "type": "object | array | null",
+  "desc_html": "The copy without that value, or <code>object</code> unchanged when the path does not exist. <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>object</code> with the key at <code>path</code> removed. The original is not changed. <code>path</code> is a dotted string like <a class=\"ref\" href=\"/docs/sdbql/functions/get\"><code>GET</code></a>'s (<code>\"address.zip\"</code>), or an array of segments (<code>[\"meta\", \"v1.2\"]</code>) for keys that hold a dot.</p>\n<p>When the last segment is a position in an array, that member is removed and the ones after it move down. A path that does not exist leaves the object as it is: there is no error.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/unset\"><code>UNSET</code></a> removes top-level keys, several at once. <a class=\"ref\" href=\"/docs/sdbql/functions/unset_recursive\"><code>UNSET_RECURSIVE</code></a> removes a key name wherever it appears. <code>UNSET_PATH</code> removes one value at one place.</p>",
+ "notes_html": "<ul><li>The parent stays, even when it is left empty: <code>UNSET_PATH({a: {b: 1}}, \"a.b\")</code> is <code>{a: {}}</code>.</li><li>A value that is not an object or an array comes back unchanged: <code>null</code> gives <code>null</code>, text gives the same text.</li><li>A string path is split at every dot, so it cannot name a key that holds one: pass an array of segments.</li><li>An empty path fails with <code>UNSET_PATH: path is empty</code>; a path that is neither a string nor an array with <code>UNSET_PATH: path must be a string or an array</code>.</li><li>In an <a href=\"/docs/sdbql/update\">UPDATE</a>, a nested object or an array of the patch replaces the stored one whole, so <code>UPDATE doc WITH { items: UNSET_PATH(doc.items, \"0\") }</code> stores the array without its first member.</li></ul>",
+ "examples": [
+  {
+   "title": "Remove a nested field",
+   "text_html": "",
+   "query": "RETURN UNSET_PATH({ name: \"Ada\", address: { city: \"Lyon\", zip: \"69002\" } }, \"address.zip\")",
+   "bind": [],
+   "result": "{\"address\": {\"city\": \"Lyon\"}, \"name\": \"Ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Remove the first line of an order in an UPDATE",
+   "text_html": "<p>The order had four lines. The three others move down.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o1\"\n  UPDATE o WITH { items: UNSET_PATH(o.items, \"0\") } IN orders\n  RETURN NEW.items[*].sku",
+   "bind": [],
+   "result": "[\n  [\"foundation\", \"earthsea\", \"bookmark\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A missing path, the last key of an object, a value that is not an object",
+   "text_html": "",
+   "query": "RETURN {\n  missing: UNSET_PATH({ a: { b: 1 } }, \"a.x\"),\n  last_key: UNSET_PATH({ a: { b: 1 } }, \"a.b\"),\n  of_null: UNSET_PATH(null, \"a\"),\n  of_text: UNSET_PATH(\"text\", \"a\")\n}",
+   "bind": [],
+   "result": "{\n  \"last_key\": {\"a\": {}},\n  \"missing\": {\"a\": {\"b\": 1}},\n  \"of_null\": null,\n  \"of_text\": \"text\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A key that holds a dot needs an array of segments",
+   "text_html": "<p>As text, <code>\"v1.2\"</code> is the key <code>2</code> inside <code>v1</code>. As one segment, it is the key <code>v1.2</code>.</p>",
+   "query": "LET doc = { \"v1.2\": 1, v1: { \"2\": 2 } }\nRETURN { dotted: UNSET_PATH(doc, \"v1.2\"), segments: UNSET_PATH(doc, [\"v1.2\"]) }",
+   "bind": [],
+   "result": "{\"dotted\": {\"v1\": {}, \"v1.2\": 1}, \"segments\": {\"v1\": {\"2\": 2}}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An empty path",
+   "text_html": "",
+   "query": "RETURN UNSET_PATH({ a: 1 }, \"\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UNSET_PATH: path is empty",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SET_PATH",
+   "href": "/docs/sdbql/functions/set_path",
+   "summary": "Returns a copy of an object with one nested value set, creating the levels that are missing.",
+   "summary_html": "Returns a copy of an object with one nested value set, creating the levels that are missing."
+  },
+  {
+   "name": "UNSET",
+   "href": "/docs/sdbql/functions/unset",
+   "summary": "Returns a copy of an object without the keys you name.",
+   "summary_html": "Returns a copy of an object without the keys you name."
+  },
+  {
+   "name": "UNSET_RECURSIVE",
+   "href": "/docs/sdbql/functions/unset_recursive",
+   "summary": "Removes the named keys wherever they appear in an object, at any depth.",
+   "summary_html": "Removes the named keys wherever they appear in an object, at any depth."
+  },
+  {
+   "name": "GET",
+   "href": "/docs/sdbql/functions/get",
+   "summary": "Reads a nested value by a dotted path, with a default for a path that leads nowhere.",
+   "summary_html": "Reads a nested value by a dotted path, with a default for a path that leads nowhere."
+  }
+ ],
+ "prev": {
+  "name": "UNSET",
+  "href": "/docs/sdbql/functions/unset"
+ },
+ "next": {
+  "name": "UNSET_RECURSIVE",
+  "href": "/docs/sdbql/functions/unset_recursive"
+ }
+}

@@ -1,0 +1,85 @@
+name = "RATE"
+category = "timeseries"
+signature = "RATE(series, interval)"
+summary = "Returns how fast a series changes between each point and the next, per second, per minute or any other interval."
+since = "1.0.0"
+see_also = ["DELTA", "PCT_CHANGE", "TIME_BUCKET", "RESAMPLE"]
+
+description = '''
+Returns one `{ t, v }` object per point after the first: `t` is the time of the point, `v` the change since the point before divided by the time between them, and scaled to `interval`. With `"1m"`, a counter that went from 100 to 160 in 30 seconds has a rate of `120.0` per minute.
+
+`series` is read as [[DELTA]] reads it: numbers, whose time is their position, or objects with a time in `t`, `ts` or `time` (milliseconds) and a value in `v` or `value`, put in time order first. `interval` is a whole number and a unit: `"ms"`, `"s"`, `"m"`, `"h"`, `"d"`, `"w"` or their long names (`"seconds"`, `"minutes"`…).
+
+Use it to turn a counter that only grows (requests served, bytes sent, kilometres driven) into a speed. A counter that resets gives a negative rate: unlike Prometheus' `rate()`, `RATE` does not detect resets.
+'''
+
+notes = '''
+- Two points at the same time have no rate: their `v` is `null`.
+- With bare numbers the time is the position, read as milliseconds: `RATE([1, 4, 9], "1s")` is a change per millisecond multiplied by 1000. Give real times as `{ t, v }`.
+- Months and years have no fixed length and are refused: `interval '1mo': months and years have no fixed length here; use days or weeks`.
+- `interval` must be text: `RATE(series, 1000)` fails with `RATE: interval must be a string`.
+- `null` items are skipped. An object whose value is `null` or missing fails with `time-series object needs numeric v/value`; a time written as text is not read and the position is used instead.
+- The rate is a float with all its digits (`0.15000000000000002`): round it with [[ROUND]] for display.
+'''
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Numbers, or objects with a time in `t`, `ts` or `time` (milliseconds) and a value in `v` or `value`."
+
+[[params]]
+name = "interval"
+type = "string"
+desc = "The time the rate is expressed per: `\"1s\"`, `\"1m\"`, `\"1h\"`, `\"1d\"`…"
+
+[returns]
+type = "array"
+desc = "`[{ t, v }, …]`, one per point after the first, in time order. `v` is `null` where two points share a time. `[]` for fewer than two points."
+
+[[examples]]
+title = "A counter read at uneven times, per minute"
+text = "The counter goes from 100 to 160 in 30 seconds, then is reset to 40."
+query = '''
+RETURN RATE([{ t: 0, v: 100 }, { t: 30000, v: 160 }, { t: 90000, v: 40 }], "1m")
+'''
+result = '''
+[{"t": 30000, "v": 120.0}, {"t": 90000, "v": -120.0}]
+'''
+
+[[examples]]
+title = "Change in visitors per minute"
+text = "The Paris store's hourly counts. Hour to hour, footfall grows by a fifth of a visitor per minute, then falls."
+query = '''
+LET series = (
+  FOR f IN footfall
+    FILTER f.store == "paris"
+    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors }
+)
+FOR r IN RATE(series, "1m")
+  RETURN { hour: DATE_FORMAT(r.t, "%H:%M"), per_minute: ROUND(r.v, 3) }
+'''
+result = '''
+[
+  {"hour": "10:00", "per_minute": 0.2},
+  {"hour": "11:00", "per_minute": 0.15},
+  {"hour": "12:00", "per_minute": -0.05},
+  {"hour": "13:00", "per_minute": -0.15},
+  {"hour": "14:00", "per_minute": -0.233}
+]
+'''
+
+[[examples]]
+title = "Two readings at the same instant"
+query = '''
+RETURN RATE([{ t: 0, v: 0 }, { t: 0, v: 5 }, { t: 2000, v: 9 }], "1s")
+'''
+result = '''
+[{"t": 0, "v": null}, {"t": 2000, "v": 2.0}]
+'''
+
+[[examples]]
+title = "A month is not a fixed interval"
+query = '''
+RETURN RATE([{ t: 0, v: 1 }, { t: 1000, v: 2 }], "1mo")
+'''
+error = "Query execution error: interval '1mo': months and years have no fixed length here; use days or weeks"

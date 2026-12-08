@@ -1,0 +1,126 @@
+name = "UNSET"
+category = "object"
+signatures = ["UNSET(object, key, …)", "UNSET(object, keys)"]
+summary = "Returns a copy of an object without the keys you name."
+see_also = ["KEEP", "UNSET_RECURSIVE", "UNSET_PATH", "REDACT", "MERGE"]
+
+description = '''
+Returns `object` minus the named top-level keys. The names are given one by one, as an array, or as any mix of both. A name the object does not have is ignored.
+
+Use it to return a document without its private fields, or without the system fields `_id`, `_rev`, `_created_at` and `_updated_at`. [[KEEP]] is the reverse: it names what to keep, which is the safer choice when new fields may be added to the documents later.
+
+Only the top level is touched. A key of the same name inside a nested object stays: [[UNSET_RECURSIVE]] removes a name at every depth, and [[UNSET_PATH]] removes one nested value.
+'''
+
+notes = '''
+- `null` for `object` gives `null`.
+- Anything else that is not an object, an array included, fails with `UNSET: first argument must be an object`.
+- A name that is not a string fails with `UNSET: attribute names must be strings or arrays of strings`. The check is there so that a mistyped call never removes nothing without saying so.
+- The stored document is not changed. To remove a field for good, [[replace]] the document with the result: `REPLACE doc WITH UNSET(doc, "phone") IN customers`. An [[update]] with `{ phone: null }` keeps the key, with the value `null`.
+'''
+
+[[params]]
+name = "object"
+type = "object | null"
+desc = "The object to copy from."
+
+[[params]]
+name = "key"
+type = "string"
+desc = "The name of a top-level key to leave out. Repeat for more."
+
+[[params]]
+name = "keys"
+type = "array"
+desc = "The names as an array of strings."
+
+[returns]
+type = "object | null"
+desc = "The object without the named keys. `null` when `object` is `null`."
+
+[[examples]]
+title = "A customer without contact details or system fields"
+query = '''
+FOR c IN customers
+  FILTER c._key == "ada"
+  RETURN UNSET(c, "_id", "_rev", "_created_at", "_updated_at", "email", "phone")
+'''
+result = '''
+[
+  {
+    "_key": "ada",
+    "age": 34,
+    "city": "Lyon",
+    "country": "FR",
+    "joined_at": "2023-03-14T09:30:00Z",
+    "name": "Ada Morel",
+    "tags": ["vip", "newsletter"],
+    "tier": "gold"
+  }
+]
+'''
+
+[[examples]]
+title = "Names as an array, mixed with single names"
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 2
+  RETURN UNSET(b, ["_id", "_rev", "_created_at", "_updated_at"], "description", "embedding", "tags")
+'''
+result = '''
+[
+  {
+    "_key": "cosmos",
+    "author": "Carl Sagan",
+    "genre": "science",
+    "pages": 365,
+    "price": 11.9,
+    "stock": 5,
+    "title": "Cosmos",
+    "year": 1980
+  },
+  {
+    "_key": "dune",
+    "author": "Frank Herbert",
+    "genre": "science fiction",
+    "pages": 612,
+    "price": 12.9,
+    "stock": 14,
+    "title": "Dune",
+    "year": 1965
+  }
+]
+'''
+
+[[examples]]
+title = "Remove fields from a stored document"
+text = "`REPLACE` stores the document as `UNSET` returns it. `KEYS(…, true)` lists what is left, system fields aside."
+query = '''
+FOR c IN customers
+  FILTER c._key == "ada"
+  REPLACE c WITH UNSET(c, "phone", "tags") IN customers
+  RETURN KEYS(NEW, true)
+'''
+result = '''
+[
+  ["age", "city", "country", "email", "joined_at", "name", "tier"]
+]
+'''
+
+[[examples]]
+title = "Only the top level"
+text = "The `password` inside `profile` is still there."
+query = '''
+RETURN UNSET({ user: "ada", password: "x", profile: { password: "y", city: "Lyon" } }, "password")
+'''
+result = '''
+{"profile": {"city": "Lyon", "password": "y"}, "user": "ada"}
+'''
+
+[[examples]]
+title = "A name that is not text"
+query = '''
+RETURN UNSET({ a: 1 }, 1)
+'''
+error = "Query execution error: UNSET: attribute names must be strings or arrays of strings"

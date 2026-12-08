@@ -1,0 +1,76 @@
+name = "RESAMPLE"
+category = "timeseries"
+signature = "RESAMPLE(series, interval)"
+summary = "Downsamples a series into fixed intervals, with the last value and the average of each interval."
+since = "1.0.0"
+see_also = ["TIME_BUCKET", "FILL", "MOVING_AVG", "LTTB"]
+
+description = '''
+Cuts the time into intervals of `interval`, counted from the Unix epoch, and returns one `{ t, v, avg }` object for each interval that holds at least one point: `t` is the start of the interval in milliseconds, `v` the last value in it, `avg` the average of its values.
+
+`series` is read as [[DELTA]] reads it: numbers, whose time is their position, or objects with a time in `t`, `ts` or `time` (milliseconds) and a value in `v` or `value`, put in time order first. `interval` is a whole number and a unit: `"ms"`, `"s"`, `"m"`, `"h"`, `"d"`, `"w"` or their long names.
+
+`RESAMPLE` works on an array already in memory: a series built in the query, or the points of one device. To aggregate the rows of a collection per interval with any aggregate (sum, count, maximum), group them with `COLLECT bucket = TIME_BUCKET(…)` instead: see [[TIME_BUCKET]] and [[collect]].
+'''
+
+notes = '''
+- An interval with no point gives no object: the result has holes where the series had none. Fill them by building the timeline and calling [[FILL]].
+- Intervals are aligned on the epoch in UTC: `"3h"` starts at 00:00, 03:00, 06:00 UTC, `"1d"` at midnight UTC. There is no time zone or origin, as [[TIME_BUCKET]] has.
+- Months and years are refused: `interval '1mo': months and years have no fixed length here; use days or weeks`. `interval` must be text.
+- `v` and `avg` are floats. `null` items are skipped; an object whose value is `null` or missing fails with `time-series object needs numeric v/value`.
+- A time written as text is not read: the point's position is used instead. Convert dates with [[DATE_TIMESTAMP]].
+'''
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Numbers, or objects with a time in `t`, `ts` or `time` (milliseconds) and a value in `v` or `value`."
+
+[[params]]
+name = "interval"
+type = "string"
+desc = "The width of an interval: `\"30s\"`, `\"5m\"`, `\"1h\"`, `\"1d\"`…"
+
+[returns]
+type = "array"
+desc = "`[{ t, v, avg }, …]` in time order, one per interval that holds a point. `[]` for an empty series."
+
+[[examples]]
+title = "Readings at uneven times, per minute"
+text = "No reading falls between 2 and 3 minutes: that minute is missing from the result."
+query = '''
+RETURN RESAMPLE([{ t: 0, v: 1 }, { t: 20000, v: 3 }, { t: 70000, v: 8 }, { t: 200000, v: 2 }], "1m")
+'''
+result = '''
+[
+  {"avg": 2.0, "t": 0, "v": 3.0},
+  {"avg": 8.0, "t": 60000, "v": 8.0},
+  {"avg": 2.0, "t": 180000, "v": 2.0}
+]
+'''
+
+[[examples]]
+title = "Paris footfall in three-hour blocks"
+text = "Hourly counts from 09:00 to 14:00 fall in two blocks, 09:00 to 12:00 and 12:00 to 15:00. `v` is the last hour's count, `avg` the average of the block."
+query = '''
+LET series = (
+  FOR f IN footfall
+    FILTER f.store == "paris"
+    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors }
+)
+FOR b IN RESAMPLE(series, "3h")
+  RETURN { from: DATE_ISO8601(b.t), last: b.v, avg: ROUND(b.avg, 1) }
+'''
+result = '''
+[
+  {"avg": 51.0, "from": "2024-12-06T09:00:00.000Z", "last": 61.0},
+  {"avg": 47.3, "from": "2024-12-06T12:00:00.000Z", "last": 35.0}
+]
+'''
+
+[[examples]]
+title = "A month has no fixed length"
+query = '''
+RETURN RESAMPLE([1, 2, 3], "1mo")
+'''
+error = "Query execution error: interval '1mo': months and years have no fixed length here; use days or weeks"

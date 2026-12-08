@@ -1,0 +1,142 @@
+{
+ "name": "PHRASE",
+ "slug": "phrase",
+ "category": "search",
+ "category_title": "Full-text search",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns true when the words appear in text one after the other, ignoring case, punctuation and a few stop words.",
+ "summary_html": "Returns true when the words appear in <code>text</code> one after the other, ignoring case, punctuation and a few stop words.",
+ "signatures": [
+  {
+   "text": "PHRASE(text, words…)",
+   "html": "<span class=\"sg-fn\">PHRASE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"words\">words</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to look in."
+  },
+  {
+   "name": "words",
+   "type": "string | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The phrase, as one string, several strings or an array of strings."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when the phrase occurs in <code>text</code>."
+ },
+ "description_html": "<p>Splits <code>text</code> and the <code>words</code> into words as <a class=\"ref\" href=\"/docs/sdbql/functions/tokens\"><code>TOKENS</code></a> does (lowercase, cut at punctuation, without the stop words <code>a</code>, <code>an</code>, <code>the</code>, <code>and</code>, <code>or</code>, <code>of</code>, <code>to</code>, <code>in</code>), then returns <code>true</code> when the words of <code>words</code> occur in <code>text</code> in that order and next to each other.</p>\n<p>Because stop words are removed from both sides, they do not count as gaps: <code>\"fall galactic\"</code> is found in <em>the fall of a galactic empire</em>. Several <code>words</code> arguments, or an array, are joined into one phrase: <code>PHRASE(t, \"galactic\", \"empire\")</code> is <code>PHRASE(t, \"galactic empire\")</code>.</p>\n<p>It works anywhere a boolean does, in <a href=\"/docs/sdbql/filter\">FILTER</a> as well as in a <a href=\"/docs/sdbql/search\">SEARCH</a> clause, where a match scores 1 and <a class=\"ref\" href=\"/docs/sdbql/functions/boost\"><code>BOOST</code></a> can weigh it. It reads the text in memory and needs no index; to find a phrase through a fulltext index, use <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a> with its <code>phrase</code> option.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string is treated as empty: the result is <code>false</code>, unless the phrase is empty.</li><li>An empty phrase, or one made only of stop words, matches every text: <code>PHRASE(\"a b\", \"\")</code> is <code>true</code>.</li><li>Non-text items of <code>words</code> are skipped.</li><li>Fewer than two arguments fail with <code>PHRASE requires 2+ argument(s)</code>.</li><li>Words are compared exactly after lowercasing: no stemming, accents count.</li></ul>",
+ "examples": [
+  {
+   "title": "Stop words are not gaps",
+   "text_html": "",
+   "query": "RETURN [\n  PHRASE(\"The fall of a galactic empire\", \"fall galactic\"),\n  PHRASE(\"The fall of a galactic empire\", \"Galactic\", \"EMPIRE\"),\n  PHRASE(\"The fall of a galactic empire\", \"empire galactic\")\n]",
+   "bind": [],
+   "result": "[true, true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "In a SEARCH clause",
+   "text_html": "<p>A match scores 1 for <a class=\"ref\" href=\"/docs/sdbql/functions/search_score\"><code>SEARCH_SCORE</code></a>.</p>",
+   "query": "FOR b IN books\n  SEARCH PHRASE(b.description, \"galactic empire\")\n  RETURN { title: b.title, score: SEARCH_SCORE() }",
+   "bind": [],
+   "result": "[\n  {\"score\": 1.0, \"title\": \"Foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "As a filter",
+   "text_html": "",
+   "query": "FOR b IN books\n  FILTER PHRASE(b.description, [\"space\", \"time\"])\n  RETURN b.title",
+   "bind": [],
+   "result": "[\"Cosmos\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Empty phrase, missing text",
+   "text_html": "",
+   "query": "RETURN [PHRASE(\"Dune\", \"\"), PHRASE(null, \"Dune\")]",
+   "bind": [],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "No phrase at all",
+   "text_html": "",
+   "query": "RETURN PHRASE(\"The fall of a galactic empire\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: PHRASE requires 2+ argument(s)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TOKENS",
+   "href": "/docs/sdbql/functions/tokens",
+   "summary": "Splits text into lowercase words and drops a few English stop words, as PHRASE compares them.",
+   "summary_html": "Splits text into lowercase words and drops a few English stop words, as PHRASE compares them."
+  },
+  {
+   "name": "BOOST",
+   "href": "/docs/sdbql/functions/boost",
+   "summary": "Turns a condition or a score into a weighted number, to add up several criteria in a SEARCH clause.",
+   "summary_html": "Turns a condition or a score into a weighted number, to add up several criteria in a SEARCH clause."
+  },
+  {
+   "name": "SEARCH_SCORE",
+   "href": "/docs/sdbql/functions/search_score",
+   "summary": "Returns the score that the SEARCH clause gave the current row, or 0 outside one.",
+   "summary_html": "Returns the score that the SEARCH clause gave the current row, or 0 outside one."
+  },
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  },
+  {
+   "name": "CONTAINS",
+   "href": "/docs/sdbql/functions/contains",
+   "summary": "Tells whether a text holds another text, or an array holds a value.",
+   "summary_html": "Tells whether a text holds another text, or an array holds a value."
+  }
+ ],
+ "prev": {
+  "name": "HYBRID_SEARCH",
+  "href": "/docs/sdbql/functions/hybrid_search"
+ },
+ "next": {
+  "name": "RERANK",
+  "href": "/docs/sdbql/functions/rerank"
+ }
+}

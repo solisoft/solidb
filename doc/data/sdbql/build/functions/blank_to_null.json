@@ -1,0 +1,109 @@
+{
+ "name": "BLANK_TO_NULL",
+ "slug": "blank_to_null",
+ "category": "logic",
+ "category_title": "Conditions and null handling",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns null for text that is empty or holds only whitespace, and any other value unchanged.",
+ "summary_html": "Returns null for text that is empty or holds only whitespace, and any other value unchanged.",
+ "signatures": [
+  {
+   "text": "BLANK_TO_NULL(value)",
+   "html": "<span class=\"sg-fn\">BLANK_TO_NULL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to clean."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "<code>null</code> when <code>value</code> is blank text or <code>null</code>; <code>value</code> unchanged otherwise."
+ },
+ "description_html": "<p>Turns <code>\"\"</code>, <code>\"  \"</code>, a tab or a line break into <code>null</code>. Any other value comes back as it is: text that holds something is not trimmed, and <code>[]</code>, <code>{}</code>, <code>0</code> and <code>false</code> are left alone.</p>\n<p>Put it where blank text should count as missing: before <a class=\"ref\" href=\"/docs/sdbql/functions/coalesce\"><code>COALESCE</code></a> (<code>COALESCE(BLANK_TO_NULL(x), default)</code>), or before an <a href=\"/docs/sdbql/insert\">INSERT</a> or <a href=\"/docs/sdbql/update\">UPDATE</a> that should store <code>null</code> rather than <code>\"\"</code>.</p>\n<p>How it compares with its neighbours:</p>\n<table><thead><tr><th><code>value</code></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/is_blank\"><code>IS_BLANK</code></a></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/is_empty\"><code>IS_EMPTY</code></a></th><th><code>BLANK_TO_NULL</code></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/coalesce_empty\"><code>COALESCE_EMPTY</code></a><code>(value, \"-\")</code></th></tr></thead><tbody><tr><td><code>null</code></td><td><code>true</code></td><td><code>true</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>\"\"</code></td><td><code>true</code></td><td><code>true</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>\"   \"</code></td><td><code>true</code></td><td><code>false</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>[]</code>, <code>{}</code></td><td><code>false</code></td><td><code>true</code></td><td>unchanged</td><td><code>\"-\"</code></td></tr><tr><td><code>0</code>, <code>false</code></td><td><code>false</code></td><td><code>false</code></td><td>unchanged</td><td>unchanged</td></tr></tbody></table>",
+ "notes_html": "<ul><li>Whitespace is Unicode whitespace: spaces, tabs, line breaks, the no-break space.</li><li>Text with content keeps its spaces: <code>BLANK_TO_NULL(\" a \")</code> is <code>\" a \"</code>. Apply <a class=\"ref\" href=\"/docs/sdbql/functions/trim\"><code>TRIM</code></a> as well to clean it.</li><li>Exactly one argument: <code>BLANK_TO_NULL()</code> fails with <code>BLANK_TO_NULL requires 1 argument</code>.</li><li>To turn another placeholder into <code>null</code>, such as <code>\"n/a\"</code> or <code>0</code>, use <a class=\"ref\" href=\"/docs/sdbql/functions/nullif\"><code>NULLIF</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "The same inputs through the four functions",
+   "text_html": "<p>Each row is <code>[value, IS_BLANK, IS_EMPTY, BLANK_TO_NULL, COALESCE_EMPTY(value, \"-\")]</code>.</p>",
+   "query": "FOR v IN [null, \"\", \"   \", \"a\", 0, false, [], {}]\n  RETURN [v, IS_BLANK(v), IS_EMPTY(v), BLANK_TO_NULL(v), COALESCE_EMPTY(v, \"-\")]",
+   "bind": [],
+   "result": "[\n  [null, true, true, null, \"-\"],\n  [\"\", true, true, null, \"-\"],\n  [\"   \", true, false, null, \"-\"],\n  [\"a\", false, false, \"a\", \"a\"],\n  [0, false, false, 0, 0],\n  [false, false, false, false, false],\n  [[], false, true, [], \"-\"],\n  [{}, false, true, {}, \"-\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Clean a form before storing it",
+   "text_html": "<p>Blank fields become <code>null</code>; the others are trimmed.</p>",
+   "query": "LET form = {name: \" Ann \", phone: \"  \", city: \"\"}\nRETURN {\n  name: BLANK_TO_NULL(TRIM(form.name)),\n  phone: BLANK_TO_NULL(TRIM(form.phone)),\n  city: BLANK_TO_NULL(TRIM(form.city))\n}",
+   "bind": [],
+   "result": "{\"city\": null, \"name\": \"Ann\", \"phone\": null}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Blank text falls back",
+   "text_html": "",
+   "query": "FOR v IN [\"Lyon\", \"   \", null]\n  RETURN COALESCE(BLANK_TO_NULL(v), \"unknown\")",
+   "bind": [],
+   "result": "[\"Lyon\", \"unknown\", \"unknown\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  },
+  {
+   "name": "COALESCE_EMPTY",
+   "href": "/docs/sdbql/functions/coalesce_empty",
+   "summary": "Returns the first argument that holds something: not null, not blank text, not an empty array or object.",
+   "summary_html": "Returns the first argument that holds something: not null, not blank text, not an empty array or object."
+  },
+  {
+   "name": "IS_BLANK",
+   "href": "/docs/sdbql/functions/is_blank",
+   "summary": "Returns true for null and for text that is empty or holds only whitespace.",
+   "summary_html": "Returns true for null and for text that is empty or holds only whitespace."
+  },
+  {
+   "name": "NULLIF",
+   "href": "/docs/sdbql/functions/nullif",
+   "summary": "Returns null when the value equals sentinel, and the value otherwise.",
+   "summary_html": "Returns null when the value equals <code>sentinel</code>, and the value otherwise."
+  },
+  {
+   "name": "TRIM",
+   "href": "/docs/sdbql/functions/trim",
+   "summary": "Removes whitespace, or the characters you name, from both ends of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from both ends of a text."
+  }
+ ],
+ "prev": {
+  "name": "ASSERT",
+  "href": "/docs/sdbql/functions/assert"
+ },
+ "next": {
+  "name": "COALESCE",
+  "href": "/docs/sdbql/functions/coalesce"
+ }
+}

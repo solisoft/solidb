@@ -1,0 +1,144 @@
+{
+ "name": "BIT_XOR",
+ "slug": "bit_xor",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the bits set in exactly one of two integers, or in an odd number of the integers of a group.",
+ "summary_html": "Returns the bits set in exactly one of two integers, or in an odd number of the integers of a group.",
+ "signatures": [
+  {
+   "text": "BIT_XOR(a, b)",
+   "html": "<span class=\"sg-fn\">BIT_XOR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "BIT_XOR(value)",
+   "html": "<span class=\"sg-fn\">BIT_XOR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An integer."
+  },
+  {
+   "name": "b",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A second integer."
+  },
+  {
+   "name": "value",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "In the aggregate form, an expression evaluated on each row of the group."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "An integer holding the bits on which the operands differ. <code>null</code> as described in the notes."
+ },
+ "description_html": "<p>Combines integers bit by bit: a bit of the result is 1 where the operands differ. <code>BIT_XOR(12, 10)</code> is <code>6</code>, because 1100 and 1010 differ on the bits worth 4 and 2.</p>\n<p>Applying the same value twice undoes it: <code>BIT_XOR(BIT_XOR(x, k), k)</code> is <code>x</code>, and <code>BIT_XOR(x, x)</code> is <code>0</code>.</p>\n<p><code>BIT_XOR</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>BIT_XOR(a, b)</code>, with exactly two integers.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE odd = BIT_XOR(r.n)</code> combines the expression over the rows of each group. A bit ends up set when an odd number of rows have it, so values that come in pairs cancel out. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>With flags packed into one number, it flips a flag (<code>BIT_XOR(perms, 2)</code> turns the flag worth 2 on if it was off, off if it was on) and it shows which flags differ between two masks.</p>",
+ "notes_html": "<ul><li>The function returns <code>null</code> when either argument is <code>null</code>.</li><li>The aggregate skips <code>null</code> rows. A group with no integer at all gives <code>null</code>.</li><li>The function fails on a fraction or on text: <code>BIT_XOR: arguments must be integers</code>. The aggregate does not fail: one row holding a fraction, text or a boolean makes the result of its group <code>null</code>.</li><li>A float with no fractional part, such as <code>6.0</code>, is read as the integer in both forms.</li><li>The function takes two arguments, no more: a third fails with <code>BIT_XOR requires 2 arguments</code>. Nest the calls, or fold an array with <a class=\"ref\" href=\"/docs/sdbql/functions/reduce\"><code>REDUCE</code></a>.</li><li>The aggregate does not depend on the order of the rows.</li><li>There is no window form: <code>BIT_XOR(x) OVER (…)</code> fails with <code>Unknown window function: BIT_XOR</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The bits on which two numbers differ",
+   "text_html": "<p>12 is 1100 in binary and 10 is 1010. They differ on the bits worth 4 and 2.</p>",
+   "query": "RETURN BIT_XOR(12, 10)",
+   "bind": [],
+   "result": "6",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Flip a flag",
+   "text_html": "<p>Permissions kept as one number: 1 to read, 2 to write, 4 to administer. The write bit is turned off where it was on, and on where it was off.</p>",
+   "query": "LET staff = [\n  { name: \"Ada\", perms: 7 },\n  { name: \"Dmitri\", perms: 5 }\n]\nFOR s IN staff\n  RETURN { name: s.name, before: s.perms, after: BIT_XOR(s.perms, 2) }",
+   "bind": [],
+   "result": "[\n  {\"after\": 5, \"before\": 7, \"name\": \"Ada\"},\n  {\"after\": 7, \"before\": 5, \"name\": \"Dmitri\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Which flags changed between two masks",
+   "text_html": "<p>From <code>5</code> (read, administer) to <code>6</code> (write, administer): the read and write bits changed, <code>1 + 2</code>.</p>",
+   "query": "RETURN BIT_XOR(5, 6)",
+   "bind": [],
+   "result": "3",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "As an aggregate: the value that has no pair",
+   "text_html": "<p>Badge numbers scanned at a door, once on the way in and once on the way out. Pairs cancel out, and what remains is the badge that was scanned only once.</p>",
+   "query": "FOR badge IN [1041, 2077, 1041, 3310, 2077]\n  COLLECT AGGREGATE still_inside = BIT_XOR(badge)\n  RETURN still_inside",
+   "bind": [],
+   "result": "[3310]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Applied twice it gives the value back, and null gives null",
+   "text_html": "",
+   "query": "RETURN [BIT_XOR(BIT_XOR(42, 99), 99), BIT_XOR(5, 5), BIT_XOR(5, null)]",
+   "bind": [],
+   "result": "[42, 0, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BIT_AND",
+   "href": "/docs/sdbql/functions/bit_and",
+   "summary": "Returns the bits set in both of two integers, or in every integer of a group.",
+   "summary_html": "Returns the bits set in both of two integers, or in every integer of a group."
+  },
+  {
+   "name": "BIT_OR",
+   "href": "/docs/sdbql/functions/bit_or",
+   "summary": "Returns the bits set in either of two integers, or in any integer of a group.",
+   "summary_html": "Returns the bits set in either of two integers, or in any integer of a group."
+  },
+  {
+   "name": "BIT_NOT",
+   "href": "/docs/sdbql/functions/bit_not",
+   "summary": "Flips every bit of an integer.",
+   "summary_html": "Flips every bit of an integer."
+  },
+  {
+   "name": "REDUCE",
+   "href": "/docs/sdbql/functions/reduce",
+   "summary": "Folds an array into one value by applying a function to an accumulator and each element in turn.",
+   "summary_html": "Folds an array into one value by applying a function to an accumulator and each element in turn."
+  }
+ ],
+ "prev": {
+  "name": "BIT_SHIFT_RIGHT",
+  "href": "/docs/sdbql/functions/bit_shift_right"
+ },
+ "next": {
+  "name": "CBRT",
+  "href": "/docs/sdbql/functions/cbrt"
+ }
+}

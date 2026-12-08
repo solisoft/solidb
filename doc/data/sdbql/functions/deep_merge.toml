@@ -1,0 +1,98 @@
+name = "DEEP_MERGE"
+category = "object"
+signatures = ["DEEP_MERGE(object, …)", "DEEP_MERGE(objects)"]
+summary = "Merges objects into one, merging nested objects key by key instead of replacing them."
+aliases = ["MERGE_RECURSIVE"]
+since = "1.0.0"
+see_also = ["MERGE", "MERGE_PATCH", "SET_PATH", "JSON_PATCH"]
+
+description = '''
+Returns one object built from every argument, like [[MERGE]], with one difference: when a key holds an object on both sides, the two objects are merged in turn, at any depth. `DEEP_MERGE({a: {x: 1}}, {a: {y: 2}})` is `{a: {x: 1, y: 2}}`, where `MERGE` gives `{a: {y: 2}}`.
+
+Only objects are merged. Everywhere else the later value replaces the earlier one: an array replaces an array (the two are not concatenated), a number replaces an object, an object replaces a number, and `null` replaces anything.
+
+Called with one array, it merges the objects of that array. Reach for it to apply a partial settings object over defaults, or to add a field inside a nested object without writing the whole object again. `MERGE_RECURSIVE` is the same function under its AQL name.
+'''
+
+notes = '''
+- A `null` argument is skipped, and `DEEP_MERGE(null)` is `{}`.
+- Any other value that is not an object fails the query with `DEEP_MERGE: all arguments must be objects`.
+- A `null` inside a later object is kept as a value: `DEEP_MERGE({a: {x: 1}}, {a: null})` is `{a: null}`. To remove keys with a patch, use [[MERGE_PATCH]].
+- Arrays are never merged member by member. To change one member of an array, use [[SET_PATH]].
+- The arguments are not changed, and the keys of the result are in alphabetical order at every level.
+'''
+
+[[params]]
+name = "object"
+type = "object | null"
+desc = "An object to merge. Later arguments override earlier ones, nested objects are merged. `null` is skipped."
+
+[[params]]
+name = "objects"
+type = "array"
+desc = "An array of objects, merged in order as if they had been passed one by one."
+
+[returns]
+type = "object"
+desc = "The merged object. `{}` when every argument is `null` or the array is empty. Never `null`."
+
+[[examples]]
+title = "User settings over defaults"
+text = "The user chose a colour only. `MERGE` loses the default font, `DEEP_MERGE` keeps it."
+query = '''
+LET defaults = { lang: "en", theme: { color: "blue", font: "serif" } }
+LET chosen = { theme: { color: "red" } }
+RETURN { merge: MERGE(defaults, chosen), deep_merge: DEEP_MERGE(defaults, chosen) }
+'''
+result = '''
+{
+  "deep_merge": {"lang": "en", "theme": {"color": "red", "font": "serif"}},
+  "merge": {"lang": "en", "theme": {"color": "red"}}
+}
+'''
+
+[[examples]]
+title = "Add a field inside a nested object of a document"
+text = "The store keeps its coordinates and gains a `floor`."
+query = '''
+FOR s IN stores
+  FILTER s._key == "lyon"
+  RETURN DEEP_MERGE(KEEP(s, "name", "location"), { location: { floor: 2 } })
+'''
+result = '''
+[
+  {
+    "location": {"floor": 2, "lat": 45.7578, "lon": 4.832},
+    "name": "Lyon Bellecour"
+  }
+]
+'''
+
+[[examples]]
+title = "Arrays are replaced, and null is a value"
+text = "`tags` is the second array, not the two joined, and `zip` is `null`, not removed."
+query = '''
+RETURN DEEP_MERGE(
+  { tags: ["a", "b"], address: { city: "Lyon", zip: "69002" } },
+  { tags: ["c"], address: { zip: null } }
+)
+'''
+result = '''
+{"address": {"city": "Lyon", "zip": null}, "tags": ["c"]}
+'''
+
+[[examples]]
+title = "One array of objects, under the AQL name"
+query = '''
+RETURN MERGE_RECURSIVE([{ a: { x: 1 } }, { a: { y: 2 } }, { a: { x: 3 } }])
+'''
+result = '''
+{"a": {"x": 3, "y": 2}}
+'''
+
+[[examples]]
+title = "A value that is not an object"
+query = '''
+RETURN DEEP_MERGE({ a: 1 }, 5)
+'''
+error = "Query execution error: DEEP_MERGE: all arguments must be objects"

@@ -1,0 +1,76 @@
+name = "HIGHLIGHT"
+category = "search"
+signature = "HIGHLIGHT(text, terms)"
+summary = "Wraps every occurrence of the given terms in `<b>` tags and escapes the rest of the text for HTML."
+see_also = ["SNIPPET", "FULLTEXT", "SEARCH_INDEX", "SANITIZE"]
+
+description = '''
+Returns `text` as HTML, with each occurrence of a term of `terms` wrapped in `<b>…</b>`. Matching ignores case, and the text inside the tags keeps its own case. Everything else is escaped (`&`, `<`, `>`, `"`, `'`), so the result can go into a page as it is.
+
+Terms are found anywhere, not only as whole words: `the` is highlighted inside `other`. Where two terms could match at the same place, the longer one wins. The tags are always `<b>` and `</b>`; there is no option to change them.
+
+Pass it the `matched` words of a [[FULLTEXT]] hit, or the `terms` of a [[SEARCH_INDEX]] hit, to show why a document was found; combine it with [[SNIPPET]] to highlight only a passage.
+'''
+
+notes = '''
+- `text` that is `null`, a number or anything but a string gives `null`.
+- `terms` that is `null`, missing, or not a string or an array leaves the text unhighlighted but still escaped. Empty strings and non-text items of the array are skipped.
+- A near-miss that `FULLTEXT` counted (Sapiens' *empires* for the query *empire*) is highlighted only where the query word occurs inside it: `<b>empire</b>s`.
+- Since the result is HTML, render it as HTML: escaping it again shows the tags.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to highlight."
+
+[[params]]
+name = "terms"
+type = "string | array"
+desc = "One term, or an array of terms. Case is ignored."
+
+[returns]
+type = "string | null"
+desc = "The escaped text with the terms in `<b>` tags. `null` when `text` is not a string."
+
+[[examples]]
+title = "Two terms, any case"
+query = '''
+RETURN HIGHLIGHT("A journey through space and time", ["space", "TIME"])
+'''
+result = '''
+"A journey through <b>space</b> and <b>time</b>"
+'''
+
+[[examples]]
+title = "Show why each book was found"
+query = '''
+FOR h IN FULLTEXT("books", "description", "empire history")
+  RETURN HIGHLIGHT(h.doc.description, h.matched)
+'''
+result = '''
+[
+  "A <b>history</b> of ancient Rome: how a small village grew into an <b>empire</b>, and what its citizens thought of it.",
+  "A brief <b>history</b> of humankind, from the first tool makers to the <b>empire</b>s, money and science that shaped the modern world.",
+  "A mathematician predicts the fall of a galactic <b>empire</b> and founds a colony of scholars to shorten the dark age that follows."
+]
+'''
+
+[[examples]]
+title = "Inside words, and HTML in the text"
+text = "The term matches inside longer words, and the `&` and angle brackets of the text are escaped."
+query = '''
+RETURN [HIGHLIGHT("the other theme", "the"), HIGHLIGHT("Fish & <Chips>", "chips")]
+'''
+result = '''
+["<b>the</b> o<b>the</b>r <b>the</b>me", "Fish &amp; &lt;<b>Chips</b>&gt;"]
+'''
+
+[[examples]]
+title = "Not a string"
+query = '''
+RETURN [HIGHLIGHT(null, "x"), HIGHLIGHT(1965, "19"), HIGHLIGHT("Dune", null)]
+'''
+result = '''
+[null, null, "Dune"]
+'''

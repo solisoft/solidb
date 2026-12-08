@@ -1,0 +1,101 @@
+{
+ "name": "HEX_ENCODE",
+ "slug": "hex_encode",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Writes the UTF-8 bytes of a text as lower-case hexadecimal, two digits per byte.",
+ "summary_html": "Writes the UTF-8 bytes of a text as lower-case hexadecimal, two digits per byte.",
+ "signatures": [
+  {
+   "text": "HEX_ENCODE(value)",
+   "html": "<span class=\"sg-fn\">HEX_ENCODE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "TO_HEX"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to encode. Other values are turned into text first."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "Lower-case hexadecimal, two digits per byte. <code>null</code> when <code>value</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns each byte of the UTF-8 form of <code>value</code> as two hexadecimal digits in lower case, with no separator. ASCII characters take two digits, an accented letter four or more. <a class=\"ref\" href=\"/docs/sdbql/functions/hex_decode\"><code>HEX_DECODE</code></a> turns the result back into the text.</p>\n<p>Text is encoded as it is. Any other value is first turned into text: a number as <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> writes it, so <code>HEX_ENCODE(255)</code> is the hexadecimal of the text <code>\"255\"</code> (<code>323535</code>), not <code>ff</code>. It does not convert numbers to base 16.</p>\n<p>Use it to see the bytes of a text (a stray non-breaking space, a combining accent), or to pass text to a system that wants hexadecimal.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. The empty string gives <code>\"\"</code>.</li><li>Always lower case. Apply <a class=\"ref\" href=\"/docs/sdbql/functions/upper\"><code>UPPER</code></a> for upper-case digits.</li><li>To write a number in base 16, there is no function in this group; hashes such as <a class=\"ref\" href=\"/docs/sdbql/functions/crc32\"><code>CRC32</code></a> already return hexadecimal.</li><li><code>TO_HEX</code> is the same function under another name.</li></ul>",
+ "examples": [
+  {
+   "title": "Encode a text",
+   "text_html": "",
+   "query": "RETURN HEX_ENCODE(\"hi\")",
+   "bind": [],
+   "result": "\"6869\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "See the bytes of a name",
+   "text_html": "<p><code>é</code> takes two bytes in UTF-8, <code>c3a9</code>.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key == \"chloe\"\n  RETURN { name: c.name, bytes: HEX_ENCODE(c.name) }",
+   "bind": [],
+   "result": "[\n  {\"bytes\": \"43686c6fc3a9204c6566c3a8767265\", \"name\": \"Chloé Lefèvre\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A number is encoded as its text",
+   "text_html": "",
+   "query": "RETURN [HEX_ENCODE(255), HEX_ENCODE(\"\"), HEX_ENCODE(null)]",
+   "bind": [],
+   "result": "[\"323535\", \"\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "HEX_DECODE",
+   "href": "/docs/sdbql/functions/hex_decode",
+   "summary": "Reads hexadecimal text, two digits per byte, back into the UTF-8 text it encodes.",
+   "summary_html": "Reads hexadecimal text, two digits per byte, back into the UTF-8 text it encodes."
+  },
+  {
+   "name": "BASE64_ENCODE",
+   "href": "/docs/sdbql/functions/base64_encode",
+   "summary": "Encodes the UTF-8 bytes of a text in standard Base64, with padding.",
+   "summary_html": "Encodes the UTF-8 bytes of a text in standard Base64, with padding."
+  },
+  {
+   "name": "TO_STRING",
+   "href": "/docs/sdbql/functions/to_string",
+   "summary": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON.",
+   "summary_html": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON."
+  }
+ ],
+ "prev": {
+  "name": "HEX_DECODE",
+  "href": "/docs/sdbql/functions/hex_decode"
+ },
+ "next": {
+  "name": "HMAC_SHA256",
+  "href": "/docs/sdbql/functions/hmac_sha256"
+ }
+}

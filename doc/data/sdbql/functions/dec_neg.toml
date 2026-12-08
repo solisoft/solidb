@@ -1,0 +1,79 @@
+name = "DEC_NEG"
+category = "decimal"
+signature = "DEC_NEG(a)"
+summary = "Returns the opposite of a decimal written as text, as text."
+since = "3.3.0"
+see_also = ["DEC_ABS", "DEC_SUB", "DEC_SUM", "DEC_CMP"]
+
+description = '''
+Returns `a` with its sign changed, as text: a positive decimal becomes negative and a negative one positive. `a` is a decimal written as text (`"12.30"`) or an integer. The digits after the point are kept: `DEC_NEG("12.30")` is `"-12.30"`.
+
+Use it where an amount enters a total the other way round: a credit note, a refund, the debit side of a ledger. Once the amounts that count against a total are negated, [[DEC_ADD]] and [[DEC_SUM]] give the net.
+
+The unary minus is not a substitute: on text it converts to a float, and `-"12.30"` is the number `-12.3`.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A float is refused: `DEC_NEG(1.5)` fails with `1.5 is a float, which holds no exact decimal`. [[DEC_ADD]] lists the spellings read as a decimal.
+- The opposite of zero is written with a minus sign: `DEC_NEG("0.00")` is `"-0.00"` and `DEC_NEG(0)` is `"-0"`. It is still zero for every `DEC_` function: [[DEC_CMP]] finds it equal to `"0"`, and [[DEC_ROUND]] and [[DEC_FORMAT]] write it without the sign. Pass it through [[DEC_ROUND]] before showing it.
+- The result is text even when `a` is an integer: `DEC_NEG(3)` is `"-3"`.
+'''
+
+[[params]]
+name = "a"
+type = "string | number"
+desc = "A decimal: text such as `\"12.30\"`, or an integer."
+
+[returns]
+type = "string | null"
+desc = "The opposite of `a`, as text. `null` when `a` is `null`."
+
+[[examples]]
+title = "Change the sign"
+query = '''
+RETURN [DEC_NEG("12.30"), DEC_NEG("-0.5"), DEC_NEG(3), DEC_NEG(null)]
+'''
+result = '''
+["-12.30", "0.5", "-3", null]
+'''
+
+[[examples]]
+title = "A credit note for a cancelled order"
+query = '''
+FOR o IN orders
+  FILTER o.status == "cancelled"
+  RETURN { order: o._key, amount: o.amount, credit_note: DEC_NEG(o.amount) }
+'''
+result = '''
+[
+  {"amount": "16.50", "credit_note": "-16.50", "order": "o4"}
+]
+'''
+
+[[examples]]
+title = "Invoiced, credited, net"
+text = "Every order was invoiced; a cancelled one is credited back. [[DEC_SUM]] skips the `null` of the orders that have no credit note."
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE
+    invoiced = DEC_SUM(o.amount),
+    credited = DEC_SUM(o.status == "cancelled" ? DEC_NEG(o.amount) : null)
+  RETURN { invoiced, credited, net: DEC_ADD(invoiced, credited) }
+'''
+result = '''
+[
+  {"credited": "-16.50", "invoiced": "176.30", "net": "159.80"}
+]
+'''
+
+[[examples]]
+title = "The opposite of zero keeps a minus sign"
+text = "It compares equal to zero, and rounding writes it as zero."
+query = '''
+LET zero = DEC_NEG("0.00")
+RETURN { zero, equals_zero: DEC_CMP(zero, "0") == 0, rounded: DEC_ROUND(zero, 2) }
+'''
+result = '''
+{"equals_zero": true, "rounded": "0.00", "zero": "-0.00"}
+'''

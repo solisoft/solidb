@@ -1,0 +1,120 @@
+name = "JARO_WINKLER"
+category = "matching"
+signature = "JARO_WINKLER(text1, text2, prefix_weight?)"
+summary = "Returns how alike two short texts are, from 0 to 1, by the Jaro-Winkler measure: a typo costs little and a shared beginning counts for more."
+see_also = ["LEVENSHTEIN", "SIMILARITY", "FUZZY_MATCH", "NGRAM_SIMILARITY", "SOUNDEX", "UNACCENT"]
+
+description = '''
+Compares two texts character by character and returns a score from `0`, nothing in common, to `1`, equal. Higher is closer. The measure was made for names: a wrong letter, or two letters swapped, costs little, and two texts that start alike score higher than two that end alike.
+
+The score is built in two steps. The Jaro part counts the characters the two texts share at about the same place, and how many of them are in another order. Then, when that part is above `0.7`, each character of the common beginning, four at most, moves the score towards `1` by `prefix_weight` of what was missing. With the default of `0.1`, `MARTHA` and `MARHTA` go from `0.944` to `0.961`. A `prefix_weight` of `0` gives the plain Jaro score.
+
+Case and accents count: `Chloé` and `chloe` differ by two characters out of five. To compare what a person typed with what is stored, apply [[LOWER]] and [[UNACCENT]] to both sides first.
+
+Use it to rank candidates with [[sort]], or to match two lists of names; look at the scores your own data gives before choosing a threshold. [[LEVENSHTEIN]] counts edits and gives a distance, not a score. [[SIMILARITY]] compares trigrams and still recognises words in another order, which this measure does not. [[SOUNDEX]] and the other phonetic codes match names that sound alike.
+'''
+
+notes = '''
+- `null` for `text1` or `text2` gives `null`.
+- A `text1` or `text2` that is not a string fails with `JARO_WINKLER: the two arguments must be text`. Written directly in a [[filter]], the error is not reported: the row is dropped.
+- `prefix_weight` is a number from 0 to 0.25, and `null` means 0.1. Anything else fails with `JARO_WINKLER: the prefix weight is a number from 0 to 0.25`.
+- At 0.25, four characters in common at the start fill the whole gap: `JARO_WINKLER("MARTHA", "MARTXX", 0.25)` is `1` although the texts differ.
+- Two empty texts score `1`. An empty text against any other scores `0`.
+- The order of the two texts does not change the score.
+- Two characters match only when they stand no further apart than half the length of the longer text, less one. For texts of two or three characters that is no distance at all: `JARO_WINKLER("ab", "ba")` is `0`.
+- Words in another order score low: `"Ada Morel"` against `"Morel Ada"` is about `0.41`. Compare first names and last names separately, or use [[SIMILARITY]].
+- Characters are compared, not bytes: `é` is one character.
+- A text longer than 4096 characters fails with `JARO_WINKLER: compares texts of 4096 characters at most`. The time taken grows with the product of the two lengths.
+- No index serves it: it is computed for every row that reaches it.
+- The score is a float, with the noise floats have: `JARO_WINKLER("DWAYNE", "DUANE")` is `0.8400000000000001`. Round it with [[ROUND]] before showing it.
+'''
+
+[[params]]
+name = "text1"
+type = "string"
+desc = "The first text."
+
+[[params]]
+name = "text2"
+type = "string"
+desc = "The text to compare it with."
+
+[[params]]
+name = "prefix_weight"
+type = "number"
+optional = true
+default = "0.1"
+desc = "What each character of the common beginning adds, from 0 (none: the plain Jaro score) to 0.25."
+
+[returns]
+type = "number | null"
+desc = "A score from `0` (nothing in common) to `1` (equal). `null` when `text1` or `text2` is `null`."
+
+[[examples]]
+title = "Two letters swapped"
+query = '''
+RETURN JARO_WINKLER("MARTHA", "MARHTA")
+'''
+result = '''
+0.9611111111111111
+'''
+
+[[examples]]
+title = "What the common beginning is worth"
+text = "A wrong letter at the end of a name costs less than one at the start. The last two scores are those of `MARTHA` and `MARHTA` with no weight on the beginning, then with the largest one."
+query = '''
+RETURN [
+  JARO_WINKLER("Morel", "Morell"),
+  JARO_WINKLER("Morel", "Sorel"),
+  JARO_WINKLER("MARTHA", "MARHTA", 0),
+  JARO_WINKLER("MARTHA", "MARHTA", 0.25)
+]
+'''
+result = '''
+[
+  0.9666666666666667,
+  0.8666666666666667,
+  0.9444444444444445,
+  0.9861111111111112
+]
+'''
+
+[[examples]]
+title = "The customers closest to a name as it was typed"
+text = "Someone typed the name of Chloé Lefèvre without the `h`, without the accents and with a `b` too many. Both sides are lower-cased and stripped of accents before they are compared."
+query = '''
+FOR c IN customers
+  LET score = JARO_WINKLER(LOWER(UNACCENT(c.name)), LOWER(UNACCENT(@typed)))
+  SORT score DESC, c.name
+  LIMIT 3
+  RETURN { name: c.name, score: ROUND(score, 3) }
+'''
+bind = '{"typed": "Cloe Lefebvre"}'
+result = '''
+[
+  {"name": "Chloé Lefèvre", "score": 0.954},
+  {"name": "Ben Okafor", "score": 0.562},
+  {"name": "Ada Morel", "score": 0.513}
+]
+'''
+
+[[examples]]
+title = "Case, accents and the order of the words all count"
+text = "The first pair differs by a capital and an accent; lower-casing and [[UNACCENT]] bring it to 1. The measure does not recognise the two words of a name in the other order."
+query = '''
+RETURN [
+  JARO_WINKLER("Chloé", "chloe"),
+  JARO_WINKLER(LOWER(UNACCENT("Chloé")), "chloe"),
+  JARO_WINKLER("Ada Morel", "Morel Ada")
+]
+'''
+result = '''
+[0.7333333333333334, 1.0, 0.40740740740740744]
+'''
+
+[[examples]]
+title = "A prefix weight above 0.25"
+query = '''
+RETURN JARO_WINKLER("MARTHA", "MARHTA", 0.5)
+'''
+error = "Query execution error: JARO_WINKLER: the prefix weight is a number from 0 to 0.25"

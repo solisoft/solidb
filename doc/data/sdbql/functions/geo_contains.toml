@@ -1,0 +1,96 @@
+name = "GEO_CONTAINS"
+category = "geo"
+signature = "GEO_CONTAINS(outer, inner)"
+summary = "Tells whether the first geometry contains the whole of the second."
+since = "1.0.0"
+see_also = ["GEO_WITHIN", "GEO_INTERSECTS", "GEO_POLYGON", "GEO_EQUALS"]
+
+description = '''
+Returns `true` when every part of `inner` lies inside `outer` or on its edge. The container comes **first**: `GEO_CONTAINS(zone, s.location)` asks whether the zone holds the store. Written the other way round, a point never contains a polygon and the answer is `false`, with no error.
+
+Both arguments take any geometry: a point, a line, a polygon (holes are honoured: a point in a hole is outside) or their multi forms. A point is a `{lat, lon}` object, a GeoJSON Point, or a bare pair read **`[lon, lat]`**. A bare array of three or more positions is read as a polygon ring, two as a segment.
+
+The test is planar: edges are straight lines in longitude and latitude, not great circles, and a point on an edge counts as inside. For a point in a polygon it gives the same answer as [[GEO_WITHIN]] with the arguments swapped; `GEO_CONTAINS` also tests lines and polygons inside a polygon, and anything inside a line or a set of points.
+'''
+
+notes = '''
+- `null` for either argument gives `null`, which a `FILTER` treats as false.
+- A value that is not a geometry fails the query: `GEO_CONTAINS: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)`. Inside a `FILTER`, that error drops the row silently instead.
+- A point written `[lat, lon]` is read as another place: the answer is `false` where `true` was meant, with no error.
+- The geo index is **not** used: `FILTER GEO_CONTAINS(zone, s.location)` reads every document of the collection. To cut the candidates first, add a radius condition the index can serve, or start from [[NEAR]].
+- A line along the border of a polygon is contained; a line that leaves the polygon and comes back is not.
+- AQL's `GEO_CONTAINS` takes the same argument order, but tests on the sphere (S2), where edges are great circles.
+'''
+
+[[params]]
+name = "outer"
+type = "object | array"
+desc = "The container: a GeoJSON geometry, `{lat, lon}`, `[lon, lat]`, or a ring of `[lon, lat]` positions."
+
+[[params]]
+name = "inner"
+type = "object | array"
+desc = "What must be inside, in the same forms."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when `inner` lies entirely inside `outer` or on its edge. `null` when either is `null`."
+
+[[examples]]
+title = "Stores inside a region"
+text = "A box around France, longitude first in every pair."
+query = '''
+LET france = GEO_POLYGON([[[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1], [-5, 42.3]]])
+FOR s IN stores
+  FILTER GEO_CONTAINS(france, s.location)
+  SORT s.name
+  RETURN s.name
+'''
+result = '''
+["Lyon Bellecour", "Paris Marais"]
+'''
+
+[[examples]]
+title = "The container goes first"
+text = "Swapped, a point is asked whether it holds the polygon."
+query = '''
+LET square = GEO_POLYGON([[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]])
+RETURN { right: GEO_CONTAINS(square, [5, 5]), swapped: GEO_CONTAINS([5, 5], square) }
+'''
+result = '''
+{"right": true, "swapped": false}
+'''
+
+[[examples]]
+title = "Holes, edges and a line"
+query = '''
+LET donut = GEO_POLYGON([
+  [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
+  [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]
+])
+RETURN {
+  in_hole: GEO_CONTAINS(donut, [5, 5]),
+  on_edge: GEO_CONTAINS(donut, [0, 5]),
+  line_around_hole: GEO_CONTAINS(donut, GEO_LINESTRING([[1, 1], [9, 1]])),
+  line_over_hole: GEO_CONTAINS(donut, GEO_LINESTRING([[1, 5], [9, 5]]))
+}
+'''
+result = '''
+{
+  "in_hole": false,
+  "line_around_hole": true,
+  "line_over_hole": false,
+  "on_edge": true
+}
+'''
+
+[[examples]]
+title = "A point written latitude first"
+text = "Paris as `[lat, lon]` lands in the Indian Ocean off Somalia, outside the box."
+query = '''
+LET france = GEO_POLYGON([[[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1], [-5, 42.3]]])
+RETURN [GEO_CONTAINS(france, [2.3522, 48.8566]), GEO_CONTAINS(france, [48.8566, 2.3522])]
+'''
+result = '''
+[true, false]
+'''

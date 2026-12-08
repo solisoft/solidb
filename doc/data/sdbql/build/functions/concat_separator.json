@@ -1,0 +1,127 @@
+{
+ "name": "CONCAT_SEPARATOR",
+ "slug": "concat_separator",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Joins values into one text with a separator between them, leaving out null.",
+ "summary_html": "Joins values into one text with a separator between them, leaving out <code>null</code>.",
+ "signatures": [
+  {
+   "text": "CONCAT_SEPARATOR(separator, value…)",
+   "html": "<span class=\"sg-fn\">CONCAT_SEPARATOR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"separator\">separator</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "CONCAT_WS"
+ ],
+ "params": [
+  {
+   "name": "separator",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to write between two values."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A value to join: text, a number, a boolean, or an array whose members are joined one by one. Pass as many as needed."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The joined text. <code>null</code> when <code>separator</code> is <code>null</code>."
+ },
+ "description_html": "<p>Writes each value as text and joins them, with <code>separator</code> between one value and the next. A <code>null</code> value is left out together with its separator, so a missing field never leaves two separators in a row or one at the end. An array is spread: each of its members is joined as a value of its own.</p>\n<p>Use it for a contact line, a full name or any list of fields where some may be missing. <a class=\"ref\" href=\"/docs/sdbql/functions/concat\"><code>CONCAT</code></a> joins without a separator and never skips punctuation you wrote yourself; <a class=\"ref\" href=\"/docs/sdbql/functions/join\"><code>JOIN</code></a> joins the members of one array and keeps an empty place for each <code>null</code>.</p>",
+ "notes_html": "<ul><li>A <code>null</code> separator gives <code>null</code>. With no value at all, or only <code>null</code> values, the result is <code>\"\"</code>.</li><li>Only <code>null</code> is left out. An empty string is a value: <code>CONCAT_SEPARATOR(\"-\", \"a\", \"\", \"b\")</code> is <code>\"a--b\"</code>.</li><li>A separator that is not text is written as text: with <code>1</code>, the values are joined by <code>\"1\"</code>.</li><li>An array is spread one level deep. An array inside an array, or an object, is written as JSON.</li><li><code>CONCAT_WS</code> is the name MySQL and PostgreSQL give this function; it behaves the same there, <code>null</code> values left out.</li></ul>",
+ "examples": [
+  {
+   "title": "Join fields with a comma",
+   "text_html": "",
+   "query": "RETURN CONCAT_SEPARATOR(\", \", \"Lyon\", \"Rhône\", \"FR\")",
+   "bind": [],
+   "result": "\"Lyon, Rhône, FR\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A contact line where fields can be missing",
+   "text_html": "<p>Dmitri has no phone and Farid no email. Neither leaves an empty place between two bars.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"ada\", \"dmitri\", \"farid\"]\n  SORT c._key\n  RETURN CONCAT_SEPARATOR(\" | \", c.name, c.email, c.phone)",
+   "bind": [],
+   "result": "[\n  \"Ada Morel | ada@example.com | +33 6 12 34 56 78\",\n  \"Dmitri Petrov | dmitri@example.net\",\n  \"Farid Haddad | +33 1 44 55 66 77\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "An array is spread into its members",
+   "text_html": "<p>The genre is one value, the tags an array: every tag is joined as if it had been passed on its own.</p>",
+   "query": "FOR b IN books\n  SORT b.title\n  LIMIT 3\n  RETURN CONCAT_SEPARATOR(\" / \", b.genre, b.tags)",
+   "bind": [],
+   "result": "[\n  \"fantasy / classic / magic / coming of age\",\n  \"science / astronomy / classic\",\n  \"science fiction / classic / desert / politics\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "An empty string is kept, a null separator gives null",
+   "text_html": "",
+   "query": "RETURN [\n  CONCAT_SEPARATOR(\"-\", \"a\", null, \"b\"),\n  CONCAT_SEPARATOR(\"-\", \"a\", \"\", \"b\"),\n  CONCAT_SEPARATOR(null, \"a\", \"b\")\n]",
+   "bind": [],
+   "result": "[\"a-b\", \"a--b\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CONCAT",
+   "href": "/docs/sdbql/functions/concat",
+   "summary": "Joins any number of values into one text, end to end.",
+   "summary_html": "Joins any number of values into one text, end to end."
+  },
+  {
+   "name": "JOIN",
+   "href": "/docs/sdbql/functions/join",
+   "summary": "Joins the members of an array into one text, with a separator between them.",
+   "summary_html": "Joins the members of an array into one text, with a separator between them."
+  },
+  {
+   "name": "SPLIT",
+   "href": "/docs/sdbql/functions/split",
+   "summary": "Cuts text at every occurrence of a separator and returns the parts as an array.",
+   "summary_html": "Cuts text at every occurrence of a separator and returns the parts as an array."
+  },
+  {
+   "name": "COALESCE_EMPTY",
+   "href": "/docs/sdbql/functions/coalesce_empty",
+   "summary": "Returns the first argument that holds something: not null, not blank text, not an empty array or object.",
+   "summary_html": "Returns the first argument that holds something: not null, not blank text, not an empty array or object."
+  }
+ ],
+ "prev": {
+  "name": "CONCAT",
+  "href": "/docs/sdbql/functions/concat"
+ },
+ "next": {
+  "name": "CONTAINS",
+  "href": "/docs/sdbql/functions/contains"
+ }
+}

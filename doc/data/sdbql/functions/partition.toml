@@ -1,0 +1,112 @@
+name = "PARTITION"
+category = "lambda"
+signature = "PARTITION(array, predicate)"
+summary = "Splits an array in two: the elements that pass a test and those that fail it."
+since = "3.3.0"
+see_also = ["FILTER", "GROUP_BY", "SOME", "COUNT_BY"]
+
+description = '''
+Returns an object with two arrays: `pass`, the elements of `array` for which `predicate` is truthy, and `fail`, all the others. Every element lands on one side, and each side keeps the order of `array`. `predicate` is a lambda, `x -> condition`, or the path of an attribute as text, in which case the test is whether that attribute is truthy. See [[lambdas]] for the lambda form.
+
+It does in one pass what two [[FILTER]] calls with opposite conditions do in two. For more than two groups, use [[GROUP_BY]].
+
+`PARTITION BY` inside `OVER (…)` is something else: the clause that splits the rows of a window function. See [[window-functions]].
+'''
+
+notes = '''
+- `null`, `false`, `0` and `""` are falsy; anything else is truthy. With a path, an element that lacks the attribute goes to `fail`.
+- Both `pass` and `fail` are always there, as empty arrays when no element went to that side.
+- A `null` array gives `null` with a path. With a lambda the same call fails: `PARTITION expects an array as first argument, got Null`.
+- A first argument that is neither `null` nor an array fails with `PARTITION: the first argument must be an array`; a predicate that is neither text nor a lambda with `PARTITION: second argument must be an attribute path or a lambda`.
+- `predicate` is required: `PARTITION(arr)` fails with `PARTITION requires 2 arguments: array, an attribute path or a lambda`.
+- In a pipeline it reads `array |> PARTITION(x -> x > 2)`.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to split."
+
+[[params]]
+name = "predicate"
+type = "lambda | string"
+desc = "The test: a lambda `x -> condition`, or an attribute path as text whose value is read as true or false."
+
+[returns]
+type = "object | null"
+desc = "`{ pass, fail }`, two arrays in the order of `array`. `null` when `array` is `null` (path form)."
+
+[[examples]]
+title = "Even numbers on one side, odd on the other"
+query = '''
+RETURN PARTITION([1, 2, 3, 4, 5, 6], x -> x % 2 == 0)
+'''
+result = '''
+{"fail": [1, 3, 5], "pass": [2, 4, 6]}
+'''
+
+[[examples]]
+title = "The lines of an order at 10 and over, and the others"
+query = '''
+FOR o IN orders
+  FILTER o._key IN ["o1", "o3"]
+  SORT o._key
+  LET split = PARTITION(o.items, i -> i.price >= 10)
+  RETURN { order: o._key, ten_and_over: split.pass[*].sku, under_ten: split.fail[*].sku }
+'''
+result = '''
+[
+  {
+    "order": "o1",
+    "ten_and_over": ["dune"],
+    "under_ten": ["foundation", "earthsea", "bookmark"]
+  },
+  {"order": "o3", "ten_and_over": ["hobbit", "gene"], "under_ten": []}
+]
+'''
+
+[[examples]]
+title = "Books in stock and sold out, with a path"
+text = "The test is the `stock` attribute itself: `0` is falsy, any other number passes."
+query = '''
+LET titles = (FOR b IN books SORT b.title RETURN { title: b.title, stock: b.stock })
+LET split = PARTITION(titles, "stock")
+RETURN { in_stock: split.pass[*].title, sold_out: split.fail[*].title }
+'''
+result = '''
+{
+  "in_stock": [
+    "A Wizard of Earthsea",
+    "Cosmos",
+    "Dune",
+    "SPQR",
+    "Sapiens",
+    "The Hobbit"
+  ],
+  "sold_out": ["Foundation", "The Selfish Gene"]
+}
+'''
+
+[[examples]]
+title = "What a path reads as false"
+text = "`0` and a missing attribute fail; `true` and a text that is not empty pass."
+query = '''
+RETURN PARTITION(
+  [{ n: "a", on: true }, { n: "b", on: 0 }, { n: "c" }, { n: "d", on: "yes" }],
+  "on"
+)
+'''
+result = '''
+{
+  "fail": [{"n": "b", "on": 0}, {"n": "c"}],
+  "pass": [{"n": "a", "on": true}, {"n": "d", "on": "yes"}]
+}
+'''
+
+[[examples]]
+title = "A null array, with a lambda"
+text = "`PARTITION(null, \"on\")` returns `null`. The lambda form does not."
+query = '''
+RETURN PARTITION(null, x -> x > 1)
+'''
+error = "Query execution error: PARTITION expects an array as first argument, got Null"

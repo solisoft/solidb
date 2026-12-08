@@ -1,0 +1,139 @@
+name = "DATE_AGE"
+category = "date"
+signature = "DATE_AGE(start, at?, timezone?)"
+summary = "Returns the time between two dates as whole years, months and days, the way an age is counted."
+since = "3.3.0"
+see_also = ["DATE_DIFF", "HUMAN_TIME", "DATE_BUSINESS_DAYS", "DATE_ADD"]
+
+description = '''
+Returns an object `{years, months, days}`: how long it has been from `start` to `at`, or to today when `at` is left out. It answers "how old", "how long a customer", "how long until the contract ends" on the calendar, where [[DATE_DIFF]] gives one number in one unit.
+
+Only the days count, not the time of day. A month is complete on the same day of the month as `start`; when `start` is the 29th, 30th or 31st and a month is too short to have that day, it is complete on the first day of the following month, and that day counts as one day more. Someone born on 29 February turns one year older on 1 March in a year that has no 29 February.
+
+When `at` is before `start`, the three parts are negative. With a `timezone`, the day each date falls on is the day it is in that zone.
+'''
+
+notes = '''
+- `null` for `start` gives `null`. `null` for `at` is today.
+- A date written as a day alone, `"2008-03-15"`, is that day in any zone. A date with a time is first moved to `timezone`, which can change its day.
+- Without `at`, "today" is the current day in UTC, or in `timezone` when you give one. Around midnight the two differ, and so can the age.
+- Without `at` the answer depends on the clock. Over the HTTP API, an identical query sent again within a minute is answered from the query cache unless the request says `"cache": false`.
+- Read one part with a dot: `DATE_AGE(birth).years`. To test an age, compare the years: `DATE_AGE(u.birth_date).years >= 18`.
+- The parts are not a total: `months` goes from 0 to 11 and `days` is what remains after the whole months. For the total number of days or months, use [[DATE_DIFF]].
+- A date that cannot be read fails the query: `Invalid date string 'nope'`. A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.
+'''
+
+[[params]]
+name = "start"
+type = "string | number"
+desc = 'Where to count from: a birth, a signature, a first order. An ISO 8601 date (`"2024-03-10"`, `"2024-03-10T08:00:00Z"`) or a Unix timestamp in milliseconds.'
+
+[[params]]
+name = "at"
+type = "string | number"
+optional = true
+default = "today"
+desc = "The date to count to, in the same forms."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = 'An IANA time zone name, such as `"Europe/Paris"`: the zone in which the days are read.'
+
+[returns]
+type = "object | null"
+desc = "`{years, months, days}`, three whole numbers, all negative or zero when `at` is before `start`. `null` when `start` is `null`."
+
+[[examples]]
+title = "An age on a given day"
+query = '''
+RETURN DATE_AGE("1990-06-15", "2026-12-02")
+'''
+result = '''
+{"days": 17, "months": 5, "years": 36}
+'''
+
+[[examples]]
+title = "How long each customer has been a member"
+text = "Counted on 6 December 2024, so that the answer does not change."
+query = '''
+FOR c IN customers
+  SORT c.joined_at
+  LIMIT 3
+  LET member = DATE_AGE(c.joined_at, "2024-12-06")
+  RETURN { name: c.name, joined: LEFT(c.joined_at, 10), years: member.years, months: member.months, days: member.days }
+'''
+result = '''
+[
+  {
+    "days": 16,
+    "joined": "2022-11-20",
+    "months": 0,
+    "name": "Chloé Lefèvre",
+    "years": 2
+  },
+  {
+    "days": 22,
+    "joined": "2023-03-14",
+    "months": 8,
+    "name": "Ada Morel",
+    "years": 1
+  },
+  {
+    "days": 4,
+    "joined": "2023-07-02",
+    "months": 5,
+    "name": "Ben Okafor",
+    "years": 1
+  }
+]
+'''
+
+[[examples]]
+title = "Born on 29 February"
+text = "On 28 February 2025 the first year is not complete. It is on 1 March, which already counts one day more."
+query = '''
+RETURN {
+  feb_28: DATE_AGE("2024-02-29", "2025-02-28"),
+  mar_1: DATE_AGE("2024-02-29", "2025-03-01")
+}
+'''
+result = '''
+{
+  "feb_28": {"days": 30, "months": 11, "years": 0},
+  "mar_1": {"days": 1, "months": 0, "years": 1}
+}
+'''
+
+[[examples]]
+title = "Eighteen today, depending on where today is"
+text = "At 23:30 UTC on 14 March it is already 15 March in Paris, the birthday."
+query = '''
+LET at = "2026-03-14T23:30:00Z"
+RETURN {
+  utc: DATE_AGE("2008-03-15", at).years,
+  paris: DATE_AGE("2008-03-15", at, "Europe/Paris").years
+}
+'''
+result = '''
+{"paris": 18, "utc": 17}
+'''
+
+[[examples]]
+title = "Up to today"
+text = "Without `at` the count runs to the current day. The second value does not change any more: every customer of the sample shop joined over a year ago."
+query = '''
+RETURN {
+  since_2000: DATE_AGE("2000-01-01"),
+  members_for_a_year: LENGTH(FOR c IN customers FILTER DATE_AGE(c.joined_at).years >= 1 RETURN 1)
+}
+'''
+volatile = true
+result = '''
+{
+  "members_for_a_year": 6,
+  "since_2000": {"days": 4, "months": 11, "years": 26}
+}
+'''

@@ -1,0 +1,140 @@
+{
+ "name": "WEIGHTED_AVG",
+ "slug": "weighted_avg",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the mean of the numbers of an array, or of the rows of a group, each counted as many times as its weight.",
+ "summary_html": "Returns the mean of the numbers of an array, or of the rows of a group, each counted as many times as its weight.",
+ "signatures": [
+  {
+   "text": "WEIGHTED_AVG(values, weights)",
+   "html": "<span class=\"sg-fn\">WEIGHTED_AVG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"weights\">weights</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The values to average. In the aggregate form, an expression evaluated on each row instead, such as <code>i.price</code>."
+  },
+  {
+   "name": "weights",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The weight of each value: an array of the same length as <code>values</code>, paired with it by position. In the aggregate form, an expression evaluated on each row, such as <code>i.qty</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The weighted mean, as a float. <code>null</code> when an array is <code>null</code>, when no pair holds two numbers, or when the weights add up to zero."
+ },
+ "description_html": "<p>Divides the sum of each value times its weight by the sum of the weights: <code>Σ(value · weight) / Σweight</code>. The average price of the articles sold, weighted by the quantity of each line, is the price a buyer paid on average per article, where <a class=\"ref\" href=\"/docs/sdbql/functions/avg\"><code>AVG</code></a> of the prices counts each line once whatever its quantity.</p>\n<p>A pair counts only when both its value and its weight are numbers. A pair with <code>null</code>, text or a boolean on either side is skipped. The result is <code>null</code> when no pair is left or when the weights add up to zero. It is always a float.</p>\n<p><code>WEIGHTED_AVG</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>WEIGHTED_AVG(values, weights)</code>, on two arrays of the same length, paired by position.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE w = WEIGHTED_AVG(i.price, i.qty)</code>, two expressions evaluated on each row of the group: the value, then its weight. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li><code>null</code> in place of either array gives <code>null</code>. Any other value that is not an array fails with <code>WEIGHTED_AVG: expects two arrays of numbers, the values then their weights</code>.</li><li>Arrays of different lengths fail with <code>WEIGHTED_AVG: the two arrays must have the same length (1 and 2)</code>. Take both arrays from the same rows, <code>rows[*].price</code> and <code>rows[*].qty</code>, so that each value keeps its weight.</li><li>The function fails with one argument or three: <code>WEIGHTED_AVG requires 2 arguments: the values and their weights, two arrays of the same length</code>. The aggregate is refused with <code>The aggregate WEIGHTED_AVG takes two arguments</code>.</li><li>Weights are not checked for sign. A negative weight is used as it is, and can put the result outside the range of the values: <code>WEIGHTED_AVG([10, 20], [-1, 2])</code> is <code>30.0</code>.</li><li>Weights need not add up to 1: <code>[2, 1]</code> and <code>[0.5, 0.25]</code> give the same result.</li><li>The two sums are exact and the result is rounded once from them, so it does not depend on the order of the pairs: <code>WEIGHTED_AVG([0.1, 0.1, 0.1], [1, 1, 1])</code> is <code>0.1</code>.</li><li>The aggregate keeps two running sums for each group, not its rows.</li><li>For a series in time, where each value holds until the next reading, <a class=\"ref\" href=\"/docs/sdbql/functions/time_weighted_avg\"><code>TIME_WEIGHTED_AVG</code></a> computes the weights from the gaps between the readings.</li></ul>",
+ "examples": [
+  {
+   "title": "Two books at 10 and one at 4",
+   "text_html": "<p><code>(2 × 10 + 1 × 4) / 3</code>. The plain average of the two prices would be 7.</p>",
+   "query": "RETURN WEIGHTED_AVG([10, 4], [2, 1])",
+   "bind": [],
+   "result": "8.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The average price paid per article, store by store",
+   "text_html": "<p>As an aggregate over the order lines, each price weighted by its quantity. In Paris four copies of a book at 11.90 raise the weighted price above the plain average of the lines.</p>",
+   "query": "FOR o IN orders\n  FOR i IN o.items\n    COLLECT store = o.store\n    AGGREGATE per_article = WEIGHTED_AVG(i.price, i.qty), per_line = AVG(i.price), articles = SUM(i.qty)\n    SORT store\n    RETURN { store, articles, per_line: ROUND(per_line, 2), per_article: ROUND(per_article, 2) }",
+   "bind": [],
+   "result": "[\n  {\"articles\": 7, \"per_article\": 8.13, \"per_line\": 8.78, \"store\": \"berlin\"},\n  {\"articles\": 5, \"per_article\": 9.26, \"per_line\": 9.26, \"store\": \"lyon\"},\n  {\"articles\": 1, \"per_article\": 8.9, \"per_line\": 8.9, \"store\": \"madrid\"},\n  {\"articles\": 6, \"per_article\": 10.7, \"per_line\": 9.5, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Over all the lines, with the function form",
+   "text_html": "<p>Both arrays come from the rows of one subquery, so each price stays paired with its quantity.</p>",
+   "query": "LET lines = (FOR o IN orders FOR i IN o.items RETURN { price: i.price, qty: i.qty })\nRETURN ROUND(WEIGHTED_AVG(lines[*].price, lines[*].qty), 4)",
+   "bind": [],
+   "result": "9.2789",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Skipped pairs, and weights that add up to zero",
+   "text_html": "<p>The first call skips the pair whose value is <code>null</code>. In the second the weights cancel out; in the third nothing is left to average.</p>",
+   "query": "RETURN [\n  WEIGHTED_AVG([10, 4, null], [2, 1, 5]),\n  WEIGHTED_AVG([10, 20], [1, -1]),\n  WEIGHTED_AVG([], [])\n]",
+   "bind": [],
+   "result": "[8.0, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Arrays of different lengths",
+   "text_html": "",
+   "query": "RETURN WEIGHTED_AVG([10, 4], [2])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: WEIGHTED_AVG: the two arrays must have the same length (2 and 1)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "TIME_WEIGHTED_AVG",
+   "href": "/docs/sdbql/functions/time_weighted_avg",
+   "summary": "Returns the average of a series over time, each value weighted by how long it lasted.",
+   "summary_html": "Returns the average of a series over time, each value weighted by how long it lasted."
+  },
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "CORR",
+   "href": "/docs/sdbql/functions/corr",
+   "summary": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "VARIANCE_SAMPLE",
+  "href": "/docs/sdbql/functions/variance_sample"
+ },
+ "next": null
+}

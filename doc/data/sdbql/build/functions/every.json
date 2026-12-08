@@ -1,0 +1,158 @@
+{
+ "name": "EVERY",
+ "slug": "every",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Tells whether every element of an array passes a test, or whether a condition holds on every row of a group.",
+ "summary_html": "Tells whether every element of an array passes a test, or whether a condition holds on every row of a group.",
+ "signatures": [
+  {
+   "text": "EVERY(array, predicate)",
+   "html": "<span class=\"sg-fn\">EVERY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "EVERY(condition)",
+   "html": "<span class=\"sg-fn\">EVERY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Function form: the array to test."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "Function form: a function of one element, written <code>x -&gt; condition</code>."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Aggregate form: an expression evaluated on each row of the group and read as true or false."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "Function: <code>true</code> when every element passes or the array is empty. Aggregate: <code>true</code> when the condition holds on every row where it is not <code>null</code>; <code>null</code> when it is <code>null</code> on all of them."
+ },
+ "description_html": "<p><code>EVERY</code> is two things under one name, and where the call is written decides which one runs.</p>\n<ul><li><strong>Function</strong>: <code>EVERY(array, predicate)</code> is <a class=\"ref\" href=\"/docs/sdbql/functions/all\"><code>ALL</code></a> under another name. It returns <code>true</code> when <code>predicate</code> is truthy for every element of <code>array</code>, <code>false</code> at the first element for which it is not, and <code>true</code> for an empty array. The predicate is a lambda, <code>x -&gt; condition</code>: see <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</li><li><strong>Aggregate</strong>: in <code>COLLECT … AGGREGATE ok = EVERY(condition)</code> it is <a class=\"ref\" href=\"/docs/sdbql/functions/bool_and\"><code>BOOL_AND</code></a>. It returns <code>true</code> when <code>condition</code> is truthy on every row of the group. Rows where <code>condition</code> is <code>null</code> are skipped; a group with no other row gives <code>null</code>. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>Written directly after <code>AGGREGATE name =</code>, the call is the aggregate and takes one argument. Anywhere else it is the function and needs a lambda, including inside the argument of an aggregate: <code>EVERY(EVERY(o.items, i -&gt; i.qty == 1))</code> asks whether every order of the group has only single-unit lines.</p>",
+ "notes_html": "<ul><li>The two forms treat <code>null</code> differently. The function reads a <code>null</code> from the predicate as false: <code>EVERY([1, null], x -&gt; x)</code> is <code>false</code>. The aggregate skips the rows where the condition is <code>null</code>.</li><li><code>AGGREGATE ok = EVERY(o.items, i -&gt; …)</code> fails with <code>The aggregate EVERY takes one argument</code>. Nest the function inside the aggregate instead.</li><li>Outside <code>AGGREGATE</code>, a call without a lambda fails with <code>Unknown function: EVERY</code>.</li><li>In the function form <code>array</code> must be an array: <code>null</code> fails with <code>EVERY expects an array as first argument, got Null</code>. Write <code>EVERY(doc.tags ?? [], …)</code> for an attribute that may be missing.</li><li>There is no window form: <code>EVERY(…) OVER (…)</code> fails with <code>Unknown window function: EVERY</code>.</li><li>The aggregate arrived in 3.2.0.</li></ul>",
+ "examples": [
+  {
+   "title": "Are all the numbers even",
+   "text_html": "<p>All pass, one fails, and an empty array.</p>",
+   "query": "RETURN [\n  EVERY([2, 4, 6], x -> x % 2 == 0),\n  EVERY([2, 3], x -> x % 2 == 0),\n  EVERY([], x -> false)\n]",
+   "bind": [],
+   "result": "[true, false, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Books whose tags are all single words",
+   "text_html": "<p>The function form, on the <code>tags</code> array of each book. <em>A Wizard of Earthsea</em> is tagged <code>coming of age</code>.</p>",
+   "query": "FOR b IN books\n  SORT b.title\n  LIMIT 4\n  RETURN { title: b.title, one_word_tags: EVERY(b.tags, t -> NOT CONTAINS(t, \" \")) }",
+   "bind": [],
+   "result": "[\n  {\"one_word_tags\": false, \"title\": \"A Wizard of Earthsea\"},\n  {\"one_word_tags\": true, \"title\": \"Cosmos\"},\n  {\"one_word_tags\": true, \"title\": \"Dune\"},\n  {\"one_word_tags\": true, \"title\": \"Foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Customers whose orders are all paid",
+   "text_html": "<p>The aggregate form: one answer per group, from a condition evaluated on each order.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE all_paid = EVERY(o.status == \"paid\"), orders = COUNT()\n  SORT customer\n  RETURN { customer, orders, all_paid }",
+   "bind": [],
+   "result": "[\n  {\"all_paid\": false, \"customer\": \"ada\", \"orders\": 3},\n  {\"all_paid\": true, \"customer\": \"ben\", \"orders\": 2},\n  {\"all_paid\": false, \"customer\": \"chloe\", \"orders\": 2},\n  {\"all_paid\": false, \"customer\": \"dmitri\", \"orders\": 1},\n  {\"all_paid\": false, \"customer\": \"emma\", \"orders\": 2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Both forms in one expression",
+   "text_html": "<p>The inner call is the function: does this order hold single-unit lines only. The outer one is the aggregate: is that so for every order of the status.</p>",
+   "query": "FOR o IN orders\n  COLLECT status = o.status\n  AGGREGATE single_units = EVERY(EVERY(o.items, i -> i.qty == 1))\n  SORT status\n  RETURN { status, single_units }",
+   "bind": [],
+   "result": "[\n  {\"single_units\": true, \"status\": \"cancelled\"},\n  {\"single_units\": false, \"status\": \"paid\"},\n  {\"single_units\": true, \"status\": \"pending\"},\n  {\"single_units\": true, \"status\": \"shipped\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A lambda directly after AGGREGATE",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE ok = EVERY(o.items, i -> i.qty == 1)\n  RETURN ok",
+   "bind": [],
+   "result": "",
+   "error": "The aggregate EVERY takes one argument",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ALL",
+   "href": "/docs/sdbql/functions/all",
+   "summary": "Tells whether a function answers true for every element of an array.",
+   "summary_html": "Tells whether a function answers true for every element of an array."
+  },
+  {
+   "name": "BOOL_AND",
+   "href": "/docs/sdbql/functions/bool_and",
+   "summary": "Tells whether expr is truthy on every row of a group where it is not null.",
+   "summary_html": "Tells whether <code>expr</code> is truthy on every row of a group where it is not null."
+  },
+  {
+   "name": "SOME",
+   "href": "/docs/sdbql/functions/some",
+   "summary": "Tells whether a function answers true for at least one element of an array.",
+   "summary_html": "Tells whether a function answers true for at least one element of an array."
+  },
+  {
+   "name": "NONE",
+   "href": "/docs/sdbql/functions/none",
+   "summary": "Tells whether a function answers true for no element of an array.",
+   "summary_html": "Tells whether a function answers true for no element of an array."
+  },
+  {
+   "name": "BOOL_OR",
+   "href": "/docs/sdbql/functions/bool_or",
+   "summary": "Tells whether expr is truthy on at least one row of a group.",
+   "summary_html": "Tells whether <code>expr</code> is truthy on at least one row of a group."
+  }
+ ],
+ "prev": {
+  "name": "DROP_WHILE",
+  "href": "/docs/sdbql/functions/drop_while"
+ },
+ "next": {
+  "name": "FILTER",
+  "href": "/docs/sdbql/functions/filter"
+ }
+}

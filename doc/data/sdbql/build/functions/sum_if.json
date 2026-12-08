@@ -1,0 +1,111 @@
+{
+ "name": "SUM_IF",
+ "slug": "sum_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Adds up value over the rows of a group where a condition is truthy.",
+ "summary_html": "Adds up <code>value</code> over the rows of a group where a condition is truthy.",
+ "signatures": [
+  {
+   "text": "SUM_IF(value, condition)",
+   "html": "<span class=\"sg-fn\">SUM_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to add, read on each row. Only numbers count."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Read on the same row. The row is added when it is truthy."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The total of the rows that pass. <code>0</code> when none does."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE total = SUM_IF(value, condition)</code>, adds <code>value</code> over the rows of the group whose <code>condition</code> is truthy, as <a class=\"ref\" href=\"/docs/sdbql/functions/sum\"><code>SUM</code></a> would over those rows alone. The other rows are not seen at all. When no row passes, the total is <code>0</code>, not <code>null</code>.</p>\n<p>It puts several totals side by side in one <code>COLLECT</code>: the paid revenue next to the whole revenue of each store, where a <code>FILTER</code> before the <code>COLLECT</code> could keep only one of them.</p>\n<p>The sum follows <a class=\"ref\" href=\"/docs/sdbql/functions/sum\"><code>SUM</code></a>: integers add up to an integer, one float makes a float, and anything that is not a number (<code>null</code>, text, booleans) is skipped. Truthy follows the rules of <a href=\"/docs/sdbql/filter\">FILTER</a>: <code>false</code>, <code>0</code>, <code>\"\"</code> and <code>null</code> are false. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>SUM_IF</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: SUM_IF</code>, and there is no window form. Over an array, use <code>SUM(FILTER(arr, x -&gt; …))</code> or <a class=\"ref\" href=\"/docs/sdbql/functions/sum_by\"><code>SUM_BY</code></a>.</li><li>It takes exactly two arguments, both read on every row: <code>SUM_IF(o.total)</code> is refused with <code>The aggregate SUM_IF takes two arguments</code>.</li><li>The total is a binary float when the values are floats. For money kept as decimal text, use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum_if\"><code>DEC_SUM_IF</code></a>.</li><li><code>SUM(condition ? value : 0)</code> gives the same total. PostgreSQL writes it <code>SUM(value) FILTER (WHERE condition)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Paid revenue next to the whole revenue, per store",
+   "text_html": "<p>Madrid has no paid order: its paid total is <code>0</code>.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE revenue = SUM(o.total), paid = SUM_IF(o.total, o.status == \"paid\")\n  SORT store\n  RETURN { store, revenue, paid }",
+   "bind": [],
+   "result": "[\n  {\"paid\": 47.4, \"revenue\": 56.9, \"store\": \"berlin\"},\n  {\"paid\": 32.3, \"revenue\": 46.3, \"store\": \"lyon\"},\n  {\"paid\": 0, \"revenue\": 8.9, \"store\": \"madrid\"},\n  {\"paid\": 47.7, \"revenue\": 64.2, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Text is not a number",
+   "text_html": "<p><code>\"3\"</code> passes the condition but is not added, as in <a class=\"ref\" href=\"/docs/sdbql/functions/sum\"><code>SUM</code></a>.</p>",
+   "query": "FOR r IN [{ x: 2, ok: true }, { x: 2.5, ok: true }, { x: \"3\", ok: true }, { x: 10, ok: false }]\n  COLLECT AGGREGATE total = SUM_IF(r.x, r.ok)\n  RETURN total",
+   "bind": [],
+   "result": "[4.5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Two arguments, always",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE total = SUM_IF(o.total)\n  RETURN total",
+   "bind": [],
+   "result": "",
+   "error": "The aggregate SUM_IF takes two arguments",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "AVG_IF",
+   "href": "/docs/sdbql/functions/avg_if",
+   "summary": "Returns the mean of value over the rows of a group where a condition is truthy.",
+   "summary_html": "Returns the mean of <code>value</code> over the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "DEC_SUM_IF",
+   "href": "/docs/sdbql/functions/dec_sum_if",
+   "summary": "Adds up decimals written as text over the rows of a group where a condition is truthy, exactly.",
+   "summary_html": "Adds up decimals written as text over the rows of a group where a condition is truthy, exactly."
+  }
+ ],
+ "prev": {
+  "name": "STRING_AGG",
+  "href": "/docs/sdbql/functions/string_agg"
+ },
+ "next": null
+}

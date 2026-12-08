@@ -1,0 +1,128 @@
+{
+ "name": "VECTOR_SIMILARITY",
+ "slug": "vector_similarity",
+ "category": "vector",
+ "category_title": "Vectors",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions.",
+ "summary_html": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions.",
+ "signatures": [
+  {
+   "text": "VECTOR_SIMILARITY(a, b)",
+   "html": "<span class=\"sg-fn\">VECTOR_SIMILARITY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A vector: an array of numbers."
+  },
+  {
+   "name": "b",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A vector of the same length as <code>a</code>."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The cosine similarity, between -1 and 1 up to float rounding. Never <code>null</code>: a missing vector is an error."
+ },
+ "description_html": "<p>Returns the cosine of the angle between <code>a</code> and <code>b</code>: their dot product divided by the product of their lengths. Only the direction counts, so <code>[1, 2]</code> and <code>[2, 4]</code> are as similar as two vectors can be. The result lies between -1 and 1, higher meaning closer; this is the metric a <code>cosine</code> vector index ranks by, and the <code>score</code> <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a> reports on such an index.</p>\n<p>The arithmetic is done in single precision (32-bit floats), then widened to a double for the answer. Two consequences show in the examples: a vector compared with itself can come out a hair above 1 (<code>1.0000001192092896</code>) or below it, and decimals like <code>0.994</code> print with float noise. Round before you display a similarity, and clamp it with <code>CLAMP(s, -1, 1)</code> before you hand it to <a class=\"ref\" href=\"/docs/sdbql/functions/acos\"><code>ACOS</code></a>, which fails on anything past 1.</p>\n<p><code>VECTOR_SIMILARITY</code> compares two vectors you already have. Over a collection, <code>SORT VECTOR_SIMILARITY(d.embedding, @q) DESC</code> computes it for every document (a full scan, the index is not used); <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a> asks the vector index for the nearest ones instead.</p>",
+ "notes_html": "<ul><li><code>null</code>, a string or an object in place of a vector fails with <code>VECTOR_SIMILARITY must be an array</code>; a member that is not a number fails with <code>VECTOR_SIMILARITY must be an array of numbers</code>.</li><li>Vectors of different lengths fail: <code>VECTOR_SIMILARITY: vectors must have the same dimension (2 vs 3)</code>.</li><li>A zero vector, or two empty arrays, gives <code>0</code>, not an error.</li><li>An array of arrays is read as one vector, its members end to end (the form a multivector query takes): <code>[[1, 2], [3, 4]]</code> is compared as <code>[1, 2, 3, 4]</code>.</li><li>The cosine <em>distance</em> used by <a class=\"ref\" href=\"/docs/sdbql/functions/vector_distance\"><code>VECTOR_DISTANCE</code></a> with <code>\"cosine\"</code> and by the <code>&lt;=&gt;</code> operator is <code>1 - VECTOR_SIMILARITY(a, b)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Same direction, right angle, opposite",
+   "text_html": "",
+   "query": "RETURN [\n  VECTOR_SIMILARITY([1, 0], [0, 1]),\n  VECTOR_SIMILARITY([1, 0], [-1, 0]),\n  VECTOR_SIMILARITY([1, 2], [2, 4]),\n  VECTOR_SIMILARITY([0.9, 0.1, 0], [1, 0, 0])\n]",
+   "bind": [],
+   "result": "[0.0, -1.0, 1.0, 0.9938837289810181]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The books closest to Dune",
+   "text_html": "<p>Every book of the sample shop compared with Dune's embedding, rounded for display. This reads the whole collection; for a large one, ask the index with <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a>.</p>",
+   "query": "LET dune = DOCUMENT(\"books/dune\").embedding\nFOR b IN books\n  FILTER b._key != \"dune\"\n  LET similarity = VECTOR_SIMILARITY(dune, b.embedding)\n  SORT similarity DESC\n  LIMIT 3\n  RETURN { book: b.title, similarity: ROUND(similarity, 3) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"Foundation\", \"similarity\": 0.969},\n  {\"book\": \"Cosmos\", \"similarity\": 0.702},\n  {\"book\": \"The Selfish Gene\", \"similarity\": 0.508}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A vector against itself is not always exactly 1",
+   "text_html": "<p>Single-precision rounding: some stored embeddings come out just above 1, others just below.</p>",
+   "query": "FOR b IN books\n  FILTER b._key IN [\"cosmos\", \"dune\", \"foundation\"]\n  SORT b._key\n  RETURN { book: b._key, self: VECTOR_SIMILARITY(b.embedding, b.embedding) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"cosmos\", \"self\": 1.0000001192092896},\n  {\"book\": \"dune\", \"self\": 1.0},\n  {\"book\": \"foundation\", \"self\": 0.9999998807907104}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Vectors of different lengths",
+   "text_html": "",
+   "query": "RETURN VECTOR_SIMILARITY([1, 2], [1, 2, 3])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: VECTOR_SIMILARITY: vectors must have the same dimension (2 vs 3)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VECTOR_DISTANCE",
+   "href": "/docs/sdbql/functions/vector_distance",
+   "summary": "Returns the Euclidean distance, the cosine distance or the dot product of two vectors.",
+   "summary_html": "Returns the Euclidean distance, the cosine distance or the dot product of two vectors."
+  },
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  },
+  {
+   "name": "VECTOR_NORMALIZE",
+   "href": "/docs/sdbql/functions/vector_normalize",
+   "summary": "Scales a vector to length 1, keeping its direction.",
+   "summary_html": "Scales a vector to length 1, keeping its direction."
+  },
+  {
+   "name": "ACOS",
+   "href": "/docs/sdbql/functions/acos",
+   "summary": "Returns the angle, in radians, whose cosine is the given number.",
+   "summary_html": "Returns the angle, in radians, whose cosine is the given number."
+  },
+  {
+   "name": "CLAMP",
+   "href": "/docs/sdbql/functions/clamp",
+   "summary": "Limits a number to a range: below min it becomes min, above max it becomes max.",
+   "summary_html": "Limits a number to a range: below <code>min</code> it becomes <code>min</code>, above <code>max</code> it becomes <code>max</code>."
+  }
+ ],
+ "prev": {
+  "name": "VECTOR_SEARCH",
+  "href": "/docs/sdbql/functions/vector_search"
+ },
+ "next": null
+}

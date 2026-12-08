@@ -1,0 +1,129 @@
+{
+ "name": "INTERLEAVE",
+ "slug": "interleave",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Merges arrays into one by taking a member from each in turn.",
+ "summary_html": "Merges arrays into one by taking a member from each in turn.",
+ "signatures": [
+  {
+   "text": "INTERLEAVE(array, more…)",
+   "html": "<span class=\"sg-fn\">INTERLEAVE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"more\">more</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first array. Its first member opens the result."
+  },
+  {
+   "name": "more",
+   "type": "array",
+   "optional": true,
+   "default": null,
+   "desc_html": "Further arrays, visited in this order on every turn."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "A flat array holding every member of every argument. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns one flat array: the first member of every array, then the second member of every array, and so on. The arrays are visited in the order of the arguments.</p>\n<p>The arrays do not need the same length. One that has run out is skipped and the others carry on, so no member is dropped and nothing is padded: the result always has as many members as the arguments have together.</p>\n<p>Use it to alternate several sources in one list: a shelf that mixes genres, the results of two searches shown turn by turn. <a class=\"ref\" href=\"/docs/sdbql/functions/append\"><code>APPEND</code></a> puts the arrays one after the other instead. <a class=\"ref\" href=\"/docs/sdbql/functions/zip\"><code>ZIP</code></a> keeps each turn as a row of its own and stops at the end of the shortest array.</p>",
+ "notes_html": "<ul><li>Every argument must be an array. <code>null</code> is refused like any other value, with <code>INTERLEAVE: every argument must be an array</code>: give an attribute that may be missing a fallback, <code>doc.tags ?? []</code>.</li><li>A single array comes back as it is. No argument at all fails with <code>INTERLEAVE requires at least 1 array argument</code>.</li><li>An empty array among the arguments adds nothing and does not stop the others.</li><li>Members are copied as they are: nested arrays are not opened, and repeated values and <code>null</code> members stay.</li></ul>",
+ "examples": [
+  {
+   "title": "One from each, in turn",
+   "text_html": "",
+   "query": "RETURN INTERLEAVE([1, 2, 3], [\"a\", \"b\", \"c\"])",
+   "bind": [],
+   "result": "[1, \"a\", 2, \"b\", 3, \"c\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Arrays of unequal length",
+   "text_html": "<p>An array that has run out is skipped. <code>ZIP</code> on the same input stops at the shortest array and drops <code>2</code> and <code>3</code>.</p>",
+   "query": "RETURN {\n  interleave: INTERLEAVE([1, 2, 3], [\"a\"]),\n  zip_flattened: FLATTEN(ZIP([1, 2, 3], [\"a\"])),\n  three_arrays: INTERLEAVE([1, 1, 1], [2, 2], [3])\n}",
+   "bind": [],
+   "result": "{\n  \"interleave\": [1, \"a\", 2, 3],\n  \"three_arrays\": [1, 2, 3, 1, 2, 1],\n  \"zip_flattened\": [1, \"a\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A shelf that alternates genres",
+   "text_html": "",
+   "query": "LET fantasy = (FOR b IN books FILTER b.genre == \"fantasy\" SORT b.title RETURN b.title)\nLET history = (FOR b IN books FILTER b.genre == \"history\" SORT b.title RETURN b.title)\nLET science = (FOR b IN books FILTER b.genre == \"science\" SORT b.title RETURN b.title)\nRETURN INTERLEAVE(fantasy, history, science)",
+   "bind": [],
+   "result": "[\n  \"A Wizard of Earthsea\",\n  \"SPQR\",\n  \"Cosmos\",\n  \"The Hobbit\",\n  \"Sapiens\",\n  \"The Selfish Gene\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "null is not an empty array",
+   "text_html": "",
+   "query": "RETURN INTERLEAVE([1, 2], null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: INTERLEAVE: every argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ZIP",
+   "href": "/docs/sdbql/functions/zip",
+   "summary": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values.",
+   "summary_html": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values."
+  },
+  {
+   "name": "APPEND",
+   "href": "/docs/sdbql/functions/append",
+   "summary": "Adds the members of one or more arrays at the end of an array.",
+   "summary_html": "Adds the members of one or more arrays at the end of an array."
+  },
+  {
+   "name": "FLATTEN",
+   "href": "/docs/sdbql/functions/flatten",
+   "summary": "Replaces the arrays inside an array by their members, down to a given depth.",
+   "summary_html": "Replaces the arrays inside an array by their members, down to a given depth."
+  },
+  {
+   "name": "TRANSPOSE",
+   "href": "/docs/sdbql/functions/transpose",
+   "summary": "Swaps the rows and columns of an array of arrays.",
+   "summary_html": "Swaps the rows and columns of an array of arrays."
+  },
+  {
+   "name": "UNION",
+   "href": "/docs/sdbql/functions/union",
+   "summary": "Returns every different value found in any of several arrays.",
+   "summary_html": "Returns every different value found in any of several arrays."
+  }
+ ],
+ "prev": {
+  "name": "INDEX_OF",
+  "href": "/docs/sdbql/functions/index_of"
+ },
+ "next": {
+  "name": "INTERSECTION",
+  "href": "/docs/sdbql/functions/intersection"
+ }
+}

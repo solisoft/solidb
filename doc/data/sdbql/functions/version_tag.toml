@@ -1,0 +1,116 @@
+name = "VERSION_TAG"
+category = "database"
+signature = "VERSION_TAG(collection, name)"
+summary = "Returns the instant a versioned collection saved under a name, to read the collection or a document as they were then."
+since = "2.16.0"
+see_also = ["DOC_AS_OF", "SNAPSHOT_DIFF", "DOC_HISTORY", "TRY"]
+
+description = '''
+A versioned collection can give names to instants: `v1`, `before-migration`, `2024-closing`. `VERSION_TAG` returns the instant saved under `name`, as `{ micros, tag }`:
+
+```sdbql
+{ micros: 1796505008010340, tag: "v1" }
+```
+
+That object is an instant everywhere one is read, to the microsecond:
+
+```sdbql
+FOR p IN prices SYSTEM_TIME AS OF VERSION_TAG("prices", "v1") RETURN p
+RETURN DOC_AS_OF("prices", "dune", VERSION_TAG("prices", "v1"))
+RETURN SNAPSHOT_DIFF("prices", VERSION_TAG("prices", "v1"), DATE_NOW())
+```
+
+Names are given over HTTP, not in SDBQL: `POST /_api/database/{db}/collection/{name}/version-tags` with `{"name": "v1"}` names the present instant, and `"as_of"` (milliseconds, an RFC 3339 date or `{"micros": n}`) another one. `GET` on the same path lists the names, `DELETE …/version-tags/v1` removes one. The versions a named instant needs are kept past the server's limit of versions per document. Reading at an instant is described in [[time-travel]].
+'''
+
+notes = '''
+- A name the collection does not have fails the query: `VERSION_TAG: 'prices' has no version tag 'v1'`. Wrap the call in [[TRY]] for a fallback.
+- The sample data names one instant: `launch`, on `prices`, right after the documents were loaded.
+- A collection that is not versioned cannot be given names, so every name fails on it the same way.
+- Both arguments must be text: `VERSION_TAG: name must be a string`. An unknown collection fails with a `CollectionNotFound` error whose message is the name.
+- Names are replicated to the other nodes of a cluster. A sharded collection cannot be given names yet.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The name of a versioned collection."
+
+[[params]]
+name = "name"
+type = "string"
+desc = "The name given to the instant, 1 to 128 characters."
+
+[returns]
+type = "object"
+desc = "`{ micros, tag }`: the instant in microseconds since the epoch, and the name."
+
+[[examples]]
+title = "What a named instant is"
+text = "The sample data named the instant `launch` on `prices` once its documents were loaded. Its time changes with every load, so only its shape is shown."
+query = '''
+LET at = VERSION_TAG("prices", "launch")
+RETURN { tag: at.tag, micros_is_a_number: IS_NUMBER(at.micros) }
+'''
+result = '''
+{"micros_is_a_number": true, "tag": "launch"}
+'''
+
+[[examples]]
+title = "Change a price after the named instant"
+text = "This example writes, and the next one reads what it wrote."
+keep = true
+query = '''
+UPDATE "dune" WITH { price: 11.5 } IN prices
+RETURN { book: NEW._key, price: NEW.price }
+'''
+result = '''
+{"book": "dune", "price": 11.5}
+'''
+
+[[examples]]
+title = "Read the prices as they were at the named instant"
+text = "The collection as it stood at `launch`: Dune is back at its old price."
+query = '''
+FOR p IN prices SYSTEM_TIME AS OF VERSION_TAG("prices", "launch")
+  SORT p._key
+  RETURN { book: p._key, price: p.price }
+'''
+result = '''
+[
+  {"book": "dune", "price": 9.99},
+  {"book": "hobbit", "price": 8.5},
+  {"book": "sapiens", "price": 14.0}
+]
+'''
+
+[[examples]]
+title = "A name the collection does not have"
+query = '''
+RETURN VERSION_TAG("prices", "v1")
+'''
+error = "Query execution error: VERSION_TAG: 'prices' has no version tag 'v1'"
+
+[[examples]]
+title = "Fall back when the name is missing"
+text = "With [[TRY]], a missing name reads the collection as it is now instead of failing."
+query = '''
+LET at = TRY(VERSION_TAG("prices", "v1"), DATE_NOW())
+FOR p IN prices SYSTEM_TIME AS OF at
+  SORT p._key
+  RETURN { book: p._key, price: p.price }
+'''
+result = '''
+[
+  {"book": "dune", "price": 9.99},
+  {"book": "hobbit", "price": 8.5},
+  {"book": "sapiens", "price": 14.0}
+]
+'''
+
+[[examples]]
+title = "The name is required"
+query = '''
+RETURN VERSION_TAG("prices")
+'''
+error = "Query execution error: VERSION_TAG requires 2 arguments: collection, name"

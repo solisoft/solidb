@@ -1,0 +1,150 @@
+name = "DATE_COMPARE"
+category = "date"
+signatures = ["DATE_COMPARE(date1, date2)", "DATE_COMPARE(date1, date2, unit_start, unit_end?)"]
+summary = "Tells which of two dates is earlier, or whether they have the same year, month, day or other parts."
+since = "1.0.0"
+see_also = ["DATE_DIFF", "DATE_TRUNC", "DATE_OVERLAPS", "DATE_UTCTOLOCAL", "DATE_DAY"]
+
+description = '''
+With two arguments, returns `-1` when `date1` is before `date2`, `0` when they are the same instant, and `1` when it is after. Instants are compared, not text: `"2024-06-01T02:00:00+02:00"` and `"2024-06-01T00:00:00Z"` are equal, and a timestamp can be compared with a date written as text.
+
+With a unit, returns `true` when the two dates have the same value for that part, and looks at nothing else: `"day"` asks whether both fall on the same day number of a month, whatever the month and the year. A second unit makes a range: every part from `unit_start` down to `unit_end` must be equal. `"year", "day"` is the same calendar day, `"year", "month"` the same month of the same year, `"month", "day"` an anniversary, and `"hour", "minute"` the same time of day.
+
+| Unit | Accepted spellings | Part compared |
+|------|--------------------|---------------|
+| year | `"y"`, `"year"`, `"years"` | the year |
+| month | `"m"`, `"month"`, `"months"` | the month, 1 to 12 |
+| day | `"d"`, `"day"`, `"days"` | the day of the month, 1 to 31 |
+| hour | `"h"`, `"hour"`, `"hours"` | the hour, 0 to 23 |
+| minute | `"i"`, `"minute"`, `"minutes"` | the minute, 0 to 59 |
+| second | `"s"`, `"second"`, `"seconds"` | the second, 0 to 59 |
+| millisecond | `"f"`, `"ms"`, `"millisecond"`, `"milliseconds"` | the milliseconds, 0 to 999 |
+
+Units are not case-sensitive. `"m"` is a month; a minute is `"i"`. The parts are those of the date in UTC, and there is no `timezone` argument: to compare on a local calendar, pass both dates through [[DATE_UTCTOLOCAL]] first.
+'''
+
+notes = '''
+- `null` for `date1` or `date2` gives `null`, in both forms. The dates are tested for `null` before anything else is read: `DATE_COMPARE(null, "nope", "bogus")` is `null`, not an error.
+- `null` for `unit_end` is the same as leaving it out. `null` or a number for `unit_start` fails with `DATE_COMPARE: unit must be a string`.
+- There is no week and no quarter. `"week"` fails with `DATE_COMPARE: units are y, m, d, h, i, s, f`, and any other word with `DATE_COMPARE: unknown unit 'quarter' (y, m, w, d, h, i, s, f)`. For the same week, compare `DATE_TRUNC(date, "week")` of both dates.
+- `unit_end` may not be a larger unit than `unit_start`: the error names the arguments as AQL does, `DATE_COMPARE: unitRangeEnd must not be larger than unitRangeStart`.
+- A date that cannot be read fails the query: `Invalid date string '…'`. A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.
+- ISO 8601 text written in one zone and with one precision already sorts in date order, and `a < b` on the text is enough. The two-argument form is for values that are not: mixed offsets, dates without a time next to full ones, numbers next to text.
+- The form with units is the one AQL has. The two-argument form does not exist in AQL, whose `DATE_COMPARE` always takes a unit.
+- To know how far apart two dates are, use [[DATE_DIFF]].
+'''
+
+[[params]]
+name = "date1"
+type = "string | number"
+desc = "An ISO 8601 date (`\"2024-03-10\"`, `\"2024-03-10T08:00:00Z\"`) or a Unix timestamp in milliseconds."
+
+[[params]]
+name = "date2"
+type = "string | number"
+desc = "The date to compare it with, in any of the same forms."
+
+[[params]]
+name = "unit_start"
+type = "string"
+desc = "The largest part to compare, one of the units in the table above."
+
+[[params]]
+name = "unit_end"
+type = "string"
+optional = true
+default = "unit_start"
+desc = "The smallest part to compare. Every part from `unit_start` down to this one must be equal."
+
+[returns]
+type = "number | boolean | null"
+desc = "`-1`, `0` or `1` with two arguments; `true` or `false` with a unit. `null` when either date is `null`."
+
+[[examples]]
+title = "Earlier, later, the same instant"
+text = "The third pair is one instant written with two offsets."
+query = '''
+RETURN [
+  DATE_COMPARE("2024-01-01", "2024-06-01"),
+  DATE_COMPARE("2024-06-01", "2024-01-01"),
+  DATE_COMPARE("2024-06-01T02:00:00+02:00", "2024-06-01T00:00:00Z")
+]
+'''
+result = '''
+[-1, 1, 0]
+'''
+
+[[examples]]
+title = "One unit compares one part, two units a range"
+text = "The same day of March, a year apart and at different hours."
+query = '''
+LET a = "2024-03-14T09:30:00Z"
+LET b = "2023-03-14T18:00:00Z"
+RETURN {
+  day: DATE_COMPARE(a, b, "day"),
+  month_to_day: DATE_COMPARE(a, b, "month", "day"),
+  year_to_day: DATE_COMPARE(a, b, "year", "day"),
+  year: DATE_COMPARE(a, b, "year")
+}
+'''
+result = '''
+{"day": true, "month_to_day": true, "year": false, "year_to_day": false}
+'''
+
+[[examples]]
+title = "Orders placed on a given day"
+text = "From the year down to the day: the same calendar day, at any time."
+query = '''
+FOR o IN orders
+  FILTER DATE_COMPARE(o.placed_at, @day, "year", "day")
+  SORT o.placed_at
+  RETURN { order: o._key, placed_at: o.placed_at }
+'''
+bind = '{"day": "2024-12-06"}'
+result = '''
+[
+  {"order": "o9", "placed_at": "2024-12-06T11:45:00Z"},
+  {"order": "o10", "placed_at": "2024-12-06T13:20:00Z"}
+]
+'''
+
+[[examples]]
+title = "Whose signup anniversary is today"
+text = "From the month down to the day, the year is left out."
+query = '''
+FOR c IN customers
+  FILTER DATE_COMPARE(c.joined_at, @today, "month", "day")
+  RETURN { name: c.name, joined_at: c.joined_at }
+'''
+bind = '{"today": "2025-03-14"}'
+result = '''
+[
+  {"joined_at": "2023-03-14T09:30:00Z", "name": "Ada Morel"}
+]
+'''
+
+[[examples]]
+title = "Parts are compared in UTC"
+text = "Both dates are written as 15 March in Paris, but the first one is still 14 March in UTC. Converting them to local time first compares the days people saw."
+query = '''
+LET a = "2024-03-15T00:30:00+01:00"
+LET b = "2024-03-15T10:00:00+01:00"
+RETURN {
+  in_utc: DATE_COMPARE(a, b, "year", "day"),
+  in_paris: DATE_COMPARE(
+    DATE_UTCTOLOCAL(a, "Europe/Paris"),
+    DATE_UTCTOLOCAL(b, "Europe/Paris"),
+    "year", "day"
+  )
+}
+'''
+result = '''
+{"in_paris": true, "in_utc": false}
+'''
+
+[[examples]]
+title = "The larger unit comes first"
+query = '''
+RETURN DATE_COMPARE("2024-03-14", "2024-03-20", "day", "year")
+'''
+error = "Query execution error: DATE_COMPARE: unitRangeEnd must not be larger than unitRangeStart"

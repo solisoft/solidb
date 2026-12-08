@@ -1,0 +1,94 @@
+name = "TO_BOOL"
+category = "type"
+signature = "TO_BOOL(value)"
+summary = "Converts a value to `true` or `false` with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true."
+aliases = ["TO_BOOLEAN"]
+see_also = ["IS_BOOLEAN", "IF", "TO_NUMBER", "IS_EMPTY"]
+
+description = '''
+Returns `false` for five values and `true` for every other:
+
+| `value` | Result |
+|---|---|
+| `null`, `false` | `false` |
+| `0`, `0.0`, `-0.0` | `false` |
+| `""`, empty text | `false` |
+| any other number, negative ones included | `true` |
+| any other text: `" "`, `"0"`, `"false"`, `"no"` | `true` |
+| any array or object, `[]` and `{}` included | `true` |
+
+This is the rule [[filter]], the `!` operator, `? :` and [[IF]] apply to a condition, so `FILTER x` and `FILTER TO_BOOL(x)` keep the same rows.
+
+Text is not read for its meaning: `"false"`, `"0"` and `"no"` are non-empty text, so they are `true`. To read a flag stored as text, compare it: `LOWER(TRIM(flag)) IN ["true", "1", "yes"]`.
+'''
+
+notes = '''
+- `[]` and `{}` are `true`, unlike in Python. To ask whether a value is empty, use [[IS_EMPTY]].
+- Exactly one argument: `TO_BOOL()` fails with `TO_BOOL requires 1 argument(s)`.
+- [[ASSERT]] reads its condition differently: only `false` and `null` make it fail.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to convert."
+
+[returns]
+type = "bool"
+desc = "`false` for `null`, `false`, `0` and `\"\"`; `true` for anything else."
+
+[[examples]]
+title = "What each awkward input becomes"
+query = '''
+FOR v IN [null, false, 0, 0.5, -1, "", " ", "0", "false", [], [0], {}]
+  RETURN {v, bool: TO_BOOL(v)}
+'''
+result = '''
+[
+  {"bool": false, "v": null},
+  {"bool": false, "v": false},
+  {"bool": false, "v": 0},
+  {"bool": true, "v": 0.5},
+  {"bool": true, "v": -1},
+  {"bool": false, "v": ""},
+  {"bool": true, "v": " "},
+  {"bool": true, "v": "0"},
+  {"bool": true, "v": "false"},
+  {"bool": true, "v": []},
+  {"bool": true, "v": [0]},
+  {"bool": true, "v": {}}
+]
+'''
+
+[[examples]]
+title = "Has the book any stock?"
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 4
+  RETURN {book: b._key, stock: b.stock, available: TO_BOOLEAN(b.stock)}
+'''
+result = '''
+[
+  {"available": true, "book": "cosmos", "stock": 5},
+  {"available": true, "book": "dune", "stock": 14},
+  {"available": true, "book": "earthsea", "stock": 7},
+  {"available": false, "book": "foundation", "stock": 0}
+]
+'''
+
+[[examples]]
+title = "A flag stored as text"
+text = "Every non-empty text is `true`. Compare the text to read what it says."
+query = '''
+FOR flag IN ["yes", "no", "false", ""]
+  RETURN {flag, to_bool: TO_BOOL(flag), meant: LOWER(TRIM(flag)) IN ["true", "1", "yes"]}
+'''
+result = '''
+[
+  {"flag": "yes", "meant": true, "to_bool": true},
+  {"flag": "no", "meant": false, "to_bool": true},
+  {"flag": "false", "meant": false, "to_bool": true},
+  {"flag": "", "meant": false, "to_bool": false}
+]
+'''

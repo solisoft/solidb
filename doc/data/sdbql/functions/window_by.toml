@@ -1,0 +1,146 @@
+name = "WINDOW_BY"
+category = "lambda"
+signatures = ["WINDOW_BY(array, order)", "WINDOW_BY(array, partition, order)"]
+summary = "Sorts an array, within partitions if asked, and numbers its elements in a `row_number` field."
+see_also = ["ROW_NUMBER", "SORT_BY", "GROUP_BY", "TOP_K"]
+
+description = '''
+Returns the elements of `array` sorted by the `order` key, smallest first, each with a `row_number` field added: 1 for the first, 2 for the next, and so on.
+
+With two lambdas, the first is the `partition` key and the second the `order` key. The elements are then sorted by partition, and by `order` inside each partition, and the numbering starts again at 1 in every partition. Both are lambdas of one parameter, `x -> expression`: see [[lambdas]].
+
+It is what `ROW_NUMBER() OVER (PARTITION BY … ORDER BY …)` does, for an array instead of the rows of a query, and the only window computation it offers. On rows, use the window functions themselves: [[ROW_NUMBER]], [[RANK]] and the others handle ties, descending orders and frames. See [[window-functions]]. A common use is the first few elements of each group: number them, then keep `row_number <= n` with [[FILTER]].
+'''
+
+notes = '''
+- An element that is an object receives the field; a `row_number` field it already had is replaced. Any other element is wrapped: `10` becomes `{ value: 10, row_number: 1 }`.
+- The order is always ascending. Negate a numeric key for the largest first: `x -> -x.total`.
+- Elements with equal `order` keys keep the order they had and get consecutive numbers: there are no ties, as with [[ROW_NUMBER]].
+- Elements whose partition key is `null`, or whose attribute is missing, form one partition, which comes first.
+- Both keys are lambdas. A path as text fails with `Unknown function: WINDOW_BY`.
+- `array` must be an array. `null` fails with `WINDOW_BY expects an array as first argument, got Null`. An empty array gives an empty array.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to number."
+
+[[params]]
+name = "partition"
+type = "lambda"
+optional = true
+desc = "A function of one element that returns the group it belongs to. Left out, the whole array is one partition."
+
+[[params]]
+name = "order"
+type = "lambda"
+desc = "A function of one element that returns the value to sort on inside a partition."
+
+[returns]
+type = "array"
+desc = "The elements as objects with a `row_number` field, sorted by partition key, then by order key."
+
+[[examples]]
+title = "Number plain values"
+text = "Values that are not objects are wrapped so that they can carry the number."
+query = '''
+RETURN WINDOW_BY([30, 10, 20], x -> x)
+'''
+result = '''
+[
+  {"row_number": 1, "value": 10},
+  {"row_number": 2, "value": 20},
+  {"row_number": 3, "value": 30}
+]
+'''
+
+[[examples]]
+title = "Number each customer's orders in time order"
+text = "The first lambda is the partition, the second the order inside it."
+query = '''
+LET mine = (
+  FOR o IN orders
+    FILTER o.customer IN ["ada", "emma"]
+    RETURN { customer: o.customer, order: o._key, placed_at: o.placed_at }
+)
+RETURN WINDOW_BY(mine, o -> o.customer, o -> o.placed_at)
+'''
+result = '''
+[
+  {
+    "customer": "ada",
+    "order": "o1",
+    "placed_at": "2024-11-04T10:12:00Z",
+    "row_number": 1
+  },
+  {
+    "customer": "ada",
+    "order": "o2",
+    "placed_at": "2024-11-18T16:40:00Z",
+    "row_number": 2
+  },
+  {
+    "customer": "ada",
+    "order": "o9",
+    "placed_at": "2024-12-06T11:45:00Z",
+    "row_number": 3
+  },
+  {
+    "customer": "emma",
+    "order": "o7",
+    "placed_at": "2024-12-02T14:55:00Z",
+    "row_number": 1
+  },
+  {
+    "customer": "emma",
+    "order": "o8",
+    "placed_at": "2024-12-03T17:10:00Z",
+    "row_number": 2
+  }
+]
+'''
+
+[[examples]]
+title = "The largest order of each customer"
+text = "Negating the total puts the largest first; keeping `row_number == 1` leaves one order per customer."
+query = '''
+LET all = (FOR o IN orders RETURN { customer: o.customer, order: o._key, total: o.total })
+RETURN FILTER(
+  WINDOW_BY(all, o -> o.customer, o -> -o.total),
+  o -> o.row_number == 1
+)
+'''
+result = '''
+[
+  {"customer": "ada", "order": "o1", "row_number": 1, "total": 32.3},
+  {"customer": "ben", "order": "o3", "row_number": 1, "total": 21.4},
+  {"customer": "chloe", "order": "o5", "row_number": 1, "total": 47.6},
+  {"customer": "dmitri", "order": "o6", "row_number": 1, "total": 8.9},
+  {"customer": "emma", "order": "o7", "row_number": 1, "total": 25.8}
+]
+'''
+
+[[examples]]
+title = "Equal keys, and a field that already exists"
+text = "`a` and `b` have the same score: they keep their order and get 2 and 3. The `row_number` that `a` carried is replaced."
+query = '''
+RETURN WINDOW_BY(
+  [{ n: "a", score: 5, row_number: 99 }, { n: "b", score: 5 }, { n: "c", score: 1 }],
+  x -> x.score
+)
+'''
+result = '''
+[
+  {"n": "c", "row_number": 1, "score": 1},
+  {"n": "a", "row_number": 2, "score": 5},
+  {"n": "b", "row_number": 3, "score": 5}
+]
+'''
+
+[[examples]]
+title = "null is not an empty array"
+query = '''
+RETURN WINDOW_BY(null, x -> x)
+'''
+error = "Query execution error: WINDOW_BY expects an array as first argument, got Null"

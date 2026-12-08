@@ -1,0 +1,108 @@
+name = "CONNECTED_COMPONENTS"
+category = "graph"
+signature = "CONNECTED_COMPONENTS(edge_collection, options?)"
+summary = "Splits the vertices of an edge collection into connected components: the groups that edges join, whichever way the edges point."
+see_also = ["TRIANGLE_COUNT", "BETWEENNESS", "CLOSENESS", "DEGREE_CENTRALITY", "NEIGHBORS", "DOCUMENT"]
+
+description = '''
+Reads every edge of `edge_collection` and returns one row per vertex, `{node, component, size}`: the vertex, the component it belongs to, and the number of vertices in that component. Two vertices are in the same component when a chain of edges joins them, each edge taken in either direction. No edge joins two different components.
+
+`component` is the id of the component's first vertex in the order of ids. Every vertex of a component carries the same value, so it works as a grouping key for [[collect]]. Rows come largest component first, components of the same size in the order of `component`, and the vertices of a component in the order of `node`: the first row always belongs to the largest component.
+
+Use it to tell whether a network is in one piece, to find the groups cut off from the main one, or to label each vertex with its group before aggregating. `node` and `component` are ids as the edges hold them: read the document with [[DOCUMENT]]. Inside a component, [[BETWEENNESS]] scores the vertices that the paths between the others pass through, and [[TRIANGLE_COUNT]] says how tightly knit each neighbourhood is. For what one vertex reaches when direction counts, write a traversal ([[traversals]]) or call [[NEIGHBORS]]. [Graphs](/docs/graphs) covers the rest of the graph features.
+'''
+
+notes = '''
+- Direction never counts and no option makes it count: on a directed graph these are the weakly connected components. `limit` is the only option, and any other key fails, as the last example shows.
+- `limit` counts rows, that is vertices, not components. Without it every vertex is returned, where [[PAGERANK]] stops at 100 by default. `{ limit: 0 }` gives `[]`.
+- A `limit` that is not a non-negative integer fails with `CONNECTED_COMPONENTS: option 'limit' must be a non-negative integer`; `2.0` and `"2"` are refused too. An `options` argument that is not an object fails with `CONNECTED_COMPONENTS: options must be an object`. `null`, as `options` or as the value of `limit`, means the default.
+- Only ids that appear in an edge are vertices. A document that no edge touches has no row and is not counted as a component of one. A vertex whose only edge goes from itself to itself is listed alone, with a `size` of 1.
+- An id is a vertex whether or not a document has it. Ids are compared as text: `n/10` comes before `n/2`, and two spellings of one document's id, `customers/ada` and `bookshop:customers/ada`, are two vertices.
+- `node` is the id as the edge holds it. When edges hold the short form, as the sample data does, it differs from a document's stored `_id`, which has the database in front (`bookshop:customers/ada`): `FILTER c._id == row.node` matches nothing. [[DOCUMENT]] accepts both forms.
+- `size` is a reserved word in SDBQL. Reading the field works (`row.size`, `{ size: row.size }`), but a variable cannot take that name: `LET size = row.size` fails with `Expected variable name after LET`.
+- To count the components, count the distinct values of `component`: `COUNT_DISTINCT(rows[*].component)`.
+- The whole edge collection is read on every call, within the query's row ceiling. Inside a [[for]] loop the call runs again for every row: compute it once with [[let]] before the loop.
+- A first argument that is not a string fails with `CONNECTED_COMPONENTS: edge_collection must be string`: the edges must be stored, a list of edges is not accepted. A collection that does not exist fails with a not-found error (HTTP 404) whose message is the collection's name. A collection whose documents have no `_from` and `_to` gives `[]`.
+'''
+
+[[params]]
+name = "edge_collection"
+type = "string"
+desc = "The name of the edge collection whose edges form the graph."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`limit`: how many rows to return, one row being one vertex. Every vertex by default."
+
+[returns]
+type = "array"
+desc = "Objects `{node, component, size}`, one per vertex, largest component first, at most `limit` of them. `[]` for a collection without edges."
+
+[[examples]]
+title = "Is the network in one piece?"
+text = "Every customer is joined to every other by some chain of follows: one component of six, named after `customers/ada`, the first id in order."
+query = '''
+RETURN CONNECTED_COMPONENTS("follows")
+'''
+result = '''
+[
+  {"component": "customers/ada", "node": "customers/ada", "size": 6},
+  {"component": "customers/ada", "node": "customers/ben", "size": 6},
+  {"component": "customers/ada", "node": "customers/chloe", "size": 6},
+  {"component": "customers/ada", "node": "customers/dmitri", "size": 6},
+  {"component": "customers/ada", "node": "customers/emma", "size": 6},
+  {"component": "customers/ada", "node": "customers/farid", "size": 6}
+]
+'''
+
+[[examples]]
+title = "The size of the largest component"
+text = "The largest component comes first, so one row is enough."
+query = '''
+RETURN CONNECTED_COMPONENTS("follows", { limit: 1 })[0].size
+'''
+result = '''
+6
+'''
+
+[[examples]]
+title = "Cut the only link between two groups"
+text = "Chloé following Farid, edge `f5`, is all that joins Farid and Dmitri to the four others. Remove it. The next example reads the collection without it."
+query = '''
+REMOVE "f5" IN follows
+'''
+keep = true
+result = '''
+[]
+'''
+
+[[examples]]
+title = "The two groups, with the names of their members"
+text = "Group the rows on `component` and read each customer. The component of four comes first; the second is named after `customers/dmitri`, the first of its two ids."
+query = '''
+FOR p IN CONNECTED_COMPONENTS("follows")
+  COLLECT component = p.component INTO members = DOCUMENT(p.node).name
+  SORT LENGTH(members) DESC
+  RETURN { component, members }
+'''
+result = '''
+[
+  {
+    "component": "customers/ada",
+    "members": ["Ada Morel", "Ben Okafor", "Chloé Lefèvre", "Emma Schmidt"]
+  },
+  {
+    "component": "customers/dmitri",
+    "members": ["Dmitri Petrov", "Farid Haddad"]
+  }
+]
+'''
+
+[[examples]]
+title = "Direction cannot be turned on"
+query = '''
+RETURN CONNECTED_COMPONENTS("follows", { directed: true })
+'''
+error = "CONNECTED_COMPONENTS: unknown option 'directed'"

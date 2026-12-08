@@ -1,0 +1,122 @@
+{
+ "name": "TAN",
+ "slug": "tan",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the tangent of an angle given in radians.",
+ "summary_html": "Returns the tangent of an angle given in radians.",
+ "signatures": [
+  {
+   "text": "TAN(angle)",
+   "html": "<span class=\"sg-fn\">TAN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"angle\">angle</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "angle",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The angle, in radians."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The tangent, as a float. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns the tangent of <code>angle</code>, the sine divided by the cosine, as a float. The angle is in radians; wrap an angle in degrees in <a class=\"ref\" href=\"/docs/sdbql/functions/radians\"><code>RADIANS</code></a>.</p>\n<p>The tangent is the slope of a line that makes this angle with the horizontal: multiplied by a distance it gives a height. It grows without bound as the angle nears a quarter turn.</p>",
+ "notes_html": "<ul><li>At a quarter turn the tangent is not defined, but the function neither fails nor returns <code>null</code>: <code>PI() / 2</code> is a float slightly below the true value, and <code>TAN(PI() / 2)</code> is <code>1.633123935319537e+16</code>.</li><li>Float results are close, not exact: <code>TAN(PI() / 4)</code> is <code>0.9999999999999999</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>TAN: argument must be a number</code>.</li><li>To go from a slope back to an angle, use <a class=\"ref\" href=\"/docs/sdbql/functions/atan\"><code>ATAN</code></a>, or <a class=\"ref\" href=\"/docs/sdbql/functions/atan2\"><code>ATAN2</code></a> when you have the two sides.</li></ul>",
+ "examples": [
+  {
+   "title": "Tangents of zero, 45 and 60 degrees",
+   "text_html": "",
+   "query": "RETURN [TAN(0), TAN(PI() / 4), TAN(RADIANS(60))]",
+   "bind": [],
+   "result": "[0.0, 0.9999999999999999, 1.7320508075688767]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Height of a tower seen at 30 degrees from 50 metres away",
+   "text_html": "",
+   "query": "RETURN ROUND(50 * TAN(RADIANS(30)), 2)",
+   "bind": [],
+   "result": "28.87",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Place the stores on a Mercator map",
+   "text_html": "<p>The Mercator projection keeps the longitude as <code>x</code> and stretches the latitude into <code>y</code> with a tangent and a logarithm.</p>",
+   "query": "FOR s IN stores\n  SORT s._key\n  RETURN {\n    store: s._key,\n    x: ROUND(RADIANS(s.location.lon), 4),\n    y: ROUND(LOG(TAN(PI() / 4 + RADIANS(s.location.lat) / 2)), 4)\n  }",
+   "bind": [],
+   "result": "[\n  {\"store\": \"berlin\", \"x\": 0.234, \"y\": 1.0811},\n  {\"store\": \"lyon\", \"x\": 0.0843, \"y\": 0.9002},\n  {\"store\": \"madrid\", \"x\": -0.0646, \"y\": 0.7724},\n  {\"store\": \"paris\", \"x\": 0.0412, \"y\": 0.9801}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "At 90 degrees: a huge number, not an error",
+   "text_html": "",
+   "query": "RETURN [TAN(PI() / 2), TAN(RADIANS(90))]",
+   "bind": [],
+   "result": "[1.633123935319537e+16, 1.633123935319537e+16]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ATAN",
+   "href": "/docs/sdbql/functions/atan",
+   "summary": "Returns the angle, in radians, whose tangent is the given number.",
+   "summary_html": "Returns the angle, in radians, whose tangent is the given number."
+  },
+  {
+   "name": "ATAN2",
+   "href": "/docs/sdbql/functions/atan2",
+   "summary": "Returns the angle, in radians, of the point (x, y) seen from the origin.",
+   "summary_html": "Returns the angle, in radians, of the point (x, y) seen from the origin."
+  },
+  {
+   "name": "SIN",
+   "href": "/docs/sdbql/functions/sin",
+   "summary": "Returns the sine of an angle given in radians.",
+   "summary_html": "Returns the sine of an angle given in radians."
+  },
+  {
+   "name": "COS",
+   "href": "/docs/sdbql/functions/cos",
+   "summary": "Returns the cosine of an angle given in radians.",
+   "summary_html": "Returns the cosine of an angle given in radians."
+  },
+  {
+   "name": "RADIANS",
+   "href": "/docs/sdbql/functions/radians",
+   "summary": "Converts an angle from degrees to radians.",
+   "summary_html": "Converts an angle from degrees to radians."
+  }
+ ],
+ "prev": {
+  "name": "SQRT",
+  "href": "/docs/sdbql/functions/sqrt"
+ },
+ "next": {
+  "name": "TRUNC",
+  "href": "/docs/sdbql/functions/trunc"
+ }
+}

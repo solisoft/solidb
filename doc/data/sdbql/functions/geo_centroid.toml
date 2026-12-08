@@ -1,0 +1,99 @@
+name = "GEO_CENTROID"
+category = "geo"
+signature = "GEO_CENTROID(geometry)"
+summary = "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points."
+see_also = ["GEO_BBOX", "GEO_LENGTH", "GEO_AREA", "GEO_MULTIPOINT", "GEO_DISTANCE", "GEO_CONTAINS"]
+
+description = '''
+Returns `{type: "Point", coordinates: [lon, lat]}`, the centre of `geometry`. What the centre is depends on the kind of geometry:
+
+| Geometry | Centre |
+|---|---|
+| Point | The point itself. |
+| MultiPoint | The mean of its points. |
+| LineString, MultiLineString | The middle of the line: each segment counts for its length. |
+| Polygon, MultiPolygon | The centre of mass of the surface, with the holes taken out. In a MultiPolygon each polygon counts for its area. |
+
+For a polygon this is not the average of its vertices: a side drawn with many vertices does not pull the centre towards it, and the direction the ring turns in does not matter.
+
+`geometry` is GeoJSON (a geometry or a Feature), a `{lat, lon}` object, a bare `[lon, lat]` pair, or a bare ring of pairs. The result is a point every `GEO_*` function takes, such as [[GEO_DISTANCE]] to find what is nearest to the centre.
+
+The computation is planar: longitude and latitude are used as x and y on a flat map, as the containment tests of [[GEO_CONTAINS]] do. The result is the centre of the shape as drawn on such a map, not a centre computed on the sphere.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A value that is not a geometry fails the query: `GEO_CENTROID: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)`. A GeoJSON GeometryCollection or FeatureCollection is refused the same way.
+- A bare array of three or more positions is read as the ring of a polygon, and one of two positions as a line. To get the mean of a list of positions, wrap it in [[GEO_MULTIPOINT]]; the two answers differ.
+- The centre of a concave polygon, or of one with a hole, can lie outside the polygon.
+- A polygon with no area, all its vertices on one line, gives the mean of its vertices. A line of no length gives the mean of its vertices too.
+- Nothing wraps at the antimeridian: the centre of two points at longitudes 179 and -179 is at longitude 0, on the other side of the globe.
+- Coordinates are not checked against their ranges: `GEO_CENTROID([200, 95])` returns that point.
+- A third number in a position (an altitude) is ignored and left out of the result.
+'''
+
+[[params]]
+name = "geometry"
+type = "object | array"
+desc = "A GeoJSON geometry or Feature, a `{lat, lon}` object, a `[lon, lat]` pair, or a ring of pairs."
+
+[returns]
+type = "object | null"
+desc = "A GeoJSON Point, `{type: \"Point\", coordinates: [lon, lat]}`. `null` when `geometry` is `null`."
+
+[[examples]]
+title = "The centre of a rectangle"
+query = '''
+RETURN GEO_CENTROID(GEO_POLYGON([[[0, 0], [4, 0], [4, 2], [0, 2], [0, 0]]]))
+'''
+result = '''
+{"coordinates": [2.0, 1.0], "type": "Point"}
+'''
+
+[[examples]]
+title = "The same positions as points, as a line and as a polygon"
+text = "Six positions that draw an L. The mean of the points, the middle of the path through them and the centre of mass of the surface are three different places."
+query = '''
+LET positions = [[0, 0], [6, 0], [6, 3], [3, 3], [3, 6], [0, 6]]
+RETURN {
+  points: GEO_CENTROID(GEO_MULTIPOINT(positions)).coordinates,
+  line: GEO_CENTROID(GEO_LINESTRING(positions)).coordinates,
+  polygon: GEO_CENTROID(GEO_POLYGON([positions])).coordinates
+}
+'''
+result = '''
+{"line": [3.5, 2.5], "points": [3.0, 3.0], "polygon": [2.5, 2.5]}
+'''
+
+[[examples]]
+title = "The centre of the stores, and the store nearest to it"
+text = "The locations go through [[GEO_MULTIPOINT]], so that they are averaged as points and not read as the ring of a polygon."
+query = '''
+LET centre = GEO_CENTROID(GEO_MULTIPOINT(FOR s IN stores RETURN [s.location.lon, s.location.lat]))
+RETURN {
+  centre: centre.coordinates,
+  nearest: FIRST(FOR s IN stores SORT GEO_DISTANCE(s.location, centre) LIMIT 1 RETURN s.name)
+}
+'''
+result = '''
+{"centre": [4.22385, 46.88957500000001], "nearest": "Lyon Bellecour"}
+'''
+
+[[examples]]
+title = "A centre that is outside its polygon"
+text = "A U-shaped polygon. Its centre of mass falls in the notch, which [[GEO_CONTAINS]] confirms."
+query = '''
+LET u = GEO_POLYGON([[[0, 0], [10, 0], [10, 10], [7, 10], [7, 3], [3, 3], [3, 10], [0, 10], [0, 0]]])
+LET centre = GEO_CENTROID(u)
+RETURN { centre: centre.coordinates, inside: GEO_CONTAINS(u, centre) }
+'''
+result = '''
+{"centre": [5.0, 4.416666666666667], "inside": false}
+'''
+
+[[examples]]
+title = "Not a geometry"
+query = '''
+RETURN GEO_CENTROID("Paris")
+'''
+error = "Query execution error: GEO_CENTROID: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)"

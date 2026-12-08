@@ -1,0 +1,134 @@
+name = "IS_VAT"
+category = "validation"
+signature = "IS_VAT(value, country?)"
+summary = "Tells whether a value is a well-formed VAT number of a country of the European Union, or of the United Kingdom."
+see_also = ["IS_SIREN", "IS_SIRET", "IS_IBAN", "IS_BIC", "LUHN", "REGEX_REPLACE"]
+
+description = '''
+Returns `true` when `value` is a VAT identification number as it is written on an invoice: the two letters of a country, then the number in the shape that country gives it. The 27 member states of the European Union are known, with `XI` for Northern Ireland and `GB`. Greece is `EL`, as on its numbers, and `GR` is accepted too. Spaces, dots and dashes are ignored and letters may be in either case, so `FR 40 303 265 045` and `BE 0428.759.497` are tested as they are typed.
+
+With a `country`, the number must be one of that country, and the code in front becomes optional: `IS_VAT("40303265045", "FR")` is `true`. Use it when the country is stored in a field of its own.
+
+For most countries the number holds check digits, and they are verified: a mistyped digit gives `false`. For the countries below, only the length and the place of the letters are checked, so any number of the right shape passes.
+
+| Code | Country | What is checked |
+|------|---------|-----------------|
+| `BG` | Bulgaria | 9 or 10 digits |
+| `CY` | Cyprus | 8 digits and a letter |
+| `CZ` | Czechia | 8 to 10 digits |
+| `LT` | Lithuania | 9 or 12 digits |
+| `LV` | Latvia | 11 digits |
+| `GB`, `XI` | United Kingdom, Northern Ireland | 9 or 12 digits, or `GD` or `HA` and 3 digits |
+
+In no case is a register consulted: a number that passes may never have been issued, or may no longer be valid. Only a register tells, VIES for the European Union.
+'''
+
+notes = '''
+- `null`, a number, a boolean, an array or an object gives `false`, never an error. A number is not read as its digits: `IS_VAT(40303265045, "FR")` is `false`. Keep VAT numbers as text.
+- Without `country` the code is required: `IS_VAT("40303265045")` is `false`. With `country`, the code of another country in front gives `false`.
+- A `country` that is not one of the known codes (`"US"`, `"France"`, an empty text) gives `false`, not an error, and a `null` one is as none. A `country` that is not text fails the query: `IS_VAT: the country is a two-letter code, like "FR"`.
+- Only white space, `.` and `-` are removed. A label in front (`VAT FR40303265045`), a `/` or a `_` gives `false`.
+- The value is not changed. To store one spelling: `UPPER(REGEX_REPLACE(vat, "[ .-]", ""))`.
+- For France the two-character key is checked against the nine digits that follow, the SIREN. The SIREN's own check digit is not: `FR47732829321` passes although `732829321` is not a SIREN. Test both when it matters, with [[IS_SIREN]] on the last nine characters.
+- Numbers from outside the list give `false`: a Swiss `CHE-123.456.788`, a Norwegian `NO974760673MVA`, and the `EU…` numbers of the one-stop shop.
+- It takes one or two arguments; otherwise the query fails with `IS_VAT requires 1-2 arguments: value, [country]`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be a VAT number."
+
+[[params]]
+name = "country"
+type = "string"
+optional = true
+default = "null"
+desc = 'A two-letter code, such as `"FR"`: the country the number must belong to. Its code in front of the number is then optional.'
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is text holding a VAT number of a known country, in that country's shape and with the right check digits where it has some; `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Check one VAT number, typed in groups"
+query = '''
+RETURN IS_VAT("FR 40 303 265 045")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Customers whose VAT number does not fit their country"
+text = "The numbers are written in the query, by customer key; the country is the customer's. Ben's has no code in front and passes. Chloé's key is wrong, Emma lives in Germany and gave a French number, and Farid gave none."
+query = '''
+LET vat = {
+  ada: "FR 40 303 265 045",
+  ben: "136695976",
+  chloe: "FR41303265045",
+  dmitri: "ESB58378431",
+  emma: "FR23334175221"
+}
+FOR c IN customers
+  FILTER NOT IS_VAT(vat[c._key], c.country)
+  SORT c._key
+  RETURN { customer: c._key, country: c.country, vat: vat[c._key] }
+'''
+result = '''
+[
+  {"country": "FR", "customer": "chloe", "vat": "FR41303265045"},
+  {"country": "DE", "customer": "emma", "vat": "FR23334175221"},
+  {"country": "FR", "customer": "farid", "vat": null}
+]
+'''
+
+[[examples]]
+title = "Why a number is refused"
+query = '''
+RETURN {
+  wrong_key: IS_VAT("FR41303265045"),
+  no_country_code: IS_VAT("40303265045"),
+  another_country: IS_VAT("DE136695976", "FR"),
+  not_in_the_list: IS_VAT("CHE-123.456.788"),
+  with_label: IS_VAT("VAT FR40303265045"),
+  as_a_number: IS_VAT(40303265045, "FR")
+}
+'''
+result = '''
+{
+  "another_country": false,
+  "as_a_number": false,
+  "no_country_code": false,
+  "not_in_the_list": false,
+  "with_label": false,
+  "wrong_key": false
+}
+'''
+
+[[examples]]
+title = "Check digits for Germany, the shape alone for the United Kingdom"
+text = "The last digit of each number is raised by one. The German number stops passing; the British one still does."
+query = '''
+RETURN {
+  germany: IS_VAT("DE136695976"),
+  germany_one_digit_off: IS_VAT("DE136695977"),
+  united_kingdom: IS_VAT("GB999999973"),
+  united_kingdom_one_digit_off: IS_VAT("GB999999974")
+}
+'''
+result = '''
+{
+  "germany": true,
+  "germany_one_digit_off": false,
+  "united_kingdom": true,
+  "united_kingdom_one_digit_off": true
+}
+'''
+
+[[examples]]
+title = "A country that is not text"
+query = '''
+RETURN IS_VAT("FR40303265045", 33)
+'''
+error = "Query execution error: IS_VAT: the country is a two-letter code, like \"FR\""

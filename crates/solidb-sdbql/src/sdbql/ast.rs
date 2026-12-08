@@ -1063,6 +1063,7 @@ impl AggregateExpr {
         matches!(
             function.to_ascii_uppercase().as_str(),
             "ARG_MIN"
+                | "WEIGHTED_AVG"
                 | "MIN_BY"
                 | "ARG_MAX"
                 | "MAX_BY"
@@ -1074,6 +1075,12 @@ impl AggregateExpr {
                 | "COUNT_DISTINCT_IF"
                 | "DEC_SUM_IF"
                 | "OBJECT_AGG"
+                | "CORR"
+                | "COVAR_POP"
+                | "COVAR_SAMP"
+                | "REGR_SLOPE"
+                | "REGR_INTERCEPT"
+                | "REGR_R2"
         )
     }
 }

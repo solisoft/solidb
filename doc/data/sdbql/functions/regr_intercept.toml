@@ -1,0 +1,134 @@
+name = "REGR_INTERCEPT"
+category = "statistics"
+signature = "REGR_INTERCEPT(ys, xs)"
+summary = "Returns the value at `x = 0` of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+forms = ["function", "aggregate"]
+see_also = ["REGR_SLOPE", "REGR_R2", "CORR", "COVAR_POP", "COVAR_SAMP", "AVG"]
+
+description = '''
+Fits the straight line `y = slope * x + intercept` that passes closest to the pairs (least squares) and returns its intercept: the value the line gives for `x = 0`. With [[REGR_SLOPE]] it makes the whole line, from which you estimate `y` for any `x`: `REGR_INTERCEPT(ys, xs) + REGR_SLOPE(ys, xs) * x`. [[REGR_R2]] says how well the line fits.
+
+The intercept is read at `x = 0`, wherever your data lies. When the `xs` are far from zero (years, hours of the day, timestamps), it describes a point the data never comes near, and can make no sense by itself: a negative number of visitors at midnight. Subtract a reference from `x` to put the zero where you want to read the line: `hour - 9` gives the line's value at 9 o'clock.
+
+The dependent variable `y` comes first and the variable that explains it second, as in SQL. Swapping them fits another line.
+
+A pair counts only when both of its values are numbers: a pair with `null`, text or a boolean on either side is skipped. The result is `null` when no line can be drawn: no pair is left, or every `x` is the same, which is the case of a single pair. When every `y` is the same the line is flat and the intercept is that value.
+
+The line passes through the point of the two means, so the intercept is `AVG(ys) - REGR_SLOPE(ys, xs) * AVG(xs)` over the pairs that count.
+
+`REGR_INTERCEPT` comes in two forms:
+
+- **Function**: `REGR_INTERCEPT(ys, xs)`, on two arrays of the same length, paired by position. Each is a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE base = REGR_INTERCEPT(d.y, d.x)`, two expressions evaluated on each row of the group. See [[collect]].
+'''
+
+notes = '''
+- `null` in place of either array gives `null`. Any other value that is not an array fails with `REGR_INTERCEPT: expects two arrays of numbers, y then x`.
+- Arrays of different lengths fail with `REGR_INTERCEPT: the two arrays must have the same length (4 and 3)`. The function pairs by position, so take both arrays from the same rows.
+- Both forms take two arguments. The function fails with `REGR_INTERCEPT requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length`; the aggregate is refused with `The aggregate REGR_INTERCEPT takes two arguments`.
+- In the aggregate form, a row where either expression is `null`, missing or not a number is skipped and does not fail.
+- The line is fitted on the `xs` you give. Read far outside their range it can return values that make no sense, as the -7 visitors of the third example do. Read [[REGR_R2]] and the number of rows before using an estimate.
+- The result does not depend on the order of the pairs. The sums behind it are exact, so the aggregate, a `ROLLUP` subtotal and the function give the same digits for the same pairs. The aggregate keeps running sums for each group, not its rows.
+- When the squares of the values leave the range of a float (values around `1e200`), the result is `null`.
+- There is no window form: `REGR_INTERCEPT(a, b) OVER (…)` fails with `Unknown window function: REGR_INTERCEPT`.
+'''
+
+[[params]]
+name = "ys"
+type = "array"
+desc = "The dependent values, `y`: what the line predicts. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[[params]]
+name = "xs"
+type = "array"
+desc = "The independent values, `x`: an array of the same length as `ys`, paired with it by position. In the aggregate form, an expression evaluated on each row."
+
+[returns]
+type = "number | null"
+desc = "The intercept, as a float. `null` when an array is `null`, when no pair holds two numbers, or when every `x` is the same."
+
+[[examples]]
+title = "Where the line through four points starts"
+text = "With the slope [[REGR_SLOPE]] gives for the same points, the line is `y = 2.3 * x - 0.5`."
+query = '''
+RETURN REGR_INTERCEPT([2, 4, 6, 9], [1, 2, 3, 4])
+'''
+result = '''
+-0.5
+'''
+
+[[examples]]
+title = "Estimate the total of an order of three articles"
+text = "As an aggregate over all the orders: the line is fitted on the units and the total of each order, then read at `x = 3`."
+query = '''
+FOR o IN orders
+  LET units = SUM(o.items[*].qty)
+  COLLECT AGGREGATE base = REGR_INTERCEPT(o.total, units), per_unit = REGR_SLOPE(o.total, units)
+  RETURN {
+    base: ROUND(base, 2),
+    per_unit: ROUND(per_unit, 2),
+    three_units: ROUND(base + per_unit * 3, 2)
+  }
+'''
+result = '''
+[
+  {"base": -1.29, "per_unit": 9.96, "three_units": 28.58}
+]
+'''
+
+[[examples]]
+title = "Put the zero where the line is read"
+text = "The readings run from 9:00 to 14:00. Read at hour 0, Lyon's line gives -7 visitors at midnight; with `hour - 9` the intercept is the line's value at opening time. Lyon's 11:00 reading is `null`, so its pair is skipped."
+query = '''
+FOR f IN footfall
+  LET hour = DATE_HOUR(f.ts)
+  COLLECT store = f.store
+  AGGREGATE per_hour = REGR_SLOPE(f.visitors, hour),
+            at_midnight = REGR_INTERCEPT(f.visitors, hour),
+            at_opening = REGR_INTERCEPT(f.visitors, hour - 9)
+  SORT store
+  RETURN {
+    store,
+    per_hour: ROUND(per_hour, 2),
+    at_midnight: ROUND(at_midnight, 1),
+    at_opening: ROUND(at_opening, 1)
+  }
+'''
+result = '''
+[
+  {
+    "at_midnight": -7.0,
+    "at_opening": 15.5,
+    "per_hour": 2.5,
+    "store": "lyon"
+  },
+  {
+    "at_midnight": 61.3,
+    "at_opening": 51.8,
+    "per_hour": -1.06,
+    "store": "paris"
+  }
+]
+'''
+
+[[examples]]
+title = "No line, and a flat one"
+text = "Every `x` the same: no line. Every `y` the same: a flat line at that value. One pair, or a `null` array: nothing."
+query = '''
+RETURN [
+  REGR_INTERCEPT([1, 2, 3], [5, 5, 5]),
+  REGR_INTERCEPT([5, 5, 5], [1, 2, 3]),
+  REGR_INTERCEPT([7], [2]),
+  REGR_INTERCEPT(null, [1])
+]
+'''
+result = '''
+[null, 5.0, null, null]
+'''
+
+[[examples]]
+title = "Arrays of different lengths"
+query = '''
+RETURN REGR_INTERCEPT([2, 4, 6, 9], [1, 2, 3])
+'''
+error = "Query execution error: REGR_INTERCEPT: the two arrays must have the same length (4 and 3)"

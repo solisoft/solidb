@@ -1,0 +1,67 @@
+name = "ACOS"
+category = "numeric"
+signature = "ACOS(number)"
+summary = "Returns the angle, in radians, whose cosine is the given number."
+see_also = ["COS", "ASIN", "ATAN2", "DEGREES", "CLAMP"]
+
+description = '''
+Returns the arc cosine of `number`: the angle between 0 and π whose cosine is `number`. The result is a float in radians; wrap the call in [[DEGREES]] to read it in degrees.
+
+`number` must lie between -1 and 1. A value outside that range fails the query; it does not give `null`. That matters most where `ACOS` is most used, turning a cosine similarity into an angle: a similarity computed from floats can come out a hair above 1, as the examples show.
+'''
+
+notes = '''
+- A value below -1 or above 1 fails with `ACOS: argument must be between -1 and 1`. Wrap a computed value in `CLAMP(x, -1, 1)`.
+- `null`, text, booleans, arrays and objects fail with `ACOS: argument must be a number`.
+- `ACOS(-1)` is the same float as `PI()`.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "A cosine, between -1 and 1."
+
+[returns]
+type = "number"
+desc = "The angle in radians, a float between 0 and π. Never `null`: `null` and values out of range are errors."
+
+[[examples]]
+title = "From a cosine back to the angle"
+query = '''
+RETURN [ACOS(1), ACOS(0), ACOS(-1), DEGREES(ACOS(0.5))]
+'''
+result = '''
+[0.0, 1.5707963267948966, 3.141592653589793, 60.00000000000001]
+'''
+
+[[examples]]
+title = "The angle between two embeddings"
+text = "The cosine similarity of each book with Cosmos, turned into degrees. The similarity of Cosmos with itself is slightly above 1, hence the [[CLAMP]]."
+query = '''
+LET cosmos = DOCUMENT("books/cosmos").embedding
+FOR b IN books
+  SORT b._key
+  LIMIT 4
+  LET similarity = VECTOR_SIMILARITY(cosmos, b.embedding)
+  RETURN {
+    book: b._key,
+    similarity,
+    angle: ROUND(DEGREES(ACOS(CLAMP(similarity, -1, 1))), 1)
+  }
+'''
+result = '''
+[
+  {"angle": 0.0, "book": "cosmos", "similarity": 1.0000001192092896},
+  {"angle": 45.4, "book": "dune", "similarity": 0.7023361325263977},
+  {"angle": 80.3, "book": "earthsea", "similarity": 0.16774053871631622},
+  {"angle": 37.5, "book": "foundation", "similarity": 0.7931637167930603}
+]
+'''
+
+[[examples]]
+title = "Without the clamp, the same query fails"
+query = '''
+LET cosmos = DOCUMENT("books/cosmos").embedding
+RETURN ACOS(VECTOR_SIMILARITY(cosmos, cosmos))
+'''
+error = "Query execution error: ACOS: argument must be between -1 and 1"

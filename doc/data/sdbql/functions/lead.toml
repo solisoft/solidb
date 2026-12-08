@@ -1,0 +1,115 @@
+name = "LEAD"
+category = "window"
+signature = "LEAD(value, offset?, default?) OVER (PARTITION BY …? ORDER BY …)"
+summary = "Returns `value` from the row `offset` rows after the current one in its partition, or `default` when there is none."
+forms = ["window"]
+see_also = ["LAG", "LAST_VALUE", "DATE_DIFF", "NTH_VALUE"]
+
+description = '''
+`LEAD(value) OVER (ORDER BY …)` reads `value` on the next row of the partition, in window order: the date of the customer's next order, the next reading of a sensor, the start of the next session.
+
+`offset` says how many rows ahead to look: `1` by default, `0` for the current row. When the row that far ahead does not exist (the last rows of each partition), `LEAD` returns `default`, which is `null` unless given.
+
+`default` stands only for a missing row: a next row whose `value` is `null` gives `null`. [[LAG]] looks back instead of forward. See [[window-functions]].
+'''
+
+notes = '''
+- `offset` and `default` are read once per partition, on its first row in window order, not on the row that needs them. `LEAD(x, 1, x)` does not give the last row its own `x`: it gives it the first row's.
+- `offset` must be a whole number from 0: a negative one fails with `LEAD: offset must not be negative`, a fraction with `LEAD: argument 2 must be an integer`. `null` means `1`.
+- Without `ORDER BY`, the next row is the one that comes after in the query's order. Give the window its own `ORDER BY` to be sure.
+- `LEAD` exists only with `OVER`: `RETURN LEAD(x)` fails with `Unknown function: LEAD`. A frame is ignored.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to read on the later row."
+
+[[params]]
+name = "offset"
+type = "number"
+optional = true
+default = "1"
+desc = "How many rows ahead. A whole number, `0` or more."
+
+[[params]]
+name = "default"
+type = "any"
+optional = true
+default = "null"
+desc = "What to return when there is no row that far ahead."
+
+[returns]
+type = "any"
+desc = "`value` on the row `offset` rows ahead, or `default` when the partition has no such row."
+
+[[examples]]
+title = "Each order and the customer's next one"
+query = '''
+FOR o IN orders
+  FILTER o.customer IN ["ada", "ben"]
+  SORT o.customer, o.placed_at
+  RETURN {
+    customer: o.customer,
+    order: o._key,
+    next: LEAD(o._key) OVER (PARTITION BY o.customer ORDER BY o.placed_at)
+  }
+'''
+result = '''
+[
+  {"customer": "ada", "next": "o2", "order": "o1"},
+  {"customer": "ada", "next": "o9", "order": "o2"},
+  {"customer": "ada", "next": null, "order": "o9"},
+  {"customer": "ben", "next": "o10", "order": "o3"},
+  {"customer": "ben", "next": null, "order": "o10"}
+]
+'''
+
+[[examples]]
+title = "How long each step of a session lasted"
+text = "The next event's time minus this one's, in seconds. The last event of each user has no next one: `LEAD` gives `null` there."
+query = '''
+FOR e IN events
+  FILTER e.user == "ada"
+  SORT e.ts
+  LET next_ts = LEAD(e.ts) OVER (PARTITION BY e.user ORDER BY e.ts)
+  RETURN { type: e.type, seconds: next_ts == null ? "last" : (next_ts - e.ts) / 1000 }
+'''
+result = '''
+[
+  {"seconds": 120, "type": "view"},
+  {"seconds": 180, "type": "add_to_cart"},
+  {"seconds": "last", "type": "checkout"}
+]
+'''
+
+[[examples]]
+title = "A default that reads the row is read once"
+text = "The last row gets the first row's age, 23, not its own 52."
+query = '''
+FOR c IN customers
+  SORT c.age
+  RETURN { name: c.name, age: c.age, next_age: LEAD(c.age, 1, c.age) OVER (ORDER BY c.age) }
+'''
+result = '''
+[
+  {"age": 23, "name": "Emma Schmidt", "next_age": 29},
+  {"age": 29, "name": "Chloé Lefèvre", "next_age": 34},
+  {"age": 34, "name": "Ada Morel", "next_age": 38},
+  {"age": 38, "name": "Farid Haddad", "next_age": 41},
+  {"age": 41, "name": "Ben Okafor", "next_age": 52},
+  {"age": 52, "name": "Dmitri Petrov", "next_age": 23}
+]
+'''
+
+[[examples]]
+title = "Further than the partition reaches"
+query = '''
+FOR c IN customers
+  SORT c.age
+  LIMIT 3
+  RETURN LEAD(c.age, 100, -1) OVER (ORDER BY c.age)
+'''
+result = '''
+[-1, -1, -1]
+'''

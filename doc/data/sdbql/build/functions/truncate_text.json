@@ -1,0 +1,149 @@
+{
+ "name": "TRUNCATE_TEXT",
+ "slug": "truncate_text",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Shortens a text to at most length characters and marks the cut with a suffix.",
+ "summary_html": "Shortens a text to at most <code>length</code> characters and marks the cut with a suffix.",
+ "signatures": [
+  {
+   "text": "TRUNCATE_TEXT(text, length, suffix?)",
+   "html": "<span class=\"sg-fn\">TRUNCATE_TEXT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"length\">length</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"suffix\">suffix</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "ELLIPSIS"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to shorten."
+  },
+  {
+   "name": "length",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The largest number of characters the result may have, suffix included."
+  },
+  {
+   "name": "suffix",
+   "type": "string",
+   "optional": true,
+   "default": "\"...\"",
+   "desc_html": "What to end a shortened text with."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text, shortened when it was longer than <code>length</code>. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>text</code> unchanged when it has <code>length</code> characters or fewer. A longer text is cut and <code>suffix</code> is added, three dots by default. The suffix counts in <code>length</code>: the result as a whole is never longer than <code>length</code> characters.</p>\n<p>The cut falls after a character, not after a word, so a word can be cut in the middle. Whitespace left at the end of the cut text is removed before the suffix is added, which can make the result a little shorter than <code>length</code>.</p>\n<p>Use it for previews and list views. <a class=\"ref\" href=\"/docs/sdbql/functions/left\"><code>LEFT</code></a> cuts without marking the cut.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> gives <code>null</code>. A <code>null</code> <code>suffix</code> means the default, <code>\"...\"</code>.</li><li>A <code>null</code> <code>length</code>, or one that is not a number, reads as <code>0</code> and gives an empty string, not <code>null</code>.</li><li>When <code>length</code> is not larger than the suffix, the result is the first <code>length</code> characters of the suffix: <code>TRUNCATE_TEXT(\"Hello World\", 2)</code> is <code>\"..\"</code>.</li><li>The one-character <code>\"…\"</code> leaves two more characters of text than the default. An empty suffix cuts with no mark.</li><li><code>text</code> must be a string: a number fails with <code>TRUNCATE_TEXT: argument 1 must be a string</code>. A <code>suffix</code> that is not text is written as text.</li><li>Characters are counted, not bytes.</li></ul>",
+ "examples": [
+  {
+   "title": "Shorten a text to eight characters",
+   "text_html": "<p>Five characters of text and the three dots.</p>",
+   "query": "RETURN TRUNCATE_TEXT(\"Hello World\", 8)",
+   "bind": [],
+   "result": "\"Hello...\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A teaser for each book",
+   "text_html": "",
+   "query": "FOR b IN books\n  SORT b.title\n  LIMIT 3\n  RETURN { title: b.title, teaser: TRUNCATE_TEXT(b.description, 40, \"…\") }",
+   "bind": [],
+   "result": "[\n  {\n    \"teaser\": \"A gifted boy from a remote island studi…\",\n    \"title\": \"A Wizard of Earthsea\"\n  },\n  {\"teaser\": \"A journey through space and time that e…\", \"title\": \"Cosmos\"},\n  {\"teaser\": \"On the desert planet Arrakis, a young h…\", \"title\": \"Dune\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The suffix counts in the length",
+   "text_html": "<p>The same limit of eight with the default suffix, a one-character suffix, and none.</p>",
+   "query": "RETURN [\n  TRUNCATE_TEXT(\"Hello World\", 8),\n  TRUNCATE_TEXT(\"Hello World\", 8, \"…\"),\n  TRUNCATE_TEXT(\"Hello World\", 8, \"\")\n]",
+   "bind": [],
+   "result": "[\"Hello...\", \"Hello W…\", \"Hello Wo\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A text that fits, a limit shorter than the suffix, a space at the cut",
+   "text_html": "<p>In the last call the cut falls after the space: it is dropped, and the result is eight characters long, not nine.</p>",
+   "query": "RETURN [\n  TRUNCATE_TEXT(\"short\", 10),\n  TRUNCATE_TEXT(\"Hello World\", 2),\n  TRUNCATE_TEXT(\"Hello World\", 9)\n]",
+   "bind": [],
+   "result": "[\"short\", \"..\", \"Hello...\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A missing text, a missing length",
+   "text_html": "<p>A <code>null</code> text gives <code>null</code>. A <code>null</code> length reads as zero and gives an empty string.</p>",
+   "query": "RETURN [TRUNCATE_TEXT(null, 5), TRUNCATE_TEXT(\"Hello World\", null)]",
+   "bind": [],
+   "result": "[null, \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LEFT",
+   "href": "/docs/sdbql/functions/left",
+   "summary": "Returns the first length characters of a text.",
+   "summary_html": "Returns the first <code>length</code> characters of a text."
+  },
+  {
+   "name": "SUBSTRING",
+   "href": "/docs/sdbql/functions/substring",
+   "summary": "Returns the part of a text that starts at a position and runs for a given number of characters.",
+   "summary_html": "Returns the part of a text that starts at a position and runs for a given number of characters."
+  },
+  {
+   "name": "PAD_RIGHT",
+   "href": "/docs/sdbql/functions/pad_right",
+   "summary": "Pads text on the right until it is length characters long.",
+   "summary_html": "Pads text on the right until it is <code>length</code> characters long."
+  },
+  {
+   "name": "CHAR_LENGTH",
+   "href": "/docs/sdbql/functions/char_length",
+   "summary": "Returns the number of characters in a text.",
+   "summary_html": "Returns the number of characters in a text."
+  },
+  {
+   "name": "WORD_COUNT",
+   "href": "/docs/sdbql/functions/word_count",
+   "summary": "Returns the number of words in a text, counting what stands between whitespace.",
+   "summary_html": "Returns the number of words in a text, counting what stands between whitespace."
+  }
+ ],
+ "prev": {
+  "name": "TRIM",
+  "href": "/docs/sdbql/functions/trim"
+ },
+ "next": {
+  "name": "UNACCENT",
+  "href": "/docs/sdbql/functions/unaccent"
+ }
+}

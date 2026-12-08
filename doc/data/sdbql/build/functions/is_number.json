@@ -1,0 +1,107 @@
+{
+ "name": "IS_NUMBER",
+ "slug": "is_number",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included.",
+ "summary_html": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included.",
+ "signatures": [
+  {
+   "text": "IS_NUMBER(value)",
+   "html": "<span class=\"sg-fn\">IS_NUMBER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "IS_NUMERIC"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  }
+ ],
+ "returns": {
+  "type": "bool",
+  "desc_html": "<code>true</code> when <code>value</code> is a number."
+ },
+ "description_html": "<p>Returns <code>true</code> for any number: an integer, a float, a negative one, zero. Every other value gives <code>false</code>, and that includes text that holds a number, such as <code>\"12\"</code> or <code>\"32.30\"</code>.</p>\n<p><code>IS_NUMERIC</code> is the same function under another name. Despite the name, it does not accept numeric text either. To know whether text reads as a number, compare it with what <a class=\"ref\" href=\"/docs/sdbql/functions/to_number\"><code>TO_NUMBER</code></a> makes of it, or test it with <a class=\"ref\" href=\"/docs/sdbql/functions/regex_test\"><code>REGEX_TEST</code></a>.</p>\n<p>Reach for it before arithmetic on a field whose type you do not trust: <code>+</code>, <code>*</code> and <a class=\"ref\" href=\"/docs/sdbql/functions/sum\"><code>SUM</code></a> quietly read text and <code>null</code> as numbers, so a check up front is the only way to see them.</p>",
+ "notes_html": "<ul><li><code>IS_NUMERIC(\"12\")</code> is <code>false</code>, unlike <code>is_numeric</code> in PHP or <code>ISNUMERIC</code> in SQL Server.</li><li>A timestamp in milliseconds is a number; an ISO 8601 date is text.</li><li>Exactly one argument: <code>IS_NUMBER()</code> fails with <code>IS_NUMBER requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Numbers, and things that look like numbers",
+   "text_html": "",
+   "query": "FOR v IN [12, 2.5, -0.0, \"12\", true, null]\n  RETURN {v, is_number: IS_NUMBER(v), is_numeric: IS_NUMERIC(v)}",
+   "bind": [],
+   "result": "[\n  {\"is_number\": true, \"is_numeric\": true, \"v\": 12},\n  {\"is_number\": true, \"is_numeric\": true, \"v\": 2.5},\n  {\"is_number\": true, \"is_numeric\": true, \"v\": -0.0},\n  {\"is_number\": false, \"is_numeric\": false, \"v\": \"12\"},\n  {\"is_number\": false, \"is_numeric\": false, \"v\": true},\n  {\"is_number\": false, \"is_numeric\": false, \"v\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A price stored as text",
+   "text_html": "<p>Orders keep the same sum twice: <code>total</code> as a number and <code>amount</code> as decimal text.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o1\"\n  RETURN {total: IS_NUMBER(o.total), amount: IS_NUMBER(o.amount)}",
+   "bind": [],
+   "result": "[\n  {\"amount\": false, \"total\": true}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Keep only the rows that hold a number",
+   "text_html": "",
+   "query": "LET readings = [{t: 1, v: 20.5}, {t: 2, v: \"n/a\"}, {t: 3, v: null}, {t: 4, v: 21}]\nFOR r IN readings\n  FILTER IS_NUMBER(r.v)\n  RETURN r",
+   "bind": [],
+   "result": "[\n  {\"t\": 1, \"v\": 20.5},\n  {\"t\": 4, \"v\": 21}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_INTEGER",
+   "href": "/docs/sdbql/functions/is_integer",
+   "summary": "Returns true when the value is a number with no fractional part, a whole float such as 2.0 included.",
+   "summary_html": "Returns true when the value is a number with no fractional part, a whole float such as <code>2.0</code> included."
+  },
+  {
+   "name": "TO_NUMBER",
+   "href": "/docs/sdbql/functions/to_number",
+   "summary": "Converts a value to a number, and returns 0 for anything it cannot read as one.",
+   "summary_html": "Converts a value to a number, and returns 0 for anything it cannot read as one."
+  },
+  {
+   "name": "TYPENAME",
+   "href": "/docs/sdbql/functions/typename",
+   "summary": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+   "summary_html": "Returns the JSON type of a value as text: null, bool, number, string, array or object."
+  },
+  {
+   "name": "IS_STRING",
+   "href": "/docs/sdbql/functions/is_string",
+   "summary": "Returns true when the value is text, empty text included.",
+   "summary_html": "Returns true when the value is text, empty text included."
+  }
+ ],
+ "prev": {
+  "name": "IS_NULL",
+  "href": "/docs/sdbql/functions/is_null"
+ },
+ "next": {
+  "name": "IS_OBJECT",
+  "href": "/docs/sdbql/functions/is_object"
+ }
+}

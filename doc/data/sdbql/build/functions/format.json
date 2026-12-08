@@ -1,0 +1,157 @@
+{
+ "name": "FORMAT",
+ "slug": "format",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Builds a text from a template, replacing each % conversion with one of the values that follow, as printf does.",
+ "summary_html": "Builds a text from a template, replacing each <code>%</code> conversion with one of the values that follow, as <code>printf</code> does.",
+ "signatures": [
+  {
+   "text": "FORMAT(template, value…)",
+   "html": "<span class=\"sg-fn\">FORMAT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"template\">template</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "template",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to write, with a <code>%</code> conversion wherever a value goes."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A value for a conversion. Pass as many as the template takes, in the order of its conversions."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The template with its conversions replaced. <code>null</code> when <code>template</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>template</code> with each conversion replaced by a value. A conversion starts with <code>%</code> and ends with a letter that says how the value is written. The first conversion takes the first value after the template, the second takes the next one, and so on.</p>\n<table><thead><tr><th>Conversion</th><th>Writes</th></tr></thead><tbody><tr><td><code>%s</code></td><td>Any value as text: a string as it is, a number, <code>true</code> or <code>false</code>, an array or an object as compact JSON.</td></tr><tr><td><code>%d</code>, <code>%i</code></td><td>A number as an integer. A fraction is cut, not rounded.</td></tr><tr><td><code>%f</code>, <code>%F</code></td><td>A number with 6 decimals, or as many as the precision says: <code>%.2f</code>.</td></tr><tr><td><code>%e</code>, <code>%E</code></td><td>A number in scientific notation: <code>1.234568e+03</code>.</td></tr><tr><td><code>%x</code>, <code>%X</code></td><td>A number as an integer in hexadecimal, in lower or upper case.</td></tr><tr><td><code>%o</code>, <code>%b</code></td><td>A number as an integer in octal, in binary.</td></tr><tr><td><code>%%</code></td><td>A percent sign. It takes no value.</td></tr></tbody></table>\n<p>Between the <code>%</code> and the letter come, in this order and all optional:</p>\n<table><thead><tr><th>Part</th><th>Effect</th></tr></thead><tbody><tr><td><code>n$</code></td><td>Takes the value number <code>n</code>, counted from 1, in place of the next one: <code>%2$s</code>.</td></tr><tr><td><code>-</code></td><td>Aligns the value on the left of its width.</td></tr><tr><td><code>0</code></td><td>Fills the width of a number with zeros.</td></tr><tr><td><code>+</code></td><td>Writes a <code>+</code> before a positive number.</td></tr><tr><td>a space</td><td>Writes a space before a positive number.</td></tr><tr><td>a width</td><td>The smallest number of characters to write: <code>%8d</code>, <code>%-10s</code>. Spaces fill the rest.</td></tr><tr><td><code>.</code> and a precision</td><td>The decimals of <code>%f</code> and <code>%e</code>; the smallest number of digits of <code>%d</code>, <code>%x</code>, <code>%o</code> and <code>%b</code>; the largest number of characters of <code>%s</code>.</td></tr></tbody></table>\n<p>Use it when the shape of the text matters: columns of a fixed width, a fixed number of decimals, a counter padded with zeros, a value in hexadecimal. To join values as they are, <a class=\"ref\" href=\"/docs/sdbql/functions/concat\"><code>CONCAT</code></a> is enough. <a class=\"ref\" href=\"/docs/sdbql/functions/number_format\"><code>NUMBER_FORMAT</code></a> groups thousands and knows the separators of a locale, which <code>FORMAT</code> does not. <a class=\"ref\" href=\"/docs/sdbql/functions/pad_left\"><code>PAD_LEFT</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/pad_right\"><code>PAD_RIGHT</code></a> pad with any character, and <a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a> writes dates.</p>",
+ "notes_html": "<ul><li>A <code>null</code> template gives <code>null</code>. A <code>null</code> value writes nothing, whatever the conversion, and its width is still filled: <code>FORMAT(\"[%5d]\", null)</code> is <code>\"[     ]\"</code>.</li><li>A template that takes more values than it is given fails with <code>FORMAT: the template needs 2 values, 1 given</code>. Values the template does not use are ignored.</li><li>Every conversion but <code>%s</code> takes a number. Digits written as text are not converted: <code>FORMAT(\"%d\", \"42\")</code> fails with <code>FORMAT: %d takes a number, not string</code>. Convert with <a class=\"ref\" href=\"/docs/sdbql/functions/to_number\"><code>TO_NUMBER</code></a> first.</li><li><code>%d</code> cuts the fraction: <code>3.7</code> gives <code>3</code> and <code>-3.7</code> gives <code>-3</code>. To round, use <code>%.0f</code>.</li><li><code>%f</code> rounds the number as the float holds it, as <code>printf</code> does in C: <code>FORMAT(\"%.2f\", 2.675)</code> is <code>\"2.67\"</code> and <code>FORMAT(\"%.0f\", 2.5)</code> is <code>\"2\"</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/number_format\"><code>NUMBER_FORMAT</code></a> rounds half away from zero on the digits the number is written with and gives <code>\"2.68\"</code> and <code>\"3\"</code>.</li><li>A percent sign in the template always starts a conversion. <code>FORMAT(\"100%\")</code> fails with <code>'%' is not a conversion (write %% for a percent sign)</code>, and <code>FORMAT(\"50% off\", 1)</code> reads <code>% o</code> as a conversion to octal and gives <code>\"50 1ff\"</code>. A percent sign inside a value is copied as it is.</li><li>A width or a precision is 255 at most. There is no <code>*</code> width and no <code>#</code> flag, and <code>%c</code>, <code>%u</code>, <code>%g</code> and sizes such as <code>%ld</code> are not known: <code>FORMAT: unknown conversion %g (known: s d i f F e E x X o b, and %%)</code>.</li><li>In hexadecimal, octal and binary a negative number is a minus sign and the digits of its absolute value: <code>FORMAT(\"%x\", -255)</code> is <code>\"-ff\"</code>.</li><li>A precision on an integer adds zeros in front and never cuts: <code>FORMAT(\"%.4x\", 255)</code> is <code>\"00ff\"</code> and <code>FORMAT(\"%.2x\", 4095)</code> is <code>\"fff\"</code>. As in C, it turns the <code>0</code> flag off, so <code>FORMAT(\"%08.4x\", 255)</code> is <code>\"    00ff\"</code>, and <code>%.0d</code> writes nothing for 0.</li><li>The <code>0</code> flag fills numbers only: <code>%05s</code> fills with spaces. A width counts characters, not bytes.</li><li>A conversion with <code>n$</code> does not move the count of the others: <code>FORMAT(\"%2$s %s %s\", \"a\", \"b\")</code> is <code>\"b a b\"</code>.</li><li><code>%s</code> writes a float that has no fraction without one, as <a class=\"ref\" href=\"/docs/sdbql/functions/concat\"><code>CONCAT</code></a> does: <code>2.0</code> gives <code>2</code>.</li><li>This is <code>printf</code>, not the <code>FORMAT</code> of MySQL or SQL Server, which formats one number or one date: see <a class=\"ref\" href=\"/docs/sdbql/functions/number_format\"><code>NUMBER_FORMAT</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a> for that. The <code>format()</code> of PostgreSQL knows <code>%s</code>, <code>%I</code> and <code>%L</code> only.</li></ul>",
+ "examples": [
+  {
+   "title": "A sentence from a text, an integer and an amount",
+   "text_html": "",
+   "query": "RETURN FORMAT(\"%s ordered %d books for %.2f EUR\", \"Ada\", 3, 32.3)",
+   "bind": [],
+   "result": "\"Ada ordered 3 books for 32.30 EUR\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Numbers: width, zeros, sign, decimals and other bases",
+   "text_html": "<p>The <code>|</code> marks where a field ends. A width alone aligns on the right; <code>-</code> aligns on the left and <code>0</code> fills with zeros. A precision is the number of decimals of <code>%f</code> and <code>%e</code>, and the smallest number of digits of an integer.</p>",
+   "query": "RETURN [\n  FORMAT(\"%5d|\", 42),\n  FORMAT(\"%-5d|\", 42),\n  FORMAT(\"%05d\", 42),\n  FORMAT(\"%+d\", 42),\n  FORMAT(\"%8.2f|\", 3.14159),\n  FORMAT(\"#%06x\", 16737843),\n  FORMAT(\"%.8b\", 5),\n  FORMAT(\"%.2e\", 123456)\n]",
+   "bind": [],
+   "result": "[\n  \"   42|\",\n  \"42   |\",\n  \"00042\",\n  \"+42\",\n  \"    3.14|\",\n  \"#ff6633\",\n  \"00000101\",\n  \"1.23e+05\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text: width, cutting, and values taken by position",
+   "text_html": "<p>A precision cuts a text. <code>%2$s</code> takes the second value, so a template can put the values in an order of its own.</p>",
+   "query": "RETURN [\n  FORMAT(\"%10s|\", \"right\"),\n  FORMAT(\"%-10s|\", \"left\"),\n  FORMAT(\"%.3s\", \"abcdef\"),\n  FORMAT(\"%2$s, %1$s\", \"Ada\", \"Lovelace\")\n]",
+   "bind": [],
+   "result": "[\"     right|\", \"left      |\", \"abc\", \"Lovelace, Ada\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A price list in columns",
+   "text_html": "<p><code>%-22s</code> puts the title on the left of a column of 22 characters. <code>%6.2f</code> puts the price on the right of a column of 6, with two decimals.</p>",
+   "query": "FOR b IN books\n  SORT b.title\n  LIMIT 4\n  RETURN FORMAT(\"%-22s %4d %6.2f EUR\", b.title, b.year, b.price)",
+   "bind": [],
+   "result": "[\n  \"A Wizard of Earthsea   1968   8.90 EUR\",\n  \"Cosmos                 1980  11.90 EUR\",\n  \"Dune                   1965  12.90 EUR\",\n  \"Foundation             1951   9.50 EUR\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "`null`, a fraction given to `%d`, and rounding",
+   "text_html": "<p>A <code>null</code> writes nothing but keeps its width. <code>%d</code> cuts where <code>%.0f</code> rounds. The float nearest to 2.675 is a little below it, so <code>%.2f</code> writes <code>2.67</code> where <a class=\"ref\" href=\"/docs/sdbql/functions/number_format\"><code>NUMBER_FORMAT</code></a> writes <code>2.68</code>.</p>",
+   "query": "RETURN [\n  FORMAT(\"[%s] [%5d]\", null, null),\n  FORMAT(\"%d\", 3.7),\n  FORMAT(\"%.0f\", 3.7),\n  FORMAT(\"%.2f\", 2.675),\n  NUMBER_FORMAT(2.675, 2)\n]",
+   "bind": [],
+   "result": "[\"[] [     ]\", \"3\", \"4\", \"2.67\", \"2.68\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Digits written as text are not a number",
+   "text_html": "",
+   "query": "RETURN FORMAT(\"%d\", \"42\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FORMAT: %d takes a number, not string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CONCAT",
+   "href": "/docs/sdbql/functions/concat",
+   "summary": "Joins any number of values into one text, end to end.",
+   "summary_html": "Joins any number of values into one text, end to end."
+  },
+  {
+   "name": "NUMBER_FORMAT",
+   "href": "/docs/sdbql/functions/number_format",
+   "summary": "Writes a number as display text, with thousands grouped and a fixed number of decimals.",
+   "summary_html": "Writes a number as display text, with thousands grouped and a fixed number of decimals."
+  },
+  {
+   "name": "PAD_LEFT",
+   "href": "/docs/sdbql/functions/pad_left",
+   "summary": "Pads text on the left until it is length characters long.",
+   "summary_html": "Pads text on the left until it is <code>length</code> characters long."
+  },
+  {
+   "name": "PAD_RIGHT",
+   "href": "/docs/sdbql/functions/pad_right",
+   "summary": "Pads text on the right until it is length characters long.",
+   "summary_html": "Pads text on the right until it is <code>length</code> characters long."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  },
+  {
+   "name": "TO_STRING",
+   "href": "/docs/sdbql/functions/to_string",
+   "summary": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON.",
+   "summary_html": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON."
+  }
+ ],
+ "prev": {
+  "name": "FIND_LAST",
+  "href": "/docs/sdbql/functions/find_last"
+ },
+ "next": {
+  "name": "HUMAN_BYTES",
+  "href": "/docs/sdbql/functions/human_bytes"
+ }
+}

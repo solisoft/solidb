@@ -1,0 +1,145 @@
+{
+ "name": "SCAN",
+ "slug": "scan",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Folds an array as REDUCE does and returns the accumulator after each element.",
+ "summary_html": "Folds an array as REDUCE does and returns the accumulator after each element.",
+ "signatures": [
+  {
+   "text": "SCAN(array, function, initial?)",
+   "html": "<span class=\"sg-fn\">SCAN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"function\">function</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"initial\">initial</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to fold, from its first element to its last."
+  },
+  {
+   "name": "function",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of the accumulator and one element that returns the next accumulator, written <code>(acc, x) -&gt; expression</code>."
+  },
+  {
+   "name": "initial",
+   "type": "any",
+   "optional": true,
+   "default": "null",
+   "desc_html": "The accumulator before the first element. It is not part of the result."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The accumulator after each element: as many values as <code>array</code> has elements."
+ },
+ "description_html": "<p>Runs the same fold as <a class=\"ref\" href=\"/docs/sdbql/functions/reduce\"><code>REDUCE</code></a>: starting from <code>initial</code>, it calls <code>function</code> with the accumulator and each element of <code>array</code> in order. Where <code>REDUCE</code> returns the last accumulator, <code>SCAN</code> returns all of them: an array as long as <code>array</code>, whose last element is what <code>REDUCE</code> gives. <code>initial</code> itself is not in it. The function is a lambda of two parameters, <code>(acc, x) -&gt; expression</code>: see <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p>Use it for a value that depends on everything before it: a running balance, a running maximum, the state of a session after each event.</p>\n<p>For a plain running sum, <a class=\"ref\" href=\"/docs/sdbql/functions/cumulative_sum\"><code>CUMULATIVE_SUM</code></a> is shorter and adds exactly. Over the rows of a query instead of an array, a window function does the same job, such as <code>SUM(o.total) OVER (ORDER BY o.placed_at)</code>: see <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li>The lambda must have two parameters. With one, the call fails with <code>SCAN takes a lambda of two parameters: (acc, item) -&gt; …</code>, where <a class=\"ref\" href=\"/docs/sdbql/functions/reduce\"><code>REDUCE</code></a> accepts it.</li><li><code>initial</code> is <code>null</code> when left out. <code>null + 1</code> is <code>1</code>, so a running sum works without it; most other folds need it.</li><li>Each step computes with ordinary operators, so a running sum of decimals shows float noise (<code>31.299999999999997</code>). Round inside the function, or use <a class=\"ref\" href=\"/docs/sdbql/functions/cumulative_sum\"><code>CUMULATIVE_SUM</code></a>.</li><li><code>array</code> must be an array. <code>null</code> fails with <code>SCAN expects an array as first argument, got Null</code>. An empty array gives an empty array.</li><li>An error raised by the function fails the call.</li></ul>",
+ "examples": [
+  {
+   "title": "A running sum",
+   "text_html": "",
+   "query": "RETURN SCAN([1, 2, 3, 4], (acc, x) -> acc + x, 0)",
+   "bind": [],
+   "result": "[1, 3, 6, 10]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The busiest hour so far",
+   "text_html": "<p>Visitors counted in the Paris store hour by hour, and the highest count seen up to each hour.</p>",
+   "query": "LET visitors = (FOR f IN footfall FILTER f.store == \"paris\" SORT f.ts RETURN f.visitors)\nRETURN {\n  visitors,\n  peak_so_far: SCAN(visitors, (peak, v) -> v > peak ? v : peak, 0)\n}",
+   "bind": [],
+   "result": "{\n  \"peak_so_far\": [40, 52, 61, 61, 61, 61],\n  \"visitors\": [40, 52, 61, 58, 49, 35]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Where a visitor stands after each event",
+   "text_html": "<p>Emma's clickstream, in order: a view, an add to cart, another view, a checkout. The accumulator is her state.</p>",
+   "query": "LET steps = (FOR e IN events FILTER e.user == \"emma\" SORT e.ts RETURN e.type)\nRETURN SCAN(\n  steps,\n  (state, type) -> type == \"checkout\" ? \"bought\" : (type == \"add_to_cart\" ? \"cart\" : state),\n  \"browsing\"\n)",
+   "bind": [],
+   "result": "[\"browsing\", \"cart\", \"cart\", \"bought\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "A running total of prices, raw and rounded",
+   "text_html": "<p>The four lines of order <code>o1</code>. Adding floats step by step leaves noise in the third value; rounding each step removes it.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o1\"\n  LET prices = o.items[*].price\n  RETURN {\n    raw: SCAN(prices, (sum, p) -> sum + p, 0),\n    rounded: SCAN(prices, (sum, p) -> ROUND(sum + p, 2), 0)\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"raw\": [12.9, 22.4, 31.299999999999997, 32.3],\n    \"rounded\": [12.9, 22.4, 31.3, 32.3]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A lambda of one parameter",
+   "text_html": "",
+   "query": "RETURN SCAN([1, 2, 3], x -> x * 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SCAN takes a lambda of two parameters: (acc, item) -> …",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REDUCE",
+   "href": "/docs/sdbql/functions/reduce",
+   "summary": "Folds an array into one value by applying a function to an accumulator and each element in turn.",
+   "summary_html": "Folds an array into one value by applying a function to an accumulator and each element in turn."
+  },
+  {
+   "name": "CUMULATIVE_SUM",
+   "href": "/docs/sdbql/functions/cumulative_sum",
+   "summary": "Returns the running total of a series: at each point, the sum of every value up to it.",
+   "summary_html": "Returns the running total of a series: at each point, the sum of every value up to it."
+  },
+  {
+   "name": "SLIDING_WINDOW",
+   "href": "/docs/sdbql/functions/sliding_window",
+   "summary": "Returns every run of size consecutive members of an array.",
+   "summary_html": "Returns every run of <code>size</code> consecutive members of an array."
+  },
+  {
+   "name": "SUM_BY",
+   "href": "/docs/sdbql/functions/sum_by",
+   "summary": "Adds up a number taken from each element of an array.",
+   "summary_html": "Adds up a number taken from each element of an array."
+  }
+ ],
+ "prev": {
+  "name": "REDUCE",
+  "href": "/docs/sdbql/functions/reduce"
+ },
+ "next": {
+  "name": "SOME",
+  "href": "/docs/sdbql/functions/some"
+ }
+}

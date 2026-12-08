@@ -1,0 +1,140 @@
+{
+ "name": "H3_NEIGHBORS",
+ "slug": "h3_neighbors",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns an H3 cell and every cell at most k steps away from it, the nearest first.",
+ "summary_html": "Returns an H3 cell and every cell at most <code>k</code> steps away from it, the nearest first.",
+ "signatures": [
+  {
+   "text": "H3_NEIGHBORS(cell, k?)",
+   "html": "<span class=\"sg-fn\">H3_NEIGHBORS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"cell\">cell</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"k\">k</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "cell",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An H3 cell, as <a class=\"ref\" href=\"/docs/sdbql/functions/h3_cell\"><code>H3_CELL</code></a> returns it."
+  },
+  {
+   "name": "k",
+   "type": "number",
+   "optional": true,
+   "default": "1",
+   "desc_html": "How many steps out to go, an integer from 0 to 100."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The cells, <code>cell</code> first, then ring after ring outwards. <code>null</code> when <code>cell</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the cells within <code>k</code> steps of <code>cell</code>, the cell itself included: what H3 calls a disk. With the default <code>k</code> of 1 that is the cell and its 6 neighbours, 7 cells. A disk of <code>k</code> steps holds <code>1 + 3k(k+1)</code> cells: 19 for 2, 331 for 10.</p>\n<p>The list starts with <code>cell</code>, then the cells one step away, then two steps away, and so on; the cells of one ring come in the order of their index. Every cell is written as <a class=\"ref\" href=\"/docs/sdbql/functions/h3_cell\"><code>H3_CELL</code></a> writes it.</p>\n<p>To find what lies near a point, compute the cell of each document at the same resolution and test it with <code>IN</code>: <code>FILTER H3_CELL(s.location, 7) IN H3_NEIGHBORS(H3_CELL(here, 7), 2)</code>. Storing each document's cell in a field saves computing it again on every query.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>cell</code> gives <code>null</code>. A <code>null</code> <code>k</code> is the default, 1.</li><li><code>cell</code> is text. Upper case and surrounding spaces are accepted; the answer is in lower case. Text that is not a cell fails the query with <code>H3_NEIGHBORS: 'hello' is not an H3 cell (15 hexadecimal digits, as H3_CELL writes)</code>, and a number or any other type with <code>H3_NEIGHBORS: an H3 cell is text, as H3_CELL writes it</code>.</li><li><code>k</code> is a whole number from 0 to 100. <code>0</code> returns the cell alone. A negative number, a fraction or more than 100 fails with <code>H3_NEIGHBORS: k is an integer from 0 to 100</code>. At 100 the list holds 30,301 cells.</li><li>The 12 pentagons of each resolution have 5 neighbours, not 6: around the pentagon <code>\"8009fffffffffff\"</code>, <code>k</code> = 1 gives 6 cells and <code>k</code> = 2 gives 16 instead of 19.</li><li>Steps count cells, not metres. A disk is roughly round, but its radius in metres depends on the resolution: about <code>k</code> times the distance between two cell centres, 2.4 km at resolution 7 in Paris.</li><li>A point near the edge of its cell can be closer to a document two cells away than to some cells of its first ring. For an exact distance, filter the disk again with <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> or use <a class=\"ref\" href=\"/docs/sdbql/functions/geo_in_range\"><code>GEO_IN_RANGE</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "A cell and its six neighbours",
+   "text_html": "",
+   "query": "RETURN H3_NEIGHBORS(\"871fb4662ffffff\")",
+   "bind": [],
+   "result": "[\n  \"871fb4662ffffff\",\n  \"871fb4644ffffff\",\n  \"871fb4660ffffff\",\n  \"871fb4663ffffff\",\n  \"871fb4666ffffff\",\n  \"871fb4671ffffff\",\n  \"871fb4675ffffff\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "How many cells each k gives",
+   "text_html": "",
+   "query": "LET cell = \"871fb4662ffffff\"\nRETURN [0, 1, 2, 10, 100][* RETURN LENGTH(H3_NEIGHBORS(cell, CURRENT))]",
+   "bind": [],
+   "result": "[1, 7, 19, 331, 30301]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Stores near Paris",
+   "text_html": "<p>Every store whose cell at resolution 2 (sides of about 177 km) is within <code>k</code> steps of the cell of central Paris.</p>",
+   "query": "LET home = H3_CELL({lat: 48.8566, lon: 2.3522}, 2)\nFOR k IN [1, 3, 4]\n  LET near = (\n    FOR s IN stores\n      FILTER H3_CELL(s.location, 2) IN H3_NEIGHBORS(home, k)\n      SORT s.city\n      RETURN s.city\n  )\n  RETURN { k, near }",
+   "bind": [],
+   "result": "[\n  {\"k\": 1, \"near\": [\"Lyon\", \"Paris\"]},\n  {\"k\": 3, \"near\": [\"Berlin\", \"Lyon\", \"Paris\"]},\n  {\"k\": 4, \"near\": [\"Berlin\", \"Lyon\", \"Madrid\", \"Paris\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A pentagon has five neighbours",
+   "text_html": "",
+   "query": "RETURN H3_NEIGHBORS(\"8009fffffffffff\")",
+   "bind": [],
+   "result": "[\n  \"8009fffffffffff\",\n  \"8001fffffffffff\",\n  \"8007fffffffffff\",\n  \"8011fffffffffff\",\n  \"8019fffffffffff\",\n  \"801ffffffffffff\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "More than 100 steps",
+   "text_html": "",
+   "query": "RETURN H3_NEIGHBORS(\"871fb4662ffffff\", 101)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: H3_NEIGHBORS: k is an integer from 0 to 100",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "H3_CELL",
+   "href": "/docs/sdbql/functions/h3_cell",
+   "summary": "Returns the H3 cell, a hexagon of Uber's global grid, that a point falls in at a given resolution.",
+   "summary_html": "Returns the H3 cell, a hexagon of Uber's global grid, that a point falls in at a given resolution."
+  },
+  {
+   "name": "H3_BOUNDARY",
+   "href": "/docs/sdbql/functions/h3_boundary",
+   "summary": "Returns the outline of an H3 cell as GeoJSON: a Polygon, or a MultiPolygon for a cell cut by the antimeridian.",
+   "summary_html": "Returns the outline of an H3 cell as GeoJSON: a Polygon, or a MultiPolygon for a cell cut by the antimeridian."
+  },
+  {
+   "name": "H3_CENTER",
+   "href": "/docs/sdbql/functions/h3_center",
+   "summary": "Returns the centre of an H3 cell as a GeoJSON Point.",
+   "summary_html": "Returns the centre of an H3 cell as a GeoJSON Point."
+  },
+  {
+   "name": "GEO_IN_RANGE",
+   "href": "/docs/sdbql/functions/geo_in_range",
+   "summary": "Tells whether a point lies between low and high metres from an origin.",
+   "summary_html": "Tells whether a point lies between <code>low</code> and <code>high</code> metres from an origin."
+  },
+  {
+   "name": "GEOHASH_ENCODE",
+   "href": "/docs/sdbql/functions/geohash_encode",
+   "summary": "Returns the geohash of a point: a short text in which the points of one cell share a prefix.",
+   "summary_html": "Returns the geohash of a point: a short text in which the points of one cell share a prefix."
+  }
+ ],
+ "prev": {
+  "name": "H3_CENTER",
+  "href": "/docs/sdbql/functions/h3_center"
+ },
+ "next": {
+  "name": "NEAR",
+  "href": "/docs/sdbql/functions/near"
+ }
+}

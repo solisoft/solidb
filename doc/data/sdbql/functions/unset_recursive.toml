@@ -1,0 +1,101 @@
+name = "UNSET_RECURSIVE"
+category = "object"
+signatures = ["UNSET_RECURSIVE(value, key, …)", "UNSET_RECURSIVE(value, keys)"]
+summary = "Removes the named keys wherever they appear in an object, at any depth."
+since = "1.0.0"
+see_also = ["UNSET", "REDACT", "KEEP_RECURSIVE", "UNSET_PATH"]
+
+description = '''
+Returns a copy of `value` without the named keys, at the top level, in nested objects and in the objects inside arrays. Everything else is kept as it is. The names are given one by one, as an array, or as any mix of both.
+
+[[UNSET]] removes top-level keys only, so a `password` inside a nested `profile` survives it. `UNSET_RECURSIVE` removes the name everywhere, which is what you want before a document leaves the server: a payload for an API, a log line, an export.
+
+[[REDACT]] removes the same keys. The difference is in the call: `REDACT` takes the names as its second argument, an array or one string, and nothing after it.
+'''
+
+notes = '''
+- `null` gives `null`. Text, a number or a boolean comes back unchanged, and so does an array of them.
+- `value` may be an array: the names are removed from every object in it. An object that loses all its keys stays, as `{}`.
+- A name that is not a string fails with `UNSET_RECURSIVE: attribute names must be strings or arrays of strings`. [[REDACT]] skips such a member without a word.
+- The names are key names, not paths. To remove one value at one place, use [[UNSET_PATH]].
+'''
+
+[[params]]
+name = "value"
+type = "object | array | null"
+desc = "The object to copy, or an array of objects."
+
+[[params]]
+name = "key"
+type = "string"
+desc = "A key name to remove at every depth. Repeat for more."
+
+[[params]]
+name = "keys"
+type = "array"
+desc = "The names as an array of strings."
+
+[returns]
+type = "object | array | null"
+desc = "The copy without those keys. `null` when `value` is `null`."
+
+[[examples]]
+title = "UNSET stops at the top level, UNSET_RECURSIVE does not"
+query = '''
+LET doc = {
+  user: "ada",
+  password: "x",
+  profile: { password: "y", city: "Lyon" },
+  sessions: [{ password: "z", ip: "10.0.0.1" }]
+}
+RETURN { unset: UNSET(doc, "password"), unset_recursive: UNSET_RECURSIVE(doc, "password") }
+'''
+result = '''
+{
+  "unset": {
+    "profile": {"city": "Lyon", "password": "y"},
+    "sessions": [{"ip": "10.0.0.1", "password": "z"}],
+    "user": "ada"
+  },
+  "unset_recursive": {
+    "profile": {"city": "Lyon"},
+    "sessions": [{"ip": "10.0.0.1"}],
+    "user": "ada"
+  }
+}
+'''
+
+[[examples]]
+title = "An order without the prices and quantities of its lines"
+text = "`total` is a different name and stays."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o3"
+  RETURN UNSET_RECURSIVE(KEEP(o, "customer", "total", "items"), "price", "qty")
+'''
+result = '''
+[
+  {
+    "customer": "ben",
+    "items": [{"sku": "hobbit"}, {"sku": "gene"}],
+    "total": 21.4
+  }
+]
+'''
+
+[[examples]]
+title = "An array of objects, the names as an array"
+text = "The second object had only `a`: it stays, empty."
+query = '''
+RETURN UNSET_RECURSIVE([{ a: 1, b: 2 }, { a: 3 }], ["a"])
+'''
+result = '''
+[{"b": 2}, {}]
+'''
+
+[[examples]]
+title = "A name that is not text"
+query = '''
+RETURN UNSET_RECURSIVE({ a: 1 }, 1)
+'''
+error = "Query execution error: UNSET_RECURSIVE: attribute names must be strings or arrays of strings"

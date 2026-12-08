@@ -1,0 +1,136 @@
+{
+ "name": "LAG",
+ "slug": "lag",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": null,
+ "summary": "Returns value from the row offset rows before the current one in its partition, or default when there is none.",
+ "summary_html": "Returns <code>value</code> from the row <code>offset</code> rows before the current one in its partition, or <code>default</code> when there is none.",
+ "signatures": [
+  {
+   "text": "LAG(value, offset?, default?) OVER (PARTITION BY …? ORDER BY …)",
+   "html": "<span class=\"sg-fn\">LAG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"offset\">offset</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"default\">default</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-kw\">PARTITION</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to read on the earlier row."
+  },
+  {
+   "name": "offset",
+   "type": "number",
+   "optional": true,
+   "default": "1",
+   "desc_html": "How many rows back. A whole number, <code>0</code> or more."
+  },
+  {
+   "name": "default",
+   "type": "any",
+   "optional": true,
+   "default": "null",
+   "desc_html": "What to return when there is no row that far back."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "<code>value</code> on the row <code>offset</code> rows back, or <code>default</code> when the partition has no such row."
+ },
+ "description_html": "<p><code>LAG(value) OVER (ORDER BY …)</code> reads <code>value</code> on the previous row of the partition, in window order. It turns \"compare with the previous row\" into one expression: the change since the last reading, the days since a customer's previous order.</p>\n<p><code>offset</code> says how many rows back to look: <code>1</code> by default, <code>0</code> for the current row. When the row that far back does not exist (the first rows of each partition), <code>LAG</code> returns <code>default</code>, which is <code>null</code> unless given.</p>\n<p><code>default</code> stands only for a missing row. When the previous row exists and its <code>value</code> is <code>null</code>, <code>LAG</code> returns that <code>null</code>, not <code>default</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/lead\"><code>LEAD</code></a> looks forward instead of back. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li><code>offset</code> and <code>default</code> are read once per partition, on its first row in window order. A <code>default</code> that reads the row (<code>LAG(x, 1, x)</code>) takes that first row's value for every row of the partition.</li><li><code>offset</code> must be a whole number from 0: a negative one fails with <code>LAG: offset must not be negative</code>, a fraction with <code>LAG: argument 2 must be an integer</code>. <code>null</code> means <code>1</code>.</li><li>Without <code>ORDER BY</code>, the previous row is the one that came before in the query's order: after its <code>SORT</code> when there is no <code>QUALIFY</code>. Give the window its own <code>ORDER BY</code> to be sure.</li><li><code>LAG</code> exists only with <code>OVER</code>: <code>RETURN LAG(x)</code> fails with <code>Unknown function: LAG</code>. A frame is ignored. <code>LAG()</code> with no argument gives <code>null</code> on every row.</li><li>Over an array rather than rows, <a class=\"ref\" href=\"/docs/sdbql/functions/pct_change\"><code>PCT_CHANGE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/cumulative_sum\"><code>CUMULATIVE_SUM</code></a> compare each member with the previous ones.</li></ul>",
+ "examples": [
+  {
+   "title": "Days since the customer's previous order",
+   "text_html": "<p>The first order of each customer has no previous one: <code>LAG</code> gives <code>null</code>, and so does <a class=\"ref\" href=\"/docs/sdbql/functions/date_diff\"><code>DATE_DIFF</code></a> of <code>null</code>.</p>",
+   "query": "FOR o IN orders\n  FILTER o.customer IN [\"ada\", \"ben\"]\n  SORT o.customer, o.placed_at\n  LET previous = LAG(o.placed_at) OVER (PARTITION BY o.customer ORDER BY o.placed_at)\n  RETURN { customer: o.customer, order: o._key, previous, days: DATE_DIFF(previous, o.placed_at, \"d\") }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"days\": null, \"order\": \"o1\", \"previous\": null},\n  {\n    \"customer\": \"ada\",\n    \"days\": 14,\n    \"order\": \"o2\",\n    \"previous\": \"2024-11-04T10:12:00Z\"\n  },\n  {\n    \"customer\": \"ada\",\n    \"days\": 17,\n    \"order\": \"o9\",\n    \"previous\": \"2024-11-18T16:40:00Z\"\n  },\n  {\"customer\": \"ben\", \"days\": null, \"order\": \"o3\", \"previous\": null},\n  {\n    \"customer\": \"ben\",\n    \"days\": 31,\n    \"order\": \"o10\",\n    \"previous\": \"2024-11-05T09:03:00Z\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Change since the previous hour, and two hours back with a default",
+   "text_html": "<p>The 12:00 row's previous reading is the missing 11:00 one: <code>LAG</code> returns its <code>null</code>, not the default. The default only fills the first rows.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"lyon\"\n  SORT f.ts\n  RETURN {\n    hour: DATE_HOUR(f.ts),\n    visitors: f.visitors,\n    previous: LAG(f.visitors) OVER (ORDER BY f.ts),\n    two_back: LAG(f.visitors, 2, 0) OVER (ORDER BY f.ts)\n  }",
+   "bind": [],
+   "result": "[\n  {\"hour\": 9, \"previous\": null, \"two_back\": 0, \"visitors\": 12},\n  {\"hour\": 10, \"previous\": 12, \"two_back\": 0, \"visitors\": 18},\n  {\"hour\": 11, \"previous\": 18, \"two_back\": 12, \"visitors\": null},\n  {\"hour\": 12, \"previous\": null, \"two_back\": 18, \"visitors\": 31},\n  {\"hour\": 13, \"previous\": 31, \"two_back\": null, \"visitors\": 27},\n  {\"hour\": 14, \"previous\": 27, \"two_back\": 31, \"visitors\": 22}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A default that reads the row is read once",
+   "text_html": "<p>The first two rows have no row two back. Both get the first row's age, 52: Ben does not get his own.</p>",
+   "query": "FOR c IN customers\n  SORT c.age DESC\n  LIMIT 3\n  RETURN { name: c.name, age: c.age, two_back: LAG(c.age, 2, c.age) OVER (ORDER BY c.age DESC) }",
+   "bind": [],
+   "result": "[\n  {\"age\": 52, \"name\": \"Dmitri Petrov\", \"two_back\": 52},\n  {\"age\": 41, \"name\": \"Ben Okafor\", \"two_back\": 52},\n  {\"age\": 38, \"name\": \"Farid Haddad\", \"two_back\": 52}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A negative offset",
+   "text_html": "<p>To look forward, use <a class=\"ref\" href=\"/docs/sdbql/functions/lead\"><code>LEAD</code></a>.</p>",
+   "query": "FOR c IN customers\n  RETURN LAG(c.age, -1) OVER (ORDER BY c.age)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: LAG: offset must not be negative",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LEAD",
+   "href": "/docs/sdbql/functions/lead",
+   "summary": "Returns value from the row offset rows after the current one in its partition, or default when there is none.",
+   "summary_html": "Returns <code>value</code> from the row <code>offset</code> rows after the current one in its partition, or <code>default</code> when there is none."
+  },
+  {
+   "name": "FIRST_VALUE",
+   "href": "/docs/sdbql/functions/first_value",
+   "summary": "Returns value from the first row of the partition, or of the window frame when one is given.",
+   "summary_html": "Returns <code>value</code> from the first row of the partition, or of the window frame when one is given."
+  },
+  {
+   "name": "PCT_CHANGE",
+   "href": "/docs/sdbql/functions/pct_change",
+   "summary": "Returns, for each point of a series, its change in percent from the point periods before.",
+   "summary_html": "Returns, for each point of a series, its change in percent from the point <code>periods</code> before."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  }
+ ],
+ "prev": {
+  "name": "FIRST_VALUE",
+  "href": "/docs/sdbql/functions/first_value"
+ },
+ "next": {
+  "name": "LAST_VALUE",
+  "href": "/docs/sdbql/functions/last_value"
+ }
+}

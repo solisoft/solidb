@@ -1,0 +1,89 @@
+name = "FLOOR"
+category = "numeric"
+signature = "FLOOR(number)"
+summary = "Rounds a number down to the previous whole number, returned as a float."
+see_also = ["CEIL", "ROUND", "TRUNC", "MOD", "WIDTH_BUCKET"]
+
+description = '''
+Returns the largest whole number that is not above `number`. Down means towards negative infinity: `FLOOR(4.8)` is `4.0` and `FLOOR(-4.8)` is `-5.0`, where [[TRUNC]] gives `-4.0`. The result is a float, also when the input is already a whole number.
+
+Its main use in a query is bucketing: `FLOOR(x / size) * size` gives the start of the bucket a value falls in, which is what a [[collect]] needs to group ages by decade, amounts by band or timestamps by hour.
+'''
+
+notes = '''
+- There is no argument for decimals. To round down at a given decimal, use `ROUND(x, 2, "floor")`.
+- `null`, text, booleans, arrays and objects fail with `FLOOR: argument must be a number`. A missing attribute is `null`, so it fails too.
+- The float result works where an integer is expected: `[10, 20, 30][FLOOR(1.5)]` is `20`, `FLOOR(2.9) == 2` is true, and [[TO_STRING]] writes `"2"`.
+- A float carries its rounding error into the result: `4.35 * 100` is `434.99999999999994`, so its floor is `434.0`. Use [[ROUND]] when you mean the nearest whole number.
+- The value goes through a 64-bit float: an integer past 2^53 comes back rounded to the nearest float.
+- For dates, [[TIME_BUCKET]] and [[DATE_TRUNC]] bucket by calendar units, which `FLOOR` on a timestamp cannot do.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "The value to round down."
+
+[returns]
+type = "number"
+desc = "A whole number, as a float. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Round down, which below zero is not cutting the decimals"
+query = '''
+RETURN [FLOOR(4.8), FLOOR(-4.8), TRUNC(-4.8)]
+'''
+result = '''
+[4.0, -5.0, -4.0]
+'''
+
+[[examples]]
+title = "Customers per decade of age"
+text = "Dividing, flooring and multiplying back gives the lower bound of each band, used here as the group key."
+query = '''
+FOR c IN customers
+  COLLECT decade = FLOOR(c.age / 10) * 10 WITH COUNT INTO customers_count
+  SORT decade
+  RETURN { decade, customers: customers_count }
+'''
+result = '''
+[
+  {"customers": 2, "decade": 20.0},
+  {"customers": 2, "decade": 30.0},
+  {"customers": 1, "decade": 40.0},
+  {"customers": 1, "decade": 50.0}
+]
+'''
+
+[[examples]]
+title = "Events per hour, from a timestamp in milliseconds"
+query = '''
+FOR e IN events
+  COLLECT hour = FLOOR(e.ts / 3600000) * 3600000 WITH COUNT INTO n
+  SORT hour
+  RETURN { from: DATE_ISO8601(hour), events: n }
+'''
+result = '''
+[
+  {"events": 7, "from": "2024-12-06T10:00:00.000Z"},
+  {"events": 1, "from": "2024-12-06T11:00:00.000Z"},
+  {"events": 2, "from": "2024-12-06T12:00:00.000Z"}
+]
+'''
+
+[[examples]]
+title = "Cents from a price: the float trap"
+text = "4.35 has no exact binary form, and the product lands a hair under 435."
+query = '''
+RETURN [4.35 * 100, FLOOR(4.35 * 100), ROUND(4.35 * 100)]
+'''
+result = '''
+[434.99999999999994, 434.0, 435.0]
+'''
+
+[[examples]]
+title = "A null fails the query"
+query = '''
+RETURN FLOOR(null)
+'''
+error = "Query execution error: FLOOR: argument must be a number"

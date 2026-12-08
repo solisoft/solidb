@@ -1,0 +1,159 @@
+name = "DATE_SERIES"
+category = "date"
+signature = "DATE_SERIES(start, end, unit, step?, timezone?)"
+summary = "Returns every date from a start to an end, one per day, week, month or other unit."
+since = "1.3.0"
+see_also = ["DATE_TRUNC", "DATE_END_OF", "DATE_ADD", "RANGE", "FILL"]
+
+description = '''
+Returns an array of dates: `start`, then `start` plus `step` units, plus twice that, and so on, up to and including `end` when the series lands on it. Iterate over it with [[for]] to get one row per day, week or month, including the periods for which a collection holds nothing. That is what a report or a chart needs so that days without orders show as zero instead of being skipped.
+
+Each date is computed from `start`, not from the previous one. A monthly series that starts on the 31st gives the last day of shorter months and comes back to the 31st afterwards.
+
+| Unit | Accepted spellings |
+|------|--------------------|
+| year | `"y"`, `"year"`, `"years"` |
+| quarter | `"q"`, `"quarter"`, `"quarters"` |
+| month | `"m"`, `"month"`, `"months"` |
+| week | `"w"`, `"week"`, `"weeks"` |
+| day | `"d"`, `"day"`, `"days"` |
+| hour | `"h"`, `"hour"`, `"hours"` |
+| minute | `"i"`, `"minute"`, `"minutes"` |
+| second | `"s"`, `"second"`, `"seconds"` |
+| millisecond | `"f"`, `"ms"`, `"millisecond"`, `"milliseconds"` |
+
+Units are not case-sensitive. `"m"` is a month; a minute is `"i"`. With a `timezone`, days and larger units are calendar units in that zone, and each date keeps the local time of `start` across a daylight-saving change.
+'''
+
+notes = '''
+- `null` for `start` or `end` gives `null`. `null` for `step` is `1`, and `null` for `timezone` is UTC.
+- When `start` is after `end` the result is an empty array, not an error. The series never runs backward.
+- The series starts at `start` exactly, time of day included. To get the starts of periods, cut `start` first: `DATE_SERIES(DATE_TRUNC(d, "month"), …, "month")`.
+- The dates are text in UTC with milliseconds, the form [[DATE_TRUNC]] returns, so `DATE_TRUNC(doc.date, "day") == d` matches the rows of a day.
+- `step` must be a whole number of at least 1: `0` and `-1` fail with `DATE_SERIES: step must be a positive integer`, `1.5` and `"2"` with `DATE_SERIES: step must be an integer`.
+- A series holds at most 100,000 dates. Past that the query fails with `DATE_SERIES: more than 100000 dates; use a larger unit or step`.
+- The message for an unknown unit lists `y, m, w, d, h, i, s, f` and leaves out `q`, which is accepted here.
+- A date that cannot be read fails the query: `Invalid date string 'soon'`. A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.
+'''
+
+[[params]]
+name = "start"
+type = "string | number"
+desc = 'The first date of the series. An ISO 8601 date (`"2024-03-10"`, `"2024-03-10T08:00:00Z"`) or a Unix timestamp in milliseconds.'
+
+[[params]]
+name = "end"
+type = "string | number"
+desc = "The date the series does not go past, in the same forms. It is part of the series when a step lands on it."
+
+[[params]]
+name = "unit"
+type = "string"
+desc = "One of the units in the table above."
+
+[[params]]
+name = "step"
+type = "number"
+optional = true
+default = "1"
+desc = "How many units between two dates. A whole number, 1 or more."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = 'An IANA time zone name, such as `"Europe/Paris"`. Calendar units are then counted in that zone.'
+
+[returns]
+type = "array | null"
+desc = "The dates in ISO 8601, in UTC with milliseconds, in increasing order. Empty when `start` is after `end`. `null` when `start` or `end` is `null`."
+
+[[examples]]
+title = "Every day from the 1st to the 5th"
+query = '''
+RETURN DATE_SERIES("2024-12-01", "2024-12-05", "day")
+'''
+result = '''
+[
+  "2024-12-01T00:00:00.000Z",
+  "2024-12-02T00:00:00.000Z",
+  "2024-12-03T00:00:00.000Z",
+  "2024-12-04T00:00:00.000Z",
+  "2024-12-05T00:00:00.000Z"
+]
+'''
+
+[[examples]]
+title = "Orders per day, days without orders included"
+text = "The series gives the six days; the subquery counts the orders of each. 4 and 5 December had none and still get a row."
+query = '''
+FOR d IN DATE_SERIES("2024-12-01", "2024-12-06", "day")
+  LET n = LENGTH(FOR o IN orders FILTER DATE_TRUNC(o.placed_at, "day") == d RETURN 1)
+  RETURN { day: LEFT(d, 10), orders: n }
+'''
+result = '''
+[
+  {"day": "2024-12-01", "orders": 1},
+  {"day": "2024-12-02", "orders": 1},
+  {"day": "2024-12-03", "orders": 1},
+  {"day": "2024-12-04", "orders": 0},
+  {"day": "2024-12-05", "orders": 0},
+  {"day": "2024-12-06", "orders": 2}
+]
+'''
+
+[[examples]]
+title = "Months from the 31st, quarters, and a step of two weeks"
+text = "The monthly series stops on 29 February and 30 April, then returns to the 31st."
+query = '''
+RETURN {
+  monthly: DATE_SERIES("2024-01-31", "2024-05-31", "month"),
+  quarters: DATE_SERIES("2024-01-01", "2024-12-31", "quarter"),
+  every_two_weeks: DATE_SERIES("2024-12-01", "2024-12-31", "week", 2)
+}
+'''
+result = '''
+{
+  "every_two_weeks": [
+    "2024-12-01T00:00:00.000Z",
+    "2024-12-15T00:00:00.000Z",
+    "2024-12-29T00:00:00.000Z"
+  ],
+  "monthly": [
+    "2024-01-31T00:00:00.000Z",
+    "2024-02-29T00:00:00.000Z",
+    "2024-03-31T00:00:00.000Z",
+    "2024-04-30T00:00:00.000Z",
+    "2024-05-31T00:00:00.000Z"
+  ],
+  "quarters": [
+    "2024-01-01T00:00:00.000Z",
+    "2024-04-01T00:00:00.000Z",
+    "2024-07-01T00:00:00.000Z",
+    "2024-10-01T00:00:00.000Z"
+  ]
+}
+'''
+
+[[examples]]
+title = "Local midnights across a clock change"
+text = "Paris leaves summer time on 27 October 2024. Midnight there is 22:00 UTC before the change and 23:00 UTC after."
+query = '''
+RETURN DATE_SERIES("2024-10-25T22:00:00Z", "2024-10-27T23:00:00Z", "day", 1, "Europe/Paris")
+'''
+result = '''
+[
+  "2024-10-25T22:00:00.000Z",
+  "2024-10-26T22:00:00.000Z",
+  "2024-10-27T23:00:00.000Z"
+]
+'''
+
+[[examples]]
+title = "Too many dates"
+text = "A day holds 86,400,001 millisecond steps, far past the limit of 100,000."
+query = '''
+RETURN LENGTH(DATE_SERIES("2024-01-01", "2024-01-02", "ms"))
+'''
+error = "Query execution error: DATE_SERIES: more than 100000 dates; use a larger unit or step"

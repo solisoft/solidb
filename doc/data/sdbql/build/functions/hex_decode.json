@@ -1,0 +1,110 @@
+{
+ "name": "HEX_DECODE",
+ "slug": "hex_decode",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Reads hexadecimal text, two digits per byte, back into the UTF-8 text it encodes.",
+ "summary_html": "Reads hexadecimal text, two digits per byte, back into the UTF-8 text it encodes.",
+ "signatures": [
+  {
+   "text": "HEX_DECODE(text)",
+   "html": "<span class=\"sg-fn\">HEX_DECODE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "FROM_HEX"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Hexadecimal digits, two per byte, without prefix or separators."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The decoded text. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Reads <code>text</code> as pairs of hexadecimal digits, upper or lower case, and returns the bytes they make as a UTF-8 string. It is the inverse of <a class=\"ref\" href=\"/docs/sdbql/functions/hex_encode\"><code>HEX_ENCODE</code></a>.</p>\n<p>The text must be hexadecimal from end to end, with an even number of digits: no <code>0x</code> prefix, no spaces or colons between the bytes. Anything else fails the query with <code>HEX_DECODE: invalid hex string</code>. Bytes that are not valid UTF-8 fail with <code>HEX_DECODE: result is not valid utf8</code>, so it cannot read a digest from <a class=\"ref\" href=\"/docs/sdbql/functions/sha256\"><code>SHA256</code></a> back into raw bytes.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. The empty string gives <code>\"\"</code>.</li><li>It does not read a number in base 16: <code>HEX_DECODE(\"ff\")</code> fails, because the byte <code>0xFF</code> alone is not UTF-8.</li><li>Wrap it in <a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> to get <code>null</code> instead of a failure.</li><li><code>FROM_HEX</code> is the same function. Its error messages still name <code>HEX_DECODE</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Decode a text",
+   "text_html": "",
+   "query": "RETURN HEX_DECODE(\"6869\")",
+   "bind": [],
+   "result": "\"hi\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Upper and lower case, a round trip",
+   "text_html": "",
+   "query": "RETURN [HEX_DECODE(\"4C796F6E\"), HEX_DECODE(HEX_ENCODE(\"Chloé\")), HEX_DECODE(null)]",
+   "bind": [],
+   "result": "[\"Lyon\", \"Chloé\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An odd number of digits",
+   "text_html": "",
+   "query": "RETURN HEX_DECODE(\"abc\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: HEX_DECODE: invalid hex string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Bytes that are not text",
+   "text_html": "<p><code>ff</code> is a valid byte but not valid UTF-8. <a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> turns the failure into <code>null</code>.</p>",
+   "query": "RETURN [TRY(HEX_DECODE(\"ff\")), TRY(FROM_HEX(\"0x41\"))]",
+   "bind": [],
+   "result": "[null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "HEX_ENCODE",
+   "href": "/docs/sdbql/functions/hex_encode",
+   "summary": "Writes the UTF-8 bytes of a text as lower-case hexadecimal, two digits per byte.",
+   "summary_html": "Writes the UTF-8 bytes of a text as lower-case hexadecimal, two digits per byte."
+  },
+  {
+   "name": "BASE64_DECODE",
+   "href": "/docs/sdbql/functions/base64_decode",
+   "summary": "Decodes standard Base64 back into the text it encodes.",
+   "summary_html": "Decodes standard Base64 back into the text it encodes."
+  },
+  {
+   "name": "TRY",
+   "href": "/docs/sdbql/functions/try",
+   "summary": "Evaluates an expression and returns fallback, or null, when it fails, instead of stopping the query.",
+   "summary_html": "Evaluates an expression and returns <code>fallback</code>, or null, when it fails, instead of stopping the query."
+  }
+ ],
+ "prev": {
+  "name": "HASH",
+  "href": "/docs/sdbql/functions/hash"
+ },
+ "next": {
+  "name": "HEX_ENCODE",
+  "href": "/docs/sdbql/functions/hex_encode"
+ }
+}

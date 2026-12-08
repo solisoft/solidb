@@ -1,0 +1,123 @@
+name = "SUM"
+category = "statistics"
+signature = "SUM(values)"
+summary = "Adds up the numbers of an array, of the rows of a group, or of a window."
+forms = ["function", "aggregate", "window"]
+see_also = ["AVG", "SUM_BY", "SUM_IF", "DEC_SUM", "CUMULATIVE_SUM"]
+
+description = '''
+Returns the total of the numbers in `values`. Integers add up to an integer; one float among them makes the total a float. When there is nothing to add the total is `0`, not `null`.
+
+Whatever is not a number is skipped: `null`, booleans, nested arrays, and text even when it reads as a number (`"12"`).
+
+`SUM` comes in three forms:
+
+- **Function**: `SUM(array)`. The array is a literal, an array attribute (`o.items[*].qty`) or a subquery (`SUM(FOR o IN orders RETURN o.total)`).
+- **Aggregate**: `COLLECT … AGGREGATE total = SUM(o.total)` adds the expression over the rows of each group. See [[collect]].
+- **Window**: `SUM(o.total) OVER (…)` puts a total next to each row. With `ORDER BY` it is a running total up to the current row, without it the total of the whole partition. See [[window-functions]].
+
+The function and the aggregate add exactly and round once, at the end: the total does not depend on the order of the values, and `SUM([0.1, 0.2, 0.3])` is `0.6` where `0.1 + 0.2 + 0.3` is `0.6000000000000001`.
+'''
+
+notes = '''
+- The function form takes an array and nothing else: `SUM(null)` and `SUM(5)` fail with `SUM: not applicable to (…)`. An attribute that may be missing needs a fallback: `SUM(NOT_NULL(doc.items, [])[*].qty)`.
+- In the aggregate and window forms, a row whose value is `null` or not a number adds nothing and does not fail.
+- A float total is still a binary float. The paid orders of the sample shop add up to `127.39999999999999`, the exact sum of the floats as they are stored. For money, keep amounts as decimal text and add them with [[DEC_SUM]], or round the total with [[ROUND]].
+- A window without a frame adds the rows one after another, as `+` does, so its last digit can differ from the function's: `0.6000000000000001` for the three values above.
+- An integer total that no longer fits 64 bits comes back as a float. A total outside the range of a float is `null`.
+- Unlike SQL, the sum of no rows is `0`, not `NULL`.
+- The aggregate takes one argument: `SUM(o.total, 2)` is refused with `The aggregate SUM takes one argument`. To add only some rows of a group, use [[SUM_IF]].
+- Booleans are not counted as `1`. To count the rows where a condition holds, use [[COUNT_IF]].
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to add up. In the aggregate and window forms, an expression evaluated on each row instead, such as `o.total`."
+
+[returns]
+type = "number"
+desc = "The total: an integer when every value added is one, a float otherwise. `0` when no number was found."
+
+[[examples]]
+title = "Add the numbers of an array"
+text = "Integers give an integer and one float gives a float. `null`, text and booleans are skipped; an empty array adds up to `0`."
+query = '''
+RETURN [SUM([1, 2, 3]), SUM([1, 2.5]), SUM([1, null, "2", true]), SUM([])]
+'''
+result = '''
+[6, 3.5, 1, 0]
+'''
+
+[[examples]]
+title = "Units sold in each order"
+text = "`o.items[*].qty` is the array of the quantities of an order's lines."
+query = '''
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 4
+  RETURN { order: o._key, lines: LENGTH(o.items), units: SUM(o.items[*].qty) }
+'''
+result = '''
+[
+  {"lines": 4, "order": "o1", "units": 4},
+  {"lines": 2, "order": "o3", "units": 2},
+  {"lines": 1, "order": "o4", "units": 1},
+  {"lines": 1, "order": "o2", "units": 1}
+]
+'''
+
+[[examples]]
+title = "Revenue per order status"
+text = "As an aggregate. The paid total shows what a float sum looks like; `DEC_SUM` on the same amounts kept as decimal text is exact."
+query = '''
+FOR o IN orders
+  COLLECT status = o.status
+  AGGREGATE total = SUM(o.total), exact = DEC_SUM(o.amount), orders = COUNT()
+  SORT status
+  RETURN { status, orders, total, exact }
+'''
+result = '''
+[
+  {"exact": "16.50", "orders": 1, "status": "cancelled", "total": 16.5},
+  {
+    "exact": "127.40",
+    "orders": 6,
+    "status": "paid",
+    "total": 127.39999999999999
+  },
+  {"exact": "8.90", "orders": 1, "status": "pending", "total": 8.9},
+  {"exact": "23.50", "orders": 2, "status": "shipped", "total": 23.5}
+]
+'''
+
+[[examples]]
+title = "A running total per customer"
+text = "As a window function: each row keeps its own fields and gains the total of the customer's orders up to that one."
+query = '''
+FOR o IN orders
+  FILTER o.customer IN ["ada", "emma"]
+  SORT o.customer, o.placed_at
+  RETURN {
+    customer: o.customer,
+    order: o._key,
+    total: o.total,
+    running: SUM(o.total) OVER (PARTITION BY o.customer ORDER BY o.placed_at)
+  }
+'''
+result = '''
+[
+  {"customer": "ada", "order": "o1", "running": 32.3, "total": 32.3},
+  {"customer": "ada", "order": "o2", "running": 46.3, "total": 14.0},
+  {"customer": "ada", "order": "o9", "running": 46.4, "total": 0.1},
+  {"customer": "emma", "order": "o7", "running": 25.8, "total": 25.8},
+  {"customer": "emma", "order": "o8", "running": 35.3, "total": 9.5}
+]
+'''
+
+[[examples]]
+title = "Something that is not an array"
+query = '''
+RETURN SUM(null)
+'''
+error = "Query execution error: SUM: not applicable to (null)"

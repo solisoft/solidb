@@ -1,0 +1,137 @@
+{
+ "name": "IS_KEY",
+ "slug": "is_key",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Tells whether a value is text that is safe to use as a document key.",
+ "summary_html": "Tells whether a value is text that is safe to use as a document key.",
+ "signatures": [
+  {
+   "text": "IS_KEY(value)",
+   "html": "<span class=\"sg-fn\">IS_KEY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> for a well-formed key, <code>false</code> for everything else. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is a string of 1 to 254 characters made only of ASCII letters, digits and the four signs <code>_</code>, <code>-</code>, <code>:</code> and <code>.</code>. Anything else is <code>false</code>: text with a space, a <code>/</code> or an accented letter, an empty string, and every value that is not text.</p>\n<p>It checks the spelling only. It does not look for a document, and <code>true</code> does not mean the key is in use or free.</p>\n<p>The rule is stricter than what the server stores. <code>INSERT { _key: \"gift card\" }</code> succeeds, and so does a key with a slash or an accent. <code>IS_KEY</code> describes the keys that cause no trouble later: they sit unchanged in a URL, and they cannot be mistaken for an id, which a key holding a <code>/</code> can. Use it to check a key that comes from outside before you insert with it.</p>",
+ "notes_html": "<ul><li>A number is not a key, even a whole one: <code>IS_KEY(42)</code> is <code>false</code>. An <a href=\"/docs/sdbql/insert\">INSERT</a> refuses it too, with <code>_key must be a string</code>.</li><li><code>null</code> gives <code>false</code>, not <code>null</code>.</li><li>An id is not a key: <code>IS_KEY(\"customers/ada\")</code> is <code>false</code> because of the slash. Take the key out with <a class=\"ref\" href=\"/docs/sdbql/functions/parse_key\"><code>PARSE_KEY</code></a> first.</li><li>Keys the server generates pass the test.</li><li>The set of signs is narrower than the one AQL's <code>IS_KEY</code> accepts, which also allows <code>@</code>, <code>+</code>, <code>=</code> and other punctuation.</li></ul>",
+ "examples": [
+  {
+   "title": "A well-formed key",
+   "text_html": "",
+   "query": "RETURN IS_KEY(\"INV-2024_001\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What passes and what does not",
+   "text_html": "",
+   "query": "FOR k IN [\"ada\", \"user:42\", \"order 42\", \"2024/001\", \"é\", \"\"]\n  RETURN { key: k, ok: IS_KEY(k) }",
+   "bind": [],
+   "result": "[\n  {\"key\": \"ada\", \"ok\": true},\n  {\"key\": \"user:42\", \"ok\": true},\n  {\"key\": \"order 42\", \"ok\": false},\n  {\"key\": \"2024/001\", \"ok\": false},\n  {\"key\": \"é\", \"ok\": false},\n  {\"key\": \"\", \"ok\": false}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Insert only the rows whose key is well formed",
+   "text_html": "<p>The second row would be stored under <code>gift card</code>, space included. The filter leaves it out.</p>",
+   "query": "FOR row IN [{ sku: \"bookmark-xl\" }, { sku: \"gift card\" }]\n  FILTER IS_KEY(row.sku)\n  INSERT { _key: row.sku, title: row.sku } INTO books\n  RETURN NEW._key",
+   "bind": [],
+   "result": "[\"bookmark-xl\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The server stores keys that IS_KEY refuses",
+   "text_html": "",
+   "query": "INSERT { _key: \"gift card\", title: \"Gift card\" } INTO books\nRETURN { stored: NEW._key, is_key: IS_KEY(NEW._key) }",
+   "bind": [],
+   "result": "{\"is_key\": false, \"stored\": \"gift card\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Not text, and an id instead of a key",
+   "text_html": "",
+   "query": "RETURN [IS_KEY(42), IS_KEY(null), IS_KEY(\"customers/ada\"), IS_KEY(PARSE_KEY(\"customers/ada\"))]",
+   "bind": [],
+   "result": "[false, false, false, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_KEY",
+   "href": "/docs/sdbql/functions/parse_key",
+   "summary": "Returns the key part of a document id.",
+   "summary_html": "Returns the key part of a document id."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  },
+  {
+   "name": "IS_STRING",
+   "href": "/docs/sdbql/functions/is_string",
+   "summary": "Returns true when the value is text, empty text included.",
+   "summary_html": "Returns true when the value is text, empty text included."
+  },
+  {
+   "name": "IS_UUID",
+   "href": "/docs/sdbql/functions/is_uuid",
+   "summary": "Tells whether a value is text written as a UUID: 32 hexadecimal digits in five hyphenated groups.",
+   "summary_html": "Tells whether a value is text written as a UUID: 32 hexadecimal digits in five hyphenated groups."
+  },
+  {
+   "name": "SLUGIFY",
+   "href": "/docs/sdbql/functions/slugify",
+   "summary": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens.",
+   "summary_html": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens."
+  }
+ ],
+ "prev": {
+  "name": "HAS",
+  "href": "/docs/sdbql/functions/has"
+ },
+ "next": {
+  "name": "IS_SAME_COLLECTION",
+  "href": "/docs/sdbql/functions/is_same_collection"
+ }
+}

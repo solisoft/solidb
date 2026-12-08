@@ -149,7 +149,7 @@
   <li><strong>Two-argument aggregates decode their fields.</strong> Functions that take two row expressions (<code>ARG_MAX(v, by)</code>, <code>SUM_IF(x, cond)</code>, etc.) are parsed internally as an evaluated pair (<code>AggregateExpr::takes_a_pair</code>). That keeps every evaluation path uniform, but it means they decode the fields they read instead of using the single-field typed byte reader, so they stay on one thread for the raw byte fast path.</li>
   <li><strong>Time-series column blocks and columnar folds.</strong> Time-series column blocks read rows ordered by series then timestamp, not collection key order. To avoid silent mismatches, <code>AggKind::follows_row_order</code> keeps <code>FIRST</code>, <code>LAST</code>, <code>ANY_VALUE</code>, <code>STRING_AGG</code>, <code>ARG_MIN</code>, and <code>ARG_MAX</code> on the document path there; columnar block folding leaves all fourteen to the row path for now.</li>
 </ul>
-<p>See the full table and notes in the <a href="/docs/sdbql-aggregations">SDBQL Aggregations documentation</a>.</p>
+<p>See the full table and notes in the <a href="/docs/sdbql/collect">SDBQL Aggregations documentation</a>.</p>
 </section>
 
 </div>

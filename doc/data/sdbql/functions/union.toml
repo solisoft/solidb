@@ -1,0 +1,93 @@
+name = "UNION"
+category = "array"
+signature = "UNION(array…)"
+summary = "Returns every different value found in any of several arrays."
+aliases = ["UNION_DISTINCT"]
+see_also = ["INTERSECTION", "MINUS", "OUTERSECTION", "APPEND", "UNIQUE"]
+
+description = '''
+Returns one array that holds each value occurring in at least one of the arrays, once. The values come in the order in which they are first met, reading the arrays from left to right and each array from its start: the result is not sorted.
+
+Repeats are removed whether they come from two arrays or from inside one. `UNION(a)` on its own is `UNIQUE(a)`, and `UNION(a, b)` is `UNIQUE(APPEND(a, b))`. To put arrays end to end and keep the repeats, use [[APPEND]].
+
+Values are compared as `==` compares them. `1` and `1.0` are one value, `1` and `"1"` are two, and text is case-sensitive. Arrays are compared member by member, and objects by their attributes, in whatever order these were written. `null` inside an array is a value like any other.
+
+This page is about the function on arrays. `UNION` is also the operator that combines the results of two whole queries, `query UNION query`; see [[set-operations]].
+'''
+
+notes = '''
+- Every argument must be an array. `null` is refused like any other value, with `UNION: all arguments must be arrays`: give an attribute that may be missing a fallback, `UNION(doc.tags ?? [], extra)`.
+- It takes any number of arrays. With no argument at all the result is `[]`.
+- `UNION_DISTINCT` is the name AQL gives this function. In AQL, `UNION` keeps repeated values; in SDBQL it removes them, and the function that keeps them is [[APPEND]].
+- When `1` and `1.0` both occur, the first one met is kept: `UNION([1.0], [1])` is `[1.0]`.
+- For a sorted result, wrap it: `SORTED(UNION(a, b))`.
+- Values are hashed, so the cost grows in step with the total number of members, also when they are objects.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "An array to read. Pass as many as needed; their order decides the order of the result."
+
+[returns]
+type = "array"
+desc = "Each different value once, in order of first appearance. `[]` when every array is empty. Never `null`."
+
+[[examples]]
+title = "Two arrays, each value once"
+text = "`APPEND` on the same arrays keeps every repeat."
+query = '''
+RETURN {
+  union: UNION([1, 2, 2], [2, 3]),
+  append: APPEND([1, 2, 2], [2, 3])
+}
+'''
+result = '''
+{"append": [1, 2, 2, 2, 3], "union": [1, 2, 3]}
+'''
+
+[[examples]]
+title = "The order is that of first appearance"
+text = "Three arrays, read from left to right. `3` and `1` keep the place where they were first met."
+query = '''
+RETURN UNION([3, 1, 1], [2, 3], [5, 4, 1])
+'''
+result = '''
+[3, 1, 2, 5, 4]
+'''
+
+[[examples]]
+title = "Everything Ada or Ben ordered"
+text = "Each customer's order lines, flattened to one list of skus. The bookmark, which both ordered and Ada twice, is there once."
+query = '''
+LET ada = FLATTEN(FOR o IN orders FILTER o.customer == "ada" SORT o.placed_at RETURN o.items[*].sku)
+LET ben = FLATTEN(FOR o IN orders FILTER o.customer == "ben" SORT o.placed_at RETURN o.items[*].sku)
+RETURN UNION(ada, ben)
+'''
+result = '''
+["dune", "foundation", "earthsea", "bookmark", "sapiens", "hobbit", "gene"]
+'''
+
+[[examples]]
+title = "What counts as the same value"
+text = "`1` and `1.0` are one value, `1` and `\"1\"` are two. The two objects are equal although their attributes are written in a different order; the two arrays are not."
+query = '''
+RETURN UNION(
+  [1, "1", null],
+  [1.0, null, { a: 1, b: 2 }],
+  [{ b: 2, a: 1 }, [1, 2], [2, 1]]
+)
+'''
+result = '''
+[1, "1", null, {"a": 1, "b": 2}, [1, 2], [2, 1]]
+'''
+
+[[examples]]
+title = "An attribute that is null on one document"
+text = "Farid's `tags` are `null`, and `null` is not an array. Write `UNION(c.tags ?? [], [\"customer\"])`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, tags: UNION(c.tags, ["customer"]) }
+'''
+error = "Query execution error: UNION: all arguments must be arrays"

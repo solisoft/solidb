@@ -1,0 +1,80 @@
+name = "CREATE_GRAPH"
+category = "graph"
+signature = "CREATE_GRAPH(name, definition)"
+summary = "Registers a named graph: a name that traversals can use in place of an edge collection."
+since = "1.0.0"
+see_also = ["GRAPH_INFO", "DROP_GRAPH", "NEIGHBORS"]
+
+description = '''
+Stores `definition`, an object `{vertices, edges}` of collection names, under `name` in the database's graph catalog (the `_graphs` collection), and returns `{name, vertices, edges}`. A graph of the same name is replaced.
+
+A traversal can then say `GRAPH "name"` where it would name an edge collection: `FOR v IN 1..2 OUTBOUND "customers/ada" GRAPH "social"`. The name resolves to the **first** collection of `edges`; the other edge collections and `vertices` are recorded, and [[GRAPH_INFO]] returns them, but traversals do not read them. A name that is not in the catalog is taken as an edge collection's name, so `GRAPH "follows"` works without any `CREATE_GRAPH`. See [[traversals]] and [Graphs](/docs/graphs).
+
+The catalog lets queries refer to a graph by its role (`social`) rather than by the collection that currently holds its edges: point the name elsewhere with another `CREATE_GRAPH`, and the queries follow.
+'''
+
+notes = '''
+- The collections are not checked: a graph can name collections that do not exist yet. Nothing is created but the catalog entry.
+- `vertices` and `edges` default to `[]`; either one, given as anything but an array, fails with `CREATE_GRAPH: vertices and edges must be arrays`. Other keys of `definition` are ignored.
+- A `name` that is not a string fails with `CREATE_GRAPH: name must be a string`; a missing `definition` with `CREATE_GRAPH(name, {vertices, edges}) required`.
+- It writes to the catalog, so it needs write permission on the database, and it cannot be called through [[CALL]] or [[APPLY]].
+- `_graphs` cannot be written with [[insert]] or the document API; this function and [[DROP_GRAPH]] are the way to change it.
+'''
+
+[[params]]
+name = "name"
+type = "string"
+desc = "The graph's name, used after `GRAPH` in traversals."
+
+[[params]]
+name = "definition"
+type = "object"
+desc = "`{vertices: [...], edges: [...]}`: arrays of collection names. Traversals use the first of `edges`."
+
+[returns]
+type = "object"
+desc = "`{name, vertices, edges}`, as stored."
+
+[[examples]]
+title = "Name the customers' follower graph"
+text = "The next example traverses it by name."
+query = '''
+RETURN CREATE_GRAPH("social", { vertices: ["customers"], edges: ["follows"] })
+'''
+keep = true
+result = '''
+{"edges": ["follows"], "name": "social", "vertices": ["customers"]}
+'''
+
+[[examples]]
+title = "Traverse by the graph's name"
+text = "`GRAPH \"social\"` resolves to `follows`, the first edge collection of the graph created above."
+query = '''
+FOR v, e, p IN 1..2 OUTBOUND "customers/ada" GRAPH "social"
+  RETURN p.vertices[*]._key
+'''
+keep = true
+result = '''
+[
+  ["ada", "ben"],
+  ["ada", "chloe"],
+  ["ada", "ben", "emma"],
+  ["ada", "chloe", "farid"]
+]
+'''
+
+[[examples]]
+title = "Drop it again"
+query = '''
+RETURN DROP_GRAPH("social")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Edges must be an array"
+query = '''
+RETURN CREATE_GRAPH("social", { edges: "follows" })
+'''
+error = "Query execution error: CREATE_GRAPH: vertices and edges must be arrays"

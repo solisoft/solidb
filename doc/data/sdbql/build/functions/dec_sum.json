@@ -1,0 +1,137 @@
+{
+ "name": "DEC_SUM",
+ "slug": "dec_sum",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+ "summary_html": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+ "signatures": [
+  {
+   "text": "DEC_SUM(values)",
+   "html": "<span class=\"sg-fn\">DEC_SUM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimals to add: text such as <code>\"19.90\"</code>, integers, <code>null</code>. In the aggregate form, an expression evaluated on each row instead, such as <code>o.amount</code>."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The total, as text; <code>\"0\"</code> when there is nothing to add. <code>null</code> only when the function is given <code>null</code> instead of an array."
+ },
+ "description_html": "<p>Returns the exact total of the decimals in <code>values</code>, as text. Each one is written as text (<code>\"19.90\"</code>) or is an integer. The total has as many digits after the point as the value that has the most, and <code>null</code> values are skipped. With nothing to add the total is <code>\"0\"</code>.</p>\n<p><code>DEC_SUM</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>DEC_SUM(array)</code>. The array is a literal, an array attribute or a subquery: <code>DEC_SUM(FOR o IN orders RETURN o.amount)</code>.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE total = DEC_SUM(o.amount)</code> adds the expression over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>Use it instead of <a class=\"ref\" href=\"/docs/sdbql/functions/sum\"><code>SUM</code></a> wherever the total is money. <code>SUM</code> skips text, and on amounts stored as floats it returns a float: the paid orders of the sample shop add up to <code>127.39999999999999</code>. <code>DEC_SUM</code> on the same amounts kept as decimal text gives <code>\"127.40\"</code>, whatever the number of rows and whatever their order.</p>\n<p>Unlike <code>SUM</code>, <code>DEC_SUM</code> does not skip what it cannot read. A float, a boolean or text that is not a decimal fails the query: a total that silently leaves a value out is worse than no total.</p>",
+ "notes_html": "<ul><li>The function form takes an array or <code>null</code>: <code>DEC_SUM(null)</code> is <code>null</code>, and <code>DEC_SUM(\"1.5\")</code> fails with <code>DEC_SUM: expects an array, not \"1.5\"</code>.</li><li>In the aggregate, a group whose values are all <code>null</code> adds up to <code>\"0\"</code>. So does <code>COLLECT AGGREGATE</code> without a group key when no row reaches it.</li><li><code>\"0\"</code> has no decimals, and a value equal to zero adds none to the total: <code>DEC_SUM([\"0.00\", \"5\"])</code> is <code>\"5\"</code>. Pass the total to <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> when it must always show two.</li><li>A field stored as a float cannot be added: on the sample orders, <code>DEC_SUM(o.total)</code> fails with <code>32.3 is a float, which holds no exact decimal</code>. Store amounts as text, or add <code>TO_STRING(o.total)</code>, the shortest decimal that writes each float.</li><li>There is no window form: <code>DEC_SUM(o.amount) OVER (…)</code> fails with <code>Unknown window function: DEC_SUM</code>. For a running total, collect the amounts into an array and use <a class=\"ref\" href=\"/docs/sdbql/functions/cumulative_sum\"><code>CUMULATIVE_SUM</code></a>, which keeps decimal text exact.</li><li>The aggregate takes one argument: <code>DEC_SUM(o.amount, 2)</code> is refused with <code>The aggregate DEC_SUM takes one argument</code>. To add only some rows of a group, use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum_if\"><code>DEC_SUM_IF</code></a>.</li><li>A total whose whole part does not fit the 28 significant digits of a decimal fails the query: <code>needs more than 28 significant digits</code>.</li><li>The result is text. Sort groups by it with <a class=\"ref\" href=\"/docs/sdbql/functions/dec_key\"><code>DEC_KEY</code></a> and compare it with <a class=\"ref\" href=\"/docs/sdbql/functions/dec_cmp\"><code>DEC_CMP</code></a>; as text, <code>\"100.00\"</code> comes before <code>\"9.00\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Add the decimals of an array",
+   "text_html": "<p>The same three values added as floats come second. <code>null</code> is skipped, and an empty array adds up to <code>\"0\"</code>.</p>",
+   "query": "RETURN [\n  DEC_SUM([\"0.1\", \"0.2\", \"0.3\"]),\n  0.1 + 0.2 + 0.3,\n  DEC_SUM([\"1.10\", null, \"2\"]),\n  DEC_SUM([])\n]",
+   "bind": [],
+   "result": "[\"0.6\", 0.6000000000000001, \"3.10\", \"0\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What each customer spent",
+   "text_html": "<p>As an aggregate, next to <code>SUM</code> on the same totals stored as floats. Ben's two orders show the difference.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE exact = DEC_SUM(o.amount), as_float = SUM(o.total), orders = COUNT()\n  SORT customer\n  RETURN { customer, orders, exact, as_float }",
+   "bind": [],
+   "result": "[\n  {\"as_float\": 46.4, \"customer\": \"ada\", \"exact\": \"46.40\", \"orders\": 3},\n  {\n    \"as_float\": 21.599999999999998,\n    \"customer\": \"ben\",\n    \"exact\": \"21.60\",\n    \"orders\": 2\n  },\n  {\"as_float\": 64.1, \"customer\": \"chloe\", \"exact\": \"64.10\", \"orders\": 2},\n  {\"as_float\": 8.9, \"customer\": \"dmitri\", \"exact\": \"8.90\", \"orders\": 1},\n  {\"as_float\": 35.3, \"customer\": \"emma\", \"exact\": \"35.30\", \"orders\": 2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Check each order against its lines",
+   "text_html": "<p>As a function on a subquery. The line prices are floats, so each line total is built with <code>TO_STRING</code> and <a class=\"ref\" href=\"/docs/sdbql/functions/dec_mul\"><code>DEC_MUL</code></a>; the sum has the decimals of its lines, and <a class=\"ref\" href=\"/docs/sdbql/functions/dec_cmp\"><code>DEC_CMP</code></a> compares by value.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 4\n  LET lines = DEC_SUM(FOR i IN o.items RETURN DEC_MUL(TO_STRING(i.price), i.qty))\n  RETURN { order: o._key, amount: o.amount, lines, same: DEC_CMP(o.amount, lines) == 0 }",
+   "bind": [],
+   "result": "[\n  {\"amount\": \"32.30\", \"lines\": \"32.3\", \"order\": \"o1\", \"same\": true},\n  {\"amount\": \"21.40\", \"lines\": \"21.4\", \"order\": \"o3\", \"same\": true},\n  {\"amount\": \"16.50\", \"lines\": \"16.5\", \"order\": \"o4\", \"same\": true},\n  {\"amount\": \"14.00\", \"lines\": \"14\", \"order\": \"o2\", \"same\": true}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A running total",
+   "text_html": "<p><code>DEC_SUM</code> has no window form. <a class=\"ref\" href=\"/docs/sdbql/functions/cumulative_sum\"><code>CUMULATIVE_SUM</code></a> on the array of amounts gives the totals row after row, exactly.</p>",
+   "query": "LET amounts = (FOR o IN orders FILTER o.customer == \"ada\" SORT o.placed_at RETURN o.amount)\nRETURN { amounts, running: CUMULATIVE_SUM(amounts), total: DEC_SUM(amounts) }",
+   "bind": [],
+   "result": "{\n  \"amounts\": [\"32.30\", \"14.00\", \"0.10\"],\n  \"running\": [\"32.30\", \"46.30\", \"46.40\"],\n  \"total\": \"46.40\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A field stored as a float",
+   "text_html": "<p><code>total</code> is a number in the sample orders. The aggregate refuses it instead of adding an approximation.</p>",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE revenue = DEC_SUM(o.total)\n  RETURN revenue",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_SUM: 32.3 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(32.3) to take the float's shortest form",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "DEC_ADD",
+   "href": "/docs/sdbql/functions/dec_add",
+   "summary": "Adds two or more decimals written as text, exactly, and returns the sum as text.",
+   "summary_html": "Adds two or more decimals written as text, exactly, and returns the sum as text."
+  },
+  {
+   "name": "DEC_AVG",
+   "href": "/docs/sdbql/functions/dec_avg",
+   "summary": "Returns the exact average of decimals written as text, of an array or of the rows of a group, optionally rounded.",
+   "summary_html": "Returns the exact average of decimals written as text, of an array or of the rows of a group, optionally rounded."
+  },
+  {
+   "name": "DEC_SUM_IF",
+   "href": "/docs/sdbql/functions/dec_sum_if",
+   "summary": "Adds up decimals written as text over the rows of a group where a condition is truthy, exactly.",
+   "summary_html": "Adds up decimals written as text over the rows of a group where a condition is truthy, exactly."
+  },
+  {
+   "name": "CUMULATIVE_SUM",
+   "href": "/docs/sdbql/functions/cumulative_sum",
+   "summary": "Returns the running total of a series: at each point, the sum of every value up to it.",
+   "summary_html": "Returns the running total of a series: at each point, the sum of every value up to it."
+  }
+ ],
+ "prev": {
+  "name": "DEC_SUB",
+  "href": "/docs/sdbql/functions/dec_sub"
+ },
+ "next": null
+}

@@ -1,0 +1,109 @@
+name = "RANGE"
+category = "array"
+signatures = ["RANGE(end)", "RANGE(start, end, step?)"]
+summary = "Returns the array of numbers from `start` to `end`, both included, `step` apart."
+see_also = ["DATE_SERIES", "RANDOM_INT", "WIDTH_BUCKET", "SLICE"]
+
+description = '''
+Builds the array `[start, start + step, start + 2 × step, …]` and stops at `end`, which is part of the result when a step lands on it.
+
+Without a `step` it counts by 1, and counts down when `start` is greater than `end`: `RANGE(5, 1)` is `[5, 4, 3, 2, 1]`. With one argument it starts at 0, and since the end is included, `RANGE(3)` has four members: `[0, 1, 2, 3]`.
+
+Whole numbers give integers. As soon as `start` or `step` has a fractional part, every member is a float: `RANGE(1, 2, 0.5)` is `[1.0, 1.5, 2.0]`.
+
+`RANGE(1, 5)` is what the range operator `1..5` gives (see [[operators]]). The function adds the step and the countdown: `5..1` is empty. Its main use is to make rows out of nothing, with `FOR i IN RANGE(…)`: a scale to count against, slots to fill, test data. For a list of dates, use [[DATE_SERIES]].
+'''
+
+notes = '''
+- A `step` that points away from `end` gives an empty array, not an error: `RANGE(5, 1, 1)` and `RANGE(1, 5, -1)` are `[]`.
+- A `step` of `0` fails the query: `RANGE: step cannot be 0`.
+- `null` or text for any argument fails with `RANGE: arguments must be numbers`. `null` does not give `null` here.
+- The result holds at most 1,000,000 members. Beyond that the query fails before building anything: `RANGE: result would have 2000000 elements (max 1000000)`.
+- A float with no fractional part counts as an integer: `RANGE(2.0, 4.0)` is `[2, 3, 4]`.
+- In a float range each member is computed from `start`, so rounding does not pile up, but a member can still carry the usual float error: `RANGE(0, 0.3, 0.1)` ends with `0.30000000000000004`.
+'''
+
+[[params]]
+name = "start"
+type = "number"
+desc = "The first member. The one-argument form has none and starts at `0`."
+
+[[params]]
+name = "end"
+type = "number"
+desc = "Where to stop. It is included when a step lands on it."
+
+[[params]]
+name = "step"
+type = "number"
+optional = true
+default = "1, or -1 when start > end"
+desc = "The distance between two members. Negative to count down, a fraction for a float range. Not `0`."
+
+[returns]
+type = "array"
+desc = "The numbers of the range, in order. Empty when `step` leads away from `end`."
+
+[[examples]]
+title = "The whole numbers from 1 to 5"
+query = '''
+RETURN RANGE(1, 5)
+'''
+result = '''
+[1, 2, 3, 4, 5]
+'''
+
+[[examples]]
+title = "One argument, a step, a countdown, and the operator"
+text = "`RANGE(3)` starts at 0. `RANGE(5, 1)` counts down on its own; the `..` operator and a step in the wrong direction give nothing."
+query = '''
+RETURN {
+  one_argument: RANGE(3),
+  with_step: RANGE(0, 10, 5),
+  counting_down: RANGE(5, 1),
+  operator_5_to_1: 5..1,
+  step_the_wrong_way: RANGE(5, 1, 1)
+}
+'''
+result = '''
+{
+  "counting_down": [5, 4, 3, 2, 1],
+  "one_argument": [0, 1, 2, 3],
+  "operator_5_to_1": [],
+  "step_the_wrong_way": [],
+  "with_step": [0, 5, 10]
+}
+'''
+
+[[examples]]
+title = "Count books per price band, empty bands included"
+text = "The bands come from `RANGE`, not from the data, so the band with no book is still in the result. A `COLLECT` on the books would leave it out."
+query = '''
+FOR low IN RANGE(4, 16, 4)
+  LET n = LENGTH(FOR b IN books FILTER b.price >= low AND b.price < low + 4 RETURN 1)
+  RETURN { from: low, to: low + 4, books: n }
+'''
+result = '''
+[
+  {"books": 0, "from": 4, "to": 8},
+  {"books": 5, "from": 8, "to": 12},
+  {"books": 2, "from": 12, "to": 16},
+  {"books": 1, "from": 16, "to": 20}
+]
+'''
+
+[[examples]]
+title = "Fractional steps give floats"
+query = '''
+RETURN [RANGE(1, 2, 0.5), RANGE(0, 0.3, 0.1), RANGE(2.0, 4.0)]
+'''
+result = '''
+[[1.0, 1.5, 2.0], [0.0, 0.1, 0.2, 0.30000000000000004], [2, 3, 4]]
+'''
+
+[[examples]]
+title = "More than a million members"
+query = '''
+RETURN RANGE(1, 2000000)
+'''
+error = "Query execution error: RANGE: result would have 2000000 elements (max 1000000)"

@@ -1,0 +1,73 @@
+name = "TRUNC"
+category = "numeric"
+signature = "TRUNC(number)"
+summary = "Drops the fractional part of a number, rounding towards zero, and returns a float."
+aliases = ["TRUNCATE"]
+see_also = ["FLOOR", "CEIL", "ROUND", "TRUNCATE_TEXT"]
+
+description = '''
+Returns the whole part of `number`: `TRUNC(2.7)` is `2.0` and `TRUNC(-2.7)` is `-2.0`. For positive values that is what [[FLOOR]] gives; below zero the two differ, since `FLOOR(-2.7)` is `-3.0`.
+
+Use it to split a value into its whole part and its fraction, or when a negative amount must lose its decimals the same way a positive one does.
+'''
+
+notes = '''
+- It takes one argument. To cut at a given decimal, use `ROUND(x, 2, "down")`.
+- `TRUNCATE` is the same function and works on numbers only. To shorten text, use [[TRUNCATE_TEXT]].
+- `null`, text, booleans, arrays and objects fail with `TRUNC: argument must be a number`.
+- A value between -1 and 0 gives negative zero, written `-0.0`. It equals `0` in comparisons.
+- The result is a float even though it holds a whole number; [[TO_STRING]] writes `TRUNC(2.7)` as `"2"`.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "The value to cut."
+
+[returns]
+type = "number"
+desc = "The whole part, as a float, with the sign of `number`. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Towards zero on both sides"
+query = '''
+RETURN [TRUNC(2.7), TRUNC(-2.7), FLOOR(-2.7)]
+'''
+result = '''
+[2.0, -2.0, -3.0]
+'''
+
+[[examples]]
+title = "Euros and cents of an order total"
+text = "The fraction is what is left once the whole part is taken away. [[ROUND]] clears the float error of the subtraction."
+query = '''
+FOR o IN orders
+  SORT o.total DESC
+  LIMIT 3
+  LET euros = TRUNC(o.total)
+  RETURN { order: o._key, total: o.total, euros, cents: ROUND((o.total - euros) * 100) }
+'''
+result = '''
+[
+  {"cents": 60.0, "euros": 47.0, "order": "o5", "total": 47.6},
+  {"cents": 30.0, "euros": 32.0, "order": "o1", "total": 32.3},
+  {"cents": 80.0, "euros": 25.0, "order": "o7", "total": 25.8}
+]
+'''
+
+[[examples]]
+title = "Cutting at two decimals is a ROUND mode"
+query = '''
+RETURN [ROUND(2.789, 2, "down"), ROUND(-2.789, 2, "down")]
+'''
+result = '''
+[2.78, -2.78]
+'''
+
+[[examples]]
+title = "A second argument is refused"
+text = "Unlike SQL's `TRUNC(x, d)`, this one has no number of decimals."
+query = '''
+RETURN TRUNC(2.789, 2)
+'''
+error = "Query execution error: TRUNC requires 1 argument(s)"

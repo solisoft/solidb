@@ -1,0 +1,134 @@
+{
+ "name": "APPROX_COUNT_DISTINCT",
+ "slug": "approx_count_distinct",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "1.0.0",
+ "summary": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch.",
+ "summary_html": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch.",
+ "signatures": [
+  {
+   "text": "APPROX_COUNT_DISTINCT(values, options?)",
+   "html": "<span class=\"sg-fn\">APPROX_COUNT_DISTINCT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array | object",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array whose different values are counted, or a sketch returned by an earlier call. In the aggregate form, an expression evaluated on each row instead, such as <code>e.user</code>."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>{ sketch: true }</code> returns the sketch object instead of the estimate. Function form only."
+  }
+ ],
+ "returns": {
+  "type": "number | object",
+  "desc_html": "The estimated count, as a float (<code>0.0</code> for no values). With <code>{ sketch: true }</code>, the sketch object."
+ },
+ "description_html": "<p>Returns an estimate of how many different values <code>values</code> holds, as a float. What is approximated is the count itself: each value is hashed into a HyperLogLog sketch of 16 384 registers, and the sketch is read back as a number. The typical error of a sketch of that size is about 0.8 %; on 100 000 different values the sample server answers <code>99116.0</code>.</p>\n<p>The sketch has a fixed size, whatever the number of values. That is the reason to use it: an exact count has to remember every different value it has seen.</p>\n<p><code>APPROX_COUNT_DISTINCT</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>APPROX_COUNT_DISTINCT(array)</code>. With <code>{ sketch: true }</code> as <code>options</code> it returns the sketch itself instead of the estimate, an object to store or to combine with <a class=\"ref\" href=\"/docs/sdbql/functions/sketch_merge\"><code>SKETCH_MERGE</code></a>. A sketch passed back as <code>values</code> gives its estimate.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE users = APPROX_COUNT_DISTINCT(e.user)</code>, with at most 16 KB per group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>Use the exact <a class=\"ref\" href=\"/docs/sdbql/functions/count_distinct\"><code>COUNT_DISTINCT</code></a> when the count must be right to the unit (billing, a uniqueness check), or when the different values are few: a sketch takes 16 KB, more than a few hundred values do. Use the estimate for unique visitors, devices or search terms over millions of rows, and when counts computed apart must be combined without counting a value twice.</p>",
+ "notes_html": "<ul><li><code>null</code> is counted as a value, as in <code>COUNT_DISTINCT</code>. <code>1</code> and <code>1.0</code> are one value, <code>1</code> and <code>\"1\"</code> two.</li><li>Small counts are usually exact, but not always: the thousand values of <code>1..1000</code> are estimated at <code>995.0</code>.</li><li>The estimate is the same for the same values, in any order and on any server: the hash is not random.</li><li>The sketch object is <code>{ _type: \"hll\", p: 14, estimate, registers }</code>, where <code>registers</code> is 32 768 characters of hexadecimal text. Return or store it only when you mean to merge it.</li><li>The aggregate takes one argument and always returns the estimate: <code>APPROX_COUNT_DISTINCT(x, { sketch: true })</code> in <code>AGGREGATE</code> is refused with <code>The aggregate APPROX_COUNT_DISTINCT takes one argument</code>. A group without rows gives <code>0.0</code>.</li><li>The function form refuses anything that is not an array or a sketch, <code>null</code> included: <code>APPROX_COUNT_DISTINCT expects an array or HLL sketch</code>. Options that are neither an object nor <code>null</code> fail with <code>APPROX_COUNT_DISTINCT: options must be an object</code>.</li><li>There is no window form. The aggregate form exists since 2.14.0.</li></ul>",
+ "examples": [
+  {
+   "title": "Estimate the different values of an array",
+   "text_html": "",
+   "query": "RETURN APPROX_COUNT_DISTINCT([1, 1, 2, 3, 3, 3])",
+   "bind": [],
+   "result": "3.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The estimate next to the exact count",
+   "text_html": "<p>A hundred thousand different numbers. The estimate is off by 0.9 %.</p>",
+   "query": "RETURN { exact: COUNT_DISTINCT(1..100000), estimate: APPROX_COUNT_DISTINCT(1..100000) }",
+   "bind": [],
+   "result": "{\"estimate\": 99116.0, \"exact\": 100000}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers per store",
+   "text_html": "<p>As an aggregate. On a handful of values the estimate is the exact count, written as a float.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE estimate = APPROX_COUNT_DISTINCT(o.customer), exact = COUNT_DISTINCT(o.customer)\n  SORT store\n  RETURN { store, estimate, exact }",
+   "bind": [],
+   "result": "[\n  {\"estimate\": 2.0, \"exact\": 2, \"store\": \"berlin\"},\n  {\"estimate\": 1.0, \"exact\": 1, \"store\": \"lyon\"},\n  {\"estimate\": 1.0, \"exact\": 1, \"store\": \"madrid\"},\n  {\"estimate\": 2.0, \"exact\": 2, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Ask for the sketch",
+   "text_html": "<p>The registers are long, so the example shows their length. Passing the sketch back gives its estimate.</p>",
+   "query": "LET sketch = APPROX_COUNT_DISTINCT((FOR o IN orders RETURN o.customer), { sketch: true })\nRETURN {\n  type: sketch._type,\n  p: sketch.p,\n  estimate: sketch.estimate,\n  registers: LENGTH(sketch.registers),\n  read_back: APPROX_COUNT_DISTINCT(sketch)\n}",
+   "bind": [],
+   "result": "{\n  \"estimate\": 5.0,\n  \"p\": 14,\n  \"read_back\": 5.0,\n  \"registers\": 32768,\n  \"type\": \"hll\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "null is not an array",
+   "text_html": "",
+   "query": "RETURN APPROX_COUNT_DISTINCT(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: APPROX_COUNT_DISTINCT expects an array or HLL sketch",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  },
+  {
+   "name": "SKETCH_MERGE",
+   "href": "/docs/sdbql/functions/sketch_merge",
+   "summary": "Merges two distinct-count sketches into the sketch of all the values that went into either.",
+   "summary_html": "Merges two distinct-count sketches into the sketch of all the values that went into either."
+  },
+  {
+   "name": "APPROX_TOP_K",
+   "href": "/docs/sdbql/functions/approx_top_k",
+   "summary": "Returns the k most frequent values of an array with their counts, most frequent first.",
+   "summary_html": "Returns the <code>k</code> most frequent values of an array with their counts, most frequent first."
+  },
+  {
+   "name": "APPROX_PERCENTILE",
+   "href": "/docs/sdbql/functions/approx_percentile",
+   "summary": "Returns a percentile of the numbers of an array, or an estimate of it over the rows of a group from a bounded sketch.",
+   "summary_html": "Returns a percentile of the numbers of an array, or an estimate of it over the rows of a group from a bounded sketch."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "APPROX_PERCENTILE",
+  "href": "/docs/sdbql/functions/approx_percentile"
+ }
+}

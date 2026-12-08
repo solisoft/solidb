@@ -1,0 +1,113 @@
+name = "LAST"
+category = "array"
+signature = "LAST(array)"
+summary = "Returns the last member of an array, or the value on the last row of a group."
+forms = ["function", "aggregate"]
+see_also = ["FIRST", "NTH", "POP", "SLICE", "ARG_MAX"]
+
+description = '''
+Returns the member at the end of `array`. An empty array has no last member and gives `null`; so does `null` in place of the array, which makes `LAST` safe on an attribute that may be missing.
+
+Reach for it when the array is in a meaningful order and the end is what matters: the most recent entry of a history kept oldest first, the final step of a path, the last row of a sorted subquery.
+
+As an aggregate, `COLLECT … AGGREGATE x = LAST(expr)` keeps the value of `expr` on the last row of each group, `null` included. The last row is the last one that reaches `COLLECT`: reading a collection, that is the order of the keys, not the order of a date field. To choose the order, loop over a sorted subquery, or let [[ARG_MAX]] pick the row with the largest value of another field. See [[collect]].
+'''
+
+notes = '''
+- `LAST(array)` and `array[-1]` give the same member. The bracket syntax is described in [[values]].
+- A text, a number or an object fails with `LAST: argument must be an array`. For the last character of a text, use [[RIGHT]].
+- `null` comes back in three cases: `array` is `null`, it is empty, or its last member is `null`. [[LENGTH]] tells them apart.
+- To get the array without its last member, rather than that member, use [[POP]].
+- The aggregate takes one argument and no `ORDER BY`: `LAST(o.total ORDER BY o.placed_at)` is refused with `The aggregate LAST takes no ORDER BY (ARRAY_AGG, COLLECT_LIST and STRING_AGG do)`.
+- There is no window form: `LAST(x) OVER (…)` fails with `Unknown window function: LAST`. Use [[LAST_VALUE]].
+- The aggregate form exists since 3.2.0.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[returns]
+type = "any"
+desc = "The last member, or `null` when `array` is `null` or empty. As an aggregate, the value on the group's last row."
+
+[[examples]]
+title = "The last member, and what an empty array gives"
+query = '''
+RETURN [LAST([5, 1, 9]), LAST([]), LAST(null)]
+'''
+result = '''
+[9, null, null]
+'''
+
+[[examples]]
+title = "The last line of an order"
+text = "Orders with more than one line, and the article that was added last."
+query = '''
+FOR o IN orders
+  FILTER LENGTH(o.items) > 1
+  SORT o._key
+  RETURN { order: o._key, lines: LENGTH(o.items), last_sku: LAST(o.items).sku }
+'''
+result = '''
+[
+  {"last_sku": "bookmark", "lines": 4, "order": "o1"},
+  {"last_sku": "gene", "lines": 2, "order": "o3"}
+]
+'''
+
+[[examples]]
+title = "The latest reading of a series"
+text = "The subquery sorts Lyon's hourly counts by time; `LAST` takes the most recent one."
+query = '''
+RETURN LAST(FOR f IN footfall FILTER f.store == "lyon" SORT f.ts RETURN { ts: f.ts, visitors: f.visitors })
+'''
+result = '''
+{"ts": "2024-12-06T14:00:00Z", "visitors": 22}
+'''
+
+[[examples]]
+title = "As an aggregate: the latest order of each customer"
+text = "The rows come from a subquery sorted by date, so the last row of each group is the customer's most recent order."
+query = '''
+FOR o IN (FOR x IN orders SORT x.placed_at RETURN x)
+  COLLECT customer = o.customer
+  AGGREGATE latest = LAST(o._key), status = LAST(o.status), orders = COUNT()
+  SORT customer
+  RETURN { customer, orders, latest, status }
+'''
+result = '''
+[
+  {"customer": "ada", "latest": "o9", "orders": 3, "status": "paid"},
+  {"customer": "ben", "latest": "o10", "orders": 2, "status": "paid"},
+  {"customer": "chloe", "latest": "o5", "orders": 2, "status": "paid"},
+  {"customer": "dmitri", "latest": "o6", "orders": 1, "status": "pending"},
+  {"customer": "emma", "latest": "o8", "orders": 2, "status": "shipped"}
+]
+'''
+
+[[examples]]
+title = "The aggregate keeps a null"
+text = "Read in key order, Farid is the last French customer and he has no email."
+query = '''
+FOR c IN customers
+  COLLECT country = c.country
+  AGGREGATE last_email = LAST(c.email)
+  SORT country
+  RETURN { country, last_email }
+'''
+result = '''
+[
+  {"country": "DE", "last_email": "emma@example.org"},
+  {"country": "ES", "last_email": "dmitri@example.net"},
+  {"country": "FR", "last_email": null}
+]
+'''
+
+[[examples]]
+title = "A text is not an array"
+query = '''
+RETURN LAST("abc")
+'''
+error = "Query execution error: LAST: argument must be an array"

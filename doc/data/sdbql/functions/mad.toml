@@ -1,0 +1,118 @@
+name = "MAD"
+category = "statistics"
+signature = "MAD(values)"
+summary = "Returns the median absolute deviation of the numbers of an array or of the rows of a group: the median of their distances to the median."
+forms = ["function", "aggregate"]
+see_also = ["MEDIAN", "STDDEV", "PERCENTILE", "SKEWNESS", "KURTOSIS", "ZSCORE"]
+
+description = '''
+Measures the spread of `values` the way [[MEDIAN]] measures their center: it takes the median, the distance of every value to it, and returns the median of those distances. Half the values lie within `MAD` of the median.
+
+A few extreme values barely move it, where they pull [[STDDEV]] far: in `[1, 2, 3, 4, 1000]` the deviation is close to 400, the `MAD` is `1.0`. That makes it the measure to flag outliers with when the data already holds some: a value more than three or four `MAD`s from the median stands out.
+
+The result is the raw median of the distances, in the unit of the values. It is not scaled by `1.4826`, the factor that makes it estimate the standard deviation of normally distributed data: multiply by it yourself when you want that estimate.
+
+Only numbers count: `null`, text and booleans are skipped. One number gives `0.0`; no number gives `null`. The result is always a float.
+
+`MAD` comes in two forms:
+
+- **Function**: `MAD(array)`, on a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE spread = MAD(o.total)`, over the rows of each group. See [[collect]].
+'''
+
+notes = '''
+- `MAD(null)` is `null`. Any other value that is not an array fails with `MAD: expects an array of numbers`.
+- With an even count of values, the median is the mean of the two middle ones, for the values and for the distances alike.
+- In R, `mad()` multiplies by `1.4826` by default; `MAD` does not. `MAD(xs) * 1.4826` is R's value.
+- The aggregate keeps every number of the group until the end, as `MEDIAN` does, and sorts them twice. Its memory grows with the size of the group.
+- There is no window form: `MAD(x) OVER (…)` fails with `Unknown window function: MAD`.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The numbers to read; `null`, text and booleans are skipped. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[returns]
+type = "number | null"
+desc = "The median of the distances to the median, as a float. `null` when `values` is `null` or holds no number."
+
+[[examples]]
+title = "The spread of seven values"
+text = "The median is 2. The distances to it are 1, 1, 0, 0, 2, 4 and 7, and their median is 1."
+query = '''
+RETURN MAD([1, 1, 2, 2, 4, 6, 9])
+'''
+result = '''
+1.0
+'''
+
+[[examples]]
+title = "An outlier barely moves it"
+text = "Replacing 5 with 1000 multiplies the standard deviation by about 280 and leaves the `MAD` where it was."
+query = '''
+RETURN {
+  mad: [MAD([1, 2, 3, 4, 5]), MAD([1, 2, 3, 4, 1000])],
+  stddev: [ROUND(STDDEV([1, 2, 3, 4, 5]), 2), ROUND(STDDEV([1, 2, 3, 4, 1000]), 2)]
+}
+'''
+result = '''
+{"mad": [1.0, 1.0], "stddev": [1.41, 399.0]}
+'''
+
+[[examples]]
+title = "Typical order value and its spread, store by store"
+text = "As an aggregate, next to the median. Madrid has one order, so nothing spreads there."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE middle = MEDIAN(o.total), spread = MAD(o.total), orders = COUNT()
+  SORT store
+  RETURN { store, orders, middle, spread: ROUND(spread, 2) }
+'''
+result = '''
+[
+  {"middle": 15.45, "orders": 4, "spread": 8.15, "store": "berlin"},
+  {"middle": 23.15, "orders": 2, "spread": 9.15, "store": "lyon"},
+  {"middle": 8.9, "orders": 1, "spread": 0.0, "store": "madrid"},
+  {"middle": 16.5, "orders": 3, "spread": 16.4, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "Orders far from the typical one"
+text = "A robust z-score: the distance to the median counted in `MAD`s. Order `o5` lies more than three `MAD`s above the median."
+query = '''
+LET totals = (FOR o IN orders RETURN o.total)
+LET middle = MEDIAN(totals)
+LET spread = MAD(totals)
+FOR o IN orders
+  LET score = (o.total - middle) / spread
+  FILTER ABS(score) > 1.5
+  SORT score DESC
+  RETURN { order: o._key, total: o.total, score: ROUND(score, 2) }
+'''
+result = '''
+[
+  {"order": "o5", "score": 3.83, "total": 47.6},
+  {"order": "o1", "score": 2.02, "total": 32.3},
+  {"order": "o10", "score": -1.78, "total": 0.2},
+  {"order": "o9", "score": -1.79, "total": 0.1}
+]
+'''
+
+[[examples]]
+title = "One value, none, and what is skipped"
+query = '''
+RETURN [MAD([5]), MAD([]), MAD([1, null, "x", true, 2, 3]), MAD(null)]
+'''
+result = '''
+[0.0, null, 1.0, null]
+'''
+
+[[examples]]
+title = "Something that is not an array"
+query = '''
+RETURN MAD(3)
+'''
+error = "Query execution error: MAD: expects an array of numbers"

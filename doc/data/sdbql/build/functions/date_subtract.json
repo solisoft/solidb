@@ -1,0 +1,172 @@
+{
+ "name": "DATE_SUBTRACT",
+ "slug": "date_subtract",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Subtracts an amount of time from a date and returns the new date.",
+ "summary_html": "Subtracts an amount of time from a date and returns the new date.",
+ "signatures": [
+  {
+   "text": "DATE_SUBTRACT(date, amount, unit, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_SUBTRACT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"amount\">amount</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"unit\">unit</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "DATE_SUBTRACT(date, duration, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_SUBTRACT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"duration\">duration</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "DATE_SUB"
+ ],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "amount",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many units to subtract. Negative to go forward. A fraction is cut to its whole part."
+  },
+  {
+   "name": "unit",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "One of the units in the table above."
+  },
+  {
+   "name": "duration",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 duration: <code>\"P1M\"</code>, <code>\"PT36H\"</code>, <code>\"P1W\"</code>."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. Calendar units are then counted in that zone."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The new date in ISO 8601, in UTC with milliseconds. <code>null</code> when <code>date</code> or <code>amount</code> is <code>null</code>."
+ },
+ "description_html": "<p>Moves a date backward by <code>amount</code> units, or forward when <code>amount</code> is negative: <code>DATE_SUBTRACT(date, 3, \"days\")</code> is <code>DATE_ADD(date, -3, \"days\")</code>. The second form takes the whole shift as one ISO 8601 duration, such as <code>\"P1DT2H\"</code> for a day and two hours.</p>\n<p>Years and months are calendar units: a month before 31 March is the last day of February, not a date in early March. Weeks, days and smaller units have a fixed length, unless you pass a <code>timezone</code>: a day is then a calendar day in that zone, and keeps the same local time across a daylight-saving change.</p>\n<table><thead><tr><th>Unit</th><th>Accepted spellings</th></tr></thead><tbody><tr><td>year</td><td><code>\"y\"</code>, <code>\"year\"</code>, <code>\"years\"</code></td></tr><tr><td>month</td><td><code>\"m\"</code>, <code>\"month\"</code>, <code>\"months\"</code></td></tr><tr><td>week</td><td><code>\"w\"</code>, <code>\"week\"</code>, <code>\"weeks\"</code></td></tr><tr><td>day</td><td><code>\"d\"</code>, <code>\"day\"</code>, <code>\"days\"</code></td></tr><tr><td>hour</td><td><code>\"h\"</code>, <code>\"hour\"</code>, <code>\"hours\"</code></td></tr><tr><td>minute</td><td><code>\"i\"</code>, <code>\"minute\"</code>, <code>\"minutes\"</code></td></tr><tr><td>second</td><td><code>\"s\"</code>, <code>\"second\"</code>, <code>\"seconds\"</code></td></tr><tr><td>millisecond</td><td><code>\"f\"</code>, <code>\"ms\"</code>, <code>\"millisecond\"</code>, <code>\"milliseconds\"</code></td></tr></tbody></table>\n<p>Units are not case-sensitive. <code>\"m\"</code> is a month; a minute is <code>\"i\"</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> or <code>amount</code> gives <code>null</code>.</li><li>A date that cannot be read fails the query: <code>Invalid date string 'yesterday'</code>. A value that is neither text nor a number fails with <code>Date must be a timestamp or date string</code>.</li><li>A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds: <code>1700000000</code> and <code>1700000000000</code> are the same instant.</li><li>An <code>amount</code> written as text is taken for a duration: <code>DATE_SUBTRACT(date, \"1\", \"day\")</code> fails, because <code>\"1\"</code> is not an ISO 8601 duration. Convert it first with <a class=\"ref\" href=\"/docs/sdbql/functions/to_number\"><code>TO_NUMBER</code></a>.</li><li>A negative duration goes forward: <code>DATE_SUBTRACT(\"2024-03-10\", \"-P1D\")</code> is 11 March.</li><li>There is no quarter unit: subtract three months.</li><li>A result outside the range of dates the server can represent fails with <code>DATE_ADD: result is out of the representable date range</code>; the message names <code>DATE_ADD</code> under both functions.</li><li>To go back by working days and skip weekends and holidays, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_add_business_days\"><code>DATE_ADD_BUSINESS_DAYS</code></a> with a negative count.</li></ul>",
+ "examples": [
+  {
+   "title": "A month before 31 March",
+   "text_html": "<p>February has no 31st, so the result is its last day; 2024 is a leap year.</p>",
+   "query": "RETURN DATE_SUBTRACT(\"2024-03-31T00:00:00Z\", 1, \"month\")",
+   "bind": [],
+   "result": "\"2024-02-29T00:00:00.000Z\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders of the last seven days",
+   "text_html": "<p>The cut-off is computed once from a bind variable, then compared with the date each order was placed.</p>",
+   "query": "LET since = DATE_SUBTRACT(@today, 7, \"days\")\nFOR o IN orders\n  FILTER o.placed_at >= since\n  SORT o.placed_at\n  RETURN { order: o._key, placed_at: o.placed_at }",
+   "bind": [
+    {
+     "name": "today",
+     "value": "\"2024-12-07T00:00:00Z\""
+    }
+   ],
+   "result": "[\n  {\"order\": \"o6\", \"placed_at\": \"2024-12-01T08:30:00Z\"},\n  {\"order\": \"o7\", \"placed_at\": \"2024-12-02T14:55:00Z\"},\n  {\"order\": \"o8\", \"placed_at\": \"2024-12-03T17:10:00Z\"},\n  {\"order\": \"o9\", \"placed_at\": \"2024-12-06T11:45:00Z\"},\n  {\"order\": \"o10\", \"placed_at\": \"2024-12-06T13:20:00Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A calendar day back is not always 24 hours back",
+   "text_html": "<p>Paris leaves summer time on 27 October 2024, a day of 25 hours. One day earlier is the same hour on the clock there; 24 hours earlier is not.</p>",
+   "query": "RETURN {\n  one_day: DATE_SUBTRACT(\"2024-10-27T12:00:00Z\", 1, \"day\", \"Europe/Paris\"),\n  hours_24: DATE_SUBTRACT(\"2024-10-27T12:00:00Z\", 24, \"hour\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\n  \"hours_24\": \"2024-10-26T12:00:00.000Z\",\n  \"one_day\": \"2024-10-26T11:00:00.000Z\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An ISO 8601 duration, a timestamp in milliseconds, and the alias",
+   "text_html": "",
+   "query": "RETURN [\n  DATE_SUBTRACT(\"2024-03-10\", \"P1DT2H\"),\n  DATE_SUBTRACT(1700000000000, 2, \"days\"),\n  DATE_SUB(\"2024-03-10\", 1, \"week\")\n]",
+   "bind": [],
+   "result": "[\n  \"2024-03-08T22:00:00.000Z\",\n  \"2023-11-12T22:13:20.000Z\",\n  \"2024-03-03T00:00:00.000Z\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An amount written as text",
+   "text_html": "<p>A text in second place is read as a duration, and <code>\"1\"</code> is not one.</p>",
+   "query": "RETURN DATE_SUBTRACT(\"2024-03-10\", \"1\", \"day\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_SUBTRACT: '1' is not an ISO 8601 duration (like 'P1DT2H'); pass a number and a unit instead",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_ADD",
+   "href": "/docs/sdbql/functions/date_add",
+   "summary": "Adds an amount of time to a date and returns the new date.",
+   "summary_html": "Adds an amount of time to a date and returns the new date."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  },
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "DURATION",
+   "href": "/docs/sdbql/functions/duration",
+   "summary": "Returns the number of milliseconds in a duration written as text, such as 1h30m or P1DT2H.",
+   "summary_html": "Returns the number of milliseconds in a duration written as text, such as <code>1h30m</code> or <code>P1DT2H</code>."
+  },
+  {
+   "name": "DATE_ADD_BUSINESS_DAYS",
+   "href": "/docs/sdbql/functions/date_add_business_days",
+   "summary": "Returns the date a number of working days after a date, skipping weekends and the holidays you list.",
+   "summary_html": "Returns the date a number of working days after a date, skipping weekends and the holidays you list."
+  }
+ ],
+ "prev": {
+  "name": "DATE_SERIES",
+  "href": "/docs/sdbql/functions/date_series"
+ },
+ "next": {
+  "name": "DATE_TIMESTAMP",
+  "href": "/docs/sdbql/functions/date_timestamp"
+ }
+}

@@ -1,0 +1,140 @@
+name = "SESSIONIZE"
+category = "timeseries"
+signature = "SESSIONIZE(events, gap, time_path?)"
+summary = "Cuts a list of events into sessions wherever more than `gap` passes between two of them."
+since = "3.3.0"
+see_also = ["MATCH_SEQ", "TIME_BUCKET", "DATE_DIFF", "WINDOW_BY"]
+
+description = '''
+Sorts `events` by time and starts a new session wherever the time since the previous event is more than `gap`. Returns one object per session, in time order:
+
+| Field | Holds |
+|-------|-------|
+| `start` | the time of the first event, as stored |
+| `end` | the time of the last event, as stored |
+| `duration` | `end` minus `start`, in milliseconds |
+| `count` | the number of events |
+| `events` | the events themselves, in time order |
+
+`gap` is an interval (`"30m"`, `"1h"`, `"45s"`) or a number of milliseconds. Two events exactly `gap` apart stay in the same session.
+
+The time of an event is read at `time_path`, a dotted path such as `"meta.at"`; without it, at the first of `t`, `ts`, `time` and `at` that the event has. A number is milliseconds; text is read as a date.
+
+The function cuts one list. For sessions per user, gather each user's events with [[collect]] `… INTO` and call `SESSIONIZE` on each group.
+'''
+
+notes = '''
+- An event without a time (no field, or `null`) is left out of every session.
+- A time that is neither a number nor a date fails: `SESSIONIZE: event 0 has a time that is neither milliseconds nor a date: "yesterday"`.
+- Events at the same time keep their order in the array.
+- `SESSIONIZE(null, …)` is `null`; `[]` gives `[]`. Another first argument fails with `SESSIONIZE: expects an array of events`.
+- `gap` may be `0`, which splits at every change of time. A negative number fails with `SESSIONIZE: the gap is an interval like '30m' or milliseconds >= 0`; an interval of months or years is refused.
+- `events` holds the whole events: when they are documents, project them first (`KEEP(e, "type", "ts")`) or read only the fields you need from each session.
+'''
+
+[[params]]
+name = "events"
+type = "array"
+desc = "The events, objects with a time."
+
+[[params]]
+name = "gap"
+type = "string | number"
+desc = "The longest pause within a session: an interval such as `\"30m\"`, or milliseconds."
+
+[[params]]
+name = "time_path"
+type = "string"
+optional = true
+desc = "Where each event keeps its time, as a dotted path. By default the first of `t`, `ts`, `time` and `at`."
+
+[returns]
+type = "array | null"
+desc = "`[{ start, end, duration, count, events }, …]` in time order. `[]` when no event has a time; `null` when `events` is `null`."
+
+[[examples]]
+title = "Split where the pause is longer than five seconds"
+query = '''
+RETURN SESSIONIZE([{ t: 0 }, { t: 1000 }, { t: 9000 }], "5s")
+'''
+result = '''
+[
+  {
+    "count": 2,
+    "duration": 1000,
+    "end": 1000,
+    "events": [{"t": 0}, {"t": 1000}],
+    "start": 0
+  },
+  {
+    "count": 1,
+    "duration": 0,
+    "end": 9000,
+    "events": [{"t": 9000}],
+    "start": 9000
+  }
+]
+'''
+
+[[examples]]
+title = "Visits per user"
+text = "The clickstream of the sample shop, cut after 30 minutes without a click. Ben came back an hour later to fill his cart; Emma came back to buy something else."
+query = '''
+FOR e IN events
+  COLLECT user = e.user INTO clicks = e
+  SORT user
+  RETURN {
+    user,
+    visits: (
+      FOR s IN SESSIONIZE(clicks, "30m")
+        RETURN { minutes: s.duration / 60000, steps: s.events[*].type }
+    )
+  }
+'''
+result = '''
+[
+  {
+    "user": "ada",
+    "visits": [{"minutes": 5, "steps": ["view", "add_to_cart", "checkout"]}]
+  },
+  {
+    "user": "ben",
+    "visits": [
+      {"minutes": 0.5, "steps": ["view", "view"]},
+      {"minutes": 0, "steps": ["add_to_cart"]}
+    ]
+  },
+  {
+    "user": "emma",
+    "visits": [
+      {"minutes": 0.25, "steps": ["view", "add_to_cart"]},
+      {"minutes": 1, "steps": ["view", "checkout"]}
+    ]
+  }
+]
+'''
+
+[[examples]]
+title = "Dates as text, at a path of your choice"
+text = "The time is read at `at`, a date in text; `start` and `end` give it back as stored. The last event has no time and belongs to no session."
+query = '''
+RETURN SESSIONIZE([
+  { at: "2024-12-06T09:00:00Z", page: "home" },
+  { at: "2024-12-06T09:20:00Z", page: "cart" },
+  { at: "2024-12-06T10:30:00Z", page: "home" },
+  { page: "lost" }
+], "30m", "at")[* RETURN { start: CURRENT.start, count: CURRENT.count }]
+'''
+result = '''
+[
+  {"count": 2, "start": "2024-12-06T09:00:00Z"},
+  {"count": 1, "start": "2024-12-06T10:30:00Z"}
+]
+'''
+
+[[examples]]
+title = "A time that is not a date"
+query = '''
+RETURN SESSIONIZE([{ t: "yesterday" }], "5m")
+'''
+error = "Query execution error: SESSIONIZE: event 0 has a time that is neither milliseconds nor a date: \"yesterday\""

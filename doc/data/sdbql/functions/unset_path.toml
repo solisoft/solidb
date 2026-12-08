@@ -1,0 +1,97 @@
+name = "UNSET_PATH"
+category = "object"
+signature = "UNSET_PATH(object, path)"
+summary = "Returns a copy of an object without the value at a nested path."
+since = "1.2.2"
+see_also = ["SET_PATH", "UNSET", "UNSET_RECURSIVE", "GET"]
+
+description = '''
+Returns `object` with the key at `path` removed. The original is not changed. `path` is a dotted string like [[GET]]'s (`"address.zip"`), or an array of segments (`["meta", "v1.2"]`) for keys that hold a dot.
+
+When the last segment is a position in an array, that member is removed and the ones after it move down. A path that does not exist leaves the object as it is: there is no error.
+
+[[UNSET]] removes top-level keys, several at once. [[UNSET_RECURSIVE]] removes a key name wherever it appears. `UNSET_PATH` removes one value at one place.
+'''
+
+notes = '''
+- The parent stays, even when it is left empty: `UNSET_PATH({a: {b: 1}}, "a.b")` is `{a: {}}`.
+- A value that is not an object or an array comes back unchanged: `null` gives `null`, text gives the same text.
+- A string path is split at every dot, so it cannot name a key that holds one: pass an array of segments.
+- An empty path fails with `UNSET_PATH: path is empty`; a path that is neither a string nor an array with `UNSET_PATH: path must be a string or an array`.
+- In an [[update]], a nested object or an array of the patch replaces the stored one whole, so `UPDATE doc WITH { items: UNSET_PATH(doc.items, "0") }` stores the array without its first member.
+'''
+
+[[params]]
+name = "object"
+type = "object | array | null"
+desc = "The value to copy and change."
+
+[[params]]
+name = "path"
+type = "string | array"
+desc = "What to remove: keys and array positions separated by dots, or an array of segments."
+
+[returns]
+type = "object | array | null"
+desc = "The copy without that value, or `object` unchanged when the path does not exist. `null` when `object` is `null`."
+
+[[examples]]
+title = "Remove a nested field"
+query = '''
+RETURN UNSET_PATH({ name: "Ada", address: { city: "Lyon", zip: "69002" } }, "address.zip")
+'''
+result = '''
+{"address": {"city": "Lyon"}, "name": "Ada"}
+'''
+
+[[examples]]
+title = "Remove the first line of an order in an UPDATE"
+text = "The order had four lines. The three others move down."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o1"
+  UPDATE o WITH { items: UNSET_PATH(o.items, "0") } IN orders
+  RETURN NEW.items[*].sku
+'''
+result = '''
+[
+  ["foundation", "earthsea", "bookmark"]
+]
+'''
+
+[[examples]]
+title = "A missing path, the last key of an object, a value that is not an object"
+query = '''
+RETURN {
+  missing: UNSET_PATH({ a: { b: 1 } }, "a.x"),
+  last_key: UNSET_PATH({ a: { b: 1 } }, "a.b"),
+  of_null: UNSET_PATH(null, "a"),
+  of_text: UNSET_PATH("text", "a")
+}
+'''
+result = '''
+{
+  "last_key": {"a": {}},
+  "missing": {"a": {"b": 1}},
+  "of_null": null,
+  "of_text": "text"
+}
+'''
+
+[[examples]]
+title = "A key that holds a dot needs an array of segments"
+text = "As text, `\"v1.2\"` is the key `2` inside `v1`. As one segment, it is the key `v1.2`."
+query = '''
+LET doc = { "v1.2": 1, v1: { "2": 2 } }
+RETURN { dotted: UNSET_PATH(doc, "v1.2"), segments: UNSET_PATH(doc, ["v1.2"]) }
+'''
+result = '''
+{"dotted": {"v1": {}, "v1.2": 1}, "segments": {"v1": {"2": 2}}}
+'''
+
+[[examples]]
+title = "An empty path"
+query = '''
+RETURN UNSET_PATH({ a: 1 }, "")
+'''
+error = "Query execution error: UNSET_PATH: path is empty"

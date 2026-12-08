@@ -1,0 +1,142 @@
+{
+ "name": "DOC_HISTORY",
+ "slug": "doc_history",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns every stored version of a document of a versioned collection, newest first.",
+ "summary_html": "Returns every stored version of a document of a versioned collection, newest first.",
+ "signatures": [
+  {
+   "text": "DOC_HISTORY(collection, key)",
+   "html": "<span class=\"sg-fn\">DOC_HISTORY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of a versioned collection."
+  },
+  {
+   "name": "key",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The document's <code>_key</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "<code>[{ ts, ts_micros, deleted, value }, …]</code>, newest first. <code>[]</code> when the collection keeps no history or the key has none."
+ },
+ "description_html": "<p>A collection created with <code>versioning: true</code> keeps a version of a document at each insert, update, replace and removal. <code>DOC_HISTORY</code> returns them all for the document <code>key</code>, newest first, as objects:</p>\n<table><thead><tr><th>Field</th><th>Holds</th></tr></thead><tbody><tr><td><code>ts</code></td><td>when the version was written, in milliseconds since the epoch</td></tr><tr><td><code>ts_micros</code></td><td>the same instant in microseconds, exact</td></tr><tr><td><code>deleted</code></td><td><code>true</code> for the version that records a removal</td></tr><tr><td><code>value</code></td><td>the document as it was then; <code>null</code> in a removal</td></tr></tbody></table>\n<p>Use it for an audit trail (who changed the price, and when), to undo a change by hand, or to find the instant to give <a class=\"ref\" href=\"/docs/sdbql/functions/doc_as_of\"><code>DOC_AS_OF</code></a> or <code>SYSTEM_TIME AS OF</code>: <code>{ micros: v.ts_micros - 1 }</code> is the moment just before version <code>v</code>. Reading a whole collection at an instant is described in <a href=\"/docs/sdbql/time-travel\">Reading the past</a>.</p>",
+ "notes_html": "<ul><li>On a collection that is not versioned, and for a key that never existed, the answer is <code>[]</code>.</li><li>A collection keeps the last 100 versions of each document (the <code>SOLIDB_MAX_VERSIONS</code> setting of the server); older ones are dropped, except those a named instant (<a class=\"ref\" href=\"/docs/sdbql/functions/version_tag\"><code>VERSION_TAG</code></a>) needs.</li><li><code>ts</code> and <code>ts_micros</code> change from one run to the next: compare them, do not print them. The examples here show prices and flags only.</li><li><code>value</code> is the whole stored document, with <code>_rev</code> and the <code>_created_at</code> / <code>_updated_at</code> stamps: project the fields you need.</li><li>A user bound by a <a class=\"ref\" href=\"/docs/sdbql/functions/row_policy\"><code>ROW_POLICY</code></a> sees only the versions the policy admits, and the removals of a document once one of its versions is visible.</li><li><code>collection</code> and <code>key</code> must be text: <code>DOC_HISTORY: key must be a string</code>. An unknown collection fails with a <code>CollectionNotFound</code> error whose message is the name.</li></ul>",
+ "examples": [
+  {
+   "title": "Change a price",
+   "text_html": "<p><code>prices</code> is versioned. This update writes a second version of <code>dune</code>; the next examples read it.</p>",
+   "query": "UPDATE \"dune\" WITH { price: 11.5 } IN prices\n  RETURN { was: OLD.price, now: NEW.price }",
+   "bind": [],
+   "result": "{\"now\": 11.5, \"was\": 9.99}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "The price history of a book",
+   "text_html": "",
+   "query": "FOR v IN DOC_HISTORY(\"prices\", \"dune\")\n  RETURN { price: v.value.price, deleted: v.deleted }",
+   "bind": [],
+   "result": "[\n  {\"deleted\": false, \"price\": 11.5},\n  {\"deleted\": false, \"price\": 9.99}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "Each version knows when it was written",
+   "text_html": "<p>The instants change on every run; what holds is that the newest comes first and that the two precisions agree.</p>",
+   "query": "LET h = DOC_HISTORY(\"prices\", \"dune\")\nRETURN {\n  versions: LENGTH(h),\n  newest_first: h[0].ts_micros > h[1].ts_micros,\n  same_instant: h[0].ts == FLOOR(h[0].ts_micros / 1000)\n}",
+   "bind": [],
+   "result": "{\"newest_first\": true, \"same_instant\": true, \"versions\": 2}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "A removal is a version too",
+   "text_html": "",
+   "query": "REMOVE \"hobbit\" IN prices\n  RETURN OLD.price",
+   "bind": [],
+   "result": "8.5",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "Read the removal back",
+   "text_html": "",
+   "query": "FOR v IN DOC_HISTORY(\"prices\", \"hobbit\")\n  RETURN { deleted: v.deleted, price: v.value.price }",
+   "bind": [],
+   "result": "[\n  {\"deleted\": true, \"price\": null},\n  {\"deleted\": false, \"price\": 8.5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DOC_AS_OF",
+   "href": "/docs/sdbql/functions/doc_as_of",
+   "summary": "Returns a document of a versioned collection as it was at an instant.",
+   "summary_html": "Returns a document of a versioned collection as it was at an instant."
+  },
+  {
+   "name": "SNAPSHOT_DIFF",
+   "href": "/docs/sdbql/functions/snapshot_diff",
+   "summary": "Compares a versioned collection at two instants and returns the documents inserted, updated and deleted in between.",
+   "summary_html": "Compares a versioned collection at two instants and returns the documents inserted, updated and deleted in between."
+  },
+  {
+   "name": "VERSION_TAG",
+   "href": "/docs/sdbql/functions/version_tag",
+   "summary": "Returns the instant a versioned collection saved under a name, to read the collection or a document as they were then.",
+   "summary_html": "Returns the instant a versioned collection saved under a name, to read the collection or a document as they were then."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "DOC_AS_OF",
+  "href": "/docs/sdbql/functions/doc_as_of"
+ },
+ "next": {
+  "name": "DROP_VIEW",
+  "href": "/docs/sdbql/functions/drop_view"
+ }
+}

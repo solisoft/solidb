@@ -1,0 +1,135 @@
+{
+ "name": "IS_EMAIL",
+ "slug": "is_email",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value is text shaped like an email address.",
+ "summary_html": "Tells whether a value is text shaped like an email address.",
+ "signatures": [
+  {
+   "text": "IS_EMAIL(value)",
+   "html": "<span class=\"sg-fn\">IS_EMAIL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be an email address."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is a string with the shape of an email address, <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is a string of the form <code>local@domain.tld</code>, and <code>false</code> for everything else, <code>null</code> and numbers included. The local part may hold ASCII letters, digits and <code>. _ % + -</code>. The domain holds ASCII letters, digits, dots and hyphens, and ends with a dot followed by at least two letters.</p>\n<p>It is a check of the shape and nothing more. No DNS lookup is made and no message is sent: the domain may not exist, and the mailbox may not either. Use it to refuse what cannot be an address (a name typed in the wrong field, a missing <code>@</code>) and to find such values among stored documents. Knowing that an address works takes a message sent to it.</p>\n<p>The text is tested as it stands. A space before or after it, or a display name as in <code>Ada Morel &lt;ada@example.com&gt;</code>, gives <code>false</code>: clean the value with <a class=\"ref\" href=\"/docs/sdbql/functions/trim\"><code>TRIM</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/lower\"><code>LOWER</code></a> first, which is also what a unique index on the field needs.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object gives <code>false</code>, never an error. <code>FILTER NOT IS_EMAIL(c.email)</code> therefore also returns the documents where the field is <code>null</code> or missing.</li><li>The pattern is <code>^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$</code>. It is narrower than RFC 5322: no quoted local part, no <code>user@localhost</code>, no <code>user@[192.0.2.1]</code>, and no letter outside ASCII on either side, so <code>josé@example.com</code> and internationalised domains are refused.</li><li>It is also looser in places: two dots in a row (<code>ada..morel@example.com</code>) and a domain label that starts or ends with a hyphen pass.</li><li>Upper and lower case both pass, and the value is not changed. Two addresses that differ only by case are two different strings for a unique index.</li><li>There is no length limit.</li><li>Called with no argument it returns <code>false</code>. Arguments after the first are ignored.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one address",
+   "text_html": "",
+   "query": "RETURN IS_EMAIL(\"ada@example.com\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers who cannot be emailed",
+   "text_html": "<p>Farid has no email in the sample data. A <code>null</code> is not an address, so the filter returns him along with any malformed value.</p>",
+   "query": "FOR c IN customers\n  FILTER NOT IS_EMAIL(c.email)\n  RETURN { name: c.name, email: c.email }",
+   "bind": [],
+   "result": "[\n  {\"email\": null, \"name\": \"Farid Haddad\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "What passes and what does not",
+   "text_html": "<p>A domain needs a dot and a final part of two letters or more. Spaces, display names and non-ASCII letters are refused; two dots in a row are not.</p>",
+   "query": "FOR e IN [\n  \"ada.morel+news@mail.example.co.uk\",\n  \"ada@localhost\",\n  \"ada @example.com\",\n  \"Ada Morel <ada@example.com>\",\n  \"ada@exämple.com\",\n  \"ada..morel@example.com\"\n]\n  RETURN { email: e, ok: IS_EMAIL(e) }",
+   "bind": [],
+   "result": "[\n  {\"email\": \"ada.morel+news@mail.example.co.uk\", \"ok\": true},\n  {\"email\": \"ada@localhost\", \"ok\": false},\n  {\"email\": \"ada @example.com\", \"ok\": false},\n  {\"email\": \"Ada Morel <ada@example.com>\", \"ok\": false},\n  {\"email\": \"ada@exämple.com\", \"ok\": false},\n  {\"email\": \"ada..morel@example.com\", \"ok\": true}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Clean a value before testing and storing it",
+   "text_html": "<p>What a person types often carries spaces and capitals. Trim and lower-case it, test the result, and store that form so that a unique index sees one address, not two.</p>",
+   "query": "LET typed = \"  Ada@Example.COM \"\nLET clean = LOWER(TRIM(typed))\nRETURN { as_typed: IS_EMAIL(typed), clean, cleaned: IS_EMAIL(clean) }",
+   "bind": [],
+   "result": "{\"as_typed\": false, \"clean\": \"ada@example.com\", \"cleaned\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Valid addresses per domain",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER IS_EMAIL(c.email)\n  COLLECT domain = SPLIT(c.email, \"@\")[1] WITH COUNT INTO customers_count\n  SORT customers_count DESC, domain\n  RETURN { domain, customers_count }",
+   "bind": [],
+   "result": "[\n  {\"customers_count\": 2, \"domain\": \"example.com\"},\n  {\"customers_count\": 2, \"domain\": \"example.org\"},\n  {\"customers_count\": 1, \"domain\": \"example.net\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_URL",
+   "href": "/docs/sdbql/functions/is_url",
+   "summary": "Tells whether a value is text that looks like an http:// or https:// link.",
+   "summary_html": "Tells whether a value is text that looks like an <code>http://</code> or <code>https://</code> link."
+  },
+  {
+   "name": "IS_PHONE",
+   "href": "/docs/sdbql/functions/is_phone",
+   "summary": "Tells whether a value is a valid phone number under its country's numbering plan.",
+   "summary_html": "Tells whether a value is a valid phone number under its country's numbering plan."
+  },
+  {
+   "name": "REGEX_TEST",
+   "href": "/docs/sdbql/functions/regex_test",
+   "summary": "Tells whether a regular expression matches somewhere in a text.",
+   "summary_html": "Tells whether a regular expression matches somewhere in a text."
+  },
+  {
+   "name": "TRIM",
+   "href": "/docs/sdbql/functions/trim",
+   "summary": "Removes whitespace, or the characters you name, from both ends of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from both ends of a text."
+  },
+  {
+   "name": "LOWER",
+   "href": "/docs/sdbql/functions/lower",
+   "summary": "Returns the text with every letter in lower case.",
+   "summary_html": "Returns the text with every letter in lower case."
+  }
+ ],
+ "prev": {
+  "name": "IS_EAN",
+  "href": "/docs/sdbql/functions/is_ean"
+ },
+ "next": {
+  "name": "IS_IBAN",
+  "href": "/docs/sdbql/functions/is_iban"
+ }
+}

@@ -1,0 +1,76 @@
+name = "SHA256"
+category = "crypto"
+signature = "SHA256(value)"
+summary = "Returns the SHA-256 digest of a value as 64 lower-case hexadecimal characters."
+see_also = ["SHA512", "HMAC_SHA256", "MD5", "ARGON2_HASH", "HASH"]
+
+description = '''
+Computes the 256-bit SHA-256 digest of the UTF-8 bytes of `value` and returns it as 64 hexadecimal digits in lower case, the form `sha256sum` prints.
+
+Text is hashed as it is. Any other value is first turned into text: a number as [[TO_STRING]] writes it (`2.0` becomes `"2"`), a boolean as `"true"` or `"false"`, an array or object as compact JSON with its keys sorted. Two objects with the same content therefore have the same digest, whatever the order of their keys.
+
+It is the default choice for a fingerprint that must not be forged: deduplicating content, checking that a copy is intact, storing the digest of an API token instead of the token. To prove who made a message, add a secret with [[HMAC_SHA256]]. A plain SHA-256 is too fast for passwords: use [[ARGON2_HASH]].
+'''
+
+notes = '''
+- `null` gives `null`.
+- Not for passwords: a GPU tries billions of SHA-256 a second. Use [[ARGON2_HASH]].
+- Inside an array or an object, numbers keep their JSON form: `SHA256({a: 2.0})` differs from `SHA256({a: 2})`.
+- The output is hexadecimal text. `BASE64_ENCODE(SHA256(x))` encodes those 64 characters, not the 32 bytes of the digest, so it does not match the Base64 digests other tools print; and [[HEX_DECODE]] cannot rebuild the bytes, since they are rarely valid UTF-8.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The text to hash. Other values are turned into text first."
+
+[returns]
+type = "string | null"
+desc = "64 lower-case hexadecimal digits. `null` when `value` is `null`."
+
+[[examples]]
+title = "Digest of a text"
+query = '''
+RETURN SHA256("hello world")
+'''
+result = '''
+"b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+'''
+
+[[examples]]
+title = "Find customers by the digest of their e-mail"
+text = "The application stores or sends only the digest; the query compares digests."
+query = '''
+FOR c IN customers
+  FILTER SHA256(c.email) == SHA256(@email)
+  RETURN c.name
+'''
+bind = '{"email": "emma@example.org"}'
+result = '''
+["Emma Schmidt"]
+'''
+
+[[examples]]
+title = "A checksum of an order's lines"
+text = "The lines are hashed as JSON. The same lines in another order are another checksum; sort them first when order does not matter."
+query = '''
+FOR o IN orders
+  FILTER o._key IN ["o1", "o2"]
+  SORT o._key
+  RETURN { order: o._key, lines: SUBSTRING(SHA256(o.items), 0, 16) }
+'''
+result = '''
+[
+  {"lines": "9df4eb8e1fc530c9", "order": "o1"},
+  {"lines": "cf9d6c4a8dbcf96f", "order": "o2"}
+]
+'''
+
+[[examples]]
+title = "null and the empty string"
+query = '''
+RETURN [SHA256(null), SHA256("")]
+'''
+result = '''
+[null, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"]
+'''

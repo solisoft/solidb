@@ -140,6 +140,7 @@ const UNCACHEABLE_FUNCTIONS: &[&str] = &[
     "EMBED_BATCH",
     "EXTRACT",
     "LLM",
+    "CLASSIFY",
     "CHAT",
     "RERANK",
     "RAG_PIPELINE",
@@ -151,6 +152,10 @@ const UNCACHEABLE_FUNCTIONS: &[&str] = &[
     "COMMUNITY_SEARCH",
     "PAGERANK",
     "DEGREE_CENTRALITY",
+    "CONNECTED_COMPONENTS",
+    "BETWEENNESS",
+    "CLOSENESS",
+    "TRIANGLE_COUNT",
     "SHORTEST_PATH",
     "K_PATHS",
     "GRAPH_INFO",
@@ -401,6 +406,12 @@ impl CollectionWalk {
         use crate::sdbql::ast::Expression;
         let upper = name.to_ascii_uppercase();
         if UNCACHEABLE_FUNCTIONS.contains(&upper.as_str()) {
+            self.unknown = true;
+            return;
+        }
+        // Without their date these two read the clock: the answer of one
+        // minute is not the next one's.
+        if matches!(upper.as_str(), "CRON_NEXT" | "CRON_MATCHES") && args.len() < 2 {
             self.unknown = true;
             return;
         }
@@ -741,6 +752,14 @@ mod tests {
         assert!(refs(r#"RETURN NEAR(@c, {lat: 1, lon: 2}, 100, "loc")"#).is_none());
         // Graph traversal reads vertex collections by _id.
         assert!(refs("FOR v IN 1..2 OUTBOUND \"users/a\" follows RETURN v").is_none());
+        // A cron function without its date reads the clock; with one it
+        // is a function of its arguments.
+        assert!(refs(r#"RETURN CRON_NEXT("0 9 * * *")"#).is_none());
+        assert!(refs(r#"FOR j IN jobs FILTER CRON_MATCHES(j.cron) RETURN j"#).is_none());
+        assert!(refs(r#"RETURN CRON_NEXT("0 9 * * *", "2026-12-05")"#).is_some());
+        assert!(
+            refs(r#"FOR j IN jobs RETURN CRON_MATCHES(j.cron, j.at, "Europe/Paris")"#).is_some()
+        );
     }
 
     #[test]

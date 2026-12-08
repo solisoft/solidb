@@ -1,0 +1,106 @@
+name = "PERCENTILES"
+category = "statistics"
+signature = "PERCENTILES(values, ranks, method?)"
+summary = "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort."
+forms = ["function", "aggregate"]
+since = "3.3.0"
+see_also = ["PERCENTILE", "MEDIAN", "APPROX_PERCENTILES", "HISTOGRAM"]
+
+description = '''
+Returns one value per rank in `ranks`, in the order the ranks are written: `PERCENTILES(times, [50, 95, 99])` is `[p50, p95, p99]`. Each value is what [[PERCENTILE]] returns for that rank and that `method`, as a float.
+
+The numbers are sorted once for all the ranks. Calling `PERCENTILE` three times gives the same three values and reads the array three times.
+
+`PERCENTILES` comes in two forms:
+
+- **Function**: `PERCENTILES(array, [50, 95, 99])`.
+- **Aggregate**: `COLLECT … AGGREGATE p = PERCENTILES(r.ms, [50, 95, 99])`, over the rows of each group. See [[collect]].
+'''
+
+notes = '''
+- Ranks go from `0` to `100`, as for `PERCENTILE`. A rank that is not a number, or lies outside that range, gives `null` in its place; the other ranks are still answered.
+- `null`, text and booleans in `values` are skipped. With no number at all, every rank gives `null`: `PERCENTILES([], [50, 90])` is `[null, null]`.
+- `PERCENTILES(null, ranks)` is `null`. A first argument that is neither an array nor `null`, or ranks that are not an array, fail with `PERCENTILES: expects an array of numbers and an array of ranks from 0 to 100`.
+- The method is `"rank"` (default) or `"interpolation"`, for all the ranks at once. Any other text is read as `"rank"`.
+- In the aggregate form, `ranks` is an array of constants or a bind variable. A single number fails with `PERCENTILES: the ranks are an array of numbers from 0 to 100, like [50, 95, 99]`, and a rank computed from the row is refused when the query is parsed.
+- The aggregate keeps every number of the group until the group is complete, once for all the `PERCENTILES`, [[PERCENTILE]] and [[MEDIAN]] of the same expression. [[APPROX_PERCENTILES]] answers within 1 % from a sketch of bounded size.
+- There is no window form.
+'''
+
+[[params]]
+name = "values"
+type = "array | null"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[[params]]
+name = "ranks"
+type = "array"
+desc = "The percentile ranks wanted, each from `0` to `100`: `[50, 95, 99]`."
+
+[[params]]
+name = "method"
+type = "string"
+optional = true
+default = '"rank"'
+desc = '`"rank"` for the nearest rank, `"interpolation"` for a linear interpolation between the two closest values.'
+
+[returns]
+type = "array | null"
+desc = "One float per rank, in the order of `ranks`, with `null` for a rank that cannot be read. `null` when `values` is `null`."
+
+[[examples]]
+title = "p50, p95 and p99 in one call"
+query = '''
+RETURN PERCENTILES(1..100, [50, 95, 99])
+'''
+result = '''
+[50.0, 95.0, 99.0]
+'''
+
+[[examples]]
+title = "Quartiles of each store's hourly visitors"
+text = "As an aggregate, interpolated so that the middle rank is the median. The array is unpacked by position in `RETURN`."
+query = '''
+FOR f IN footfall
+  COLLECT store = f.store
+  AGGREGATE q = PERCENTILES(f.visitors, [25, 50, 75], "interpolation")
+  SORT store
+  RETURN { store, q1: q[0], median: q[1], q3: q[2] }
+'''
+result = '''
+[
+  {"median": 22.0, "q1": 18.0, "q3": 27.0, "store": "lyon"},
+  {"median": 50.5, "q1": 42.25, "q3": 56.5, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "The ranks as a bind variable"
+text = "Half of the sample orders are at most the first value, nine in ten at most the second."
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE p = PERCENTILES(o.total, @ranks)
+  RETURN ZIP(["p50", "p90"], p)
+'''
+bind = '{"ranks": [50, 90]}'
+result = '''
+[
+  {"p50": 14.0, "p90": 32.3}
+]
+'''
+
+[[examples]]
+title = "A rank that cannot be read, no numbers, and null"
+query = '''
+RETURN [PERCENTILES([1, 2, 3], [50, 101, "x"]), PERCENTILES([], [50, 90]), PERCENTILES(null, [50])]
+'''
+result = '''
+[[2.0, null, null], [null, null], null]
+'''
+
+[[examples]]
+title = "The ranks must be an array"
+query = '''
+RETURN PERCENTILES([1, 2, 3], 50)
+'''
+error = "Query execution error: PERCENTILES: expects an array of numbers and an array of ranks from 0 to 100"

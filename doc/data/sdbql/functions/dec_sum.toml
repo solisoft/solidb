@@ -1,0 +1,124 @@
+name = "DEC_SUM"
+category = "decimal"
+signature = "DEC_SUM(values)"
+summary = "Adds up decimals written as text, exactly: the members of an array or the rows of a group."
+forms = ["function", "aggregate"]
+since = "3.2.0"
+see_also = ["SUM", "DEC_ADD", "DEC_AVG", "DEC_SUM_IF", "CUMULATIVE_SUM"]
+
+description = '''
+Returns the exact total of the decimals in `values`, as text. Each one is written as text (`"19.90"`) or is an integer. The total has as many digits after the point as the value that has the most, and `null` values are skipped. With nothing to add the total is `"0"`.
+
+`DEC_SUM` comes in two forms:
+
+- **Function**: `DEC_SUM(array)`. The array is a literal, an array attribute or a subquery: `DEC_SUM(FOR o IN orders RETURN o.amount)`.
+- **Aggregate**: `COLLECT … AGGREGATE total = DEC_SUM(o.amount)` adds the expression over the rows of each group. See [[collect]].
+
+Use it instead of [[SUM]] wherever the total is money. `SUM` skips text, and on amounts stored as floats it returns a float: the paid orders of the sample shop add up to `127.39999999999999`. `DEC_SUM` on the same amounts kept as decimal text gives `"127.40"`, whatever the number of rows and whatever their order.
+
+Unlike `SUM`, `DEC_SUM` does not skip what it cannot read. A float, a boolean or text that is not a decimal fails the query: a total that silently leaves a value out is worse than no total.
+'''
+
+notes = '''
+- The function form takes an array or `null`: `DEC_SUM(null)` is `null`, and `DEC_SUM("1.5")` fails with `DEC_SUM: expects an array, not "1.5"`.
+- In the aggregate, a group whose values are all `null` adds up to `"0"`. So does `COLLECT AGGREGATE` without a group key when no row reaches it.
+- `"0"` has no decimals, and a value equal to zero adds none to the total: `DEC_SUM(["0.00", "5"])` is `"5"`. Pass the total to [[DEC_ROUND]] when it must always show two.
+- A field stored as a float cannot be added: on the sample orders, `DEC_SUM(o.total)` fails with `32.3 is a float, which holds no exact decimal`. Store amounts as text, or add `TO_STRING(o.total)`, the shortest decimal that writes each float.
+- There is no window form: `DEC_SUM(o.amount) OVER (…)` fails with `Unknown window function: DEC_SUM`. For a running total, collect the amounts into an array and use [[CUMULATIVE_SUM]], which keeps decimal text exact.
+- The aggregate takes one argument: `DEC_SUM(o.amount, 2)` is refused with `The aggregate DEC_SUM takes one argument`. To add only some rows of a group, use [[DEC_SUM_IF]].
+- A total whose whole part does not fit the 28 significant digits of a decimal fails the query: `needs more than 28 significant digits`.
+- The result is text. Sort groups by it with [[DEC_KEY]] and compare it with [[DEC_CMP]]; as text, `"100.00"` comes before `"9.00"`.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The decimals to add: text such as `\"19.90\"`, integers, `null`. In the aggregate form, an expression evaluated on each row instead, such as `o.amount`."
+
+[returns]
+type = "string | null"
+desc = "The total, as text; `\"0\"` when there is nothing to add. `null` only when the function is given `null` instead of an array."
+
+[[examples]]
+title = "Add the decimals of an array"
+text = "The same three values added as floats come second. `null` is skipped, and an empty array adds up to `\"0\"`."
+query = '''
+RETURN [
+  DEC_SUM(["0.1", "0.2", "0.3"]),
+  0.1 + 0.2 + 0.3,
+  DEC_SUM(["1.10", null, "2"]),
+  DEC_SUM([])
+]
+'''
+result = '''
+["0.6", 0.6000000000000001, "3.10", "0"]
+'''
+
+[[examples]]
+title = "What each customer spent"
+text = "As an aggregate, next to `SUM` on the same totals stored as floats. Ben's two orders show the difference."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE exact = DEC_SUM(o.amount), as_float = SUM(o.total), orders = COUNT()
+  SORT customer
+  RETURN { customer, orders, exact, as_float }
+'''
+result = '''
+[
+  {"as_float": 46.4, "customer": "ada", "exact": "46.40", "orders": 3},
+  {
+    "as_float": 21.599999999999998,
+    "customer": "ben",
+    "exact": "21.60",
+    "orders": 2
+  },
+  {"as_float": 64.1, "customer": "chloe", "exact": "64.10", "orders": 2},
+  {"as_float": 8.9, "customer": "dmitri", "exact": "8.90", "orders": 1},
+  {"as_float": 35.3, "customer": "emma", "exact": "35.30", "orders": 2}
+]
+'''
+
+[[examples]]
+title = "Check each order against its lines"
+text = "As a function on a subquery. The line prices are floats, so each line total is built with `TO_STRING` and [[DEC_MUL]]; the sum has the decimals of its lines, and [[DEC_CMP]] compares by value."
+query = '''
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 4
+  LET lines = DEC_SUM(FOR i IN o.items RETURN DEC_MUL(TO_STRING(i.price), i.qty))
+  RETURN { order: o._key, amount: o.amount, lines, same: DEC_CMP(o.amount, lines) == 0 }
+'''
+result = '''
+[
+  {"amount": "32.30", "lines": "32.3", "order": "o1", "same": true},
+  {"amount": "21.40", "lines": "21.4", "order": "o3", "same": true},
+  {"amount": "16.50", "lines": "16.5", "order": "o4", "same": true},
+  {"amount": "14.00", "lines": "14", "order": "o2", "same": true}
+]
+'''
+
+[[examples]]
+title = "A running total"
+text = "`DEC_SUM` has no window form. [[CUMULATIVE_SUM]] on the array of amounts gives the totals row after row, exactly."
+query = '''
+LET amounts = (FOR o IN orders FILTER o.customer == "ada" SORT o.placed_at RETURN o.amount)
+RETURN { amounts, running: CUMULATIVE_SUM(amounts), total: DEC_SUM(amounts) }
+'''
+result = '''
+{
+  "amounts": ["32.30", "14.00", "0.10"],
+  "running": ["32.30", "46.30", "46.40"],
+  "total": "46.40"
+}
+'''
+
+[[examples]]
+title = "A field stored as a float"
+text = "`total` is a number in the sample orders. The aggregate refuses it instead of adding an approximation."
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE revenue = DEC_SUM(o.total)
+  RETURN revenue
+'''
+error = "Query execution error: DEC_SUM: 32.3 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(32.3) to take the float's shortest form"

@@ -1,0 +1,139 @@
+{
+ "name": "GEO_CENTROID",
+ "slug": "geo_centroid",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points.",
+ "summary_html": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points.",
+ "signatures": [
+  {
+   "text": "GEO_CENTROID(geometry)",
+   "html": "<span class=\"sg-fn\">GEO_CENTROID</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"geometry\">geometry</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "geometry",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A GeoJSON geometry or Feature, a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair, or a ring of pairs."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "A GeoJSON Point, <code>{type: \"Point\", coordinates: [lon, lat]}</code>. <code>null</code> when <code>geometry</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>{type: \"Point\", coordinates: [lon, lat]}</code>, the centre of <code>geometry</code>. What the centre is depends on the kind of geometry:</p>\n<table><thead><tr><th>Geometry</th><th>Centre</th></tr></thead><tbody><tr><td>Point</td><td>The point itself.</td></tr><tr><td>MultiPoint</td><td>The mean of its points.</td></tr><tr><td>LineString, MultiLineString</td><td>The middle of the line: each segment counts for its length.</td></tr><tr><td>Polygon, MultiPolygon</td><td>The centre of mass of the surface, with the holes taken out. In a MultiPolygon each polygon counts for its area.</td></tr></tbody></table>\n<p>For a polygon this is not the average of its vertices: a side drawn with many vertices does not pull the centre towards it, and the direction the ring turns in does not matter.</p>\n<p><code>geometry</code> is GeoJSON (a geometry or a Feature), a <code>{lat, lon}</code> object, a bare <code>[lon, lat]</code> pair, or a bare ring of pairs. The result is a point every <code>GEO_*</code> function takes, such as <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> to find what is nearest to the centre.</p>\n<p>The computation is planar: longitude and latitude are used as x and y on a flat map, as the containment tests of <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a> do. The result is the centre of the shape as drawn on such a map, not a centre computed on the sphere.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A value that is not a geometry fails the query: <code>GEO_CENTROID: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)</code>. A GeoJSON GeometryCollection or FeatureCollection is refused the same way.</li><li>A bare array of three or more positions is read as the ring of a polygon, and one of two positions as a line. To get the mean of a list of positions, wrap it in <a class=\"ref\" href=\"/docs/sdbql/functions/geo_multipoint\"><code>GEO_MULTIPOINT</code></a>; the two answers differ.</li><li>The centre of a concave polygon, or of one with a hole, can lie outside the polygon.</li><li>A polygon with no area, all its vertices on one line, gives the mean of its vertices. A line of no length gives the mean of its vertices too.</li><li>Nothing wraps at the antimeridian: the centre of two points at longitudes 179 and -179 is at longitude 0, on the other side of the globe.</li><li>Coordinates are not checked against their ranges: <code>GEO_CENTROID([200, 95])</code> returns that point.</li><li>A third number in a position (an altitude) is ignored and left out of the result.</li></ul>",
+ "examples": [
+  {
+   "title": "The centre of a rectangle",
+   "text_html": "",
+   "query": "RETURN GEO_CENTROID(GEO_POLYGON([[[0, 0], [4, 0], [4, 2], [0, 2], [0, 0]]]))",
+   "bind": [],
+   "result": "{\"coordinates\": [2.0, 1.0], \"type\": \"Point\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The same positions as points, as a line and as a polygon",
+   "text_html": "<p>Six positions that draw an L. The mean of the points, the middle of the path through them and the centre of mass of the surface are three different places.</p>",
+   "query": "LET positions = [[0, 0], [6, 0], [6, 3], [3, 3], [3, 6], [0, 6]]\nRETURN {\n  points: GEO_CENTROID(GEO_MULTIPOINT(positions)).coordinates,\n  line: GEO_CENTROID(GEO_LINESTRING(positions)).coordinates,\n  polygon: GEO_CENTROID(GEO_POLYGON([positions])).coordinates\n}",
+   "bind": [],
+   "result": "{\"line\": [3.5, 2.5], \"points\": [3.0, 3.0], \"polygon\": [2.5, 2.5]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The centre of the stores, and the store nearest to it",
+   "text_html": "<p>The locations go through <a class=\"ref\" href=\"/docs/sdbql/functions/geo_multipoint\"><code>GEO_MULTIPOINT</code></a>, so that they are averaged as points and not read as the ring of a polygon.</p>",
+   "query": "LET centre = GEO_CENTROID(GEO_MULTIPOINT(FOR s IN stores RETURN [s.location.lon, s.location.lat]))\nRETURN {\n  centre: centre.coordinates,\n  nearest: FIRST(FOR s IN stores SORT GEO_DISTANCE(s.location, centre) LIMIT 1 RETURN s.name)\n}",
+   "bind": [],
+   "result": "{\"centre\": [4.22385, 46.88957500000001], \"nearest\": \"Lyon Bellecour\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A centre that is outside its polygon",
+   "text_html": "<p>A U-shaped polygon. Its centre of mass falls in the notch, which <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a> confirms.</p>",
+   "query": "LET u = GEO_POLYGON([[[0, 0], [10, 0], [10, 10], [7, 10], [7, 3], [3, 3], [3, 10], [0, 10], [0, 0]]])\nLET centre = GEO_CENTROID(u)\nRETURN { centre: centre.coordinates, inside: GEO_CONTAINS(u, centre) }",
+   "bind": [],
+   "result": "{\"centre\": [5.0, 4.416666666666667], \"inside\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a geometry",
+   "text_html": "",
+   "query": "RETURN GEO_CENTROID(\"Paris\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_CENTROID: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_BBOX",
+   "href": "/docs/sdbql/functions/geo_bbox",
+   "summary": "Returns the bounding box of a geometry as [min_lon, min_lat, max_lon, max_lat].",
+   "summary_html": "Returns the bounding box of a geometry as <code>[min_lon, min_lat, max_lon, max_lat]</code>."
+  },
+  {
+   "name": "GEO_LENGTH",
+   "href": "/docs/sdbql/functions/geo_length",
+   "summary": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, 0 for a point.",
+   "summary_html": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, <code>0</code> for a point."
+  },
+  {
+   "name": "GEO_AREA",
+   "href": "/docs/sdbql/functions/geo_area",
+   "summary": "Returns the area of a polygon in square metres.",
+   "summary_html": "Returns the area of a polygon in square metres."
+  },
+  {
+   "name": "GEO_MULTIPOINT",
+   "href": "/docs/sdbql/functions/geo_multipoint",
+   "summary": "Builds a GeoJSON MultiPoint from an array of [lon, lat] positions.",
+   "summary_html": "Builds a GeoJSON MultiPoint from an array of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  },
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  }
+ ],
+ "prev": {
+  "name": "GEO_BEARING",
+  "href": "/docs/sdbql/functions/geo_bearing"
+ },
+ "next": {
+  "name": "GEO_CONTAINS",
+  "href": "/docs/sdbql/functions/geo_contains"
+ }
+}

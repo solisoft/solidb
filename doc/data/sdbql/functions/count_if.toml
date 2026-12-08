@@ -1,0 +1,74 @@
+name = "COUNT_IF"
+category = "aggregate"
+signature = "COUNT_IF(condition)"
+summary = "Counts the rows of a group where a condition is truthy."
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["COUNT", "SUM_IF", "BOOL_OR", "COUNT_DISTINCT_IF"]
+
+description = '''
+In `COLLECT … AGGREGATE n = COUNT_IF(condition)`, returns how many rows of the group have a truthy `condition`. A group where it is never true gives `0`.
+
+It lets one `COLLECT` count several things side by side: the paid orders, the cancelled ones and all of them, per store, in a single pass, where a `FILTER` before the `COLLECT` could count only one.
+
+Truthy follows the rules of [[filter]]: `false`, `0`, `""` and `null` are not counted; any other number or text, and every array and object, `[]` included, is. See [[collect]].
+'''
+
+notes = '''
+- `COUNT_IF` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: COUNT_IF`, and there is no window form. Over an array, count with `LENGTH(FILTER(arr, x -> x > 10))` (see [[FILTER]]) or `LENGTH(arr[* FILTER CURRENT > 10])`.
+- It takes one argument, the condition: `COUNT_IF()` fails with `Unknown aggregate function: COUNT_IF` and a second argument with `The aggregate COUNT_IF takes one argument`.
+- `COUNT(expr)` counts the rows where `expr` is not `null`, so a `false` counts there. `COUNT_IF(expr)` counts the rows where it is truthy.
+- `SUM(cond ? 1 : 0)` gives the same number. `COUNT_IF` says what it does.
+- PostgreSQL writes this `COUNT(*) FILTER (WHERE condition)`; DuckDB and ClickHouse call it `count_if` / `countIf`.
+'''
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Read on each row. The row counts when it is truthy."
+
+[returns]
+type = "number"
+desc = "A whole number, `0` or more."
+
+[[examples]]
+title = "Paid and cancelled orders per store, in one pass"
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE orders = COUNT(),
+            paid = COUNT_IF(o.status == "paid"),
+            cancelled = COUNT_IF(o.status == "cancelled"),
+            over_20 = COUNT_IF(o.total > 20)
+  SORT store
+  RETURN { store, orders, paid, cancelled, over_20 }
+'''
+result = '''
+[
+  {"cancelled": 0, "orders": 4, "over_20": 2, "paid": 3, "store": "berlin"},
+  {"cancelled": 0, "orders": 2, "over_20": 1, "paid": 1, "store": "lyon"},
+  {"cancelled": 0, "orders": 1, "over_20": 0, "paid": 0, "store": "madrid"},
+  {"cancelled": 1, "orders": 3, "over_20": 1, "paid": 2, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "What counts as true"
+text = "`1`, `\"no\"` and `[]` are truthy; `0`, `\"\"`, `null` and a missing value are not."
+query = '''
+FOR r IN [{ c: 1 }, { c: 0 }, { c: "" }, { c: "no" }, { c: null }, { c: [] }, {}]
+  COLLECT AGGREGATE truthy = COUNT_IF(r.c), not_null = COUNT(r.c)
+  RETURN { truthy, not_null }
+'''
+result = '''
+[
+  {"not_null": 5, "truthy": 3}
+]
+'''
+
+[[examples]]
+title = "Not a function"
+query = '''
+RETURN COUNT_IF([true, false, true])
+'''
+error = "Query execution error: Unknown function: COUNT_IF"

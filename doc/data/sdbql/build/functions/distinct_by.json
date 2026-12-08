@@ -1,0 +1,134 @@
+{
+ "name": "DISTINCT_BY",
+ "slug": "distinct_by",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "3.2.0",
+ "summary": "Returns the first element of an array for each distinct key.",
+ "summary_html": "Returns the first element of an array for each distinct key.",
+ "signatures": [
+  {
+   "text": "DISTINCT_BY(array, key)",
+   "html": "<span class=\"sg-fn\">DISTINCT_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read, in the order that decides which element of a key is kept."
+  },
+  {
+   "name": "key",
+   "type": "lambda | string",
+   "optional": false,
+   "default": null,
+   "desc_html": "What makes two elements the same: a lambda <code>x -&gt; expression</code>, or an attribute path as text."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The first element of each key, in the order of <code>array</code>. <code>null</code> when <code>array</code> is <code>null</code> (path form)."
+ },
+ "description_html": "<p>Walks <code>array</code> in order and keeps an element when its key has not been met before. The result is an array with one element per distinct key, the first one, in the order of <code>array</code>. <code>key</code> is either a lambda, <code>x -&gt; expression</code>, or the path of an attribute as text: <code>\"user\"</code>, <code>\"address.city\"</code>. See <a href=\"/docs/sdbql/lambdas\">Inline functions</a> for the lambda form.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a> removes the elements that are equal as a whole. <code>DISTINCT_BY</code> compares one part of each element, or a value computed from it: one event per user, one address per lower-cased email.</p>\n<p>Since the first element wins, the order of <code>array</code> decides which one is kept. Sort it first: by date for the earliest of each key, by date descending for the latest. <a class=\"ref\" href=\"/docs/sdbql/functions/key_by\"><code>KEY_BY</code></a> keeps the last element of each key and returns an object; <a class=\"ref\" href=\"/docs/sdbql/functions/group_by\"><code>GROUP_BY</code></a> keeps them all.</p>",
+ "notes_html": "<ul><li>Keys are compared by value, as <a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a> compares elements: <code>1</code> and <code>1.0</code> are the same key, <code>1</code> and <code>\"1\"</code> are not. <a class=\"ref\" href=\"/docs/sdbql/functions/key_by\"><code>KEY_BY</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/count_by\"><code>COUNT_BY</code></a> differ here, since they turn keys into text.</li><li><code>null</code> is a key like any other, and a missing attribute reads as <code>null</code>: the first such element is kept, the next ones are dropped.</li><li>A <code>null</code> array gives <code>null</code> with a path. With a lambda the same call fails: <code>DISTINCT_BY expects an array as first argument, got Null</code>.</li><li><code>key</code> is required: <code>DISTINCT_BY(arr)</code> fails with <code>DISTINCT_BY requires 2 arguments: array, key (an attribute path or a lambda)</code>. To deduplicate plain values, use <a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a>.</li><li>In a path, a number between dots is a position in an array: <code>\"items.0.sku\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "One visit per user",
+   "text_html": "",
+   "query": "LET visits = [\n  { user: \"ada\", page: \"/\" },\n  { user: \"ben\", page: \"/books\" },\n  { user: \"ada\", page: \"/cart\" }\n]\nRETURN DISTINCT_BY(visits, \"user\")",
+   "bind": [],
+   "result": "[{\"page\": \"/\", \"user\": \"ada\"}, {\"page\": \"/books\", \"user\": \"ben\"}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The first order of each customer",
+   "text_html": "<p>The orders are sorted by date before the call, so the one kept for each customer is the earliest.</p>",
+   "query": "LET by_date = (\n  FOR o IN orders\n    SORT o.placed_at\n    RETURN { customer: o.customer, order: o._key, placed_at: o.placed_at }\n)\nRETURN DISTINCT_BY(by_date, \"customer\")",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"order\": \"o1\", \"placed_at\": \"2024-11-04T10:12:00Z\"},\n  {\"customer\": \"ben\", \"order\": \"o3\", \"placed_at\": \"2024-11-05T09:03:00Z\"},\n  {\"customer\": \"chloe\", \"order\": \"o4\", \"placed_at\": \"2024-11-07T19:25:00Z\"},\n  {\"customer\": \"dmitri\", \"order\": \"o6\", \"placed_at\": \"2024-12-01T08:30:00Z\"},\n  {\"customer\": \"emma\", \"order\": \"o7\", \"placed_at\": \"2024-12-02T14:55:00Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A computed key: emails that differ only by case",
+   "text_html": "",
+   "query": "RETURN DISTINCT_BY(\n  [\"Ada@Example.com\", \"ada@example.com\", \"ben@example.org\"],\n  e -> LOWER(e)\n)",
+   "bind": [],
+   "result": "[\"Ada@Example.com\", \"ben@example.org\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Keys keep their type, and null is a key",
+   "text_html": "<p><code>1.0</code> repeats <code>1</code>; <code>\"1\"</code> does not. The element without an <code>id</code> is kept as the first <code>null</code> key, the one with <code>id: null</code> is its repeat.</p>",
+   "query": "RETURN DISTINCT_BY(\n  [{ id: 1, n: \"a\" }, { id: 1.0, n: \"b\" }, { id: \"1\", n: \"c\" }, { n: \"d\" }, { id: null, n: \"e\" }],\n  \"id\"\n)[*].n",
+   "bind": [],
+   "result": "[\"a\", \"c\", \"d\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Without a key",
+   "text_html": "",
+   "query": "RETURN DISTINCT_BY([1, 2, 2])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DISTINCT_BY requires 2 arguments: array, key (an attribute path or a lambda)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  },
+  {
+   "name": "KEY_BY",
+   "href": "/docs/sdbql/functions/key_by",
+   "summary": "Turns an array into an object, each element stored under the key computed for it.",
+   "summary_html": "Turns an array into an object, each element stored under the key computed for it."
+  },
+  {
+   "name": "GROUP_BY",
+   "href": "/docs/sdbql/functions/group_by",
+   "summary": "Groups the elements of an array by a key computed for each of them.",
+   "summary_html": "Groups the elements of an array by a key computed for each of them."
+  },
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  }
+ ],
+ "prev": {
+  "name": "COUNT_BY",
+  "href": "/docs/sdbql/functions/count_by"
+ },
+ "next": {
+  "name": "DROP_WHILE",
+  "href": "/docs/sdbql/functions/drop_while"
+ }
+}

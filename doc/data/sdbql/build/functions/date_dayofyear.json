@@ -1,0 +1,129 @@
+{
+ "name": "DATE_DAYOFYEAR",
+ "slug": "date_dayofyear",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the position of a date in its year, from 1 (1 January) to 365, or 366 in a leap year.",
+ "summary_html": "Returns the position of a date in its year, from 1 (1 January) to 365, or 366 in a leap year.",
+ "signatures": [
+  {
+   "text": "DATE_DAYOFYEAR(date, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_DAYOFYEAR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. The day is then counted on the calendar of that zone."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "A whole number from 1 to 366. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the number of the day within the year: <code>1</code> for 1 January, <code>32</code> for 1 February, <code>365</code> for 31 December, or <code>366</code> when the year is a leap year.</p>\n<p>From 1 March on, the same date has a number one higher in a leap year: 1 March is day 60 in 2023 and day 61 in 2024. Two dates with the same day of the year are therefore not always the same day and month. To match anniversaries, compare <a class=\"ref\" href=\"/docs/sdbql/functions/date_month\"><code>DATE_MONTH</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/date_day\"><code>DATE_DAY</code></a>, or use <a class=\"ref\" href=\"/docs/sdbql/functions/date_compare\"><code>DATE_COMPARE</code></a> with <code>\"month\", \"day\"</code>.</p>\n<p>The day is read in UTC unless you pass a <code>timezone</code>. On New Year's Eve the answer jumps from 365 or 366 back to 1, at a different instant in each zone.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> for <code>timezone</code> means UTC.</li><li>A date that cannot be read fails the query: <code>Invalid date string '…'</code>. A boolean, an array or an object fails with <code>Date must be a timestamp or date string</code>.</li><li>A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.</li><li>Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: the day is the UTC one unless <code>timezone</code> is given.</li><li><code>timezone</code> is an IANA name in its exact spelling: <code>\"+02:00\"</code>, <code>\"Paris\"</code> and <code>\"europe/paris\"</code> fail with <code>unknown timezone '…'</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> lists the names.</li><li>The days left in the year are <code>(DATE_LEAPYEAR(date) ? 366 : 365) - DATE_DAYOFYEAR(date)</code>.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a> with <code>\"%j\"</code> writes the same number as text padded to three digits: <code>\"061\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The first and last days of a year",
+   "text_html": "<p>2024 is a leap year, 2023 is not.</p>",
+   "query": "RETURN [DATE_DAYOFYEAR(\"2024-01-01\"), DATE_DAYOFYEAR(\"2024-12-31\"), DATE_DAYOFYEAR(\"2023-12-31\")]",
+   "bind": [],
+   "result": "[1, 366, 365]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "1 March is not the same day number every year",
+   "text_html": "",
+   "query": "RETURN { in_2023: DATE_DAYOFYEAR(\"2023-03-01\"), in_2024: DATE_DAYOFYEAR(\"2024-03-01\") }",
+   "bind": [],
+   "result": "{\"in_2023\": 60, \"in_2024\": 61}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Days left in the year when each order was placed",
+   "text_html": "",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 3\n  LET day = DATE_DAYOFYEAR(o.placed_at)\n  RETURN { order: o._key, day, days_left: (DATE_LEAPYEAR(o.placed_at) ? 366 : 365) - day }",
+   "bind": [],
+   "result": "[\n  {\"day\": 309, \"days_left\": 57, \"order\": \"o1\"},\n  {\"day\": 310, \"days_left\": 56, \"order\": \"o3\"},\n  {\"day\": 312, \"days_left\": 54, \"order\": \"o4\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "New Year's Eve, in UTC and in Paris",
+   "text_html": "",
+   "query": "RETURN {\n  utc: DATE_DAYOFYEAR(\"2024-12-31T23:30:00Z\"),\n  paris: DATE_DAYOFYEAR(\"2024-12-31T23:30:00Z\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\"paris\": 1, \"utc\": 366}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_DAY",
+   "href": "/docs/sdbql/functions/date_day",
+   "summary": "Returns the day of the month of a date, from 1 to 31.",
+   "summary_html": "Returns the day of the month of a date, from 1 to 31."
+  },
+  {
+   "name": "DATE_DAYOFWEEK",
+   "href": "/docs/sdbql/functions/date_dayofweek",
+   "summary": "Returns the day of the week of a date, from 0 (Sunday) to 6 (Saturday).",
+   "summary_html": "Returns the day of the week of a date, from 0 (Sunday) to 6 (Saturday)."
+  },
+  {
+   "name": "DATE_ISOWEEK",
+   "href": "/docs/sdbql/functions/date_isoweek",
+   "summary": "Returns the ISO 8601 week number of a date, from 1 to 53.",
+   "summary_html": "Returns the ISO 8601 week number of a date, from 1 to 53."
+  },
+  {
+   "name": "DATE_LEAPYEAR",
+   "href": "/docs/sdbql/functions/date_leapyear",
+   "summary": "Tells whether the year of a date is a leap year.",
+   "summary_html": "Tells whether the year of a date is a leap year."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  }
+ ],
+ "prev": {
+  "name": "DATE_DAYOFWEEK",
+  "href": "/docs/sdbql/functions/date_dayofweek"
+ },
+ "next": {
+  "name": "DATE_DAYS_IN_MONTH",
+  "href": "/docs/sdbql/functions/date_days_in_month"
+ }
+}

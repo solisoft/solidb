@@ -1,0 +1,104 @@
+name = "RANK"
+category = "window"
+signature = "RANK() OVER (PARTITION BY …? ORDER BY …)"
+summary = "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving gaps after them."
+forms = ["window"]
+see_also = ["DENSE_RANK", "ROW_NUMBER", "PERCENT_RANK", "CUME_DIST"]
+
+description = '''
+`RANK() OVER (ORDER BY …)` gives each row `1` plus the number of rows that come strictly before it in the window's order. Rows with the same `ORDER BY` value are peers and share a rank; the next row's rank skips the places they took: `1, 2, 2, 2, 5`. This is the ranking of a sports table.
+
+[[DENSE_RANK]] gives `1, 2, 2, 2, 3` on the same rows, and [[ROW_NUMBER]] `1, 2, 3, 4, 5`. `PARTITION BY` ranks each group of rows on its own.
+
+Without `ORDER BY`, every row is a peer of every other and gets rank `1`. Values are compared as [[sort]] compares them, so `1` and `1.0` tie. See [[window-functions]].
+'''
+
+notes = '''
+- `RANK` exists only with `OVER`: `RETURN RANK()` fails with `Unknown function: RANK`. Arguments and a frame are ignored.
+- With several `ORDER BY` keys, rows are peers only when every key is equal.
+- To keep the rows ranked up to `n`, rank in `QUALIFY` or in a `LET`: in a `FILTER`, a window function keeps no row.
+- On a columnar collection, `RANK` builds every row first; only `ROW_NUMBER` has a shortcut for the first rows of each partition.
+'''
+
+[returns]
+type = "number"
+desc = "The rank, from `1`. Tied rows share it."
+
+[[examples]]
+title = "Ties: ROW_NUMBER, RANK and DENSE_RANK side by side"
+text = "Ben, Chloé and Emma each have two orders and share rank 2. Dmitri comes fifth, not third."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer WITH COUNT INTO orders
+  SORT orders DESC, customer
+  RETURN {
+    customer,
+    orders,
+    row: ROW_NUMBER() OVER (ORDER BY orders DESC),
+    rank: RANK() OVER (ORDER BY orders DESC),
+    dense: DENSE_RANK() OVER (ORDER BY orders DESC)
+  }
+'''
+result = '''
+[
+  {"customer": "ada", "dense": 1, "orders": 3, "rank": 1, "row": 1},
+  {"customer": "ben", "dense": 2, "orders": 2, "rank": 2, "row": 2},
+  {"customer": "chloe", "dense": 2, "orders": 2, "rank": 2, "row": 3},
+  {"customer": "emma", "dense": 2, "orders": 2, "rank": 2, "row": 4},
+  {"customer": "dmitri", "dense": 3, "orders": 1, "rank": 5, "row": 5}
+]
+'''
+
+[[examples]]
+title = "Books by stock, the out-of-stock ones tied first"
+query = '''
+FOR b IN books
+  SORT b.stock, b.title
+  LIMIT 4
+  RETURN { title: b.title, stock: b.stock, rank: RANK() OVER (ORDER BY b.stock) }
+'''
+result = '''
+[
+  {"rank": 1, "stock": 0, "title": "Foundation"},
+  {"rank": 1, "stock": 0, "title": "The Selfish Gene"},
+  {"rank": 3, "stock": 3, "title": "SPQR"},
+  {"rank": 4, "stock": 5, "title": "Cosmos"}
+]
+'''
+
+[[examples]]
+title = "Price rank within each genre"
+query = '''
+FOR b IN books
+  FILTER b.genre IN ["fantasy", "science"]
+  SORT b.genre, b.price DESC
+  RETURN {
+    genre: b.genre,
+    title: b.title,
+    rank: RANK() OVER (PARTITION BY b.genre ORDER BY b.price DESC)
+  }
+'''
+result = '''
+[
+  {"genre": "fantasy", "rank": 1, "title": "The Hobbit"},
+  {"genre": "fantasy", "rank": 2, "title": "A Wizard of Earthsea"},
+  {"genre": "science", "rank": 1, "title": "Cosmos"},
+  {"genre": "science", "rank": 2, "title": "The Selfish Gene"}
+]
+'''
+
+[[examples]]
+title = "Without ORDER BY, every row ranks first"
+query = '''
+FOR c IN customers
+  SORT c.age
+  LIMIT 3
+  RETURN { name: c.name, rank: RANK() OVER () }
+'''
+result = '''
+[
+  {"name": "Emma Schmidt", "rank": 1},
+  {"name": "Chloé Lefèvre", "rank": 1},
+  {"name": "Ada Morel", "rank": 1}
+]
+'''

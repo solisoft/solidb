@@ -1,0 +1,147 @@
+{
+ "name": "DEC_ROUND",
+ "slug": "dec_round",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function"
+ ],
+ "since": "3.2.0",
+ "summary": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given.",
+ "summary_html": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given.",
+ "signatures": [
+  {
+   "text": "DEC_ROUND(a, scale, mode?)",
+   "html": "<span class=\"sg-fn\">DEC_ROUND</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"scale\">scale</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"mode\">mode</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to round: text such as <code>\"19.995\"</code>, or an integer."
+  },
+  {
+   "name": "scale",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many digits to write after the point, an integer from 0 to 28."
+  },
+  {
+   "name": "mode",
+   "type": "string",
+   "optional": true,
+   "default": "\"half_even\"",
+   "desc_html": "One of the modes in the table above."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The rounded decimal, as text with <code>scale</code> digits after the point. <code>null</code> when <code>a</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>a</code> as text with exactly <code>scale</code> digits after the point. Digits beyond <code>scale</code> are rounded away, and a decimal that has fewer is filled with zeros: <code>DEC_ROUND(\"20\", 2)</code> is <code>\"20.00\"</code>. <code>a</code> is a decimal written as text (<code>\"19.90\"</code>) or an integer.</p>\n<p>Without a <code>mode</code>, a value exactly halfway goes to the even digit, the banker's rounding used in accounting: <code>\"0.125\"</code> gives <code>\"0.12\"</code> and <code>\"0.135\"</code> gives <code>\"0.14\"</code>. That is not the default of <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a>, where a half goes away from zero. Name the mode when the rule matters, as it does for a tax.</p>\n<table><thead><tr><th>Mode</th><th>Rounds</th></tr></thead><tbody><tr><td><code>\"half_even\"</code>, <code>\"bankers\"</code></td><td>to the nearest; a tie goes to the even digit</td></tr><tr><td><code>\"half_up\"</code></td><td>to the nearest; a tie goes away from zero</td></tr><tr><td><code>\"half_down\"</code></td><td>to the nearest; a tie goes towards zero</td></tr><tr><td><code>\"up\"</code></td><td>away from zero</td></tr><tr><td><code>\"down\"</code>, <code>\"trunc\"</code></td><td>towards zero</td></tr><tr><td><code>\"ceil\"</code>, <code>\"ceiling\"</code></td><td>towards positive infinity</td></tr><tr><td><code>\"floor\"</code></td><td>towards negative infinity</td></tr></tbody></table>\n<p>Use it after <a class=\"ref\" href=\"/docs/sdbql/functions/dec_mul\"><code>DEC_MUL</code></a>, whose products carry more decimals than a currency has, and whenever a result must show a fixed number of decimals. <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> works on floats and returns a float: it cannot keep the zero of <code>20.50</code>, and it sees <code>1.005</code> as the slightly smaller number the float holds.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>a</code> gives <code>null</code>.</li><li><code>scale</code> is required, where <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> takes <code>0</code> by default. It is an integer from 0 to 28: <code>null</code>, a negative number, text and a float such as <code>2.0</code> fail with <code>the scale must be an integer from 0 to 28 (digits after the point)</code>. There is no rounding to tens or hundreds.</li><li>Mode names are read in any letter case, and <code>null</code> means the default. <code>\"half-even\"</code> with a hyphen is not accepted here, though <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> reads it.</li><li>A float is refused: <code>DEC_ROUND(1.005, 2)</code> fails. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li>A negative value that rounds to zero loses its sign: <code>DEC_ROUND(\"-0.001\", 2)</code> is <code>\"0.00\"</code>.</li><li>A decimal holds 28 significant digits. When <code>a</code> is too large to carry <code>scale</code> digits as well, it comes back with as many as fit: <code>DEC_ROUND(\"12345.5\", 28)</code> has 24 digits after the point.</li><li>To round and group thousands for display in one step, use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_format\"><code>DEC_FORMAT</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Round to cents",
+   "text_html": "<p>Two ties, which go to the even digit, then a value that carries, then one that only needs its zeros.</p>",
+   "query": "RETURN [DEC_ROUND(\"0.125\", 2), DEC_ROUND(\"0.135\", 2), DEC_ROUND(\"19.999\", 2), DEC_ROUND(\"20\", 2)]",
+   "bind": [],
+   "result": "[\"0.12\", \"0.14\", \"20.00\", \"20.00\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A 2.5 % rebate on paid orders, in two modes",
+   "text_html": "<p>The exact rebate has five decimals. Three orders fall on a half cent: on <code>o3</code> both modes go to 0.54, on <code>o7</code> and <code>o10</code> they disagree.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status == \"paid\"\n  SORT o.placed_at\n  LET exact = DEC_MUL(o.amount, \"0.025\")\n  RETURN {\n    order: o._key,\n    exact,\n    half_even: DEC_ROUND(exact, 2),\n    half_up: DEC_ROUND(exact, 2, \"half_up\")\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"exact\": \"0.80750\",\n    \"half_even\": \"0.81\",\n    \"half_up\": \"0.81\",\n    \"order\": \"o1\"\n  },\n  {\n    \"exact\": \"0.53500\",\n    \"half_even\": \"0.54\",\n    \"half_up\": \"0.54\",\n    \"order\": \"o3\"\n  },\n  {\n    \"exact\": \"1.19000\",\n    \"half_even\": \"1.19\",\n    \"half_up\": \"1.19\",\n    \"order\": \"o5\"\n  },\n  {\n    \"exact\": \"0.64500\",\n    \"half_even\": \"0.64\",\n    \"half_up\": \"0.65\",\n    \"order\": \"o7\"\n  },\n  {\n    \"exact\": \"0.00250\",\n    \"half_even\": \"0.00\",\n    \"half_up\": \"0.00\",\n    \"order\": \"o9\"\n  },\n  {\n    \"exact\": \"0.00500\",\n    \"half_even\": \"0.00\",\n    \"half_up\": \"0.01\",\n    \"order\": \"o10\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "What each mode does",
+   "text_html": "<p>Each row holds the mode, then 2.125, -2.125, 2.121 and -2.121 rounded to two decimals with it.</p>",
+   "query": "FOR mode IN [\"half_even\", \"half_up\", \"half_down\", \"up\", \"down\", \"ceil\", \"floor\"]\n  RETURN [\n    mode,\n    DEC_ROUND(\"2.125\", 2, mode),\n    DEC_ROUND(\"-2.125\", 2, mode),\n    DEC_ROUND(\"2.121\", 2, mode),\n    DEC_ROUND(\"-2.121\", 2, mode)\n  ]",
+   "bind": [],
+   "result": "[\n  [\"half_even\", \"2.12\", \"-2.12\", \"2.12\", \"-2.12\"],\n  [\"half_up\", \"2.13\", \"-2.13\", \"2.12\", \"-2.12\"],\n  [\"half_down\", \"2.12\", \"-2.12\", \"2.12\", \"-2.12\"],\n  [\"up\", \"2.13\", \"-2.13\", \"2.13\", \"-2.13\"],\n  [\"down\", \"2.12\", \"-2.12\", \"2.12\", \"-2.12\"],\n  [\"ceil\", \"2.13\", \"-2.12\", \"2.13\", \"-2.12\"],\n  [\"floor\", \"2.12\", \"-2.13\", \"2.12\", \"-2.13\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The same number as a float and as a decimal",
+   "text_html": "<p>The float nearest to 1.005 is slightly below it, so <code>ROUND</code> goes down. The decimal <code>\"1.005\"</code> is a true tie: up with <code>half_up</code>, to the even digit by default.</p>",
+   "query": "RETURN [ROUND(1.005, 2), DEC_ROUND(\"1.005\", 2, \"half_up\"), DEC_ROUND(\"1.005\", 2)]",
+   "bind": [],
+   "result": "[1.0, \"1.01\", \"1.00\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A mode it does not know",
+   "text_html": "",
+   "query": "RETURN DEC_ROUND(\"2.5\", 0, \"nearest\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_ROUND: unknown rounding mode 'nearest' (half_even, half_up, half_down, up, down, ceil, floor)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ROUND",
+   "href": "/docs/sdbql/functions/round",
+   "summary": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode.",
+   "summary_html": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode."
+  },
+  {
+   "name": "DEC_DIV",
+   "href": "/docs/sdbql/functions/dec_div",
+   "summary": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals.",
+   "summary_html": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals."
+  },
+  {
+   "name": "DEC_MUL",
+   "href": "/docs/sdbql/functions/dec_mul",
+   "summary": "Multiplies two or more decimals written as text, exactly, and returns the product as text.",
+   "summary_html": "Multiplies two or more decimals written as text, exactly, and returns the product as text."
+  },
+  {
+   "name": "DEC_FORMAT",
+   "href": "/docs/sdbql/functions/dec_format",
+   "summary": "Writes a decimal kept as text for display: rounded to a number of decimals, with thousands grouped.",
+   "summary_html": "Writes a decimal kept as text for display: rounded to a number of decimals, with thousands grouped."
+  },
+  {
+   "name": "DEC_SPLIT",
+   "href": "/docs/sdbql/functions/dec_split",
+   "summary": "Cuts an amount into parts that add up to it exactly, equal or in proportion to weights.",
+   "summary_html": "Cuts an amount into parts that add up to it exactly, equal or in proportion to weights."
+  }
+ ],
+ "prev": {
+  "name": "DEC_NEG",
+  "href": "/docs/sdbql/functions/dec_neg"
+ },
+ "next": {
+  "name": "DEC_SPLIT",
+  "href": "/docs/sdbql/functions/dec_split"
+ }
+}

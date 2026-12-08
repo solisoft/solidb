@@ -1,0 +1,140 @@
+{
+ "name": "TAKE",
+ "slug": "take",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the first n members of an array.",
+ "summary_html": "Returns the first <code>n</code> members of an array.",
+ "signatures": [
+  {
+   "text": "TAKE(array, n)",
+   "html": "<span class=\"sg-fn\">TAKE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"n\">n</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read."
+  },
+  {
+   "name": "n",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many members to keep, counted from the start. A whole number; zero or less keeps nothing."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The first <code>n</code> members. <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns a new array with the first <code>n</code> members of <code>array</code>, in order. When the array has fewer than <code>n</code> members, all of them come back; when <code>n</code> is zero or negative, the result is <code>[]</code>.</p>\n<p><code>TAKE(array, n)</code> is the short form of <code>SLICE(array, 0, n)</code>, and the counterpart of <a class=\"ref\" href=\"/docs/sdbql/functions/drop\"><code>DROP</code></a>, which returns what <code>TAKE</code> leaves behind. The two together cut a page out of an array: <code>TAKE(DROP(array, offset), size)</code>.</p>\n<p>Unlike <a class=\"ref\" href=\"/docs/sdbql/functions/slice\"><code>SLICE</code></a>, <code>TAKE</code> accepts <code>null</code> in place of the array and returns <code>null</code>, and it does not count from the end: for the last <code>n</code> members, use <code>SLICE(array, -n)</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> gives <code>null</code>. A text or any other value fails with <code>TAKE: first argument must be an array</code>; for the first characters of a text, use <a class=\"ref\" href=\"/docs/sdbql/functions/left\"><code>LEFT</code></a>.</li><li><code>n</code> must be a whole number. Anything else is read as <code>0</code> without an error, so <code>TAKE(a, 1.5)</code>, <code>TAKE(a, \"2\")</code> and <code>TAKE(a, null)</code> all return <code>[]</code>. A computed whole number is fine: <code>TAKE(a, 4 / 2)</code> takes two.</li><li>It takes exactly two arguments: <code>TAKE requires 2 arguments: array, n</code>.</li><li><code>TAKE</code> does not sort. For the <code>n</code> largest or smallest members, sort first with <a class=\"ref\" href=\"/docs/sdbql/functions/sorted\"><code>SORTED</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/sorted_desc\"><code>SORTED_DESC</code></a>, or use <a class=\"ref\" href=\"/docs/sdbql/functions/top_k\"><code>TOP_K</code></a>, which does both in one pass.</li><li>In a query, <a href=\"/docs/sdbql/limit\">LIMIT</a> keeps the first rows and stops reading early. <code>TAKE</code> works on an array that already exists: an attribute, a variable, the rows of a group.</li></ul>",
+ "examples": [
+  {
+   "title": "The first two members",
+   "text_html": "",
+   "query": "RETURN TAKE([1, 2, 3, 4, 5], 2)",
+   "bind": [],
+   "result": "[1, 2]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The two largest orders of each customer",
+   "text_html": "<p><code>g[*].o.total</code> is the array of a group's totals. Sorted from the largest, its first two members are the customer's two biggest orders. Dmitri has only one.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer INTO g\n  SORT customer\n  RETURN { customer, top_two: TAKE(SORTED_DESC(g[*].o.total), 2) }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"top_two\": [32.3, 14.0]},\n  {\"customer\": \"ben\", \"top_two\": [21.4, 0.2]},\n  {\"customer\": \"chloe\", \"top_two\": [47.6, 16.5]},\n  {\"customer\": \"dmitri\", \"top_two\": [8.9]},\n  {\"customer\": \"emma\", \"top_two\": [25.8, 9.5]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "More than there is, nothing, and null",
+   "text_html": "<p>A count larger than the array returns the whole array. Zero and negative counts return <code>[]</code>. A <code>null</code> array stays <code>null</code>.</p>",
+   "query": "RETURN [TAKE([1, 2, 3], 9), TAKE([1, 2, 3], 0), TAKE([1, 2, 3], -1), TAKE([], 2), TAKE(null, 2)]",
+   "bind": [],
+   "result": "[[1, 2, 3], [], [], [], null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A count that is not a whole number takes nothing",
+   "text_html": "<p>No error is raised: a fraction, a text and <code>null</code> are read as <code>0</code>. The division gives the float <code>2.0</code>, which is a whole number.</p>",
+   "query": "RETURN [TAKE([1, 2, 3], 1.5), TAKE([1, 2, 3], \"2\"), TAKE([1, 2, 3], null), TAKE([1, 2, 3], 4 / 2)]",
+   "bind": [],
+   "result": "[[], [], [], [1, 2]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A text is not an array",
+   "text_html": "",
+   "query": "RETURN TAKE(\"hello\", 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: TAKE: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DROP",
+   "href": "/docs/sdbql/functions/drop",
+   "summary": "Returns an array without its first n members.",
+   "summary_html": "Returns an array without its first <code>n</code> members."
+  },
+  {
+   "name": "SLICE",
+   "href": "/docs/sdbql/functions/slice",
+   "summary": "Returns a run of consecutive members of an array, from a start position and for a given length.",
+   "summary_html": "Returns a run of consecutive members of an array, from a start position and for a given length."
+  },
+  {
+   "name": "FIRST",
+   "href": "/docs/sdbql/functions/first",
+   "summary": "Returns the first member of an array, or the value on the first row of a group.",
+   "summary_html": "Returns the first member of an array, or the value on the first row of a group."
+  },
+  {
+   "name": "TOP_K",
+   "href": "/docs/sdbql/functions/top_k",
+   "summary": "Returns the k largest items of an array, or the k smallest, in order.",
+   "summary_html": "Returns the <code>k</code> largest items of an array, or the <code>k</code> smallest, in order."
+  },
+  {
+   "name": "CHUNK",
+   "href": "/docs/sdbql/functions/chunk",
+   "summary": "Splits an array into consecutive pieces of at most size members.",
+   "summary_html": "Splits an array into consecutive pieces of at most <code>size</code> members."
+  }
+ ],
+ "prev": {
+  "name": "SORTED_UNIQUE",
+  "href": "/docs/sdbql/functions/sorted_unique"
+ },
+ "next": {
+  "name": "TOP_K",
+  "href": "/docs/sdbql/functions/top_k"
+ }
+}

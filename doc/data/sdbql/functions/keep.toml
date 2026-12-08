@@ -1,0 +1,103 @@
+name = "KEEP"
+category = "object"
+signatures = ["KEEP(object, key, …)", "KEEP(object, keys)"]
+summary = "Returns a copy of an object with only the keys you name."
+see_also = ["UNSET", "KEEP_RECURSIVE", "MERGE", "RENAME_KEYS", "GET"]
+
+description = '''
+Returns an object holding the named top-level keys of `object` and their values, and nothing else. The names are given one by one, as an array, or as any mix of both. A name the object does not have is ignored: it does not appear in the result.
+
+That last point is the difference from a projection. `{ name: doc.name, fax: doc.fax }` always has a `fax` key, `null` when the document has none; `KEEP(doc, "name", "fax")` has it only when the document does.
+
+Use it to return a few fields of a document, to build a payload from a list of allowed fields, or to cut a document down before passing it to [[MERGE]] or [[DIFF]]. [[UNSET]] is the reverse: it names what to leave out.
+'''
+
+notes = '''
+- `null` for `object` gives `null`.
+- Anything else that is not an object, an array included, fails with `KEEP: first argument must be an object`. To apply it to each member of an array, use `array[* RETURN KEEP(CURRENT, …)]` or a `FOR`.
+- Names are top-level keys, not paths: `"address.city"` looks for a key spelled that way. To keep keys inside nested objects, use [[KEEP_RECURSIVE]].
+- A name that is not a string fails with `KEEP: attribute names must be strings or arrays of strings`. An empty array of names gives `{}`.
+- The keys of the result are in alphabetical order, not in the order of the names.
+- `KEEP` is also a keyword of [[collect]] (`COLLECT … INTO group KEEP variable`). The two are unrelated.
+'''
+
+[[params]]
+name = "object"
+type = "object | null"
+desc = "The object to copy from."
+
+[[params]]
+name = "key"
+type = "string"
+desc = "The name of a top-level key to keep. Repeat for more."
+
+[[params]]
+name = "keys"
+type = "array"
+desc = "The names as an array of strings, for a list that comes from a bind variable or a setting."
+
+[returns]
+type = "object | null"
+desc = "The object with only the named keys that it had. `null` when `object` is `null`."
+
+[[examples]]
+title = "Two fields of each customer"
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 2
+  RETURN KEEP(c, "name", "city")
+'''
+result = '''
+[
+  {"city": "Lyon", "name": "Ada Morel"},
+  {"city": "Berlin", "name": "Ben Okafor"}
+]
+'''
+
+[[examples]]
+title = "The caller chooses the fields"
+text = "The list arrives as a bind variable. Books have no `isbn`, so that name is ignored."
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 2
+  RETURN KEEP(b, @fields)
+'''
+bind = '{"fields": ["title", "price", "isbn"]}'
+result = '''
+[
+  {"price": 11.9, "title": "Cosmos"},
+  {"price": 12.9, "title": "Dune"}
+]
+'''
+
+[[examples]]
+title = "A missing field is left out, where a projection writes null"
+query = '''
+LET doc = { name: "Ada" }
+RETURN {
+  keep: KEEP(doc, "name", "fax"),
+  projection: { name: doc.name, fax: doc.fax }
+}
+'''
+result = '''
+{"keep": {"name": "Ada"}, "projection": {"fax": null, "name": "Ada"}}
+'''
+
+[[examples]]
+title = "Names are keys, not paths"
+text = "No top-level key is called `address.city`, so only `name` is kept."
+query = '''
+RETURN KEEP({ name: "Ada", address: { city: "Lyon", zip: "69002" } }, "name", "address.city")
+'''
+result = '''
+{"name": "Ada"}
+'''
+
+[[examples]]
+title = "An array is not an object"
+query = '''
+RETURN KEEP([{ a: 1 }], "a")
+'''
+error = "Query execution error: KEEP: first argument must be an object"

@@ -1,0 +1,133 @@
+{
+ "name": "SOUNDEX_PT",
+ "slug": "soundex_pt",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a Soundex code tuned for Portuguese names: ç, nh, lh, ch and the nasal ã, õ by their sound.",
+ "summary_html": "Returns a Soundex code tuned for Portuguese names: <code>ç</code>, <code>nh</code>, <code>lh</code>, <code>ch</code> and the nasal <code>ã</code>, <code>õ</code> by their sound.",
+ "signatures": [
+  {
+   "text": "SOUNDEX_PT(text)",
+   "html": "<span class=\"sg-fn\">SOUNDEX_PT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name to encode, read as a single word."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The code: the first letter and three digits. An empty string when <code>text</code> has no letter, <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns a code of four characters, a letter and three digits like <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a>, worked out for Portuguese spelling. Before the digits are assigned, accents are folded (<code>á à â</code> to <code>a</code>, <code>é ê</code> to <code>e</code>, <code>í</code> to <code>i</code>, <code>ó ô</code> to <code>o</code>, <code>ú ü</code> to <code>u</code>), <code>ç</code> becomes <code>s</code>, the nasal <code>ã</code> and <code>õ</code> become <code>an</code> and <code>on</code>, and groups of letters are replaced by their sound: <code>nh</code> by <code>n</code>, <code>lh</code> by <code>l</code>, <code>ch</code> by <code>x</code>, <code>rr</code> by <code>r</code>, <code>ss</code> by <code>s</code>, <code>qu</code> by <code>k</code>, <code>gu</code> by <code>g</code>, <code>ce</code> and <code>ci</code> by <code>se</code> and <code>si</code>, <code>ge</code> and <code>gi</code> by <code>je</code> and <code>ji</code>.</p>\n<p>Plain <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> drops <code>ç</code> and accented vowels. <code>Gonçalves</code> loses a sound and no longer matches <code>Gonsalves</code>; <code>Álvaro</code> loses its first letter and becomes <code>L160</code>. <code>SOUNDEX_PT</code> gives each pair one code. <code>SOUNDEX(text, \"pt\")</code> is the same call.</p>\n<p>The digits are not those of English Soundex: <code>b p</code> are 1, <code>c k q</code> are 2, <code>d t</code> are 3, <code>l</code> is 4, <code>m n</code> are 5, <code>r</code> is 6, <code>g j x</code> are 7, <code>s z</code> are 8 and <code>f v</code> are 9. Compare its codes with each other only.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string gives <code>null</code>, never an error. Text without a letter gives an empty string.</li><li>A nasal vowel typed without its tilde does not match: <code>João</code> gives <code>J500</code>, as <code>Joan</code> does, and <code>Joao</code> gives <code>J000</code>.</li><li>A <code>c</code> typed without its cedilla is read as <code>k</code>: <code>Gonçalves</code> gives <code>G584</code> and <code>Goncalves</code> gives <code>G524</code>.</li><li>The first character is the first letter as written, once accents are folded: <code>Cecília</code> gives <code>C840</code> and <code>Sesilia</code> gives <code>S840</code>; <code>Helena</code> gives <code>H450</code> and <code>Elena</code> gives <code>E450</code>.</li><li>The whole text is one word and only its first four sounds count: encode each word of a full name on its own.</li><li>Case does not count.</li></ul>",
+ "examples": [
+  {
+   "title": "Gonçalves and Álvaro",
+   "text_html": "<p>English <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> drops the <code>ç</code> and the <code>Á</code>. The Portuguese rules read them as <code>s</code> and <code>A</code>.</p>",
+   "query": "RETURN {\n  soundex: [SOUNDEX(\"Gonçalves\"), SOUNDEX(\"Gonsalves\"), SOUNDEX(\"Álvaro\"), SOUNDEX(\"Alvaro\")],\n  soundex_pt: [SOUNDEX_PT(\"Gonçalves\"), SOUNDEX_PT(\"Gonsalves\"), SOUNDEX_PT(\"Álvaro\"), SOUNDEX_PT(\"Alvaro\")]\n}",
+   "bind": [],
+   "result": "{\n  \"soundex\": [\"G541\", \"G524\", \"L160\", \"A416\"],\n  \"soundex_pt\": [\"G584\", \"G584\", \"A496\", \"A496\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a person from a last name written as it was heard",
+   "text_html": "<p>The list stands for a collection of people.</p>",
+   "query": "LET people = [\"Inês Gonçalves\", \"Rui Carvalho\", \"Álvaro Ferreira\", \"Marta Araújo\"]\nFOR name IN people\n  LET last_name = LAST(SPLIT(name, \" \"))\n  FILTER SOUNDEX_PT(last_name) == SOUNDEX_PT(@heard)\n  RETURN name",
+   "bind": [
+    {
+     "name": "heard",
+     "value": "\"Gonsalves\""
+    }
+   ],
+   "result": "[\"Inês Gonçalves\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Group the spellings of a list of names",
+   "text_html": "<p>An accent, <code>lh</code>, <code>rr</code> and <code>ç</code>: each pair lands on one code.</p>",
+   "query": "LET names = [\"Gonçalves\", \"Gonsalves\", \"Álvaro\", \"Alvaro\", \"Carvalho\", \"Carvalo\", \"Ferreira\", \"Fereira\", \"Araújo\", \"Araujo\"]\nFOR name IN names\n  COLLECT code = SOUNDEX_PT(name) INTO spellings = name\n  RETURN { code, spellings }",
+   "bind": [],
+   "result": "[\n  {\"code\": \"A496\", \"spellings\": [\"Álvaro\", \"Alvaro\"]},\n  {\"code\": \"A670\", \"spellings\": [\"Araújo\", \"Araujo\"]},\n  {\"code\": \"C694\", \"spellings\": [\"Carvalho\", \"Carvalo\"]},\n  {\"code\": \"F660\", \"spellings\": [\"Ferreira\", \"Fereira\"]},\n  {\"code\": \"G584\", \"spellings\": [\"Gonçalves\", \"Gonsalves\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A tilde or a cedilla left out changes the code",
+   "text_html": "<p><code>ã</code> is read as <code>an</code>, so <code>João</code> matches <code>Joan</code> and not <code>Joao</code>. Without its cedilla the <code>c</code> of <code>Goncalves</code> is a <code>k</code>.</p>",
+   "query": "RETURN {\n  tilde: [SOUNDEX_PT(\"João\"), SOUNDEX_PT(\"Joan\"), SOUNDEX_PT(\"Joao\")],\n  cedilla: [SOUNDEX_PT(\"Gonçalves\"), SOUNDEX_PT(\"Goncalves\")]\n}",
+   "bind": [],
+   "result": "{\"cedilla\": [\"G584\", \"G524\"], \"tilde\": [\"J500\", \"J500\", \"J000\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is not text, and text without letters",
+   "text_html": "",
+   "query": "RETURN [SOUNDEX_PT(null), SOUNDEX_PT(42), SOUNDEX_PT(\"42\")]",
+   "bind": [],
+   "result": "[null, null, \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SOUNDEX",
+   "href": "/docs/sdbql/functions/soundex",
+   "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+   "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+  },
+  {
+   "name": "SOUNDEX_ES",
+   "href": "/docs/sdbql/functions/soundex_es",
+   "summary": "Returns a Soundex code tuned for Spanish names: silent h, b read as v, and ll, ch, qu, z by their sound.",
+   "summary_html": "Returns a Soundex code tuned for Spanish names: silent <code>h</code>, <code>b</code> read as <code>v</code>, and <code>ll</code>, <code>ch</code>, <code>qu</code>, <code>z</code> by their sound."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "LEVENSHTEIN",
+   "href": "/docs/sdbql/functions/levenshtein",
+   "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+   "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+  }
+ ],
+ "prev": {
+  "name": "SOUNDEX_NL",
+  "href": "/docs/sdbql/functions/soundex_nl"
+ },
+ "next": null
+}

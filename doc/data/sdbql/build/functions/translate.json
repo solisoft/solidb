@@ -1,0 +1,151 @@
+{
+ "name": "TRANSLATE",
+ "slug": "translate",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Looks a value up in an object and returns what it maps to, or a fallback.",
+ "summary_html": "Looks a value up in an object and returns what it maps to, or a fallback.",
+ "signatures": [
+  {
+   "text": "TRANSLATE(value, lookup, default?)",
+   "html": "<span class=\"sg-fn\">TRANSLATE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"lookup\">lookup</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"default\">default</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The key to look up. Anything that is not text is read as its text."
+  },
+  {
+   "name": "lookup",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object that maps keys to results."
+  },
+  {
+   "name": "default",
+   "type": "any",
+   "optional": true,
+   "default": "value",
+   "desc_html": "What to return when <code>lookup</code> has no such key. Without it, <code>value</code> comes back unchanged."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The value found under the key, <code>default</code> when the key is absent, or <code>value</code> itself when there is no <code>default</code>."
+ },
+ "description_html": "<p>Returns <code>lookup[value]</code>: the value stored in <code>lookup</code> under the key <code>value</code>. When <code>lookup</code> has no such key, it returns <code>default</code>, or <code>value</code> itself when no <code>default</code> is given.</p>\n<p>It turns codes into labels (<code>\"FR\"</code> into <code>\"France\"</code>), statuses into display text, categories into a rank to sort by. The lookup is one object written in the query or passed as a bind variable, so it replaces a chain of <code>CASE</code> branches or a join on a tiny reference collection.</p>\n<p>Despite the name, this is not SQL's <code>TRANSLATE</code>, which maps characters one for one. To replace characters or pieces of a text, use <a class=\"ref\" href=\"/docs/sdbql/functions/substitute\"><code>SUBSTITUTE</code></a> with a mapping.</p>",
+ "notes_html": "<ul><li><code>value</code> is turned into text before the lookup, since object keys are text: <code>TRANSLATE(404, { \"404\": \"Not found\" })</code> finds its key. <code>null</code> looks up the empty key <code>\"\"</code>.</li><li>The match is exact and case-sensitive: <code>\"fr\"</code> does not find <code>FR</code>.</li><li>A key that is there with a <code>null</code> value is found: the answer is <code>null</code>, not <code>default</code>.</li><li>The key is taken whole. A dot in <code>value</code> does not walk into nested objects, as it does in <a class=\"ref\" href=\"/docs/sdbql/functions/get\"><code>GET</code></a>.</li><li>A <code>null</code> <code>lookup</code> is treated as empty: the answer is <code>default</code>, or <code>value</code>. Any other <code>lookup</code> that is not an object fails with <code>TRANSLATE: lookup must be an object</code>.</li><li>The values of <code>lookup</code> can be of any type, so the result can be a number, an array or an object.</li></ul>",
+ "examples": [
+  {
+   "title": "A code, a code that is not listed, and a fallback",
+   "text_html": "",
+   "query": "RETURN [\n  TRANSLATE(\"FR\", { FR: \"France\", DE: \"Germany\" }),\n  TRANSLATE(\"IT\", { FR: \"France\", DE: \"Germany\" }),\n  TRANSLATE(\"IT\", { FR: \"France\", DE: \"Germany\" }, \"elsewhere\")\n]",
+   "bind": [],
+   "result": "[\"France\", \"IT\", \"elsewhere\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Country names for customers",
+   "text_html": "<p>Spain is not in the lookup: without a <code>default</code>, Dmitri keeps his code.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, country: TRANSLATE(c.country, { FR: \"France\", DE: \"Germany\" }) }",
+   "bind": [],
+   "result": "[\n  {\"country\": \"France\", \"name\": \"Ada Morel\"},\n  {\"country\": \"Germany\", \"name\": \"Ben Okafor\"},\n  {\"country\": \"France\", \"name\": \"Chloé Lefèvre\"},\n  {\"country\": \"ES\", \"name\": \"Dmitri Petrov\"},\n  {\"country\": \"Germany\", \"name\": \"Emma Schmidt\"},\n  {\"country\": \"France\", \"name\": \"Farid Haddad\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Sorting in an order that is not alphabetical",
+   "text_html": "<p>Each tier maps to a rank, and the rank is what <code>SORT</code> reads. A tier missing from the lookup would sort last, with 9.</p>",
+   "query": "LET rank = { gold: 1, silver: 2, bronze: 3 }\nFOR c IN customers\n  SORT TRANSLATE(c.tier, rank, 9), c.name\n  RETURN CONCAT(c.tier, \": \", c.name)",
+   "bind": [],
+   "result": "[\n  \"gold: Ada Morel\",\n  \"gold: Chloé Lefèvre\",\n  \"silver: Ben Okafor\",\n  \"silver: Emma Schmidt\",\n  \"bronze: Dmitri Petrov\",\n  \"bronze: Farid Haddad\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Grouping orders under display labels",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT label = TRANSLATE(o.status, { paid: \"Paid\", shipped: \"On its way\", pending: \"Awaiting payment\" }, \"Other\")\n  WITH COUNT INTO n\n  SORT label\n  RETURN { label, n }",
+   "bind": [],
+   "result": "[\n  {\"label\": \"Awaiting payment\", \"n\": 1},\n  {\"label\": \"On its way\", \"n\": 2},\n  {\"label\": \"Other\", \"n\": 1},\n  {\"label\": \"Paid\", \"n\": 6}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A number as key, and a key that holds null",
+   "text_html": "<p>The number 404 finds the key <code>\"404\"</code>. A key present with <code>null</code> answers <code>null</code>: the <code>default</code> is for absent keys only.</p>",
+   "query": "RETURN [\n  TRANSLATE(404, { \"404\": \"Not found\" }),\n  TRANSLATE(\"x\", { x: null }, \"fallback\"),\n  TRANSLATE(\"y\", { x: null }, \"fallback\")\n]",
+   "bind": [],
+   "result": "[\"Not found\", null, \"fallback\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GET",
+   "href": "/docs/sdbql/functions/get",
+   "summary": "Reads a nested value by a dotted path, with a default for a path that leads nowhere.",
+   "summary_html": "Reads a nested value by a dotted path, with a default for a path that leads nowhere."
+  },
+  {
+   "name": "HAS",
+   "href": "/docs/sdbql/functions/has",
+   "summary": "Tells whether an object has a key, even when the value of that key is null.",
+   "summary_html": "Tells whether an object has a key, even when the value of that key is <code>null</code>."
+  },
+  {
+   "name": "KEY_BY",
+   "href": "/docs/sdbql/functions/key_by",
+   "summary": "Turns an array into an object, each element stored under the key computed for it.",
+   "summary_html": "Turns an array into an object, each element stored under the key computed for it."
+  },
+  {
+   "name": "SUBSTITUTE",
+   "href": "/docs/sdbql/functions/substitute",
+   "summary": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements.",
+   "summary_html": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  }
+ ],
+ "prev": {
+  "name": "SET_PATH",
+  "href": "/docs/sdbql/functions/set_path"
+ },
+ "next": {
+  "name": "UNFLATTEN_OBJECT",
+  "href": "/docs/sdbql/functions/unflatten_object"
+ }
+}

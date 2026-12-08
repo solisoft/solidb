@@ -1,0 +1,113 @@
+name = "SLIDING_WINDOW"
+category = "array"
+signature = "SLIDING_WINDOW(array, size, step?)"
+summary = "Returns every run of `size` consecutive members of an array."
+since = "3.3.0"
+see_also = ["PAIRWISE", "CHUNK", "MOVING_AVG", "SLICE", "LAG"]
+
+description = '''
+Returns an array of windows. Each window is an array of `size` consecutive members of `array`. The first starts at the first member, and each next one starts `step` members further on. With the default `step` of 1, neighbouring windows share all their members but one.
+
+Only whole windows are returned. Members left at the end that are fewer than `size` make no window, and an array shorter than `size` gives `[]`. That is the difference with [[CHUNK]]: `SLIDING_WINDOW(array, 2, 2)` and `CHUNK(array, 2)` cut the same pieces, but `CHUNK` keeps a last piece that is not complete.
+
+Use it for anything computed over a moving span: an average over three readings, a streak of days, runs of consecutive steps in a clickstream. `SLIDING_WINDOW(array, 2)` is [[PAIRWISE]]. On the rows of a query, a window function with a frame, such as `AVG(x) OVER (ORDER BY t ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)`, does the same without building an array; see [[window-functions]].
+'''
+
+notes = '''
+- `SLIDING_WINDOW(null, size)` is `null`. Any other first argument that is not an array fails with `SLIDING_WINDOW: the first argument must be an array`.
+- `size` and `step` must be whole numbers of at least 1. `0`, a negative number, a fraction or text fails with `SLIDING_WINDOW: size must be an integer >= 1`, or the same message about `step`. A whole number that arithmetic produced as a float, such as `4 / 2`, is accepted.
+- `null` for `step` means the default, 1. `null` for `size` is read as 1 too, which gives one window per member: check a size that comes from a bind variable.
+- A `step` larger than `size` skips the members in between: `SLIDING_WINDOW([1, 2, 3, 4, 5], 2, 3)` is `[[1, 2], [4, 5]]`.
+- A `null` member stays in its windows. What happens next depends on the function applied: [[AVG]] skips it.
+- Windows that overlap copy their members. All windows together may hold at most 10,000,000 members; past that the query fails with a message such as `SLIDING_WINDOW: 10001 windows of 10000 would hold more than 10000000 items`.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to read, already in the order the windows should follow."
+
+[[params]]
+name = "size"
+type = "number"
+desc = "How many members each window holds: a whole number, 1 or more."
+
+[[params]]
+name = "step"
+type = "number"
+optional = true
+default = "1"
+desc = "How far the start of a window is from the start of the one before: a whole number, 1 or more."
+
+[returns]
+type = "array | null"
+desc = "An array of windows, each an array of exactly `size` members. `[]` when `array` is shorter than `size`; `null` when `array` is `null`."
+
+[[examples]]
+title = "Windows of three"
+query = '''
+RETURN SLIDING_WINDOW([1, 2, 3, 4, 5], 3)
+'''
+result = '''
+[[1, 2, 3], [2, 3, 4], [3, 4, 5]]
+'''
+
+[[examples]]
+title = "The step, and what happens to the rest"
+text = "With a step of 2 the windows no longer overlap. The `5` that is left makes no window, where `CHUNK` keeps it. An array shorter than the size gives no window at all."
+query = '''
+LET a = [1, 2, 3, 4, 5]
+RETURN {
+  step_1: SLIDING_WINDOW(a, 2),
+  step_2: SLIDING_WINDOW(a, 2, 2),
+  chunk: CHUNK(a, 2),
+  too_short: SLIDING_WINDOW(a, 6)
+}
+'''
+result = '''
+{
+  "chunk": [[1, 2], [3, 4], [5]],
+  "step_1": [[1, 2], [2, 3], [3, 4], [4, 5]],
+  "step_2": [[1, 2], [3, 4]],
+  "too_short": []
+}
+'''
+
+[[examples]]
+title = "A three-hour average of Paris footfall"
+text = "Six hourly readings make four windows of three."
+query = '''
+LET hours = (FOR f IN footfall FILTER f.store == "paris" SORT f.ts RETURN f)
+FOR w IN SLIDING_WINDOW(hours, 3)
+  RETURN {
+    from: FIRST(w)._key,
+    to: LAST(w)._key,
+    average: ROUND(AVG(w[*].visitors), 1)
+  }
+'''
+result = '''
+[
+  {"average": 51.0, "from": "paris-09", "to": "paris-11"},
+  {"average": 57.0, "from": "paris-10", "to": "paris-12"},
+  {"average": 56.0, "from": "paris-11", "to": "paris-13"},
+  {"average": 47.3, "from": "paris-12", "to": "paris-14"}
+]
+'''
+
+[[examples]]
+title = "Runs of three steps in a session"
+text = "Emma's events in order of time, three at a time: the shape to look for a sequence such as view, cart, checkout."
+query = '''
+LET steps = (FOR e IN events FILTER e.user == "emma" SORT e.ts RETURN e.type)
+RETURN SLIDING_WINDOW(steps, 3)
+'''
+result = '''
+[["view", "add_to_cart", "view"], ["add_to_cart", "view", "checkout"]]
+'''
+
+[[examples]]
+title = "A size of zero"
+query = '''
+RETURN SLIDING_WINDOW([1, 2, 3], 0)
+'''
+error = "Query execution error: SLIDING_WINDOW: size must be an integer >= 1"

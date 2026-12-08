@@ -1,0 +1,142 @@
+{
+ "name": "DIFF",
+ "slug": "diff",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Lists the fields that differ between two objects, each with its old and its new value.",
+ "summary_html": "Lists the fields that differ between two objects, each with its old and its new value.",
+ "signatures": [
+  {
+   "text": "DIFF(old, new)",
+   "html": "<span class=\"sg-fn\">DIFF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"old\">old</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"new\">new</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "old",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object before the change."
+  },
+  {
+   "name": "new",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object after the change."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "One key per differing field, by dotted path, each holding <code>{old, new}</code>. <code>{}</code> when nothing differs. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns an object with one key per field that is not the same in <code>old</code> and in <code>new</code>. The key is the field's name, and its value is <code>{ old: …, new: … }</code>. Fields that are equal on both sides are left out, so two equal objects give <code>{}</code>.</p>\n<p>When a field holds an object on both sides, the two are compared key by key, and a difference inside is reported under its dotted path, such as <code>\"address.city\"</code>. Everything else is compared whole: an array that gained one member is reported as one change, with the two full arrays.</p>\n<p>A field that only one side has reads as <code>null</code> on the other. A field added in <code>new</code> appears with <code>old: null</code>, a field removed with <code>new: null</code>.</p>\n<p>Use it to write an audit log from <code>OLD</code> and <code>NEW</code> in an <a href=\"/docs/sdbql/update\">UPDATE</a>, to show what an edit changed, or to compare two documents.</p>",
+ "notes_html": "<ul><li><code>null</code> for either argument counts as an empty object, so <code>DIFF(null, doc)</code> lists every field of <code>doc</code>. That suits an insert, where there is no old version.</li><li>Anything else that is not an object fails with <code>DIFF: the first argument must be an object or null</code> (or <code>the second argument</code>).</li><li>Because a missing field reads as <code>null</code>, a field that is <code>null</code> on one side and absent on the other is not a difference.</li><li>Numbers are compared by value: <code>1</code> and <code>1.0</code> are equal. Text and a number are not: <code>\"1\"</code> and <code>1</code> differ.</li><li>On stored documents, <code>_rev</code> and <code>_updated_at</code> change on every write. Remove them from both sides with <a class=\"ref\" href=\"/docs/sdbql/functions/unset\"><code>UNSET</code></a>, or every update reports them.</li><li>An object replaced by a value that is not an object is reported whole, under the field's own name.</li><li>A key that itself holds a dot is written as it is, and can collide with a path of the same spelling.</li><li>The result tells what changed, not how to apply it. To build a patch, see <a class=\"ref\" href=\"/docs/sdbql/functions/merge_patch\"><code>MERGE_PATCH</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/json_patch\"><code>JSON_PATCH</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "A changed field, a nested one, an array and a new field",
+   "text_html": "<p><code>name</code> and <code>address.zip</code> are the same on both sides and are left out.</p>",
+   "query": "RETURN DIFF(\n  { name: \"Ada\", tags: [\"vip\"], address: { city: \"Lyon\", zip: \"69002\" } },\n  { name: \"Ada\", tags: [\"vip\", \"press\"], address: { city: \"Paris\", zip: \"69002\" }, age: 34 }\n)",
+   "bind": [],
+   "result": "{\n  \"address.city\": {\"new\": \"Paris\", \"old\": \"Lyon\"},\n  \"age\": {\"new\": 34, \"old\": null},\n  \"tags\": {\"new\": [\"vip\", \"press\"], \"old\": [\"vip\"]}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What an UPDATE changed, for an audit log",
+   "text_html": "<p><code>OLD</code> and <code>NEW</code> are the document before and after the write. Without the <a class=\"ref\" href=\"/docs/sdbql/functions/unset\"><code>UNSET</code></a>, <code>_rev</code> and <code>_updated_at</code> would be listed too.</p>",
+   "query": "UPDATE \"ada\" WITH { city: \"Paris\", tier: \"platinum\" } IN customers\nRETURN DIFF(UNSET(OLD, \"_rev\", \"_updated_at\"), UNSET(NEW, \"_rev\", \"_updated_at\"))",
+   "bind": [],
+   "result": "{\n  \"city\": {\"new\": \"Paris\", \"old\": \"Lyon\"},\n  \"tier\": {\"new\": \"platinum\", \"old\": \"gold\"}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Compare two customers on a few fields",
+   "text_html": "",
+   "query": "LET fields = [\"city\", \"country\", \"tier\", \"age\"]\nRETURN DIFF(\n  KEEP(DOCUMENT(\"customers/ada\"), fields),\n  KEEP(DOCUMENT(\"customers/chloe\"), fields)\n)",
+   "bind": [],
+   "result": "{\"age\": {\"new\": 29, \"old\": 34}, \"city\": {\"new\": \"Paris\", \"old\": \"Lyon\"}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "No old version, equal numbers, null against missing",
+   "text_html": "",
+   "query": "RETURN {\n  inserted: DIFF(null, { name: \"Ada\", city: \"Lyon\" }),\n  same_number: DIFF({ n: 1 }, { n: 1.0 }),\n  null_or_missing: DIFF({ fax: null }, {})\n}",
+   "bind": [],
+   "result": "{\n  \"inserted\": {\n    \"city\": {\"new\": \"Lyon\", \"old\": null},\n    \"name\": {\"new\": \"Ada\", \"old\": null}\n  },\n  \"null_or_missing\": {},\n  \"same_number\": {}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Arrays are not compared at the top level",
+   "text_html": "",
+   "query": "RETURN DIFF([1, 2], [1, 3])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DIFF: the first argument must be an object or null",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MATCHES",
+   "href": "/docs/sdbql/functions/matches",
+   "summary": "Tells whether a document has all the fields of an example, with the same values.",
+   "summary_html": "Tells whether a document has all the fields of an example, with the same values."
+  },
+  {
+   "name": "FLATTEN_OBJECT",
+   "href": "/docs/sdbql/functions/flatten_object",
+   "summary": "Turns nested objects into one level of keys written as paths, such as address.city.",
+   "summary_html": "Turns nested objects into one level of keys written as paths, such as <code>address.city</code>."
+  },
+  {
+   "name": "MERGE_PATCH",
+   "href": "/docs/sdbql/functions/merge_patch",
+   "summary": "Applies an RFC 7386 merge patch: objects merge key by key, and a null in the patch removes the key.",
+   "summary_html": "Applies an RFC 7386 merge patch: objects merge key by key, and a <code>null</code> in the patch removes the key."
+  },
+  {
+   "name": "JSON_PATCH",
+   "href": "/docs/sdbql/functions/json_patch",
+   "summary": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value.",
+   "summary_html": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value."
+  },
+  {
+   "name": "DOC_HISTORY",
+   "href": "/docs/sdbql/functions/doc_history",
+   "summary": "Returns every stored version of a document of a versioned collection, newest first.",
+   "summary_html": "Returns every stored version of a document of a versioned collection, newest first."
+  }
+ ],
+ "prev": {
+  "name": "DEEP_MERGE",
+  "href": "/docs/sdbql/functions/deep_merge"
+ },
+ "next": {
+  "name": "DOCUMENT",
+  "href": "/docs/sdbql/functions/document"
+ }
+}

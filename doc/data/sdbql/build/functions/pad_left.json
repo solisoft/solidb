@@ -1,0 +1,130 @@
+{
+ "name": "PAD_LEFT",
+ "slug": "pad_left",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Pads text on the left until it is length characters long.",
+ "summary_html": "Pads text on the left until it is <code>length</code> characters long.",
+ "signatures": [
+  {
+   "text": "PAD_LEFT(text, length, pad?)",
+   "html": "<span class=\"sg-fn\">PAD_LEFT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"length\">length</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"pad\">pad</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "LPAD"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to pad. A number is refused: convert it first with <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a>."
+  },
+  {
+   "name": "length",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The length to reach, counted in characters, not bytes."
+  },
+  {
+   "name": "pad",
+   "type": "string",
+   "optional": true,
+   "default": "\" \"",
+   "desc_html": "What to fill with. A pad of several characters is repeated and cut to fit."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The padded text, or <code>null</code> when <code>text</code> or <code>length</code> is <code>null</code>."
+ },
+ "description_html": "<p>Adds <code>pad</code> in front of <code>text</code>, repeating it as many times as needed, until the result has <code>length</code> characters. Text that is already that long, or longer, comes back unchanged: <code>PAD_LEFT</code> never cuts.</p>\n<p>Use it to line values up in a fixed-width column, or to give numbers written as text a constant number of digits so that they sort in numeric order.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> or <code>length</code> gives <code>null</code>.</li><li>An empty <code>pad</code> leaves the text as it is.</li><li>The result is capped at 1 MiB; past that the query fails with <code>PAD: result would exceed 1 MiB</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Zero-pad a number",
+   "text_html": "",
+   "query": "RETURN PAD_LEFT(\"42\", 5, \"0\")",
+   "bind": [],
+   "result": "\"00042\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Sortable invoice numbers",
+   "text_html": "<p>A counter written as text sorts <code>\"10\"</code> before <code>\"9\"</code>. Padded to a fixed width, text order and numeric order agree.</p>",
+   "query": "FOR n IN [7, 42, 1300]\n  RETURN CONCAT(\"INV-\", PAD_LEFT(TO_STRING(n), 6, \"0\"))",
+   "bind": [],
+   "result": "[\"INV-000007\", \"INV-000042\", \"INV-001300\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A pad of several characters, and text that is already long enough",
+   "text_html": "",
+   "query": "RETURN [PAD_LEFT(\"7\", 6, \"ab\"), PAD_LEFT(\"abcdef\", 3, \"0\"), PAD_LEFT(\"é\", 3, \"*\")]",
+   "bind": [],
+   "result": "[\"ababa7\", \"abcdef\", \"**é\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN PAD_LEFT(42, 5, \"0\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: PAD_LEFT: argument 1 must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PAD_RIGHT",
+   "href": "/docs/sdbql/functions/pad_right",
+   "summary": "Pads text on the right until it is length characters long.",
+   "summary_html": "Pads text on the right until it is <code>length</code> characters long."
+  },
+  {
+   "name": "REPEAT",
+   "href": "/docs/sdbql/functions/repeat",
+   "summary": "Returns a text written count times in a row, with an optional separator between the copies.",
+   "summary_html": "Returns a text written <code>count</code> times in a row, with an optional separator between the copies."
+  },
+  {
+   "name": "TRUNCATE_TEXT",
+   "href": "/docs/sdbql/functions/truncate_text",
+   "summary": "Shortens a text to at most length characters and marks the cut with a suffix.",
+   "summary_html": "Shortens a text to at most <code>length</code> characters and marks the cut with a suffix."
+  },
+  {
+   "name": "NUMBER_FORMAT",
+   "href": "/docs/sdbql/functions/number_format",
+   "summary": "Writes a number as display text, with thousands grouped and a fixed number of decimals.",
+   "summary_html": "Writes a number as display text, with thousands grouped and a fixed number of decimals."
+  }
+ ],
+ "prev": {
+  "name": "NUMBER_TO_WORDS",
+  "href": "/docs/sdbql/functions/number_to_words"
+ },
+ "next": {
+  "name": "PAD_RIGHT",
+  "href": "/docs/sdbql/functions/pad_right"
+ }
+}

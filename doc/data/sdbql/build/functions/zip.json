@@ -1,0 +1,143 @@
+{
+ "name": "ZIP",
+ "slug": "zip",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values.",
+ "summary_html": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values.",
+ "signatures": [
+  {
+   "text": "ZIP(first, second, more…)",
+   "html": "<span class=\"sg-fn\">ZIP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"first\">first</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"second\">second</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"more\">more</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "first",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first array. When it holds only strings and there is one other array, its members become attribute names."
+  },
+  {
+   "name": "second",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The second array: the other half of each pair, or the values of the object."
+  },
+  {
+   "name": "more",
+   "type": "array | null",
+   "optional": true,
+   "default": null,
+   "desc_html": "Further arrays. Each adds one member to every row. With a third array the result is always rows."
+  }
+ ],
+ "returns": {
+  "type": "array | object | null",
+  "desc_html": "An array of rows, or an object when there are two arrays and the first holds only strings. <code>null</code> when an argument is <code>null</code>."
+ },
+ "description_html": "<p>Returns one of two things, depending on what it is given.</p>\n<ul><li>With exactly two arrays, the first of which holds only strings, <code>ZIP</code> returns an <strong>object</strong>: each member of <code>first</code> is an attribute name, and the member of <code>second</code> at the same position is its value. This is the <code>ZIP(keys, values)</code> of AQL.</li><li>In every other case it returns an <strong>array of rows</strong>: the first row holds the first member of each array, the second row the second members, and so on. Two arrays give pairs, three give triples.</li></ul>\n<p>Both shapes stop at the end of the shortest array. What the longer ones hold past that point is dropped.</p>\n<p>The data decides between the two shapes, not the query. Names paired with scores come back as an object, the same call on numbers paired with scores comes back as pairs, and two empty arrays give <code>{}</code>. When the content of <code>first</code> is not under your control, say which shape you want: <a class=\"ref\" href=\"/docs/sdbql/functions/zip_object\"><code>ZIP_OBJECT</code></a> always builds an object, and <code>TRANSPOSE([first, second])</code> always builds rows.</p>",
+ "notes_html": "<ul><li>A <code>null</code> argument, in any position, makes the result <code>null</code>. Any other argument that is not an array fails with <code>ZIP: all arguments must be arrays</code>.</li><li>Fewer than two arguments fail with <code>ZIP requires at least 2 array arguments</code>.</li><li>An empty <code>first</code> counts as holding only strings: <code>ZIP([], [])</code> and <code>ZIP([], [1])</code> are <code>{}</code>, while <code>ZIP([1], [])</code> is <code>[]</code>.</li><li>One member of <code>first</code> that is not a string is enough to get rows: <code>ZIP([\"a\", 1], [1, 2])</code> is <code>[[\"a\", 1], [1, 2]]</code>.</li><li>In the object shape, a key that occurs twice keeps its last value, and the attributes are listed in alphabetical order, as in every object, not in the order of <code>first</code>.</li><li><code>TRANSPOSE([first, second])</code> differs from the row shape in one more way: it fills the shorter array with <code>null</code> instead of cutting the longer one.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/transpose\"><code>TRANSPOSE</code></a> takes rows apart again: <code>TRANSPOSE(ZIP([1, 2], [3, 4]))</code> is <code>[[1, 2], [3, 4]]</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The same two arrays, in both orders",
+   "text_html": "<p>Numbers first: pairs. Text first: an object.</p>",
+   "query": "RETURN {\n  numbers_first: ZIP([1, 2, 3], [\"a\", \"b\", \"c\"]),\n  text_first: ZIP([\"a\", \"b\", \"c\"], [1, 2, 3])\n}",
+   "bind": [],
+   "result": "{\n  \"numbers_first\": [[1, \"a\"], [2, \"b\"], [3, \"c\"]],\n  \"text_first\": {\"a\": 1, \"b\": 2, \"c\": 3}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Lyon and Paris, hour by hour",
+   "text_html": "<p>Two series read in the same order, paired by position. Lyon's reading at 11:00 is missing, and its <code>null</code> keeps its place.</p>",
+   "query": "LET lyon = (FOR f IN footfall FILTER f.store == \"lyon\" SORT f.ts RETURN f.visitors)\nLET paris = (FOR f IN footfall FILTER f.store == \"paris\" SORT f.ts RETURN f.visitors)\nRETURN ZIP(lyon, paris)",
+   "bind": [],
+   "result": "[[12, 40], [18, 52], [null, 61], [31, 58], [27, 49], [22, 35]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Titles and prices: an object, or pairs",
+   "text_html": "<p>The titles are text, so <code>ZIP</code> returns an object. <code>TRANSPOSE</code> returns pairs whatever the first array holds.</p>",
+   "query": "LET fantasy = (FOR b IN books FILTER b.genre == \"fantasy\" SORT b.title RETURN b)\nRETURN {\n  zip: ZIP(fantasy[*].title, fantasy[*].price),\n  transpose: TRANSPOSE([fantasy[*].title, fantasy[*].price])\n}",
+   "bind": [],
+   "result": "{\n  \"transpose\": [[\"A Wizard of Earthsea\", 8.9], [\"The Hobbit\", 10.5]],\n  \"zip\": {\"A Wizard of Earthsea\": 8.9, \"The Hobbit\": 10.5}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Three arrays, unequal lengths, empty arrays, null",
+   "text_html": "<p>A third array always gives rows. The shortest array sets the length. Two empty arrays give an empty object, not an empty array.</p>",
+   "query": "RETURN {\n  three_arrays: ZIP([\"a\", \"b\"], [1, 2], [true, false]),\n  shortest_wins: ZIP([1, 2, 3], [\"x\", \"y\"]),\n  both_empty: ZIP([], []),\n  null_argument: ZIP([1, 2], null)\n}",
+   "bind": [],
+   "result": "{\n  \"both_empty\": {},\n  \"null_argument\": null,\n  \"shortest_wins\": [[1, \"x\"], [2, \"y\"]],\n  \"three_arrays\": [[\"a\", 1, true], [\"b\", 2, false]]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text is not an array",
+   "text_html": "",
+   "query": "RETURN ZIP([1, 2], \"ab\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ZIP: all arguments must be arrays",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ZIP_OBJECT",
+   "href": "/docs/sdbql/functions/zip_object",
+   "summary": "Builds an object from an array of attribute names and an array of values.",
+   "summary_html": "Builds an object from an array of attribute names and an array of values."
+  },
+  {
+   "name": "TRANSPOSE",
+   "href": "/docs/sdbql/functions/transpose",
+   "summary": "Swaps the rows and columns of an array of arrays.",
+   "summary_html": "Swaps the rows and columns of an array of arrays."
+  },
+  {
+   "name": "INTERLEAVE",
+   "href": "/docs/sdbql/functions/interleave",
+   "summary": "Merges arrays into one by taking a member from each in turn.",
+   "summary_html": "Merges arrays into one by taking a member from each in turn."
+  },
+  {
+   "name": "FROM_ENTRIES",
+   "href": "/docs/sdbql/functions/from_entries",
+   "summary": "Builds an object from an array of [key, value] pairs.",
+   "summary_html": "Builds an object from an array of <code>[key, value]</code> pairs."
+  }
+ ],
+ "prev": {
+  "name": "UNSHIFT",
+  "href": "/docs/sdbql/functions/unshift"
+ },
+ "next": {
+  "name": "ZIP_OBJECT",
+  "href": "/docs/sdbql/functions/zip_object"
+ }
+}

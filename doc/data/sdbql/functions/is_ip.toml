@@ -1,0 +1,114 @@
+name = "IS_IP"
+category = "validation"
+signature = "IS_IP(value, version?)"
+summary = "Tells whether a value is text holding one IP address, IPv4 or IPv6, or one of the two when asked."
+since = "3.3.0"
+see_also = ["IS_IPV4", "IS_IPV6", "CIDR_CONTAINS", "IPV4_TO_NUMBER"]
+
+description = '''
+Returns `true` when `value` is a string holding exactly one IP address and nothing else. Without `version`, both families pass. With `version` set to `4` or `6`, only that family does.
+
+An IPv4 address is four decimal numbers from 0 to 255 separated by dots, with no leading zero: `10.01.2.3` is `false`, because some systems read `01` as octal and others as decimal. An IPv6 address may be written in full, shortened with `::`, in upper or lower case, or with an IPv4 tail (`::ffff:10.0.0.1`).
+
+Only the syntax is checked: nothing says that the address is assigned, public or reachable. To ask whether an address belongs to a network, use [[CIDR_CONTAINS]]. `IS_IP(x, 4)` answers as [[IS_IPV4]] does, and `IS_IP(x, 6)` as [[IS_IPV6]].
+'''
+
+notes = '''
+- `null`, a number, a boolean, an array or an object for `value` gives `false`, never an error. `FILTER NOT IS_IP(l.ip)` therefore also returns the rows where the field is `null` or missing.
+- The text is tested as it stands. A space around it, a port (`10.1.2.3:443`), brackets (`[::1]`), a zone (`fe80::1%eth0`) and a prefix length (`10.0.0.0/8`) all give `false`.
+- An IPv4-mapped IPv6 address such as `::ffff:10.0.0.1` is an IPv6 address: `IS_IP(x, 4)` is `false` for it.
+- `version` must be the integer `4` or `6`, or `null` for either family. Anything else fails the query with `IS_IP: the version is 4 or 6`, the text `"4"` and the decimal `4.0` included, and it fails even when `value` is `null`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be an address."
+
+[[params]]
+name = "version"
+type = "number"
+optional = true
+default = "null"
+desc = "`4` to accept only IPv4, `6` to accept only IPv6. `null` or left out: either."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is a string holding one IP address of the family asked for, `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Either family"
+query = '''
+RETURN [IS_IP("10.1.2.3"), IS_IP("2001:db8::1"), IS_IP("example.com")]
+'''
+result = '''
+[true, true, false]
+'''
+
+[[examples]]
+title = "Ask for one family"
+query = '''
+RETURN {
+  any: IS_IP("2001:db8::1"),
+  v4: IS_IP("2001:db8::1", 4),
+  v6: IS_IP("2001:db8::1", 6)
+}
+'''
+result = '''
+{"any": true, "v4": false, "v6": true}
+'''
+
+[[examples]]
+title = "Hits per address family in an access log"
+text = "The log is written in the query; a collection works the same way. The address with leading zeros counts as not an address."
+query = '''
+LET log = [
+  { ip: "10.1.2.3", path: "/books" },
+  { ip: "2001:db8::1", path: "/books/dune" },
+  { ip: "unknown", path: "/cart" },
+  { ip: "192.168.001.020", path: "/" },
+  { ip: "203.0.113.9", path: "/cart" }
+]
+FOR l IN log
+  COLLECT family = IS_IP(l.ip, 4) ? "IPv4" : (IS_IP(l.ip, 6) ? "IPv6" : "not an address") WITH COUNT INTO hits
+  RETURN { family, hits }
+'''
+result = '''
+[
+  {"family": "IPv4", "hits": 2},
+  {"family": "IPv6", "hits": 1},
+  {"family": "not an address", "hits": 2}
+]
+'''
+
+[[examples]]
+title = "One address and nothing around it"
+query = '''
+RETURN {
+  leading_zero: IS_IP("10.01.2.3"),
+  with_port: IS_IP("10.1.2.3:443"),
+  network: IS_IP("10.0.0.0/8"),
+  brackets: IS_IP("[::1]"),
+  zone: IS_IP("fe80::1%eth0"),
+  space: IS_IP(" 10.1.2.3"),
+  missing: IS_IP(null)
+}
+'''
+result = '''
+{
+  "brackets": false,
+  "leading_zero": false,
+  "missing": false,
+  "network": false,
+  "space": false,
+  "with_port": false,
+  "zone": false
+}
+'''
+
+[[examples]]
+title = "The version is a number"
+query = '''
+RETURN IS_IP("10.1.2.3", "4")
+'''
+error = "Query execution error: IS_IP: the version is 4 or 6"

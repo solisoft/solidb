@@ -1,0 +1,138 @@
+{
+ "name": "UNIQUE",
+ "slug": "unique",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+ "summary_html": "Removes the repeated values of an array, or collects the different values of a group.",
+ "signatures": [
+  {
+   "text": "UNIQUE(array)",
+   "html": "<span class=\"sg-fn\">UNIQUE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>o.store</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Each different value once, in order of first appearance. <code>[]</code> for an empty array or a group without rows."
+ },
+ "description_html": "<p>Returns the values of <code>array</code> with every repeat removed. The first occurrence of each value is kept, and the values stay in the order in which they first appear: the result is not sorted.</p>\n<p>Values are compared as <code>==</code> compares them. <code>1</code> and <code>1.0</code> are the same value, <code>1</code> and <code>\"1\"</code> are not, and text is case-sensitive. Two arrays are the same when they hold the same members in the same order. Two objects are the same when they hold the same attributes with the same values, in whatever order the attributes were written. <code>null</code> is a value like any other and is kept once.</p>\n<p><code>UNIQUE</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>UNIQUE(array)</code>.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE stores = UNIQUE(o.store)</code> gathers the different values of the expression over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>For the same list in sorted order use <a class=\"ref\" href=\"/docs/sdbql/functions/sorted_unique\"><code>SORTED_UNIQUE</code></a>, and for the number of different values <a class=\"ref\" href=\"/docs/sdbql/functions/count_distinct\"><code>COUNT_DISTINCT</code></a>. To keep one whole object per key, such as one order per customer, use <a class=\"ref\" href=\"/docs/sdbql/functions/distinct_by\"><code>DISTINCT_BY</code></a>. To drop repeated rows from the result of a query rather than from an array, write <code>RETURN DISTINCT</code>; see <a href=\"/docs/sdbql/return\">RETURN</a>.</p>",
+ "notes_html": "<ul><li>The function takes an array and nothing else: <code>UNIQUE(null)</code> fails with <code>UNIQUE: argument must be an array</code>. An attribute that may be <code>null</code> needs a fallback: <code>UNIQUE(doc.tags ?? [])</code>.</li><li>When <code>1</code> and <code>1.0</code> both occur, the one that comes first is the one kept: <code>UNIQUE([1.0, 1])</code> is <code>[1.0]</code>.</li><li>In the aggregate form the values come in the order in which the rows reach the group, which for a plain scan is the order of the storage. When the order matters, use <a class=\"ref\" href=\"/docs/sdbql/functions/sorted_unique\"><code>SORTED_UNIQUE</code></a>.</li><li>In the aggregate form a row whose value is <code>null</code> adds <code>null</code> to the list, once. An array is one value: <code>UNIQUE(c.tags)</code> over a group gives the different arrays of tags, not the different tags.</li><li>A group without rows gives <code>[]</code>.</li><li>There is no window form: <code>UNIQUE(x) OVER (…)</code> fails with <code>Unknown window function: UNIQUE</code>.</li><li>Values are hashed, so the cost grows in step with the length of the array, also when it holds objects.</li></ul>",
+ "examples": [
+  {
+   "title": "Each value once, in order of first appearance",
+   "text_html": "",
+   "query": "RETURN UNIQUE([\"b\", \"a\", \"b\", \"c\", \"a\"])",
+   "bind": [],
+   "result": "[\"b\", \"a\", \"c\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The tags customers use",
+   "text_html": "<p><code>FLATTEN</code> makes one list of every customer's tags and <code>UNIQUE</code> keeps each tag once. <code>?? []</code> covers Farid, whose <code>tags</code> are <code>null</code>.</p>",
+   "query": "RETURN UNIQUE(FLATTEN(FOR c IN customers SORT c._key RETURN c.tags ?? []))",
+   "bind": [],
+   "result": "[\"vip\", \"newsletter\", \"student\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Which stores each customer ordered from",
+   "text_html": "<p>As an aggregate. Ada placed three orders in two stores.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE stores = UNIQUE(o.store), orders = COUNT()\n  SORT customer\n  RETURN { customer, orders, stores }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"orders\": 3, \"stores\": [\"lyon\", \"paris\"]},\n  {\"customer\": \"ben\", \"orders\": 2, \"stores\": [\"berlin\"]},\n  {\"customer\": \"chloe\", \"orders\": 2, \"stores\": [\"paris\"]},\n  {\"customer\": \"dmitri\", \"orders\": 1, \"stores\": [\"madrid\"]},\n  {\"customer\": \"emma\", \"orders\": 2, \"stores\": [\"berlin\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "What counts as the same value",
+   "text_html": "<p><code>1</code> and <code>1.0</code> are one value, <code>1</code> and <code>\"1\"</code> are two. Arrays must match member for member; objects match whatever the order of their attributes.</p>",
+   "query": "RETURN UNIQUE([\n  1, 1.0, \"1\",\n  \"a\", \"A\",\n  [1, 2], [1, 2], [2, 1],\n  { a: 1, b: 2 }, { b: 2, a: 1 },\n  null, null\n])",
+   "bind": [],
+   "result": "[1, \"1\", \"a\", \"A\", [1, 2], [2, 1], {\"a\": 1, \"b\": 2}, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An attribute that is null on one document",
+   "text_html": "<p>Farid's <code>tags</code> are <code>null</code>, and <code>null</code> is not an array. Write <code>UNIQUE(c.tags ?? [])</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, tags: UNIQUE(c.tags) }",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UNIQUE: argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SORTED_UNIQUE",
+   "href": "/docs/sdbql/functions/sorted_unique",
+   "summary": "Returns the different values of an array, or of a group, in ascending order.",
+   "summary_html": "Returns the different values of an array, or of a group, in ascending order."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  },
+  {
+   "name": "DISTINCT_BY",
+   "href": "/docs/sdbql/functions/distinct_by",
+   "summary": "Returns the first element of an array for each distinct key.",
+   "summary_html": "Returns the first element of an array for each distinct key."
+  },
+  {
+   "name": "UNION",
+   "href": "/docs/sdbql/functions/union",
+   "summary": "Returns every different value found in any of several arrays.",
+   "summary_html": "Returns every different value found in any of several arrays."
+  },
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  }
+ ],
+ "prev": {
+  "name": "UNION",
+  "href": "/docs/sdbql/functions/union"
+ },
+ "next": {
+  "name": "UNSHIFT",
+  "href": "/docs/sdbql/functions/unshift"
+ }
+}

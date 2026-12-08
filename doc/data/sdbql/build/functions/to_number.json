@@ -1,0 +1,113 @@
+{
+ "name": "TO_NUMBER",
+ "slug": "to_number",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Converts a value to a number, and returns 0 for anything it cannot read as one.",
+ "summary_html": "Converts a value to a number, and returns 0 for anything it cannot read as one.",
+ "signatures": [
+  {
+   "text": "TO_NUMBER(value)",
+   "html": "<span class=\"sg-fn\">TO_NUMBER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "TO_NUM"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to convert."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The converted number, <code>0</code> when <code>value</code> cannot be read as one. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns a number for every input, never <code>null</code> and never an error:</p>\n<table><thead><tr><th><code>value</code></th><th>Result</th></tr></thead><tbody><tr><td>a number</td><td>itself</td></tr><tr><td><code>true</code>, <code>false</code></td><td><code>1</code>, <code>0</code></td></tr><tr><td><code>null</code></td><td><code>0</code></td></tr><tr><td>text holding a number, spaces around it allowed</td><td>that number: <code>\" 12 \"</code> is <code>12</code>, <code>\"-4.50\"</code> is <code>-4.5</code>, <code>\"1e3\"</code> is <code>1000.0</code></td></tr><tr><td>any other text: <code>\"\"</code>, <code>\"12abc\"</code>, <code>\"1,5\"</code>, <code>\"0x1F\"</code>, a date</td><td><code>0</code></td></tr><tr><td>an array of exactly one value</td><td>that value, converted: <code>[5]</code> is <code>5</code>, <code>[\"7\"]</code> is <code>7</code></td></tr><tr><td>any other array, any object</td><td><code>0</code></td></tr></tbody></table>\n<p>Text is read as an integer first, then as a decimal number with <code>.</code> as the separator, exponent allowed. Anything else in the text, a currency sign, a thousands separator, a unit, makes the whole value <code>0</code>.</p>\n<p>A failed conversion and a real zero look the same, and <a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> does not help: nothing fails. When a zero would be wrong, test the text itself, with <a class=\"ref\" href=\"/docs/sdbql/functions/regex_test\"><code>REGEX_TEST</code></a> for instance, as the last example does.</p>",
+ "notes_html": "<ul><li><code>\"Infinity\"</code>, <code>\"NaN\"</code> and a number too large for a float (<code>\"1e400\"</code>) give <code>0</code>: the result is always a finite number.</li><li>Text too long for a 64-bit integer becomes a float: <code>TO_NUMBER(\"99999999999999999999\")</code> is <code>1e+20</code>.</li><li>A comma is not a decimal separator: <code>\"1,5\"</code> is <code>0</code>. Replace it first with <a class=\"ref\" href=\"/docs/sdbql/functions/substitute\"><code>SUBSTITUTE</code></a>.</li><li>A date is not converted to a timestamp: use <a class=\"ref\" href=\"/docs/sdbql/functions/date_timestamp\"><code>DATE_TIMESTAMP</code></a>.</li><li>For money written as decimal text, summing the converted numbers brings float rounding back (<code>127.39999999999999</code> below); <a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum\"><code>DEC_SUM</code></a> adds the texts exactly.</li><li>Exactly one argument: <code>TO_NUMBER()</code> fails with <code>TO_NUMBER requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "What each awkward input becomes",
+   "text_html": "",
+   "query": "FOR v IN [null, true, \"\", \"12\", \" 12 \", \"-4.50\", \"1e3\", \"12abc\", \"1,5\", \"2024-11-04\", [], [5], [\"7\"], [1, 2], {}]\n  RETURN {v, n: TO_NUMBER(v)}",
+   "bind": [],
+   "result": "[\n  {\"n\": 0, \"v\": null},\n  {\"n\": 1, \"v\": true},\n  {\"n\": 0, \"v\": \"\"},\n  {\"n\": 12, \"v\": \"12\"},\n  {\"n\": 12, \"v\": \" 12 \"},\n  {\"n\": -4.5, \"v\": \"-4.50\"},\n  {\"n\": 1000.0, \"v\": \"1e3\"},\n  {\"n\": 0, \"v\": \"12abc\"},\n  {\"n\": 0, \"v\": \"1,5\"},\n  {\"n\": 0, \"v\": \"2024-11-04\"},\n  {\"n\": 0, \"v\": []},\n  {\"n\": 5, \"v\": [5]},\n  {\"n\": 7, \"v\": [\"7\"]},\n  {\"n\": 0, \"v\": [1, 2]},\n  {\"n\": 0, \"v\": {}}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Amounts stored as text",
+   "text_html": "<p>Orders keep <code>amount</code> as decimal text. Converted, it can be compared and added; the float sum shows why money is better summed with <a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum\"><code>DEC_SUM</code></a>.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status == \"paid\"\n  COLLECT AGGREGATE total = SUM(TO_NUMBER(o.amount)), exact = DEC_SUM(o.amount)\n  RETURN {total, exact}",
+   "bind": [],
+   "result": "[\n  {\"exact\": \"127.40\", \"total\": 127.39999999999999}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Tell a zero from text that is not a number",
+   "text_html": "",
+   "query": "FOR v IN [\"0\", \"n/a\", \" 42 \"]\n  LET n = TO_NUM(v)\n  RETURN {v, n, readable: n != 0 OR REGEX_TEST(TRIM(v), \"^-?0+(\\\\.0+)?$\")}",
+   "bind": [],
+   "result": "[\n  {\"n\": 0, \"readable\": true, \"v\": \"0\"},\n  {\"n\": 0, \"readable\": false, \"v\": \"n/a\"},\n  {\"n\": 42, \"readable\": true, \"v\": \" 42 \"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_NUMBER",
+   "href": "/docs/sdbql/functions/is_number",
+   "summary": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included.",
+   "summary_html": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included."
+  },
+  {
+   "name": "TO_STRING",
+   "href": "/docs/sdbql/functions/to_string",
+   "summary": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON.",
+   "summary_html": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON."
+  },
+  {
+   "name": "DEC_SUM",
+   "href": "/docs/sdbql/functions/dec_sum",
+   "summary": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+   "summary_html": "Adds up decimals written as text, exactly: the members of an array or the rows of a group."
+  },
+  {
+   "name": "REGEX_TEST",
+   "href": "/docs/sdbql/functions/regex_test",
+   "summary": "Tells whether a regular expression matches somewhere in a text.",
+   "summary_html": "Tells whether a regular expression matches somewhere in a text."
+  },
+  {
+   "name": "TO_BOOL",
+   "href": "/docs/sdbql/functions/to_bool",
+   "summary": "Converts a value to true or false with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true.",
+   "summary_html": "Converts a value to <code>true</code> or <code>false</code> with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true."
+  }
+ ],
+ "prev": {
+  "name": "TO_BOOL",
+  "href": "/docs/sdbql/functions/to_bool"
+ },
+ "next": {
+  "name": "TO_STRING",
+  "href": "/docs/sdbql/functions/to_string"
+ }
+}

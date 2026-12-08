@@ -1,0 +1,136 @@
+{
+ "name": "LEAD",
+ "slug": "lead",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": null,
+ "summary": "Returns value from the row offset rows after the current one in its partition, or default when there is none.",
+ "summary_html": "Returns <code>value</code> from the row <code>offset</code> rows after the current one in its partition, or <code>default</code> when there is none.",
+ "signatures": [
+  {
+   "text": "LEAD(value, offset?, default?) OVER (PARTITION BY …? ORDER BY …)",
+   "html": "<span class=\"sg-fn\">LEAD</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"offset\">offset</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"default\">default</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-kw\">PARTITION</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to read on the later row."
+  },
+  {
+   "name": "offset",
+   "type": "number",
+   "optional": true,
+   "default": "1",
+   "desc_html": "How many rows ahead. A whole number, <code>0</code> or more."
+  },
+  {
+   "name": "default",
+   "type": "any",
+   "optional": true,
+   "default": "null",
+   "desc_html": "What to return when there is no row that far ahead."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "<code>value</code> on the row <code>offset</code> rows ahead, or <code>default</code> when the partition has no such row."
+ },
+ "description_html": "<p><code>LEAD(value) OVER (ORDER BY …)</code> reads <code>value</code> on the next row of the partition, in window order: the date of the customer's next order, the next reading of a sensor, the start of the next session.</p>\n<p><code>offset</code> says how many rows ahead to look: <code>1</code> by default, <code>0</code> for the current row. When the row that far ahead does not exist (the last rows of each partition), <code>LEAD</code> returns <code>default</code>, which is <code>null</code> unless given.</p>\n<p><code>default</code> stands only for a missing row: a next row whose <code>value</code> is <code>null</code> gives <code>null</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/lag\"><code>LAG</code></a> looks back instead of forward. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li><code>offset</code> and <code>default</code> are read once per partition, on its first row in window order, not on the row that needs them. <code>LEAD(x, 1, x)</code> does not give the last row its own <code>x</code>: it gives it the first row's.</li><li><code>offset</code> must be a whole number from 0: a negative one fails with <code>LEAD: offset must not be negative</code>, a fraction with <code>LEAD: argument 2 must be an integer</code>. <code>null</code> means <code>1</code>.</li><li>Without <code>ORDER BY</code>, the next row is the one that comes after in the query's order. Give the window its own <code>ORDER BY</code> to be sure.</li><li><code>LEAD</code> exists only with <code>OVER</code>: <code>RETURN LEAD(x)</code> fails with <code>Unknown function: LEAD</code>. A frame is ignored.</li></ul>",
+ "examples": [
+  {
+   "title": "Each order and the customer's next one",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o.customer IN [\"ada\", \"ben\"]\n  SORT o.customer, o.placed_at\n  RETURN {\n    customer: o.customer,\n    order: o._key,\n    next: LEAD(o._key) OVER (PARTITION BY o.customer ORDER BY o.placed_at)\n  }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"next\": \"o2\", \"order\": \"o1\"},\n  {\"customer\": \"ada\", \"next\": \"o9\", \"order\": \"o2\"},\n  {\"customer\": \"ada\", \"next\": null, \"order\": \"o9\"},\n  {\"customer\": \"ben\", \"next\": \"o10\", \"order\": \"o3\"},\n  {\"customer\": \"ben\", \"next\": null, \"order\": \"o10\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "How long each step of a session lasted",
+   "text_html": "<p>The next event's time minus this one's, in seconds. The last event of each user has no next one: <code>LEAD</code> gives <code>null</code> there.</p>",
+   "query": "FOR e IN events\n  FILTER e.user == \"ada\"\n  SORT e.ts\n  LET next_ts = LEAD(e.ts) OVER (PARTITION BY e.user ORDER BY e.ts)\n  RETURN { type: e.type, seconds: next_ts == null ? \"last\" : (next_ts - e.ts) / 1000 }",
+   "bind": [],
+   "result": "[\n  {\"seconds\": 120, \"type\": \"view\"},\n  {\"seconds\": 180, \"type\": \"add_to_cart\"},\n  {\"seconds\": \"last\", \"type\": \"checkout\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "A default that reads the row is read once",
+   "text_html": "<p>The last row gets the first row's age, 23, not its own 52.</p>",
+   "query": "FOR c IN customers\n  SORT c.age\n  RETURN { name: c.name, age: c.age, next_age: LEAD(c.age, 1, c.age) OVER (ORDER BY c.age) }",
+   "bind": [],
+   "result": "[\n  {\"age\": 23, \"name\": \"Emma Schmidt\", \"next_age\": 29},\n  {\"age\": 29, \"name\": \"Chloé Lefèvre\", \"next_age\": 34},\n  {\"age\": 34, \"name\": \"Ada Morel\", \"next_age\": 38},\n  {\"age\": 38, \"name\": \"Farid Haddad\", \"next_age\": 41},\n  {\"age\": 41, \"name\": \"Ben Okafor\", \"next_age\": 52},\n  {\"age\": 52, \"name\": \"Dmitri Petrov\", \"next_age\": 23}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Further than the partition reaches",
+   "text_html": "",
+   "query": "FOR c IN customers\n  SORT c.age\n  LIMIT 3\n  RETURN LEAD(c.age, 100, -1) OVER (ORDER BY c.age)",
+   "bind": [],
+   "result": "[-1, -1, -1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LAG",
+   "href": "/docs/sdbql/functions/lag",
+   "summary": "Returns value from the row offset rows before the current one in its partition, or default when there is none.",
+   "summary_html": "Returns <code>value</code> from the row <code>offset</code> rows before the current one in its partition, or <code>default</code> when there is none."
+  },
+  {
+   "name": "LAST_VALUE",
+   "href": "/docs/sdbql/functions/last_value",
+   "summary": "Returns value from the last row of the partition, or of the window frame when one is given.",
+   "summary_html": "Returns <code>value</code> from the last row of the partition, or of the window frame when one is given."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  },
+  {
+   "name": "NTH_VALUE",
+   "href": "/docs/sdbql/functions/nth_value",
+   "summary": "Returns value from the n-th row of the partition, counted from 1, or of the window frame when one is given.",
+   "summary_html": "Returns <code>value</code> from the n-th row of the partition, counted from 1, or of the window frame when one is given."
+  }
+ ],
+ "prev": {
+  "name": "LAST_VALUE",
+  "href": "/docs/sdbql/functions/last_value"
+ },
+ "next": {
+  "name": "NTH_VALUE",
+  "href": "/docs/sdbql/functions/nth_value"
+ }
+}

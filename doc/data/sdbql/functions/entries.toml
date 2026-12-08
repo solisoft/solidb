@@ -1,0 +1,76 @@
+name = "ENTRIES"
+category = "object"
+signature = "ENTRIES(object)"
+summary = "Turns an object into an array of `[key, value]` pairs."
+since = "1.0.0"
+see_also = ["FROM_ENTRIES", "KEYS", "VALUES", "MAP_VALUES", "FILTER_KEYS"]
+
+description = '''
+Returns one two-member array per top-level key of `object`: the key, then its value. The pairs are in the alphabetical order of the keys, the order [[KEYS]] returns.
+
+An object cannot be iterated by `FOR`; its entries can. Use `ENTRIES` to loop over the fields of an object, to filter or rename them in a subquery, and [[FROM_ENTRIES]] to build an object again from the pairs. For a change to every value or every key, [[MAP_VALUES]] and [[MAP_KEYS]] do it in one call.
+'''
+
+notes = '''
+- `null` gives `null`, and `{}` gives `[]`.
+- Anything else that is not an object fails with `ENTRIES: argument must be an object`. Unlike [[KEYS]] and [[VALUES]], it does not take an array of objects.
+- Only the top level is split: a nested object is the value of its pair, unchanged.
+- On a stored document the pairs include the system fields (`_id`, `_key`, `_rev`, `_created_at`, `_updated_at`). There is no flag to hide them: apply [[UNSET]] or [[KEEP]] first.
+'''
+
+[[params]]
+name = "object"
+type = "object | null"
+desc = "The object to split into pairs."
+
+[returns]
+type = "array | null"
+desc = "An array of `[key, value]` arrays, ordered by key. `null` when `object` is `null`."
+
+[[examples]]
+title = "One pair per key"
+query = '''
+RETURN ENTRIES({ name: "Ada", tags: ["vip"], address: { city: "Lyon" } })
+'''
+result = '''
+[["address", {"city": "Lyon"}], ["name", "Ada"], ["tags", ["vip"]]]
+'''
+
+[[examples]]
+title = "Loop over the fields of a document"
+text = "`FOR` iterates the pairs: one row per field."
+query = '''
+FOR c IN customers
+  FILTER c._key == "ada"
+  FOR pair IN ENTRIES(KEEP(c, "name", "city", "tier"))
+    RETURN { field: pair[0], value: pair[1] }
+'''
+result = '''
+[
+  {"field": "city", "value": "Lyon"},
+  {"field": "name", "value": "Ada Morel"},
+  {"field": "tier", "value": "gold"}
+]
+'''
+
+[[examples]]
+title = "Drop the null fields and upper-case the keys"
+text = "The pairs go through a subquery, and [[FROM_ENTRIES]] makes an object of what is left."
+query = '''
+LET contact = { name: "Ada", email: null, city: "Lyon" }
+RETURN FROM_ENTRIES(
+  FOR pair IN ENTRIES(contact)
+    FILTER pair[1] != null
+    RETURN [UPPER(pair[0]), pair[1]]
+)
+'''
+result = '''
+{"CITY": "Lyon", "NAME": "Ada"}
+'''
+
+[[examples]]
+title = "An array is not an object"
+query = '''
+RETURN ENTRIES([1, 2])
+'''
+error = "Query execution error: ENTRIES: argument must be an object"

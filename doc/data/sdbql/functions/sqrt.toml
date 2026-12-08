@@ -1,0 +1,69 @@
+name = "SQRT"
+category = "numeric"
+signature = "SQRT(number)"
+summary = "Returns the square root of a number that is zero or positive."
+see_also = ["CBRT", "POW", "HYPOT", "STDDEV"]
+
+description = '''
+Returns the number that, multiplied by itself, gives `number`. The result is a float: `SQRT(16)` is `4.0`.
+
+A negative argument has no real square root, and `SQRT` fails the query on it instead of returning `null`. That is stricter than [[POW]], where `POW(-4, 0.5)` is `null`. Guard the call when the value can be negative, as in the last example.
+'''
+
+notes = '''
+- A negative `number` fails with `SQRT: argument must be non-negative`.
+- `null`, text, booleans, arrays and objects fail with `SQRT: argument must be a number`.
+- For the root of a sum of squares, [[HYPOT]] does it in one call and does not overflow on large values.
+- [[CBRT]] is the cube root. For any other root use [[POW]] with a fractional exponent: `POW(x, 1 / 4)`.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "A number that is zero or positive."
+
+[returns]
+type = "number"
+desc = "The square root, as a float. Never `null`: `null` and negative arguments are errors."
+
+[[examples]]
+title = "Square roots"
+query = '''
+RETURN [SQRT(16), SQRT(2), SQRT(0.25)]
+'''
+result = '''
+[4.0, 1.4142135623730951, 0.5]
+'''
+
+[[examples]]
+title = "The standard deviation is the root of the variance"
+text = "The spread of the customers' ages, computed both ways."
+query = '''
+LET ages = (FOR c IN customers RETURN c.age)
+RETURN { variance: VARIANCE(ages), root: SQRT(VARIANCE(ages)), stddev: STDDEV(ages) }
+'''
+result = '''
+{
+  "root": 9.190877119308158,
+  "stddev": 9.190877119308158,
+  "variance": 84.47222222222223
+}
+'''
+
+[[examples]]
+title = "A negative number fails the query"
+query = '''
+RETURN SQRT(-1)
+'''
+error = "Query execution error: SQRT: argument must be non-negative"
+
+[[examples]]
+title = "Guard a value that can be negative"
+text = "The ternary evaluates only the branch it takes, so `SQRT` never sees the `-4`."
+query = '''
+FOR x IN [9, -4, 0]
+  RETURN x >= 0 ? SQRT(x) : null
+'''
+result = '''
+[3.0, null, 0.0]
+'''

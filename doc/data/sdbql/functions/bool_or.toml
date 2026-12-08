@@ -1,0 +1,98 @@
+name = "BOOL_OR"
+category = "aggregate"
+signature = "BOOL_OR(expr)"
+summary = "Tells whether `expr` is truthy on at least one row of a group."
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["BOOL_AND", "COUNT_IF", "SOME", "ANY"]
+
+description = '''
+In `COLLECT … AGGREGATE flag = BOOL_OR(expr)`, returns `true` when `expr` is truthy on at least one row of the group, and `false` when it is false on every row where it is not `null`. Rows where `expr` is `null` are left out; a group where it is always `null` gives `null`.
+
+Truthy follows the rules of [[filter]]: `false`, `0` and `""` are false; any other number or text, and every array and object, `[]` and `{}` included, is true.
+
+Use it to flag the groups where something happened at least once: the customers with a cancelled order, the stores that sold a given book. [[COUNT_IF]] gives the number of rows instead of yes or no; [[BOOL_AND]] asks whether it holds on every row. See [[collect]].
+'''
+
+notes = '''
+- `BOOL_OR` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: BOOL_OR`, and there is no window form. Over an array, use [[SOME]] or [[ANY]] with a lambda.
+- `COUNT_IF(expr) > 0` gives the same answer on a group, except that it is `false` rather than `null` when every value is `null`.
+- It takes one argument: a second one is refused with `The aggregate BOOL_OR takes one argument`.
+- `any` is a keyword and cannot name the result: `AGGREGATE any = BOOL_OR(…)` does not parse.
+- As in SQL, `null` values are ignored and a group of only `null` gives `null`.
+'''
+
+[[params]]
+name = "expr"
+type = "any"
+desc = "The condition, read on each row. Usually a comparison. `null` leaves the row out."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when at least one value is truthy, `false` when none is. `null` when every value of the group is `null`."
+
+[[examples]]
+title = "Customers with a cancelled order"
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE cancelled = BOOL_OR(o.status == "cancelled"), orders = COUNT()
+  SORT customer
+  RETURN { customer, orders, cancelled }
+'''
+result = '''
+[
+  {"cancelled": false, "customer": "ada", "orders": 3},
+  {"cancelled": false, "customer": "ben", "orders": 2},
+  {"cancelled": true, "customer": "chloe", "orders": 2},
+  {"cancelled": false, "customer": "dmitri", "orders": 1},
+  {"cancelled": false, "customer": "emma", "orders": 2}
+]
+'''
+
+[[examples]]
+title = "Stores that sold Dune"
+text = "The condition can read an array of the row: `\"dune\" IN o.items[*].sku`."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE sold_dune = BOOL_OR("dune" IN o.items[*].sku)
+  SORT store
+  RETURN { store, sold_dune }
+'''
+result = '''
+[
+  {"sold_dune": true, "store": "berlin"},
+  {"sold_dune": true, "store": "lyon"},
+  {"sold_dune": false, "store": "madrid"},
+  {"sold_dune": false, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "False values, and a group of nulls"
+query = '''
+FOR r IN [
+  { g: "falsy", x: 0 }, { g: "falsy", x: "" }, { g: "falsy", x: false },
+  { g: "mixed", x: 0 }, { g: "mixed", x: null }, { g: "mixed", x: 2 },
+  { g: "nulls", x: null }
+]
+  COLLECT g = r.g
+  AGGREGATE some_true = BOOL_OR(r.x)
+  SORT g
+  RETURN { g, some_true }
+'''
+result = '''
+[
+  {"g": "falsy", "some_true": false},
+  {"g": "mixed", "some_true": true},
+  {"g": "nulls", "some_true": null}
+]
+'''
+
+[[examples]]
+title = "Not a function"
+query = '''
+RETURN BOOL_OR([false, true])
+'''
+error = "Query execution error: Unknown function: BOOL_OR"

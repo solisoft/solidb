@@ -1,0 +1,37 @@
+<%# The collections the reference's examples run on. `fixtures` is
+    data/sdbql/build/fixtures.json, compiled from data/sdbql/fixtures.json. %>
+<article class="ref ref-page">
+  <nav class="ref-crumb" aria-label="Breadcrumb">
+    <a href="/docs/sdbql">SDBQL</a><span class="sep" aria-hidden="true">/</span><span>Sample data</span>
+  </nav>
+
+  <header class="ref-head">
+    <h1>Sample data</h1>
+    <p class="ref-lede">Most examples in this reference read a small bookshop: <%= fixtures["collections"].length %> collections,
+      a few documents each. Their results were recorded from a server holding exactly this data, so the same
+      query on the same data gives you the same answer.</p>
+  </header>
+
+  <h2 id="load">Load it into a database</h2>
+  <p>The script creates the collections in the database you name, fills them and builds their indexes.
+    It needs <code>curl</code> and nothing else, and it refuses a database that already has one of these collections.</p>
+  <pre><code class="language-bash">curl -fsSLO <%= site_url(public_path("data/sdbql-sample.sh")) %>
+SOLIDB_URL=http://localhost:6745 SOLIDB_USER=admin SOLIDB_PASS=… sh sdbql-sample.sh bookshop</code></pre>
+
+  <% for collection in fixtures["collections"] %>
+    <h2 id="<%= collection["name"] %>"><code><%= collection["name"] %></code></h2>
+    <p><%- collection["about_html"] %>
+      <% if collection["type"] != "document" %>An <%= collection["type"] %> collection.<% end %></p>
+    <% if collection["indexes"].length > 0 %>
+      <dl class="ref-params">
+        <% for index in collection["indexes"] %>
+          <div class="ref-param">
+            <dt><code class="pn"><%= index["name"] %></code><span class="pt"><%= index["kind"] %> index on <%= index["on"] %></span></dt>
+            <dd><code><%= index["request"] %></code><br><code><%= index["body"] %></code></dd>
+          </div>
+        <% end %>
+      </dl>
+    <% end %>
+    <pre><code class="language-json"><%= collection["docs"] %></code></pre>
+  <% end %>
+</article>

@@ -1,0 +1,141 @@
+name = "NEIGHBORS"
+category = "graph"
+signature = "NEIGHBORS(edge_collection, seeds, options?)"
+summary = "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance."
+see_also = ["GRAPH_RAG", "PAGERANK", "DEGREE_CENTRALITY", "DOCUMENT"]
+
+description = '''
+Walks `edge_collection` outward from every seed, breadth first, up to `hops` edges away, and returns each vertex it reaches once, best first. A row is an object:
+
+| Field | Meaning |
+|---|---|
+| `doc` | The reached document. |
+| `id` | Its id, `"collection/key"`. |
+| `hops` | Its smallest distance from any seed; 0 for a seed. |
+| `score` | `seed score × decay^hops`, combined over the seeds that reach it (see `combine`). |
+| `seed` | `true` for a seed. |
+| `seed_score` | The seed's own score, `null` for a vertex that is only reached. |
+| `via` | The seed that gave the strongest contribution, `null` for a seed. |
+
+A seed is an id (`"customers/ada"`, weight 1) or an object `{id, score}` carrying its own weight; bare keys are qualified with `options.seed_collection`. Rows are sorted by `score`, ties by `id`, and cut at `limit` (20 by default).
+
+Reach for `NEIGHBORS` when you want *the set* of what lies near some documents, deduplicated and ranked, typically to widen the context of a retrieval: it is the expansion step of [[GRAPH_RAG]]. When you need the paths, the edges, or a condition on them ([[filter]], `PRUNE`), write a traversal: `FOR v, e, p IN 1..2 OUTBOUND "customers/ada" follows` (see [[traversals]], [[shortest-path]] and [[match]]). [Graph RAG](/docs/graph-rag) shows the two together.
+'''
+
+notes = '''
+- A seed written as a bare key without `seed_collection` is looked up as given, finds no edges and no document, and the result is `[]`: no error.
+- A reached id whose document does not exist, or is hidden by a row policy, is skipped and does not take a `limit` slot.
+- Options are checked strictly: an unknown key fails (`NEIGHBORS: unknown option 'hop'`), so does a value of the wrong type, a `decay` outside (0, 1], an unknown `direction` or `combine`, and `options` that is not an object.
+- `seeds` must be an array: `NEIGHBORS: seeds must be an array`. An empty array returns `[]`.
+- `max_frontier` (10,000 by default) caps the vertices visited from each seed, a guard on graphs where a few vertices have very many edges.
+- The edge collection's `_from` and `_to` are indexed automatically, so each step is an index lookup, not a scan.
+'''
+
+[[params]]
+name = "edge_collection"
+type = "string"
+desc = "The edge collection to walk."
+
+[[params]]
+name = "seeds"
+type = "array"
+desc = "The starting vertices: ids `\"collection/key\"`, objects `{id, score}` (or `{_id, score}`), or bare keys with `seed_collection`."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`hops` (2), `direction` (`\"outbound\"`, `\"inbound\"`, `\"any\"`), `decay` (0.6, in (0, 1]), `combine` (`\"max\"` or `\"sum\"`), `include_seeds` (true), `limit` (20), `max_frontier` (10,000), `seed_collection`."
+
+[returns]
+type = "array"
+desc = "Objects `{doc, id, hops, score, seed, seed_score, via}`, highest `score` first. `[]` when nothing is reached."
+
+[[examples]]
+title = "Who is within two hops of Ada"
+text = "Following the `follows` edges outward: Ada follows Ben and Chloé (one hop), who follow Emma and Farid (two hops). Each hop multiplies the score by the default decay, 0.6."
+query = '''
+FOR n IN NEIGHBORS("follows", ["customers/ada"])
+  RETURN { name: n.doc.name, hops: n.hops, score: n.score, seed: n.seed, via: n.via }
+'''
+result = '''
+[
+  {"hops": 0, "name": "Ada Morel", "score": 1.0, "seed": true, "via": null},
+  {
+    "hops": 1,
+    "name": "Ben Okafor",
+    "score": 0.6,
+    "seed": false,
+    "via": "customers/ada"
+  },
+  {
+    "hops": 1,
+    "name": "Chloé Lefèvre",
+    "score": 0.6,
+    "seed": false,
+    "via": "customers/ada"
+  },
+  {
+    "hops": 2,
+    "name": "Emma Schmidt",
+    "score": 0.36,
+    "seed": false,
+    "via": "customers/ada"
+  },
+  {
+    "hops": 2,
+    "name": "Farid Haddad",
+    "score": 0.36,
+    "seed": false,
+    "via": "customers/ada"
+  }
+]
+'''
+
+[[examples]]
+title = "Who follows Ada"
+text = "Inbound, one hop. The seed is a bare key, qualified by `seed_collection`."
+query = '''
+FOR n IN NEIGHBORS("follows", ["ada"], { seed_collection: "customers", direction: "inbound", hops: 1 })
+  RETURN { id: n.id, hops: n.hops, score: n.score }
+'''
+result = '''
+[
+  {"hops": 0, "id": "customers/ada", "score": 1.0},
+  {"hops": 1, "id": "customers/chloe", "score": 0.6},
+  {"hops": 1, "id": "customers/emma", "score": 0.6}
+]
+'''
+
+[[examples]]
+title = "Two weighted seeds, seeds left out"
+text = "Farid's weight of 0.5 halves what he passes on. `combine: \"sum\"` would add the contributions of a vertex reached from both seeds; `include_seeds: false` keeps only the neighbours."
+query = '''
+FOR n IN NEIGHBORS("follows", ["customers/ada", { id: "customers/farid", score: 0.5 }],
+                   { hops: 1, combine: "sum", include_seeds: false })
+  RETURN { id: n.id, score: n.score, via: n.via }
+'''
+result = '''
+[
+  {"id": "customers/ben", "score": 0.6, "via": "customers/ada"},
+  {"id": "customers/chloe", "score": 0.6, "via": "customers/ada"},
+  {"id": "customers/dmitri", "score": 0.3, "via": "customers/farid"}
+]
+'''
+
+[[examples]]
+title = "A bare key without seed_collection"
+text = "`\"ada\"` is not an id, so nothing is reached, and nothing says so."
+query = '''
+RETURN NEIGHBORS("follows", ["ada"])
+'''
+result = '''
+[]
+'''
+
+[[examples]]
+title = "A misspelt option"
+query = '''
+RETURN NEIGHBORS("follows", ["customers/ada"], { hop: 1 })
+'''
+error = "NEIGHBORS: unknown option 'hop'"

@@ -1,0 +1,142 @@
+{
+ "name": "FIND_INDEX",
+ "slug": "find_index",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the position of the first element of an array for which a function answers true, or -1 when there is none.",
+ "summary_html": "Returns the position of the first element of an array for which a function answers true, or -1 when there is none.",
+ "signatures": [
+  {
+   "text": "FIND_INDEX(array, predicate)",
+   "html": "<span class=\"sg-fn\">FIND_INDEX</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to search from its start. <code>null</code> is refused."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of one element, written <code>x -&gt; condition</code>."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The position of the first element that passes, from 0, or <code>-1</code> when none does. Never <code>null</code>."
+ },
+ "description_html": "<p>Calls <code>predicate</code> on the elements of <code>array</code> in order and returns the position of the first one for which the result is truthy. Positions are counted from 0. When no element passes, or the array is empty, the answer is <code>-1</code>. <code>null</code>, <code>false</code>, <code>0</code> and <code>\"\"</code> are falsy; anything else is truthy, an empty array or object included. The predicate is a lambda of one parameter, <code>x -&gt; condition</code>: see <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/index_of\"><code>INDEX_OF</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/position\"><code>POSITION</code></a> look for a value: a member that equals what you give. <code>FIND_INDEX</code> looks for a condition, so it can test a field of an object, a range, or anything else an expression can say: the first order line under a price, the first reading above a threshold. <a class=\"ref\" href=\"/docs/sdbql/functions/find_first\"><code>FIND_FIRST</code></a> runs the same search and returns the element itself instead of where it is.</p>\n<p>The position is where <a class=\"ref\" href=\"/docs/sdbql/functions/take_while\"><code>TAKE_WHILE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/drop_while\"><code>DROP_WHILE</code></a> cut an array when given the opposite condition: <code>TAKE(array, FIND_INDEX(array, x -&gt; x &gt; 2))</code> is <code>TAKE_WHILE(array, x -&gt; NOT (x &gt; 2))</code> whenever an element passes. In a pipeline it reads <code>array |&gt; FIND_INDEX(x -&gt; x &gt; 2)</code>.</p>",
+ "notes_html": "<ul><li><code>-1</code> means that no element passed. It is a position for other functions: <code>NTH(array, -1)</code> and <code>array[-1]</code> read the last member. Test the result before using it as a position.</li><li><code>array</code> must be an array. <code>null</code> fails with <code>FIND_INDEX expects an array as first argument, got Null</code>, a text with <code>FIND_INDEX expects an array as first argument, got String(\"abc\")</code>. In a <a href=\"/docs/sdbql/filter\">FILTER</a> clause that error does not stop the query: the row is dropped. Give an attribute that may be missing a fallback: <code>FIND_INDEX(doc.tags ?? [], …)</code>.</li><li>Without a lambda the call fails with <code>FIND_INDEX takes an array and a lambda: FIND_INDEX(array, x -&gt; condition)</code>. For the position of a value, use <a class=\"ref\" href=\"/docs/sdbql/functions/index_of\"><code>INDEX_OF</code></a>.</li><li>The search stops at the first match. The predicate is not called on the elements after it, so an error it would raise there does not surface. An error raised before the match fails the call.</li><li>Only the first match is reported.</li><li>The predicate receives the element and nothing else: there is no parameter for the position.</li></ul>",
+ "examples": [
+  {
+   "title": "The first number above 2, or -1",
+   "text_html": "<p>A match at the third place, no match, and an empty array.</p>",
+   "query": "RETURN [\n  FIND_INDEX([1, 2, 5, 1, 2], x -> x > 2),\n  FIND_INDEX([1, 2, 5, 1, 2], x -> x > 9),\n  FIND_INDEX([], x -> true)\n]",
+   "bind": [],
+   "result": "[2, -1, -1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Where the first cancelled order falls",
+   "text_html": "<p>The orders of the sample shop by date. The position gives the order itself, and with <code>TAKE</code> the orders placed before it.</p>",
+   "query": "LET by_date = (FOR o IN orders SORT o.placed_at RETURN o)\nLET at = FIND_INDEX(by_date, o -> o.status == \"cancelled\")\nRETURN { at, cancelled: by_date[at]._key, before_it: TAKE(by_date, at)[*]._key }",
+   "bind": [],
+   "result": "{\"at\": 2, \"before_it\": [\"o1\", \"o3\"], \"cancelled\": \"o4\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The first line of an order priced under 10",
+   "text_html": "<p>The condition reads a field of each line. Order <code>o3</code> has no such line.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key IN [\"o1\", \"o3\", \"o6\"]\n  SORT o._key\n  RETURN { order: o._key, prices: o.items[*].price, first_under_10: FIND_INDEX(o.items, i -> i.price < 10) }",
+   "bind": [],
+   "result": "[\n  {\"first_under_10\": 1, \"order\": \"o1\", \"prices\": [12.9, 9.5, 8.9, 1.0]},\n  {\"first_under_10\": -1, \"order\": \"o3\", \"prices\": [10.5, 10.9]},\n  {\"first_under_10\": 0, \"order\": \"o6\", \"prices\": [8.9]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A condition, where INDEX_OF takes a value",
+   "text_html": "<p>On plain values the two agree. On objects, <code>INDEX_OF</code> looks for a member equal to the text <code>\"hobbit\"</code> and finds none; <code>FIND_INDEX</code> reads the <code>sku</code> of each one.</p>",
+   "query": "RETURN [\n  FIND_INDEX([\"gold\", \"silver\", \"bronze\"], t -> t == \"silver\"),\n  INDEX_OF([\"gold\", \"silver\", \"bronze\"], \"silver\"),\n  FIND_INDEX([{ sku: \"dune\" }, { sku: \"hobbit\" }], i -> i.sku == \"hobbit\"),\n  INDEX_OF([{ sku: \"dune\" }, { sku: \"hobbit\" }], \"hobbit\")\n]",
+   "bind": [],
+   "result": "[1, 1, 1, -1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A value is not a condition",
+   "text_html": "<p>For the position of the value <code>20</code>, that is <code>INDEX_OF([10, 20, 30], 20)</code>.</p>",
+   "query": "RETURN FIND_INDEX([10, 20, 30], 20)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FIND_INDEX takes an array and a lambda: FIND_INDEX(array, x -> condition)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FIND_FIRST",
+   "href": "/docs/sdbql/functions/find_first",
+   "summary": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test.",
+   "summary_html": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test."
+  },
+  {
+   "name": "INDEX_OF",
+   "href": "/docs/sdbql/functions/index_of",
+   "summary": "Returns the position of the first member of an array that equals a value, or -1 when there is none.",
+   "summary_html": "Returns the position of the first member of an array that equals a value, or -1 when there is none."
+  },
+  {
+   "name": "POSITION",
+   "href": "/docs/sdbql/functions/position",
+   "summary": "Tells whether an array holds a value, or returns the position of that value when asked.",
+   "summary_html": "Tells whether an array holds a value, or returns the position of that value when asked."
+  },
+  {
+   "name": "TAKE_WHILE",
+   "href": "/docs/sdbql/functions/take_while",
+   "summary": "Returns the leading elements of an array, up to the first one for which a function answers false.",
+   "summary_html": "Returns the leading elements of an array, up to the first one for which a function answers false."
+  },
+  {
+   "name": "DROP_WHILE",
+   "href": "/docs/sdbql/functions/drop_while",
+   "summary": "Returns an array without its leading elements, starting at the first one for which a function answers false.",
+   "summary_html": "Returns an array without its leading elements, starting at the first one for which a function answers false."
+  }
+ ],
+ "prev": {
+  "name": "FILTER_KEYS",
+  "href": "/docs/sdbql/functions/filter_keys"
+ },
+ "next": {
+  "name": "FLAT_MAP",
+  "href": "/docs/sdbql/functions/flat_map"
+ }
+}

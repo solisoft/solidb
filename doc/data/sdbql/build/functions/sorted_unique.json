@@ -1,0 +1,138 @@
+{
+ "name": "SORTED_UNIQUE",
+ "slug": "sorted_unique",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the different values of an array, or of a group, in ascending order.",
+ "summary_html": "Returns the different values of an array, or of a group, in ascending order.",
+ "signatures": [
+  {
+   "text": "SORTED_UNIQUE(array)",
+   "html": "<span class=\"sg-fn\">SORTED_UNIQUE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>o.customer</code>."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "Each different value once, smallest first. <code>null</code> when <code>array</code> is <code>null</code>; <code>[]</code> for an empty array or a group without rows."
+ },
+ "description_html": "<p>Returns each different value of <code>array</code> once, from smallest to largest. It is <code>SORTED(UNIQUE(array))</code> in one call. Values are compared as <a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a> compares them: <code>1</code> and <code>1.0</code> are one value, <code>\"a\"</code> and <code>\"A\"</code> are two, arrays and objects are compared by content. They are ordered as <a class=\"ref\" href=\"/docs/sdbql/functions/sorted\"><code>SORTED</code></a> orders them: <code>null</code>, booleans, numbers, text by code point, arrays, objects.</p>\n<p><code>SORTED_UNIQUE</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>SORTED_UNIQUE(array)</code>.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE customers = SORTED_UNIQUE(o.customer)</code> gives the different values of the expression over the rows of each group, sorted. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>As an aggregate, prefer it to <code>UNIQUE</code> whenever the list is shown or compared: its order does not depend on the order in which the rows were read.</p>\n<p><code>SORTED_UNIQUE</code> compares and orders whole values. To keep one object per key and order the objects by one of their attributes, combine <a class=\"ref\" href=\"/docs/sdbql/functions/distinct_by\"><code>DISTINCT_BY</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/sort_by\"><code>SORT_BY</code></a>. To order the rows of a query, use the <a href=\"/docs/sdbql/sort\">SORT</a> clause.</p>",
+ "notes_html": "<ul><li>Unlike <code>SORTED</code> and <code>UNIQUE</code>, the function accepts <code>null</code> and returns <code>null</code>. Any other value that is not an array fails with <code>SORTED_UNIQUE: first argument must be an array</code>.</li><li>A <code>null</code> among the values is kept, once, and comes first. In the aggregate form a row whose value is <code>null</code> adds it.</li><li>When <code>1</code> and <code>1.0</code> both occur, the one that comes first in <code>array</code> is the one kept: <code>SORTED_UNIQUE([2.0, 1, 2])</code> is <code>[1, 2.0]</code>.</li><li>Text is ordered by code point: upper case before lower case, accented letters after <code>z</code>. See <a class=\"ref\" href=\"/docs/sdbql/functions/sorted\"><code>SORTED</code></a> for the whole order.</li><li>In the aggregate form an array is one value: <code>SORTED_UNIQUE(c.tags)</code> over a group gives the different arrays of tags, not the different tags. A group without rows gives <code>[]</code>.</li><li>There is no window form: <code>SORTED_UNIQUE(x) OVER (…)</code> fails with <code>Unknown window function: SORTED_UNIQUE</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Each value once, smallest first",
+   "text_html": "",
+   "query": "RETURN SORTED_UNIQUE([3, 1, 2, 3, 1])",
+   "bind": [],
+   "result": "[1, 2, 3]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The genres of the catalogue",
+   "text_html": "",
+   "query": "RETURN SORTED_UNIQUE(FOR b IN books RETURN b.genre)",
+   "bind": [],
+   "result": "[\"fantasy\", \"history\", \"science\", \"science fiction\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Who ordered from each store",
+   "text_html": "<p>As an aggregate, next to <code>UNIQUE</code> on the same rows. In Paris the scan met Chloé's orders before Ada's; <code>SORTED_UNIQUE</code> does not depend on that.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE customers = SORTED_UNIQUE(o.customer), as_read = UNIQUE(o.customer)\n  SORT store\n  RETURN { store, customers, as_read }",
+   "bind": [],
+   "result": "[\n  {\n    \"as_read\": [\"ben\", \"emma\"],\n    \"customers\": [\"ben\", \"emma\"],\n    \"store\": \"berlin\"\n  },\n  {\"as_read\": [\"ada\"], \"customers\": [\"ada\"], \"store\": \"lyon\"},\n  {\"as_read\": [\"dmitri\"], \"customers\": [\"dmitri\"], \"store\": \"madrid\"},\n  {\n    \"as_read\": [\"chloe\", \"ada\"],\n    \"customers\": [\"ada\", \"chloe\"],\n    \"store\": \"paris\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Values of several types",
+   "text_html": "<p><code>2</code> and <code>2.0</code> are one value and the first one met is kept. <code>\"B\"</code> sorts before <code>\"a\"</code>.</p>",
+   "query": "RETURN SORTED_UNIQUE([2, \"b\", null, 2.0, \"a\", \"B\", true, null, \"b\"])",
+   "bind": [],
+   "result": "[null, true, 2, \"B\", \"a\", \"b\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null gives null",
+   "text_html": "<p>Farid's <code>tags</code> are <code>null</code> and Dmitri's are an empty array. Neither fails the query.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, tags: SORTED_UNIQUE(c.tags) }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"tags\": [\"newsletter\", \"vip\"]},\n  {\"name\": \"Ben Okafor\", \"tags\": [\"newsletter\"]},\n  {\"name\": \"Chloé Lefèvre\", \"tags\": [\"vip\"]},\n  {\"name\": \"Dmitri Petrov\", \"tags\": []},\n  {\"name\": \"Emma Schmidt\", \"tags\": [\"newsletter\", \"student\"]},\n  {\"name\": \"Farid Haddad\", \"tags\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  },
+  {
+   "name": "SORTED",
+   "href": "/docs/sdbql/functions/sorted",
+   "summary": "Returns the members of an array in ascending order.",
+   "summary_html": "Returns the members of an array in ascending order."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  },
+  {
+   "name": "UNION",
+   "href": "/docs/sdbql/functions/union",
+   "summary": "Returns every different value found in any of several arrays.",
+   "summary_html": "Returns every different value found in any of several arrays."
+  },
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  }
+ ],
+ "prev": {
+  "name": "SORTED_DESC",
+  "href": "/docs/sdbql/functions/sorted_desc"
+ },
+ "next": {
+  "name": "TAKE",
+  "href": "/docs/sdbql/functions/take"
+ }
+}

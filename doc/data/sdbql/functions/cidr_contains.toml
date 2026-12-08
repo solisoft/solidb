@@ -1,0 +1,110 @@
+name = "CIDR_CONTAINS"
+category = "validation"
+signature = "CIDR_CONTAINS(network, address)"
+summary = "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several."
+since = "3.3.0"
+see_also = ["IS_IP", "IS_IPV4", "IS_IPV6", "IPV4_TO_NUMBER"]
+
+description = '''
+Returns `true` when `address` is inside `network`, a prefix such as `"10.0.0.0/8"` or `"2001:db8::/32"`. Given an array of networks, it returns `true` when the address is in at least one of them. A network written without `/n` is a single address.
+
+The two arguments are not treated alike. An `address` that cannot be read is in no network and gives `false`, because logs hold values like `"unknown"` and a filter should pass over them. A `network` that cannot be read fails the query, because it is written by you and a typing mistake there should not quietly match nothing.
+
+IPv4 and IPv6 can be mixed. An IPv4 network also holds the IPv4-mapped IPv6 form of its addresses (`::ffff:10.1.2.3` is in `10.0.0.0/8`), which is how a dual-stack server often logs IPv4 clients. An IPv4 address is tested against an IPv6 network in that mapped form, so `::/0` holds every address, while `0.0.0.0/0` holds no plain IPv6 address.
+'''
+
+notes = '''
+- `null` for `network` or for `address` gives `null`. A `null` inside an array of networks fails the query.
+- An `address` that is not text (a number, an object) gives `false`. It is read as [[IS_IP]] reads it: no leading zero in IPv4, no port, no brackets, no surrounding space.
+- Bits after the prefix are ignored: `"10.1.2.3/8"` is the same network as `"10.0.0.0/8"`. Spaces around a network are ignored.
+- An empty array of networks gives `false`.
+- A prefix longer than the address (`/33` for IPv4, `/129` for IPv6), a mask written as an address (`/255.0.0.0`) and a shortened network (`10.0/8`) fail with `CIDR_CONTAINS: '…' is not a network`.
+- Each call reads the networks again and tests them one after the other, so the cost of a filter grows with the number of networks times the number of rows it sees.
+'''
+
+[[params]]
+name = "network"
+type = "string | array"
+desc = "A network in CIDR notation, a single address, or an array of them."
+
+[[params]]
+name = "address"
+type = "string"
+desc = "The IPv4 or IPv6 address to look for."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when the address is in the network, or in one of them. `false` when it is not, or when `address` is not an IP address. `null` when either argument is `null`."
+
+[[examples]]
+title = "Is this address in the network"
+query = '''
+RETURN CIDR_CONTAINS("10.0.0.0/8", "10.200.3.4")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Mark the requests that came from inside"
+text = "The private ranges arrive as a bind variable, the log is written in the query. The line whose address is `unknown` is in no network."
+query = '''
+LET log = [
+  { ip: "10.1.2.3", path: "/admin" },
+  { ip: "203.0.113.9", path: "/admin" },
+  { ip: "192.168.4.20", path: "/books" },
+  { ip: "unknown", path: "/admin" },
+  { ip: "fd12:3456::7", path: "/cart" }
+]
+FOR l IN log
+  RETURN { ip: l.ip, internal: CIDR_CONTAINS(@private, l.ip) }
+'''
+bind = '{"private": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]}'
+result = '''
+[
+  {"internal": true, "ip": "10.1.2.3"},
+  {"internal": false, "ip": "203.0.113.9"},
+  {"internal": true, "ip": "192.168.4.20"},
+  {"internal": false, "ip": "unknown"},
+  {"internal": true, "ip": "fd12:3456::7"}
+]
+'''
+
+[[examples]]
+title = "IPv6, and the two families together"
+query = '''
+RETURN {
+  ipv6: CIDR_CONTAINS("2001:db8::/32", "2001:db8:1::5"),
+  mapped_in_ipv4: CIDR_CONTAINS("10.0.0.0/8", "::ffff:10.1.2.3"),
+  ipv4_in_all_ipv6: CIDR_CONTAINS("::/0", "10.1.2.3"),
+  ipv6_in_all_ipv4: CIDR_CONTAINS("0.0.0.0/0", "2001:db8::1")
+}
+'''
+result = '''
+{
+  "ipv4_in_all_ipv6": true,
+  "ipv6": true,
+  "ipv6_in_all_ipv4": false,
+  "mapped_in_ipv4": true
+}
+'''
+
+[[examples]]
+title = "A single address, a bad address, a missing one"
+query = '''
+RETURN {
+  same_address: CIDR_CONTAINS("192.168.1.7", "192.168.1.7"),
+  not_an_address: CIDR_CONTAINS("10.0.0.0/8", "unknown"),
+  missing: CIDR_CONTAINS("10.0.0.0/8", null)
+}
+'''
+result = '''
+{"missing": null, "not_an_address": false, "same_address": true}
+'''
+
+[[examples]]
+title = "A network that cannot be read stops the query"
+query = '''
+RETURN CIDR_CONTAINS("10.0.0.0/33", "10.0.0.1")
+'''
+error = "Query execution error: CIDR_CONTAINS: '10.0.0.0/33' is not a network (like \"10.0.0.0/8\" or \"2001:db8::/32\")"

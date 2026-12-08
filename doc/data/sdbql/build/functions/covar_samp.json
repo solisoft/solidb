@@ -1,0 +1,149 @@
+{
+ "name": "COVAR_SAMP",
+ "slug": "covar_samp",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group.",
+ "summary_html": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "COVAR_SAMP(ys, xs)",
+   "html": "<span class=\"sg-fn\">COVAR_SAMP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"ys\">ys</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"xs\">xs</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "ys",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The dependent values, <code>y</code>. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  },
+  {
+   "name": "xs",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The independent values, <code>x</code>: an array of the same length as <code>ys</code>, paired with it by position. In the aggregate form, an expression evaluated on each row."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The sample covariance, as a float. <code>null</code> when an array is <code>null</code> or when fewer than two pairs hold two numbers."
+ },
+ "description_html": "<p>Estimates how two variables vary together in a larger population, from the sample of pairs you have. It adds up the same products as <a class=\"ref\" href=\"/docs/sdbql/functions/covar_pop\"><code>COVAR_POP</code></a> (how far <code>y</code> lies from the mean of the <code>ys</code>, times how far <code>x</code> lies from the mean of the <code>xs</code>) and divides by <code>n - 1</code> rather than by the number of pairs <code>n</code>. That puts it a little further from zero than <code>COVAR_POP</code> on the same pairs; the difference fades as the count grows.</p>\n<p>Use it when the pairs are a sample: the orders of one week taken as typical of the year. When they are everything there is to describe, use <code>COVAR_POP</code>.</p>\n<p>A pair counts only when both of its values are numbers: a pair with <code>null</code>, text or a boolean on either side is skipped. It takes two pairs to estimate anything: one pair gives <code>null</code>, where <code>COVAR_POP</code> gives <code>0.0</code>, and so does no pair. The result is always a float.</p>\n<p>The sample covariance of a variable with itself is its <a class=\"ref\" href=\"/docs/sdbql/functions/variance_sample\"><code>VARIANCE_SAMPLE</code></a>. For a measure of strength that has no unit, use <a class=\"ref\" href=\"/docs/sdbql/functions/corr\"><code>CORR</code></a>.</p>\n<p><code>COVAR_SAMP</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>COVAR_SAMP(ys, xs)</code>, on two arrays of the same length, paired by position. Each is a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE cov = COVAR_SAMP(d.y, d.x)</code>, two expressions evaluated on each row of the group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li><code>null</code> in place of either array gives <code>null</code>. Any other value that is not an array fails with <code>COVAR_SAMP: expects two arrays of numbers, y then x</code>.</li><li>Arrays of different lengths fail with <code>COVAR_SAMP: the two arrays must have the same length (2 and 1)</code>. The function pairs by position, so take both arrays from the same rows.</li><li>Both forms take two arguments. The function fails with <code>COVAR_SAMP requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length</code>; the aggregate is refused with <code>The aggregate COVAR_SAMP takes two arguments</code>.</li><li>In the aggregate form, a row where either expression is <code>null</code>, missing or not a number is skipped and does not fail. A group left with one pair gives <code>null</code>.</li><li>Swapping the two arguments does not change the covariance. The order is SQL's, <code>covar_samp(Y, X)</code>, and it matters for <a class=\"ref\" href=\"/docs/sdbql/functions/regr_slope\"><code>REGR_SLOPE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/regr_intercept\"><code>REGR_INTERCEPT</code></a>.</li><li>The result does not depend on the order of the pairs. The sums behind it are exact and rounded once, so the aggregate, a <code>ROLLUP</code> subtotal and the function give the same digits for the same pairs. The aggregate keeps running sums for each group, not its rows.</li><li>When the products of the values leave the range of a float (values around <code>1e200</code>), the result is <code>null</code>.</li><li>There is no window form: <code>COVAR_SAMP(a, b) OVER (…)</code> fails with <code>Unknown window function: COVAR_SAMP</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The sample covariance of four pairs",
+   "text_html": "",
+   "query": "RETURN COVAR_SAMP([2, 4, 6, 9], [1, 2, 3, 4])",
+   "bind": [],
+   "result": "3.8333333333333335",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Sample and population, side by side",
+   "text_html": "<p>With four pairs the sample covariance is the population one times 4/3.</p>",
+   "query": "LET ys = [2, 4, 6, 9]\nLET xs = [1, 2, 3, 4]\nRETURN {\n  sample: COVAR_SAMP(ys, xs),\n  population: COVAR_POP(ys, xs),\n  rescaled: COVAR_POP(ys, xs) * 4 / 3\n}",
+   "bind": [],
+   "result": "{\n  \"population\": 2.875,\n  \"rescaled\": 3.8333333333333335,\n  \"sample\": 3.8333333333333335\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Order totals against order sizes, per status",
+   "text_html": "<p>As an aggregate. <code>units</code> is how many articles an order holds. A status with one order has no sample covariance. The two shipped orders hold one unit each: nothing varies with the total, and the covariance is <code>0.0</code>.</p>",
+   "query": "FOR o IN orders\n  LET units = SUM(o.items[*].qty)\n  COLLECT status = o.status\n  AGGREGATE sample = COVAR_SAMP(o.total, units), population = COVAR_POP(o.total, units), orders = COUNT()\n  SORT status\n  RETURN { status, orders, sample, population }",
+   "bind": [],
+   "result": "[\n  {\"orders\": 1, \"population\": 0.0, \"sample\": null, \"status\": \"cancelled\"},\n  {\"orders\": 6, \"population\": 16.0, \"sample\": 19.2, \"status\": \"paid\"},\n  {\"orders\": 1, \"population\": 0.0, \"sample\": null, \"status\": \"pending\"},\n  {\"orders\": 2, \"population\": 0.0, \"sample\": 0.0, \"status\": \"shipped\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "One pair, no pair, and what is skipped",
+   "text_html": "<p>The third call keeps the pairs <code>(1, 1)</code> and <code>(4, 5)</code>.</p>",
+   "query": "RETURN [\n  COVAR_SAMP([5], [5]),\n  COVAR_SAMP([], []),\n  COVAR_SAMP([1, 2, null, 4], [1, \"x\", 3, 5]),\n  COVAR_SAMP(null, [1])\n]",
+   "bind": [],
+   "result": "[null, null, 6.0, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The aggregate with one expression",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE cov = COVAR_SAMP(o.total)\n  RETURN cov",
+   "bind": [],
+   "result": "",
+   "error": "The aggregate COVAR_SAMP takes two arguments",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COVAR_POP",
+   "href": "/docs/sdbql/functions/covar_pop",
+   "summary": "Returns the population covariance of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the population covariance of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "CORR",
+   "href": "/docs/sdbql/functions/corr",
+   "summary": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "VARIANCE_SAMPLE",
+   "href": "/docs/sdbql/functions/variance_sample",
+   "summary": "Returns the sample variance of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the sample variance of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "REGR_SLOPE",
+   "href": "/docs/sdbql/functions/regr_slope",
+   "summary": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "REGR_INTERCEPT",
+   "href": "/docs/sdbql/functions/regr_intercept",
+   "summary": "Returns the value at x = 0 of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the value at <code>x = 0</code> of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "REGR_R2",
+   "href": "/docs/sdbql/functions/regr_r2",
+   "summary": "Returns the share of the variance of y that the least-squares line on x explains, from 0 to 1, for two arrays or for the rows of a group.",
+   "summary_html": "Returns the share of the variance of <code>y</code> that the least-squares line on <code>x</code> explains, from 0 to 1, for two arrays or for the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "COVAR_POP",
+  "href": "/docs/sdbql/functions/covar_pop"
+ },
+ "next": {
+  "name": "HISTOGRAM",
+  "href": "/docs/sdbql/functions/histogram"
+ }
+}

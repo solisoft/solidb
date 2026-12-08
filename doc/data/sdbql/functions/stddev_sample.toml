@@ -1,0 +1,101 @@
+name = "STDDEV_SAMPLE"
+category = "statistics"
+signature = "STDDEV_SAMPLE(values)"
+summary = "Returns the sample standard deviation of the numbers of an array or of the rows of a group."
+aliases = ["STDDEV_SAMP"]
+forms = ["function", "aggregate"]
+see_also = ["STDDEV", "VARIANCE_SAMPLE", "AVG"]
+
+description = '''
+Estimates the spread of a larger population from the sample in `values`: the square root of [[VARIANCE_SAMPLE]]. It divides the squared distances to the mean by `n - 1` rather than by `n`, which makes it a little larger than [[STDDEV]] on the same values. The difference fades as the count grows.
+
+Use it when the values are a sample: the orders of one week taken as typical of the year, a hundred measured response times out of millions. When the values are everything there is to describe, use `STDDEV`.
+
+Only numbers count: `null`, text and booleans are skipped. A sample needs two numbers: with one or none, the result is `null`. The result is always a float.
+
+`STDDEV_SAMPLE` comes in two forms:
+
+- **Function**: `STDDEV_SAMPLE(array)`.
+- **Aggregate**: `COLLECT … AGGREGATE spread = STDDEV_SAMPLE(o.total)`, over the rows of each group. See [[collect]].
+'''
+
+notes = '''
+- A group of one row gives `null`, where `STDDEV` gives `0.0`. [[ROUND]] refuses `null`, so round only where a value is expected.
+- The function form takes an array and nothing else. Given something else, `STDDEV_SAMP` fails with `STDDEV_SAMP: not applicable to (…)` and the long name with `Unknown function: STDDEV_SAMPLE`, although the function exists.
+- This is what PostgreSQL calls `stddev` and `stddev_samp`.
+- There is no window form.
+- The result does not depend on the order of the values: it is computed from their exact sum and the exact sum of their squares, and rounded once.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[returns]
+type = "number | null"
+desc = "The sample standard deviation, as a float. `null` when `values` holds fewer than two numbers."
+
+[[examples]]
+title = "Sample and population deviation of the same values"
+text = "The short name `STDDEV_SAMP` is the same function."
+query = '''
+RETURN {
+  sample: STDDEV_SAMPLE([2, 4, 4, 4, 5, 5, 7, 9]),
+  short_name: STDDEV_SAMP([2, 4, 4, 4, 5, 5, 7, 9]),
+  population: STDDEV([2, 4, 4, 4, 5, 5, 7, 9])
+}
+'''
+result = '''
+{
+  "population": 2.0,
+  "sample": 2.138089935299395,
+  "short_name": 2.138089935299395
+}
+'''
+
+[[examples]]
+title = "Spread of customer ages per country"
+text = "As an aggregate. Spain has one customer: a sample of one has no deviation, and the population formula answers `0.0`."
+query = '''
+FOR c IN customers
+  COLLECT country = c.country
+  AGGREGATE sample = STDDEV_SAMPLE(c.age), population = STDDEV(c.age), customers = COUNT()
+  SORT country
+  RETURN { country, customers, sample, population }
+'''
+result = '''
+[
+  {
+    "country": "DE",
+    "customers": 2,
+    "population": 9.0,
+    "sample": 12.727922061357855
+  },
+  {"country": "ES", "customers": 1, "population": 0.0, "sample": null},
+  {
+    "country": "FR",
+    "customers": 3,
+    "population": 3.681787005729087,
+    "sample": 4.509249752822894
+  }
+]
+'''
+
+[[examples]]
+title = "Fewer than two numbers"
+text = "`null` and text do not count: the third array holds one number."
+query = '''
+RETURN [STDDEV_SAMPLE([7]), STDDEV_SAMPLE([]), STDDEV_SAMPLE([7, null, "x"]), STDDEV_SAMPLE([7, 9])]
+'''
+result = '''
+[null, null, null, 1.4142135623730951]
+'''
+
+[[examples]]
+title = "Something that is not an array"
+text = "The message comes from the short name; the long one answers `Unknown function`."
+query = '''
+RETURN STDDEV_SAMP(5)
+'''
+error = "Query execution error: STDDEV_SAMP: not applicable to (number)"

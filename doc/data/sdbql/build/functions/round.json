@@ -1,0 +1,147 @@
+{
+ "name": "ROUND",
+ "slug": "round",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode.",
+ "summary_html": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode.",
+ "signatures": [
+  {
+   "text": "ROUND(number, decimals?, mode?)",
+   "html": "<span class=\"sg-fn\">ROUND</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"decimals\">decimals</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"mode\">mode</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to round."
+  },
+  {
+   "name": "decimals",
+   "type": "number",
+   "optional": true,
+   "default": "0",
+   "desc_html": "How many decimals to keep. Negative rounds to the left of the decimal point: <code>-2</code> rounds to hundreds."
+  },
+  {
+   "name": "mode",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "One of the modes in the table above. Leave it out for the plain rounding on the binary value."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The rounded value, as a float. Never <code>null</code>: a <code>null</code> number is an error."
+ },
+ "description_html": "<p>Returns <code>number</code> rounded to <code>decimals</code> places, as a float. Without <code>decimals</code> it rounds to a whole number, and a value exactly halfway goes away from zero: <code>ROUND(2.5)</code> is <code>3.0</code> and <code>ROUND(-2.5)</code> is <code>-3.0</code>. A negative <code>decimals</code> rounds to tens, hundreds and so on.</p>\n<p>Without a <code>mode</code>, the rounding is done on the binary value of the float. <code>1.005</code> is stored as 1.00499999999999989…, so <code>ROUND(1.005, 2)</code> is <code>1.0</code>. With a <code>mode</code>, the function rounds the decimal digits you read, the shortest text that writes the number, and <code>ROUND(1.005, 2, \"half_up\")</code> is <code>1.01</code>.</p>\n<table><thead><tr><th>Mode</th><th>Rounds</th></tr></thead><tbody><tr><td><code>\"half_up\"</code></td><td>to the nearest; a tie goes away from zero</td></tr><tr><td><code>\"half_down\"</code></td><td>to the nearest; a tie goes towards zero</td></tr><tr><td><code>\"half_even\"</code>, <code>\"bankers\"</code></td><td>to the nearest; a tie goes to the even digit</td></tr><tr><td><code>\"up\"</code></td><td>away from zero</td></tr><tr><td><code>\"down\"</code>, <code>\"trunc\"</code></td><td>towards zero</td></tr><tr><td><code>\"ceil\"</code>, <code>\"ceiling\"</code></td><td>towards positive infinity</td></tr><tr><td><code>\"floor\"</code></td><td>towards negative infinity</td></tr></tbody></table>\n<p>Mode names are not case-sensitive, and <code>\"half-even\"</code> is read as <code>\"half_even\"</code>.</p>",
+ "notes_html": "<ul><li>The result is a float even with no decimals: <code>ROUND(7)</code> is <code>7.0</code>. It does not keep trailing zeros either: <code>ROUND(2.5, 2)</code> is <code>2.5</code>. To print a fixed number of decimals, use <a class=\"ref\" href=\"/docs/sdbql/functions/number_format\"><code>NUMBER_FORMAT</code></a>.</li><li><code>null</code> for <code>number</code> fails with <code>ROUND: argument must be a number</code>, as do text and booleans. <code>null</code> for <code>decimals</code> counts as <code>0</code>, and <code>null</code> for <code>mode</code> as no mode.</li><li><code>decimals</code> must be a whole number: <code>2.0</code> is accepted, <code>0.5</code> and <code>\"2\"</code> fail with <code>ROUND: decimals must be an integer</code>. It is clamped to ±308, the range of a float's exponent: <code>ROUND(1.5, 400)</code> is <code>1.5</code> and <code>ROUND(1234.5, -400)</code> is <code>0.0</code>.</li><li>A tie goes away from zero, where AQL's <code>ROUND(-2.5)</code> gives <code>-2</code>.</li><li>For money kept as decimal text, <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> rounds exactly; its default mode is <code>half_even</code>, not this function's.</li><li>The <code>mode</code> argument exists since 1.3.0.</li></ul>",
+ "examples": [
+  {
+   "title": "A half goes away from zero; decimals can be negative",
+   "text_html": "",
+   "query": "RETURN [ROUND(2.5), ROUND(-2.5), ROUND(3.14159, 2), ROUND(1234.5, -2)]",
+   "bind": [],
+   "result": "[3.0, -3.0, 3.14, 1200.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Average order value per customer, to the cent",
+   "text_html": "<p>An average of floats rarely stops at two decimals.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer AGGREGATE average = AVG(o.total)\n  SORT customer\n  RETURN { customer, average, rounded: ROUND(average, 2) }",
+   "bind": [],
+   "result": "[\n  {\"average\": 15.466666666666667, \"customer\": \"ada\", \"rounded\": 15.47},\n  {\"average\": 10.799999999999999, \"customer\": \"ben\", \"rounded\": 10.8},\n  {\"average\": 32.05, \"customer\": \"chloe\", \"rounded\": 32.05},\n  {\"average\": 8.9, \"customer\": \"dmitri\", \"rounded\": 8.9},\n  {\"average\": 17.65, \"customer\": \"emma\", \"rounded\": 17.65}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "1.005 rounds down, unless you name a mode",
+   "text_html": "<p>The float nearest to 1.005 is slightly below it. A mode makes the function read the digits <code>1.005</code> instead.</p>",
+   "query": "RETURN [ROUND(1.005, 2), ROUND(1.005, 2, \"half_up\"), ROUND(1.005, 2, \"half_even\")]",
+   "bind": [],
+   "result": "[1.0, 1.01, 1.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What each mode does",
+   "text_html": "<p>Each row holds the mode, then 2.5, -2.5, 2.1 and -2.1 rounded with it.</p>",
+   "query": "FOR mode IN [\"half_up\", \"half_down\", \"half_even\", \"up\", \"down\", \"ceil\", \"floor\"]\n  RETURN [mode, ROUND(2.5, 0, mode), ROUND(-2.5, 0, mode), ROUND(2.1, 0, mode), ROUND(-2.1, 0, mode)]",
+   "bind": [],
+   "result": "[\n  [\"half_up\", 3.0, -3.0, 2.0, -2.0],\n  [\"half_down\", 2.0, -2.0, 2.0, -2.0],\n  [\"half_even\", 2.0, -2.0, 2.0, -2.0],\n  [\"up\", 3.0, -3.0, 3.0, -3.0],\n  [\"down\", 2.0, -2.0, 2.0, -2.0],\n  [\"ceil\", 3.0, -2.0, 3.0, -2.0],\n  [\"floor\", 2.0, -3.0, 2.0, -3.0]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A mode it does not know",
+   "text_html": "",
+   "query": "RETURN ROUND(2.5, 0, \"nearest\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ROUND: unknown mode 'nearest' (half_up, half_down, half_even, up, down, ceil, floor)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FLOOR",
+   "href": "/docs/sdbql/functions/floor",
+   "summary": "Rounds a number down to the previous whole number, returned as a float.",
+   "summary_html": "Rounds a number down to the previous whole number, returned as a float."
+  },
+  {
+   "name": "CEIL",
+   "href": "/docs/sdbql/functions/ceil",
+   "summary": "Rounds a number up to the next whole number, returned as a float.",
+   "summary_html": "Rounds a number up to the next whole number, returned as a float."
+  },
+  {
+   "name": "TRUNC",
+   "href": "/docs/sdbql/functions/trunc",
+   "summary": "Drops the fractional part of a number, rounding towards zero, and returns a float.",
+   "summary_html": "Drops the fractional part of a number, rounding towards zero, and returns a float."
+  },
+  {
+   "name": "DEC_ROUND",
+   "href": "/docs/sdbql/functions/dec_round",
+   "summary": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given.",
+   "summary_html": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given."
+  },
+  {
+   "name": "NUMBER_FORMAT",
+   "href": "/docs/sdbql/functions/number_format",
+   "summary": "Writes a number as display text, with thousands grouped and a fixed number of decimals.",
+   "summary_html": "Writes a number as display text, with thousands grouped and a fixed number of decimals."
+  }
+ ],
+ "prev": {
+  "name": "RANDOM_INT",
+  "href": "/docs/sdbql/functions/random_int"
+ },
+ "next": {
+  "name": "SAFE_DIV",
+  "href": "/docs/sdbql/functions/safe_div"
+ }
+}

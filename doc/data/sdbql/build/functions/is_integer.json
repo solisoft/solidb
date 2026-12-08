@@ -1,0 +1,113 @@
+{
+ "name": "IS_INTEGER",
+ "slug": "is_integer",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns true when the value is a number with no fractional part, a whole float such as 2.0 included.",
+ "summary_html": "Returns true when the value is a number with no fractional part, a whole float such as <code>2.0</code> included.",
+ "signatures": [
+  {
+   "text": "IS_INTEGER(value)",
+   "html": "<span class=\"sg-fn\">IS_INTEGER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "IS_INT"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  }
+ ],
+ "returns": {
+  "type": "bool",
+  "desc_html": "<code>true</code> when <code>value</code> is a number with no fractional part."
+ },
+ "description_html": "<p>Returns <code>true</code> for a number whose fractional part is zero. That covers integers and floats that hold a whole value: <code>2.0</code>, <code>1e3</code>, and the result of <code>0.5 * 4</code>. A number with a fraction gives <code>false</code>, and so does every value that is not a number, text such as <code>\"3\"</code> included.</p>\n<p>The test is on the value, not on how it was written: SDBQL has a single number type and <a class=\"ref\" href=\"/docs/sdbql/functions/typename\"><code>TYPENAME</code></a> calls both <code>3</code> and <code>3.0</code> <code>\"number\"</code>.</p>\n<p>Use it to check a quantity, a page number or a count before using it where only whole numbers make sense.</p>",
+ "notes_html": "<ul><li>Large floats are whole: <code>IS_INTEGER(1e20)</code> is <code>true</code>, though the value is past the range of a 64-bit integer.</li><li>A result of floating-point arithmetic can miss a whole number by a hair: <code>0.1 * 3 * 10</code> is <code>3.0000000000000004</code>, so <code>IS_INTEGER</code> of it is <code>false</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> a computed value first.</li><li>Exactly one argument: <code>IS_INTEGER()</code> fails with <code>IS_INTEGER requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Whole floats count",
+   "text_html": "",
+   "query": "FOR v IN [3, 3.0, 3.5, 1e3, \"3\", null]\n  RETURN {v, is_integer: IS_INTEGER(v)}",
+   "bind": [],
+   "result": "[\n  {\"is_integer\": true, \"v\": 3},\n  {\"is_integer\": true, \"v\": 3.0},\n  {\"is_integer\": false, \"v\": 3.5},\n  {\"is_integer\": true, \"v\": 1000.0},\n  {\"is_integer\": false, \"v\": \"3\"},\n  {\"is_integer\": false, \"v\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Prices that are a round amount",
+   "text_html": "",
+   "query": "FOR b IN books\n  FILTER IS_INT(b.price)\n  RETURN {title: b.title, price: b.price}",
+   "bind": [],
+   "result": "[\n  {\"price\": 14.0, \"title\": \"Sapiens\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Reject a fractional quantity",
+   "text_html": "",
+   "query": "FOR line IN [{sku: \"dune\", qty: 2}, {sku: \"cosmos\", qty: 1.5}]\n  RETURN {sku: line.sku, valid: IS_INTEGER(line.qty) AND line.qty > 0}",
+   "bind": [],
+   "result": "[\n  {\"sku\": \"dune\", \"valid\": true},\n  {\"sku\": \"cosmos\", \"valid\": false}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_NUMBER",
+   "href": "/docs/sdbql/functions/is_number",
+   "summary": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included.",
+   "summary_html": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included."
+  },
+  {
+   "name": "TRUNC",
+   "href": "/docs/sdbql/functions/trunc",
+   "summary": "Drops the fractional part of a number, rounding towards zero, and returns a float.",
+   "summary_html": "Drops the fractional part of a number, rounding towards zero, and returns a float."
+  },
+  {
+   "name": "ROUND",
+   "href": "/docs/sdbql/functions/round",
+   "summary": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode.",
+   "summary_html": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode."
+  },
+  {
+   "name": "MOD",
+   "href": "/docs/sdbql/functions/mod",
+   "summary": "Returns the remainder of dividing one number by another, as a float.",
+   "summary_html": "Returns the remainder of dividing one number by another, as a float."
+  },
+  {
+   "name": "TYPENAME",
+   "href": "/docs/sdbql/functions/typename",
+   "summary": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+   "summary_html": "Returns the JSON type of a value as text: null, bool, number, string, array or object."
+  }
+ ],
+ "prev": {
+  "name": "IS_BOOLEAN",
+  "href": "/docs/sdbql/functions/is_boolean"
+ },
+ "next": {
+  "name": "IS_NULL",
+  "href": "/docs/sdbql/functions/is_null"
+ }
+}

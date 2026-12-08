@@ -1,0 +1,138 @@
+{
+ "name": "METAPHONE",
+ "slug": "metaphone",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the Metaphone code of a word: its consonant sounds, as English spelling pronounces them.",
+ "summary_html": "Returns the Metaphone code of a word: its consonant sounds, as English spelling pronounces them.",
+ "signatures": [
+  {
+   "text": "METAPHONE(text)",
+   "html": "<span class=\"sg-fn\">METAPHONE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The word to encode, read as a single word."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The code, up to six characters among the capital letters and <code>0</code>. An empty string when <code>text</code> has no letter, <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns a code of up to six letters made of the consonant sounds of <code>text</code>, read by the rules of English spelling: <code>ph</code> is <code>F</code>, <code>th</code> is <code>0</code> (a zero, standing for the sound of \"thin\"), <code>ch</code> and <code>sh</code> are <code>X</code>, <code>ck</code> is <code>K</code>, <code>c</code> before <code>e</code>, <code>i</code>, <code>y</code> is <code>S</code>, <code>g</code> before them is <code>J</code>, and the silent letters of <code>kn</code>, <code>gn</code>, <code>wr</code>, <code>mb</code> and <code>ght</code> go away. A vowel is kept only when it is the first letter. Two words match when their codes are equal.</p>\n<p>It is finer than <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a>. The first letter is encoded like the others, so <code>Katherine</code> and <code>Catherine</code>, <code>Knight</code> and <code>Night</code>, <code>Philip</code> and <code>Filip</code> agree, and the consonants are not folded into six classes, so <code>Robert</code> (<code>RBRT</code>) and <code>Rupert</code> (<code>RPRT</code>) stay apart. The rules are English: for German names use <a class=\"ref\" href=\"/docs/sdbql/functions/cologne\"><code>COLOGNE</code></a>, for French ones <a class=\"ref\" href=\"/docs/sdbql/functions/soundex_fr\"><code>SOUNDEX_FR</code></a>.</p>\n<p>Only the letters <code>a</code> to <code>z</code> are read; accented letters are dropped, so run <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> first. The whole text is one word, and the code stops at six letters, so long names with the same beginning share a code.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string gives <code>null</code>, never an error. So does a call with no argument.</li><li>Text without a letter from <code>a</code> to <code>z</code> gives an empty string.</li><li><code>ch</code> is always <code>X</code>, also where it sounds like <code>k</code>: <code>Chloe</code> is <code>XL</code> and <code>Cloe</code> is <code>KL</code>.</li><li><code>gh</code> is <code>F</code> unless a <code>t</code> follows, which is right for <code>Laugh</code> (<code>LF</code>) and wrong for <code>Hugh</code> (<code>HF</code>).</li><li>A doubled letter counts once, but two different letters with the same sound are both kept: <code>Schmitt</code> is <code>SXMT</code> and <code>Schmidt</code> is <code>SXMTT</code>, which do not match.</li><li>Case does not count.</li><li>The call runs for every document that reaches it. To look words up through an index, store the code in a field when the document is written.</li></ul>",
+ "examples": [
+  {
+   "title": "Three spellings of one first name",
+   "text_html": "<p>The <code>0</code> in the code is the <code>th</code>.</p>",
+   "query": "RETURN [METAPHONE(\"Katherine\"), METAPHONE(\"Catherine\"), METAPHONE(\"Kathryn\")]",
+   "bind": [],
+   "result": "[\"K0RN\", \"K0RN\", \"K0RN\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a customer from a last name spelled by ear",
+   "text_html": "",
+   "query": "FOR c IN customers\n  LET last_name = LAST(SPLIT(c.name, \" \"))\n  FILTER METAPHONE(last_name) == METAPHONE(@heard)\n  RETURN c.name",
+   "bind": [
+    {
+     "name": "heard",
+     "value": "\"Okaphor\""
+    }
+   ],
+   "result": "[\"Ben Okafor\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Where it agrees and disagrees with SOUNDEX",
+   "text_html": "<p>Silent letters and a different first letter defeat <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a>; the last pair is one it matches by accident.</p>",
+   "query": "FOR pair IN [[\"Knight\", \"Night\"], [\"Philip\", \"Filip\"], [\"Katherine\", \"Catherine\"], [\"Robert\", \"Rupert\"]]\n  RETURN {\n    pair,\n    soundex: SOUNDEX(pair[0]) == SOUNDEX(pair[1]),\n    metaphone: METAPHONE(pair[0]) == METAPHONE(pair[1])\n  }",
+   "bind": [],
+   "result": "[\n  {\"metaphone\": true, \"pair\": [\"Knight\", \"Night\"], \"soundex\": false},\n  {\"metaphone\": true, \"pair\": [\"Philip\", \"Filip\"], \"soundex\": false},\n  {\"metaphone\": true, \"pair\": [\"Katherine\", \"Catherine\"], \"soundex\": false},\n  {\"metaphone\": false, \"pair\": [\"Robert\", \"Rupert\"], \"soundex\": true}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Six letters at most, and two traps",
+   "text_html": "<p>The two long names share their first six sounds. <code>Schmidt</code> keeps both the <code>d</code> and the <code>t</code>. The <code>ch</code> of <code>Chloe</code> is read as in \"church\".</p>",
+   "query": "RETURN {\n  long_names: [METAPHONE(\"Christopher\"), METAPHONE(\"Christopherson\")],\n  dt: [METAPHONE(\"Schmidt\"), METAPHONE(\"Schmitt\")],\n  ch: [METAPHONE(\"Chloe\"), METAPHONE(\"Cloe\")]\n}",
+   "bind": [],
+   "result": "{\n  \"ch\": [\"XL\", \"KL\"],\n  \"dt\": [\"SXMTT\", \"SXMT\"],\n  \"long_names\": [\"XRSTFR\", \"XRSTFR\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is not text, and text without letters",
+   "text_html": "",
+   "query": "RETURN [METAPHONE(null), METAPHONE(42), METAPHONE(\"42\")]",
+   "bind": [],
+   "result": "[null, null, \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DOUBLE_METAPHONE",
+   "href": "/docs/sdbql/functions/double_metaphone",
+   "summary": "Returns an array of two phonetic codes for a word, a primary and a secondary one.",
+   "summary_html": "Returns an array of two phonetic codes for a word, a primary and a secondary one."
+  },
+  {
+   "name": "SOUNDEX",
+   "href": "/docs/sdbql/functions/soundex",
+   "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+   "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+  },
+  {
+   "name": "NYSIIS",
+   "href": "/docs/sdbql/functions/nysiis",
+   "summary": "Returns the NYSIIS code of a name: a phonetic spelling in capital letters, as long as the name needs.",
+   "summary_html": "Returns the NYSIIS code of a name: a phonetic spelling in capital letters, as long as the name needs."
+  },
+  {
+   "name": "CAVERPHONE",
+   "href": "/docs/sdbql/functions/caverphone",
+   "summary": "Returns the Caverphone code of a name: ten characters of consonant sounds, padded with 1.",
+   "summary_html": "Returns the Caverphone code of a name: ten characters of consonant sounds, padded with <code>1</code>."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": {
+  "name": "LEVENSHTEIN_MATCH",
+  "href": "/docs/sdbql/functions/levenshtein_match"
+ },
+ "next": {
+  "name": "MINHASH",
+  "href": "/docs/sdbql/functions/minhash"
+ }
+}

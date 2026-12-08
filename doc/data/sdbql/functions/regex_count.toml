@@ -1,0 +1,126 @@
+name = "REGEX_COUNT"
+category = "string"
+signature = "REGEX_COUNT(text, pattern, caseInsensitive?)"
+summary = "Returns how many times a regular expression matches in a text."
+see_also = ["REGEX_MATCHES", "REGEX_TEST", "REGEX_EXTRACT", "REGEX_SPLIT", "WORD_COUNT"]
+
+description = '''
+Counts the matches of `pattern` in `text`, from left to right. Matches do not overlap: the search resumes where the previous match ended, so `aa` is found twice in `aaaa`, not three times. When nothing matches, the answer is `0`.
+
+The count is the number of members [[REGEX_MATCHES]] returns for the same text and pattern, without the array. Use it to count the occurrences of a word, the digits of a phone number or the sentences of a text, and to keep the rows where something occurs at least so many times. For a yes or no, use [[REGEX_TEST]], whose page describes the pattern syntax.
+'''
+
+notes = '''
+- `null` for `text` or `pattern` gives `null`, not `0`.
+- `text` and `pattern` must be strings: a number fails with `REGEX_COUNT: the text and the pattern must be text`.
+- A pattern that can match nothing, such as `""` or `x*`, matches the empty text at every position, before each character and at the end: `REGEX_COUNT("abc", "")` is `4`. [[REGEX_MATCHES]] returns as many empty texts.
+- A pattern the engine cannot read fails with `Invalid regex pattern:` and the place of the fault.
+- In a query string every backslash of the pattern is written twice: `"\\d+"`.
+- `\d` and `\w` follow Unicode: `\d` matches the Arabic digit `٣`. Write `[0-9]` for the ten ASCII digits only.
+- No look-around, no back-references, and a pattern of 1024 bytes at most: the limits are those of [[REGEX_TEST]]. Patterns are compiled once and cached.
+- `caseInsensitive` counts only as the boolean `true`: `1` or `"true"` leaves the search case-sensitive. `(?i)` at the start of the pattern has the same effect as `true`.
+- Inside a [[filter]] an error does not stop the query: the row is dropped without a word.
+- No index serves it: the text of every row that reaches it is read in full.
+- To count the words of a text, [[WORD_COUNT]] needs no pattern.
+- PostgreSQL and Oracle call this `REGEXP_COUNT` and take a start position as third argument. Here the third argument is the case flag, and the search always starts at the beginning of the text.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to search."
+
+[[params]]
+name = "pattern"
+type = "string"
+desc = "The regular expression to count the matches of."
+
+[[params]]
+name = "caseInsensitive"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to ignore the difference between upper and lower case."
+
+[returns]
+type = "number | null"
+desc = "The number of matches, `0` when there is none. `null` when `text` or `pattern` is `null`."
+
+[[examples]]
+title = "Count the numbers in a text"
+text = "`[0-9]+` takes a whole run of digits as one match."
+query = '''
+RETURN REGEX_COUNT("a1b22c333", "[0-9]+")
+'''
+result = '''
+3
+'''
+
+[[examples]]
+title = "Matches do not overlap, and case counts unless told otherwise"
+query = '''
+RETURN [
+  REGEX_COUNT("aaaa", "aa"),
+  REGEX_COUNT("Hello hello", "hello"),
+  REGEX_COUNT("Hello hello", "hello", true)
+]
+'''
+result = '''
+[2, 1, 2]
+'''
+
+[[examples]]
+title = "How many digits each phone number holds"
+text = "Dmitri has no phone: `null` in, `null` out."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, phone: c.phone, digits: REGEX_COUNT(c.phone, "\\d") }
+'''
+result = '''
+[
+  {"digits": 11, "name": "Ada Morel", "phone": "+33 6 12 34 56 78"},
+  {"digits": 10, "name": "Ben Okafor", "phone": "+49 30 901820"},
+  {"digits": 10, "name": "Chloé Lefèvre", "phone": "01 42 68 53 00"},
+  {"digits": null, "name": "Dmitri Petrov", "phone": null},
+  {"digits": 10, "name": "Emma Schmidt", "phone": "+49 30 123456"},
+  {"digits": 11, "name": "Farid Haddad", "phone": "+33 1 44 55 66 77"}
+]
+'''
+
+[[examples]]
+title = "The descriptions that say `the` at least twice"
+text = "`\\b` on each side keeps `the` out of longer words such as `they` and `other`. The third argument counts `The` too."
+query = '''
+FOR b IN books
+  LET the = REGEX_COUNT(b.description, "\\bthe\\b", true)
+  FILTER the >= 2
+  SORT the DESC, b.title
+  RETURN { title: b.title, the }
+'''
+result = '''
+[
+  {"the": 3, "title": "Sapiens"},
+  {"the": 2, "title": "A Wizard of Earthsea"},
+  {"the": 2, "title": "Dune"},
+  {"the": 2, "title": "Foundation"},
+  {"the": 2, "title": "The Selfish Gene"}
+]
+'''
+
+[[examples]]
+title = "A pattern that can match nothing"
+text = "The empty pattern and `x*` both match the empty text before each character and at the end, four times in all. A pattern that needs an `x` finds none."
+query = '''
+RETURN [REGEX_COUNT("abc", ""), REGEX_COUNT("abc", "x*"), REGEX_COUNT("abc", "x")]
+'''
+result = '''
+[4, 4, 0]
+'''
+
+[[examples]]
+title = "A pattern that cannot be read"
+query = '''
+RETURN REGEX_COUNT("abc", "(")
+'''
+error = "Query execution error: Invalid regex pattern: regex parse error:\n    (\n    ^\nerror: unclosed group"

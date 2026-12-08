@@ -1,0 +1,94 @@
+name = "UUIDV5"
+category = "id"
+signature = "UUIDV5(namespace, name)"
+summary = "Returns the name-based UUID, version 5, of a name in a namespace: the same UUID for the same inputs on every call and every server."
+see_also = ["UUID", "UUIDV7", "IS_UUID", "SHA1", "ULID"]
+
+description = '''
+Returns the version 5 UUID (RFC 9562) of `name` in `namespace`, in the 36-character lower-case form. It is a SHA-1 hash of the namespace and the name, cut to 128 bits and marked as version 5: nothing random goes in, so the same namespace and name always give the same UUID, here or anywhere else that follows the RFC.
+
+Use it for a key that can be computed again: an import that runs twice writes the same `_key` for the same source row, and two systems that agree on the namespace give the same entity the same id without talking to each other.
+
+`namespace` is one of the four namespaces the RFC names, `"dns"`, `"url"`, `"oid"` and `"x500"`, or any UUID of your own. Pick your own UUID once (with [[UUID]], say) and keep it in the application's settings to give your ids a namespace no one else uses.
+'''
+
+notes = '''
+- `null` for `namespace` or `name` gives `null`.
+- A `name` that is not text is hashed as its JSON text: `42` and `"42"` give the same UUID, and an object gives the UUID of its JSON form.
+- The namespace names are read in any case. A UUID namespace may be written with or without hyphens, in upper or lower case, or between braces.
+- A namespace that is neither a UUID nor one of the four names fails with `UUIDV5: the namespace 'nope' is neither a UUID nor dns, url, oid or x500`. One that is not text fails with `UUIDV5: the namespace is a UUID as text, or "dns", "url", "oid", "x500"`.
+- The UUID tells nothing about when it was made, unlike [[UUIDV7]]. Anyone who knows the namespace and guesses the name can compute it: it is an identifier, not a secret.
+- The name is hashed as it is: `"Ada@example.com"` and `"ada@example.com"` give two UUIDs. Normalise the name first (with [[LOWER]], [[TRIM]]) when spellings may differ.
+- It takes exactly two arguments; otherwise the query fails with `UUIDV5 requires 2 arguments: namespace (a UUID, or "dns", "url", "oid", "x500"), name`.
+'''
+
+[[params]]
+name = "namespace"
+type = "string"
+desc = "`\"dns\"`, `\"url\"`, `\"oid\"`, `\"x500\"`, or a UUID."
+
+[[params]]
+name = "name"
+type = "any"
+desc = "The name to identify. Text is hashed as it is; any other value as its JSON text."
+
+[returns]
+type = "string | null"
+desc = "A version 5 UUID, 36 characters, lower case. `null` when `namespace` or `name` is `null`."
+
+[[examples]]
+title = "The UUID of a domain name"
+text = "The value RFC 9562 gives for `www.example.com` in the DNS namespace."
+query = '''
+RETURN UUIDV5("dns", "www.example.com")
+'''
+result = '''
+"2ed6657d-e927-568b-95e1-2665a8aea6a2"
+'''
+
+[[examples]]
+title = "The same inputs, the same UUID"
+text = "The DNS namespace given by name and by its UUID; the version digit is `5`."
+query = '''
+LET a = UUIDV5("dns", "www.example.com")
+LET b = UUIDV5("6ba7b810-9dad-11d1-80b4-00c04fd430c8", "www.example.com")
+RETURN { same: a == b, version: SUBSTRING(a, 14, 1), is_uuid: IS_UUID(a) }
+'''
+result = '''
+{"is_uuid": true, "same": true, "version": "5"}
+'''
+
+[[examples]]
+title = "A key that an import can compute again"
+text = "Each customer's id comes from their email in a namespace of the application's own. Run again, the query gives the same ids. Farid has no email, so no id."
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 4, 2
+  RETURN {
+    customer: c._key,
+    id: UUIDV5("1b4e28ba-2fa1-4d2e-a3d5-0f3c5c1e9a27", LOWER(c.email))
+  }
+'''
+result = '''
+[
+  {"customer": "emma", "id": "aff3deb7-67d4-5602-b87a-ccd5029a2944"},
+  {"customer": "farid", "id": null}
+]
+'''
+
+[[examples]]
+title = "A number and its text give the same UUID"
+query = '''
+RETURN UUIDV5("url", 42) == UUIDV5("url", "42")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "A namespace that is not one"
+query = '''
+RETURN UUIDV5("example.com", "dune")
+'''
+error = "Query execution error: UUIDV5: the namespace 'example.com' is neither a UUID nor dns, url, oid or x500"

@@ -1,0 +1,143 @@
+{
+ "name": "APPROX_PERCENTILES",
+ "slug": "approx_percentiles",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.3.0",
+ "summary": "Estimates several percentiles over the rows of a group from one bounded sketch, as an array.",
+ "summary_html": "Estimates several percentiles over the rows of a group from one bounded sketch, as an array.",
+ "signatures": [
+  {
+   "text": "APPROX_PERCENTILES(values, ranks)",
+   "html": "<span class=\"sg-fn\">APPROX_PERCENTILES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"ranks\">ranks</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "An expression evaluated on each row of the group, such as <code>r.ms</code>. Only its numbers are counted."
+  },
+  {
+   "name": "ranks",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The percentile ranks wanted, each from <code>0</code> to <code>100</code>: <code>[50, 95, 99]</code>. Constants or a bind variable."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "One float per rank, in the order of <code>ranks</code>, each within 1 % of the value at that rank. <code>null</code> in the place of a rank that cannot be read, or of every rank when the group has no number."
+ },
+ "description_html": "<p>Returns one estimate per rank in <code>ranks</code>, in the order the ranks are written: <code>AGGREGATE p = APPROX_PERCENTILES(r.ms, [50, 95, 99])</code> makes <code>p</code> the array <code>[p50, p95, p99]</code>. Each estimate is what the aggregate <a class=\"ref\" href=\"/docs/sdbql/functions/approx_percentile\"><code>APPROX_PERCENTILE</code></a> returns for that rank, and all of them are read from the same sketch.</p>\n<p><code>APPROX_PERCENTILES</code> exists only as a <code>COLLECT</code> aggregate. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>\n<p>What is approximated is the value at each rank. The numbers of a group are counted in buckets whose bounds grow by 2 % from one to the next, and an estimate is the middle of the bucket its rank falls in: within 1 % of the true value. A group keeps at most 2 × 2048 counters, however many rows it has, where <a class=\"ref\" href=\"/docs/sdbql/functions/percentiles\"><code>PERCENTILES</code></a> keeps every number until the group is complete.</p>\n<p>Take it for latency or size percentiles over millions of rows, or over very many groups. Take the exact <code>PERCENTILES</code> when the numbers fit in memory, when an answer must be one of the stored values, or when you want interpolated results.</p>",
+ "notes_html": "<ul><li>It is not a function: <code>RETURN APPROX_PERCENTILES([1, 2, 3], [50, 95])</code> fails with <code>Unknown function: APPROX_PERCENTILES</code>. On an array, use <a class=\"ref\" href=\"/docs/sdbql/functions/percentiles\"><code>PERCENTILES</code></a>.</li><li><code>ranks</code> is an array of constants, or a bind variable holding one. Anything else fails with <code>PERCENTILES: the ranks are an array of numbers from 0 to 100, like [50, 95, 99]</code>; the message names <code>PERCENTILES</code>.</li><li>A rank that is not a number, or lies outside 0 to 100, gives <code>null</code> in its place. The other ranks are still answered.</li><li>The rank read is <code>ROUND(p / 100 × (n - 1))</code>, as <code>APPROX_PERCENTILE</code> reads it, not the nearest rank of <code>PERCENTILES</code>. On a few rows the two can point at different values: at <code>p = 50</code> of the ten sample orders, one reads the sixth value and the other the fifth.</li><li>No estimate is a stored value as it is, not even at rank <code>0</code> or <code>100</code>. For the exact extremes use <a class=\"ref\" href=\"/docs/sdbql/functions/min\"><code>MIN</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/max\"><code>MAX</code></a>.</li><li><code>null</code>, text and booleans are skipped. A group without a number gives <code>null</code> for every rank.</li><li>Sketches merge without loss, so the answer is the same on one thread, in parallel scans, in <code>ROLLUP</code> subtotals and across shards.</li><li>There is no window form.</li></ul>",
+ "examples": [
+  {
+   "title": "p50, p95 and p99 of a hundred thousand numbers",
+   "text_html": "<p>The sketch next to the exact percentiles. Each estimate is within 1 % of its exact value.</p>",
+   "query": "FOR x IN 1..100000\n  COLLECT AGGREGATE sketch = APPROX_PERCENTILES(x, [50, 95, 99]), exact = PERCENTILES(x, [50, 95, 99])\n  RETURN { sketch, exact }",
+   "bind": [],
+   "result": "[\n  {\n    \"exact\": [50000.0, 95000.0, 99000.0],\n    \"sketch\": [49528.837389632514, 95830.12327932869, 99741.15779741167]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A typical hour and a busy hour in each store",
+   "text_html": "<p>Visitors per hour, grouped by store, with the ranks as a bind variable. The estimates are rounded for display.</p>",
+   "query": "FOR f IN footfall\n  COLLECT store = f.store\n  AGGREGATE p = APPROX_PERCENTILES(f.visitors, @ranks)\n  SORT store\n  RETURN { store, typical: ROUND(p[0], 1), busy: ROUND(p[1], 1) }",
+   "bind": [
+    {
+     "name": "ranks",
+     "value": "[50, 90]"
+    }
+   ],
+   "result": "[\n  {\"busy\": 30.9, \"store\": \"lyon\", \"typical\": 22.0},\n  {\"busy\": 61.0, \"store\": \"paris\", \"typical\": 51.9}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "On a few rows, the rank read differs from PERCENTILES",
+   "text_html": "<p>Ten orders. At <code>p = 50</code> the sketch estimates the sixth value, 16.5, and <code>PERCENTILES</code> returns the fifth, 14.0. At <code>p = 90</code> both read the ninth.</p>",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE sketch = APPROX_PERCENTILES(o.total, [50, 90]), exact = PERCENTILES(o.total, [50, 90])\n  RETURN { sketch, exact }",
+   "bind": [],
+   "result": "[\n  {\"exact\": [14.0, 32.3], \"sketch\": [16.610643586213627, 32.13885296950341]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A rank that cannot be read",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE p = APPROX_PERCENTILES(o.total, [50, 150, \"x\"])\n  RETURN p",
+   "bind": [],
+   "result": "[\n  [16.610643586213627, null, null]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Not a function",
+   "text_html": "",
+   "query": "RETURN APPROX_PERCENTILES([1, 2, 3], [50, 95])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown function: APPROX_PERCENTILES",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "APPROX_PERCENTILE",
+   "href": "/docs/sdbql/functions/approx_percentile",
+   "summary": "Returns a percentile of the numbers of an array, or an estimate of it over the rows of a group from a bounded sketch.",
+   "summary_html": "Returns a percentile of the numbers of an array, or an estimate of it over the rows of a group from a bounded sketch."
+  },
+  {
+   "name": "PERCENTILES",
+   "href": "/docs/sdbql/functions/percentiles",
+   "summary": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort.",
+   "summary_html": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort."
+  },
+  {
+   "name": "PERCENTILE",
+   "href": "/docs/sdbql/functions/percentile",
+   "summary": "Returns the value that p percent of the numbers of an array or of a group do not exceed.",
+   "summary_html": "Returns the value that <code>p</code> percent of the numbers of an array or of a group do not exceed."
+  },
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "APPROX_PERCENTILE",
+  "href": "/docs/sdbql/functions/approx_percentile"
+ },
+ "next": {
+  "name": "APPROX_TOP_K",
+  "href": "/docs/sdbql/functions/approx_top_k"
+ }
+}

@@ -1,0 +1,125 @@
+{
+ "name": "GEO_WITHIN",
+ "slug": "geo_within",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a point lies inside a polygon or on its edge.",
+ "summary_html": "Tells whether a point lies inside a polygon or on its edge.",
+ "signatures": [
+  {
+   "text": "GEO_WITHIN(point, polygon)",
+   "html": "<span class=\"sg-fn\">GEO_WITHIN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"point\">point</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"polygon\">polygon</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "point",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The point: <code>{lat, lon}</code>, a GeoJSON Point, or <code>[lon, lat]</code>."
+  },
+  {
+   "name": "polygon",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A GeoJSON Polygon or MultiPolygon, or a ring of three or more <code>[lon, lat]</code> positions."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> inside or on the edge, <code>false</code> outside. <code>null</code> when either argument is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>point</code> is inside <code>polygon</code> or on its edge, and <code>false</code> when it is outside or in a hole. The point comes <strong>first</strong>, the polygon second: the reverse of <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a>, which gives the same answer for a point in a polygon.</p>\n<p><code>point</code> is a <code>{lat, lon}</code> object, a GeoJSON Point, or a bare pair read <strong><code>[lon, lat]</code></strong>. <code>polygon</code> is a GeoJSON Polygon or MultiPolygon, or a bare ring: an array of three or more <code>[lon, lat]</code> positions, closed or not.</p>\n<p>The test is planar: edges are straight lines in longitude and latitude. Use <code>GEO_WITHIN</code> when the first argument is always a point; for a line or a polygon inside a polygon, use <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a>, since <code>GEO_WITHIN</code> refuses anything but a point first.</p>",
+ "notes_html": "<ul><li><code>null</code> for either argument gives <code>null</code>.</li><li>A first argument that is not a point fails the query: <code>GEO_WITHIN: first argument must be a geo point</code>. A second that is a point or a line fails with <code>GEO_WITHIN: second argument must be a polygon (ring array or GeoJSON Polygon/MultiPolygon)</code>, and a ring of fewer than three positions with <code>GEO_WITHIN: polygon must have at least 3 points</code>.</li><li>Inside a <code>FILTER</code> those errors do not surface: the row is dropped, so arguments in the wrong order return no rows at all.</li><li>The geo index is <strong>not</strong> used: <code>FILTER GEO_WITHIN(s.location, zone)</code> reads every document.</li><li>A point written <code>[lat, lon]</code> is read as another place: a wrong answer, no error.</li></ul>",
+ "examples": [
+  {
+   "title": "Which stores are in a region",
+   "text_html": "<p>A box around France, written as a bare ring: longitude first, not closed.</p>",
+   "query": "FOR s IN stores\n  SORT s.name\n  RETURN { store: s.name, in_france: GEO_WITHIN(s.location, [[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1]]) }",
+   "bind": [],
+   "result": "[\n  {\"in_france\": false, \"store\": \"Berlin Mitte\"},\n  {\"in_france\": true, \"store\": \"Lyon Bellecour\"},\n  {\"in_france\": false, \"store\": \"Madrid Centro\"},\n  {\"in_france\": true, \"store\": \"Paris Marais\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "On the edge, in a hole",
+   "text_html": "",
+   "query": "LET donut = GEO_POLYGON([\n  [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],\n  [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]\n])\nRETURN { on_edge: GEO_WITHIN([10, 5], donut), in_hole: GEO_WITHIN([5, 5], donut) }",
+   "bind": [],
+   "result": "{\"in_hole\": false, \"on_edge\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The polygon second",
+   "text_html": "<p>Swapped, the query fails. Inside a <code>FILTER</code> the same mistake returns no rows.</p>",
+   "query": "RETURN GEO_WITHIN(GEO_POLYGON([[[0, 0], [10, 0], [10, 10], [0, 0]]]), [5, 5])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_WITHIN: first argument must be a geo point",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The same mistake in a FILTER",
+   "text_html": "",
+   "query": "LET france = GEO_POLYGON([[[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1], [-5, 42.3]]])\nFOR s IN stores\n  FILTER GEO_WITHIN(france, s.location)\n  RETURN s.name",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  },
+  {
+   "name": "GEO_INTERSECTS",
+   "href": "/docs/sdbql/functions/geo_intersects",
+   "summary": "Tells whether two geometries share at least one point.",
+   "summary_html": "Tells whether two geometries share at least one point."
+  },
+  {
+   "name": "GEO_POLYGON",
+   "href": "/docs/sdbql/functions/geo_polygon",
+   "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
+   "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes."
+  },
+  {
+   "name": "GEO_IN_RANGE",
+   "href": "/docs/sdbql/functions/geo_in_range",
+   "summary": "Tells whether a point lies between low and high metres from an origin.",
+   "summary_html": "Tells whether a point lies between <code>low</code> and <code>high</code> metres from an origin."
+  }
+ ],
+ "prev": {
+  "name": "GEO_SIMPLIFY",
+  "href": "/docs/sdbql/functions/geo_simplify"
+ },
+ "next": {
+  "name": "H3_BOUNDARY",
+  "href": "/docs/sdbql/functions/h3_boundary"
+ }
+}

@@ -284,7 +284,7 @@ fn test_pipeline_to_number() {
 fn test_pipeline_abs() {
     let (engine, _tmp) = create_test_engine();
     let results = execute_query(&engine, "RETURN -5 |> ABS()");
-    assert_eq!(results, vec![json!(5.0)]);
+    assert_eq!(results, vec![json!(5)]);
 }
 
 #[test]

@@ -1,0 +1,125 @@
+{
+ "name": "LUHN",
+ "slug": "luhn",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers.",
+ "summary_html": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers.",
+ "signatures": [
+  {
+   "text": "LUHN(value)",
+   "html": "<span class=\"sg-fn\">LUHN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The digits to check, check digit last. Spaces are ignored."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> holds only digits and they pass the Luhn check, <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is made of digits whose last one is the right Luhn check digit for those before it. Starting from the right, every second digit is doubled, the digits of the results are added up, and the total must be a multiple of 10. Spaces are ignored, so a card number typed in groups of four is tested as it is.</p>\n<p>The check catches a single wrong digit and most swaps of two neighbouring digits. It says nothing more: not that the card was issued, not that it is still valid, not which network it belongs to. No length is asked for either, so the function serves payment cards (16 digits, sometimes 15 or 19), IMEIs (15) and any other number built with a Luhn digit.</p>\n<p>French company numbers use the same check with a fixed length: <a class=\"ref\" href=\"/docs/sdbql/functions/is_siren\"><code>IS_SIREN</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/is_siret\"><code>IS_SIRET</code></a> add it. Bank account numbers use another one: see <a class=\"ref\" href=\"/docs/sdbql/functions/is_iban\"><code>IS_IBAN</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code>, an empty string, a boolean, an array or an object gives <code>false</code>, never an error. So does text with anything but digits and white space: hyphens must be removed first, with <code>REGEX_REPLACE(value, \"[^0-9]\", \"\")</code>.</li><li>A whole number that is not negative is read as its digits. A negative number or a decimal (<code>18.0</code>) is <code>false</code>. Identifiers are better kept as text all the same: a number cannot hold leading zeros.</li><li>There is no minimum length: <code>\"0\"</code> passes, and so does any string of zeros.</li><li>Only ASCII digits count.</li><li>It takes exactly one argument; otherwise the query fails with <code>LUHN requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check a card number",
+   "text_html": "",
+   "query": "RETURN LUHN(\"4539 1488 0343 6467\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What a typing mistake does",
+   "text_html": "",
+   "query": "RETURN {\n  as_issued: LUHN(\"4539 1488 0343 6467\"),\n  one_digit_wrong: LUHN(\"4539 1488 0343 6468\"),\n  two_digits_swapped: LUHN(\"4539 1488 0343 6476\")\n}",
+   "bind": [],
+   "result": "{\"as_issued\": true, \"one_digit_wrong\": false, \"two_digits_swapped\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Rows whose card number cannot be right",
+   "text_html": "<p>The rows are written in the query; a collection works the same way. The number written with hyphens is refused as it stands, and the missing one comes back too.</p>",
+   "query": "LET cards = [\n  { holder: \"Ada Morel\", number: \"4539 1488 0343 6467\" },\n  { holder: \"Ben Okafor\", number: \"4539 1488 0343 6476\" },\n  { holder: \"Emma Schmidt\", number: \"4111-1111-1111-1111\" },\n  { holder: \"Farid Haddad\", number: null }\n]\nFOR c IN cards\n  FILTER NOT LUHN(c.number)\n  RETURN c",
+   "bind": [],
+   "result": "[\n  {\"holder\": \"Ben Okafor\", \"number\": \"4539 1488 0343 6476\"},\n  {\"holder\": \"Emma Schmidt\", \"number\": \"4111-1111-1111-1111\"},\n  {\"holder\": \"Farid Haddad\", \"number\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Keep the digits only, then check",
+   "text_html": "",
+   "query": "LET typed = \"4111-1111-1111-1111\"\nLET digits = REGEX_REPLACE(typed, \"[^0-9]\", \"\")\nRETURN { as_typed: LUHN(typed), digits, cleaned: LUHN(digits) }",
+   "bind": [],
+   "result": "{\"as_typed\": false, \"cleaned\": true, \"digits\": \"4111111111111111\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find the check digit of a new number",
+   "text_html": "<p>One digit out of ten completes a number: try them all and keep the one that passes.</p>",
+   "query": "FOR digit IN 0..9\n  FILTER LUHN(CONCAT(\"7992739871\", digit))\n  RETURN CONCAT(\"7992739871\", digit)",
+   "bind": [],
+   "result": "[\"79927398713\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_SIREN",
+   "href": "/docs/sdbql/functions/is_siren",
+   "summary": "Tells whether a value is a well-formed SIREN, the nine-digit number of a French company.",
+   "summary_html": "Tells whether a value is a well-formed SIREN, the nine-digit number of a French company."
+  },
+  {
+   "name": "IS_SIRET",
+   "href": "/docs/sdbql/functions/is_siret",
+   "summary": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment.",
+   "summary_html": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment."
+  },
+  {
+   "name": "IS_IBAN",
+   "href": "/docs/sdbql/functions/is_iban",
+   "summary": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum.",
+   "summary_html": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum."
+  },
+  {
+   "name": "REGEX_REPLACE",
+   "href": "/docs/sdbql/functions/regex_replace",
+   "summary": "Replaces every match of a regular expression in a text.",
+   "summary_html": "Replaces every match of a regular expression in a text."
+  }
+ ],
+ "prev": {
+  "name": "IS_VAT",
+  "href": "/docs/sdbql/functions/is_vat"
+ },
+ "next": {
+  "name": "NORMALIZE_PHONE",
+  "href": "/docs/sdbql/functions/normalize_phone"
+ }
+}

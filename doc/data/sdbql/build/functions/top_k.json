@@ -1,0 +1,158 @@
+{
+ "name": "TOP_K",
+ "slug": "top_k",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns the k largest items of an array, or the k smallest, in order.",
+ "summary_html": "Returns the <code>k</code> largest items of an array, or the <code>k</code> smallest, in order.",
+ "signatures": [
+  {
+   "text": "TOP_K(values, k, key?, order?)",
+   "html": "<span class=\"sg-fn\">TOP_K</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"k\">k</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"key\">key</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"order\">order</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to pick from."
+  },
+  {
+   "name": "k",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many items to return: a whole number, zero or more."
+  },
+  {
+   "name": "key",
+   "type": "string | function | null",
+   "optional": true,
+   "default": null,
+   "desc_html": "What to compare the items by: an attribute path such as <code>\"total\"</code>, or a function such as <code>o -&gt; o.total</code>. Without it, or with <code>null</code>, the items themselves are compared."
+  },
+  {
+   "name": "order",
+   "type": "string",
+   "optional": true,
+   "default": "\"desc\"",
+   "desc_html": "<code>\"desc\"</code> for the largest first, <code>\"asc\"</code> for the smallest first."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "At most <code>k</code> items of <code>values</code>, ordered by their key. <code>null</code> when <code>values</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the <code>k</code> items of <code>values</code> with the largest keys, the largest first. With <code>\"asc\"</code> as <code>order</code>, it returns the <code>k</code> smallest, the smallest first. Items with equal keys stay in the order of the array.</p>\n<p>The key of an item is the item itself unless <code>key</code> says otherwise. <code>key</code> is either an attribute path given as text (<code>\"total\"</code>, <code>\"address.city\"</code>) or a function of the item (<code>o -&gt; o.price * o.qty</code>). The result holds the whole items, not their keys.</p>\n<p>Keys are compared in the order <a href=\"/docs/sdbql/sort\">SORT</a> uses, so they can be numbers, text or dates in ISO 8601. A missing attribute is a <code>null</code> key, which sorts below everything: last by default, first with <code>\"asc\"</code>.</p>\n<p><code>TOP_K</code> gives the same items as sorting the array and taking the first <code>k</code>, without sorting the rest. For the rows of a collection, write <a href=\"/docs/sdbql/sort\">SORT</a> and <a href=\"/docs/sdbql/limit\">LIMIT</a>; <code>TOP_K</code> is for an array you already hold: an array attribute, the values of a group, the result of a subquery.</p>",
+ "notes_html": "<ul><li>A <code>k</code> larger than the array returns the whole array, sorted. <code>k = 0</code> returns <code>[]</code>.</li><li><code>k</code> must be a whole number, zero or more. Anything else, <code>null</code> included, fails with <code>TOP_K: k must be an integer &gt;= 0</code>.</li><li><code>TOP_K(null, k)</code> is <code>null</code>, with or without a path. With a function as <code>key</code>, a <code>null</code> array fails instead: <code>TOP_K expects an array as first argument, got Null</code>.</li><li>A first argument that is neither an array nor <code>null</code> fails with <code>TOP_K: the first argument must be an array</code>.</li><li>To give an order without a key, pass <code>null</code> as the key: <code>TOP_K(values, 3, null, \"asc\")</code>. The order is not case-sensitive; any other text fails with <code>TOP_K: the order is \"desc\" or \"asc\", not …</code>.</li><li>A key that is neither text, a function nor <code>null</code> fails with <code>TOP_K: the key is an attribute path or a lambda</code>.</li><li>With values of mixed types, the type decides first: text ranks above numbers, numbers above booleans, <code>null</code> last.</li><li>For the single largest or smallest item, <a class=\"ref\" href=\"/docs/sdbql/functions/max_by\"><code>MAX_BY</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/min_by\"><code>MIN_BY</code></a> return the item itself rather than an array. For the most frequent values, see <a class=\"ref\" href=\"/docs/sdbql/functions/approx_top_k\"><code>APPROX_TOP_K</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "The three largest numbers",
+   "text_html": "",
+   "query": "RETURN TOP_K([5, 1, 9, 3, 7], 3)",
+   "bind": [],
+   "result": "[9, 7, 5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The three longest books",
+   "text_html": "<p>With an attribute path as the key. The items come back whole.</p>",
+   "query": "RETURN TOP_K((FOR b IN books RETURN { title: b.title, pages: b.pages }), 3, \"pages\")",
+   "bind": [],
+   "result": "[\n  {\"pages\": 612, \"title\": \"Dune\"},\n  {\"pages\": 608, \"title\": \"SPQR\"},\n  {\"pages\": 498, \"title\": \"Sapiens\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The two cheapest lines of an order",
+   "text_html": "<p>With a function as the key and <code>\"asc\"</code> for the smallest first.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o1\"\n  RETURN TOP_K(o.items, 2, line -> line.price * line.qty, \"asc\")",
+   "bind": [],
+   "result": "[\n  [\n    {\"price\": 1.0, \"qty\": 1, \"sku\": \"bookmark\"},\n    {\"price\": 8.9, \"qty\": 1, \"sku\": \"earthsea\"}\n  ]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Each customer's two largest orders",
+   "text_html": "<p>On the values of a group. Dmitri has one order, so his array holds one.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE totals = ARRAY_AGG(o.total)\n  SORT customer\n  RETURN { customer, top2: TOP_K(totals, 2) }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"top2\": [32.3, 14.0]},\n  {\"customer\": \"ben\", \"top2\": [21.4, 0.2]},\n  {\"customer\": \"chloe\", \"top2\": [47.6, 16.5]},\n  {\"customer\": \"dmitri\", \"top2\": [8.9]},\n  {\"customer\": \"emma\", \"top2\": [25.8, 9.5]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "More than there is, none, a missing key, and null",
+   "text_html": "<p>The item without <code>n</code> has a <code>null</code> key and comes first in ascending order.</p>",
+   "query": "RETURN [\n  TOP_K([3, 1, 2], 10),\n  TOP_K([3, 1, 2], 0),\n  TOP_K([{ n: 1 }, {}, { n: 3 }], 2, \"n\", \"asc\"),\n  TOP_K(null, 2)\n]",
+   "bind": [],
+   "result": "[[3, 2, 1], [], [{}, {\"n\": 1}], null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SORT_BY",
+   "href": "/docs/sdbql/functions/sort_by",
+   "summary": "Returns the elements of an array sorted by a key computed for each of them.",
+   "summary_html": "Returns the elements of an array sorted by a key computed for each of them."
+  },
+  {
+   "name": "MAX_BY",
+   "href": "/docs/sdbql/functions/max_by",
+   "summary": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key.",
+   "summary_html": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key."
+  },
+  {
+   "name": "MIN_BY",
+   "href": "/docs/sdbql/functions/min_by",
+   "summary": "Returns the element of an array with the smallest key, or in a COLLECT the value of the row with the smallest key.",
+   "summary_html": "Returns the element of an array with the smallest key, or in a COLLECT the value of the row with the smallest key."
+  },
+  {
+   "name": "TAKE",
+   "href": "/docs/sdbql/functions/take",
+   "summary": "Returns the first n members of an array.",
+   "summary_html": "Returns the first <code>n</code> members of an array."
+  },
+  {
+   "name": "APPROX_TOP_K",
+   "href": "/docs/sdbql/functions/approx_top_k",
+   "summary": "Returns the k most frequent values of an array with their counts, most frequent first.",
+   "summary_html": "Returns the <code>k</code> most frequent values of an array with their counts, most frequent first."
+  }
+ ],
+ "prev": {
+  "name": "TAKE",
+  "href": "/docs/sdbql/functions/take"
+ },
+ "next": {
+  "name": "TRANSPOSE",
+  "href": "/docs/sdbql/functions/transpose"
+ }
+}

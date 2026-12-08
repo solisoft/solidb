@@ -1,0 +1,105 @@
+{
+ "name": "ANY_VALUE",
+ "slug": "any_value",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Returns the first value of a group that is not null.",
+ "summary_html": "Returns the first value of a group that is not null.",
+ "signatures": [
+  {
+   "text": "ANY_VALUE(expr)",
+   "html": "<span class=\"sg-fn\">ANY_VALUE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"expr\">expr</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "expr",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to keep, read on each row."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The first value of the group that is not <code>null</code>; <code>null</code> when there is none."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE x = ANY_VALUE(expr)</code>, returns <code>expr</code> from the first row of the group where it is not <code>null</code>. When it is <code>null</code> on every row, the result is <code>null</code>.</p>\n<p>Reach for it when a field depends on the group key and you want it in the result without adding it to the key and without keeping the rows with <code>INTO</code>: the customer's name when grouping by customer key, the city of a store when grouping by store. Every row of the group holds the same value, so whichever row it comes from does not matter.</p>\n<p>\"First\" is the order the rows reach <code>COLLECT</code>: for a collection, the order of its keys. When the row matters, <a class=\"ref\" href=\"/docs/sdbql/functions/arg_min\"><code>ARG_MIN</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/arg_max\"><code>ARG_MAX</code></a> pick it by another field; <a class=\"ref\" href=\"/docs/sdbql/functions/first\"><code>FIRST</code></a> keeps the first row's value even when it is <code>null</code>. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>ANY_VALUE</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: ANY_VALUE</code>, and there is no window form (<a class=\"ref\" href=\"/docs/sdbql/functions/first_value\"><code>FIRST_VALUE</code></a> is the window function).</li><li>It takes one argument. <code>ANY_VALUE()</code> fails with <code>Unknown aggregate function: ANY_VALUE</code>, a second argument with <code>The aggregate ANY_VALUE takes one argument</code>.</li><li>Unlike SQL, where <code>ANY_VALUE</code> may return any row's value, SoliDB's is reproducible: the first that is not <code>null</code>, also on several threads and in <code>ROLLUP</code> subtotals.</li></ul>",
+ "examples": [
+  {
+   "title": "A field that depends on the group key",
+   "text_html": "<p>Orders grouped by store, joined to the store; its name comes along without being a key.</p>",
+   "query": "FOR o IN orders\n  FOR s IN stores\n    FILTER s._key == o.store\n    COLLECT store = o.store\n    AGGREGATE name = ANY_VALUE(s.name), orders = COUNT()\n    SORT store\n    RETURN { store, name, orders }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Berlin Mitte\", \"orders\": 4, \"store\": \"berlin\"},\n  {\"name\": \"Lyon Bellecour\", \"orders\": 2, \"store\": \"lyon\"},\n  {\"name\": \"Madrid Centro\", \"orders\": 1, \"store\": \"madrid\"},\n  {\"name\": \"Paris Marais\", \"orders\": 3, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders",
+    "stores"
+   ]
+  },
+  {
+   "title": "A null is passed over",
+   "text_html": "<p>Dmitri, the first bronze customer by key, has no phone; Farid has one. <code>ANY_VALUE</code> keeps Farid's, where <a class=\"ref\" href=\"/docs/sdbql/functions/first\"><code>FIRST</code></a> keeps Dmitri's <code>null</code>. A field no row has gives <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  COLLECT tier = c.tier\n  AGGREGATE phone = ANY_VALUE(c.phone), first = FIRST(c.phone), none = ANY_VALUE(c.nickname)\n  SORT tier\n  RETURN { tier, phone, first, none }",
+   "bind": [],
+   "result": "[\n  {\n    \"first\": null,\n    \"none\": null,\n    \"phone\": \"+33 1 44 55 66 77\",\n    \"tier\": \"bronze\"\n  },\n  {\n    \"first\": \"+33 6 12 34 56 78\",\n    \"none\": null,\n    \"phone\": \"+33 6 12 34 56 78\",\n    \"tier\": \"gold\"\n  },\n  {\n    \"first\": \"+49 30 901820\",\n    \"none\": null,\n    \"phone\": \"+49 30 901820\",\n    \"tier\": \"silver\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Not a function",
+   "text_html": "",
+   "query": "RETURN ANY_VALUE([null, 1, 2])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown function: ANY_VALUE",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FIRST",
+   "href": "/docs/sdbql/functions/first",
+   "summary": "Returns the first member of an array, or the value on the first row of a group.",
+   "summary_html": "Returns the first member of an array, or the value on the first row of a group."
+  },
+  {
+   "name": "LAST",
+   "href": "/docs/sdbql/functions/last",
+   "summary": "Returns the last member of an array, or the value on the last row of a group.",
+   "summary_html": "Returns the last member of an array, or the value on the last row of a group."
+  },
+  {
+   "name": "ARG_MIN",
+   "href": "/docs/sdbql/functions/arg_min",
+   "summary": "Returns value from the row of the group where by is the smallest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the smallest."
+  },
+  {
+   "name": "ARRAY_AGG",
+   "href": "/docs/sdbql/functions/array_agg",
+   "summary": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY.",
+   "summary_html": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "ARG_MAX",
+  "href": "/docs/sdbql/functions/arg_max"
+ }
+}

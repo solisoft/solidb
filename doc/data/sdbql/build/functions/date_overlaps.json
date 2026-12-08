@@ -1,0 +1,174 @@
+{
+ "name": "DATE_OVERLAPS",
+ "slug": "date_overlaps",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Tells whether two periods of time have at least one instant in common.",
+ "summary_html": "Tells whether two periods of time have at least one instant in common.",
+ "signatures": [
+  {
+   "text": "DATE_OVERLAPS(start1, end1, start2, end2, inclusive?)",
+   "html": "<span class=\"sg-fn\">DATE_OVERLAPS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"start1\">start1</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"end1\">end1</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"start2\">start2</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"end2\">end2</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"inclusive\">inclusive</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "start1",
+   "type": "string | number | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "When the first period begins: an ISO 8601 date or a Unix timestamp in milliseconds. <code>null</code> for a period with no beginning."
+  },
+  {
+   "name": "end1",
+   "type": "string | number | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "When the first period ends. The end itself is outside the period unless <code>inclusive</code> is <code>true</code>. <code>null</code> for a period that does not end."
+  },
+  {
+   "name": "start2",
+   "type": "string | number | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "When the second period begins. <code>null</code> for a period with no beginning."
+  },
+  {
+   "name": "end2",
+   "type": "string | number | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "When the second period ends. <code>null</code> for a period that does not end."
+  },
+  {
+   "name": "inclusive",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to count the end of each period as part of it, so that periods that touch overlap."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when the two periods share an instant. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when the period from <code>start1</code> to <code>end1</code> and the period from <code>start2</code> to <code>end2</code> share an instant: two bookings of the same room, a promotion and a reporting month, a shift and an opening time.</p>\n<p>Periods are half-open. A period holds its start but not its end, so a booking that ends at 10:00 does not overlap one that starts at 10:00. Pass <code>true</code> for <code>inclusive</code> to make both ends part of both periods.</p>\n<p>A <code>null</code> start means the period has always been running and a <code>null</code> end that it never stops: a subscription with no end date overlaps every period that ends after it began. A period that ends before it starts holds nothing and overlaps nothing. So does a period whose start and end are the same instant, unless <code>inclusive</code> is <code>true</code>.</p>\n<p>A date written without a time is midnight at the start of that day, in UTC. A promotion stored with <code>to: \"2024-11-02\"</code> stops when 2 November begins. When the end date is meant to be included, add a day to it with <a class=\"ref\" href=\"/docs/sdbql/functions/date_add\"><code>DATE_ADD</code></a> rather than turning on <code>inclusive</code>, which adds one instant, not one day.</p>",
+ "notes_html": "<ul><li>The answer is never <code>null</code>: a <code>null</code> date is an open end, not an unknown. <code>null</code> for <code>inclusive</code> means <code>false</code>.</li><li><code>inclusive</code> must be a boolean: <code>1</code> and <code>\"yes\"</code> fail with <code>DATE_OVERLAPS: inclusive must be a boolean</code>.</li><li>A date that cannot be read fails the query: <code>Invalid date string '…'</code>. A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.</li><li>Instants are compared, so the four dates may be written with different offsets, or as numbers and text. There is no <code>timezone</code> argument and none is needed, except that a date without a time is midnight UTC.</li><li>To test whether one instant falls in a period, pass it as both the start and the end of the second period, with <code>inclusive</code> set to <code>true</code>.</li><li>When no date is <code>null</code> and each period ends after it starts, the answer is that of <code>start1 &lt; end2 AND start2 &lt; end1</code>, with the four dates compared as instants.</li><li>PostgreSQL's <code>OVERLAPS</code> is half-open too, but it treats a period of no length as a single instant that can overlap, and puts a reversed pair of dates back in order. Here both are empty periods.</li></ul>",
+ "examples": [
+  {
+   "title": "Two bookings of the same room",
+   "text_html": "<p>The second pair is back to back: one ends at 10:00, the other starts at 10:00.</p>",
+   "query": "RETURN {\n  clash: DATE_OVERLAPS(\"2024-12-06T09:00:00Z\", \"2024-12-06T10:30:00Z\", \"2024-12-06T10:00:00Z\", \"2024-12-06T11:00:00Z\"),\n  back_to_back: DATE_OVERLAPS(\"2024-12-06T09:00:00Z\", \"2024-12-06T10:00:00Z\", \"2024-12-06T10:00:00Z\", \"2024-12-06T11:00:00Z\"),\n  back_to_back_inclusive: DATE_OVERLAPS(\"2024-12-06T09:00:00Z\", \"2024-12-06T10:00:00Z\", \"2024-12-06T10:00:00Z\", \"2024-12-06T11:00:00Z\", true)\n}",
+   "bind": [],
+   "result": "{\"back_to_back\": false, \"back_to_back_inclusive\": true, \"clash\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Promotions that ran in November 2024",
+   "text_html": "<p>The sample shop stores no promotions, so the query builds them. The loyalty card has no end date and counts. Advent starts on the day the month ends and does not.</p>",
+   "query": "LET promotions = [\n  { name: \"Back to school\", from: \"2024-09-01\", to: \"2024-09-16\" },\n  { name: \"Halloween\", from: \"2024-10-25\", to: \"2024-11-02\" },\n  { name: \"Black Friday\", from: \"2024-11-25\", to: \"2024-12-03\" },\n  { name: \"Advent\", from: \"2024-12-01\", to: \"2024-12-25\" },\n  { name: \"Loyalty card\", from: \"2024-06-01\", to: null }\n]\nFOR p IN promotions\n  FILTER DATE_OVERLAPS(p.from, p.to, \"2024-11-01\", \"2024-12-01\")\n  RETURN p.name",
+   "bind": [],
+   "result": "[\"Halloween\", \"Black Friday\", \"Loyalty card\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Hourly readings that overlap a shift",
+   "text_html": "<p>Each footfall reading of the sample shop covers the hour that starts at <code>ts</code>. These are the readings of the Lyon shop that a shift from 10:30 to 12:30 touches.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"lyon\"\n  FILTER DATE_OVERLAPS(f.ts, DATE_ADD(f.ts, 1, \"hour\"), \"2024-12-06T10:30:00Z\", \"2024-12-06T12:30:00Z\")\n  SORT f.ts\n  RETURN { from: f.ts, visitors: f.visitors }",
+   "bind": [],
+   "result": "[\n  {\"from\": \"2024-12-06T10:00:00Z\", \"visitors\": 18},\n  {\"from\": \"2024-12-06T11:00:00Z\", \"visitors\": null},\n  {\"from\": \"2024-12-06T12:00:00Z\", \"visitors\": 31}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Which promotions were running when an order was placed",
+   "text_html": "<p>An instant is a period that starts and ends at the same time. It needs <code>inclusive</code>, or it holds nothing.</p>",
+   "query": "LET promotions = [\n  { name: \"Black Friday\", from: \"2024-11-25\", to: \"2024-12-03\" },\n  { name: \"Advent\", from: \"2024-12-01\", to: \"2024-12-25\" }\n]\nFOR o IN orders\n  FILTER o.status == \"paid\" AND o.placed_at >= \"2024-12-01\"\n  SORT o.placed_at\n  RETURN {\n    order: o._key,\n    running: (\n      FOR p IN promotions\n        FILTER DATE_OVERLAPS(p.from, p.to, o.placed_at, o.placed_at, true)\n        RETURN p.name\n    )\n  }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o7\", \"running\": [\"Black Friday\", \"Advent\"]},\n  {\"order\": \"o9\", \"running\": [\"Advent\"]},\n  {\"order\": \"o10\", \"running\": [\"Advent\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Periods that hold nothing, and periods without ends",
+   "text_html": "",
+   "query": "RETURN {\n  ends_before_it_starts: DATE_OVERLAPS(\"2024-11-10\", \"2024-11-01\", \"2024-11-01\", \"2024-11-30\"),\n  no_length: DATE_OVERLAPS(\"2024-11-05\", \"2024-11-05\", \"2024-11-01\", \"2024-11-30\"),\n  no_length_inclusive: DATE_OVERLAPS(\"2024-11-05\", \"2024-11-05\", \"2024-11-01\", \"2024-11-30\", true),\n  open_end: DATE_OVERLAPS(\"2024-06-01\", null, \"2024-11-01\", \"2024-11-30\"),\n  all_open: DATE_OVERLAPS(null, null, null, null)\n}",
+   "bind": [],
+   "result": "{\n  \"all_open\": true,\n  \"ends_before_it_starts\": false,\n  \"no_length\": false,\n  \"no_length_inclusive\": true,\n  \"open_end\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "inclusive is a boolean",
+   "text_html": "",
+   "query": "RETURN DATE_OVERLAPS(\"2024-11-01\", \"2024-11-10\", \"2024-11-05\", \"2024-11-20\", \"yes\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_OVERLAPS: inclusive must be a boolean",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_COMPARE",
+   "href": "/docs/sdbql/functions/date_compare",
+   "summary": "Tells which of two dates is earlier, or whether they have the same year, month, day or other parts.",
+   "summary_html": "Tells which of two dates is earlier, or whether they have the same year, month, day or other parts."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  },
+  {
+   "name": "DATE_ADD",
+   "href": "/docs/sdbql/functions/date_add",
+   "summary": "Adds an amount of time to a date and returns the new date.",
+   "summary_html": "Adds an amount of time to a date and returns the new date."
+  },
+  {
+   "name": "DATE_END_OF",
+   "href": "/docs/sdbql/functions/date_end_of",
+   "summary": "Returns the last millisecond of the year, quarter, month, week, day, hour, minute or second that holds a date.",
+   "summary_html": "Returns the last millisecond of the year, quarter, month, week, day, hour, minute or second that holds a date."
+  },
+  {
+   "name": "IN_RANGE",
+   "href": "/docs/sdbql/functions/in_range",
+   "summary": "Tells whether a value lies between two bounds, each of which can be included or left out.",
+   "summary_html": "Tells whether a value lies between two bounds, each of which can be included or left out."
+  }
+ ],
+ "prev": {
+  "name": "DATE_NOW",
+  "href": "/docs/sdbql/functions/date_now"
+ },
+ "next": {
+  "name": "DATE_PARSE",
+  "href": "/docs/sdbql/functions/date_parse"
+ }
+}

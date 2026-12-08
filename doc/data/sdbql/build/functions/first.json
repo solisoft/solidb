@@ -1,0 +1,139 @@
+{
+ "name": "FIRST",
+ "slug": "first",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the first member of an array, or the value on the first row of a group.",
+ "summary_html": "Returns the first member of an array, or the value on the first row of a group.",
+ "signatures": [
+  {
+   "text": "FIRST(array)",
+   "html": "<span class=\"sg-fn\">FIRST</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The first member, or <code>null</code> when <code>array</code> is <code>null</code> or empty. As an aggregate, the value on the group's first row."
+ },
+ "description_html": "<p>Returns the member at position 0 of <code>array</code>. An empty array has no first member and gives <code>null</code>; so does <code>null</code> in place of the array, which makes <code>FIRST</code> safe on an attribute that may be missing.</p>\n<p>Its most common use is to take the one row of a subquery. A subquery is always an array, even when it returns a single row: <code>FIRST(FOR … LIMIT 1 RETURN doc)</code> gives the document itself, or <code>null</code> when nothing matched.</p>\n<p>As an aggregate, <code>COLLECT … AGGREGATE x = FIRST(expr)</code> keeps the value of <code>expr</code> on the first row of each group, <code>null</code> included. The first row is the first one that reaches <code>COLLECT</code>: reading a collection, that is the order of the keys, not the order of a date field. A <code>SORT</code> cannot be written before <code>COLLECT</code>, so to choose the order, loop over a sorted subquery, or let <a class=\"ref\" href=\"/docs/sdbql/functions/arg_min\"><code>ARG_MIN</code></a> pick the row with the smallest value of another field. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>FIRST(array)</code> and <code>array[0]</code> give the same member. The bracket syntax is described in <a href=\"/docs/sdbql/values\">Values and types</a>.</li><li>A text, a number or an object fails with <code>FIRST: argument must be an array</code>. For the first character of a text, use <a class=\"ref\" href=\"/docs/sdbql/functions/left\"><code>LEFT</code></a>.</li><li><code>null</code> comes back in three cases: <code>array</code> is <code>null</code>, it is empty, or its first member is <code>null</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/length\"><code>LENGTH</code></a> tells them apart.</li><li>The aggregate keeps a <code>null</code> when the first row holds one. <a class=\"ref\" href=\"/docs/sdbql/functions/any_value\"><code>ANY_VALUE</code></a> keeps the first value that is not <code>null</code>.</li><li>The aggregate takes one argument and no <code>ORDER BY</code>: <code>FIRST(o.total ORDER BY o.placed_at)</code> is refused with <code>The aggregate FIRST takes no ORDER BY (ARRAY_AGG, COLLECT_LIST and STRING_AGG do)</code>.</li><li>There is no window form: <code>FIRST(x) OVER (…)</code> fails with <code>Unknown window function: FIRST</code>. Use <a class=\"ref\" href=\"/docs/sdbql/functions/first_value\"><code>FIRST_VALUE</code></a>.</li><li>The aggregate form exists since 3.2.0.</li></ul>",
+ "examples": [
+  {
+   "title": "The first member, and what an empty array gives",
+   "text_html": "",
+   "query": "RETURN [FIRST([5, 1, 9]), FIRST([]), FIRST(null)]",
+   "bind": [],
+   "result": "[5, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One document out of a subquery",
+   "text_html": "<p>The latest order of each customer. Without <code>FIRST</code>, <code>latest</code> would be an array of one order. Farid has none: <code>FIRST</code> gives <code>null</code>, and reading an attribute of <code>null</code> gives <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  LET latest = FIRST(\n    FOR o IN orders FILTER o.customer == c._key SORT o.placed_at DESC LIMIT 1 RETURN o\n  )\n  RETURN { name: c.name, latest: latest._key, total: latest.total }",
+   "bind": [],
+   "result": "[\n  {\"latest\": \"o9\", \"name\": \"Ada Morel\", \"total\": 0.1},\n  {\"latest\": \"o10\", \"name\": \"Ben Okafor\", \"total\": 0.2},\n  {\"latest\": \"o5\", \"name\": \"Chloé Lefèvre\", \"total\": 47.6},\n  {\"latest\": \"o6\", \"name\": \"Dmitri Petrov\", \"total\": 8.9},\n  {\"latest\": \"o8\", \"name\": \"Emma Schmidt\", \"total\": 9.5},\n  {\"latest\": null, \"name\": \"Farid Haddad\", \"total\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "As an aggregate, the first row is the first one read",
+   "text_html": "<p>Orders are read in key order, and <code>\"o10\"</code> sorts before <code>\"o3\"</code>: for Ben, <code>FIRST</code> is not his earliest order. <code>ARG_MIN</code> picks the order with the smallest <code>placed_at</code>.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE first = FIRST(o._key), earliest = ARG_MIN(o._key, o.placed_at)\n  SORT customer\n  RETURN { customer, first, earliest }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"earliest\": \"o1\", \"first\": \"o1\"},\n  {\"customer\": \"ben\", \"earliest\": \"o3\", \"first\": \"o10\"},\n  {\"customer\": \"chloe\", \"earliest\": \"o4\", \"first\": \"o4\"},\n  {\"customer\": \"dmitri\", \"earliest\": \"o6\", \"first\": \"o6\"},\n  {\"customer\": \"emma\", \"earliest\": \"o7\", \"first\": \"o7\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Sort first, then group",
+   "text_html": "<p>Looping over a sorted subquery gives <code>FIRST</code> and <code>LAST</code> the order you chose: the status of each customer's first and latest order.</p>",
+   "query": "FOR o IN (FOR x IN orders SORT x.placed_at RETURN x)\n  COLLECT customer = o.customer\n  AGGREGATE first_status = FIRST(o.status), latest_status = LAST(o.status)\n  SORT customer\n  RETURN { customer, first_status, latest_status }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"first_status\": \"paid\", \"latest_status\": \"paid\"},\n  {\"customer\": \"ben\", \"first_status\": \"paid\", \"latest_status\": \"paid\"},\n  {\n    \"customer\": \"chloe\",\n    \"first_status\": \"cancelled\",\n    \"latest_status\": \"paid\"\n  },\n  {\n    \"customer\": \"dmitri\",\n    \"first_status\": \"pending\",\n    \"latest_status\": \"pending\"\n  },\n  {\"customer\": \"emma\", \"first_status\": \"paid\", \"latest_status\": \"shipped\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A text is not an array",
+   "text_html": "",
+   "query": "RETURN FIRST(\"abc\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FIRST: argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LAST",
+   "href": "/docs/sdbql/functions/last",
+   "summary": "Returns the last member of an array, or the value on the last row of a group.",
+   "summary_html": "Returns the last member of an array, or the value on the last row of a group."
+  },
+  {
+   "name": "NTH",
+   "href": "/docs/sdbql/functions/nth",
+   "summary": "Returns the member of an array at a position counted from 0, or from the end when negative.",
+   "summary_html": "Returns the member of an array at a position counted from 0, or from the end when negative."
+  },
+  {
+   "name": "TAKE",
+   "href": "/docs/sdbql/functions/take",
+   "summary": "Returns the first n members of an array.",
+   "summary_html": "Returns the first <code>n</code> members of an array."
+  },
+  {
+   "name": "ANY_VALUE",
+   "href": "/docs/sdbql/functions/any_value",
+   "summary": "Returns the first value of a group that is not null.",
+   "summary_html": "Returns the first value of a group that is not null."
+  },
+  {
+   "name": "ARG_MIN",
+   "href": "/docs/sdbql/functions/arg_min",
+   "summary": "Returns value from the row of the group where by is the smallest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the smallest."
+  }
+ ],
+ "prev": {
+  "name": "DROP",
+  "href": "/docs/sdbql/functions/drop"
+ },
+ "next": {
+  "name": "FLATTEN",
+  "href": "/docs/sdbql/functions/flatten"
+ }
+}

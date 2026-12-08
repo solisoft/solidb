@@ -1,0 +1,129 @@
+{
+ "name": "DEC_MUL",
+ "slug": "dec_mul",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function"
+ ],
+ "since": "3.2.0",
+ "summary": "Multiplies two or more decimals written as text, exactly, and returns the product as text.",
+ "summary_html": "Multiplies two or more decimals written as text, exactly, and returns the product as text.",
+ "signatures": [
+  {
+   "text": "DEC_MUL(a, b, …)",
+   "html": "<span class=\"sg-fn\">DEC_MUL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first decimal: text such as <code>\"19.90\"</code>, or an integer."
+  },
+  {
+   "name": "b",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to multiply by. Any number of further decimals may follow."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The product, as text. <code>null</code> when an argument is <code>null</code>."
+ },
+ "description_html": "<p>Returns the exact product of its arguments, as text. A decimal is written as text (<code>\"19.90\"</code>) or as an integer: a quantity can be passed as it is, a rate is written <code>\"0.2\"</code>, not <code>0.2</code>.</p>\n<p>The digits after the point add up: <code>\"19.90\"</code> times <code>\"0.2\"</code> has two digits plus one, <code>\"3.980\"</code>. Nothing is rounded, so a price times a rate usually has more decimals than the currency. Bring it back with <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a>, which also lets you choose how a half cent is rounded.</p>\n<p>Use it for a line total (price times quantity), a tax, a discount, a conversion. The operator <code>*</code> does the same on floats: <code>8.9 * 7</code> is <code>62.300000000000004</code>.</p>",
+ "notes_html": "<ul><li>A <code>null</code> argument makes the result <code>null</code>. The operator <code>*</code> reads <code>null</code> as <code>0</code> instead: <code>2 * null</code> is <code>0</code>.</li><li>A float is refused: <code>DEC_MUL(\"12.9\", 0.2)</code> fails. Write the rate as text. For a price stored as a float, <code>TO_STRING(doc.price)</code> gives its shortest decimal form. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li>A product equal to zero is <code>\"0\"</code>, whatever the scale of its operands: <code>DEC_MUL(\"0.00\", \"19.90\")</code> is <code>\"0\"</code>, not <code>\"0.0000\"</code>.</li><li>A decimal holds 28 significant digits. A product whose whole part is too large for that fails with <code>the result needs more than 28 significant digits</code>.</li><li>A product with more than 28 digits after the point is rounded to 28, half to even, without an error: <code>DEC_MUL(\"0.000000000000015\", \"0.00000000000001\")</code> is <code>\"0.0000000000000000000000000002\"</code>. Round intermediate results with <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> before the digits pile up.</li><li>To cut an amount into shares that add up to it, do not multiply by a ratio: use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_split\"><code>DEC_SPLIT</code></a>, which places the cents left over.</li></ul>",
+ "examples": [
+  {
+   "title": "Price times quantity, price times rate",
+   "text_html": "<p>An integer adds no decimals; a rate adds its own.</p>",
+   "query": "RETURN [DEC_MUL(\"19.90\", 3), DEC_MUL(\"19.90\", \"0.2\"), DEC_MUL(\"1.10\", \"1.10\")]",
+   "bind": [],
+   "result": "[\"59.70\", \"3.980\", \"1.2100\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An invoice to the cent",
+   "text_html": "<p>Three items at 19.90, then 20 % of tax rounded to cents, then the total.</p>",
+   "query": "LET net = DEC_MUL(\"19.90\", 3)\nLET tax = DEC_ROUND(DEC_MUL(net, \"0.20\"), 2)\nRETURN { net, tax, total: DEC_ADD(net, tax) }",
+   "bind": [],
+   "result": "{\"net\": \"59.70\", \"tax\": \"11.94\", \"total\": \"71.64\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The value of the stock, from prices stored as floats",
+   "text_html": "<p><code>price</code> is a float in <code>books</code>. <code>TO_STRING</code> gives the decimal that was typed, and the product is exact where <code>*</code> drifts.</p>",
+   "query": "FOR b IN books\n  FILTER b.stock > 0\n  SORT b.title\n  LIMIT 3\n  RETURN {\n    title: b.title,\n    price: b.price,\n    stock: b.stock,\n    as_float: b.price * b.stock,\n    exact: DEC_ROUND(DEC_MUL(TO_STRING(b.price), b.stock), 2)\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"as_float\": 62.300000000000004,\n    \"exact\": \"62.30\",\n    \"price\": 8.9,\n    \"stock\": 7,\n    \"title\": \"A Wizard of Earthsea\"\n  },\n  {\n    \"as_float\": 59.5,\n    \"exact\": \"59.50\",\n    \"price\": 11.9,\n    \"stock\": 5,\n    \"title\": \"Cosmos\"\n  },\n  {\n    \"as_float\": 180.6,\n    \"exact\": \"180.60\",\n    \"price\": 12.9,\n    \"stock\": 14,\n    \"title\": \"Dune\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A rate written as a float",
+   "text_html": "",
+   "query": "RETURN DEC_MUL(\"12.90\", 0.2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_MUL: 0.2 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(0.2) to take the float's shortest form",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_DIV",
+   "href": "/docs/sdbql/functions/dec_div",
+   "summary": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals.",
+   "summary_html": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals."
+  },
+  {
+   "name": "DEC_ROUND",
+   "href": "/docs/sdbql/functions/dec_round",
+   "summary": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given.",
+   "summary_html": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given."
+  },
+  {
+   "name": "DEC_ADD",
+   "href": "/docs/sdbql/functions/dec_add",
+   "summary": "Adds two or more decimals written as text, exactly, and returns the sum as text.",
+   "summary_html": "Adds two or more decimals written as text, exactly, and returns the sum as text."
+  },
+  {
+   "name": "DEC_SPLIT",
+   "href": "/docs/sdbql/functions/dec_split",
+   "summary": "Cuts an amount into parts that add up to it exactly, equal or in proportion to weights.",
+   "summary_html": "Cuts an amount into parts that add up to it exactly, equal or in proportion to weights."
+  },
+  {
+   "name": "PRODUCT",
+   "href": "/docs/sdbql/functions/product",
+   "summary": "Multiplies the numbers of an array together.",
+   "summary_html": "Multiplies the numbers of an array together."
+  }
+ ],
+ "prev": {
+  "name": "DEC_MIN",
+  "href": "/docs/sdbql/functions/dec_min"
+ },
+ "next": {
+  "name": "DEC_NEG",
+  "href": "/docs/sdbql/functions/dec_neg"
+ }
+}

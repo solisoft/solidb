@@ -1,0 +1,130 @@
+{
+ "name": "IS_PHONE",
+ "slug": "is_phone",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Tells whether a value is a valid phone number under its country's numbering plan.",
+ "summary_html": "Tells whether a value is a valid phone number under its country's numbering plan.",
+ "signatures": [
+  {
+   "text": "IS_PHONE(text, country?)",
+   "html": "<span class=\"sg-fn\">IS_PHONE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"country\">country</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The phone number as it was typed or stored."
+  },
+  {
+   "name": "country",
+   "type": "string",
+   "optional": true,
+   "default": "null",
+   "desc_html": "The ISO 3166 code (<code>\"FR\"</code>, <code>\"de\"</code>) of the country whose rules read a number written without <code>+</code>."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> for a valid number, <code>false</code> for anything else, <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>text</code> can be read as a phone number and that number is valid: its length and its first digits fit a range that the numbering plan of its country defines. The plans are those of libphonenumber. Spaces, dots, hyphens and parentheses are ignored.</p>\n<p>A number written with <code>+</code> and its country code is judged on its own. One written the national way (<code>01 42 68 53 00</code>) is <code>false</code> unless <code>country</code> says whose rules to apply. It is <code>true</code> exactly when <a class=\"ref\" href=\"/docs/sdbql/functions/normalize_phone\"><code>NORMALIZE_PHONE</code></a> returns a number for the same arguments.</p>\n<p>Valid is a statement about the plan, not about the line. Nothing is dialled or looked up: a valid number may be unassigned or out of service, and nothing says whether it is a mobile. To know that a number reaches someone, send it a code.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> gives <code>null</code>, not <code>false</code>. In a filter, <code>NOT IS_PHONE(c.phone)</code> keeps the documents without a phone, since <code>NOT null</code> is <code>true</code>, while <code>IS_PHONE(c.phone) == false</code> leaves them out.</li><li>A boolean, an array or an object gives <code>false</code>. A number is read as its digits, but cannot hold a <code>+</code> or a leading zero: keep phone numbers as text.</li><li>When <code>text</code> starts with <code>+</code>, <code>country</code> is not used.</li><li>The same national number can be valid in one country and not in another, or valid in two: <code>0612345678</code> is valid with <code>\"FR\"</code> and with <code>\"DE\"</code>, not with <code>\"ES\"</code>. A wrong hint gives a wrong answer.</li><li><code>country</code> is a two-letter ISO 3166 code in any case. An unknown one fails the query with <code>IS_PHONE: 'ZZ' is not a country code (ISO 3166, like \"FR\")</code>, even when <code>text</code> is <code>null</code>.</li><li>Short and emergency numbers (<code>112</code>, <code>3631</code>) are not valid phone numbers. Text longer than 250 bytes is <code>false</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A number with its country code",
+   "text_html": "",
+   "query": "RETURN IS_PHONE(\"+44 20 7946 0958\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Check the customers' numbers, with and without their country",
+   "text_html": "<p>Chloé's number has no <code>+</code>: it is valid only once her country reads it. Dmitri has no phone, and the answer for him is <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN {\n    key: c._key,\n    phone: c.phone,\n    alone: IS_PHONE(c.phone),\n    with_country: IS_PHONE(c.phone, c.country)\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"alone\": true,\n    \"key\": \"ada\",\n    \"phone\": \"+33 6 12 34 56 78\",\n    \"with_country\": true\n  },\n  {\n    \"alone\": true,\n    \"key\": \"ben\",\n    \"phone\": \"+49 30 901820\",\n    \"with_country\": true\n  },\n  {\n    \"alone\": false,\n    \"key\": \"chloe\",\n    \"phone\": \"01 42 68 53 00\",\n    \"with_country\": true\n  },\n  {\"alone\": null, \"key\": \"dmitri\", \"phone\": null, \"with_country\": null},\n  {\n    \"alone\": true,\n    \"key\": \"emma\",\n    \"phone\": \"+49 30 123456\",\n    \"with_country\": true\n  },\n  {\n    \"alone\": true,\n    \"key\": \"farid\",\n    \"phone\": \"+33 1 44 55 66 77\",\n    \"with_country\": true\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "List the numbers to fix, not the missing ones",
+   "text_html": "<p>Comparing with <code>false</code> returns only the numbers that are there and not valid. <code>NOT IS_PHONE(c.phone)</code> would return Dmitri as well.</p>",
+   "query": "FOR c IN customers\n  FILTER IS_PHONE(c.phone) == false\n  RETURN { name: c.name, phone: c.phone, country: c.country }",
+   "bind": [],
+   "result": "[\n  {\"country\": \"FR\", \"name\": \"Chloé Lefèvre\", \"phone\": \"01 42 68 53 00\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Valid means it fits the numbering plan",
+   "text_html": "",
+   "query": "RETURN {\n  too_short: IS_PHONE(\"+33 6 12 34 56\"),\n  no_such_prefix: IS_PHONE(\"+33 0 12 34 56 78\"),\n  emergency: IS_PHONE(\"112\", \"FR\"),\n  not_a_number: IS_PHONE(\"call me\"),\n  fits_the_plan: IS_PHONE(\"+33 6 12 34 56 78\")\n}",
+   "bind": [],
+   "result": "{\n  \"emergency\": false,\n  \"fits_the_plan\": true,\n  \"no_such_prefix\": false,\n  \"not_a_number\": false,\n  \"too_short\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The country decides for a national number",
+   "text_html": "",
+   "query": "RETURN {\n  none: IS_PHONE(\"0612345678\"),\n  france: IS_PHONE(\"0612345678\", \"FR\"),\n  germany: IS_PHONE(\"0612345678\", \"DE\"),\n  spain: IS_PHONE(\"0612345678\", \"ES\")\n}",
+   "bind": [],
+   "result": "{\"france\": true, \"germany\": true, \"none\": false, \"spain\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "NORMALIZE_PHONE",
+   "href": "/docs/sdbql/functions/normalize_phone",
+   "summary": "Rewrites a phone number in one standard form, E.164 by default, or returns null when it is not a valid number.",
+   "summary_html": "Rewrites a phone number in one standard form, E.164 by default, or returns <code>null</code> when it is not a valid number."
+  },
+  {
+   "name": "PHONE_COUNTRY",
+   "href": "/docs/sdbql/functions/phone_country",
+   "summary": "Returns the ISO code of the country a valid phone number belongs to.",
+   "summary_html": "Returns the ISO code of the country a valid phone number belongs to."
+  },
+  {
+   "name": "IS_EMAIL",
+   "href": "/docs/sdbql/functions/is_email",
+   "summary": "Tells whether a value is text shaped like an email address.",
+   "summary_html": "Tells whether a value is text shaped like an email address."
+  }
+ ],
+ "prev": {
+  "name": "IS_NIR",
+  "href": "/docs/sdbql/functions/is_nir"
+ },
+ "next": {
+  "name": "IS_POSTCODE",
+  "href": "/docs/sdbql/functions/is_postcode"
+ }
+}

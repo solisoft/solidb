@@ -1,0 +1,135 @@
+name = "DEC_FORMAT"
+category = "decimal"
+signature = "DEC_FORMAT(decimal, decimals?, locale?, mode?)"
+summary = "Writes a decimal kept as text for display: rounded to a number of decimals, with thousands grouped."
+since = "3.3.0"
+see_also = ["NUMBER_FORMAT", "DEC_ROUND", "DEC_SUM", "CONCAT"]
+
+description = '''
+Returns `decimal` as text made for reading: rounded to `decimals` digits after the separator, two when you give none, and with its digits grouped by three. `decimal` is a decimal written as text (`"12345.6"`) or an integer. The text is built from the digits of the decimal, never through a float, so an amount of any size keeps every digit.
+
+The rounding is the one of [[DEC_ROUND]]: half to even by default, or the `mode` you name. The grouping is the one of [[NUMBER_FORMAT]], with the same `locale`: a language tag from the table below, or an object `{decimal, thousands}` holding the two separators you want.
+
+| Locale | Between thousands | Before the decimals |
+|--------|-------------------|---------------------|
+| `"en"` | comma | point |
+| `"fr"` | narrow no-break space | comma |
+| `"de"`, `"es"`, `"it"`, `"nl"`, `"pt"` | point | comma |
+| `"de-CH"` | apostrophe `’` | point |
+
+Use it as the last step, when an amount leaves the query for a page or a report: the result is for people and can no longer be added or compared. [[NUMBER_FORMAT]] also accepts a decimal as text, but it writes no decimals unless asked, and it rounds a half away from zero with no other choice. `DEC_FORMAT` defaults to the two decimals of money and lets you pick the rounding an invoice requires.
+'''
+
+notes = '''
+- `null` for `decimal` gives `null`. A `null` `decimals`, `locale` or `mode` means its default.
+- A float is refused: `DEC_FORMAT(1234.5)` fails. To format a number, use [[NUMBER_FORMAT]]. [[DEC_ADD]] lists the spellings read as a decimal.
+- `decimals` is an integer from 0 to 20. From 21 to 28 the query fails with `NUMBER_FORMAT: decimals must be an integer from 0 to 20`, and beyond with `DEC_FORMAT: the scale must be an integer from 0 to 28 (digits after the point)`.
+- A mistake in `locale` is reported under the name of [[NUMBER_FORMAT]], which does the grouping: `NUMBER_FORMAT: unknown locale 'xx' (known: en, fr, de, es, it, nl, pt, de-CH; or pass {decimal, thousands})`.
+- Tags are not case-sensitive, and a tag with a region that the table does not list falls back to its language: `"fr-CA"` formats as `"fr"`. In the object form a missing key keeps its default, `.` for `decimal` and `,` for `thousands`; `{thousands: ""}` removes the grouping.
+- `mode` is one of `"half_even"` (or `"bankers"`), `"half_up"`, `"half_down"`, `"up"`, `"down"` (or `"trunc"`), `"ceil"` (or `"ceiling"`) and `"floor"`. It comes fourth: pass `null` as `locale` to keep the English separators.
+- A value that rounds to zero loses its minus sign: `DEC_FORMAT("-0.001")` is `"0.00"`.
+- French groups thousands with the narrow no-break space (U+202F), which is not equal to an ordinary space when texts are compared.
+- Only digits and separators are written. Add the currency with [[CONCAT]].
+'''
+
+[[params]]
+name = "decimal"
+type = "string | number"
+desc = "The decimal to write: text such as `\"12345.60\"`, or an integer."
+
+[[params]]
+name = "decimals"
+type = "number"
+optional = true
+default = "2"
+desc = "How many digits to write after the decimal separator, from 0 to 20. Missing digits are filled with zeros."
+
+[[params]]
+name = "locale"
+type = "string | object"
+optional = true
+default = '"en"'
+desc = "A language tag from the table, or an object `{decimal, thousands}` with the two separators."
+
+[[params]]
+name = "mode"
+type = "string"
+optional = true
+default = '"half_even"'
+desc = "How to round to `decimals`: one of the modes of [[DEC_ROUND]]."
+
+[returns]
+type = "string | null"
+desc = "The formatted decimal. `null` when `decimal` is `null`."
+
+[[examples]]
+title = "Two decimals and grouped thousands"
+query = '''
+RETURN DEC_FORMAT("12345.6")
+'''
+result = '''
+"12,345.60"
+'''
+
+[[examples]]
+title = "Other locales, separators of your own, no decimals"
+text = "French, German, Swiss German, then an object with a plain space between thousands, then the amount rounded to a whole number."
+query = '''
+RETURN [
+  DEC_FORMAT("1234567.891", 2, "fr"),
+  DEC_FORMAT("1234567.891", 2, "de"),
+  DEC_FORMAT("1234567.891", 2, "de-CH"),
+  DEC_FORMAT("1234567.891", 2, {decimal: ",", thousands: " "}),
+  DEC_FORMAT("1234567.891", 0)
+]
+'''
+result = '''
+[
+  "1 234 567,89",
+  "1.234.567,89",
+  "1’234’567.89",
+  "1 234 567,89",
+  "1,234,568"
+]
+'''
+
+[[examples]]
+title = "Revenue per store, ready for a French report"
+text = "The exact total from [[DEC_SUM]], then its display form with the currency added."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store AGGREGATE revenue = DEC_SUM(o.amount)
+  SORT store
+  RETURN { store, revenue, display: CONCAT(DEC_FORMAT(revenue, 2, "fr"), " €") }
+'''
+result = '''
+[
+  {"display": "56,90 €", "revenue": "56.90", "store": "berlin"},
+  {"display": "46,30 €", "revenue": "46.30", "store": "lyon"},
+  {"display": "8,90 €", "revenue": "8.90", "store": "madrid"},
+  {"display": "64,20 €", "revenue": "64.20", "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "Half a cent: DEC_FORMAT and NUMBER_FORMAT"
+text = "`DEC_FORMAT` rounds a tie to the even digit unless a mode is given, and writes two decimals by default. `NUMBER_FORMAT` rounds a tie away from zero, and writes no decimals by default."
+query = '''
+RETURN {
+  dec_format: [DEC_FORMAT("1234.565"), DEC_FORMAT("1234.565", 2, null, "half_up")],
+  number_format: [NUMBER_FORMAT("1234.565"), NUMBER_FORMAT("1234.565", 2)]
+}
+'''
+result = '''
+{
+  "dec_format": ["1,234.56", "1,234.57"],
+  "number_format": ["1,235", "1,234.57"]
+}
+'''
+
+[[examples]]
+title = "A float is refused"
+query = '''
+RETURN DEC_FORMAT(1234.5)
+'''
+error = "Query execution error: DEC_FORMAT: 1234.5 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(1234.5) to take the float's shortest form"

@@ -1,0 +1,139 @@
+{
+ "name": "APPLY",
+ "slug": "apply",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Calls a function chosen by name, with its arguments given as one array.",
+ "summary_html": "Calls a function chosen by name, with its arguments given as one array.",
+ "signatures": [
+  {
+   "text": "APPLY(name, args?)",
+   "html": "<span class=\"sg-fn\">APPLY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"name\">name</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"args\">args</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "name",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the function to call, in any case."
+  },
+  {
+   "name": "args",
+   "type": "array",
+   "optional": true,
+   "default": "[]",
+   "desc_html": "The arguments, in order. Left out, the function is called with none."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "Whatever the function called returns."
+ },
+ "description_html": "<p>Calls the function called <code>name</code> with the elements of <code>args</code> as its arguments, and returns what that function returns. <code>APPLY(\"SUBSTRING\", [\"hello\", 0, 2])</code> is <code>SUBSTRING(\"hello\", 0, 2)</code>. The name is not case-sensitive.</p>\n<p>It serves two needs. Either the function is decided when the query runs: its name comes from a bind variable, a document, a list. Or the arguments are: an array whose length you do not know is spread into a function that takes any number of arguments, as in <code>APPLY(\"MERGE\", objects)</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/call\"><code>CALL</code></a> does the same with the arguments written one after the other.</p>\n<p>Only functions that are called with values can be reached this way. Those that take a function, such as <a class=\"ref\" href=\"/docs/sdbql/functions/map\"><code>MAP</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/filter\"><code>FILTER</code></a>, cannot: a <a href=\"/docs/sdbql/lambdas\">lambda</a> is not a value and cannot be put in <code>args</code>. Neither can window functions.</p>",
+ "notes_html": "<ul><li><code>args</code> is the list of arguments, so an argument that is itself an array must be wrapped: <code>APPLY(\"SUM\", [[1, 2, 3]])</code>.</li><li>An <code>args</code> that is not an array is ignored and the function is called with no arguments: <code>APPLY(\"UPPER\", \"dune\")</code> fails with <code>UPPER requires 1 argument(s)</code>.</li><li>Every argument is evaluated before the call. <code>IF</code> and <code>COALESCE</code> written directly evaluate only the branch they need; through <code>APPLY</code> all of them are computed.</li><li>Functions that change the state of the server are refused: <code>CREATE_VIEW</code>, <code>DROP_VIEW</code>, <code>CREATE_GRAPH</code>, <code>DROP_GRAPH</code>, and <code>ROW_POLICY</code> when it sets a policy. The message is <code>APPLY/CALL cannot invoke DROP_VIEW, which changes server state; call it directly</code>.</li><li>When <code>name</code> is anything but text written in the query (a variable, a bind variable, an expression), the server cannot know in advance what will run and treats the whole query as a write: it then needs write permission on the database.</li><li><code>name</code> must be text: <code>null</code> or a number fails with <code>APPLY: name must be a string</code>. A name that is not a function fails with <code>Unknown function: NOPE</code>.</li><li><code>APPLY</code> and <code>CALL</code> can call each other up to 8 levels deep; past that the query fails with <code>APPLY/CALL recursion limit (8)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A call written as data",
+   "text_html": "",
+   "query": "RETURN APPLY(\"SUBSTRING\", [\"hello world\", 0, 5])",
+   "bind": [],
+   "result": "\"hello\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Spread an array into a function that takes any number of arguments",
+   "text_html": "<p><code>MERGE</code> takes its objects one by one. <code>APPLY</code> hands it a list of any length; later objects win.</p>",
+   "query": "LET layers = [{ theme: \"light\", lang: \"en\" }, { lang: \"fr\" }, { beta: true }]\nRETURN APPLY(\"MERGE\", layers)",
+   "bind": [],
+   "result": "{\"beta\": true, \"lang\": \"fr\", \"theme\": \"light\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A statistic chosen by the caller",
+   "text_html": "<p>The name comes in as a bind variable. <code>totals</code> is one argument, an array, hence the brackets around it.</p>",
+   "query": "LET totals = (FOR o IN orders FILTER o.status == \"paid\" RETURN o.total)\nRETURN APPLY(@stat, [totals])",
+   "bind": [
+    {
+     "name": "stat",
+     "value": "\"MEDIAN\""
+    }
+   ],
+   "result": "23.6",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Arguments that are not in an array",
+   "text_html": "<p>The text is not a list of arguments, so <code>UPPER</code> receives none.</p>",
+   "query": "RETURN APPLY(\"UPPER\", \"dune\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UPPER requires 1 argument(s)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A function that changes the server",
+   "text_html": "",
+   "query": "RETURN APPLY(\"DROP_VIEW\", [\"recent_orders\"])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: APPLY/CALL cannot invoke DROP_VIEW, which changes server state; call it directly",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CALL",
+   "href": "/docs/sdbql/functions/call",
+   "summary": "Calls a function chosen by name, with the arguments that follow the name.",
+   "summary_html": "Calls a function chosen by name, with the arguments that follow the name."
+  },
+  {
+   "name": "MAP",
+   "href": "/docs/sdbql/functions/map",
+   "summary": "Returns a new array holding the result of a function for each element of an array.",
+   "summary_html": "Returns a new array holding the result of a function for each element of an array."
+  },
+  {
+   "name": "TRY",
+   "href": "/docs/sdbql/functions/try",
+   "summary": "Evaluates an expression and returns fallback, or null, when it fails, instead of stopping the query.",
+   "summary_html": "Evaluates an expression and returns <code>fallback</code>, or null, when it fails, instead of stopping the query."
+  },
+  {
+   "name": "IF",
+   "href": "/docs/sdbql/functions/if",
+   "summary": "Returns then when the condition is true and otherwise when it is not, evaluating only the branch it returns.",
+   "summary_html": "Returns <code>then</code> when the condition is true and <code>otherwise</code> when it is not, evaluating only the branch it returns."
+  }
+ ],
+ "prev": {
+  "name": "ANY",
+  "href": "/docs/sdbql/functions/any"
+ },
+ "next": {
+  "name": "CALL",
+  "href": "/docs/sdbql/functions/call"
+ }
+}

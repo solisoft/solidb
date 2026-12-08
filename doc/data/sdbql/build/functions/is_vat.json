@@ -1,0 +1,146 @@
+{
+ "name": "IS_VAT",
+ "slug": "is_vat",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value is a well-formed VAT number of a country of the European Union, or of the United Kingdom.",
+ "summary_html": "Tells whether a value is a well-formed VAT number of a country of the European Union, or of the United Kingdom.",
+ "signatures": [
+  {
+   "text": "IS_VAT(value, country?)",
+   "html": "<span class=\"sg-fn\">IS_VAT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"country\">country</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be a VAT number."
+  },
+  {
+   "name": "country",
+   "type": "string",
+   "optional": true,
+   "default": "null",
+   "desc_html": "A two-letter code, such as <code>\"FR\"</code>: the country the number must belong to. Its code in front of the number is then optional."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is text holding a VAT number of a known country, in that country's shape and with the right check digits where it has some; <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is a VAT identification number as it is written on an invoice: the two letters of a country, then the number in the shape that country gives it. The 27 member states of the European Union are known, with <code>XI</code> for Northern Ireland and <code>GB</code>. Greece is <code>EL</code>, as on its numbers, and <code>GR</code> is accepted too. Spaces, dots and dashes are ignored and letters may be in either case, so <code>FR 40 303 265 045</code> and <code>BE 0428.759.497</code> are tested as they are typed.</p>\n<p>With a <code>country</code>, the number must be one of that country, and the code in front becomes optional: <code>IS_VAT(\"40303265045\", \"FR\")</code> is <code>true</code>. Use it when the country is stored in a field of its own.</p>\n<p>For most countries the number holds check digits, and they are verified: a mistyped digit gives <code>false</code>. For the countries below, only the length and the place of the letters are checked, so any number of the right shape passes.</p>\n<table><thead><tr><th>Code</th><th>Country</th><th>What is checked</th></tr></thead><tbody><tr><td><code>BG</code></td><td>Bulgaria</td><td>9 or 10 digits</td></tr><tr><td><code>CY</code></td><td>Cyprus</td><td>8 digits and a letter</td></tr><tr><td><code>CZ</code></td><td>Czechia</td><td>8 to 10 digits</td></tr><tr><td><code>LT</code></td><td>Lithuania</td><td>9 or 12 digits</td></tr><tr><td><code>LV</code></td><td>Latvia</td><td>11 digits</td></tr><tr><td><code>GB</code>, <code>XI</code></td><td>United Kingdom, Northern Ireland</td><td>9 or 12 digits, or <code>GD</code> or <code>HA</code> and 3 digits</td></tr></tbody></table>\n<p>In no case is a register consulted: a number that passes may never have been issued, or may no longer be valid. Only a register tells, VIES for the European Union.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object gives <code>false</code>, never an error. A number is not read as its digits: <code>IS_VAT(40303265045, \"FR\")</code> is <code>false</code>. Keep VAT numbers as text.</li><li>Without <code>country</code> the code is required: <code>IS_VAT(\"40303265045\")</code> is <code>false</code>. With <code>country</code>, the code of another country in front gives <code>false</code>.</li><li>A <code>country</code> that is not one of the known codes (<code>\"US\"</code>, <code>\"France\"</code>, an empty text) gives <code>false</code>, not an error, and a <code>null</code> one is as none. A <code>country</code> that is not text fails the query: <code>IS_VAT: the country is a two-letter code, like \"FR\"</code>.</li><li>Only white space, <code>.</code> and <code>-</code> are removed. A label in front (<code>VAT FR40303265045</code>), a <code>/</code> or a <code>_</code> gives <code>false</code>.</li><li>The value is not changed. To store one spelling: <code>UPPER(REGEX_REPLACE(vat, \"[ .-]\", \"\"))</code>.</li><li>For France the two-character key is checked against the nine digits that follow, the SIREN. The SIREN's own check digit is not: <code>FR47732829321</code> passes although <code>732829321</code> is not a SIREN. Test both when it matters, with <a class=\"ref\" href=\"/docs/sdbql/functions/is_siren\"><code>IS_SIREN</code></a> on the last nine characters.</li><li>Numbers from outside the list give <code>false</code>: a Swiss <code>CHE-123.456.788</code>, a Norwegian <code>NO974760673MVA</code>, and the <code>EU…</code> numbers of the one-stop shop.</li><li>It takes one or two arguments; otherwise the query fails with <code>IS_VAT requires 1-2 arguments: value, [country]</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one VAT number, typed in groups",
+   "text_html": "",
+   "query": "RETURN IS_VAT(\"FR 40 303 265 045\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers whose VAT number does not fit their country",
+   "text_html": "<p>The numbers are written in the query, by customer key; the country is the customer's. Ben's has no code in front and passes. Chloé's key is wrong, Emma lives in Germany and gave a French number, and Farid gave none.</p>",
+   "query": "LET vat = {\n  ada: \"FR 40 303 265 045\",\n  ben: \"136695976\",\n  chloe: \"FR41303265045\",\n  dmitri: \"ESB58378431\",\n  emma: \"FR23334175221\"\n}\nFOR c IN customers\n  FILTER NOT IS_VAT(vat[c._key], c.country)\n  SORT c._key\n  RETURN { customer: c._key, country: c.country, vat: vat[c._key] }",
+   "bind": [],
+   "result": "[\n  {\"country\": \"FR\", \"customer\": \"chloe\", \"vat\": \"FR41303265045\"},\n  {\"country\": \"DE\", \"customer\": \"emma\", \"vat\": \"FR23334175221\"},\n  {\"country\": \"FR\", \"customer\": \"farid\", \"vat\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Why a number is refused",
+   "text_html": "",
+   "query": "RETURN {\n  wrong_key: IS_VAT(\"FR41303265045\"),\n  no_country_code: IS_VAT(\"40303265045\"),\n  another_country: IS_VAT(\"DE136695976\", \"FR\"),\n  not_in_the_list: IS_VAT(\"CHE-123.456.788\"),\n  with_label: IS_VAT(\"VAT FR40303265045\"),\n  as_a_number: IS_VAT(40303265045, \"FR\")\n}",
+   "bind": [],
+   "result": "{\n  \"another_country\": false,\n  \"as_a_number\": false,\n  \"no_country_code\": false,\n  \"not_in_the_list\": false,\n  \"with_label\": false,\n  \"wrong_key\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Check digits for Germany, the shape alone for the United Kingdom",
+   "text_html": "<p>The last digit of each number is raised by one. The German number stops passing; the British one still does.</p>",
+   "query": "RETURN {\n  germany: IS_VAT(\"DE136695976\"),\n  germany_one_digit_off: IS_VAT(\"DE136695977\"),\n  united_kingdom: IS_VAT(\"GB999999973\"),\n  united_kingdom_one_digit_off: IS_VAT(\"GB999999974\")\n}",
+   "bind": [],
+   "result": "{\n  \"germany\": true,\n  \"germany_one_digit_off\": false,\n  \"united_kingdom\": true,\n  \"united_kingdom_one_digit_off\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A country that is not text",
+   "text_html": "",
+   "query": "RETURN IS_VAT(\"FR40303265045\", 33)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: IS_VAT: the country is a two-letter code, like \"FR\"",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_SIREN",
+   "href": "/docs/sdbql/functions/is_siren",
+   "summary": "Tells whether a value is a well-formed SIREN, the nine-digit number of a French company.",
+   "summary_html": "Tells whether a value is a well-formed SIREN, the nine-digit number of a French company."
+  },
+  {
+   "name": "IS_SIRET",
+   "href": "/docs/sdbql/functions/is_siret",
+   "summary": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment.",
+   "summary_html": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment."
+  },
+  {
+   "name": "IS_IBAN",
+   "href": "/docs/sdbql/functions/is_iban",
+   "summary": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum.",
+   "summary_html": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum."
+  },
+  {
+   "name": "IS_BIC",
+   "href": "/docs/sdbql/functions/is_bic",
+   "summary": "Tells whether a value is a well-formed BIC, the SWIFT code of a bank: 8 or 11 characters around a country code.",
+   "summary_html": "Tells whether a value is a well-formed BIC, the SWIFT code of a bank: 8 or 11 characters around a country code."
+  },
+  {
+   "name": "LUHN",
+   "href": "/docs/sdbql/functions/luhn",
+   "summary": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers.",
+   "summary_html": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers."
+  },
+  {
+   "name": "REGEX_REPLACE",
+   "href": "/docs/sdbql/functions/regex_replace",
+   "summary": "Replaces every match of a regular expression in a text.",
+   "summary_html": "Replaces every match of a regular expression in a text."
+  }
+ ],
+ "prev": {
+  "name": "IS_UUID",
+  "href": "/docs/sdbql/functions/is_uuid"
+ },
+ "next": {
+  "name": "LUHN",
+  "href": "/docs/sdbql/functions/luhn"
+ }
+}

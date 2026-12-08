@@ -1,0 +1,116 @@
+name = "REMOVE_VALUE"
+category = "array"
+signature = "REMOVE_VALUE(array, value, limit?)"
+summary = "Returns an array without the members equal to a value: all of them, or only the first few."
+see_also = ["REMOVE_VALUES", "REMOVE_NTH", "MINUS", "PUSH", "COMPACT"]
+
+description = '''
+Returns a new array holding the members of `array` that do not equal `value`, in their original order. Every occurrence is removed.
+
+With `limit`, only the first `limit` occurrences are removed, counted from the start of the array; later ones stay. `REMOVE_VALUE(array, value, 1)` removes one copy.
+
+`value` is one value, compared as a whole: an array given as `value` removes the members that are that very array, not the members it lists. To remove any of several values in one call, use [[REMOVE_VALUES]], which takes a list and has no `limit`.
+'''
+
+notes = '''
+- `null` for `array` gives `null`. A text or any other value fails with `REMOVE_VALUE: first argument must be an array`.
+- A value that is not in the array removes nothing, without an error.
+- Members are compared whole, with their type: `1` equals `1.0`, but `1` does not equal `"1"` and `"a"` does not equal `"A"`. Objects and arrays are equal when their contents are. `null` is a value like another: `REMOVE_VALUE(a, null)` removes the `null` members, as [[COMPACT]] does.
+- `limit` must be a whole number: a fraction or a text fails with `REMOVE_VALUE: limit must be an integer`. `null` means no limit. Zero or a negative number removes nothing.
+- It takes two or three arguments: `REMOVE_VALUE requires 2-3 arguments: array, value, [limit]`.
+- `REMOVE_VALUE` changes nothing that is stored: write the result back with [[update]] to keep it.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to remove from."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to remove. Compared as a whole with each member."
+
+[[params]]
+name = "limit"
+type = "number"
+optional = true
+desc = "The most occurrences to remove, from the start. Left out or `null`: all of them."
+
+[returns]
+type = "array | null"
+desc = "A new array without the removed members. `null` when `array` is `null`."
+
+[[examples]]
+title = "Every occurrence"
+query = '''
+RETURN REMOVE_VALUE([1, 2, 1, 3, 1], 1)
+'''
+result = '''
+[2, 3]
+'''
+
+[[examples]]
+title = "Only the first one, or the first two"
+text = "A limit of zero removes nothing."
+query = '''
+RETURN [
+  REMOVE_VALUE([1, 2, 1, 3, 1], 1, 1),
+  REMOVE_VALUE([1, 2, 1, 3, 1], 1, 2),
+  REMOVE_VALUE([1, 2, 1, 3, 1], 1, 0)
+]
+'''
+result = '''
+[[2, 1, 3, 1], [2, 3, 1], [1, 2, 1, 3, 1]]
+'''
+
+[[examples]]
+title = "Store the result: unsubscribe everyone from the newsletter"
+query = '''
+FOR c IN customers
+  FILTER "newsletter" IN c.tags
+  UPDATE c WITH { tags: REMOVE_VALUE(c.tags, "newsletter") } IN customers
+  RETURN { name: NEW.name, before: OLD.tags, after: NEW.tags }
+'''
+result = '''
+[
+  {"after": ["vip"], "before": ["vip", "newsletter"], "name": "Ada Morel"},
+  {"after": [], "before": ["newsletter"], "name": "Ben Okafor"},
+  {
+    "after": ["student"],
+    "before": ["newsletter", "student"],
+    "name": "Emma Schmidt"
+  }
+]
+'''
+
+[[examples]]
+title = "Compared as a whole, with its type"
+text = "The text `\"1\"` is not the number `1`. An array as `value` matches the member that is that array. `null` is a value like another."
+query = '''
+RETURN [
+  REMOVE_VALUE([1, "1", 1.0], 1),
+  REMOVE_VALUE([[1, 2], 3], [1, 2]),
+  REMOVE_VALUE([1, null, 2], null)
+]
+'''
+result = '''
+[["1"], [3], [1, 2]]
+'''
+
+[[examples]]
+title = "Nothing to remove"
+text = "A `null` array stays `null`; an absent value leaves the array as it is."
+query = '''
+RETURN [REMOVE_VALUE(null, 1), REMOVE_VALUE([], 1), REMOVE_VALUE([1, 2], 9)]
+'''
+result = '''
+[null, [], [1, 2]]
+'''
+
+[[examples]]
+title = "The limit must be a whole number"
+query = '''
+RETURN REMOVE_VALUE([1, 2, 1], 1, "1")
+'''
+error = "Query execution error: REMOVE_VALUE: limit must be an integer"

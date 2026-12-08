@@ -1,0 +1,91 @@
+name = "MIN_IF"
+category = "aggregate"
+signature = "MIN_IF(value, condition)"
+summary = "Returns the smallest `value` among the rows of a group where a condition is truthy."
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["MIN", "MAX_IF", "ARG_MIN", "COUNT_IF"]
+
+description = '''
+In `COLLECT … AGGREGATE low = MIN_IF(value, condition)`, returns the smallest `value` among the rows of the group whose `condition` is truthy, as [[MIN]] would over those rows alone. `null` values are skipped; the result is `null` when no row passes or every value that passes is `null`.
+
+Values are compared in the type order of [[sort]], so any kind of value works: numbers, ISO 8601 dates as text, texts. Mixed kinds follow that order: a number is smaller than a text.
+
+A typical use is the earliest date of an event of one kind per group, next to other figures, in one `COLLECT`. To get another field of that row, use [[ARG_MIN]] with a condition folded into `by` (`ARG_MIN(o._key, o.status == "paid" ? o.placed_at : null)`). See [[collect]].
+'''
+
+notes = '''
+- `MIN_IF` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: MIN_IF`, and there is no window form.
+- It takes exactly two arguments, both read on every row: one alone is refused with `The aggregate MIN_IF takes two arguments`.
+- The value is returned as it is stored, not converted: the smallest of `"9"` and `"10"` as text is `"10"`.
+- `MIN(condition ? value : null)` gives the same result. PostgreSQL writes it `MIN(value) FILTER (WHERE condition)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to compare, read on each row. `null` is skipped."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Read on the same row. The row is considered when it is truthy."
+
+[returns]
+type = "any"
+desc = "The smallest value that passes, as stored. `null` when there is none."
+
+[[examples]]
+title = "Each customer's first paid order and smallest paid amount"
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE first_paid = MIN_IF(o.placed_at, o.status == "paid"),
+            smallest_paid = MIN_IF(o.total, o.status == "paid")
+  SORT customer
+  RETURN { customer, first_paid, smallest_paid }
+'''
+result = '''
+[
+  {
+    "customer": "ada",
+    "first_paid": "2024-11-04T10:12:00Z",
+    "smallest_paid": 0.1
+  },
+  {
+    "customer": "ben",
+    "first_paid": "2024-11-05T09:03:00Z",
+    "smallest_paid": 0.2
+  },
+  {
+    "customer": "chloe",
+    "first_paid": "2024-11-21T12:00:00Z",
+    "smallest_paid": 47.6
+  },
+  {"customer": "dmitri", "first_paid": null, "smallest_paid": null},
+  {
+    "customer": "emma",
+    "first_paid": "2024-12-02T14:55:00Z",
+    "smallest_paid": 25.8
+  }
+]
+'''
+
+[[examples]]
+title = "Values of different kinds"
+text = "A number sorts before a text, and a text before an array."
+query = '''
+FOR r IN [{ x: "b" }, { x: 2 }, { x: [1] }, { x: null }, { x: -5, skip: true }]
+  COLLECT AGGREGATE low = MIN_IF(r.x, !r.skip)
+  RETURN low
+'''
+result = '''
+[2]
+'''
+
+[[examples]]
+title = "Not a function"
+query = '''
+RETURN MIN_IF([3, 1], [true, true])
+'''
+error = "Query execution error: Unknown function: MIN_IF"

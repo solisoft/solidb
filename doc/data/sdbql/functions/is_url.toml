@@ -1,0 +1,108 @@
+name = "IS_URL"
+category = "validation"
+signature = "IS_URL(value)"
+summary = "Tells whether a value is text that looks like an `http://` or `https://` link."
+see_also = ["PARSE_URL", "IS_EMAIL", "QUERY_STRING", "ENCODE_URI_COMPONENT", "REGEX_TEST"]
+
+description = '''
+Returns `true` when `value` is a string that starts with `http://` or `https://`, goes on with at least two more characters, and holds no white space after them. Everything else gives `false`, `null` and numbers included.
+
+It is a loose check of the shape, made with one pattern. It does not read the host, the port or the path, and it does not fetch anything: `https://999.999.999.999/` passes, and so does a link to a page that does not exist. Only the two web schemes pass, written in lower case: `ftp://…`, `mailto:…` and `HTTPS://…` are `false`.
+
+Use it to tell a web link from free text in a field. When you need to know that the text is a well-formed URL, or need its parts, call [[PARSE_URL]]: it returns `null` for what a URL parser refuses, accepts any scheme, and gives the host back.
+'''
+
+notes = '''
+- `null`, a number, a boolean, an array or an object gives `false`, never an error. `FILTER NOT IS_URL(d.website)` therefore also returns the documents where the field is `null` or missing.
+- The pattern is `^https?://[^\s/$.?#].[^\s]*$`: after the scheme, one character that is not white space, `/`, `$`, `.`, `?` or `#`, then any one character, then no white space to the end.
+- Because of that "any one character", a host of a single letter is refused (`http://a` is `false`) and a space right after the first character of the host passes (`https://x y` is `true`).
+- The text is tested as it stands: a space before or after it gives `false`. A relative link (`/books/dune`), a link without scheme (`example.com`) and a scheme-relative one (`//example.com/x`) are `false`.
+- Called with no argument it returns `false`. Arguments after the first are ignored.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be a URL."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is a string with the shape of a web link, `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Check one link"
+query = '''
+RETURN IS_URL("https://example.com/books?id=4")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Rows whose website is not a link"
+text = "The rows are written in the query; a collection works the same way. The `null` comes back with the malformed value."
+query = '''
+LET shops = [
+  { name: "Lyon Bellecour", website: "https://shop.example/lyon" },
+  { name: "Paris Marais", website: "shop.example/paris" },
+  { name: "Berlin Mitte", website: null }
+]
+FOR s IN shops
+  FILTER NOT IS_URL(s.website)
+  RETURN s
+'''
+result = '''
+[
+  {"name": "Paris Marais", "website": "shop.example/paris"},
+  {"name": "Berlin Mitte", "website": null}
+]
+'''
+
+[[examples]]
+title = "Only http and https, in lower case, without spaces"
+query = '''
+FOR u IN [
+  "http://localhost:8080",
+  "HTTPS://EXAMPLE.COM",
+  "ftp://example.com/file.zip",
+  "example.com",
+  "https://example.com/a b",
+  " https://example.com"
+]
+  RETURN { url: u, ok: IS_URL(u) }
+'''
+result = '''
+[
+  {"ok": true, "url": "http://localhost:8080"},
+  {"ok": false, "url": "HTTPS://EXAMPLE.COM"},
+  {"ok": false, "url": "ftp://example.com/file.zip"},
+  {"ok": false, "url": "example.com"},
+  {"ok": false, "url": "https://example.com/a b"},
+  {"ok": false, "url": " https://example.com"}
+]
+'''
+
+[[examples]]
+title = "Where it disagrees with PARSE_URL"
+text = "`IS_URL` looks at the first characters; [[PARSE_URL]] reads the whole URL. The pattern lets through a host that is not one, and refuses a one-letter host that a parser accepts."
+query = '''
+FOR u IN ["https://999.999.999.999/", "https://x y", "http://a", "mailto:ada@example.com"]
+  RETURN { url: u, is_url: IS_URL(u), parses: PARSE_URL(u) != null }
+'''
+result = '''
+[
+  {"is_url": true, "parses": false, "url": "https://999.999.999.999/"},
+  {"is_url": true, "parses": false, "url": "https://x y"},
+  {"is_url": false, "parses": true, "url": "http://a"},
+  {"is_url": false, "parses": true, "url": "mailto:ada@example.com"}
+]
+'''
+
+[[examples]]
+title = "Values that are not text"
+query = '''
+RETURN [IS_URL(null), IS_URL(42), IS_URL(["https://example.com"])]
+'''
+result = '''
+[false, false, false]
+'''

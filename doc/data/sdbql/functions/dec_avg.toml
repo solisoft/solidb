@@ -1,0 +1,132 @@
+name = "DEC_AVG"
+category = "decimal"
+signature = "DEC_AVG(values, scale?, mode?)"
+summary = "Returns the exact average of decimals written as text, of an array or of the rows of a group, optionally rounded."
+forms = ["function", "aggregate"]
+since = "3.3.0"
+see_also = ["AVG", "DEC_SUM", "DEC_ROUND", "DEC_DIV", "DEC_MIN"]
+
+description = '''
+Adds the decimals in `values` exactly and divides the total by how many there are. The result is text. Each value is written as text (`"19.90"`) or is an integer; `null` values are skipped and do not enter the divisor. With no value at all the result is `null`.
+
+With a `scale`, the average is rounded to that many digits after the point and always shows them, as [[DEC_ROUND]] does: half to even by default, or in the `mode` you name. That is the form to use for money: `DEC_AVG(o.amount, 2)`.
+
+Without a `scale`, the average comes back with all the digits the division gives, up to 28 after the point, and never fewer than its values had: `"10.00"` and `"20.00"` average to `"15.00"`, while `"10"`, `"20"` and `"20"` average to `"16.666666666666666666666666667"`.
+
+`DEC_AVG` comes in two forms:
+
+- **Function**: `DEC_AVG(array)`, on a literal, an array attribute or a subquery. Put a subquery in parentheses when a `scale` follows it.
+- **Aggregate**: `COLLECT … AGGREGATE mean = DEC_AVG(o.amount, 2)`, the average over the rows of each group. See [[collect]].
+
+[[AVG]] does the same on numbers and returns a float: it skips amounts kept as text, and on floats it returns `10.799999999999999` where the decimals average to `"10.80"`.
+'''
+
+notes = '''
+- The function form takes an array or `null`: `DEC_AVG(null)` is `null`, and anything else fails with `DEC_AVG: expects an array, not …`.
+- A value that is not a decimal fails the query instead of being skipped: a float (`2.5 is a float, which holds no exact decimal`), a boolean, text such as `"n/a"`. [[DEC_ADD]] lists the spellings read as a decimal.
+- `scale` is an integer from 0 to 28; `null` means no rounding. A `mode` without a `scale` fails with `DEC_AVG: a rounding mode needs a scale`.
+- `mode` is one of `"half_even"` (or `"bankers"`), `"half_up"`, `"half_down"`, `"up"`, `"down"` (or `"trunc"`), `"ceil"` (or `"ceiling"`) and `"floor"`.
+- In the aggregate, `scale` and `mode` are the same for every row: each is a literal or a bind variable. An expression such as `1 + 1` is refused with `The aggregate DEC_AVG takes a constant or a bind variable after its first argument`.
+- There is no window form: `DEC_AVG(o.amount) OVER (…)` fails with `Unknown window function: DEC_AVG`.
+- An average of amounts is rarely an amount: three orders of 46.40 in all average to 15.4666… Give a `scale` rather than rounding the text afterwards by hand.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The decimals to average: text such as `\"19.90\"`, integers, `null`. In the aggregate form, an expression evaluated on each row instead, such as `o.amount`."
+
+[[params]]
+name = "scale"
+type = "number"
+optional = true
+desc = "How many digits to write after the point, an integer from 0 to 28. Without it the average is not rounded."
+
+[[params]]
+name = "mode"
+type = "string"
+optional = true
+default = '"half_even"'
+desc = "How to round to `scale`: one of the modes of [[DEC_ROUND]]. Needs a `scale`."
+
+[returns]
+type = "string | null"
+desc = "The average, as text. `null` when `values` is `null` or holds no decimal."
+
+[[examples]]
+title = "The average of an array"
+text = "Values with two decimals give an average with two. A division that does not end fills the 28 digits, unless a scale is given. `null` is skipped; nothing to average gives `null`."
+query = '''
+RETURN [
+  DEC_AVG(["10.00", "20.00"]),
+  DEC_AVG(["10", "20", "20"]),
+  DEC_AVG(["10", "20", "20"], 2),
+  DEC_AVG(["1.10", null, "2"]),
+  DEC_AVG([])
+]
+'''
+result = '''
+["15.00", "16.666666666666666666666666667", "16.67", "1.55", null]
+'''
+
+[[examples]]
+title = "Average order value per customer"
+text = "As an aggregate, unrounded and to the cent, next to `AVG` on the same totals stored as floats."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE exact = DEC_AVG(o.amount), cents = DEC_AVG(o.amount, 2), as_float = AVG(o.total)
+  SORT customer
+  LIMIT 3
+  RETURN { customer, exact, cents, as_float }
+'''
+result = '''
+[
+  {
+    "as_float": 15.466666666666667,
+    "cents": "15.47",
+    "customer": "ada",
+    "exact": "15.466666666666666666666666667"
+  },
+  {
+    "as_float": 10.799999999999999,
+    "cents": "10.80",
+    "customer": "ben",
+    "exact": "10.80"
+  },
+  {
+    "as_float": 32.05,
+    "cents": "32.05",
+    "customer": "chloe",
+    "exact": "32.05"
+  }
+]
+'''
+
+[[examples]]
+title = "The average paid order, from a subquery"
+text = "The subquery is in parentheses so that the `2` is read as the scale."
+query = '''
+RETURN DEC_AVG((FOR o IN orders FILTER o.status == "paid" RETURN o.amount), 2)
+'''
+result = '''
+"21.23"
+'''
+
+[[examples]]
+title = "An average that falls on a half cent"
+text = "0.12 and 0.13 average to 0.125. The default mode goes to the even digit; `half_up` goes up."
+query = '''
+LET prices = ["0.12", "0.13"]
+RETURN [DEC_AVG(prices), DEC_AVG(prices, 2), DEC_AVG(prices, 2, "half_up")]
+'''
+result = '''
+["0.125", "0.12", "0.13"]
+'''
+
+[[examples]]
+title = "A mode without a scale"
+query = '''
+RETURN DEC_AVG(["1.10", "2.25"], null, "half_up")
+'''
+error = "Query execution error: DEC_AVG: a rounding mode needs a scale"

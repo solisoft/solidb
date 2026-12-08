@@ -1,0 +1,154 @@
+{
+ "name": "CONNECTED_COMPONENTS",
+ "slug": "connected_components",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Splits the vertices of an edge collection into connected components: the groups that edges join, whichever way the edges point.",
+ "summary_html": "Splits the vertices of an edge collection into connected components: the groups that edges join, whichever way the edges point.",
+ "signatures": [
+  {
+   "text": "CONNECTED_COMPONENTS(edge_collection, options?)",
+   "html": "<span class=\"sg-fn\">CONNECTED_COMPONENTS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"edge_collection\">edge_collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "edge_collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the edge collection whose edges form the graph."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>limit</code>: how many rows to return, one row being one vertex. Every vertex by default."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Objects <code>{node, component, size}</code>, one per vertex, largest component first, at most <code>limit</code> of them. <code>[]</code> for a collection without edges."
+ },
+ "description_html": "<p>Reads every edge of <code>edge_collection</code> and returns one row per vertex, <code>{node, component, size}</code>: the vertex, the component it belongs to, and the number of vertices in that component. Two vertices are in the same component when a chain of edges joins them, each edge taken in either direction. No edge joins two different components.</p>\n<p><code>component</code> is the id of the component's first vertex in the order of ids. Every vertex of a component carries the same value, so it works as a grouping key for <a href=\"/docs/sdbql/collect\">COLLECT</a>. Rows come largest component first, components of the same size in the order of <code>component</code>, and the vertices of a component in the order of <code>node</code>: the first row always belongs to the largest component.</p>\n<p>Use it to tell whether a network is in one piece, to find the groups cut off from the main one, or to label each vertex with its group before aggregating. <code>node</code> and <code>component</code> are ids as the edges hold them: read the document with <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a>. Inside a component, <a class=\"ref\" href=\"/docs/sdbql/functions/betweenness\"><code>BETWEENNESS</code></a> scores the vertices that the paths between the others pass through, and <a class=\"ref\" href=\"/docs/sdbql/functions/triangle_count\"><code>TRIANGLE_COUNT</code></a> says how tightly knit each neighbourhood is. For what one vertex reaches when direction counts, write a traversal (<a href=\"/docs/sdbql/traversals\">Graph traversals</a>) or call <a class=\"ref\" href=\"/docs/sdbql/functions/neighbors\"><code>NEIGHBORS</code></a>. <a href=\"/docs/graphs\">Graphs</a> covers the rest of the graph features.</p>",
+ "notes_html": "<ul><li>Direction never counts and no option makes it count: on a directed graph these are the weakly connected components. <code>limit</code> is the only option, and any other key fails, as the last example shows.</li><li><code>limit</code> counts rows, that is vertices, not components. Without it every vertex is returned, where <a class=\"ref\" href=\"/docs/sdbql/functions/pagerank\"><code>PAGERANK</code></a> stops at 100 by default. <code>{ limit: 0 }</code> gives <code>[]</code>.</li><li>A <code>limit</code> that is not a non-negative integer fails with <code>CONNECTED_COMPONENTS: option 'limit' must be a non-negative integer</code>; <code>2.0</code> and <code>\"2\"</code> are refused too. An <code>options</code> argument that is not an object fails with <code>CONNECTED_COMPONENTS: options must be an object</code>. <code>null</code>, as <code>options</code> or as the value of <code>limit</code>, means the default.</li><li>Only ids that appear in an edge are vertices. A document that no edge touches has no row and is not counted as a component of one. A vertex whose only edge goes from itself to itself is listed alone, with a <code>size</code> of 1.</li><li>An id is a vertex whether or not a document has it. Ids are compared as text: <code>n/10</code> comes before <code>n/2</code>, and two spellings of one document's id, <code>customers/ada</code> and <code>bookshop:customers/ada</code>, are two vertices.</li><li><code>node</code> is the id as the edge holds it. When edges hold the short form, as the sample data does, it differs from a document's stored <code>_id</code>, which has the database in front (<code>bookshop:customers/ada</code>): <code>FILTER c._id == row.node</code> matches nothing. <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a> accepts both forms.</li><li><code>size</code> is a reserved word in SDBQL. Reading the field works (<code>row.size</code>, <code>{ size: row.size }</code>), but a variable cannot take that name: <code>LET size = row.size</code> fails with <code>Expected variable name after LET</code>.</li><li>To count the components, count the distinct values of <code>component</code>: <code>COUNT_DISTINCT(rows[*].component)</code>.</li><li>The whole edge collection is read on every call, within the query's row ceiling. Inside a <a href=\"/docs/sdbql/for\">FOR</a> loop the call runs again for every row: compute it once with <a href=\"/docs/sdbql/let\">LET</a> before the loop.</li><li>A first argument that is not a string fails with <code>CONNECTED_COMPONENTS: edge_collection must be string</code>: the edges must be stored, a list of edges is not accepted. A collection that does not exist fails with a not-found error (HTTP 404) whose message is the collection's name. A collection whose documents have no <code>_from</code> and <code>_to</code> gives <code>[]</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Is the network in one piece?",
+   "text_html": "<p>Every customer is joined to every other by some chain of follows: one component of six, named after <code>customers/ada</code>, the first id in order.</p>",
+   "query": "RETURN CONNECTED_COMPONENTS(\"follows\")",
+   "bind": [],
+   "result": "[\n  {\"component\": \"customers/ada\", \"node\": \"customers/ada\", \"size\": 6},\n  {\"component\": \"customers/ada\", \"node\": \"customers/ben\", \"size\": 6},\n  {\"component\": \"customers/ada\", \"node\": \"customers/chloe\", \"size\": 6},\n  {\"component\": \"customers/ada\", \"node\": \"customers/dmitri\", \"size\": 6},\n  {\"component\": \"customers/ada\", \"node\": \"customers/emma\", \"size\": 6},\n  {\"component\": \"customers/ada\", \"node\": \"customers/farid\", \"size\": 6}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "The size of the largest component",
+   "text_html": "<p>The largest component comes first, so one row is enough.</p>",
+   "query": "RETURN CONNECTED_COMPONENTS(\"follows\", { limit: 1 })[0].size",
+   "bind": [],
+   "result": "6",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Cut the only link between two groups",
+   "text_html": "<p>Chloé following Farid, edge <code>f5</code>, is all that joins Farid and Dmitri to the four others. Remove it. The next example reads the collection without it.</p>",
+   "query": "REMOVE \"f5\" IN follows",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "The two groups, with the names of their members",
+   "text_html": "<p>Group the rows on <code>component</code> and read each customer. The component of four comes first; the second is named after <code>customers/dmitri</code>, the first of its two ids.</p>",
+   "query": "FOR p IN CONNECTED_COMPONENTS(\"follows\")\n  COLLECT component = p.component INTO members = DOCUMENT(p.node).name\n  SORT LENGTH(members) DESC\n  RETURN { component, members }",
+   "bind": [],
+   "result": "[\n  {\n    \"component\": \"customers/ada\",\n    \"members\": [\"Ada Morel\", \"Ben Okafor\", \"Chloé Lefèvre\", \"Emma Schmidt\"]\n  },\n  {\n    \"component\": \"customers/dmitri\",\n    \"members\": [\"Dmitri Petrov\", \"Farid Haddad\"]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Direction cannot be turned on",
+   "text_html": "",
+   "query": "RETURN CONNECTED_COMPONENTS(\"follows\", { directed: true })",
+   "bind": [],
+   "result": "",
+   "error": "CONNECTED_COMPONENTS: unknown option 'directed'",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TRIANGLE_COUNT",
+   "href": "/docs/sdbql/functions/triangle_count",
+   "summary": "Counts the triangles each vertex of an edge collection is a corner of and gives its local clustering coefficient, the direction of edges ignored.",
+   "summary_html": "Counts the triangles each vertex of an edge collection is a corner of and gives its local clustering coefficient, the direction of edges ignored."
+  },
+  {
+   "name": "BETWEENNESS",
+   "href": "/docs/sdbql/functions/betweenness",
+   "summary": "Scores each vertex of an edge collection by betweenness centrality: how many shortest paths between two other vertices pass through it.",
+   "summary_html": "Scores each vertex of an edge collection by betweenness centrality: how many shortest paths between two other vertices pass through it."
+  },
+  {
+   "name": "CLOSENESS",
+   "href": "/docs/sdbql/functions/closeness",
+   "summary": "Scores each vertex of an edge collection by closeness centrality: how few steps it is from the vertices it reaches, scaled by the share of the graph it reaches.",
+   "summary_html": "Scores each vertex of an edge collection by closeness centrality: how few steps it is from the vertices it reaches, scaled by the share of the graph it reaches."
+  },
+  {
+   "name": "DEGREE_CENTRALITY",
+   "href": "/docs/sdbql/functions/degree_centrality",
+   "summary": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together.",
+   "summary_html": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together."
+  },
+  {
+   "name": "NEIGHBORS",
+   "href": "/docs/sdbql/functions/neighbors",
+   "summary": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance.",
+   "summary_html": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "COMMUNITY_SEARCH",
+  "href": "/docs/sdbql/functions/community_search"
+ },
+ "next": {
+  "name": "CREATE_GRAPH",
+  "href": "/docs/sdbql/functions/create_graph"
+ }
+}

@@ -1,0 +1,164 @@
+name = "DATE_OVERLAPS"
+category = "date"
+signature = "DATE_OVERLAPS(start1, end1, start2, end2, inclusive?)"
+summary = "Tells whether two periods of time have at least one instant in common."
+since = "3.3.0"
+see_also = ["DATE_COMPARE", "DATE_DIFF", "DATE_ADD", "DATE_END_OF", "IN_RANGE"]
+
+description = '''
+Returns `true` when the period from `start1` to `end1` and the period from `start2` to `end2` share an instant: two bookings of the same room, a promotion and a reporting month, a shift and an opening time.
+
+Periods are half-open. A period holds its start but not its end, so a booking that ends at 10:00 does not overlap one that starts at 10:00. Pass `true` for `inclusive` to make both ends part of both periods.
+
+A `null` start means the period has always been running and a `null` end that it never stops: a subscription with no end date overlaps every period that ends after it began. A period that ends before it starts holds nothing and overlaps nothing. So does a period whose start and end are the same instant, unless `inclusive` is `true`.
+
+A date written without a time is midnight at the start of that day, in UTC. A promotion stored with `to: "2024-11-02"` stops when 2 November begins. When the end date is meant to be included, add a day to it with [[DATE_ADD]] rather than turning on `inclusive`, which adds one instant, not one day.
+'''
+
+notes = '''
+- The answer is never `null`: a `null` date is an open end, not an unknown. `null` for `inclusive` means `false`.
+- `inclusive` must be a boolean: `1` and `"yes"` fail with `DATE_OVERLAPS: inclusive must be a boolean`.
+- A date that cannot be read fails the query: `Invalid date string '…'`. A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.
+- Instants are compared, so the four dates may be written with different offsets, or as numbers and text. There is no `timezone` argument and none is needed, except that a date without a time is midnight UTC.
+- To test whether one instant falls in a period, pass it as both the start and the end of the second period, with `inclusive` set to `true`.
+- When no date is `null` and each period ends after it starts, the answer is that of `start1 < end2 AND start2 < end1`, with the four dates compared as instants.
+- PostgreSQL's `OVERLAPS` is half-open too, but it treats a period of no length as a single instant that can overlap, and puts a reversed pair of dates back in order. Here both are empty periods.
+'''
+
+[[params]]
+name = "start1"
+type = "string | number | null"
+desc = "When the first period begins: an ISO 8601 date or a Unix timestamp in milliseconds. `null` for a period with no beginning."
+
+[[params]]
+name = "end1"
+type = "string | number | null"
+desc = "When the first period ends. The end itself is outside the period unless `inclusive` is `true`. `null` for a period that does not end."
+
+[[params]]
+name = "start2"
+type = "string | number | null"
+desc = "When the second period begins. `null` for a period with no beginning."
+
+[[params]]
+name = "end2"
+type = "string | number | null"
+desc = "When the second period ends. `null` for a period that does not end."
+
+[[params]]
+name = "inclusive"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to count the end of each period as part of it, so that periods that touch overlap."
+
+[returns]
+type = "boolean"
+desc = "`true` when the two periods share an instant. Never `null`."
+
+[[examples]]
+title = "Two bookings of the same room"
+text = "The second pair is back to back: one ends at 10:00, the other starts at 10:00."
+query = '''
+RETURN {
+  clash: DATE_OVERLAPS("2024-12-06T09:00:00Z", "2024-12-06T10:30:00Z", "2024-12-06T10:00:00Z", "2024-12-06T11:00:00Z"),
+  back_to_back: DATE_OVERLAPS("2024-12-06T09:00:00Z", "2024-12-06T10:00:00Z", "2024-12-06T10:00:00Z", "2024-12-06T11:00:00Z"),
+  back_to_back_inclusive: DATE_OVERLAPS("2024-12-06T09:00:00Z", "2024-12-06T10:00:00Z", "2024-12-06T10:00:00Z", "2024-12-06T11:00:00Z", true)
+}
+'''
+result = '''
+{"back_to_back": false, "back_to_back_inclusive": true, "clash": true}
+'''
+
+[[examples]]
+title = "Promotions that ran in November 2024"
+text = "The sample shop stores no promotions, so the query builds them. The loyalty card has no end date and counts. Advent starts on the day the month ends and does not."
+query = '''
+LET promotions = [
+  { name: "Back to school", from: "2024-09-01", to: "2024-09-16" },
+  { name: "Halloween", from: "2024-10-25", to: "2024-11-02" },
+  { name: "Black Friday", from: "2024-11-25", to: "2024-12-03" },
+  { name: "Advent", from: "2024-12-01", to: "2024-12-25" },
+  { name: "Loyalty card", from: "2024-06-01", to: null }
+]
+FOR p IN promotions
+  FILTER DATE_OVERLAPS(p.from, p.to, "2024-11-01", "2024-12-01")
+  RETURN p.name
+'''
+result = '''
+["Halloween", "Black Friday", "Loyalty card"]
+'''
+
+[[examples]]
+title = "Hourly readings that overlap a shift"
+text = "Each footfall reading of the sample shop covers the hour that starts at `ts`. These are the readings of the Lyon shop that a shift from 10:30 to 12:30 touches."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "lyon"
+  FILTER DATE_OVERLAPS(f.ts, DATE_ADD(f.ts, 1, "hour"), "2024-12-06T10:30:00Z", "2024-12-06T12:30:00Z")
+  SORT f.ts
+  RETURN { from: f.ts, visitors: f.visitors }
+'''
+result = '''
+[
+  {"from": "2024-12-06T10:00:00Z", "visitors": 18},
+  {"from": "2024-12-06T11:00:00Z", "visitors": null},
+  {"from": "2024-12-06T12:00:00Z", "visitors": 31}
+]
+'''
+
+[[examples]]
+title = "Which promotions were running when an order was placed"
+text = "An instant is a period that starts and ends at the same time. It needs `inclusive`, or it holds nothing."
+query = '''
+LET promotions = [
+  { name: "Black Friday", from: "2024-11-25", to: "2024-12-03" },
+  { name: "Advent", from: "2024-12-01", to: "2024-12-25" }
+]
+FOR o IN orders
+  FILTER o.status == "paid" AND o.placed_at >= "2024-12-01"
+  SORT o.placed_at
+  RETURN {
+    order: o._key,
+    running: (
+      FOR p IN promotions
+        FILTER DATE_OVERLAPS(p.from, p.to, o.placed_at, o.placed_at, true)
+        RETURN p.name
+    )
+  }
+'''
+result = '''
+[
+  {"order": "o7", "running": ["Black Friday", "Advent"]},
+  {"order": "o9", "running": ["Advent"]},
+  {"order": "o10", "running": ["Advent"]}
+]
+'''
+
+[[examples]]
+title = "Periods that hold nothing, and periods without ends"
+query = '''
+RETURN {
+  ends_before_it_starts: DATE_OVERLAPS("2024-11-10", "2024-11-01", "2024-11-01", "2024-11-30"),
+  no_length: DATE_OVERLAPS("2024-11-05", "2024-11-05", "2024-11-01", "2024-11-30"),
+  no_length_inclusive: DATE_OVERLAPS("2024-11-05", "2024-11-05", "2024-11-01", "2024-11-30", true),
+  open_end: DATE_OVERLAPS("2024-06-01", null, "2024-11-01", "2024-11-30"),
+  all_open: DATE_OVERLAPS(null, null, null, null)
+}
+'''
+result = '''
+{
+  "all_open": true,
+  "ends_before_it_starts": false,
+  "no_length": false,
+  "no_length_inclusive": true,
+  "open_end": true
+}
+'''
+
+[[examples]]
+title = "inclusive is a boolean"
+query = '''
+RETURN DATE_OVERLAPS("2024-11-01", "2024-11-10", "2024-11-05", "2024-11-20", "yes")
+'''
+error = "Query execution error: DATE_OVERLAPS: inclusive must be a boolean"

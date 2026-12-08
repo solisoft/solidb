@@ -1,0 +1,114 @@
+name = "NGRAM_POSITIONAL_SIMILARITY"
+category = "matching"
+signature = "NGRAM_POSITIONAL_SIMILARITY(input, target, ngramSize)"
+summary = "Returns an n-gram similarity from 0 to 1 that also credits n-grams matching in part."
+since = "1.2.1"
+see_also = ["NGRAM_SIMILARITY", "NGRAM_MATCH", "SIMILARITY", "LEVENSHTEIN", "UNACCENT"]
+
+description = '''
+Cuts both strings into n-grams of `ngramSize` characters and lines them up in order, as [[NGRAM_SIMILARITY]] does, with two differences. Two n-grams that are not equal still earn the share of positions where their characters agree: `abc` against `abd` is worth 2/3, not 0. And the total is divided by the larger of the two n-gram counts, not by the count of `target`.
+
+The result goes from `0` to `1`, higher is closer, and it is the same whichever string comes first. A wrong letter costs a fraction of each n-gram it touches, where it costs the whole n-gram in [[NGRAM_SIMILARITY]], so the score moves little with `ngramSize`. A short term inside a long text scores low, because the long text has many more n-grams.
+
+Use it to compare two whole values of about the same length, such as two names or two titles, when the differences are substituted letters: accents left out, a neighbouring key. To search for a term inside longer text, use [[NGRAM_SIMILARITY]]. Nothing is normalised here either: lower-case both sides first.
+'''
+
+notes = '''
+- `null` for any of the three arguments gives `null`.
+- `input` or `target` that is not a string is an error: `NGRAM_POSITIONAL_SIMILARITY: argument 1 must be a string`.
+- `ngramSize` is required and must be a number of 1 or more. A fraction is cut to its whole part. `0`, a negative number or a string fails with `ngramSize must be a positive integer`.
+- With `ngramSize` 1 an n-gram is one character and cannot match in part: the score is the one of [[NGRAM_SIMILARITY]] when both strings have the same length.
+- A string shorter than `ngramSize` is taken as one n-gram. Two empty strings score `1`.
+- Inputs longer than 4096 characters are not compared: the answer is `1` when the two strings are identical and `0` otherwise.
+- The work grows with the product of the two lengths, and no index serves it.
+'''
+
+[[params]]
+name = "input"
+type = "string"
+desc = "The first string."
+
+[[params]]
+name = "target"
+type = "string"
+desc = "The string to compare it with."
+
+[[params]]
+name = "ngramSize"
+type = "number"
+desc = "How many characters an n-gram has. At least 1."
+
+[returns]
+type = "number | null"
+desc = "A score from `0` to `1`. `null` when any argument is `null`."
+
+[[examples]]
+title = "A name typed without its accents"
+text = "Each accent sits in three trigrams. They keep two characters out of three, so the name still scores high."
+query = '''
+RETURN NGRAM_POSITIONAL_SIMILARITY("Chloé Lefèvre", "Chloe Lefevre", 3)
+'''
+result = '''
+0.8181818181818182
+'''
+
+[[examples]]
+title = "Against NGRAM_SIMILARITY, size by size"
+text = "The plain score drops as the n-grams grow, since a wrong letter spoils each n-gram it is in. The positional score stays near 0.8."
+query = '''
+FOR n IN 1..4
+  RETURN {
+    n,
+    plain: ROUND(NGRAM_SIMILARITY("Chloé Lefèvre", "Chloe Lefevre", n), 2),
+    positional: ROUND(NGRAM_POSITIONAL_SIMILARITY("Chloé Lefèvre", "Chloe Lefevre", n), 2)
+  }
+'''
+result = '''
+[
+  {"n": 1, "plain": 0.85, "positional": 0.85},
+  {"n": 2, "plain": 0.67, "positional": 0.83},
+  {"n": 3, "plain": 0.45, "positional": 0.82},
+  {"n": 4, "plain": 0.2, "positional": 0.8}
+]
+'''
+
+[[examples]]
+title = "Rank customers against a misspelled name"
+text = "Unrelated names keep a score around 0.25 from letters that happen to line up. A threshold near 0.5 separates them from the match."
+query = '''
+FOR c IN customers
+  LET score = NGRAM_POSITIONAL_SIMILARITY(LOWER(c.name), LOWER(@typed), 2)
+  SORT score DESC, c.name
+  LIMIT 3
+  RETURN { name: c.name, score: ROUND(score, 2) }
+'''
+bind = '{"typed": "Cloe Lefebvre"}'
+result = '''
+[
+  {"name": "Chloé Lefèvre", "score": 0.71},
+  {"name": "Ben Okafor", "score": 0.25},
+  {"name": "Dmitri Petrov", "score": 0.25}
+]
+'''
+
+[[examples]]
+title = "A short term inside a long text scores low"
+text = "Both orders give the same number. [[NGRAM_SIMILARITY]] answers 1 for the first pair."
+query = '''
+RETURN [
+  NGRAM_POSITIONAL_SIMILARITY("a wizard of earthsea", "wizard", 3),
+  NGRAM_POSITIONAL_SIMILARITY("wizard", "a wizard of earthsea", 3)
+]
+'''
+result = '''
+[0.2222222222222222, 0.2222222222222222]
+'''
+
+[[examples]]
+title = "A null argument gives null"
+query = '''
+RETURN NGRAM_POSITIONAL_SIMILARITY(null, "Chloe Lefevre", 3)
+'''
+result = '''
+null
+'''

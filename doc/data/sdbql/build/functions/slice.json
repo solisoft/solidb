@@ -1,0 +1,158 @@
+{
+ "name": "SLICE",
+ "slug": "slice",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a run of consecutive members of an array, from a start position and for a given length.",
+ "summary_html": "Returns a run of consecutive members of an array, from a start position and for a given length.",
+ "signatures": [
+  {
+   "text": "SLICE(array, start, length?)",
+   "html": "<span class=\"sg-fn\">SLICE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"start\">start</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"length\">length</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to cut. <code>null</code> is refused."
+  },
+  {
+   "name": "start",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The position of the first member to keep, from 0. Negative counts from the end."
+  },
+  {
+   "name": "length",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "How many members to keep. Negative: how many to leave off the end. Left out or <code>null</code>: up to the end."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The members of the run, in order. <code>[]</code> when the run is empty. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns a new array holding the members of <code>array</code> from position <code>start</code>, counted from 0, and <code>length</code> members long. Without <code>length</code> the slice runs to the end.</p>\n<p>Both numbers can be negative, with different meanings:</p>\n<table><thead><tr><th>Argument</th><th>Negative value</th></tr></thead><tbody><tr><td><code>start</code></td><td>counts from the end: <code>-2</code> starts at the second to last member</td></tr><tr><td><code>length</code></td><td>leaves that many members off the end: <code>-1</code> stops before the last member</td></tr></tbody></table>\n<p>Nothing is out of range. A <code>start</code> past the end gives <code>[]</code>, a <code>start</code> before the beginning is read as 0, and a <code>length</code> longer than what remains stops at the end.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/take\"><code>TAKE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/drop\"><code>DROP</code></a> are the two short forms: <code>TAKE(array, n)</code> is <code>SLICE(array, 0, n)</code> and <code>DROP(array, n)</code> is <code>SLICE(array, n)</code>. Reach for <code>SLICE</code> when you need both ends at once, or a position counted from the end, which neither of them accepts.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> fails with <code>SLICE: first argument must be an array</code>, as does a text. <a class=\"ref\" href=\"/docs/sdbql/functions/take\"><code>TAKE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/drop\"><code>DROP</code></a> return <code>null</code> for a <code>null</code> array. To cut a text, use <a class=\"ref\" href=\"/docs/sdbql/functions/substring\"><code>SUBSTRING</code></a>.</li><li><code>start</code> and <code>length</code> must be whole numbers, and a value that is not one is ignored without an error: a <code>start</code> of <code>\"1\"</code>, <code>1.5</code> or <code>null</code> is read as <code>0</code>, and such a <code>length</code> as no length. A computed whole number is fine: <code>SLICE(a, n - 1)</code> works although the subtraction gives a float.</li><li>A <code>length</code> of <code>0</code> gives <code>[]</code>. So does a negative <code>length</code> that would end the slice before <code>start</code>, and any slice of an empty array.</li><li>The result is a new array; the members themselves are not copied deeper or changed.</li><li>In a query, <a href=\"/docs/sdbql/limit\">LIMIT</a> cuts rows the same way and stops reading early. <code>SLICE</code> works on an array that already exists: an attribute, a variable, the rows of a group.</li></ul>",
+ "examples": [
+  {
+   "title": "Three members from position 1",
+   "text_html": "",
+   "query": "RETURN SLICE([1, 2, 3, 4, 5], 1, 3)",
+   "bind": [],
+   "result": "[2, 3, 4]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Negative start, negative length",
+   "text_html": "<p>The last two members; everything but the first and the last; two members starting three from the end.</p>",
+   "query": "RETURN [SLICE([1, 2, 3, 4, 5], -2), SLICE([1, 2, 3, 4, 5], 1, -1), SLICE([1, 2, 3, 4, 5], -3, 2)]",
+   "bind": [],
+   "result": "[[4, 5], [2, 3, 4], [3, 4]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Trim the ends of a series",
+   "text_html": "<p>Paris's hourly visitor counts, without the opening and closing hours, then the last three hours.</p>",
+   "query": "LET visitors = (FOR f IN footfall FILTER f.store == \"paris\" SORT f.ts RETURN f.visitors)\nRETURN { all: visitors, without_ends: SLICE(visitors, 1, -1), last_three: SLICE(visitors, -3) }",
+   "bind": [],
+   "result": "{\n  \"all\": [40, 52, 61, 58, 49, 35],\n  \"last_three\": [58, 49, 35],\n  \"without_ends\": [52, 61, 58, 49]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Nothing is out of range",
+   "text_html": "<p>A start past the end, a length longer than the array, a start before the beginning, a length of zero.</p>",
+   "query": "RETURN [SLICE([1, 2, 3], 9), SLICE([1, 2, 3], 1, 99), SLICE([1, 2, 3], -9, 2), SLICE([1, 2, 3], 2, 0)]",
+   "bind": [],
+   "result": "[[], [2, 3], [1, 2], []]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A start that is not a whole number is read as 0",
+   "text_html": "<p>No error: each of these returns the whole array.</p>",
+   "query": "RETURN [SLICE([1, 2, 3], \"1\"), SLICE([1, 2, 3], 1.5), SLICE([1, 2, 3], null)]",
+   "bind": [],
+   "result": "[[1, 2, 3], [1, 2, 3], [1, 2, 3]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null array is refused",
+   "text_html": "",
+   "query": "RETURN SLICE(null, 0, 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SLICE: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TAKE",
+   "href": "/docs/sdbql/functions/take",
+   "summary": "Returns the first n members of an array.",
+   "summary_html": "Returns the first <code>n</code> members of an array."
+  },
+  {
+   "name": "DROP",
+   "href": "/docs/sdbql/functions/drop",
+   "summary": "Returns an array without its first n members.",
+   "summary_html": "Returns an array without its first <code>n</code> members."
+  },
+  {
+   "name": "NTH",
+   "href": "/docs/sdbql/functions/nth",
+   "summary": "Returns the member of an array at a position counted from 0, or from the end when negative.",
+   "summary_html": "Returns the member of an array at a position counted from 0, or from the end when negative."
+  },
+  {
+   "name": "CHUNK",
+   "href": "/docs/sdbql/functions/chunk",
+   "summary": "Splits an array into consecutive pieces of at most size members.",
+   "summary_html": "Splits an array into consecutive pieces of at most <code>size</code> members."
+  },
+  {
+   "name": "SUBSTRING",
+   "href": "/docs/sdbql/functions/substring",
+   "summary": "Returns the part of a text that starts at a position and runs for a given number of characters.",
+   "summary_html": "Returns the part of a text that starts at a position and runs for a given number of characters."
+  }
+ ],
+ "prev": {
+  "name": "SHUFFLE",
+  "href": "/docs/sdbql/functions/shuffle"
+ },
+ "next": {
+  "name": "SLIDING_WINDOW",
+  "href": "/docs/sdbql/functions/sliding_window"
+ }
+}

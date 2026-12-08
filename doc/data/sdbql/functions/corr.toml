@@ -1,0 +1,114 @@
+name = "CORR"
+category = "statistics"
+signature = "CORR(ys, xs)"
+summary = "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group."
+forms = ["function", "aggregate"]
+see_also = ["REGR_R2", "REGR_SLOPE", "REGR_INTERCEPT", "COVAR_POP", "COVAR_SAMP", "STDDEV"]
+
+description = '''
+Measures how closely the pairs `(x, y)` follow a straight line. `1.0` means that `y` rises with `x` along a line, `-1.0` that it falls along a line, and a value near `0` that no line relates the two. Neither the units of the two variables nor the steepness of the line change the result: multiply every `y` by 100 and the correlation stays the same, to within the last digit.
+
+A pair counts only when both of its values are numbers. A pair with `null`, text or a boolean on either side is skipped, as if it were not there. The result is `null` when the pairs that are left cannot show a line: there is none, or `ys` or `xs` holds the same value in all of them. A single pair is one such case.
+
+`CORR` is the covariance divided by the two standard deviations, `COVAR_POP(ys, xs) / (STDDEV(ys) * STDDEV(xs))`, and its square is [[REGR_R2]]. Swapping the two arguments does not change it. It does change [[REGR_SLOPE]] and [[REGR_INTERCEPT]], so keep one order everywhere: the dependent variable first, as in SQL.
+
+`CORR` comes in two forms:
+
+- **Function**: `CORR(ys, xs)`, on two arrays of the same length, paired by position. Each is a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE r = CORR(d.y, d.x)`, two expressions evaluated on each row of the group. See [[collect]].
+'''
+
+notes = '''
+- `null` in place of either array gives `null`. Any other value that is not an array fails with `CORR: expects two arrays of numbers, y then x`.
+- Arrays of different lengths fail with `CORR: the two arrays must have the same length (2 and 1)`. The function pairs by position, so take both arrays from the same rows: one subquery, then `rows[*].total` and `rows[*].units`.
+- Both forms take two arguments. The function fails with `CORR requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length`; the aggregate is refused with `The aggregate CORR takes two arguments`.
+- In the aggregate form, a row where either expression is `null`, missing or not a number is skipped and does not fail. An array is not a number: on the sample orders `CORR(o.total, o.items)` is `null`, because `items` is the list of an order's lines. Count them with `LENGTH(o.items)`.
+- Any two points lie on a line, so two pairs correlate at 1 or -1 whatever the data (or give `null` when they share an `x` or a `y`). Return the number of rows next to a correlation before reading much into it.
+- A value near `0` says that no straight line fits, not that the two are unrelated: `CORR([4, 1, 0, 1, 4], [-2, -1, 0, 1, 2])` is `0.0` although each `y` is the square of its `x`.
+- Points on a line give `1.0` or `-1.0`, at times a digit short when the values are decimals that a float cannot hold exactly: `CORR([0.1, 0.2], [0.2, 0.7])` is `0.9999999999999999`. Compare with a tolerance, not with `== 1`.
+- The last digit is a float's. The formula above written out with `COVAR_POP` and `STDDEV` can differ from `CORR` there, and so can the square of `CORR` from [[REGR_R2]], or the same values in another unit: `CORR([2, 4, 6, 9], [1, 2, 3, 4])` is `0.9943767126843689` and `CORR([200, 400, 600, 900], [1, 2, 3, 4])` is `0.994376712684369`.
+- The result does not depend on the order of the pairs. The sums behind it are exact, so the aggregate, a `ROLLUP` subtotal and the function give the same digits for the same pairs. The aggregate keeps running sums for each group, not its rows.
+- When the squares of the values leave the range of a float (values around `1e200`), the result is `null`.
+- There is no window form: `CORR(a, b) OVER (…)` fails with `Unknown window function: CORR`.
+'''
+
+[[params]]
+name = "ys"
+type = "array"
+desc = "The dependent values, `y`. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[[params]]
+name = "xs"
+type = "array"
+desc = "The independent values, `x`: an array of the same length as `ys`, paired with it by position. In the aggregate form, an expression evaluated on each row."
+
+[returns]
+type = "number | null"
+desc = "The coefficient, a float from -1 to 1. `null` when an array is `null`, when no pair holds two numbers, or when `ys` or `xs` never varies."
+
+[[examples]]
+title = "How closely four points follow a line"
+text = "`y` grows by 2, 2 and 3 while `x` grows by 1 each time: almost a line."
+query = '''
+RETURN CORR([2, 4, 6, 9], [1, 2, 3, 4])
+'''
+result = '''
+0.9943767126843689
+'''
+
+[[examples]]
+title = "Do larger orders cost more, store by store"
+text = "As an aggregate. `units` is how many articles an order holds. Lyon's two orders correlate at 1, as any two points do; Madrid's single order gives `null`."
+query = '''
+FOR o IN orders
+  LET units = SUM(o.items[*].qty)
+  COLLECT store = o.store
+  AGGREGATE r = CORR(o.total, units), orders = COUNT()
+  SORT store
+  RETURN { store, orders, r }
+'''
+result = '''
+[
+  {"orders": 4, "r": 0.27128053211627173, "store": "berlin"},
+  {"orders": 2, "r": 1.0, "store": "lyon"},
+  {"orders": 1, "r": null, "store": "madrid"},
+  {"orders": 3, "r": 0.9404686320977789, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "Over all the orders, with the function form"
+text = "The function reads two arrays and pairs them by position. Taking both from the rows of one subquery keeps each total with its units."
+query = '''
+LET rows = (
+  FOR o IN orders
+    RETURN { total: o.total, units: SUM(o.items[*].qty) }
+)
+RETURN CORR(rows[*].total, rows[*].units)
+'''
+result = '''
+0.807226581429898
+'''
+
+[[examples]]
+title = "A falling line, skipped pairs, and nothing to correlate"
+text = "The second call keeps the pairs `(1, 1)` and `(4, 5)`. In the third `ys` never varies; the last two have fewer than two pairs."
+query = '''
+RETURN [
+  CORR([3, 2, 1], [1, 2, 3]),
+  CORR([1, 2, null, 4], [1, "x", 3, 5]),
+  CORR([1, 1, 1], [1, 2, 3]),
+  CORR([5], [5]),
+  CORR([], [])
+]
+'''
+result = '''
+[-1.0, 1.0, null, null, null]
+'''
+
+[[examples]]
+title = "Arrays of different lengths"
+query = '''
+RETURN CORR([2, 4, 6, 9], [1, 2, 3])
+'''
+error = "Query execution error: CORR: the two arrays must have the same length (4 and 3)"

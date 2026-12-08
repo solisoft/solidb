@@ -1,0 +1,84 @@
+name = "SORTED_DESC"
+category = "array"
+signature = "SORTED_DESC(array)"
+summary = "Returns the members of an array in descending order."
+see_also = ["SORTED", "TOP_K", "REVERSE", "SORT_BY", "MAX"]
+
+description = '''
+Returns a copy of `array` with its members from largest to smallest. It is [[SORTED]] turned around: objects first, then arrays, text, numbers, booleans, and `null` last. The order inside each type is turned around too. Text goes from the highest code point down, so lower case comes before upper case and `"9"` before `"10"`.
+
+Use it on a small array that should read largest first: the prices of an order's lines, the scores kept in a document. When only the first few are wanted, [[TOP_K]] finds them without sorting the whole array. To order objects by one of their attributes use [[SORT_BY]], and to order the rows of a query use the [[sort]] clause with `DESC`.
+'''
+
+notes = '''
+- `array` must be an array: `SORTED_DESC(null)` fails with `SORTED_DESC: argument must be an array`. An attribute that may be `null` needs a fallback: `SORTED_DESC(doc.scores ?? [])`.
+- Text is not an array of characters: `SORTED_DESC("cba")` fails with the same message.
+- The result holds the same values as `REVERSE(SORTED(array))`, built in one step.
+- The sort is not stable: `1` and `1.0`, which are equal, come out in no promised order.
+- There is no aggregate form. In a `COLLECT`, gather the values with [[SORTED_UNIQUE]] or [[COLLECT_LIST]] and sort afterwards.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to sort. Its members can be of any type, and of several types at once."
+
+[returns]
+type = "array"
+desc = "A new array with the same members, largest first. Never `null`: an argument that is not an array fails the query."
+
+[[examples]]
+title = "Numbers in descending order"
+query = '''
+RETURN SORTED_DESC([3, 10, 1.5, 7])
+'''
+result = '''
+[10, 7, 3, 1.5]
+'''
+
+[[examples]]
+title = "The lines of an order, most expensive first"
+text = "`o.items[*].price` is the array of the prices of an order's lines."
+query = '''
+FOR o IN orders
+  FILTER o._key IN ["o1", "o3"]
+  SORT o._key
+  RETURN { order: o._key, prices: SORTED_DESC(o.items[*].price) }
+'''
+result = '''
+[
+  {"order": "o1", "prices": [12.9, 9.5, 8.9, 1.0]},
+  {"order": "o3", "prices": [10.9, 10.5]}
+]
+'''
+
+[[examples]]
+title = "The three largest order totals"
+text = "Sorting everything and taking three gives the same answer as `TOP_K`, which does not sort the rest."
+query = '''
+LET totals = (FOR o IN orders RETURN o.total)
+RETURN {
+  sorted: TAKE(SORTED_DESC(totals), 3),
+  top_k: TOP_K(totals, 3)
+}
+'''
+result = '''
+{"sorted": [47.6, 32.3, 25.8], "top_k": [47.6, 32.3, 25.8]}
+'''
+
+[[examples]]
+title = "Values of several types"
+text = "Objects first and `null` last: the order of `SORTED`, read backwards."
+query = '''
+RETURN SORTED_DESC([null, true, 3, "b", "B", [1], { a: 1 }, false, 1.5])
+'''
+result = '''
+[{"a": 1}, [1], "b", "B", 3, 1.5, true, false, null]
+'''
+
+[[examples]]
+title = "Text is not an array of characters"
+query = '''
+RETURN SORTED_DESC("cba")
+'''
+error = "Query execution error: SORTED_DESC: argument must be an array"

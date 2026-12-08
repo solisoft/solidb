@@ -1,0 +1,139 @@
+{
+ "name": "KEBAB_CASE",
+ "slug": "kebab_case",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the words of a text in lower case, joined by hyphens: firstName becomes first-name.",
+ "summary_html": "Returns the words of a text in lower case, joined by hyphens: <code>firstName</code> becomes <code>first-name</code>.",
+ "signatures": [
+  {
+   "text": "KEBAB_CASE(text)",
+   "html": "<span class=\"sg-fn\">KEBAB_CASE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to convert: a name in another convention, a label, a phrase."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The words in lower case, joined by hyphens. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Cuts <code>text</code> into words, puts them in lower case and joins them with <code>-</code>. It reads a name written in any style, <code>firstName</code>, <code>FirstName</code>, <code>first_name</code> or <code>First Name</code>, and returns <code>first-name</code>.</p>\n<p>A new word starts:</p>\n<ul><li>after any character that is neither a letter nor a digit, such as a space, a hyphen, an underscore, a dot or an apostrophe. These characters are dropped.</li><li>at a capital that follows a small letter or a digit: <code>fooBar</code> is <code>foo</code> and <code>bar</code>, <code>sha256Hash</code> is <code>sha256</code> and <code>hash</code>.</li><li>at the last capital of a run of capitals, when a small letter follows it. An acronym stays whole that way: <code>HTTPServer</code> is <code>http</code> and <code>server</code>.</li></ul>\n<p>A digit that follows a letter does not start a word: <code>address2</code> and <code>v2beta</code> are one word each. Letters with accents are letters, and they keep their accents.</p>\n<p>Use it for names that are written with hyphens: CSS classes, HTML attributes, command-line options, file names. For the slug of a URL, use <a class=\"ref\" href=\"/docs/sdbql/functions/slugify\"><code>SLUGIFY</code></a>: it also removes the accents and transliterates other scripts, and it does not cut a word at a capital. <a class=\"ref\" href=\"/docs/sdbql/functions/snake_case\"><code>SNAKE_CASE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/camel_case\"><code>CAMEL_CASE</code></a> find the words the same way and join them differently.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. A text without any letter or digit, the empty text included, gives <code>\"\"</code>.</li><li>A value that is not text fails with <code>KEBAB_CASE: the argument must be text, not number</code>.</li><li>Accents are kept: <code>KEBAB_CASE(\"Café Crème\")</code> is <code>\"café-crème\"</code>, where <a class=\"ref\" href=\"/docs/sdbql/functions/slugify\"><code>SLUGIFY</code></a> gives <code>\"cafe-creme\"</code>. A capital inside a word cuts it: <code>KEBAB_CASE(\"firstName\")</code> is <code>\"first-name\"</code>, where <a class=\"ref\" href=\"/docs/sdbql/functions/slugify\"><code>SLUGIFY</code></a> gives <code>\"firstname\"</code>.</li><li>An acronym in the plural is cut before its last capital: <code>KEBAB_CASE(\"PDFs\")</code> is <code>\"pd-fs\"</code>. A capital after a digit starts a word too: <code>\"3D model\"</code> gives <code>\"3-d-model\"</code>.</li><li>An apostrophe separates like any other punctuation: <code>\"don't stop\"</code> gives <code>\"don-t-stop\"</code>.</li><li>Different texts give the same name: <code>\"firstName\"</code>, <code>\"first name\"</code> and <code>\"FIRST_NAME\"</code> are all <code>\"first-name\"</code>. When <a class=\"ref\" href=\"/docs/sdbql/functions/map_keys\"><code>MAP_KEYS</code></a> gives two keys the same name, one value is lost; its page says which.</li></ul>",
+ "examples": [
+  {
+   "title": "A name in another convention",
+   "text_html": "",
+   "query": "RETURN KEBAB_CASE(\"sha256Hash Value\")",
+   "bind": [],
+   "result": "\"sha256-hash-value\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Acronyms, digits, punctuation and accents",
+   "text_html": "<p>An acronym stays whole, a digit stays with the letters before it, and punctuation only separates. The accents of the fourth name are kept; the last call shows the same name as a URL slug.</p>",
+   "query": "RETURN [\n  KEBAB_CASE(\"HTTPServer\"),\n  KEBAB_CASE(\"HTML5Parser\"),\n  KEBAB_CASE(\"  user.first_name  \"),\n  KEBAB_CASE(\"Chloé Lefèvre\"),\n  SLUGIFY(\"Chloé Lefèvre\")\n]",
+   "bind": [],
+   "result": "[\n  \"http-server\",\n  \"html5-parser\",\n  \"user-first-name\",\n  \"chloé-lefèvre\",\n  \"chloe-lefevre\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "HTML data attributes from the keys of an object",
+   "text_html": "",
+   "query": "RETURN MAP_KEYS(\n  { user_id: 7, sessionToken: \"x9\", HTTPStatus: 200 },\n  k -> CONCAT(\"data-\", KEBAB_CASE(k))\n)",
+   "bind": [],
+   "result": "{\"data-http-status\": 200, \"data-session-token\": \"x9\", \"data-user-id\": 7}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A CSS class for each type of event",
+   "text_html": "",
+   "query": "FOR e IN events\n  COLLECT type = e.type WITH COUNT INTO n\n  SORT type\n  RETURN { type, class: CONCAT(\"event--\", KEBAB_CASE(type)), n }",
+   "bind": [],
+   "result": "[\n  {\"class\": \"event--add-to-cart\", \"n\": 3, \"type\": \"add_to_cart\"},\n  {\"class\": \"event--checkout\", \"n\": 2, \"type\": \"checkout\"},\n  {\"class\": \"event--view\", \"n\": 5, \"type\": \"view\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN KEBAB_CASE(42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: KEBAB_CASE: the argument must be text, not number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SNAKE_CASE",
+   "href": "/docs/sdbql/functions/snake_case",
+   "summary": "Returns the words of a text in lower case, joined by underscores: firstName becomes first_name.",
+   "summary_html": "Returns the words of a text in lower case, joined by underscores: <code>firstName</code> becomes <code>first_name</code>."
+  },
+  {
+   "name": "CAMEL_CASE",
+   "href": "/docs/sdbql/functions/camel_case",
+   "summary": "Returns the words of a text joined with no separator, the first in lower case and the others capitalised: first_name becomes firstName.",
+   "summary_html": "Returns the words of a text joined with no separator, the first in lower case and the others capitalised: <code>first_name</code> becomes <code>firstName</code>."
+  },
+  {
+   "name": "SLUGIFY",
+   "href": "/docs/sdbql/functions/slugify",
+   "summary": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens.",
+   "summary_html": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens."
+  },
+  {
+   "name": "MAP_KEYS",
+   "href": "/docs/sdbql/functions/map_keys",
+   "summary": "Returns a copy of an object with each key renamed to the result of a function.",
+   "summary_html": "Returns a copy of an object with each key renamed to the result of a function."
+  },
+  {
+   "name": "LOWER",
+   "href": "/docs/sdbql/functions/lower",
+   "summary": "Returns the text with every letter in lower case.",
+   "summary_html": "Returns the text with every letter in lower case."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": {
+  "name": "JOIN",
+  "href": "/docs/sdbql/functions/join"
+ },
+ "next": {
+  "name": "LEFT",
+  "href": "/docs/sdbql/functions/left"
+ }
+}

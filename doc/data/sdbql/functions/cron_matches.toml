@@ -1,0 +1,135 @@
+name = "CRON_MATCHES"
+category = "date"
+signature = "CRON_MATCHES(expression, date?, timezone?)"
+summary = "Tells whether a cron expression fires in the minute a date falls in."
+see_also = ["CRON_NEXT", "DATE_DAYOFWEEK", "DATE_FORMAT", "DATE_TRUNC", "DATE_NOW"]
+
+description = '''
+Returns `true` when `date` falls in a minute that `expression` matches, `false` otherwise. Seconds do not count: `0 9 * * *` matches from `09:00:00` to `09:00:59`. Without `date` the current minute is tested, which is what a scheduler asks at each tick: which jobs are due now.
+
+It also filters stored dates by a pattern that would take several conditions to write. Weekdays from 9:00 to 17:59 is `* 9-17 * * MON-FRI`.
+
+`expression` is a crontab line of five fields separated by spaces: minute, hour, day of the month, month, day of the week.
+
+| Field | Values |
+|-------|--------|
+| minute | `0` to `59` |
+| hour | `0` to `23` |
+| day of the month | `1` to `31` |
+| month | `1` to `12`, or `JAN` to `DEC` |
+| day of the week | `0` to `7`, or `SUN` to `SAT`; `0` and `7` are both Sunday |
+
+A field is `*` for every value, one value, a range `a-b`, or a list of those separated by commas, each with an optional step: `*/15`, `8-18/2`. A range of days of the week may end on Sunday: `SAT-SUN`. `@yearly`, `@monthly`, `@weekly`, `@daily` and `@hourly` stand for a whole expression. [[CRON_NEXT]] reads the same expressions and its page lists what is refused.
+
+When the day of the month and the day of the week are both restricted, a day that fits either one matches, as in cron: `0 0 13 * FRI` matches the 13th and every Friday. The fields are compared with the time of `date` on the clock of `timezone`, UTC by default.
+'''
+
+notes = '''
+- `null` for `expression` or `date` gives `null`, and `null` for `timezone` is UTC. Leaving `date` out is not passing `null`: only the call without it reads the clock. To test the current minute in a time zone, pass the clock yourself: `CRON_MATCHES(expression, DATE_NOW(), "Europe/Paris")`.
+- The night the clocks go back, the local hour that comes twice matches both times: `30 2 * * *` in `Europe/Paris` is `true` at 0:30 UTC and again at 1:30 UTC on 25 October 2026, and [[CRON_NEXT]] returns both. A local time skipped when the clocks go forward never matches.
+- For the rule of the two day fields, a field is unrestricted when it starts with `*` (`*`, `*/2`) or is `?`. `1-31` is a restriction: `0 0 1-31 * FRI` matches every day at midnight.
+- An expression that cannot be read fails the query, with the messages of [[CRON_NEXT]] under this function's name: `CRON_MATCHES: '61' is not a minute (0 to 59)`, `CRON_MATCHES: a cron expression has 5 fields (minute hour day-of-month month day-of-week), not 4`. One that is not text fails with `CRON_MATCHES: the expression is text, like "0 9 * * MON-FRI"`.
+- `timezone` is an IANA name, written exactly: `"Paris"` fails with `unknown timezone 'Paris'`.
+- A `date` that cannot be read fails the query: `Invalid date string 'not a date'`. A number below 10,000,000,000 is read as seconds, not milliseconds.
+- Without `date` the clock is read at each call, and a query that calls it that way is never answered from the query cache. One that passes `DATE_NOW()` as `date` can be, as [[DATE_NOW]] explains: a scheduler that asks every minute that way must send `"cache": false`.
+'''
+
+[[params]]
+name = "expression"
+type = "string"
+desc = 'A cron expression of five fields, such as `"0 9 * * MON-FRI"`, or a shortcut such as `"@daily"`.'
+
+[[params]]
+name = "date"
+type = "string | number"
+optional = true
+default = "the current time"
+desc = 'The date to test. An ISO 8601 date (`"2024-03-10"`, `"2024-03-10T08:00:00Z"`) or a Unix timestamp in milliseconds.'
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = 'An IANA time zone name, such as `"Europe/Paris"`: the zone whose clock the fields are read on.'
+
+[returns]
+type = "boolean | null"
+desc = "`true` when the expression fires in the minute of `date`, `false` otherwise. `null` when `expression` or `date` is `null`."
+
+[[examples]]
+title = "Nine o'clock on a weekday"
+text = "7 December 2026 is a Monday."
+query = '''
+RETURN CRON_MATCHES("0 9 * * MON-FRI", "2026-12-07T09:00:00Z")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "The jobs due at a given minute"
+text = "The rows are written in the query; a collection of jobs works the same way. Leave the date out to ask about the current minute."
+query = '''
+LET jobs = [
+  { name: "backup", schedule: "0 2 * * *" },
+  { name: "weekly report", schedule: "0 9 * * MON" },
+  { name: "sync", schedule: "*/15 * * * *" },
+  { name: "invoices", schedule: "0 9 1 * *" }
+]
+FOR j IN jobs
+  FILTER CRON_MATCHES(j.schedule, "2026-12-07T09:00:20Z")
+  RETURN j.name
+'''
+result = '''
+["weekly report", "sync"]
+'''
+
+[[examples]]
+title = "Orders placed outside opening hours"
+text = "The shop answers from 9:00 to 17:59 on weekdays, Paris time. `placed` shows the time there."
+query = '''
+FOR o IN orders
+  FILTER NOT CRON_MATCHES("* 9-17 * * MON-FRI", o.placed_at, "Europe/Paris")
+  SORT o.placed_at
+  RETURN { order: o._key, placed: DATE_FORMAT(o.placed_at, "%a %-d %b %H:%M", "Europe/Paris") }
+'''
+result = '''
+[
+  {"order": "o4", "placed": "Thu 7 Nov 20:25"},
+  {"order": "o6", "placed": "Sun 1 Dec 09:30"},
+  {"order": "o8", "placed": "Tue 3 Dec 18:10"}
+]
+'''
+
+[[examples]]
+title = "The whole minute, the time zone, either day, and no date"
+text = "At 9:00 UTC it is 10:00 in Paris in winter. `0 0 13 * FRI` matches a Friday that is not the 13th, and not a Saturday the 14th. A `null` date gives `null`."
+query = '''
+RETURN {
+  later_in_the_minute: CRON_MATCHES("0 9 * * *", "2026-12-07T09:00:59Z"),
+  next_minute: CRON_MATCHES("0 9 * * *", "2026-12-07T09:01:00Z"),
+  ten_in_paris: CRON_MATCHES("0 10 * * *", "2026-12-07T09:00:00Z", "Europe/Paris"),
+  friday_the_20th: CRON_MATCHES("0 0 13 * FRI", "2026-11-20T00:00:00Z"),
+  saturday_the_14th: CRON_MATCHES("0 0 13 * FRI", "2026-11-14T00:00:00Z"),
+  null_date: CRON_MATCHES("0 9 * * *", null)
+}
+'''
+result = '''
+{
+  "friday_the_20th": true,
+  "later_in_the_minute": true,
+  "next_minute": false,
+  "null_date": null,
+  "saturday_the_14th": false,
+  "ten_in_paris": true
+}
+'''
+
+[[examples]]
+title = "A range that wraps past midnight"
+text = "A range cannot run backwards, from 22 to 2. For the night hours, write the two halves: `22-23,0-2`. The one exception is a range of days of the week that ends on Sunday, such as `SAT-SUN`."
+query = '''
+RETURN CRON_MATCHES("0 22-2 * * *", "2026-12-05T23:00:00Z")
+'''
+error = "Query execution error: CRON_MATCHES: the hour range '22-2' runs backwards"

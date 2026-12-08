@@ -1,0 +1,146 @@
+name = "IS_PHONE"
+category = "validation"
+signature = "IS_PHONE(text, country?)"
+summary = "Tells whether a value is a valid phone number under its country's numbering plan."
+since = "3.3.0"
+see_also = ["NORMALIZE_PHONE", "PHONE_COUNTRY", "IS_EMAIL"]
+
+description = '''
+Returns `true` when `text` can be read as a phone number and that number is valid: its length and its first digits fit a range that the numbering plan of its country defines. The plans are those of libphonenumber. Spaces, dots, hyphens and parentheses are ignored.
+
+A number written with `+` and its country code is judged on its own. One written the national way (`01 42 68 53 00`) is `false` unless `country` says whose rules to apply. It is `true` exactly when [[NORMALIZE_PHONE]] returns a number for the same arguments.
+
+Valid is a statement about the plan, not about the line. Nothing is dialled or looked up: a valid number may be unassigned or out of service, and nothing says whether it is a mobile. To know that a number reaches someone, send it a code.
+'''
+
+notes = '''
+- `null` for `text` gives `null`, not `false`. In a filter, `NOT IS_PHONE(c.phone)` keeps the documents without a phone, since `NOT null` is `true`, while `IS_PHONE(c.phone) == false` leaves them out.
+- A boolean, an array or an object gives `false`. A number is read as its digits, but cannot hold a `+` or a leading zero: keep phone numbers as text.
+- When `text` starts with `+`, `country` is not used.
+- The same national number can be valid in one country and not in another, or valid in two: `0612345678` is valid with `"FR"` and with `"DE"`, not with `"ES"`. A wrong hint gives a wrong answer.
+- `country` is a two-letter ISO 3166 code in any case. An unknown one fails the query with `IS_PHONE: 'ZZ' is not a country code (ISO 3166, like "FR")`, even when `text` is `null`.
+- Short and emergency numbers (`112`, `3631`) are not valid phone numbers. Text longer than 250 bytes is `false`.
+'''
+
+[[params]]
+name = "text"
+type = "string | number"
+desc = "The phone number as it was typed or stored."
+
+[[params]]
+name = "country"
+type = "string"
+optional = true
+default = "null"
+desc = "The ISO 3166 code (`\"FR\"`, `\"de\"`) of the country whose rules read a number written without `+`."
+
+[returns]
+type = "boolean | null"
+desc = "`true` for a valid number, `false` for anything else, `null` when `text` is `null`."
+
+[[examples]]
+title = "A number with its country code"
+query = '''
+RETURN IS_PHONE("+44 20 7946 0958")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Check the customers' numbers, with and without their country"
+text = "Chloé's number has no `+`: it is valid only once her country reads it. Dmitri has no phone, and the answer for him is `null`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN {
+    key: c._key,
+    phone: c.phone,
+    alone: IS_PHONE(c.phone),
+    with_country: IS_PHONE(c.phone, c.country)
+  }
+'''
+result = '''
+[
+  {
+    "alone": true,
+    "key": "ada",
+    "phone": "+33 6 12 34 56 78",
+    "with_country": true
+  },
+  {
+    "alone": true,
+    "key": "ben",
+    "phone": "+49 30 901820",
+    "with_country": true
+  },
+  {
+    "alone": false,
+    "key": "chloe",
+    "phone": "01 42 68 53 00",
+    "with_country": true
+  },
+  {"alone": null, "key": "dmitri", "phone": null, "with_country": null},
+  {
+    "alone": true,
+    "key": "emma",
+    "phone": "+49 30 123456",
+    "with_country": true
+  },
+  {
+    "alone": true,
+    "key": "farid",
+    "phone": "+33 1 44 55 66 77",
+    "with_country": true
+  }
+]
+'''
+
+[[examples]]
+title = "List the numbers to fix, not the missing ones"
+text = "Comparing with `false` returns only the numbers that are there and not valid. `NOT IS_PHONE(c.phone)` would return Dmitri as well."
+query = '''
+FOR c IN customers
+  FILTER IS_PHONE(c.phone) == false
+  RETURN { name: c.name, phone: c.phone, country: c.country }
+'''
+result = '''
+[
+  {"country": "FR", "name": "Chloé Lefèvre", "phone": "01 42 68 53 00"}
+]
+'''
+
+[[examples]]
+title = "Valid means it fits the numbering plan"
+query = '''
+RETURN {
+  too_short: IS_PHONE("+33 6 12 34 56"),
+  no_such_prefix: IS_PHONE("+33 0 12 34 56 78"),
+  emergency: IS_PHONE("112", "FR"),
+  not_a_number: IS_PHONE("call me"),
+  fits_the_plan: IS_PHONE("+33 6 12 34 56 78")
+}
+'''
+result = '''
+{
+  "emergency": false,
+  "fits_the_plan": true,
+  "no_such_prefix": false,
+  "not_a_number": false,
+  "too_short": false
+}
+'''
+
+[[examples]]
+title = "The country decides for a national number"
+query = '''
+RETURN {
+  none: IS_PHONE("0612345678"),
+  france: IS_PHONE("0612345678", "FR"),
+  germany: IS_PHONE("0612345678", "DE"),
+  spain: IS_PHONE("0612345678", "ES")
+}
+'''
+result = '''
+{"france": true, "germany": true, "none": false, "spain": false}
+'''

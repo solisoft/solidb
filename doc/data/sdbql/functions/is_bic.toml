@@ -1,0 +1,119 @@
+name = "IS_BIC"
+category = "validation"
+signature = "IS_BIC(value)"
+summary = "Tells whether a value is a well-formed BIC, the SWIFT code of a bank: 8 or 11 characters around a country code."
+see_also = ["IS_IBAN", "IS_VAT", "SUBSTITUTE", "UPPER", "SUBSTRING"]
+
+description = '''
+Returns `true` when `value` has the shape ISO 9362 gives a bank identifier code: four characters for the institution, the two letters of a country, two characters for the place, and three more for a branch. That makes 8 characters, or 11 with the branch, and no other length passes. The country must be an ISO 3166 code, or `XK`, which SWIFT uses for Kosovo. The other characters are letters or digits. Spaces are ignored and lower case is accepted.
+
+The shape is all there is to check: a BIC has no check digit, and the SWIFT directory is not consulted. A made-up code such as `AAAAFRAA` passes. A wrong length or a country that does not exist is caught; one letter typed for another is not.
+
+Use it to refuse a malformed code when it is entered and to find the bad ones in stored data, next to [[IS_IBAN]] for the account number.
+'''
+
+notes = '''
+- `null`, a number, a boolean, an array or an object gives `false`, never an error.
+- Only white space is removed. Hyphens and dots give `false`: `BNPA-FRPP` does not pass.
+- Digits are accepted in the first four characters, as ISO 9362 allows since its 2014 edition: `1EUTDEFF` is `true`.
+- The country is read at the fifth and sixth characters and must be a real code. `UK` is not one, the United Kingdom being `GB`: `NWBKUK2L` is `false`.
+- The value is not changed. To store one spelling, remove the spaces and upper-case it: `UPPER(SUBSTITUTE(bic, " ", ""))`.
+- The country of a BIC is `SUBSTRING(bic, 4, 2)` once the spaces are removed. Comparing it with the first two letters of the IBAN catches a code copied from another account.
+- It takes exactly one argument; otherwise the query fails with `IS_BIC requires 1 argument`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be a BIC."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is text of 8 or 11 letters and digits with a country code in fifth and sixth place; `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Check one BIC"
+query = '''
+RETURN IS_BIC("BNPAFRPP")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Accounts whose BIC must be asked again"
+text = "The rows are written in the query; a collection works the same way. The second passes as it was typed. The third has ten characters, the fourth names a country that is not a code, and the missing one comes back too."
+query = '''
+LET accounts = [
+  { holder: "Éditions du Rhône", bic: "BNPAFRPP" },
+  { holder: "Berlin Buch GmbH", bic: "deut de ff 500" },
+  { holder: "Libros Sur", bic: "CAIXESBBXX" },
+  { holder: "London Pages", bic: "NWBKUK2L" },
+  { holder: "Page & Co", bic: null }
+]
+FOR a IN accounts
+  FILTER NOT IS_BIC(a.bic)
+  RETURN a
+'''
+result = '''
+[
+  {"bic": "CAIXESBBXX", "holder": "Libros Sur"},
+  {"bic": "NWBKUK2L", "holder": "London Pages"},
+  {"bic": null, "holder": "Page & Co"}
+]
+'''
+
+[[examples]]
+title = "Eight characters, or eleven with a branch"
+query = '''
+RETURN {
+  head_office: IS_BIC("BNPAFRPP"),
+  with_branch: IS_BIC("BNPAFRPPXXX"),
+  nine_characters: IS_BIC("BNPAFRPPX"),
+  typed_in_groups: IS_BIC("bnpa fr pp xxx"),
+  hyphens: IS_BIC("BNPA-FR-PP")
+}
+'''
+result = '''
+{
+  "head_office": true,
+  "hyphens": false,
+  "nine_characters": false,
+  "typed_in_groups": true,
+  "with_branch": true
+}
+'''
+
+[[examples]]
+title = "A shape, not a directory"
+text = "The first two pass: a made-up code, and one with a digit in the bank code. The last two have something other than a country code in fifth and sixth place."
+query = '''
+RETURN {
+  made_up: IS_BIC("AAAAFRAA"),
+  digits_in_the_bank_code: IS_BIC("1EUTDEFF"),
+  uk_for_the_country: IS_BIC("NWBKUK2L"),
+  digits_for_the_country: IS_BIC("BNPA12PP")
+}
+'''
+result = '''
+{
+  "digits_for_the_country": false,
+  "digits_in_the_bank_code": true,
+  "made_up": true,
+  "uk_for_the_country": false
+}
+'''
+
+[[examples]]
+title = "A BIC and an IBAN of the same country"
+query = '''
+LET account = { bic: "BNPAFRPPXXX", iban: "FR76 3000 6000 0112 3456 7890 189" }
+RETURN {
+  bic: IS_BIC(account.bic),
+  iban: IS_IBAN(account.iban),
+  same_country: SUBSTRING(account.bic, 4, 2) == LEFT(account.iban, 2)
+}
+'''
+result = '''
+{"bic": true, "iban": true, "same_country": true}
+'''

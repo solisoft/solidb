@@ -1,0 +1,150 @@
+{
+ "name": "DEC_AVG",
+ "slug": "dec_avg",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns the exact average of decimals written as text, of an array or of the rows of a group, optionally rounded.",
+ "summary_html": "Returns the exact average of decimals written as text, of an array or of the rows of a group, optionally rounded.",
+ "signatures": [
+  {
+   "text": "DEC_AVG(values, scale?, mode?)",
+   "html": "<span class=\"sg-fn\">DEC_AVG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"scale\">scale</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"mode\">mode</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimals to average: text such as <code>\"19.90\"</code>, integers, <code>null</code>. In the aggregate form, an expression evaluated on each row instead, such as <code>o.amount</code>."
+  },
+  {
+   "name": "scale",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "How many digits to write after the point, an integer from 0 to 28. Without it the average is not rounded."
+  },
+  {
+   "name": "mode",
+   "type": "string",
+   "optional": true,
+   "default": "\"half_even\"",
+   "desc_html": "How to round to <code>scale</code>: one of the modes of <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a>. Needs a <code>scale</code>."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The average, as text. <code>null</code> when <code>values</code> is <code>null</code> or holds no decimal."
+ },
+ "description_html": "<p>Adds the decimals in <code>values</code> exactly and divides the total by how many there are. The result is text. Each value is written as text (<code>\"19.90\"</code>) or is an integer; <code>null</code> values are skipped and do not enter the divisor. With no value at all the result is <code>null</code>.</p>\n<p>With a <code>scale</code>, the average is rounded to that many digits after the point and always shows them, as <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> does: half to even by default, or in the <code>mode</code> you name. That is the form to use for money: <code>DEC_AVG(o.amount, 2)</code>.</p>\n<p>Without a <code>scale</code>, the average comes back with all the digits the division gives, up to 28 after the point, and never fewer than its values had: <code>\"10.00\"</code> and <code>\"20.00\"</code> average to <code>\"15.00\"</code>, while <code>\"10\"</code>, <code>\"20\"</code> and <code>\"20\"</code> average to <code>\"16.666666666666666666666666667\"</code>.</p>\n<p><code>DEC_AVG</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>DEC_AVG(array)</code>, on a literal, an array attribute or a subquery. Put a subquery in parentheses when a <code>scale</code> follows it.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE mean = DEC_AVG(o.amount, 2)</code>, the average over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/avg\"><code>AVG</code></a> does the same on numbers and returns a float: it skips amounts kept as text, and on floats it returns <code>10.799999999999999</code> where the decimals average to <code>\"10.80\"</code>.</p>",
+ "notes_html": "<ul><li>The function form takes an array or <code>null</code>: <code>DEC_AVG(null)</code> is <code>null</code>, and anything else fails with <code>DEC_AVG: expects an array, not …</code>.</li><li>A value that is not a decimal fails the query instead of being skipped: a float (<code>2.5 is a float, which holds no exact decimal</code>), a boolean, text such as <code>\"n/a\"</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li><code>scale</code> is an integer from 0 to 28; <code>null</code> means no rounding. A <code>mode</code> without a <code>scale</code> fails with <code>DEC_AVG: a rounding mode needs a scale</code>.</li><li><code>mode</code> is one of <code>\"half_even\"</code> (or <code>\"bankers\"</code>), <code>\"half_up\"</code>, <code>\"half_down\"</code>, <code>\"up\"</code>, <code>\"down\"</code> (or <code>\"trunc\"</code>), <code>\"ceil\"</code> (or <code>\"ceiling\"</code>) and <code>\"floor\"</code>.</li><li>In the aggregate, <code>scale</code> and <code>mode</code> are the same for every row: each is a literal or a bind variable. An expression such as <code>1 + 1</code> is refused with <code>The aggregate DEC_AVG takes a constant or a bind variable after its first argument</code>.</li><li>There is no window form: <code>DEC_AVG(o.amount) OVER (…)</code> fails with <code>Unknown window function: DEC_AVG</code>.</li><li>An average of amounts is rarely an amount: three orders of 46.40 in all average to 15.4666… Give a <code>scale</code> rather than rounding the text afterwards by hand.</li></ul>",
+ "examples": [
+  {
+   "title": "The average of an array",
+   "text_html": "<p>Values with two decimals give an average with two. A division that does not end fills the 28 digits, unless a scale is given. <code>null</code> is skipped; nothing to average gives <code>null</code>.</p>",
+   "query": "RETURN [\n  DEC_AVG([\"10.00\", \"20.00\"]),\n  DEC_AVG([\"10\", \"20\", \"20\"]),\n  DEC_AVG([\"10\", \"20\", \"20\"], 2),\n  DEC_AVG([\"1.10\", null, \"2\"]),\n  DEC_AVG([])\n]",
+   "bind": [],
+   "result": "[\"15.00\", \"16.666666666666666666666666667\", \"16.67\", \"1.55\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Average order value per customer",
+   "text_html": "<p>As an aggregate, unrounded and to the cent, next to <code>AVG</code> on the same totals stored as floats.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE exact = DEC_AVG(o.amount), cents = DEC_AVG(o.amount, 2), as_float = AVG(o.total)\n  SORT customer\n  LIMIT 3\n  RETURN { customer, exact, cents, as_float }",
+   "bind": [],
+   "result": "[\n  {\n    \"as_float\": 15.466666666666667,\n    \"cents\": \"15.47\",\n    \"customer\": \"ada\",\n    \"exact\": \"15.466666666666666666666666667\"\n  },\n  {\n    \"as_float\": 10.799999999999999,\n    \"cents\": \"10.80\",\n    \"customer\": \"ben\",\n    \"exact\": \"10.80\"\n  },\n  {\n    \"as_float\": 32.05,\n    \"cents\": \"32.05\",\n    \"customer\": \"chloe\",\n    \"exact\": \"32.05\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The average paid order, from a subquery",
+   "text_html": "<p>The subquery is in parentheses so that the <code>2</code> is read as the scale.</p>",
+   "query": "RETURN DEC_AVG((FOR o IN orders FILTER o.status == \"paid\" RETURN o.amount), 2)",
+   "bind": [],
+   "result": "\"21.23\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "An average that falls on a half cent",
+   "text_html": "<p>0.12 and 0.13 average to 0.125. The default mode goes to the even digit; <code>half_up</code> goes up.</p>",
+   "query": "LET prices = [\"0.12\", \"0.13\"]\nRETURN [DEC_AVG(prices), DEC_AVG(prices, 2), DEC_AVG(prices, 2, \"half_up\")]",
+   "bind": [],
+   "result": "[\"0.125\", \"0.12\", \"0.13\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A mode without a scale",
+   "text_html": "",
+   "query": "RETURN DEC_AVG([\"1.10\", \"2.25\"], null, \"half_up\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_AVG: a rounding mode needs a scale",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "DEC_SUM",
+   "href": "/docs/sdbql/functions/dec_sum",
+   "summary": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+   "summary_html": "Adds up decimals written as text, exactly: the members of an array or the rows of a group."
+  },
+  {
+   "name": "DEC_ROUND",
+   "href": "/docs/sdbql/functions/dec_round",
+   "summary": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given.",
+   "summary_html": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given."
+  },
+  {
+   "name": "DEC_DIV",
+   "href": "/docs/sdbql/functions/dec_div",
+   "summary": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals.",
+   "summary_html": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals."
+  },
+  {
+   "name": "DEC_MIN",
+   "href": "/docs/sdbql/functions/dec_min",
+   "summary": "Returns the smallest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+   "summary_html": "Returns the smallest of decimals written as text, compared as numbers: of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "DEC_ADD",
+  "href": "/docs/sdbql/functions/dec_add"
+ },
+ "next": {
+  "name": "DEC_CMP",
+  "href": "/docs/sdbql/functions/dec_cmp"
+ }
+}

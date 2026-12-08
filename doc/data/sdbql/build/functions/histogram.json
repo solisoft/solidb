@@ -1,0 +1,161 @@
+{
+ "name": "HISTOGRAM",
+ "slug": "histogram",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Counts how many numbers of an array fall in each of a series of buckets.",
+ "summary_html": "Counts how many numbers of an array fall in each of a series of buckets.",
+ "signatures": [
+  {
+   "text": "HISTOGRAM(values, buckets, low?, high?)",
+   "html": "<span class=\"sg-fn\">HISTOGRAM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"buckets\">buckets</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"low\">low</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"high\">high</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "HISTOGRAM(values, edges)",
+   "html": "<span class=\"sg-fn\">HISTOGRAM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"edges\">edges</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The numbers to count."
+  },
+  {
+   "name": "buckets",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many buckets of equal width to make, from 1 to 10 000."
+  },
+  {
+   "name": "low",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "The lower end of the range. By default the smallest value."
+  },
+  {
+   "name": "high",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "The upper end of the range. By default the largest value."
+  },
+  {
+   "name": "edges",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "In the second form, the bounds of the buckets: at least two numbers, increasing."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "One <code>{ min, max, count }</code> object per bucket, in order. <code>null</code> when <code>values</code> is <code>null</code>."
+ },
+ "description_html": "<p>Splits a range into buckets and returns, for each, how many of the numbers in <code>values</code> fall in it: an array of <code>{ min, max, count }</code> objects, in the order of the buckets. Empty buckets are returned too, with a count of <code>0</code>.</p>\n<p>The buckets are given in one of two ways:</p>\n<ul><li><strong>A count</strong>: <code>HISTOGRAM(values, 5)</code> cuts the range from the smallest to the largest value into five buckets of equal width. <code>low</code> and <code>high</code> fix the range instead, which keeps the buckets the same from one query to the next: <code>HISTOGRAM(values, 5, 0, 50)</code>.</li><li><strong>The edges</strong>: <code>HISTOGRAM(values, [0, 10, 20, 50])</code> makes one bucket between each pair of neighbours, of any width.</li></ul>\n<p>A bucket holds its <code>min</code> and not its <code>max</code>: a value of exactly <code>10</code> goes to the bucket that starts at <code>10</code>. The last bucket is the exception and holds both ends. A value outside the range is not counted anywhere.</p>",
+ "notes_html": "<ul><li><code>null</code>, text and booleans in <code>values</code> are skipped. Since values outside the range are left out as well, the counts can add up to less than the length of the array.</li><li><code>HISTOGRAM(null, …)</code> is <code>null</code>. A first argument that is neither an array nor <code>null</code> fails with <code>HISTOGRAM: expects an array of numbers</code>.</li><li><code>buckets</code> is a whole number from 1 to 10 000; anything else fails with <code>HISTOGRAM: buckets must be a count from 1 to 10000, or an array of edges</code>.</li><li>Edges are at least two numbers in strictly increasing order, or the query fails with <code>HISTOGRAM: edges must be at least 2 increasing numbers</code>. <code>low</code> and <code>high</code> go with a count only.</li><li>With a count and no range, an empty array gives <code>[]</code>, and values that are all equal give one bucket whose <code>min</code> and <code>max</code> are that value.</li><li><code>low</code> above <code>high</code> fails with <code>HISTOGRAM: low must not be above high</code>. A <code>null</code> bound is taken from the values.</li><li>A bound that is a whole number is written as an integer (<code>10</code>, not <code>10.0</code>). Any other bound is a float with all its digits, such as <code>1.1666666666666665</code>.</li><li>It is a function only, not a <code>COLLECT</code> aggregate. To build one histogram per group, gather the values with <code>ARRAY_AGG</code> and pass the array.</li><li>To find the bucket of a single value, row by row, use <a class=\"ref\" href=\"/docs/sdbql/functions/width_bucket\"><code>WIDTH_BUCKET</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Three equal buckets over the values' own range",
+   "text_html": "<p>The range runs from 1 to 4. The value <code>4</code> is the top of the range and belongs to the last bucket.</p>",
+   "query": "RETURN HISTOGRAM([1, 2, 2, 3, 4], 3)",
+   "bind": [],
+   "result": "[\n  {\"count\": 1, \"max\": 2, \"min\": 1},\n  {\"count\": 2, \"max\": 3, \"min\": 2},\n  {\"count\": 2, \"max\": 4, \"min\": 3}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders by price band",
+   "text_html": "<p>With the edges written out: under 10, from 10 to under 20, and 20 to 50.</p>",
+   "query": "RETURN HISTOGRAM((FOR o IN orders RETURN o.total), [0, 10, 20, 50])",
+   "bind": [],
+   "result": "[\n  {\"count\": 4, \"max\": 10, \"min\": 0},\n  {\"count\": 2, \"max\": 20, \"min\": 10},\n  {\"count\": 4, \"max\": 50, \"min\": 20}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A fixed range leaves out what lies beyond it",
+   "text_html": "<p>Four buckets from 0 to 40. The largest of the ten orders is 47.6 and is not counted: the counts add up to nine.</p>",
+   "query": "RETURN HISTOGRAM((FOR o IN orders RETURN o.total), 4, 0, 40)",
+   "bind": [],
+   "result": "[\n  {\"count\": 4, \"max\": 10, \"min\": 0},\n  {\"count\": 2, \"max\": 20, \"min\": 10},\n  {\"count\": 2, \"max\": 30, \"min\": 20},\n  {\"count\": 1, \"max\": 40, \"min\": 30}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Equal values, no values, and null",
+   "text_html": "",
+   "query": "RETURN [HISTOGRAM([5, 5], 4), HISTOGRAM([], 4), HISTOGRAM(null, 4)]",
+   "bind": [],
+   "result": "[[{\"count\": 2, \"max\": 5, \"min\": 5}], [], null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Edges that do not increase",
+   "text_html": "",
+   "query": "RETURN HISTOGRAM([1, 2, 3], [10, 5])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: HISTOGRAM: edges must be at least 2 increasing numbers",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "WIDTH_BUCKET",
+   "href": "/docs/sdbql/functions/width_bucket",
+   "summary": "Returns the number of the bucket a value falls in, among count equal buckets from low to high.",
+   "summary_html": "Returns the number of the bucket a value falls in, among <code>count</code> equal buckets from <code>low</code> to <code>high</code>."
+  },
+  {
+   "name": "PERCENTILES",
+   "href": "/docs/sdbql/functions/percentiles",
+   "summary": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort.",
+   "summary_html": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort."
+  },
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  },
+  {
+   "name": "APPROX_TOP_K",
+   "href": "/docs/sdbql/functions/approx_top_k",
+   "summary": "Returns the k most frequent values of an array with their counts, most frequent first.",
+   "summary_html": "Returns the <code>k</code> most frequent values of an array with their counts, most frequent first."
+  }
+ ],
+ "prev": {
+  "name": "COVAR_SAMP",
+  "href": "/docs/sdbql/functions/covar_samp"
+ },
+ "next": {
+  "name": "KURTOSIS",
+  "href": "/docs/sdbql/functions/kurtosis"
+ }
+}

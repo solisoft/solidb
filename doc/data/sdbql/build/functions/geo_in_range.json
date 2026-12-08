@@ -1,0 +1,151 @@
+{
+ "name": "GEO_IN_RANGE",
+ "slug": "geo_in_range",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Tells whether a point lies between low and high metres from an origin.",
+ "summary_html": "Tells whether a point lies between <code>low</code> and <code>high</code> metres from an origin.",
+ "signatures": [
+  {
+   "text": "GEO_IN_RANGE(point, origin, low, high, includeLow?, includeHigh?)",
+   "html": "<span class=\"sg-fn\">GEO_IN_RANGE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"point\">point</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"origin\">origin</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"low\">low</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"high\">high</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"includeLow\">includeLow</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"includeHigh\">includeHigh</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "point",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The point to test: <code>{lat, lon}</code>, a GeoJSON Point, or <code>[lon, lat]</code>."
+  },
+  {
+   "name": "origin",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The centre, in the same forms."
+  },
+  {
+   "name": "low",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Smallest distance, in metres."
+  },
+  {
+   "name": "high",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Largest distance, in metres."
+  },
+  {
+   "name": "includeLow",
+   "type": "boolean",
+   "optional": true,
+   "default": "true",
+   "desc_html": "Whether a distance equal to <code>low</code> is inside."
+  },
+  {
+   "name": "includeHigh",
+   "type": "boolean",
+   "optional": true,
+   "default": "true",
+   "desc_html": "Whether a distance equal to <code>high</code> is inside."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> inside the band, <code>false</code> outside. <code>null</code> when <code>point</code> or <code>origin</code> is <code>null</code> or out of range."
+ },
+ "description_html": "<p>Measures the distance from <code>point</code> to <code>origin</code> as <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> does (haversine, sphere of radius 6,371 km, metres) and returns <code>true</code> when it falls in the band from <code>low</code> to <code>high</code>. Both bounds count as inside unless you pass <code>false</code> for <code>includeLow</code> or <code>includeHigh</code>.</p>\n<p>Both points take the same forms as in <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a>: a <code>{lat, lon}</code> object, a GeoJSON Point, or a bare pair read <strong><code>[lon, lat]</code></strong>.</p>\n<p>Reach for it rather than <code>GEO_DISTANCE(…) &lt;= r</code> in a <code>FILTER</code>: a document without a location gives <code>null</code> here, which a <code>FILTER</code> drops, where <code>null &lt;= r</code> would keep it. Use a <code>low</code> above zero for a ring: the deliveries between 5 and 20 km, say.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>point</code> or <code>origin</code>, or a coordinate out of range, gives <code>null</code>.</li><li>A <code>point</code> or <code>origin</code> that is not a point (a polygon, a string) fails the query: <code>GEO_IN_RANGE: point must be a geo point</code>.</li><li><code>low</code> and <code>high</code> must be numbers (<code>GEO_IN_RANGE: low must be a number</code>); <code>includeLow</code> and <code>includeHigh</code> must be booleans or <code>null</code>. <code>low</code> above <code>high</code> is not an error: the answer is <code>false</code>.</li><li>The geo index is <strong>not</strong> used: <code>FILTER GEO_IN_RANGE(…)</code> reads every document. To let the index serve a radius search, use <a class=\"ref\" href=\"/docs/sdbql/functions/near\"><code>NEAR</code></a>, or <code>FILTER s.location != null AND GEO_DISTANCE(s.location, here) &lt;= r</code>.</li><li>The arguments are those of AQL's <code>GEO_IN_RANGE</code>, in the same order.</li></ul>",
+ "examples": [
+  {
+   "title": "Is Lyon within 400 km of Paris?",
+   "text_html": "",
+   "query": "RETURN GEO_IN_RANGE({lat: 45.7640, lon: 4.8357}, {lat: 48.8566, lon: 2.3522}, 0, 400000)",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Stores between 300 and 900 km from Paris",
+   "text_html": "",
+   "query": "FOR s IN stores\n  FILTER GEO_IN_RANGE(s.location, {lat: 48.8566, lon: 2.3522}, 300000, 900000)\n  SORT s.name\n  RETURN s.name",
+   "bind": [],
+   "result": "[\"Berlin Mitte\", \"Lyon Bellecour\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A missing location is left out",
+   "text_html": "<p><code>GEO_IN_RANGE</code> gives <code>null</code> for the second row, and the <code>FILTER</code> drops it. Compare with <a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a>, whose <code>&lt;=</code> keeps it.</p>",
+   "query": "FOR p IN [{ n: \"Louvre\", loc: { lat: 48.8606, lon: 2.3376 } }, { n: \"no address\" }]\n  FILTER GEO_IN_RANGE(p.loc, [2.3522, 48.8566], 0, 50000)\n  RETURN p.n",
+   "bind": [],
+   "result": "[\"Louvre\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Excluding a bound",
+   "text_html": "<p>The same point as its origin is at 0 m: inside with the default bounds, outside once <code>includeLow</code> is <code>false</code>.</p>",
+   "query": "RETURN [\n  GEO_IN_RANGE([2.3522, 48.8566], [2.3522, 48.8566], 0, 1000),\n  GEO_IN_RANGE([2.3522, 48.8566], [2.3522, 48.8566], 0, 1000, false)\n]",
+   "bind": [],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  },
+  {
+   "name": "DISTANCE",
+   "href": "/docs/sdbql/functions/distance",
+   "summary": "Returns the distance in metres between two points given as four numbers, latitude first.",
+   "summary_html": "Returns the distance in metres between two points given as four numbers, latitude first."
+  },
+  {
+   "name": "NEAR",
+   "href": "/docs/sdbql/functions/near",
+   "summary": "Returns the documents of a collection whose geo-indexed field lies within radius metres of a point, nearest first.",
+   "summary_html": "Returns the documents of a collection whose geo-indexed field lies within <code>radius</code> metres of a point, nearest first."
+  },
+  {
+   "name": "GEO_WITHIN",
+   "href": "/docs/sdbql/functions/geo_within",
+   "summary": "Tells whether a point lies inside a polygon or on its edge.",
+   "summary_html": "Tells whether a point lies inside a polygon or on its edge."
+  }
+ ],
+ "prev": {
+  "name": "GEO_INTERSECTS",
+  "href": "/docs/sdbql/functions/geo_intersects"
+ },
+ "next": {
+  "name": "GEO_LENGTH",
+  "href": "/docs/sdbql/functions/geo_length"
+ }
+}

@@ -1,0 +1,193 @@
+name = "DOCUMENT"
+category = "object"
+signatures = ["DOCUMENT(id)", "DOCUMENT(collection, key)", "DOCUMENT(ids)", "DOCUMENT(collection, keys)"]
+summary = "Fetches a document by its id, or by its collection and key, without scanning the collection."
+see_also = ["PARSE_IDENTIFIER", "EXISTS", "KEEP", "MERGE", "DOC_AS_OF"]
+
+description = '''
+Returns the document that has the given key, with its system fields (`_id`, `_key`, `_rev`, `_created_at`, `_updated_at`), or `null` when there is none. It is a direct read by key: no scan, no index, and the cost does not depend on the size of the collection.
+
+There are two ways to say which document:
+
+- one id, `"collection/key"`: `DOCUMENT("customers/ada")`;
+- the collection and the key apart: `DOCUMENT("customers", "ada")`. This is the form to use when a field holds a bare key, as `o.customer` does in the sample orders.
+
+Both take an array in place of the id or the key and return an array of documents: `DOCUMENT(["customers/ada", "books/dune"])`, `DOCUMENT("customers", ["ada", "ben"])`.
+
+**Ids.** The `_id` stored on a document has the database in front: `"bookshop:customers/ada"`. `DOCUMENT` accepts that form and the short one, `"customers/ada"`, which is also what the `_from` and `_to` of an edge hold. The prefix must name the database the query runs in; there is no reading from another database.
+
+**Joins.** `LET c = DOCUMENT("customers", o.customer)` inside a `FOR` is the join by key: one read per row, and `c` is `null` for a row whose reference leads nowhere, so the row is kept, as in a left join. See [[joins]] for the other ways to join.
+
+Read a field straight from the call when that is all you need: `DOCUMENT("customers/ada").name`.
+'''
+
+notes = '''
+- A key that no document has gives `null`. A `null` id or key gives `null` too, so a reference that is not set needs no test before the call. A field read from that `null` is `null`.
+- A collection that does not exist fails the query with a `CollectionNotFound` error whose message is the collection's name. Names are case-sensitive: `"Customers/ada"` is another collection.
+- An id with no `/` fails with `DOCUMENT: id must be in format 'collection/key'`.
+- With two arguments, the second is a key, never an id: `DOCUMENT("customers", "customers/ada")` looks for the key `customers/ada` and returns `null`.
+- The array forms return the documents found, in the order asked, and leave out the ones that do not exist: the result can be shorter than the input, so positions do not line up. A key given twice is returned twice. Members that are not strings are skipped, and in an array of ids so are ids without a `/` or naming a collection that does not exist.
+- An id whose prefix names another database fails like a collection that does not exist.
+- The collection is a string, not a bare name: `DOCUMENT(customers, "ada")` fails with `Variable 'customers' not found`. Being a string, it can be a bind variable.
+- A number or an object as id fails with `DOCUMENT: first argument must be a string or array`; as key, with `DOCUMENT: key must be a string or array`.
+- A filter on `_id` must use the stored form: `FILTER c._id == "customers/ada"` matches nothing. Filter on `_key`, or fetch with `DOCUMENT`.
+- A document that a row policy hides from the caller reads as `null`, the same answer as a missing one. Inside a transaction, `DOCUMENT` sees what the transaction has written.
+- For the version of a document at a past instant, use [[DOC_AS_OF]].
+'''
+
+[[params]]
+name = "id"
+type = "string | null"
+desc = "A document id: `\"collection/key\"`, or a stored `_id` with the database in front."
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The name of the collection, as text."
+
+[[params]]
+name = "key"
+type = "string | null"
+desc = "The `_key` of the document in that collection."
+
+[[params]]
+name = "ids"
+type = "array"
+desc = "Several ids, which may name different collections."
+
+[[params]]
+name = "keys"
+type = "array"
+desc = "Several keys of the same collection."
+
+[returns]
+type = "object | array | null"
+desc = "The document, or `null` when it does not exist or the id is `null`. With an array of ids or keys: an array of the documents found, `[]` when none is."
+
+[[examples]]
+title = "One document by its id"
+text = "[[KEEP]] shows four of its fields. The `_id` that comes back has the database in front."
+query = '''
+RETURN KEEP(DOCUMENT("customers/ada"), "_id", "_key", "name", "city")
+'''
+result = '''
+{
+  "_id": "bookshop:customers/ada",
+  "_key": "ada",
+  "city": "Lyon",
+  "name": "Ada Morel"
+}
+'''
+
+[[examples]]
+title = "Collection and key as two arguments, from bind variables"
+query = '''
+RETURN KEEP(DOCUMENT(@collection, @key), "title", "author")
+'''
+bind = '{"collection": "books", "key": "dune"}'
+result = '''
+{"author": "Frank Herbert", "title": "Dune"}
+'''
+
+[[examples]]
+title = "A join by key: the customer of each order"
+text = "`o.customer` holds a customer's key. One read per order fetches the customer."
+query = '''
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 3
+  LET c = DOCUMENT("customers", o.customer)
+  RETURN { order: o._key, customer: c.name, city: c.city, total: o.total }
+'''
+result = '''
+[
+  {"city": "Lyon", "customer": "Ada Morel", "order": "o1", "total": 32.3},
+  {"city": "Berlin", "customer": "Ben Okafor", "order": "o3", "total": 21.4},
+  {
+    "city": "Paris",
+    "customer": "Chloé Lefèvre",
+    "order": "o4",
+    "total": 16.5
+  }
+]
+'''
+
+[[examples]]
+title = "Both ends of an edge"
+text = "`_from` and `_to` hold short ids, which is what the one-argument form takes."
+query = '''
+FOR f IN follows
+  SORT f._key
+  LIMIT 3
+  RETURN { from: DOCUMENT(f._from).name, to: DOCUMENT(f._to).name }
+'''
+result = '''
+[
+  {"from": "Ada Morel", "to": "Ben Okafor"},
+  {"from": "Ada Morel", "to": "Chloé Lefèvre"},
+  {"from": "Ben Okafor", "to": "Emma Schmidt"}
+]
+'''
+
+[[examples]]
+title = "Several documents in one call: the books on each order"
+text = "`o.items[*].sku` is an array of keys. Order `o1` has four lines and three titles: the bookmark is not a book, and a key that is not found is left out."
+query = '''
+FOR o IN orders
+  FILTER o._key IN ["o1", "o3"]
+  SORT o._key
+  RETURN { order: o._key, books: DOCUMENT("books", o.items[*].sku)[*].title }
+'''
+result = '''
+[
+  {"books": ["Dune", "Foundation", "A Wizard of Earthsea"], "order": "o1"},
+  {"books": ["The Hobbit", "The Selfish Gene"], "order": "o3"}
+]
+'''
+
+[[examples]]
+title = "A stored _id goes back in as it is"
+query = '''
+FOR c IN customers
+  FILTER c.tier == "gold"
+  SORT c._key
+  RETURN { id: c._id, name: DOCUMENT(c._id).name }
+'''
+result = '''
+[
+  {"id": "bookshop:customers/ada", "name": "Ada Morel"},
+  {"id": "bookshop:customers/chloe", "name": "Chloé Lefèvre"}
+]
+'''
+
+[[examples]]
+title = "Ids from several collections; the missing one is left out"
+query = '''
+RETURN DOCUMENT(["customers/ada", "books/dune", "customers/nobody"])[*]._id
+'''
+result = '''
+["bookshop:customers/ada", "bookshop:books/dune"]
+'''
+
+[[examples]]
+title = "A document that does not exist"
+text = "A key nobody has, a `null` key, a `null` id, and a field read from a missing document."
+query = '''
+RETURN [
+  DOCUMENT("customers/nobody"),
+  DOCUMENT("customers", null),
+  DOCUMENT(null),
+  DOCUMENT("customers/nobody").name
+]
+'''
+result = '''
+[null, null, null, null]
+'''
+
+[[examples]]
+title = "A collection that does not exist"
+text = "The query fails, and the message is the name of the collection."
+query = '''
+RETURN DOCUMENT("nowhere/ada")
+'''
+error = "nowhere"

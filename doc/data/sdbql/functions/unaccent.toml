@@ -1,0 +1,89 @@
+name = "UNACCENT"
+category = "string"
+signature = "UNACCENT(text)"
+summary = "Removes the accents from Latin letters and leaves everything else as it is."
+since = "1.3.0"
+see_also = ["SLUGIFY", "LOWER", "LIKE", "STARTS_WITH", "FULLTEXT"]
+
+description = '''
+Returns `text` with each accented Latin letter replaced by its plain form: `é` becomes `e`, `Ç` becomes `C`. Letters that stand for two are spelled out: `ß` gives `ss`, `Œ` gives `OE`, `Þ` gives `Th`. Case, spaces, digits and punctuation do not change, and other scripts such as Greek, Cyrillic or Chinese come back untouched.
+
+Use it on both sides of a comparison to search or sort without regard to accents, usually together with [[LOWER]]: `UNACCENT(LOWER(doc.name))` against `UNACCENT(LOWER(@typed))`. Where [[SLUGIFY]] also lower-cases and replaces spaces and punctuation, `UNACCENT` keeps the text readable.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A value that is not text fails with `UNACCENT: argument must be a string`.
+- The result can be longer than the text: `"Straße"` has six characters, `"Strasse"` seven.
+- An accent written as a separate combining mark is removed too, so the two ways of writing `é` give the same `e`.
+- Signs that are not letters stay: `€`, `½`, the ligature `ﬁ`.
+- A [[filter]] on `UNACCENT(doc.field)` cannot read an index on the field: every document is read. To search a large collection often, store the unaccented text in a field of its own and index that, or create the full-text index with `"fold_accents": true`, which folds the words the same way (see [indexes](/docs/indexes)).
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to strip of its accents."
+
+[returns]
+type = "string | null"
+desc = "The text without accents on its Latin letters. `null` when `text` is `null`."
+
+[[examples]]
+title = "Accents, double letters, and a script it leaves alone"
+query = '''
+RETURN [UNACCENT("Hélène Çelik"), UNACCENT("Straße"), UNACCENT("Œuvre"), UNACCENT("Ελληνικά")]
+'''
+result = '''
+["Helene Celik", "Strasse", "OEuvre", "Ελληνικά"]
+'''
+
+[[examples]]
+title = "Finding a customer typed without accents"
+text = "Both sides are lower-cased and stripped of accents, so `chloe lef` finds Chloé Lefèvre."
+query = '''
+FOR c IN customers
+  FILTER STARTS_WITH(UNACCENT(LOWER(c.name)), UNACCENT(LOWER(@typed)))
+  RETURN c.name
+'''
+bind = '{"typed": "chloe lef"}'
+result = '''
+["Chloé Lefèvre"]
+'''
+
+[[examples]]
+title = "Which names hold an accent"
+query = '''
+FOR c IN customers
+  FILTER c.name != UNACCENT(c.name)
+  RETURN { name: c.name, plain: UNACCENT(c.name) }
+'''
+result = '''
+[
+  {"name": "Chloé Lefèvre", "plain": "Chloe Lefevre"}
+]
+'''
+
+[[examples]]
+title = "Sorting as a dictionary does"
+text = "Text sorts by the code of its characters, which puts every accented capital after `z`. Sorting on the folded text gives the order a reader expects."
+query = '''
+LET words = ["zèbre", "été", "eau", "Écho"]
+RETURN {
+  plain: (FOR w IN words SORT w RETURN w),
+  folded: (FOR w IN words SORT UNACCENT(LOWER(w)) RETURN w)
+}
+'''
+result = '''
+{
+  "folded": ["eau", "Écho", "été", "zèbre"],
+  "plain": ["eau", "zèbre", "Écho", "été"]
+}
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN UNACCENT(2024)
+'''
+error = "Query execution error: UNACCENT: argument must be a string"

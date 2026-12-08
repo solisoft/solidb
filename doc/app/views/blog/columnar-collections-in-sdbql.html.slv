@@ -164,7 +164,7 @@ curl -u admin:admin -X POST localhost:6745/_api/database/blog/columnar/metrics/i
 <tr><td>Anything else — joins, sorts, subqueries, several filters, a filter before <code>COLLECT</code></td><td>SDBQL <code>FOR</code></td><td>Every column of every row</td></tr>
 </tbody></table></div>
 <p>Pushdown is planned, and the source code says what it is waiting on: the projection and the filter live in clauses the <code>FOR</code> source cannot see yet. Until then, the rule is short: aggregates and single-column lookups are where the columnar layout pays; everything else is correct, and costs a full read.</p>
-<p>The endpoints, index types and more examples are on the <a href="/docs/columnar">columnar storage</a> page; the aggregate syntax is in <a href="/docs/sdbql-aggregations">SDBQL aggregations</a>, and every change in the release is in the <a href="/docs/changelog">changelog</a>.</p>
+<p>The endpoints, index types and more examples are on the <a href="/docs/columnar">columnar storage</a> page; the aggregate syntax is in <a href="/docs/sdbql/collect">SDBQL aggregations</a>, and every change in the release is in the <a href="/docs/changelog">changelog</a>.</p>
 </section>
 </div>
 <footer class="post-footer wrap-narrow"><a href="/blog">← All posts</a></footer>

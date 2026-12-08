@@ -1,0 +1,154 @@
+{
+ "name": "CLOSENESS",
+ "slug": "closeness",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Scores each vertex of an edge collection by closeness centrality: how few steps it is from the vertices it reaches, scaled by the share of the graph it reaches.",
+ "summary_html": "Scores each vertex of an edge collection by closeness centrality: how few steps it is from the vertices it reaches, scaled by the share of the graph it reaches.",
+ "signatures": [
+  {
+   "text": "CLOSENESS(edge_collection, options?)",
+   "html": "<span class=\"sg-fn\">CLOSENESS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"edge_collection\">edge_collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "edge_collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the edge collection whose edges form the graph."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>directed</code> (<code>true</code>): measure distances along the edges, from <code>_from</code> to <code>_to</code>; <code>false</code> walks each edge both ways. <code>limit</code>: how many vertices to return; all of them by default."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Objects <code>{node, score}</code>, one per vertex, <code>score</code> from 0 to 1, highest first, then by <code>node</code>, at most <code>limit</code> of them. <code>[]</code> for a collection without edges."
+ },
+ "description_html": "<p>Reads every edge of <code>edge_collection</code>, measures the distance in edges from each vertex to every vertex it can reach, and returns <code>[{node, score}, …]</code>, highest score first, equal scores in the order of <code>node</code>. The score goes from 0, for a vertex that reaches no other, to 1, for a vertex one step away from every other.</p>\n<p>The score is the product of two ratios. Take a vertex that reaches <code>r</code> others at a total distance of <code>d</code>, in a graph of <code>n</code> vertices:</p>\n<ul><li><code>r / d</code> is the inverse of its average distance to the vertices it reaches, the usual closeness;</li><li><code>r / (n - 1)</code> is the share of the other vertices it reaches, the correction of Wasserman and Faust.</li></ul>\n<p>The second ratio keeps scores comparable in a graph that is not in one piece. Without it, a vertex of a two-vertex island, one step from all it reaches, would score 1 and outrank the centre of the main component. Where every vertex reaches every other, the second ratio is 1 and the score is the inverse of the average distance.</p>\n<p>By default distances follow the edges out of the vertex, from <code>_from</code> to <code>_to</code>: the score says how fast a vertex reaches the others, not how fast they reach it, and a vertex with no outgoing edge scores 0. With <code>directed: false</code> an edge is walked both ways.</p>\n<p>Use it to find the vertices from which the rest of the graph is nearest. <a class=\"ref\" href=\"/docs/sdbql/functions/betweenness\"><code>BETWEENNESS</code></a> scores the vertices that paths pass through, <a class=\"ref\" href=\"/docs/sdbql/functions/pagerank\"><code>PAGERANK</code></a> weighs who points to a vertex, and <a class=\"ref\" href=\"/docs/sdbql/functions/degree_centrality\"><code>DEGREE_CENTRALITY</code></a> counts its edges. <code>node</code> is an id as the edges hold it: read the document with <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a>. <a href=\"/docs/graphs\">Graphs</a> covers the rest of the graph features.</p>",
+ "notes_html": "<ul><li>There is no <code>sample</code> and no <code>normalized</code> option: distances are measured from every vertex, and the score is already between 0 and 1. Any key other than <code>directed</code> and <code>limit</code> fails, as the last example shows. So does a value of the wrong type (<code>CLOSENESS: option 'directed' must be a boolean</code>, <code>CLOSENESS: option 'limit' must be a non-negative integer</code>) and an <code>options</code> argument that is not an object (<code>CLOSENESS: options must be an object</code>). <code>null</code>, as <code>options</code> or as the value of an option, means the default.</li><li>The work is counted as vertices × (vertices + edges), an edge counting twice with <code>directed: false</code>, and a call may not exceed 2,000,000,000. Past that it fails before measuring anything: <code>CLOSENESS: a graph of 40006 nodes and 40007 edges is too large: the distances from every node are more work than a query may do</code>.</li><li><code>n</code> counts every id that appears in an edge. A vertex whose only edge goes from itself to itself is one of them: it reaches nothing, scores 0, and lowers the score of every other vertex.</li><li>An edge from a vertex to itself is otherwise ignored, several edges between the same two vertices count as one, and a <code>weight</code> field is not read: every edge is one step.</li><li><code>limit</code> shortens the result, not the work: every vertex is scored first. Without <code>limit</code> every vertex is returned, where <a class=\"ref\" href=\"/docs/sdbql/functions/pagerank\"><code>PAGERANK</code></a> stops at 100 by default.</li><li>Scores are fractions: round them for display with <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a>, after the call, as the fourth example does.</li><li><code>node</code> is the id as the edge holds it. When edges hold the short form, as the sample data does, it differs from a document's stored <code>_id</code>, which has the database in front (<code>bookshop:customers/ada</code>): <code>FILTER c._id == row.node</code> matches nothing. <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a> accepts both forms.</li><li>The whole edge collection is read on every call, within the query's row ceiling. Inside a <a href=\"/docs/sdbql/for\">FOR</a> loop the call runs again for every row: compute it once with <a href=\"/docs/sdbql/let\">LET</a> before the loop.</li><li>A first argument that is not a string fails with <code>CLOSENESS: edge_collection must be string</code>: the edges must be stored, a list of edges is not accepted. A collection that does not exist fails with a not-found error (HTTP 404) whose message is the collection's name. A collection whose documents have no <code>_from</code> and <code>_to</code> gives <code>[]</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Who reaches the others in the fewest steps",
+   "text_html": "<p>Ada reaches the five others in 1, 1, 2, 2 and 3 steps: 5 / 9. Chloé does as well. Dmitri follows no one and scores 0.</p>",
+   "query": "RETURN CLOSENESS(\"follows\")",
+   "bind": [],
+   "result": "[\n  {\"node\": \"customers/ada\", \"score\": 0.5555555555555556},\n  {\"node\": \"customers/chloe\", \"score\": 0.5555555555555556},\n  {\"node\": \"customers/emma\", \"score\": 0.4166666666666667},\n  {\"node\": \"customers/ben\", \"score\": 0.3333333333333333},\n  {\"node\": \"customers/farid\", \"score\": 0.2},\n  {\"node\": \"customers/dmitri\", \"score\": 0.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Links that count both ways, with names",
+   "text_html": "<p>Compute once before the loop, then read each customer. Farid follows Dmitri alone and was fifth; walked both ways, his links put him third.</p>",
+   "query": "LET scores = CLOSENESS(\"follows\", { directed: false, limit: 3 })\nFOR s IN scores\n  RETURN { name: DOCUMENT(s.node).name, score: s.score }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"score\": 0.625},\n  {\"name\": \"Chloé Lefèvre\", \"score\": 0.625},\n  {\"name\": \"Farid Haddad\", \"score\": 0.5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Split the graph in two",
+   "text_html": "<p>Chloé following Farid, edge <code>f5</code>, is all that joins Farid and Dmitri to the four others. Remove it. The next example scores the collection without it.</p>",
+   "query": "REMOVE \"f5\" IN follows",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "A small group does not outrank the large one",
+   "text_html": "<p>Dmitri and Farid are one step from all they reach, as Ada is. They reach one customer of five where she reaches three: 0.2 against 0.6. On the average distance alone, all three would score 1.</p>",
+   "query": "FOR s IN CLOSENESS(\"follows\", { directed: false })\n  RETURN { node: s.node, score: ROUND(s.score, 2) }",
+   "bind": [],
+   "result": "[\n  {\"node\": \"customers/ada\", \"score\": 0.6},\n  {\"node\": \"customers/ben\", \"score\": 0.45},\n  {\"node\": \"customers/emma\", \"score\": 0.45},\n  {\"node\": \"customers/chloe\", \"score\": 0.36},\n  {\"node\": \"customers/dmitri\", \"score\": 0.2},\n  {\"node\": \"customers/farid\", \"score\": 0.2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "No sampling: every vertex is measured",
+   "text_html": "<p><code>sample</code> belongs to <a class=\"ref\" href=\"/docs/sdbql/functions/betweenness\"><code>BETWEENNESS</code></a>.</p>",
+   "query": "RETURN CLOSENESS(\"follows\", { sample: 2 })",
+   "bind": [],
+   "result": "",
+   "error": "CLOSENESS: unknown option 'sample'",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BETWEENNESS",
+   "href": "/docs/sdbql/functions/betweenness",
+   "summary": "Scores each vertex of an edge collection by betweenness centrality: how many shortest paths between two other vertices pass through it.",
+   "summary_html": "Scores each vertex of an edge collection by betweenness centrality: how many shortest paths between two other vertices pass through it."
+  },
+  {
+   "name": "PAGERANK",
+   "href": "/docs/sdbql/functions/pagerank",
+   "summary": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one.",
+   "summary_html": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one."
+  },
+  {
+   "name": "DEGREE_CENTRALITY",
+   "href": "/docs/sdbql/functions/degree_centrality",
+   "summary": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together.",
+   "summary_html": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together."
+  },
+  {
+   "name": "CONNECTED_COMPONENTS",
+   "href": "/docs/sdbql/functions/connected_components",
+   "summary": "Splits the vertices of an edge collection into connected components: the groups that edges join, whichever way the edges point.",
+   "summary_html": "Splits the vertices of an edge collection into connected components: the groups that edges join, whichever way the edges point."
+  },
+  {
+   "name": "TRIANGLE_COUNT",
+   "href": "/docs/sdbql/functions/triangle_count",
+   "summary": "Counts the triangles each vertex of an edge collection is a corner of and gives its local clustering coefficient, the direction of edges ignored.",
+   "summary_html": "Counts the triangles each vertex of an edge collection is a corner of and gives its local clustering coefficient, the direction of edges ignored."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "CLASSIFY",
+  "href": "/docs/sdbql/functions/classify"
+ },
+ "next": {
+  "name": "COMMUNITY_SEARCH",
+  "href": "/docs/sdbql/functions/community_search"
+ }
+}

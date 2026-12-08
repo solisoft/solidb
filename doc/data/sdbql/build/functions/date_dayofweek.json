@@ -1,0 +1,142 @@
+{
+ "name": "DATE_DAYOFWEEK",
+ "slug": "date_dayofweek",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the day of the week of a date, from 0 (Sunday) to 6 (Saturday).",
+ "summary_html": "Returns the day of the week of a date, from 0 (Sunday) to 6 (Saturday).",
+ "signatures": [
+  {
+   "text": "DATE_DAYOFWEEK(date, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_DAYOFWEEK</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. The weekday is then the one on the calendar of that zone."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "A whole number from 0 (Sunday) to 6 (Saturday). <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the weekday on which <code>date</code> falls as a number: Sunday is <code>0</code>, Monday <code>1</code>, and so on to Saturday, <code>6</code>. The weekend is <code>[0, 6]</code>.</p>\n<p>The day is read in UTC unless you pass a <code>timezone</code>. Saturday at 23:30 UTC is already Sunday in Paris, so a count of orders per weekday needs the zone of the shop to be right at both ends of each day.</p>\n<p>ISO 8601 numbers the days from Monday, <code>1</code>, to Sunday, <code>7</code>. To get that, use <code>(DATE_DAYOFWEEK(date) + 6) % 7 + 1</code>. For the name of the day in English, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a> with <code>\"%A\"</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> for <code>timezone</code> means UTC.</li><li>A date that cannot be read fails the query: <code>Invalid date string '…'</code>. A boolean, an array or an object fails with <code>Date must be a timestamp or date string</code>.</li><li>A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.</li><li>Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: the weekday is the UTC one unless <code>timezone</code> is given.</li><li><code>timezone</code> is an IANA name in its exact spelling: <code>\"+02:00\"</code>, <code>\"Paris\"</code> and <code>\"europe/paris\"</code> fail with <code>unknown timezone '…'</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> lists the names.</li><li>The numbers are those of AQL's <code>DATE_DAYOFWEEK</code>, PostgreSQL's <code>dow</code> and JavaScript's <code>getDay()</code>. MySQL's <code>DAYOFWEEK</code> counts from 1 for Sunday.</li><li>The <code>weekend</code> argument of <a class=\"ref\" href=\"/docs/sdbql/functions/date_business_days\"><code>DATE_BUSINESS_DAYS</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/date_add_business_days\"><code>DATE_ADD_BUSINESS_DAYS</code></a> takes these numbers.</li></ul>",
+ "examples": [
+  {
+   "title": "The seven days, with their ISO numbers",
+   "text_html": "<p>1 December 2024 is a Sunday. <code>number</code> is what the function returns; <code>iso</code> is the same day counted from Monday, 1, to Sunday, 7.</p>",
+   "query": "FOR i IN 0..6\n  LET d = DATE_ADD(\"2024-12-01\", i, \"day\")\n  LET number = DATE_DAYOFWEEK(d)\n  RETURN { day: DATE_FORMAT(d, \"%A\"), number, iso: (number + 6) % 7 + 1 }",
+   "bind": [],
+   "result": "[\n  {\"day\": \"Sunday\", \"iso\": 7, \"number\": 0},\n  {\"day\": \"Monday\", \"iso\": 1, \"number\": 1},\n  {\"day\": \"Tuesday\", \"iso\": 2, \"number\": 2},\n  {\"day\": \"Wednesday\", \"iso\": 3, \"number\": 3},\n  {\"day\": \"Thursday\", \"iso\": 4, \"number\": 4},\n  {\"day\": \"Friday\", \"iso\": 5, \"number\": 5},\n  {\"day\": \"Saturday\", \"iso\": 6, \"number\": 6}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders per weekday",
+   "text_html": "<p>No order of the sample shop was placed on a Wednesday or a Saturday, so those days have no row.</p>",
+   "query": "FOR o IN orders\n  COLLECT weekday = DATE_DAYOFWEEK(o.placed_at) WITH COUNT INTO orders\n  SORT weekday\n  RETURN {\n    weekday,\n    day: [\"Sunday\", \"Monday\", \"Tuesday\", \"Wednesday\", \"Thursday\", \"Friday\", \"Saturday\"][weekday],\n    orders\n  }",
+   "bind": [],
+   "result": "[\n  {\"day\": \"Sunday\", \"orders\": 1, \"weekday\": 0},\n  {\"day\": \"Monday\", \"orders\": 3, \"weekday\": 1},\n  {\"day\": \"Tuesday\", \"orders\": 2, \"weekday\": 2},\n  {\"day\": \"Thursday\", \"orders\": 2, \"weekday\": 4},\n  {\"day\": \"Friday\", \"orders\": 2, \"weekday\": 5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Orders placed at the weekend",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER DATE_DAYOFWEEK(o.placed_at) IN [0, 6]\n  RETURN { order: o._key, placed_at: o.placed_at }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o6\", \"placed_at\": \"2024-12-01T08:30:00Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Saturday night in UTC is Sunday in Paris",
+   "text_html": "",
+   "query": "RETURN {\n  utc: DATE_DAYOFWEEK(\"2024-12-07T23:30:00Z\"),\n  paris: DATE_DAYOFWEEK(\"2024-12-07T23:30:00Z\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\"paris\": 0, \"utc\": 6}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The name of a day is not a date",
+   "text_html": "",
+   "query": "RETURN DATE_DAYOFWEEK(\"Sunday\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Invalid date string 'Sunday'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_DAY",
+   "href": "/docs/sdbql/functions/date_day",
+   "summary": "Returns the day of the month of a date, from 1 to 31.",
+   "summary_html": "Returns the day of the month of a date, from 1 to 31."
+  },
+  {
+   "name": "DATE_DAYOFYEAR",
+   "href": "/docs/sdbql/functions/date_dayofyear",
+   "summary": "Returns the position of a date in its year, from 1 (1 January) to 365, or 366 in a leap year.",
+   "summary_html": "Returns the position of a date in its year, from 1 (1 January) to 365, or 366 in a leap year."
+  },
+  {
+   "name": "DATE_ISOWEEK",
+   "href": "/docs/sdbql/functions/date_isoweek",
+   "summary": "Returns the ISO 8601 week number of a date, from 1 to 53.",
+   "summary_html": "Returns the ISO 8601 week number of a date, from 1 to 53."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  },
+  {
+   "name": "DATE_BUSINESS_DAYS",
+   "href": "/docs/sdbql/functions/date_business_days",
+   "summary": "Counts the working days between two dates, skipping weekends and the holidays you list.",
+   "summary_html": "Counts the working days between two dates, skipping weekends and the holidays you list."
+  }
+ ],
+ "prev": {
+  "name": "DATE_DAY",
+  "href": "/docs/sdbql/functions/date_day"
+ },
+ "next": {
+  "name": "DATE_DAYOFYEAR",
+  "href": "/docs/sdbql/functions/date_dayofyear"
+ }
+}

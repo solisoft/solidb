@@ -1,0 +1,72 @@
+name = "JSON_STRINGIFY"
+category = "json"
+signature = "JSON_STRINGIFY(value)"
+summary = "Writes any value as compact JSON text."
+aliases = ["TO_JSON"]
+see_also = ["JSON_STRINGIFY_PRETTY", "JSON_PARSE", "TO_STRING", "MD5", "BASE64_ENCODE"]
+
+description = '''
+Returns `value` written as JSON, on one line with no spaces. Strings are quoted and escaped, `null` becomes the text `null`, objects and arrays are written in full.
+
+The keys of every object come out sorted by name, whatever the order they were written or stored in. Two objects with the same content therefore always give the same text, which makes the result fit for comparing documents, for a cache key, or as the input of a hash such as [[SHA256]].
+
+Use it to store a value in a text field, to send it to a system that expects JSON text, or to log it. [[JSON_STRINGIFY_PRETTY]] writes the same thing over several indented lines; [[JSON_PARSE]] reads it back.
+'''
+
+notes = '''
+- `null` gives the text `"null"`, not `null`.
+- A number keeps the form it has: `2.0` is written `2.0`, `2` is written `2`, and a large float uses an exponent (`1e+21`). [[TO_STRING]] writes `2.0` as `2`.
+- Only `"`, `\` and control characters are escaped. Accents and other non-ASCII characters are written as they are, not as `\u` sequences, and `/` is not escaped.
+- It never fails on a value: every SDBQL value has a JSON form. A wrong number of arguments fails with `JSON_STRINGIFY requires 1 argument(s)`.
+- `TO_JSON` is the same function under another name.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to write."
+
+[returns]
+type = "string"
+desc = "The JSON text. Never `null`: the value `null` gives the text `\"null\"`."
+
+[[examples]]
+title = "An object as JSON text"
+text = "The keys come out sorted, here and in nested objects."
+query = '''
+RETURN JSON_STRINGIFY({ title: "Dune", year: 1965, tags: ["classic"], meta: { z: 1, a: 2 } })
+'''
+result = '''
+"{\"meta\":{\"a\":2,\"z\":1},\"tags\":[\"classic\"],\"title\":\"Dune\",\"year\":1965}"
+'''
+
+[[examples]]
+title = "Fields of a stored document as JSON"
+query = '''
+FOR c IN customers
+  FILTER c._key == "ada"
+  RETURN JSON_STRINGIFY(KEEP(c, "name", "age", "tags"))
+'''
+result = '''
+["{\"age\":34,\"name\":\"Ada Morel\",\"tags\":[\"vip\",\"newsletter\"]}"]
+'''
+
+[[examples]]
+title = "Numbers, text and null"
+text = "`2.0` keeps its decimal point; quotes and line breaks in text are escaped, accents are not."
+query = '''
+RETURN [JSON_STRINGIFY(2.0), JSON_STRINGIFY(2), JSON_STRINGIFY("Chloé said \"hi\"\n"), JSON_STRINGIFY(null)]
+'''
+result = '''
+["2.0", "2", "\"Chloé said \\\"hi\\\"\\n\"", "null"]
+'''
+
+[[examples]]
+title = "Key order does not change the text"
+text = "The same content written in two orders gives the same JSON, so the hashes match."
+query = '''
+RETURN JSON_STRINGIFY({ b: 1, a: 2 }) == JSON_STRINGIFY({ a: 2, b: 1 })
+'''
+result = '''
+true
+'''

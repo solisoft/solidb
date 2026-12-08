@@ -1,0 +1,77 @@
+name = "ENDS_WITH"
+category = "string"
+signature = "ENDS_WITH(text, suffix)"
+summary = "Tells whether a text ends with a given suffix."
+see_also = ["STARTS_WITH", "CONTAINS", "LIKE", "RIGHT", "REGEX_TEST"]
+
+description = '''
+Returns `true` when the last characters of `text` are exactly `suffix`. Case and accents count: `"report.PDF"` does not end with `".pdf"`.
+
+Use it for a file extension, an email domain, a unit at the end of a label. It is the mirror of [[STARTS_WITH]], with one difference that matters on a large collection: no index serves a suffix test, so a [[filter]] on `ENDS_WITH` reads every document.
+'''
+
+notes = '''
+- `null` for `text` or `suffix` gives `null`. A [[filter]] drops such a row, but `NOT ENDS_WITH(…)` keeps it: `NOT null` is `true`.
+- A value that is not text fails with `ENDS_WITH: argument 1 must be a string` (or `argument 2`). Inside a [[filter]] that error does not stop the query: the row is dropped without a word, so a test on a numeric field returns nothing.
+- An empty `suffix` matches every text, the empty text included.
+- To ignore case, lower both sides with [[LOWER]].
+- To search by suffix often, store the reversed text in its own field with [[REVERSE]] and test that field with [[STARTS_WITH]], which can read an index. `LIKE(doc.field, "%suffix")` can read a [trigram index](/docs/indexes) when the suffix has three characters or more.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to test."
+
+[[params]]
+name = "suffix"
+type = "string"
+desc = "What the text must end with."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when `text` ends with `suffix`. `null` when either is `null`."
+
+[[examples]]
+title = "A file extension, and the same in another case"
+query = '''
+RETURN [ENDS_WITH("report.pdf", ".pdf"), ENDS_WITH("report.PDF", ".pdf"), ENDS_WITH(LOWER("report.PDF"), ".pdf")]
+'''
+result = '''
+[true, false, true]
+'''
+
+[[examples]]
+title = "Customers with an address at a .org domain"
+query = '''
+FOR c IN customers
+  FILTER ENDS_WITH(c.email, ".org")
+  SORT c.name
+  RETURN c.email
+'''
+result = '''
+["ben@example.org", "emma@example.org"]
+'''
+
+[[examples]]
+title = "NOT keeps the rows that have no value"
+text = "Farid has no email. `ENDS_WITH` answers `null` for him, and `NOT null` is `true`, so the first list holds his name. Comparing with `false` leaves him out."
+query = '''
+RETURN {
+  not_com: (FOR c IN customers FILTER NOT ENDS_WITH(c.email, ".com") SORT c.name RETURN c.name),
+  is_false: (FOR c IN customers FILTER ENDS_WITH(c.email, ".com") == false SORT c.name RETURN c.name)
+}
+'''
+result = '''
+{
+  "is_false": ["Ben Okafor", "Dmitri Petrov", "Emma Schmidt"],
+  "not_com": ["Ben Okafor", "Dmitri Petrov", "Emma Schmidt", "Farid Haddad"]
+}
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN ENDS_WITH(2024, "24")
+'''
+error = "Query execution error: ENDS_WITH: argument 1 must be a string"

@@ -1,0 +1,118 @@
+{
+ "name": "HASH",
+ "slug": "hash",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a stable 52-bit number computed from any value, for grouping, bucketing and change detection.",
+ "summary_html": "Returns a stable 52-bit number computed from any value, for grouping, bucketing and change detection.",
+ "signatures": [
+  {
+   "text": "HASH(value)",
+   "html": "<span class=\"sg-fn\">HASH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Any value: text, number, boolean, <code>null</code>, array or object."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "A whole number from 0 to 2^52 - 1. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns a whole number between <code>0</code> and <code>2^52 - 1</code> computed from the content of <code>value</code>. Equal values give equal numbers: the order of an object's keys does not count, and neither does the difference between <code>1</code> and <code>1.0</code>. The number fits in a JavaScript number without losing digits, so a client in a browser reads it exactly.</p>\n<p>Unlike <a class=\"ref\" href=\"/docs/sdbql/functions/md5\"><code>MD5</code></a> and the other digests, it does not turn <code>value</code> into text first. The type is part of the hash: <code>HASH(1)</code> and <code>HASH(\"1\")</code> differ, and so do <code>HASH(null)</code> and <code>HASH(\"\")</code>. It is computed with SeaHash over that typed form of the value, with no random seed, so the same value gives the same number on every node and after a restart. It is SoliDB's own number: do not expect the one ArangoDB's <code>HASH()</code> gives.</p>\n<p>Because it is a number, it is the one to reach for when you need <code>% n</code>: an A/B split, a shard, a sample that stays the same from run to run. It is not a cryptographic hash: anyone can find two values with the same number.</p>",
+ "notes_html": "<ul><li><code>null</code> does not give <code>null</code>: it is hashed like any other value.</li><li>Two different values can share a number (52 bits). Use it to detect a change, then compare the values when it matters.</li><li>Not for security or passwords: see <a class=\"ref\" href=\"/docs/sdbql/functions/sha256\"><code>SHA256</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/hmac_sha256\"><code>HMAC_SHA256</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/argon2_hash\"><code>ARGON2_HASH</code></a>.</li><li>A wrong number of arguments fails with <code>HASH requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A number for a text",
+   "text_html": "",
+   "query": "RETURN HASH(\"ada\")",
+   "bind": [],
+   "result": "1893182040896820",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A stable A/B split of the customers",
+   "text_html": "<p>Each customer always lands in the same group, run after run, without storing the group.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { customer: c._key, group: HASH(c._key) % 2 == 0 ? \"A\" : \"B\" }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"group\": \"A\"},\n  {\"customer\": \"ben\", \"group\": \"B\"},\n  {\"customer\": \"chloe\", \"group\": \"B\"},\n  {\"customer\": \"dmitri\", \"group\": \"B\"},\n  {\"customer\": \"emma\", \"group\": \"B\"},\n  {\"customer\": \"farid\", \"group\": \"A\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Key order and 1.0 do not count, the type does",
+   "text_html": "",
+   "query": "RETURN {\n  same_content: HASH({ a: 1, b: [1, 2] }) == HASH({ b: [1.0, 2], a: 1 }),\n  number_vs_text: HASH(1) == HASH(\"1\"),\n  null_hashed: HASH(null)\n}",
+   "bind": [],
+   "result": "{\n  \"null_hashed\": 3938980842529221,\n  \"number_vs_text\": false,\n  \"same_content\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Size of each group",
+   "text_html": "<p>Three buckets, counted with <a href=\"/docs/sdbql/collect\">COLLECT</a>. With six customers, the third bucket happens to stay empty.</p>",
+   "query": "FOR c IN customers\n  COLLECT bucket = HASH(c._key) % 3 WITH COUNT INTO n\n  RETURN { bucket, n }",
+   "bind": [],
+   "result": "[\n  {\"bucket\": 0, \"n\": 2},\n  {\"bucket\": 1, \"n\": 4}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FNV64",
+   "href": "/docs/sdbql/functions/fnv64",
+   "summary": "Returns the 64-bit FNV-1a hash of a value as upper-case hexadecimal text without leading zeros.",
+   "summary_html": "Returns the 64-bit FNV-1a hash of a value as upper-case hexadecimal text without leading zeros."
+  },
+  {
+   "name": "CRC32",
+   "href": "/docs/sdbql/functions/crc32",
+   "summary": "Returns the CRC-32C checksum of a value as upper-case hexadecimal text without leading zeros.",
+   "summary_html": "Returns the CRC-32C checksum of a value as upper-case hexadecimal text without leading zeros."
+  },
+  {
+   "name": "MD5",
+   "href": "/docs/sdbql/functions/md5",
+   "summary": "Returns the MD5 digest of a value as 32 lower-case hexadecimal characters.",
+   "summary_html": "Returns the MD5 digest of a value as 32 lower-case hexadecimal characters."
+  },
+  {
+   "name": "SHA256",
+   "href": "/docs/sdbql/functions/sha256",
+   "summary": "Returns the SHA-256 digest of a value as 64 lower-case hexadecimal characters.",
+   "summary_html": "Returns the SHA-256 digest of a value as 64 lower-case hexadecimal characters."
+  }
+ ],
+ "prev": {
+  "name": "FNV64",
+  "href": "/docs/sdbql/functions/fnv64"
+ },
+ "next": {
+  "name": "HEX_DECODE",
+  "href": "/docs/sdbql/functions/hex_decode"
+ }
+}

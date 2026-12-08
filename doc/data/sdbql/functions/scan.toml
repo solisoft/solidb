@@ -1,0 +1,112 @@
+name = "SCAN"
+category = "lambda"
+signature = "SCAN(array, function, initial?)"
+summary = "Folds an array as REDUCE does and returns the accumulator after each element."
+since = "3.3.0"
+see_also = ["REDUCE", "CUMULATIVE_SUM", "SLIDING_WINDOW", "SUM_BY"]
+
+description = '''
+Runs the same fold as [[REDUCE]]: starting from `initial`, it calls `function` with the accumulator and each element of `array` in order. Where `REDUCE` returns the last accumulator, `SCAN` returns all of them: an array as long as `array`, whose last element is what `REDUCE` gives. `initial` itself is not in it. The function is a lambda of two parameters, `(acc, x) -> expression`: see [[lambdas]].
+
+Use it for a value that depends on everything before it: a running balance, a running maximum, the state of a session after each event.
+
+For a plain running sum, [[CUMULATIVE_SUM]] is shorter and adds exactly. Over the rows of a query instead of an array, a window function does the same job, such as `SUM(o.total) OVER (ORDER BY o.placed_at)`: see [[window-functions]].
+'''
+
+notes = '''
+- The lambda must have two parameters. With one, the call fails with `SCAN takes a lambda of two parameters: (acc, item) -> …`, where [[REDUCE]] accepts it.
+- `initial` is `null` when left out. `null + 1` is `1`, so a running sum works without it; most other folds need it.
+- Each step computes with ordinary operators, so a running sum of decimals shows float noise (`31.299999999999997`). Round inside the function, or use [[CUMULATIVE_SUM]].
+- `array` must be an array. `null` fails with `SCAN expects an array as first argument, got Null`. An empty array gives an empty array.
+- An error raised by the function fails the call.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to fold, from its first element to its last."
+
+[[params]]
+name = "function"
+type = "lambda"
+desc = "A function of the accumulator and one element that returns the next accumulator, written `(acc, x) -> expression`."
+
+[[params]]
+name = "initial"
+type = "any"
+optional = true
+default = "null"
+desc = "The accumulator before the first element. It is not part of the result."
+
+[returns]
+type = "array"
+desc = "The accumulator after each element: as many values as `array` has elements."
+
+[[examples]]
+title = "A running sum"
+query = '''
+RETURN SCAN([1, 2, 3, 4], (acc, x) -> acc + x, 0)
+'''
+result = '''
+[1, 3, 6, 10]
+'''
+
+[[examples]]
+title = "The busiest hour so far"
+text = "Visitors counted in the Paris store hour by hour, and the highest count seen up to each hour."
+query = '''
+LET visitors = (FOR f IN footfall FILTER f.store == "paris" SORT f.ts RETURN f.visitors)
+RETURN {
+  visitors,
+  peak_so_far: SCAN(visitors, (peak, v) -> v > peak ? v : peak, 0)
+}
+'''
+result = '''
+{
+  "peak_so_far": [40, 52, 61, 61, 61, 61],
+  "visitors": [40, 52, 61, 58, 49, 35]
+}
+'''
+
+[[examples]]
+title = "Where a visitor stands after each event"
+text = "Emma's clickstream, in order: a view, an add to cart, another view, a checkout. The accumulator is her state."
+query = '''
+LET steps = (FOR e IN events FILTER e.user == "emma" SORT e.ts RETURN e.type)
+RETURN SCAN(
+  steps,
+  (state, type) -> type == "checkout" ? "bought" : (type == "add_to_cart" ? "cart" : state),
+  "browsing"
+)
+'''
+result = '''
+["browsing", "cart", "cart", "bought"]
+'''
+
+[[examples]]
+title = "A running total of prices, raw and rounded"
+text = "The four lines of order `o1`. Adding floats step by step leaves noise in the third value; rounding each step removes it."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o1"
+  LET prices = o.items[*].price
+  RETURN {
+    raw: SCAN(prices, (sum, p) -> sum + p, 0),
+    rounded: SCAN(prices, (sum, p) -> ROUND(sum + p, 2), 0)
+  }
+'''
+result = '''
+[
+  {
+    "raw": [12.9, 22.4, 31.299999999999997, 32.3],
+    "rounded": [12.9, 22.4, 31.3, 32.3]
+  }
+]
+'''
+
+[[examples]]
+title = "A lambda of one parameter"
+query = '''
+RETURN SCAN([1, 2, 3], x -> x * 2)
+'''
+error = "Query execution error: SCAN takes a lambda of two parameters: (acc, item) -> …"

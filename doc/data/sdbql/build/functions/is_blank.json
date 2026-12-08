@@ -1,0 +1,111 @@
+{
+ "name": "IS_BLANK",
+ "slug": "is_blank",
+ "category": "logic",
+ "category_title": "Conditions and null handling",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns true for null and for text that is empty or holds only whitespace.",
+ "summary_html": "Returns true for null and for text that is empty or holds only whitespace.",
+ "signatures": [
+  {
+   "text": "IS_BLANK(value)",
+   "html": "<span class=\"sg-fn\">IS_BLANK</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  }
+ ],
+ "returns": {
+  "type": "bool",
+  "desc_html": "<code>true</code> for <code>null</code> and for blank text, <code>false</code> for anything else."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is <code>null</code>, <code>\"\"</code>, or text made of whitespace only: spaces, tabs, line breaks. Every other value gives <code>false</code>, and that includes <code>[]</code>, <code>{}</code>, <code>0</code> and <code>false</code>: <code>IS_BLANK</code> is a question about text.</p>\n<p>Reach for it on fields typed by people, where <code>\"  \"</code> means the same as nothing. For arrays and objects, ask <a class=\"ref\" href=\"/docs/sdbql/functions/is_empty\"><code>IS_EMPTY</code></a>; to replace a blank value rather than test it, use <a class=\"ref\" href=\"/docs/sdbql/functions/blank_to_null\"><code>BLANK_TO_NULL</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/coalesce_empty\"><code>COALESCE_EMPTY</code></a>.</p>\n<p>How it compares with its neighbours:</p>\n<table><thead><tr><th><code>value</code></th><th><code>IS_BLANK</code></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/is_empty\"><code>IS_EMPTY</code></a></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/blank_to_null\"><code>BLANK_TO_NULL</code></a></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/coalesce_empty\"><code>COALESCE_EMPTY</code></a><code>(value, \"-\")</code></th></tr></thead><tbody><tr><td><code>null</code></td><td><code>true</code></td><td><code>true</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>\"\"</code></td><td><code>true</code></td><td><code>true</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>\"   \"</code></td><td><code>true</code></td><td><code>false</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>[]</code>, <code>{}</code></td><td><code>false</code></td><td><code>true</code></td><td>unchanged</td><td><code>\"-\"</code></td></tr><tr><td><code>0</code>, <code>false</code></td><td><code>false</code></td><td><code>false</code></td><td>unchanged</td><td>unchanged</td></tr></tbody></table>",
+ "notes_html": "<ul><li>A missing field reads as <code>null</code>, so it is blank.</li><li>Whitespace is Unicode whitespace, the no-break space included.</li><li>The number of arguments is not checked: <code>IS_BLANK()</code> is <code>true</code>, and arguments after the first are ignored.</li></ul>",
+ "examples": [
+  {
+   "title": "The same inputs through the four functions",
+   "text_html": "<p>Each row is <code>[value, IS_BLANK, IS_EMPTY, BLANK_TO_NULL, COALESCE_EMPTY(value, \"-\")]</code>.</p>",
+   "query": "FOR v IN [null, \"\", \"   \", \"a\", 0, false, [], {}]\n  RETURN [v, IS_BLANK(v), IS_EMPTY(v), BLANK_TO_NULL(v), COALESCE_EMPTY(v, \"-\")]",
+   "bind": [],
+   "result": "[\n  [null, true, true, null, \"-\"],\n  [\"\", true, true, null, \"-\"],\n  [\"   \", true, false, null, \"-\"],\n  [\"a\", false, false, \"a\", \"a\"],\n  [0, false, false, 0, 0],\n  [false, false, false, false, false],\n  [[], false, true, [], \"-\"],\n  [{}, false, true, {}, \"-\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers without an email address",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER IS_BLANK(c.email)\n  RETURN c.name",
+   "bind": [],
+   "result": "[\"Farid Haddad\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Tabs and line breaks are blank too",
+   "text_html": "",
+   "query": "RETURN [IS_BLANK(\" \\t\\n\"), IS_BLANK(\" a \"), IS_BLANK(\"0\")]",
+   "bind": [],
+   "result": "[true, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_EMPTY",
+   "href": "/docs/sdbql/functions/is_empty",
+   "summary": "Returns true for null, empty text, an empty array and an empty object.",
+   "summary_html": "Returns true for null, empty text, an empty array and an empty object."
+  },
+  {
+   "name": "BLANK_TO_NULL",
+   "href": "/docs/sdbql/functions/blank_to_null",
+   "summary": "Returns null for text that is empty or holds only whitespace, and any other value unchanged.",
+   "summary_html": "Returns null for text that is empty or holds only whitespace, and any other value unchanged."
+  },
+  {
+   "name": "COALESCE_EMPTY",
+   "href": "/docs/sdbql/functions/coalesce_empty",
+   "summary": "Returns the first argument that holds something: not null, not blank text, not an empty array or object.",
+   "summary_html": "Returns the first argument that holds something: not null, not blank text, not an empty array or object."
+  },
+  {
+   "name": "IS_NULL",
+   "href": "/docs/sdbql/functions/is_null",
+   "summary": "Returns true when the value is null, which includes a field the document does not have.",
+   "summary_html": "Returns true when the value is null, which includes a field the document does not have."
+  },
+  {
+   "name": "TRIM",
+   "href": "/docs/sdbql/functions/trim",
+   "summary": "Removes whitespace, or the characters you name, from both ends of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from both ends of a text."
+  }
+ ],
+ "prev": {
+  "name": "IF",
+  "href": "/docs/sdbql/functions/if"
+ },
+ "next": {
+  "name": "IS_EMPTY",
+  "href": "/docs/sdbql/functions/is_empty"
+ }
+}

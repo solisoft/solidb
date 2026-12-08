@@ -1,0 +1,92 @@
+name = "TAKE_WHILE"
+category = "lambda"
+signature = "TAKE_WHILE(array, predicate)"
+summary = "Returns the leading elements of an array, up to the first one for which a function answers false."
+see_also = ["DROP_WHILE", "FIND_INDEX", "FILTER", "TAKE", "FIND_FIRST"]
+
+description = '''
+Calls `predicate` on the elements of `array` in order and returns the elements read before the first one for which the result is falsy. That element is left out, and so is everything after it, including elements that would pass. `null`, `false`, `0` and `""` are falsy; anything else is truthy, an empty array or object included. The predicate is a lambda of one parameter, `x -> condition`: see [[lambdas]].
+
+[[FILTER]] reads the whole array and keeps every element that passes, wherever it is. `TAKE_WHILE` stops at the first one that does not: on `[1, 2, 5, 1, 2]` with `x -> x < 3`, `FILTER` gives `[1, 2, 1, 2]` and `TAKE_WHILE` gives `[1, 2]`. So it is for arrays whose order means something: the orders of a customer by date until the first cancelled one, the events of a visit until the first purchase, the lines of a file until the first blank one.
+
+[[DROP_WHILE]] returns what `TAKE_WHILE` leaves: the two results, one after the other, are the array again. [[FIND_INDEX]], given the opposite condition, returns the position where the cut falls, and [[TAKE]] cuts after a number of elements instead of on a condition. In a pipeline it reads `array |> TAKE_WHILE(x -> x < 3)`.
+'''
+
+notes = '''
+- `array` must be an array. `null` fails with `TAKE_WHILE expects an array as first argument, got Null`, a text with `TAKE_WHILE expects an array as first argument, got String("abc")`. In a [[filter]] clause that error does not stop the query: the row is dropped. Give an attribute that may be missing a fallback: `TAKE_WHILE(doc.tags ?? [], …)`.
+- Without a lambda the call fails with `TAKE_WHILE takes an array and a lambda: TAKE_WHILE(array, x -> condition)`. For the first `n` elements, use [[TAKE]].
+- An empty array gives `[]`. When the first element fails the test the result is `[]`; when no element fails it, the whole array comes back.
+- The reading stops at the first element that fails the test. The predicate is not called on the elements after it, so an error it would raise there does not surface. An error raised before that point fails the call.
+- The predicate receives the element and nothing else. There is no parameter for the position: `(x, i) -> i < 2` fails with `Variable 'i' not found`.
+- The elements come back as they are, and `array` is not modified.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to read from its start. `null` is refused."
+
+[[params]]
+name = "predicate"
+type = "lambda"
+desc = "A function of one element, written `x -> condition`. The reading goes on while the result is truthy."
+
+[returns]
+type = "array"
+desc = "The elements before the first one that fails the test, in the order of `array`. Empty when the first element fails it. Never `null`."
+
+[[examples]]
+title = "The leading numbers below 3"
+text = "The `1` and the `2` after the `5` are not returned: the reading stopped at `5`."
+query = '''
+RETURN TAKE_WHILE([1, 2, 5, 1, 2], x -> x < 3)
+'''
+result = '''
+[1, 2]
+'''
+
+[[examples]]
+title = "Next to FILTER and DROP_WHILE"
+text = "The same array and the same condition. `FILTER` keeps every element that passes, `TAKE_WHILE` the leading ones, and `DROP_WHILE` what `TAKE_WHILE` left."
+query = '''
+LET a = [1, 2, 5, 1, 2]
+RETURN {
+  filter: FILTER(a, x -> x < 3),
+  take_while: TAKE_WHILE(a, x -> x < 3),
+  drop_while: DROP_WHILE(a, x -> x < 3)
+}
+'''
+result = '''
+{"drop_while": [5, 1, 2], "filter": [1, 2, 1, 2], "take_while": [1, 2]}
+'''
+
+[[examples]]
+title = "The orders placed before the first cancelled one"
+text = "The orders of the sample shop by date. Later orders that were not cancelled are left out: the condition is about where the first cancellation falls."
+query = '''
+LET by_date = (FOR o IN orders SORT o.placed_at RETURN KEEP(o, "_key", "placed_at", "status"))
+RETURN TAKE_WHILE(by_date, o -> o.status != "cancelled")
+'''
+result = '''
+[
+  {"_key": "o1", "placed_at": "2024-11-04T10:12:00Z", "status": "paid"},
+  {"_key": "o3", "placed_at": "2024-11-05T09:03:00Z", "status": "paid"}
+]
+'''
+
+[[examples]]
+title = "Everything, nothing, and an empty array"
+text = "No element fails the test, the first one fails it, and there is no element to test."
+query = '''
+RETURN [TAKE_WHILE([1, 2], x -> true), TAKE_WHILE([1, 2], x -> false), TAKE_WHILE([], x -> true)]
+'''
+result = '''
+[[1, 2], [], []]
+'''
+
+[[examples]]
+title = "null is not an empty array"
+query = '''
+RETURN TAKE_WHILE(null, x -> x < 3)
+'''
+error = "Query execution error: TAKE_WHILE expects an array as first argument, got Null"

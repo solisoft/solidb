@@ -1,0 +1,174 @@
+{
+ "name": "GRAPH_RAG",
+ "slug": "graph_rag",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list.",
+ "summary_html": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list.",
+ "signatures": [
+  {
+   "text": "GRAPH_RAG(seed_collection, vector_index, edge_collection, query, options?)",
+   "html": "<span class=\"sg-fn\">GRAPH_RAG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"seed_collection\">seed_collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"vector_index\">vector_index</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"edge_collection\">edge_collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"query\">query</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "seed_collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The collection searched for seeds."
+  },
+  {
+   "name": "vector_index",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The vector index of <code>seed_collection</code> to search."
+  },
+  {
+   "name": "edge_collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The edge collection to expand over."
+  },
+  {
+   "name": "query",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The query vector, of the index's dimension."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "Seed retrieval: <code>seed_limit</code> (10), <code>ef</code>, <code>seed_mode</code> (<code>\"vector\"</code> or <code>\"hybrid\"</code>), and for hybrid <code>fulltext_field</code>, <code>text_query</code>, <code>vector_weight</code>, <code>text_weight</code>, <code>fusion</code>. Expansion: <code>hops</code> (2), <code>direction</code>, <code>decay</code> (0.6), <code>combine</code>, <code>include_seeds</code>, <code>max_frontier</code>, <code>limit</code> (20)."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Objects <code>{doc, id, hops, score, seed, seed_score, via}</code>, highest <code>score</code> first. <code>[]</code> when no seed is found."
+ },
+ "description_html": "<p>Runs in two steps, the retrieve-then-expand of graph RAG:</p>\n<ol><li><strong>Seeds.</strong> Searches <code>vector_index</code> of <code>seed_collection</code> for the <code>seed_limit</code> documents nearest to <code>query</code> (10 by default), as <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a> does; with <code>seed_mode: \"hybrid\"</code>, by vector and full-text together, as <a class=\"ref\" href=\"/docs/sdbql/functions/hybrid_search\"><code>HYBRID_SEARCH</code></a> does.</li><li><strong>Expansion.</strong> Walks <code>edge_collection</code> from every seed, as <a class=\"ref\" href=\"/docs/sdbql/functions/neighbors\"><code>NEIGHBORS</code></a> does with the seeds' scores as weights, and returns seeds and reached documents in one list, highest <code>score</code> first, cut at <code>limit</code> (20).</li></ol>\n<p>The rows have the shape of <a class=\"ref\" href=\"/docs/sdbql/functions/neighbors\"><code>NEIGHBORS</code></a>: <code>{doc, id, hops, score, seed, seed_score, via}</code>. Every option of <a class=\"ref\" href=\"/docs/sdbql/functions/neighbors\"><code>NEIGHBORS</code></a> applies (<code>hops</code>, <code>direction</code>, <code>decay</code>, <code>combine</code>, <code>include_seeds</code>, <code>max_frontier</code>, <code>limit</code>), except <code>seed_collection</code>.</p>\n<p>A seed's weight is not the raw search score: it is mapped so that higher is always better and always positive, and a neighbour's score (<code>weight × decay^hops</code>) keeps that meaning. On a cosine index the weight is <code>(similarity + 1) / 2</code>, so the closest book scores 1 and one at similarity 0.969 scores 0.984; on a Euclidean index <code>1 / (1 + distance)</code>; on a dot-product index <code>1 / (1 + e^-dot)</code>. Hybrid seeds keep the fused score of the hybrid search.</p>\n<p><code>GRAPH_RAG</code> itself calls no LLM or embedding provider: <code>query</code> must be a vector. To start from a question in words, embed it first with <a class=\"ref\" href=\"/docs/sdbql/functions/embed\"><code>EMBED</code></a>, or put the question in <code>text_query</code> with <code>seed_mode: \"hybrid\"</code>. <a href=\"/docs/graph-rag\">Graph RAG</a> walks through the whole pipeline.</p>",
+ "notes_html": "<ul><li><code>query</code> must be an array of numbers of the index's dimension: a text fails with <code>GRAPH_RAG: query_vector must be an array</code> (unlike <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a>, which can embed a text itself), a vector of the wrong length with <code>Query vector dimension mismatch: expected 4, got 3</code>.</li><li><code>seed_mode: \"hybrid\"</code> requires <code>fulltext_field</code> and <code>text_query</code>; it also reads <code>vector_weight</code> and <code>text_weight</code> (0.5 each) and <code>fusion</code> (<code>\"weighted\"</code> or <code>\"rrf\"</code>). An unknown <code>seed_mode</code> fails.</li><li>Options are checked strictly: an unknown key or a value of the wrong type fails the query. <code>seed_limit</code> and <code>ef</code> are capped at 10,000.</li><li>An unknown vector index fails with <code>GRAPH_RAG: unknown vector index 'name'</code>.</li><li>The seeds' ids are built as <code>seed_collection/key</code>: the edges must point at that collection for the expansion to find anything. Expanded vertices may live in any collection.</li><li>When no seed is found the result is <code>[]</code>, not an error.</li></ul>",
+ "examples": [
+  {
+   "title": "Seeds alone",
+   "text_html": "<p>The sample's <code>follows</code> edges link customers, not books, so nothing is added to the seeds. Their scores are the mapped cosine similarities: Foundation's 0.969 becomes 0.984.</p>",
+   "query": "FOR h IN GRAPH_RAG(\"books\", \"books_embedding\", \"follows\", [0.9, 0.2, 0.1, 0.3], { seed_limit: 3 })\n  RETURN { id: h.id, score: h.score, hops: h.hops, seed: h.seed }",
+   "bind": [],
+   "result": "[\n  {\"hops\": 0, \"id\": \"books/dune\", \"score\": 1.0, \"seed\": true},\n  {\n    \"hops\": 0,\n    \"id\": \"books/foundation\",\n    \"score\": 0.9844882488250732,\n    \"seed\": true\n  },\n  {\n    \"hops\": 0,\n    \"id\": \"books/cosmos\",\n    \"score\": 0.8511680662631989,\n    \"seed\": true\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books",
+    "follows"
+   ]
+  },
+  {
+   "title": "Link some books",
+   "text_html": "<p>Any edge collection can link any documents. Two \"read next\" edges between books, written into <code>follows</code> for the next example.</p>",
+   "query": "FOR e IN [\n  { _from: \"books/dune\", _to: \"books/spqr\" },\n  { _from: \"books/foundation\", _to: \"books/sapiens\" }\n]\n  INSERT e INTO follows",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books",
+    "follows"
+   ]
+  },
+  {
+   "title": "Retrieve, then expand one hop",
+   "text_html": "<p>Dune and Foundation are the seeds; SPQR and Sapiens come in through the new edges, at the seed's weight times 0.6.</p>",
+   "query": "FOR h IN GRAPH_RAG(\"books\", \"books_embedding\", \"follows\", [0.9, 0.2, 0.1, 0.3], { seed_limit: 2, hops: 1 })\n  RETURN { book: h.doc.title, score: ROUND(h.score, 4), hops: h.hops, via: h.via }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"Dune\", \"hops\": 0, \"score\": 1.0, \"via\": null},\n  {\"book\": \"Foundation\", \"hops\": 0, \"score\": 0.9845, \"via\": null},\n  {\"book\": \"SPQR\", \"hops\": 1, \"score\": 0.6, \"via\": \"books/dune\"},\n  {\"book\": \"Sapiens\", \"hops\": 1, \"score\": 0.5907, \"via\": \"books/foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books",
+    "follows"
+   ]
+  },
+  {
+   "title": "Hybrid seeds: a vector and words",
+   "text_html": "<p>The books' full-text index on <code>description</code> joins the vector search, half and half. The vector is Sapiens' own, yet SPQR comes first: its description says \"empire\", Sapiens' says \"empires\", so Sapiens scores on the vector half only. Hybrid scores are the fused scores, not mapped.</p>",
+   "query": "FOR h IN GRAPH_RAG(\"books\", \"books_embedding\", \"follows\", [0.2, 0.05, 0.9, 0.5], {\n  seed_mode: \"hybrid\", fulltext_field: \"description\", text_query: \"empire\", seed_limit: 3\n})\n  RETURN { book: h.doc.title, score: ROUND(h.score, 4) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"SPQR\", \"score\": 0.9703},\n  {\"book\": \"Sapiens\", \"score\": 0.5},\n  {\"book\": \"Cosmos\", \"score\": 0.3649}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books",
+    "follows"
+   ]
+  },
+  {
+   "title": "A question in words is not a vector",
+   "text_html": "",
+   "query": "RETURN GRAPH_RAG(\"books\", \"books_embedding\", \"follows\", \"a war on a desert planet\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GRAPH_RAG: query_vector must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books",
+    "follows"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  },
+  {
+   "name": "NEIGHBORS",
+   "href": "/docs/sdbql/functions/neighbors",
+   "summary": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance.",
+   "summary_html": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance."
+  },
+  {
+   "name": "HYBRID_SEARCH",
+   "href": "/docs/sdbql/functions/hybrid_search",
+   "summary": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one.",
+   "summary_html": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one."
+  },
+  {
+   "name": "RAG_PIPELINE",
+   "href": "/docs/sdbql/functions/rag_pipeline",
+   "summary": "Runs a stored retrieval pipeline by name: a GRAPH_RAG search with saved settings, then an optional rerank and a cut.",
+   "summary_html": "Runs a stored retrieval pipeline by name: a GRAPH_RAG search with saved settings, then an optional rerank and a cut."
+  },
+  {
+   "name": "EMBED",
+   "href": "/docs/sdbql/functions/embed",
+   "summary": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider.",
+   "summary_html": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider."
+  }
+ ],
+ "prev": {
+  "name": "GRAPH_INFO",
+  "href": "/docs/sdbql/functions/graph_info"
+ },
+ "next": {
+  "name": "GROUNDED",
+  "href": "/docs/sdbql/functions/grounded"
+ }
+}

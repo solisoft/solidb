@@ -1,0 +1,163 @@
+{
+ "name": "DECAY_GAUSS",
+ "slug": "decay_gauss",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Scores how close a number is to an origin, from 1 down toward 0 along a bell curve.",
+ "summary_html": "Scores how close a number is to an origin, from 1 down toward 0 along a bell curve.",
+ "signatures": [
+  {
+   "text": "DECAY_GAUSS(value, origin, scale, offset, decay)",
+   "html": "<span class=\"sg-fn\">DECAY_GAUSS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"origin\">origin</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"scale\">scale</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"offset\">offset</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"decay\">decay</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "number | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The number to score, or an array of numbers to score one by one."
+  },
+  {
+   "name": "origin",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The ideal value, where the score is 1."
+  },
+  {
+   "name": "scale",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The distance beyond the flat top at which the score equals <code>decay</code>. Greater than 0."
+  },
+  {
+   "name": "offset",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Half the width of the flat top: values within <code>offset</code> of <code>origin</code> score 1. <code>0</code> for no flat top."
+  },
+  {
+   "name": "decay",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The score at <code>scale</code> beyond the flat top. Strictly between 0 and 1."
+  }
+ ],
+ "returns": {
+  "type": "number | array",
+  "desc_html": "A float from 1 (at the origin) toward 0, or an array of them when <code>value</code> is an array."
+ },
+ "description_html": "<p>Turns a distance into a score between 0 and 1, to rank rows by how near they are to an ideal value: a year, a price, a number of kilometres, an age in days.</p>\n<p>Picture a hill with a flat top. The top is centred on <code>origin</code> and reaches <code>offset</code> on each side: every <code>value</code> there scores <code>1</code>. Beyond the edge of the top the score goes down, and <code>scale</code> and <code>decay</code> fix one point of the slope: <code>scale</code> further than the edge, the score is exactly <code>decay</code>. With <code>DECAY_GAUSS(b.year, 2015, 30, 5, 0.5)</code>, books from 2010 to 2020 score <code>1</code>, and a book from 1980, thirty years before the edge, scores <code>0.5</code>.</p>\n<p>The three decay functions take the same arguments and agree on those two points. They differ in the shape of the slope, where <code>d</code> is how far <code>value</code> lies beyond the flat top:</p>\n<table><thead><tr><th>Function</th><th>Score</th><th>Shape</th></tr></thead><tbody><tr><td><code>DECAY_GAUSS</code></td><td><code>decay ^ (d² / scale²)</code></td><td>A bell: gentle next to the top, then faster and faster. <code>decay</code> to the power 4 at twice <code>scale</code>, to the power 9 at three times.</td></tr><tr><td><a class=\"ref\" href=\"/docs/sdbql/functions/decay_exp\"><code>DECAY_EXP</code></a></td><td><code>decay ^ (d / scale)</code></td><td>Steepest at the start, then a long tail: multiplied by <code>decay</code> every <code>scale</code>, never 0.</td></tr><tr><td><a class=\"ref\" href=\"/docs/sdbql/functions/decay_linear\"><code>DECAY_LINEAR</code></a></td><td><code>1 - d × (1 - decay) / scale</code>, at least 0</td><td>A straight line, exactly 0 from <code>scale / (1 - decay)</code> on.</td></tr></tbody></table>\n<p>Choose the bell when values near the ideal should all count as good and distant ones as worthless. Sort on the score, or multiply another score by it.</p>",
+ "notes_html": "<ul><li>All five arguments are required. There is no default for <code>offset</code> or <code>decay</code>.</li><li>Only the distance counts, not its direction: a value below <code>origin</code> scores like one the same distance above.</li><li><code>null</code> is not a number: a row whose <code>value</code> is <code>null</code> or missing fails the query with <code>DECAY_GAUSS: argument must be a number</code>. Filter such rows out first, or give them a value with <code>??</code>. Inside a <a href=\"/docs/sdbql/filter\">FILTER</a>, the error does not show: the row is dropped.</li><li><code>scale</code> must be greater than 0, <code>offset</code> 0 or more, and <code>decay</code> strictly between 0 and 1. Each has its own message, such as <code>DECAY_GAUSS: decay must be between 0 and 1 (exclusive)</code>.</li><li>When <code>value</code> is an array, every member must be a number; an empty array gives <code>[]</code>.</li><li>The score is a float, also when it is <code>1.0</code>.</li><li>To score dates, turn them into numbers first: an age with <a class=\"ref\" href=\"/docs/sdbql/functions/date_diff\"><code>DATE_DIFF</code></a>, or milliseconds with <a class=\"ref\" href=\"/docs/sdbql/functions/date_timestamp\"><code>DATE_TIMESTAMP</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "The curve, point by point",
+   "text_html": "<p>A flat top of 5 on each side, then a score of 0.5 at 10 beyond it, which is a distance of 15.</p>",
+   "query": "FOR distance IN [0, 5, 10, 15, 25, 35]\n  RETURN { distance, score: ROUND(DECAY_GAUSS(distance, 0, 10, 5, 0.5), 3) }",
+   "bind": [],
+   "result": "[\n  {\"distance\": 0, \"score\": 1.0},\n  {\"distance\": 5, \"score\": 1.0},\n  {\"distance\": 10, \"score\": 0.841},\n  {\"distance\": 15, \"score\": 0.5},\n  {\"distance\": 25, \"score\": 0.063},\n  {\"distance\": 35, \"score\": 0.002}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Rank books by how close they are to 1970",
+   "text_html": "<p>Books published from 1967 to 1973 score 1. Ten years outside that window is worth half.</p>",
+   "query": "FOR b IN books\n  LET score = DECAY_GAUSS(b.year, 1970, 10, 3, 0.5)\n  SORT score DESC\n  LIMIT 5\n  RETURN { title: b.title, year: b.year, score: ROUND(score, 3) }",
+   "bind": [],
+   "result": "[\n  {\"score\": 1.0, \"title\": \"A Wizard of Earthsea\", \"year\": 1968},\n  {\"score\": 0.973, \"title\": \"Dune\", \"year\": 1965},\n  {\"score\": 0.94, \"title\": \"The Selfish Gene\", \"year\": 1976},\n  {\"score\": 0.712, \"title\": \"Cosmos\", \"year\": 1980},\n  {\"score\": 0.17, \"title\": \"Foundation\", \"year\": 1951}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The three shapes at the same distances",
+   "text_html": "<p>No flat top here. All three are 1 at the origin and 0.5 at a distance of 10; they part ways before and after.</p>",
+   "query": "FOR d IN [0, 5, 10, 20, 40]\n  RETURN {\n    distance: d,\n    gauss: ROUND(DECAY_GAUSS(d, 0, 10, 0, 0.5), 3),\n    exp: ROUND(DECAY_EXP(d, 0, 10, 0, 0.5), 3),\n    linear: ROUND(DECAY_LINEAR(d, 0, 10, 0, 0.5), 3)\n  }",
+   "bind": [],
+   "result": "[\n  {\"distance\": 0, \"exp\": 1.0, \"gauss\": 1.0, \"linear\": 1.0},\n  {\"distance\": 5, \"exp\": 0.707, \"gauss\": 0.841, \"linear\": 0.75},\n  {\"distance\": 10, \"exp\": 0.5, \"gauss\": 0.5, \"linear\": 0.5},\n  {\"distance\": 20, \"exp\": 0.25, \"gauss\": 0.063, \"linear\": 0.0},\n  {\"distance\": 40, \"exp\": 0.063, \"gauss\": 0.0, \"linear\": 0.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An array of values at once",
+   "text_html": "",
+   "query": "RETURN DECAY_GAUSS([40, 44, 50, 60], 40, 5, 5, 0.5)",
+   "bind": [],
+   "result": "[1.0, 1.0, 0.5, 0.001953125]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A missing value fails the query",
+   "text_html": "<p>The sample customers have no <code>last_visit</code> field.</p>",
+   "query": "FOR c IN customers\n  RETURN DECAY_GAUSS(c.last_visit, 0, 10, 0, 0.5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DECAY_GAUSS: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DECAY_EXP",
+   "href": "/docs/sdbql/functions/decay_exp",
+   "summary": "Scores how close a number is to an origin, from 1 down toward 0, losing the same share at every step.",
+   "summary_html": "Scores how close a number is to an origin, from 1 down toward 0, losing the same share at every step."
+  },
+  {
+   "name": "DECAY_LINEAR",
+   "href": "/docs/sdbql/functions/decay_linear",
+   "summary": "Scores how close a number is to an origin, from 1 down to 0 along a straight line.",
+   "summary_html": "Scores how close a number is to an origin, from 1 down to 0 along a straight line."
+  },
+  {
+   "name": "DISTANCE",
+   "href": "/docs/sdbql/functions/distance",
+   "summary": "Returns the distance in metres between two points given as four numbers, latitude first.",
+   "summary_html": "Returns the distance in metres between two points given as four numbers, latitude first."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  },
+  {
+   "name": "BM25",
+   "href": "/docs/sdbql/functions/bm25",
+   "summary": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection.",
+   "summary_html": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection."
+  }
+ ],
+ "prev": {
+  "name": "DECAY_EXP",
+  "href": "/docs/sdbql/functions/decay_exp"
+ },
+ "next": {
+  "name": "DECAY_LINEAR",
+  "href": "/docs/sdbql/functions/decay_linear"
+ }
+}

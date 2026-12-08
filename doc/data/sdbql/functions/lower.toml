@@ -1,0 +1,83 @@
+name = "LOWER"
+category = "string"
+signature = "LOWER(text)"
+summary = "Returns the text with every letter in lower case."
+aliases = ["TOLOWER", "TO_LOWER"]
+see_also = ["UPPER", "CAPITALIZE", "TITLE_CASE", "UNACCENT", "TRIM"]
+
+description = '''
+Turns every upper-case letter of `text` into its lower-case form and leaves everything else as it is: digits, punctuation, spaces, letters already in lower case. Accented letters and letters of other alphabets are converted too, by the Unicode rules.
+
+Its most common use is a comparison that ignores case: put both sides in lower case, then compare. Accents stay: `LOWER("É")` is `"é"`, not `"e"`. To ignore them as well, wrap the text in [[UNACCENT]].
+'''
+
+notes = '''
+- `null` gives `null`.
+- A number, a boolean, an array or an object fails with `LOWER: argument 1 must be a string`.
+- The conversion is the same for every language: there is no locale argument.
+- The text is not trimmed: spaces around it stay. Combine with [[TRIM]] when cleaning typed input.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to convert."
+
+[returns]
+type = "string | null"
+desc = "The text in lower case. `null` when `text` is `null`."
+
+[[examples]]
+title = "Put a text in lower case"
+query = '''
+RETURN LOWER("Hello World")
+'''
+result = '''
+"hello world"
+'''
+
+[[examples]]
+title = "Find a city whatever the case it was typed in"
+query = '''
+FOR c IN customers
+  FILTER LOWER(c.city) == LOWER(@city)
+  SORT c.name
+  RETURN c.name
+'''
+bind = '{"city": "PARIS"}'
+result = '''
+["Chloé Lefèvre", "Farid Haddad"]
+'''
+
+[[examples]]
+title = "Accents and other alphabets"
+text = "Accented letters keep their accent. In the Greek word the last sigma takes its end-of-word form."
+query = '''
+RETURN [LOWER("CHLOÉ LEFÈVRE"), LOWER("ΟΔΟΣ"), LOWER("ROOM 12-B")]
+'''
+result = '''
+["chloé lefèvre", "οδος", "room 12-b"]
+'''
+
+[[examples]]
+title = "A missing value stays missing"
+text = "Farid has no email."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["emma", "farid"]
+  SORT c._key
+  RETURN { name: c.name, email: LOWER(c.email) }
+'''
+result = '''
+[
+  {"email": "emma@example.org", "name": "Emma Schmidt"},
+  {"email": null, "name": "Farid Haddad"}
+]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN LOWER(42)
+'''
+error = "Query execution error: LOWER: argument 1 must be a string"

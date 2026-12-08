@@ -1,0 +1,107 @@
+name = "SOUNDEX_ES"
+category = "matching"
+signature = "SOUNDEX_ES(text)"
+summary = "Returns a Soundex code tuned for Spanish names: silent `h`, `b` read as `v`, and `ll`, `ch`, `qu`, `z` by their sound."
+see_also = ["SOUNDEX", "SOUNDEX_PT", "UNACCENT", "SIMILARITY", "LEVENSHTEIN"]
+
+description = '''
+Returns a code of four characters, a letter and three digits like [[SOUNDEX]], worked out for Spanish spelling. Before the digits are assigned, the accents of `á é í ó ú ü` are folded, `ñ` becomes `ny`, and letters are replaced by their sound: `ch` by `x`, `ll` by `y`, `rr` by `r`, `qu` by `k`, `gu` by `g`, `c` by `s` before `e` and `i` and by `k` elsewhere, `z` by `s` before a vowel, `b` by `v`, and `h` is removed.
+
+Plain [[SOUNDEX]] drops the accented vowel of `Hernández`, which changes its digits, keeps the silent `h`, and tells `b` from `v` in first position. `SOUNDEX_ES` gives `Hernández`, `Hernandez` and `Ernandez` one code, and `Vázquez`, `Vasquez` and `Bazquez` another. `SOUNDEX(text, "es")` is the same call.
+
+The first character of the code is the first letter after these replacements, so it is not always the first letter of the name: `Hernández` starts with `E`, `Castillo` with `K`, `Chávez` with `X`, `Llanos` with `Y`. The digits are not those of English Soundex: `v w` are 1, `k q` are 2, `d t` are 3, `l` is 4, `m n` are 5, `r` is 6, `g j x` are 7, `s z` are 8, `f p` are 9 and `y` is 0.
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, never an error. Text without a letter gives an empty string, and so does a lone `h`.
+- `ñ` is not `n`: `Muñoz` gives `M508` and `Munoz` gives `M580`. A name typed on a keyboard without `ñ` does not match, unless it was typed `ny`.
+- `j`, `g` and `x` share a digit but not a first letter: `Jiménez` gives `J558` and `Giménez` gives `G558`.
+- The whole text is one word and only its first four sounds count: encode each word of a full name on its own.
+- Accented letters other than `á é í ó ú ü ñ` are dropped.
+- Case does not count.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The name to encode, read as a single word."
+
+[returns]
+type = "string | null"
+desc = "The code: a letter and three digits. An empty string when `text` has no letter, `null` when `text` is not a string."
+
+[[examples]]
+title = "Hernández, three ways"
+text = "English [[SOUNDEX]] gives three codes: the dropped `á` changes the digits, and the silent `h` changes the letter."
+query = '''
+RETURN {
+  soundex: [SOUNDEX("Hernández"), SOUNDEX("Hernandez"), SOUNDEX("Ernandez")],
+  soundex_es: [SOUNDEX_ES("Hernández"), SOUNDEX_ES("Hernandez"), SOUNDEX_ES("Ernandez")]
+}
+'''
+result = '''
+{
+  "soundex": ["H653", "H655", "E655"],
+  "soundex_es": ["E655", "E655", "E655"]
+}
+'''
+
+[[examples]]
+title = "Find a person from a last name written as it was heard"
+text = "The list stands for a collection of people. `Ernandes` has no `h`, no accent and an `s` for the `z`."
+query = '''
+LET people = ["Lucía Hernández", "Iván Vázquez", "Begoña Castillo", "Hugo Chávez"]
+FOR name IN people
+  LET last_name = LAST(SPLIT(name, " "))
+  FILTER SOUNDEX_ES(last_name) == SOUNDEX_ES(@heard)
+  RETURN name
+'''
+bind = '{"heard": "Ernandes"}'
+result = '''
+["Lucía Hernández"]
+'''
+
+[[examples]]
+title = "Group the spellings of a list of names"
+text = "`b` for `v`, `y` for `ll`, `s` for `z` and for a soft `c`: each pair lands on one code."
+query = '''
+LET names = ["Vázquez", "Vasquez", "Bazquez", "Castillo", "Castiyo", "Zapata", "Sapata", "Cecilia", "Sesilia"]
+FOR name IN names
+  COLLECT code = SOUNDEX_ES(name) INTO spellings = name
+  RETURN { code, spellings }
+'''
+result = '''
+[
+  {"code": "K830", "spellings": ["Castillo", "Castiyo"]},
+  {"code": "S840", "spellings": ["Cecilia", "Sesilia"]},
+  {"code": "S930", "spellings": ["Zapata", "Sapata"]},
+  {"code": "V828", "spellings": ["Vázquez", "Vasquez", "Bazquez"]}
+]
+'''
+
+[[examples]]
+title = "The ñ, and the first character"
+text = "`Muñoz` matches `Munyoz`, not `Munoz`. `Jiménez` and `Giménez` differ by their letter. The last line shows first characters that are not the name's first letter."
+query = '''
+RETURN {
+  enye: [SOUNDEX_ES("Muñoz"), SOUNDEX_ES("Munyoz"), SOUNDEX_ES("Munoz")],
+  j_and_g: [SOUNDEX_ES("Jiménez"), SOUNDEX_ES("Giménez")],
+  first_character: [SOUNDEX_ES("Castillo"), SOUNDEX_ES("Chávez"), SOUNDEX_ES("Llanos")]
+}
+'''
+result = '''
+{
+  "enye": ["M508", "M508", "M580"],
+  "first_character": ["K830", "X180", "Y580"],
+  "j_and_g": ["J558", "G558"]
+}
+'''
+
+[[examples]]
+title = "What is not text, and text without letters"
+query = '''
+RETURN [SOUNDEX_ES(null), SOUNDEX_ES(42), SOUNDEX_ES("42")]
+'''
+result = '''
+[null, null, ""]
+'''

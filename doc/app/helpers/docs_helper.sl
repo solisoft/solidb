@@ -5,6 +5,32 @@
 # readers see in the sidebar, and its description is the page's own lead
 # paragraph — nothing to keep in step by hand when a page is added or edited.
 
+# The SDBQL reference's entries. Its pages are data (data/sdbql/), so the
+# list is read from what tools/sdbql_docs.py compiled: the language pages in
+# reading order, each group opened by a "heading" entry, which is a label in
+# the sidebar and not a page.
+def sdbql_nav_items()
+    items = [{ "slug": "sdbql", "label": "Overview" }]
+    source = File.read("data/sdbql/build/nav.json") rescue nil
+    reference = source.nil? ? {"pages": []} : json_parse(source)
+    group = ""
+    reference["pages"].each do |entry|
+        if entry["group"] != group
+            group = entry["group"]
+            items.push({ "heading": group })
+        end
+        items.push({
+            "slug": "sdbql/" + entry["slug"],
+            "label": entry["title"],
+            "page_title": entry["title"] + " (SDBQL)"
+        })
+    end
+    items.push({ "heading": "Functions" })
+    items.push({ "slug": "sdbql/functions", "label": "All functions", "page_title": "SDBQL Functions" })
+    items.push({ "slug": "sdbql/sample-data", "label": "Sample data", "page_title": "SDBQL Sample Data" })
+    return items
+end
+
 def docs_nav()
     return [
         { "title": "Getting Started", "items": [
@@ -30,24 +56,7 @@ def docs_nav()
           { "slug": "driver", "label": "Native Driver", "icon": "fa-plug" }
         ] },
         { "title": "Query Languages", "items": [
-          { "slug": "sdbql", "label": "SDBQL Reference", "icon": "fa-terminal", "subitems": [
-            { "slug": "sdbql-syntax", "label": "Syntax & Basics" },
-            { "slug": "sdbql-operators", "label": "Operators" },
-            { "slug": "sdbql-mutations", "label": "Data Mutations" },
-            { "slug": "sdbql-graphs", "label": "Graph Queries" },
-            { "slug": "sdbql-aggregations", "label": "Aggregations" },
-            { "slug": "sdbql-cte", "label": "CTEs (WITH)" },
-            { "slug": "sdbql-functions-string", "label": "String Functions" },
-            { "slug": "sdbql-functions-date", "label": "Date Functions" },
-            { "slug": "sdbql-functions-array", "label": "Array Functions" },
-            { "slug": "sdbql-functions-numeric", "label": "Numeric Functions" },
-            { "slug": "sdbql-functions-geo", "label": "Geo Functions" },
-            { "slug": "sdbql-functions-vector", "label": "Vector Functions" },
-            { "slug": "sdbql-functions-search", "label": "Search Functions" },
-            { "slug": "sdbql-functions-crypto", "label": "Crypto Functions" },
-            { "slug": "sdbql-functions-misc", "label": "Other Functions" },
-            { "slug": "sdbql-benchmarks", "label": "Benchmarks" }
-          ] },
+          { "slug": "sdbql", "label": "SDBQL Reference", "icon": "fa-terminal", "subitems": sdbql_nav_items() },
           { "slug": "sql", "label": "SQL Compatibility", "icon": "fa-database" },
           { "slug": "nl-queries", "label": "Natural Language", "icon": "fa-magic" }
         ] },
@@ -162,7 +171,7 @@ def docs_subpage_name(item, slug)
     found = nil
     subitems = item["subitems"] ?? []
     subitems.each do |sub|
-        next if sub["slug"] != slug or sub["slug"] == item["slug"]
+        next if sub["slug"].nil? or sub["slug"] != slug or sub["slug"] == item["slug"]
 
         joiner = sub["label"].contains(":") ? " " : ": "
         found = sub["page_title"] ?? item["label"] + joiner + sub["label"]
@@ -294,7 +303,7 @@ def docs_pages()
         section["items"].each do |item|
             entries = [item] + (item["subitems"] ?? [])
             entries.each do |entry|
-                next if seen.includes?(entry["slug"])
+                next if entry["slug"].nil? or seen.includes?(entry["slug"])
 
                 seen.push(entry["slug"])
                 pages.push({"path": "/docs/" + entry["slug"], "label": docs_page_name(entry["slug"]) ?? entry["label"]})

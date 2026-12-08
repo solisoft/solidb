@@ -1,0 +1,103 @@
+name = "STARTS_WITH"
+category = "string"
+signature = "STARTS_WITH(text, prefix)"
+summary = "Tells whether a text begins with a given prefix."
+see_also = ["ENDS_WITH", "CONTAINS", "LIKE", "LEFT", "REGEX_TEST"]
+
+description = '''
+Returns `true` when the first characters of `text` are exactly `prefix`. Case and accents count: `"hello"` does not start with `"He"`, and `"Élodie"` does not start with `"E"`.
+
+It is the test to use for a prefix search, a search-as-you-type box or a family of codes (`"INV-"`, `"+33"`). In a [[filter]] on a field that has an index, `STARTS_WITH(doc.field, "abc")` reads the index over the range of values that begin with the prefix instead of reading every document. Wrapping the field in another function, as in `STARTS_WITH(LOWER(doc.field), "abc")`, goes back to a full scan.
+'''
+
+notes = '''
+- `null` for `text` or `prefix` gives `null`. A [[filter]] drops such a row, but `NOT STARTS_WITH(…)` keeps it: `NOT null` is `true`.
+- A value that is not text fails with `STARTS_WITH: argument 1 must be a string` (or `argument 2`). Convert a number first with [[TO_STRING]].
+- Inside a [[filter]] that error does not stop the query: the row is dropped without a word. A `FILTER STARTS_WITH(doc.year, "19")` on a numeric field returns nothing.
+- An empty `prefix` matches every text, the empty text included.
+- The index is used with a literal prefix or a bind variable, and only for a prefix that is not empty. `doc.field LIKE "abc%"` reads the same index range.
+- To ignore case or accents, compare `LOWER(…)` or `UNACCENT(…)` of both sides; no index serves that form.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to test."
+
+[[params]]
+name = "prefix"
+type = "string"
+desc = "What the text must begin with."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when `text` begins with `prefix`. `null` when either is `null`."
+
+[[examples]]
+title = "A prefix, and the same prefix in another case"
+query = '''
+RETURN [STARTS_WITH("hello", "he"), STARTS_WITH("hello", "He"), STARTS_WITH("hello", "")]
+'''
+result = '''
+[true, false, true]
+'''
+
+[[examples]]
+title = "Customers with a French phone number"
+query = '''
+FOR c IN customers
+  FILTER STARTS_WITH(c.phone, "+33")
+  SORT c.name
+  RETURN { name: c.name, phone: c.phone }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "phone": "+33 6 12 34 56 78"},
+  {"name": "Farid Haddad", "phone": "+33 1 44 55 66 77"}
+]
+'''
+
+[[examples]]
+title = "A missing value gives null, not false"
+text = "Dmitri has no phone. The test answers `null` for him, which is neither a match nor a mismatch."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, french: STARTS_WITH(c.phone, "+33") }
+'''
+result = '''
+[
+  {"french": true, "name": "Ada Morel"},
+  {"french": false, "name": "Ben Okafor"},
+  {"french": false, "name": "Chloé Lefèvre"},
+  {"french": null, "name": "Dmitri Petrov"},
+  {"french": false, "name": "Emma Schmidt"},
+  {"french": true, "name": "Farid Haddad"}
+]
+'''
+
+[[examples]]
+title = "Search as you type, whatever the case"
+query = '''
+FOR b IN books
+  FILTER STARTS_WITH(LOWER(b.title), LOWER(@typed))
+  SORT b.title
+  RETURN b.title
+'''
+bind = '{"typed": "the"}'
+result = '''
+["The Hobbit", "The Selfish Gene"]
+'''
+
+[[examples]]
+title = "A number is not text, and a FILTER does not say so"
+text = "`year` is a number. In a `RETURN`, `STARTS_WITH(b.year, \"196\")` fails with `argument 1 must be a string`. In a `FILTER` the error drops the row instead, so the first list is empty for no visible reason."
+query = '''
+RETURN {
+  as_number: (FOR b IN books FILTER STARTS_WITH(b.year, "196") RETURN b.title),
+  as_text: (FOR b IN books FILTER STARTS_WITH(TO_STRING(b.year), "196") SORT b.year RETURN b.title)
+}
+'''
+result = '''
+{"as_number": [], "as_text": ["Dune", "A Wizard of Earthsea"]}
+'''

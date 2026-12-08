@@ -1,0 +1,69 @@
+name = "GEO_MULTIPOLYGON"
+category = "geo"
+signature = "GEO_MULTIPOLYGON(polygons)"
+summary = "Builds a GeoJSON MultiPolygon from an array of polygons, each an array of rings of `[lon, lat]` pairs."
+see_also = ["GEO_POLYGON", "GEO_CONTAINS", "GEO_WITHIN", "GEO_AREA"]
+
+description = '''
+Returns `{type: "MultiPolygon", coordinates: polygons}`: several areas as one geometry, such as a country with islands or a delivery zone made of separate districts. Each polygon is what [[GEO_POLYGON]] takes: an array of rings, the first the border, the others holes, every position **`[lon, lat]`**.
+
+That makes four levels of brackets around the pairs. The geo predicates treat the result as the union of its polygons: a point is inside when it is inside any of them.
+
+As for [[GEO_POLYGON]], only the shape is checked: at least three different positions per ring. Rings need not be closed, ranges are not checked, and polygons may overlap.
+'''
+
+notes = '''
+- `null`, an empty array, or a single polygon without the outer brackets fails the query: `GEO_MULTIPOLYGON: invalid coordinates for a MultiPolygon`.
+- [[GEO_AREA]] adds up the areas of the polygons, so overlapping parts count twice.
+'''
+
+[[params]]
+name = "polygons"
+type = "array"
+desc = "One or more polygons, each an array of rings of `[lon, lat]` positions."
+
+[returns]
+type = "object"
+desc = "A GeoJSON MultiPolygon."
+
+[[examples]]
+title = "Two separate zones"
+query = '''
+RETURN GEO_MULTIPOLYGON([
+  [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],
+  [[[5, 5], [6, 5], [6, 6], [5, 6], [5, 5]]]
+])
+'''
+result = '''
+{
+  "coordinates": [
+    [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],
+    [[[5, 5], [6, 5], [6, 6], [5, 6], [5, 5]]]
+  ],
+  "type": "MultiPolygon"
+}
+'''
+
+[[examples]]
+title = "Stores in either of two zones"
+text = "A box around Paris and a box around Berlin, as one geometry."
+query = '''
+LET zones = GEO_MULTIPOLYGON([
+  [[[2.2, 48.8], [2.5, 48.8], [2.5, 48.95], [2.2, 48.95], [2.2, 48.8]]],
+  [[[13.2, 52.4], [13.6, 52.4], [13.6, 52.6], [13.2, 52.6], [13.2, 52.4]]]
+])
+FOR s IN stores
+  FILTER GEO_CONTAINS(zones, s.location)
+  SORT s.name
+  RETURN s.name
+'''
+result = '''
+["Berlin Mitte", "Paris Marais"]
+'''
+
+[[examples]]
+title = "One polygon needs its own brackets"
+query = '''
+RETURN GEO_MULTIPOLYGON([[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]])
+'''
+error = "Query execution error: GEO_MULTIPOLYGON: invalid coordinates for a MultiPolygon"

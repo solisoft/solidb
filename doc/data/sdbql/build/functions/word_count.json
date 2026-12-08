@@ -1,0 +1,126 @@
+{
+ "name": "WORD_COUNT",
+ "slug": "word_count",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the number of words in a text, counting what stands between whitespace.",
+ "summary_html": "Returns the number of words in a text, counting what stands between whitespace.",
+ "signatures": [
+  {
+   "text": "WORD_COUNT(text)",
+   "html": "<span class=\"sg-fn\">WORD_COUNT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text whose words are counted."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The number of words, a whole number. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Counts the words of <code>text</code>. A word is any run of characters between whitespace. Several spaces in a row, a tab or a line break separate two words once, and whitespace at the start or at the end of the text adds nothing.</p>\n<p>Punctuation is not looked at: <code>\"well-known\"</code> is one word, and so is <code>\"one,two,three\"</code>. A text written without spaces, as Chinese and Japanese usually are, counts as one word. For words as a search engine cuts them, count the result of <a class=\"ref\" href=\"/docs/sdbql/functions/tokens\"><code>TOKENS</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. An empty text, or one made only of whitespace, gives <code>0</code>.</li><li><code>text</code> must be a string: a number or an array fails with <code>WORD_COUNT: argument 1 must be a string</code>.</li><li>Whitespace is any Unicode white-space character, the no-break space included: two words joined by one count as two.</li></ul>",
+ "examples": [
+  {
+   "title": "Count the words of a sentence",
+   "text_html": "",
+   "query": "RETURN WORD_COUNT(\"the quick brown fox\")",
+   "bind": [],
+   "result": "4",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The longest descriptions, in words",
+   "text_html": "",
+   "query": "FOR b IN books\n  SORT WORD_COUNT(b.description) DESC, b.title\n  LIMIT 3\n  RETURN { title: b.title, words: WORD_COUNT(b.description) }",
+   "bind": [],
+   "result": "[\n  {\"title\": \"Foundation\", \"words\": 22},\n  {\"title\": \"The Hobbit\", \"words\": 22},\n  {\"title\": \"Sapiens\", \"words\": 21}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Words of description per genre",
+   "text_html": "",
+   "query": "FOR b IN books\n  COLLECT genre = b.genre AGGREGATE words = SUM(WORD_COUNT(b.description))\n  RETURN { genre, words }",
+   "bind": [],
+   "result": "[\n  {\"genre\": \"fantasy\", \"words\": 42},\n  {\"genre\": \"history\", \"words\": 41},\n  {\"genre\": \"science\", \"words\": 38},\n  {\"genre\": \"science fiction\", \"words\": 42}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "What counts as a word",
+   "text_html": "<p>A hyphen, an apostrophe or a comma does not end a word. Only whitespace does, however much of it there is.</p>",
+   "query": "RETURN [\n  WORD_COUNT(\"well-known, isn't it?\"),\n  WORD_COUNT(\"one,two,three\"),\n  WORD_COUNT(\"  spaced \\t out \\n text  \")\n]",
+   "bind": [],
+   "result": "[3, 1, 3]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An empty text, a blank text, null",
+   "text_html": "",
+   "query": "RETURN [WORD_COUNT(\"\"), WORD_COUNT(\"   \"), WORD_COUNT(null)]",
+   "bind": [],
+   "result": "[0, 0, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CHAR_LENGTH",
+   "href": "/docs/sdbql/functions/char_length",
+   "summary": "Returns the number of characters in a text.",
+   "summary_html": "Returns the number of characters in a text."
+  },
+  {
+   "name": "TOKENS",
+   "href": "/docs/sdbql/functions/tokens",
+   "summary": "Splits text into lowercase words and drops a few English stop words, as PHRASE compares them.",
+   "summary_html": "Splits text into lowercase words and drops a few English stop words, as PHRASE compares them."
+  },
+  {
+   "name": "SPLIT",
+   "href": "/docs/sdbql/functions/split",
+   "summary": "Cuts text at every occurrence of a separator and returns the parts as an array.",
+   "summary_html": "Cuts text at every occurrence of a separator and returns the parts as an array."
+  },
+  {
+   "name": "TRUNCATE_TEXT",
+   "href": "/docs/sdbql/functions/truncate_text",
+   "summary": "Shortens a text to at most length characters and marks the cut with a suffix.",
+   "summary_html": "Shortens a text to at most <code>length</code> characters and marks the cut with a suffix."
+  }
+ ],
+ "prev": {
+  "name": "URL_DECODE",
+  "href": "/docs/sdbql/functions/url_decode"
+ },
+ "next": null
+}

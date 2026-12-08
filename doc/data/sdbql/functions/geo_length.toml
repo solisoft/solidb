@@ -1,0 +1,108 @@
+name = "GEO_LENGTH"
+category = "geo"
+signature = "GEO_LENGTH(geometry)"
+summary = "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, `0` for a point."
+see_also = ["GEO_DISTANCE", "GEO_AREA", "GEO_LINESTRING", "GEO_CENTROID", "GEO_BBOX", "DISTANCE"]
+
+description = '''
+Returns the sum of the lengths of the segments of `geometry`, in metres. Each segment is measured as [[GEO_DISTANCE]] measures two points: along the great circle, by the haversine formula on a sphere of radius 6,371 km. Divide by `1000` for kilometres.
+
+| Geometry | Length |
+|---|---|
+| LineString | The path from its first position to its last. |
+| MultiLineString | The sum of its lines. |
+| Polygon, MultiPolygon | The perimeter: every ring, holes included, each closed back to its first position. |
+| Point, MultiPoint | `0`. |
+
+A line of two positions has the length [[GEO_DISTANCE]] gives for them. `geometry` is GeoJSON (a geometry or a Feature), as [[GEO_LINESTRING]] and [[GEO_POLYGON]] build, or one of the bare forms the `GEO_*` functions read.
+'''
+
+notes = '''
+- `null` gives `null`, and so does a geometry with a position off the globe (a latitude outside -90 to 90 or a longitude outside -180 to 180), as [[GEO_DISTANCE]] does.
+- A value that is not a geometry fails the query: `GEO_LENGTH: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)`.
+- A bare array of three or more positions is read as the ring of a polygon, not as a path: its length is the perimeter, closing side included. Build a path with [[GEO_LINESTRING]]. A bare array of two positions is a line.
+- A segment is the shortest way between its two ends on the sphere, not the straight line drawn on a map. Along the 60th parallel from longitude 0 to 90, one segment measures 4,605 km and three segments of 30 degrees 4,961 km: add vertices where the path must follow the line as drawn.
+- A segment across the antimeridian is measured the short way: from longitude 170 to -170 on the equator is 2,224 km.
+- A third number in a position (an altitude) is ignored.
+- The sphere is the one [[DISTANCE]] uses, so a length can differ from one measured on the WGS84 ellipsoid by up to about 0.5 %.
+- PostGIS's `ST_Length` answers `0` for a polygon and leaves the perimeter to `ST_Perimeter`; `GEO_LENGTH` returns the perimeter.
+'''
+
+[[params]]
+name = "geometry"
+type = "object | array"
+desc = "A GeoJSON geometry or Feature, a `{lat, lon}` object, a `[lon, lat]` pair, or a ring of pairs."
+
+[returns]
+type = "number | null"
+desc = "The length in metres, a float. `0.0` for a point or a set of points, `null` when `geometry` is `null` or has a position off the globe."
+
+[[examples]]
+title = "Paris to Lyon to Marseille, in km"
+query = '''
+RETURN ROUND(GEO_LENGTH(GEO_LINESTRING([[2.3522, 48.8566], [4.8357, 45.7640], [5.3698, 43.2965]])) / 1000)
+'''
+result = '''
+669.0
+'''
+
+[[examples]]
+title = "A route through the stores"
+text = "The stores in order of opening, joined into one line: Paris, Lyon, Berlin, Madrid."
+query = '''
+LET stops = (FOR s IN stores SORT s.opened RETURN [s.location.lon, s.location.lat])
+RETURN { stops: LENGTH(stops), km: ROUND(GEO_LENGTH(GEO_LINESTRING(stops)) / 1000) }
+'''
+result = '''
+{"km": 3237.0, "stops": 4}
+'''
+
+[[examples]]
+title = "The perimeter of a polygon, holes included"
+text = "A 10-degree square with a 2-degree hole, then the same square without it."
+query = '''
+LET border = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]
+LET hole = [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]
+RETURN {
+  with_hole: ROUND(GEO_LENGTH(GEO_POLYGON([border, hole])) / 1000),
+  without: ROUND(GEO_LENGTH(GEO_POLYGON([border])) / 1000)
+}
+'''
+result = '''
+{"with_hole": 5319.0, "without": 4431.0}
+'''
+
+[[examples]]
+title = "A bare array of positions is a ring, not a path"
+text = "The same three cities. Without [[GEO_LINESTRING]] they are read as a triangle, and the way back from Marseille to Paris is counted."
+query = '''
+LET cities = [[2.3522, 48.8566], [4.8357, 45.7640], [5.3698, 43.2965]]
+RETURN {
+  line_km: ROUND(GEO_LENGTH(GEO_LINESTRING(cities)) / 1000),
+  bare_km: ROUND(GEO_LENGTH(cities) / 1000),
+  points: GEO_LENGTH(GEO_MULTIPOINT(cities))
+}
+'''
+result = '''
+{"bare_km": 1330.0, "line_km": 669.0, "points": 0.0}
+'''
+
+[[examples]]
+title = "A position off the globe"
+text = "A latitude of 95 is not on the globe: the length is `null`, as the distance of [[GEO_DISTANCE]] is."
+query = '''
+RETURN [
+  GEO_LENGTH(GEO_LINESTRING([[0, 0], [0, 95]])),
+  GEO_DISTANCE([0, 0], [0, 95])
+]
+'''
+result = '''
+[null, null]
+'''
+
+[[examples]]
+title = "Not a geometry"
+query = '''
+RETURN GEO_LENGTH("Paris to Lyon")
+'''
+error = "Query execution error: GEO_LENGTH: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)"

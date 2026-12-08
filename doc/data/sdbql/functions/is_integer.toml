@@ -1,0 +1,72 @@
+name = "IS_INTEGER"
+category = "type"
+signature = "IS_INTEGER(value)"
+summary = "Returns true when the value is a number with no fractional part, a whole float such as `2.0` included."
+aliases = ["IS_INT"]
+see_also = ["IS_NUMBER", "TRUNC", "ROUND", "MOD", "TYPENAME"]
+
+description = '''
+Returns `true` for a number whose fractional part is zero. That covers integers and floats that hold a whole value: `2.0`, `1e3`, and the result of `0.5 * 4`. A number with a fraction gives `false`, and so does every value that is not a number, text such as `"3"` included.
+
+The test is on the value, not on how it was written: SDBQL has a single number type and [[TYPENAME]] calls both `3` and `3.0` `"number"`.
+
+Use it to check a quantity, a page number or a count before using it where only whole numbers make sense.
+'''
+
+notes = '''
+- Large floats are whole: `IS_INTEGER(1e20)` is `true`, though the value is past the range of a 64-bit integer.
+- A result of floating-point arithmetic can miss a whole number by a hair: `0.1 * 3 * 10` is `3.0000000000000004`, so `IS_INTEGER` of it is `false`. [[ROUND]] a computed value first.
+- Exactly one argument: `IS_INTEGER()` fails with `IS_INTEGER requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test."
+
+[returns]
+type = "bool"
+desc = "`true` when `value` is a number with no fractional part."
+
+[[examples]]
+title = "Whole floats count"
+query = '''
+FOR v IN [3, 3.0, 3.5, 1e3, "3", null]
+  RETURN {v, is_integer: IS_INTEGER(v)}
+'''
+result = '''
+[
+  {"is_integer": true, "v": 3},
+  {"is_integer": true, "v": 3.0},
+  {"is_integer": false, "v": 3.5},
+  {"is_integer": true, "v": 1000.0},
+  {"is_integer": false, "v": "3"},
+  {"is_integer": false, "v": null}
+]
+'''
+
+[[examples]]
+title = "Prices that are a round amount"
+query = '''
+FOR b IN books
+  FILTER IS_INT(b.price)
+  RETURN {title: b.title, price: b.price}
+'''
+result = '''
+[
+  {"price": 14.0, "title": "Sapiens"}
+]
+'''
+
+[[examples]]
+title = "Reject a fractional quantity"
+query = '''
+FOR line IN [{sku: "dune", qty: 2}, {sku: "cosmos", qty: 1.5}]
+  RETURN {sku: line.sku, valid: IS_INTEGER(line.qty) AND line.qty > 0}
+'''
+result = '''
+[
+  {"sku": "dune", "valid": true},
+  {"sku": "cosmos", "valid": false}
+]
+'''

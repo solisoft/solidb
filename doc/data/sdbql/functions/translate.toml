@@ -1,0 +1,127 @@
+name = "TRANSLATE"
+category = "object"
+signature = "TRANSLATE(value, lookup, default?)"
+summary = "Looks a value up in an object and returns what it maps to, or a fallback."
+see_also = ["GET", "HAS", "KEY_BY", "SUBSTITUTE", "COALESCE"]
+
+description = '''
+Returns `lookup[value]`: the value stored in `lookup` under the key `value`. When `lookup` has no such key, it returns `default`, or `value` itself when no `default` is given.
+
+It turns codes into labels (`"FR"` into `"France"`), statuses into display text, categories into a rank to sort by. The lookup is one object written in the query or passed as a bind variable, so it replaces a chain of `CASE` branches or a join on a tiny reference collection.
+
+Despite the name, this is not SQL's `TRANSLATE`, which maps characters one for one. To replace characters or pieces of a text, use [[SUBSTITUTE]] with a mapping.
+'''
+
+notes = '''
+- `value` is turned into text before the lookup, since object keys are text: `TRANSLATE(404, { "404": "Not found" })` finds its key. `null` looks up the empty key `""`.
+- The match is exact and case-sensitive: `"fr"` does not find `FR`.
+- A key that is there with a `null` value is found: the answer is `null`, not `default`.
+- The key is taken whole. A dot in `value` does not walk into nested objects, as it does in [[GET]].
+- A `null` `lookup` is treated as empty: the answer is `default`, or `value`. Any other `lookup` that is not an object fails with `TRANSLATE: lookup must be an object`.
+- The values of `lookup` can be of any type, so the result can be a number, an array or an object.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The key to look up. Anything that is not text is read as its text."
+
+[[params]]
+name = "lookup"
+type = "object"
+desc = "The object that maps keys to results."
+
+[[params]]
+name = "default"
+type = "any"
+optional = true
+default = "value"
+desc = "What to return when `lookup` has no such key. Without it, `value` comes back unchanged."
+
+[returns]
+type = "any"
+desc = "The value found under the key, `default` when the key is absent, or `value` itself when there is no `default`."
+
+[[examples]]
+title = "A code, a code that is not listed, and a fallback"
+query = '''
+RETURN [
+  TRANSLATE("FR", { FR: "France", DE: "Germany" }),
+  TRANSLATE("IT", { FR: "France", DE: "Germany" }),
+  TRANSLATE("IT", { FR: "France", DE: "Germany" }, "elsewhere")
+]
+'''
+result = '''
+["France", "IT", "elsewhere"]
+'''
+
+[[examples]]
+title = "Country names for customers"
+text = "Spain is not in the lookup: without a `default`, Dmitri keeps his code."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, country: TRANSLATE(c.country, { FR: "France", DE: "Germany" }) }
+'''
+result = '''
+[
+  {"country": "France", "name": "Ada Morel"},
+  {"country": "Germany", "name": "Ben Okafor"},
+  {"country": "France", "name": "Chloé Lefèvre"},
+  {"country": "ES", "name": "Dmitri Petrov"},
+  {"country": "Germany", "name": "Emma Schmidt"},
+  {"country": "France", "name": "Farid Haddad"}
+]
+'''
+
+[[examples]]
+title = "Sorting in an order that is not alphabetical"
+text = "Each tier maps to a rank, and the rank is what `SORT` reads. A tier missing from the lookup would sort last, with 9."
+query = '''
+LET rank = { gold: 1, silver: 2, bronze: 3 }
+FOR c IN customers
+  SORT TRANSLATE(c.tier, rank, 9), c.name
+  RETURN CONCAT(c.tier, ": ", c.name)
+'''
+result = '''
+[
+  "gold: Ada Morel",
+  "gold: Chloé Lefèvre",
+  "silver: Ben Okafor",
+  "silver: Emma Schmidt",
+  "bronze: Dmitri Petrov",
+  "bronze: Farid Haddad"
+]
+'''
+
+[[examples]]
+title = "Grouping orders under display labels"
+query = '''
+FOR o IN orders
+  COLLECT label = TRANSLATE(o.status, { paid: "Paid", shipped: "On its way", pending: "Awaiting payment" }, "Other")
+  WITH COUNT INTO n
+  SORT label
+  RETURN { label, n }
+'''
+result = '''
+[
+  {"label": "Awaiting payment", "n": 1},
+  {"label": "On its way", "n": 2},
+  {"label": "Other", "n": 1},
+  {"label": "Paid", "n": 6}
+]
+'''
+
+[[examples]]
+title = "A number as key, and a key that holds null"
+text = "The number 404 finds the key `\"404\"`. A key present with `null` answers `null`: the `default` is for absent keys only."
+query = '''
+RETURN [
+  TRANSLATE(404, { "404": "Not found" }),
+  TRANSLATE("x", { x: null }, "fallback"),
+  TRANSLATE("y", { x: null }, "fallback")
+]
+'''
+result = '''
+["Not found", null, "fallback"]
+'''

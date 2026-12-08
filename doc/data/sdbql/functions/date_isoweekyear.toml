@@ -1,0 +1,134 @@
+name = "DATE_ISOWEEKYEAR"
+category = "date"
+signature = "DATE_ISOWEEKYEAR(date, timezone?)"
+summary = "Returns the year to which the ISO 8601 week of a date belongs."
+since = "1.0.0"
+see_also = ["DATE_ISOWEEK", "DATE_YEAR", "DATE_TRUNC", "DATE_FORMAT"]
+
+description = '''
+Returns the year that goes with the week number [[DATE_ISOWEEK]] gives for the same `date`. An ISO week runs from Monday to Sunday and belongs whole to one year, the one that holds its Thursday. For most dates that is the calendar year. For up to three days at each end of a year it is not: Monday 30 December 2024 is in week 1 of 2025, and Friday 1 January 2021 is in week 53 of 2020.
+
+Use it wherever a week number is paired with a year: grouping by week, a label such as `2025-W01`, a sort. Pairing [[DATE_ISOWEEK]] with [[DATE_YEAR]] instead splits the week that straddles New Year in two and files its December days under week 1 of the old year, a year too early.
+
+The year is read in UTC unless you pass a `timezone`.
+'''
+
+notes = '''
+- `null` for `date` gives `null`. `null` for `timezone` means UTC.
+- A date that cannot be read fails the query: `Invalid date string '…'`. A boolean, an array or an object fails with `Date must be a timestamp or date string`.
+- A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.
+- Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: the answer is the UTC one unless `timezone` is given.
+- `timezone` is an IANA name in its exact spelling: `"+02:00"`, `"Paris"` and `"europe/paris"` fail with `unknown timezone '…'`. [[DATE_TIMEZONES]] lists the names.
+- It differs from [[DATE_YEAR]] only from 29 December to 3 January, and never by more than one.
+- `DATE_FORMAT(date, "%G")` writes the same year as text, and `"%G-W%V"` the year and the week.
+- AQL's `DATE_ISOWEEKYEAR` returns an object, `{ week, year }`. This one returns the year alone, as a number; the week comes from [[DATE_ISOWEEK]].
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = "An ISO 8601 date (`\"2024-03-10\"`, `\"2024-03-10T08:00:00Z\"`) or a Unix timestamp in milliseconds."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = "An IANA time zone name, such as `\"Europe/Paris\"`. The week and its year are then read on the calendar of that zone."
+
+[returns]
+type = "number | null"
+desc = "The year of the ISO week, a whole number. `null` when `date` is `null`."
+
+[[examples]]
+title = "The week's year next to the calendar year"
+text = "30 December 2024 is a Monday: its week is the first of 2025. 1 January 2021 is a Friday: its week is the last of 2020."
+query = '''
+FOR d IN ["2024-12-30", "2021-01-01", "2024-06-15"]
+  RETURN { date: d, week_year: DATE_ISOWEEKYEAR(d), year: DATE_YEAR(d), week: DATE_ISOWEEK(d) }
+'''
+result = '''
+[
+  {"date": "2024-12-30", "week": 1, "week_year": 2025, "year": 2024},
+  {"date": "2021-01-01", "week": 53, "week_year": 2020, "year": 2021},
+  {"date": "2024-06-15", "week": 24, "week_year": 2024, "year": 2024}
+]
+'''
+
+[[examples]]
+title = "What goes wrong with DATE_YEAR"
+text = "Four sales around two New Years, grouped by calendar year and week. 30 December 2024 lands in a week 1 of 2024, and 2 January 2025 shares a row with 29 December 2025."
+query = '''
+LET sales = [
+  { at: "2024-12-28", amount: 40 },
+  { at: "2024-12-30", amount: 25 },
+  { at: "2025-01-02", amount: 30 },
+  { at: "2025-12-29", amount: 10 }
+]
+FOR s IN sales
+  COLLECT year = DATE_YEAR(s.at), week = DATE_ISOWEEK(s.at) AGGREGATE amount = SUM(s.amount)
+  SORT year, week
+  RETURN { year, week, amount }
+'''
+result = '''
+[
+  {"amount": 25, "week": 1, "year": 2024},
+  {"amount": 40, "week": 52, "year": 2024},
+  {"amount": 40, "week": 1, "year": 2025}
+]
+'''
+
+[[examples]]
+title = "The same sales, grouped by the week's own year"
+query = '''
+LET sales = [
+  { at: "2024-12-28", amount: 40 },
+  { at: "2024-12-30", amount: 25 },
+  { at: "2025-01-02", amount: 30 },
+  { at: "2025-12-29", amount: 10 }
+]
+FOR s IN sales
+  COLLECT year = DATE_ISOWEEKYEAR(s.at), week = DATE_ISOWEEK(s.at) AGGREGATE amount = SUM(s.amount)
+  SORT year, week
+  RETURN { year, week, amount }
+'''
+result = '''
+[
+  {"amount": 40, "week": 52, "year": 2024},
+  {"amount": 55, "week": 1, "year": 2025},
+  {"amount": 10, "week": 1, "year": 2026}
+]
+'''
+
+[[examples]]
+title = "A week label that sorts"
+text = "Orders of the sample shop per week, with the week written as `2024-W45`."
+query = '''
+FOR o IN orders
+  COLLECT week = CONCAT(
+    DATE_ISOWEEKYEAR(o.placed_at), "-W",
+    PAD_LEFT(TO_STRING(DATE_ISOWEEK(o.placed_at)), 2, "0")
+  ) WITH COUNT INTO orders
+  SORT week
+  RETURN { week, orders }
+'''
+result = '''
+[
+  {"orders": 3, "week": "2024-W45"},
+  {"orders": 2, "week": "2024-W47"},
+  {"orders": 1, "week": "2024-W48"},
+  {"orders": 4, "week": "2024-W49"}
+]
+'''
+
+[[examples]]
+title = "Sunday night in UTC is Monday, and next year, in Paris"
+query = '''
+RETURN {
+  utc: DATE_ISOWEEKYEAR("2024-12-29T23:30:00Z"),
+  paris: DATE_ISOWEEKYEAR("2024-12-29T23:30:00Z", "Europe/Paris")
+}
+'''
+result = '''
+{"paris": 2025, "utc": 2024}
+'''

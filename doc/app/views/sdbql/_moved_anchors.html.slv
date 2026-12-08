@@ -1,0 +1,27 @@
+<%# Sends a link to a section of one of the reference's old pages where that
+    section went. The server redirects the old page here, but an anchor never
+    reaches a server: the browser keeps it, and this script reads it.
+    `old_anchors` is the JSON map of the anchors that can arrive on this page
+    (data/sdbql/build/redirects.json); `functions` says the old page held
+    functions, each at #fn-NAME, which now have a page of their own. %>
+<script>
+  (function () {
+    var anchor = decodeURIComponent(location.hash.slice(1));
+    if (!anchor) return;
+
+    var moved = <%- old_anchors %>;
+    if (moved[anchor] && !document.getElementById(anchor)) {
+      location.replace(moved[anchor]);
+      return;
+    }
+<% if functions %>
+    if (anchor.indexOf("fn-") !== 0) return;
+
+    var row = document.getElementById(anchor);
+    var link = row && row.querySelector("a[href]");
+    var name = anchor.slice(3).toLowerCase();
+    if (link) location.replace(link.getAttribute("href"));
+    else if (/^[a-z0-9_]+$/.test(name)) location.replace("/docs/sdbql/functions/" + name);
+<% end %>
+  })();
+</script>

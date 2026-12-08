@@ -1,0 +1,138 @@
+{
+ "name": "MEDIAN",
+ "slug": "median",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+ "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "MEDIAN(values)",
+   "html": "<span class=\"sg-fn\">MEDIAN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The median, as a float. <code>null</code> when <code>values</code> holds no number."
+ },
+ "description_html": "<p>Sorts the numbers in <code>values</code> and returns the one in the middle. With an even count there is no middle value, and the result is the mean of the two around it: <code>MEDIAN([4, 1, 3, 2])</code> is <code>2.5</code>. The result is always a float.</p>\n<p>Only numbers count: <code>null</code>, text and booleans are skipped. With no number at all the result is <code>null</code>.</p>\n<p>Half of the values lie on each side of the median, so a few very large or very small values do not move it. That is why it describes a typical order, response time or salary better than <a class=\"ref\" href=\"/docs/sdbql/functions/avg\"><code>AVG</code></a> does.</p>\n<p><code>MEDIAN</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>MEDIAN(array)</code>, on a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE m = MEDIAN(o.total)</code>, the median over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li>The function form takes an array and nothing else: <code>MEDIAN(null)</code> and <code>MEDIAN(5)</code> fail with <code>MEDIAN: not applicable to (…)</code>.</li><li>There is no window form: <code>MEDIAN(x) OVER (…)</code> fails with <code>Unknown window function: MEDIAN</code>.</li><li><code>MEDIAN(x)</code> is <code>PERCENTILE(x, 50, \"interpolation\")</code>. The plain <code>PERCENTILE(x, 50)</code> picks one of the values instead of averaging two, so it differs on an even count.</li><li>The aggregate keeps every number of the group until the group is complete. A <code>MEDIAN</code>, a <a class=\"ref\" href=\"/docs/sdbql/functions/percentile\"><code>PERCENTILE</code></a> and a <a class=\"ref\" href=\"/docs/sdbql/functions/percentiles\"><code>PERCENTILES</code></a> of the same expression in one <code>COLLECT</code> keep them once. When groups are very large and memory matters, <code>APPROX_PERCENTILE(x, 50)</code> answers within 1 % from a sketch of bounded size.</li><li>The median is found by selection, without sorting the whole array.</li></ul>",
+ "examples": [
+  {
+   "title": "An odd and an even count",
+   "text_html": "<p>With four values, the result is halfway between the second and the third.</p>",
+   "query": "RETURN [MEDIAN([5, 1, 3]), MEDIAN([4, 1, 3, 2])]",
+   "bind": [],
+   "result": "[3.0, 2.5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Median and mean order value per store",
+   "text_html": "<p>As an aggregate. In Paris one large order lifts the mean well above the median.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE median = MEDIAN(o.total), mean = AVG(o.total), orders = COUNT()\n  SORT store\n  RETURN { store, orders, median, mean: ROUND(mean, 2) }",
+   "bind": [],
+   "result": "[\n  {\"mean\": 14.23, \"median\": 15.45, \"orders\": 4, \"store\": \"berlin\"},\n  {\"mean\": 23.15, \"median\": 23.15, \"orders\": 2, \"store\": \"lyon\"},\n  {\"mean\": 8.9, \"median\": 8.9, \"orders\": 1, \"store\": \"madrid\"},\n  {\"mean\": 21.4, \"median\": 16.5, \"orders\": 3, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The median price of the catalogue",
+   "text_html": "<p>As a function on a subquery.</p>",
+   "query": "RETURN MEDIAN(FOR b IN books RETURN b.price)",
+   "bind": [],
+   "result": "11.4",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "What is skipped, and nothing to read",
+   "text_html": "<p>Text is not converted: <code>\"9\"</code> is skipped like <code>null</code>.</p>",
+   "query": "RETURN [MEDIAN([1, null, \"9\", 3]), MEDIAN([]), MEDIAN([\"a\", \"b\"])]",
+   "bind": [],
+   "result": "[2.0, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a window function",
+   "text_html": "",
+   "query": "FOR o IN orders\n  RETURN { order: o._key, median: MEDIAN(o.total) OVER (PARTITION BY o.store) }",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown window function: MEDIAN",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "PERCENTILE",
+   "href": "/docs/sdbql/functions/percentile",
+   "summary": "Returns the value that p percent of the numbers of an array or of a group do not exceed.",
+   "summary_html": "Returns the value that <code>p</code> percent of the numbers of an array or of a group do not exceed."
+  },
+  {
+   "name": "PERCENTILES",
+   "href": "/docs/sdbql/functions/percentiles",
+   "summary": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort.",
+   "summary_html": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort."
+  },
+  {
+   "name": "APPROX_PERCENTILE",
+   "href": "/docs/sdbql/functions/approx_percentile",
+   "summary": "Returns a percentile of the numbers of an array, or an estimate of it over the rows of a group from a bounded sketch.",
+   "summary_html": "Returns a percentile of the numbers of an array, or an estimate of it over the rows of a group from a bounded sketch."
+  },
+  {
+   "name": "MODE",
+   "href": "/docs/sdbql/functions/mode",
+   "summary": "Returns the value that occurs most often in an array.",
+   "summary_html": "Returns the value that occurs most often in an array."
+  }
+ ],
+ "prev": {
+  "name": "MAX",
+  "href": "/docs/sdbql/functions/max"
+ },
+ "next": {
+  "name": "MIN",
+  "href": "/docs/sdbql/functions/min"
+ }
+}

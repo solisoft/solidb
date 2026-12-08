@@ -1,0 +1,99 @@
+name = "DURATION"
+category = "date"
+signature = "DURATION(text)"
+summary = "Returns the number of milliseconds in a duration written as text, such as `1h30m` or `P1DT2H`."
+since = "3.2.0"
+see_also = ["DATE_ADD", "DATE_DIFF", "DATE_SUBTRACT", "HUMAN_TIME", "TIME_BUCKET"]
+
+description = '''
+Reads a duration and returns it in milliseconds, as a whole number. Use it to keep delays readable in a query or in a settings document (`"36h"` rather than `129600000`), to compare a difference between two timestamps with a delay, or to add a delay to a date with `DATE_ADD(date, DURATION(text), "ms")`.
+
+The text is in one of two forms:
+
+| Form | Examples | Rules |
+|------|----------|-------|
+| Compact | `"1h30m"`, `"90s"`, `"2d"`, `"500ms"`, `"1.5h"`, `"1w 2d"` | Numbers each followed by a unit: `w`, `d`, `h`, `m`, `s`, `ms`. Largest unit first, each unit once, lower case. Any number may have decimals. Spaces are allowed between the parts. |
+| ISO 8601 | `"P1DT2H"`, `"PT90M"`, `"P2W"`, `"PT1.5S"` | `P`, then weeks and days, then `T` and hours, minutes, seconds. Only seconds may have decimals. Upper or lower case. |
+
+Either form may start with `-` for a negative duration. A day is 24 hours and a week 7 days.
+'''
+
+notes = '''
+- `null` gives `null`.
+- Months and years have no fixed length and are refused: `DURATION("P1M")` fails. Add them to a date instead, with `DATE_ADD(date, "P1M")` or `DATE_ADD(date, 1, "month")`.
+- In the compact form `m` is a minute, as in ISO 8601 after the `T` (`"PT1M"`). In the unit names of [[DATE_ADD]] and [[DATE_DIFF]], `"m"` is a month.
+- Text that is not a duration fails with `DURATION: '…' is not a duration: use ISO 8601 ('P1DT2H') or numbers with units, largest first ('1h30m', '90s', '500ms'; units w d h m s ms)`. That covers units out of order (`"30m1h"`), a unit used twice, upper case (`"1H"`), unit words (`"1hour"`), a space between a number and its unit (`"1 h"`), a number without a unit (`"90"`) and the empty text.
+- A number is refused: `DURATION(90)` fails with `DURATION: expects a text like 'P1DT2H' or '1h30m', not 90`.
+- The result is rounded to the nearest millisecond: `DURATION("0.0004s")` is `0`.
+- Because a day is always 24 hours here, adding `DURATION("1d")` to a date as milliseconds is not the same as adding one calendar day in a time zone with daylight saving. `DATE_ADD(date, 1, "day", timezone)` keeps the local time.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The duration, in the compact or the ISO 8601 form."
+
+[returns]
+type = "number | null"
+desc = "The duration in milliseconds, as a whole number; negative when the text starts with `-`. `null` when `text` is `null`."
+
+[[examples]]
+title = "The two forms, and a negative duration"
+query = '''
+RETURN [DURATION("1h30m"), DURATION("PT90M"), DURATION("P1DT2H"), DURATION("1.5d"), DURATION("-5m")]
+'''
+result = '''
+[5400000, 5400000, 93600000, 129600000, -300000]
+'''
+
+[[examples]]
+title = "A deadline from a delay kept as text"
+text = "Each status has its own delay. `DATE_ADD` takes the milliseconds with the unit `\"ms\"`."
+query = '''
+LET delays = { paid: "36h", pending: "2d" }
+FOR o IN orders
+  FILTER o.status IN ["paid", "pending"]
+  SORT o.placed_at
+  LIMIT 4
+  RETURN { order: o._key, status: o.status, due: DATE_ADD(o.placed_at, DURATION(delays[o.status]), "ms") }
+'''
+result = '''
+[
+  {"due": "2024-11-05T22:12:00.000Z", "order": "o1", "status": "paid"},
+  {"due": "2024-11-06T21:03:00.000Z", "order": "o3", "status": "paid"},
+  {"due": "2024-11-23T00:00:00.000Z", "order": "o5", "status": "paid"},
+  {"due": "2024-12-03T08:30:00.000Z", "order": "o6", "status": "pending"}
+]
+'''
+
+[[examples]]
+title = "Events more than an hour after the first one"
+text = "`events.ts` is in milliseconds, so a difference of two of them compares with a duration."
+query = '''
+LET start = MIN(FOR e IN events RETURN e.ts)
+FOR e IN events
+  FILTER e.ts - start > DURATION("1h")
+  SORT e.ts
+  RETURN { event: e._key, type: e.type }
+'''
+result = '''
+[
+  {"event": "e6", "type": "add_to_cart"},
+  {"event": "e9", "type": "view"},
+  {"event": "e10", "type": "checkout"}
+]
+'''
+
+[[examples]]
+title = "A month has no fixed length"
+query = '''
+RETURN DURATION("P1M")
+'''
+error = "Query execution error: DURATION: 'P1M' counts months or years, which have no fixed length; add them to a date with DATE_ADD(date, 'P1M')"
+
+[[examples]]
+title = "Units out of order"
+query = '''
+RETURN DURATION("30m1h")
+'''
+error = "Query execution error: DURATION: '30m1h' is not a duration: use ISO 8601 ('P1DT2H') or numbers with units, largest first ('1h30m', '90s', '500ms'; units w d h m s ms)"

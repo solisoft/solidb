@@ -1,0 +1,130 @@
+{
+ "name": "UPPER",
+ "slug": "upper",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the text with every letter in upper case.",
+ "summary_html": "Returns the text with every letter in upper case.",
+ "signatures": [
+  {
+   "text": "UPPER(text)",
+   "html": "<span class=\"sg-fn\">UPPER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "TOUPPER",
+  "TO_UPPER"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to convert."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text in upper case. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Turns every lower-case letter of <code>text</code> into its upper-case form and leaves everything else as it is: digits, punctuation, spaces, letters already in upper case. Accented letters and letters of other alphabets are converted too, by the Unicode rules.</p>\n<p>Use it for codes and labels that are written in capitals, or to compare two texts whatever their case. For a comparison, <a class=\"ref\" href=\"/docs/sdbql/functions/lower\"><code>LOWER</code></a> on both sides does the same job and is the usual choice.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A number, a boolean, an array or an object fails with <code>UPPER: argument 1 must be a string</code>.</li><li>The result can be longer than the input: the German <code>ß</code> becomes <code>SS</code>.</li><li>Accents stay: <code>UPPER(\"é\")</code> is <code>\"É\"</code>. To drop them, use <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a>.</li><li>To put only the first letter in upper case, use <a class=\"ref\" href=\"/docs/sdbql/functions/capitalize\"><code>CAPITALIZE</code></a>; for the first letter of every word, <a class=\"ref\" href=\"/docs/sdbql/functions/title_case\"><code>TITLE_CASE</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Put a text in upper case",
+   "text_html": "",
+   "query": "RETURN UPPER(\"Hello World\")",
+   "bind": [],
+   "result": "\"HELLO WORLD\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A short code for each customer",
+   "text_html": "<p>The first three letters of the name in capitals, then the country.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  LIMIT 3\n  RETURN CONCAT(UPPER(LEFT(c.name, 3)), \"-\", c.country)",
+   "bind": [],
+   "result": "[\"ADA-FR\", \"BEN-DE\", \"CHL-FR\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "The result can be longer than the text",
+   "text_html": "<p><code>ß</code> has no single upper-case letter: it becomes <code>SS</code>, and six characters become seven.</p>",
+   "query": "RETURN [UPPER(\"straße\"), CHAR_LENGTH(\"straße\"), CHAR_LENGTH(UPPER(\"straße\"))]",
+   "bind": [],
+   "result": "[\"STRASSE\", 6, 7]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Accents are kept, null stays null",
+   "text_html": "",
+   "query": "RETURN [UPPER(\"Chloé Lefèvre\"), UPPER(\"room 12-b\"), UPPER(null)]",
+   "bind": [],
+   "result": "[\"CHLOÉ LEFÈVRE\", \"ROOM 12-B\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN UPPER(42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UPPER: argument 1 must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LOWER",
+   "href": "/docs/sdbql/functions/lower",
+   "summary": "Returns the text with every letter in lower case.",
+   "summary_html": "Returns the text with every letter in lower case."
+  },
+  {
+   "name": "CAPITALIZE",
+   "href": "/docs/sdbql/functions/capitalize",
+   "summary": "Returns the text with its first character in upper case.",
+   "summary_html": "Returns the text with its first character in upper case."
+  },
+  {
+   "name": "TITLE_CASE",
+   "href": "/docs/sdbql/functions/title_case",
+   "summary": "Returns the text with the first letter of every word in upper case and the rest in lower case.",
+   "summary_html": "Returns the text with the first letter of every word in upper case and the rest in lower case."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": {
+  "name": "UNACCENT",
+  "href": "/docs/sdbql/functions/unaccent"
+ },
+ "next": {
+  "name": "URL_DECODE",
+  "href": "/docs/sdbql/functions/url_decode"
+ }
+}

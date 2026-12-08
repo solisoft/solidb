@@ -1,0 +1,142 @@
+{
+ "name": "JSON_SCHEMA_VALID",
+ "slug": "json_schema_valid",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value follows a JSON Schema.",
+ "summary_html": "Tells whether a value follows a JSON Schema.",
+ "signatures": [
+  {
+   "text": "JSON_SCHEMA_VALID(value, schema)",
+   "html": "<span class=\"sg-fn\">JSON_SCHEMA_VALID</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"schema\">schema</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to check: a document, an object, an array or a scalar."
+  },
+  {
+   "name": "schema",
+   "type": "object | boolean | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The JSON Schema, as an object, or <code>true</code> or <code>false</code>."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> when <code>value</code> follows <code>schema</code>, <code>false</code> otherwise. <code>null</code> when <code>schema</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> follows <code>schema</code>, <code>false</code> when it breaks any of its rules. <code>schema</code> is a JSON Schema written as an SDBQL object (or <code>true</code>, which accepts everything, or <code>false</code>, which accepts nothing). Without a <code>$schema</code> key it is read as draft 2020-12; a <code>$schema</code> naming an older draft, such as draft-07, is honoured.</p>\n<p>Use it in a <code>FILTER</code> to find the stored documents that do not have the shape the application expects, before a migration or after an import. To learn what is wrong with a value, and where, call <a class=\"ref\" href=\"/docs/sdbql/functions/json_schema_errors\"><code>JSON_SCHEMA_ERRORS</code></a> with the same schema.</p>\n<p>A <code>$ref</code> may only point inside the schema (<code>\"#/$defs/price\"</code>). A reference to a URL or a file is refused, and the server never fetches it: the query fails with <code>JSON_SCHEMA_VALID: the $ref '…' points outside the schema; only references inside it (\"#/$defs/…\") are followed, nothing is fetched</code>. The same goes for <code>$dynamicRef</code>. A <code>$ref</code> key written inside <code>enum</code>, <code>const</code>, <code>default</code> or <code>examples</code> is data, not a reference, and is accepted.</p>",
+ "notes_html": "<ul><li>A <code>null</code> schema gives <code>null</code>. A <code>null</code> value is checked like any other value: against <code>{type: \"string\"}</code> it gives <code>false</code>.</li><li>A schema that is neither an object nor <code>true</code> or <code>false</code> fails with <code>JSON_SCHEMA_VALID: the schema is an object (or true or false)</code>. A schema the validator cannot read fails with <code>JSON_SCHEMA_VALID: the schema is not valid:</code> and the reason, for instance <code>12 is not valid under any of the schemas listed in the 'anyOf' keyword</code> for <code>{type: 12}</code>.</li><li><code>pattern</code> runs on a linear-time regular expression engine: a schema cannot make a query run for ever. Look-around (<code>(?=…)</code>, <code>(?!…)</code>) and backreferences (<code>\\1</code>) are not supported; a schema that uses them fails with <code>\"…\" is not a \"regex\"</code>. As in every JSON Schema, a <code>pattern</code> matches anywhere in the text unless it is anchored with <code>^</code> and <code>$</code>.</li><li><code>format</code> is checked: <code>{format: \"email\"}</code> refuses <code>\"nope\"</code>, <code>{format: \"date\"}</code> refuses <code>\"2024-02-30\"</code>. A format the validator does not know (<code>\"made-up\"</code>) accepts everything, and a format applies to text only: <code>12</code> passes <code>{format: \"email\"}</code>.</li><li>The specification's meta-schemas are the one outside target allowed, as the library holds them: <code>{\"$ref\": \"https://json-schema.org/draft/2020-12/schema\"}</code> checks that a value is itself a valid schema, with no fetch. A <code>$schema</code> naming an unknown meta-schema fails with <code>Unknown meta-schema</code>.</li><li>A stored document carries its system attributes (<code>_key</code>, <code>_id</code>, <code>_rev</code>, <code>_created_at</code>, <code>_updated_at</code>). A schema with <code>additionalProperties: false</code> refuses them unless it also allows them, for instance with <code>patternProperties: {\"^_\": true}</code>.</li><li>A number with no fractional part is an integer, as JSON Schema says: <code>12.0</code> passes <code>{type: \"integer\"}</code>.</li><li>Compiled schemas are kept by the server, keyed by their text: a query that checks every document of a collection compiles the schema once. 64 schemas are kept; when a 65th arrives the cache is emptied.</li><li>It takes exactly two arguments; otherwise the query fails with <code>JSON_SCHEMA_VALID requires 2 arguments: value, schema</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one value",
+   "text_html": "<p>The last one has every property, but its <code>notify</code> is not an email address.</p>",
+   "query": "LET schema = {\n  type: \"object\",\n  required: [\"sku\", \"qty\"],\n  properties: {\n    sku: { type: \"string\" },\n    qty: { type: \"integer\", minimum: 1 },\n    notify: { type: \"string\", format: \"email\" }\n  }\n}\nRETURN [\n  JSON_SCHEMA_VALID({ sku: \"dune\", qty: 2, notify: \"ada@example.com\" }, schema),\n  JSON_SCHEMA_VALID({ sku: \"dune\", qty: 0 }, schema),\n  JSON_SCHEMA_VALID({ sku: \"dune\" }, schema),\n  JSON_SCHEMA_VALID({ sku: \"dune\", qty: 2, notify: \"ada at example\" }, schema)\n]",
+   "bind": [],
+   "result": "[true, false, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders that break the rules",
+   "text_html": "<p>The rules: a total of at least 1, at least one line, and at most 3 copies on a line. Two orders are too small and one has a line of 4.</p>",
+   "query": "LET schema = {\n  type: \"object\",\n  required: [\"customer\", \"total\", \"items\"],\n  properties: {\n    total: { type: \"number\", minimum: 1 },\n    items: {\n      type: \"array\",\n      minItems: 1,\n      items: {\n        type: \"object\",\n        required: [\"sku\", \"qty\"],\n        properties: { qty: { type: \"integer\", minimum: 1, maximum: 3 } }\n      }\n    }\n  }\n}\nFOR o IN orders\n  FILTER NOT JSON_SCHEMA_VALID(o, schema)\n  SORT o.total\n  RETURN { order: o._key, total: o.total, quantities: o.items[*].qty }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o9\", \"quantities\": [1], \"total\": 0.1},\n  {\"order\": \"o10\", \"quantities\": [2], \"total\": 0.2},\n  {\"order\": \"o5\", \"quantities\": [4], \"total\": 47.6}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A closed schema and the system attributes",
+   "text_html": "<p>With <code>additionalProperties: false</code>, the <code>_key</code>, <code>_id</code> and <code>_rev</code> of a stored document are extra properties. <code>patternProperties</code> lets them through.</p>",
+   "query": "LET schema = {\n  properties: {\n    name: { type: \"string\" }, city: { type: \"string\" }, country: { type: \"string\" },\n    location: { type: \"object\" }, opened: { type: \"string\" }\n  },\n  patternProperties: { \"^_\": true },\n  additionalProperties: false\n}\nFOR s IN stores\n  SORT s._key\n  RETURN {\n    store: s._key,\n    system_attributes_allowed: JSON_SCHEMA_VALID(s, schema),\n    strict: JSON_SCHEMA_VALID(s, MERGE(schema, { patternProperties: {} }))\n  }",
+   "bind": [],
+   "result": "[\n  {\"store\": \"berlin\", \"strict\": false, \"system_attributes_allowed\": true},\n  {\"store\": \"lyon\", \"strict\": false, \"system_attributes_allowed\": true},\n  {\"store\": \"madrid\", \"strict\": false, \"system_attributes_allowed\": true},\n  {\"store\": \"paris\", \"strict\": false, \"system_attributes_allowed\": true}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A reference inside the schema",
+   "text_html": "<p><code>$ref</code> reads a definition of the same schema.</p>",
+   "query": "LET schema = {\n  \"$defs\": { positive: { type: \"number\", exclusiveMinimum: 0 } },\n  properties: { qty: { \"$ref\": \"#/$defs/positive\" }, price: { \"$ref\": \"#/$defs/positive\" } }\n}\nRETURN [\n  JSON_SCHEMA_VALID({ qty: 2, price: 12.9 }, schema),\n  JSON_SCHEMA_VALID({ qty: 2, price: 0 }, schema)\n]",
+   "bind": [],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A reference outside the schema is refused",
+   "text_html": "<p>The URL is not fetched: the query fails before any value is checked.</p>",
+   "query": "RETURN JSON_SCHEMA_VALID(3, { \"$ref\": \"https://schemas.example/price.json\" })",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: JSON_SCHEMA_VALID: the $ref 'https://schemas.example/price.json' points outside the schema; only references inside it (\"#/$defs/…\") are followed, nothing is fetched",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "JSON_SCHEMA_ERRORS",
+   "href": "/docs/sdbql/functions/json_schema_errors",
+   "summary": "Lists where and why a value breaks a JSON Schema, as {path, message} objects; [] when it follows it.",
+   "summary_html": "Lists where and why a value breaks a JSON Schema, as <code>{path, message}</code> objects; <code>[]</code> when it follows it."
+  },
+  {
+   "name": "JSON_POINTER",
+   "href": "/docs/sdbql/functions/json_pointer",
+   "summary": "Reads the part of a value that an RFC 6901 JSON Pointer such as /lines/0/sku designates.",
+   "summary_html": "Reads the part of a value that an RFC 6901 JSON Pointer such as <code>/lines/0/sku</code> designates."
+  },
+  {
+   "name": "JSON_PARSE",
+   "href": "/docs/sdbql/functions/json_parse",
+   "summary": "Reads a JSON text and returns the value it holds, or null when the text is not valid JSON.",
+   "summary_html": "Reads a JSON text and returns the value it holds, or <code>null</code> when the text is not valid JSON."
+  },
+  {
+   "name": "IS_OBJECT",
+   "href": "/docs/sdbql/functions/is_object",
+   "summary": "Returns true when the value is an object, a stored document included, and false for anything else.",
+   "summary_html": "Returns true when the value is an object, a stored document included, and false for anything else."
+  },
+  {
+   "name": "TYPENAME",
+   "href": "/docs/sdbql/functions/typename",
+   "summary": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+   "summary_html": "Returns the JSON type of a value as text: null, bool, number, string, array or object."
+  }
+ ],
+ "prev": {
+  "name": "JSON_SCHEMA_ERRORS",
+  "href": "/docs/sdbql/functions/json_schema_errors"
+ },
+ "next": {
+  "name": "JSON_STRINGIFY",
+  "href": "/docs/sdbql/functions/json_stringify"
+ }
+}

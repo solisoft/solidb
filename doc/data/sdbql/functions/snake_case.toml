@@ -1,0 +1,100 @@
+name = "SNAKE_CASE"
+category = "string"
+signature = "SNAKE_CASE(text)"
+summary = "Returns the words of a text in lower case, joined by underscores: `firstName` becomes `first_name`."
+see_also = ["CAMEL_CASE", "KEBAB_CASE", "MAP_KEYS", "TITLE_CASE", "SLUGIFY", "UNACCENT"]
+
+description = '''
+Cuts `text` into words, puts them in lower case and joins them with `_`. It reads a name written in any style, `firstName`, `FirstName`, `first-name` or `First Name`, and returns `first_name`.
+
+A new word starts:
+
+- after any character that is neither a letter nor a digit, such as a space, a hyphen, an underscore, a dot or an apostrophe. These characters are dropped.
+- at a capital that follows a small letter or a digit: `fooBar` is `foo` and `bar`, `sha256Hash` is `sha256` and `hash`.
+- at the last capital of a run of capitals, when a small letter follows it. An acronym stays whole that way: `HTTPServer` is `http` and `server`.
+
+A digit that follows a letter does not start a word: `address2` and `v2beta` are one word each. Letters with accents are letters, and they keep their accents.
+
+Use it to turn a label, or a name written in another convention, into a field name, a column name or a metric name. With [[MAP_KEYS]] it renames every key of an object. [[CAMEL_CASE]] and [[KEBAB_CASE]] find the words the same way and join them differently.
+'''
+
+notes = '''
+- `null` gives `null`. A text without any letter or digit, the empty text included, gives `""`.
+- A value that is not text fails with `SNAKE_CASE: the argument must be text, not number`.
+- An acronym in the plural is cut before its last capital: `SNAKE_CASE("PDFs")` is `"pd_fs"`. A capital after a digit starts a word too: `"3D model"` gives `"3_d_model"`.
+- An apostrophe separates like any other punctuation: `"don't stop"` gives `"don_t_stop"`.
+- Accents are kept: `"Été à Paris"` gives `"été_à_paris"`. For a name in ASCII, remove them first: `SNAKE_CASE(UNACCENT("Été à Paris"))` is `"ete_a_paris"`.
+- For a constant name, put the result in upper case: `UPPER(SNAKE_CASE("maxRetryCount"))` is `"MAX_RETRY_COUNT"`.
+- Different texts give the same name: `"firstName"`, `"first name"` and `"FIRST_NAME"` are all `"first_name"`. When [[MAP_KEYS]] gives two keys the same name, one value is lost; its page says which.
+- The conversion does not keep the original separators, so it cannot always be undone: `CAMEL_CASE("address_2")` is `"address2"`, and `SNAKE_CASE("address2")` is `"address2"`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to convert: a name in another convention, a label, a phrase."
+
+[returns]
+type = "string | null"
+desc = "The words in lower case, joined by underscores. `null` when `text` is `null`."
+
+[[examples]]
+title = "A name in another convention"
+query = '''
+RETURN SNAKE_CASE("HTTPServer errorCode")
+'''
+result = '''
+"http_server_error_code"
+'''
+
+[[examples]]
+title = "Acronyms, digits, accents and punctuation"
+text = "An acronym stays whole, a digit stays with the letters before it, accents are kept, and punctuation only separates."
+query = '''
+RETURN [
+  SNAKE_CASE("XMLHttpRequest"),
+  SNAKE_CASE("sha256Hash"),
+  SNAKE_CASE("address2"),
+  SNAKE_CASE("Été à Paris"),
+  SNAKE_CASE("  don't stop.  ")
+]
+'''
+result = '''
+["xml_http_request", "sha256_hash", "address2", "été_à_paris", "don_t_stop"]
+'''
+
+[[examples]]
+title = "The keys of an imported row"
+text = "A row that comes from a JSON API in camelCase, renamed to the convention of the collection."
+query = '''
+RETURN MAP_KEYS(
+  { firstName: "Ada", lastLoginAt: "2024-11-02", HTTPStatus: 200 },
+  k -> SNAKE_CASE(k)
+)
+'''
+result = '''
+{"first_name": "Ada", "http_status": 200, "last_login_at": "2024-11-02"}
+'''
+
+[[examples]]
+title = "A metric name for each store"
+query = '''
+FOR s IN stores
+  SORT s._key
+  RETURN { store: s.name, metric: CONCAT("sales.", SNAKE_CASE(s.name)) }
+'''
+result = '''
+[
+  {"metric": "sales.berlin_mitte", "store": "Berlin Mitte"},
+  {"metric": "sales.lyon_bellecour", "store": "Lyon Bellecour"},
+  {"metric": "sales.madrid_centro", "store": "Madrid Centro"},
+  {"metric": "sales.paris_marais", "store": "Paris Marais"}
+]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN SNAKE_CASE(42)
+'''
+error = "Query execution error: SNAKE_CASE: the argument must be text, not number"

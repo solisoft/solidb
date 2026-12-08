@@ -706,3 +706,40 @@ fn window_frames_over_dates_descending_and_errors() {
     );
     assert!(e.contains("number or a date"), "{e}");
 }
+
+/// A window function written in SORT orders the rows by its value: it is
+/// computed like one in a LET (it was ignored, card #1290).
+#[test]
+fn a_window_function_in_sort_orders_by_its_value() {
+    let (engine, _tmp) = create_test_engine();
+    let names = |q: &str| execute_query(&engine, q);
+    assert_eq!(
+        names(
+            "FOR u IN [{n: 'Alice'}, {n: 'Bob'}, {n: 'Carol'}]
+               SORT ROW_NUMBER() OVER (ORDER BY u.n DESC)
+               RETURN u.n"
+        ),
+        vec![json!("Carol"), json!("Bob"), json!("Alice")]
+    );
+    // With other keys, after a FILTER, with LIMIT, and DESC.
+    assert_eq!(
+        names(
+            "FOR u IN [{n: 'a', g: 1, v: 5}, {n: 'b', g: 1, v: 9}, {n: 'c', g: 2, v: 1}, {n: 'd', g: 2, v: 7}, {n: 'e', g: 3, v: 0}]
+               FILTER u.g < 3
+               SORT u.g DESC, RANK() OVER (PARTITION BY u.g ORDER BY u.v DESC)
+               LIMIT 3
+               RETURN u.n"
+        ),
+        vec![json!("d"), json!("c"), json!("b")]
+    );
+    // After COLLECT, over the groups.
+    assert_eq!(
+        names(
+            "FOR x IN [1, 2, 2, 3, 3, 3]
+               COLLECT v = x WITH COUNT INTO n
+               SORT ROW_NUMBER() OVER (ORDER BY n DESC)
+               RETURN v"
+        ),
+        vec![json!(3), json!(2), json!(1)]
+    );
+}

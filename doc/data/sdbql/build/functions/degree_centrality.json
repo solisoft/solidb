@@ -1,0 +1,103 @@
+{
+ "name": "DEGREE_CENTRALITY",
+ "slug": "degree_centrality",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together.",
+ "summary_html": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together.",
+ "signatures": [
+  {
+   "text": "DEGREE_CENTRALITY(edge_collection)",
+   "html": "<span class=\"sg-fn\">DEGREE_CENTRALITY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"edge_collection\">edge_collection</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "edge_collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The edge collection to count."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Objects <code>{node, degree}</code>, highest degree first, then by <code>node</code>. <code>[]</code> for a collection without edges."
+ },
+ "description_html": "<p>Reads every edge of <code>edge_collection</code> and counts, for each vertex, the edges that start or end at it. Returns <code>[{node, degree}, …]</code>, largest degree first, ties in the order of <code>node</code>. <code>degree</code> is a number with a decimal point (<code>4.0</code>), and <code>node</code> an id: read the document with <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a>.</p>\n<p>It is the simplest measure of how connected a vertex is, and it does not care where an edge points: a vertex that follows many others ranks as high as one that many follow. To weigh who points to whom, use <a class=\"ref\" href=\"/docs/sdbql/functions/pagerank\"><code>PAGERANK</code></a>; to count only incoming or only outgoing edges, group the edges yourself with <a href=\"/docs/sdbql/collect\">COLLECT</a> (see the last example). For what is around a particular vertex, <a class=\"ref\" href=\"/docs/sdbql/functions/neighbors\"><code>NEIGHBORS</code></a> or a traversal (<a href=\"/docs/sdbql/traversals\">Graph traversals</a>) answer better.</p>",
+ "notes_html": "<ul><li>An edge counts once at each end; an edge from a vertex to itself counts twice for it. <code>weight</code> fields are ignored.</li><li>Only vertices that appear in an edge are listed: an isolated document has no row.</li><li>The whole edge collection is read on every call, within the query's row ceiling. Inside a <a href=\"/docs/sdbql/for\">FOR</a> loop it runs again for every row: compute it once with <a href=\"/docs/sdbql/let\">LET</a>.</li><li>A first argument that is not a string fails with <code>DEGREE_CENTRALITY: edge_collection must be string</code>; arguments after the first are ignored. A collection without <code>_from</code> and <code>_to</code> fields gives <code>[]</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The best-connected customers",
+   "text_html": "<p>Ada follows two customers and is followed by two: degree 4.</p>",
+   "query": "RETURN DEGREE_CENTRALITY(\"follows\")",
+   "bind": [],
+   "result": "[\n  {\"degree\": 4.0, \"node\": \"customers/ada\"},\n  {\"degree\": 3.0, \"node\": \"customers/chloe\"},\n  {\"degree\": 2.0, \"node\": \"customers/ben\"},\n  {\"degree\": 2.0, \"node\": \"customers/emma\"},\n  {\"degree\": 2.0, \"node\": \"customers/farid\"},\n  {\"degree\": 1.0, \"node\": \"customers/dmitri\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "With names",
+   "text_html": "",
+   "query": "FOR d IN DEGREE_CENTRALITY(\"follows\")\n  LIMIT 3\n  RETURN { name: DOCUMENT(d.node).name, degree: d.degree }",
+   "bind": [],
+   "result": "[\n  {\"degree\": 4.0, \"name\": \"Ada Morel\"},\n  {\"degree\": 3.0, \"name\": \"Chloé Lefèvre\"},\n  {\"degree\": 2.0, \"name\": \"Ben Okafor\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Followers only: the in-degree",
+   "text_html": "<p>The function does not separate directions. Counting the <code>_to</code> side of each edge does.</p>",
+   "query": "FOR e IN follows\n  COLLECT node = e._to WITH COUNT INTO followers\n  SORT followers DESC, node\n  RETURN { node, followers }",
+   "bind": [],
+   "result": "[\n  {\"followers\": 2, \"node\": \"customers/ada\"},\n  {\"followers\": 1, \"node\": \"customers/ben\"},\n  {\"followers\": 1, \"node\": \"customers/chloe\"},\n  {\"followers\": 1, \"node\": \"customers/dmitri\"},\n  {\"followers\": 1, \"node\": \"customers/emma\"},\n  {\"followers\": 1, \"node\": \"customers/farid\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PAGERANK",
+   "href": "/docs/sdbql/functions/pagerank",
+   "summary": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one.",
+   "summary_html": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one."
+  },
+  {
+   "name": "NEIGHBORS",
+   "href": "/docs/sdbql/functions/neighbors",
+   "summary": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance.",
+   "summary_html": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "CREATE_GRAPH",
+  "href": "/docs/sdbql/functions/create_graph"
+ },
+ "next": {
+  "name": "DROP_GRAPH",
+  "href": "/docs/sdbql/functions/drop_graph"
+ }
+}

@@ -1,0 +1,93 @@
+name = "COALESCE_EMPTY"
+category = "logic"
+signature = "COALESCE_EMPTY(value, …)"
+summary = "Returns the first argument that holds something: not null, not blank text, not an empty array or object."
+since = "3.3.0"
+see_also = ["COALESCE", "BLANK_TO_NULL", "IS_BLANK", "IS_EMPTY"]
+
+description = '''
+Looks at its arguments from left to right and returns the first one that is not empty. Empty means `null`, text that is empty or holds only whitespace, `[]` and `{}`. `0` and `false` are values and are returned.
+
+Forms and APIs often send `""` or `"  "` where they mean "nothing", and an import may write `[]` for a missing list. [[COALESCE]] keeps those, because they are not `null`; `COALESCE_EMPTY` skips them and reaches the fallback.
+
+The four functions of this family draw the line in different places:
+
+| `value` | [[IS_BLANK]] | [[IS_EMPTY]] | [[BLANK_TO_NULL]] | `COALESCE_EMPTY(value, "-")` |
+|---|---|---|---|---|
+| `null` | `true` | `true` | `null` | `"-"` |
+| `""` | `true` | `true` | `null` | `"-"` |
+| `"   "` | `true` | `false` | `null` | `"-"` |
+| `[]`, `{}` | `false` | `true` | unchanged | `"-"` |
+| `0`, `false` | `false` | `false` | unchanged | unchanged |
+'''
+
+notes = '''
+- Every argument is evaluated before the choice, unlike [[COALESCE]] and `??`, which stop at the first value: a failing expression in a later argument fails the query even when an earlier one is chosen.
+- The value returned is not trimmed: `COALESCE_EMPTY(" a ")` is `" a "`.
+- An array holding only `null`, `[null]`, is not empty.
+- With no arguments, or only empty ones, it returns `null`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The candidates, in order of preference. Any number of them."
+
+[returns]
+type = "any"
+desc = "The first argument that is not empty, as it is; `null` when there is none."
+
+[[examples]]
+title = "The same inputs through the four functions"
+text = "Each row is `[value, IS_BLANK, IS_EMPTY, BLANK_TO_NULL, COALESCE_EMPTY(value, \"-\")]`."
+query = '''
+FOR v IN [null, "", "   ", "a", 0, false, [], {}]
+  RETURN [v, IS_BLANK(v), IS_EMPTY(v), BLANK_TO_NULL(v), COALESCE_EMPTY(v, "-")]
+'''
+result = '''
+[
+  [null, true, true, null, "-"],
+  ["", true, true, null, "-"],
+  ["   ", true, false, null, "-"],
+  ["a", false, false, "a", "a"],
+  [0, false, false, 0, 0],
+  [false, false, false, false, false],
+  [[], false, true, [], "-"],
+  [{}, false, true, {}, "-"]
+]
+'''
+
+[[examples]]
+title = "A nickname sent as spaces"
+query = '''
+LET form = {nickname: "  ", name: "Ann"}
+RETURN {coalesce: COALESCE(form.nickname, form.name), coalesce_empty: COALESCE_EMPTY(form.nickname, form.name)}
+'''
+result = '''
+{"coalesce": "  ", "coalesce_empty": "Ann"}
+'''
+
+[[examples]]
+title = "Tags, or a default list"
+text = "Dmitri's tags are `[]` and Farid's are `null`: both get the default."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["ada", "dmitri", "farid"]
+  SORT c._key
+  RETURN {customer: c._key, tags: COALESCE_EMPTY(c.tags, ["untagged"])}
+'''
+result = '''
+[
+  {"customer": "ada", "tags": ["vip", "newsletter"]},
+  {"customer": "dmitri", "tags": ["untagged"]},
+  {"customer": "farid", "tags": ["untagged"]}
+]
+'''
+
+[[examples]]
+title = "Every argument runs"
+text = "[[COALESCE]] would return `\"found\"` here without evaluating the `ASSERT`."
+query = '''
+RETURN COALESCE_EMPTY("found", ASSERT(false, "evaluated anyway"))
+'''
+error = "Query execution error: ASSERT: evaluated anyway"

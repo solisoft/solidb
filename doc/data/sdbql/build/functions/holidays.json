@@ -1,0 +1,147 @@
+{
+ "name": "HOLIDAYS",
+ "slug": "holidays",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the public holidays of a country in a year, as the dates the business-day functions take.",
+ "summary_html": "Returns the public holidays of a country in a year, as the dates the business-day functions take.",
+ "signatures": [
+  {
+   "text": "HOLIDAYS(country, year, options?)",
+   "html": "<span class=\"sg-fn\">HOLIDAYS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"country\">country</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"year\">year</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "country",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A two-letter country code: <code>\"BE\"</code>, <code>\"DE\"</code>, <code>\"FR\"</code> or <code>\"LU\"</code>."
+  },
+  {
+   "name": "year",
+   "type": "number | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A year such as <code>2026</code>, or an array of years."
+  },
+  {
+   "name": "options",
+   "type": "object | string",
+   "optional": true,
+   "default": "null",
+   "desc_html": "An object with <code>region</code> (text) and <code>names</code> (boolean), or the region alone as text."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The holidays in increasing order: days as <code>\"YYYY-MM-DD\"</code> text, or <code>{date, name, local_name}</code> objects with <code>names: true</code>. <code>null</code> when <code>country</code> or <code>year</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the public holidays of <code>country</code> in <code>year</code> as an array of days written <code>\"YYYY-MM-DD\"</code>, in increasing order. That is the form <a class=\"ref\" href=\"/docs/sdbql/functions/date_business_days\"><code>DATE_BUSINESS_DAYS</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/date_add_business_days\"><code>DATE_ADD_BUSINESS_DAYS</code></a> take as their <code>holidays</code>, so the result goes straight into them. <code>year</code> may be an array of years, and the result then covers them all, still in order: ask for two years when a period runs past 31 December.</p>\n<p>Four calendars are known. The days that move with Easter (Good Friday, Easter Monday, Ascension, Whit Monday) are computed for the year asked.</p>\n<table><thead><tr><th>Code</th><th>Country</th><th>Holidays a year</th></tr></thead><tbody><tr><td><code>\"BE\"</code></td><td>Belgium</td><td>10</td></tr><tr><td><code>\"DE\"</code></td><td>Germany</td><td>9, the days every state has</td></tr><tr><td><code>\"FR\"</code></td><td>France</td><td>11, and 13 with the region <code>\"alsace-moselle\"</code></td></tr><tr><td><code>\"LU\"</code></td><td>Luxembourg</td><td>11</td></tr></tbody></table>\n<p><code>options</code> is an object with two keys, both optional. <code>region</code> names a part of the country that has days of its own: the only one is <code>\"alsace-moselle\"</code> in France, which adds Good Friday and 26 December. <code>names: true</code> returns one object per holiday, <code>{date, name, local_name}</code>, in place of the dates: <code>name</code> is in English, <code>local_name</code> in French or German. A region may also be passed alone, as text: <code>HOLIDAYS(\"FR\", 2026, \"alsace-moselle\")</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>country</code> or <code>year</code> gives <code>null</code>. <code>null</code> for <code>options</code> is no option.</li><li>Any other country fails the query, it does not return an empty list: <code>HOLIDAYS: no calendar for 'US' (known: BE, DE, FR, LU)</code>. Over stored countries, filter on the four codes first, or one row from elsewhere fails the whole query. The code may be in lower case.</li><li>For Germany the list holds the nine days common to all states. The days only some states have, such as Corpus Christi or All Saints' Day, are missing, and asking for a region outside France fails with <code>HOLIDAYS: DE has no regions here</code>.</li><li>The calendar is today's, applied to whatever year is asked: <code>HOLIDAYS(\"FR\", 1900)</code> lists 8 May. Two changes over time are known: Europe Day (9 May) in Luxembourg from 2019, and Reformation Day (31 October) in Germany in 2017 only.</li><li>A holiday that falls on a Saturday or a Sunday is listed like the others, and no day is given in exchange: 15 August 2026 is a Saturday.</li><li>When two holidays fall on the same day, as Ascension did on 1 May 2008 in France, the dates hold that day once and <code>names: true</code> returns both.</li><li><code>year</code> is a whole number from 1583 to 9999. A float is accepted when it is whole: <code>2026.0</code>, and what <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> returns. Text, a number with a fraction and a year out of range fail with <code>HOLIDAYS: the year is a number from 1583 to 9999, or an array of them</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/date_year\"><code>DATE_YEAR</code></a> gives the year of a date.</li><li>A year written twice in an array is read once. An array holds 200 years at most, repeats included, or the query fails with <code>HOLIDAYS: 200 years at most at once</code>. An empty array gives an empty array.</li><li>A region is matched whatever its case, with spaces or underscores for the hyphen: <code>\"Alsace Moselle\"</code> is accepted. Another one fails with <code>HOLIDAYS: unknown region 'corse' of FR (known: alsace-moselle)</code>.</li><li>A key other than <code>region</code> and <code>names</code> fails with <code>HOLIDAYS: unknown option 'regoin' (known: region, names)</code>, and a <code>names</code> that is not a boolean with <code>HOLIDAYS: names is true or false</code>.</li><li>The days are text without a time or a zone. <code>\"2026-07-14\" IN HOLIDAYS(\"FR\", 2026)</code> tells whether a day is a holiday; cut a stored date to its first ten characters before comparing it.</li></ul>",
+ "examples": [
+  {
+   "title": "The public holidays of France in 2026",
+   "text_html": "",
+   "query": "RETURN HOLIDAYS(\"FR\", 2026)",
+   "bind": [],
+   "result": "[\n  \"2026-01-01\",\n  \"2026-04-06\",\n  \"2026-05-01\",\n  \"2026-05-08\",\n  \"2026-05-14\",\n  \"2026-05-25\",\n  \"2026-07-14\",\n  \"2026-08-15\",\n  \"2026-11-01\",\n  \"2026-11-11\",\n  \"2026-12-25\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "With their names, in Alsace and Moselle",
+   "text_html": "<p>The first four of the year. Good Friday is a holiday in that region only.</p>",
+   "query": "FOR h IN HOLIDAYS(\"FR\", 2026, { region: \"alsace-moselle\", names: true })\n  FILTER h.date < \"2026-05-02\"\n  RETURN h",
+   "bind": [],
+   "result": "[\n  {\n    \"date\": \"2026-01-01\",\n    \"local_name\": \"Jour de l'An\",\n    \"name\": \"New Year's Day\"\n  },\n  {\n    \"date\": \"2026-04-03\",\n    \"local_name\": \"Vendredi saint\",\n    \"name\": \"Good Friday\"\n  },\n  {\n    \"date\": \"2026-04-06\",\n    \"local_name\": \"Lundi de Pâques\",\n    \"name\": \"Easter Monday\"\n  },\n  {\n    \"date\": \"2026-05-01\",\n    \"local_name\": \"Fête du Travail\",\n    \"name\": \"Labour Day\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A delivery date five working days after each order",
+   "text_html": "<p>Orders of the French stores. Monday 11 November 2024 is a holiday and pushes the first two deliveries back a day. Two years are asked for, so that a delivery in January 2025 skips New Year's Day too.</p>",
+   "query": "LET holidays = HOLIDAYS(\"FR\", [2024, 2025])\nFOR o IN orders\n  FILTER o.store IN [\"lyon\", \"paris\"]\n  SORT o.placed_at\n  LIMIT 3\n  RETURN {\n    order: o._key,\n    placed: DATE_FORMAT(o.placed_at, \"%a %-d %b\"),\n    weekends_only: DATE_FORMAT(DATE_ADD_BUSINESS_DAYS(o.placed_at, 5), \"%a %-d %b\"),\n    with_holidays: DATE_FORMAT(DATE_ADD_BUSINESS_DAYS(o.placed_at, 5, holidays), \"%a %-d %b\")\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"order\": \"o1\",\n    \"placed\": \"Mon 4 Nov\",\n    \"weekends_only\": \"Mon 11 Nov\",\n    \"with_holidays\": \"Tue 12 Nov\"\n  },\n  {\n    \"order\": \"o4\",\n    \"placed\": \"Thu 7 Nov\",\n    \"weekends_only\": \"Thu 14 Nov\",\n    \"with_holidays\": \"Fri 15 Nov\"\n  },\n  {\n    \"order\": \"o2\",\n    \"placed\": \"Mon 18 Nov\",\n    \"weekends_only\": \"Mon 25 Nov\",\n    \"with_holidays\": \"Mon 25 Nov\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Working days of 2026 in each country",
+   "text_html": "<p>2026 has 261 weekdays. A holiday on a Saturday or a Sunday takes nothing away: Luxembourg has eleven holidays and loses seven days.</p>",
+   "query": "FOR country IN [\"BE\", \"DE\", \"FR\", \"LU\"]\n  LET days = HOLIDAYS(country, 2026)\n  RETURN { country, holidays: LENGTH(days), working_days: DATE_BUSINESS_DAYS(\"2026-01-01\", \"2027-01-01\", days) }",
+   "bind": [],
+   "result": "[\n  {\"country\": \"BE\", \"holidays\": 10, \"working_days\": 253},\n  {\"country\": \"DE\", \"holidays\": 9, \"working_days\": 254},\n  {\"country\": \"FR\", \"holidays\": 11, \"working_days\": 252},\n  {\"country\": \"LU\", \"holidays\": 11, \"working_days\": 254}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A country it has no calendar for",
+   "text_html": "",
+   "query": "RETURN HOLIDAYS(\"US\", 2026)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: HOLIDAYS: no calendar for 'US' (known: BE, DE, FR, LU)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_BUSINESS_DAYS",
+   "href": "/docs/sdbql/functions/date_business_days",
+   "summary": "Counts the working days between two dates, skipping weekends and the holidays you list.",
+   "summary_html": "Counts the working days between two dates, skipping weekends and the holidays you list."
+  },
+  {
+   "name": "DATE_ADD_BUSINESS_DAYS",
+   "href": "/docs/sdbql/functions/date_add_business_days",
+   "summary": "Returns the date a number of working days after a date, skipping weekends and the holidays you list.",
+   "summary_html": "Returns the date a number of working days after a date, skipping weekends and the holidays you list."
+  },
+  {
+   "name": "DATE_YEAR",
+   "href": "/docs/sdbql/functions/date_year",
+   "summary": "Returns the year of a date as a number.",
+   "summary_html": "Returns the year of a date as a number."
+  },
+  {
+   "name": "DATE_DAYOFWEEK",
+   "href": "/docs/sdbql/functions/date_dayofweek",
+   "summary": "Returns the day of the week of a date, from 0 (Sunday) to 6 (Saturday).",
+   "summary_html": "Returns the day of the week of a date, from 0 (Sunday) to 6 (Saturday)."
+  },
+  {
+   "name": "DATE_SERIES",
+   "href": "/docs/sdbql/functions/date_series",
+   "summary": "Returns every date from a start to an end, one per day, week, month or other unit.",
+   "summary_html": "Returns every date from a start to an end, one per day, week, month or other unit."
+  }
+ ],
+ "prev": {
+  "name": "DURATION",
+  "href": "/docs/sdbql/functions/duration"
+ },
+ "next": {
+  "name": "HUMAN_TIME",
+  "href": "/docs/sdbql/functions/human_time"
+ }
+}

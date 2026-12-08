@@ -1,0 +1,139 @@
+name = "PARSE_URL"
+category = "validation"
+signature = "PARSE_URL(url)"
+summary = "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment."
+since = "1.3.0"
+see_also = ["QUERY_STRING", "IS_URL", "DECODE_URI_COMPONENT", "ENCODE_URI_COMPONENT"]
+
+description = '''
+Returns an object describing `url`, or `null` when `url` is not an absolute URL. The object always has the same nine keys:
+
+| Key | Holds |
+|-----|-------|
+| `scheme` | The scheme, in lower case: `"https"`. |
+| `username`, `password` | The credentials before `@`, or `null`. |
+| `host` | The host name in lower case, or `null` for a URL without one (`mailto:`). |
+| `port` | The port as a number. When the URL gives none: 80 for `http` and `ws`, 443 for `https` and `wss`, 21 for `ftp`, `null` for any other scheme. |
+| `path` | The path, `"/"` at least for a web URL. |
+| `query` | The text after `?`, as written, or `null`. |
+| `params` | The query as an object, decoded. A key given several times holds an array. `{}` without a query. |
+| `fragment` | The text after `#`, or `null`. |
+
+The URL is read the way a browser reads it, and the parts come back normalised: the host is lower-cased, a host with non-ASCII letters is given in its `xn--` form, `..` and `.` segments of the path are resolved, and a space in the path becomes `%20`. Only `params` is decoded; `path`, `query`, `username` and `password` keep their percent-encoding.
+
+Use it to group visits by host or by campaign parameter, or to take one value out of a link. To test a value without needing its parts, `PARSE_URL(x) != null` reads the whole URL where [[IS_URL]] looks at its first characters, and it accepts any scheme. To read a query string that comes without a URL, use [[QUERY_STRING]].
+'''
+
+notes = '''
+- `null`, a number or any value that is not text gives `null`, never an error. So does text without a scheme: a relative link (`/books/dune`) or a bare host (`example.com/books`).
+- A host followed by a port and no scheme is read wrongly, not refused: in `localhost:3000/books` the scheme is `localhost` and the path `3000/books`. Check `scheme` when the input may lack one.
+- Any scheme is accepted, `mailto:`, `file:` and `javascript:` included. To accept web links only, test `scheme IN ["http", "https"]`.
+- The values of `params` are always text: `?page=2` gives `"2"`. A key without `=` holds an empty string.
+- Reading a key of the result when the URL did not parse gives `null`: `PARSE_URL("oops").host` is `null`, not an error.
+- White space around the URL is ignored. A port above 65535 makes the URL invalid.
+- It takes exactly one argument; otherwise the query fails with `PARSE_URL requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "url"
+type = "string"
+desc = "An absolute URL, scheme included."
+
+[returns]
+type = "object | null"
+desc = "An object with the keys `scheme`, `username`, `password`, `host`, `port`, `path`, `query`, `params` and `fragment`. `null` when `url` is not an absolute URL."
+
+[[examples]]
+title = "Every part of a URL"
+query = '''
+RETURN PARSE_URL("https://ada:s3cret@shop.example:8443/books/dune?ref=mail&tag=classic&tag=desert#reviews")
+'''
+result = '''
+{
+  "fragment": "reviews",
+  "host": "shop.example",
+  "params": {"ref": "mail", "tag": ["classic", "desert"]},
+  "password": "s3cret",
+  "path": "/books/dune",
+  "port": 8443,
+  "query": "ref=mail&tag=classic&tag=desert",
+  "scheme": "https",
+  "username": "ada"
+}
+'''
+
+[[examples]]
+title = "Visits per campaign source"
+text = "The rows are written in the query; a collection works the same way. Links without the parameter, and the value that is not a link, fall in the `null` group."
+query = '''
+LET visits = [
+  { landing: "https://shop.example/books/dune?utm_source=newsletter&utm_campaign=winter" },
+  { landing: "https://shop.example/?utm_source=search" },
+  { landing: "https://shop.example/books/hobbit?utm_source=newsletter" },
+  { landing: "https://shop.example/cart" },
+  { landing: "not a link" }
+]
+FOR v IN visits
+  COLLECT source = PARSE_URL(v.landing).params.utm_source WITH COUNT INTO visits_count
+  SORT visits_count DESC, source
+  RETURN { source, visits_count }
+'''
+result = '''
+[
+  {"source": null, "visits_count": 2},
+  {"source": "newsletter", "visits_count": 2},
+  {"source": "search", "visits_count": 1}
+]
+'''
+
+[[examples]]
+title = "What is normalised, and what stays encoded"
+text = "The host is lower-cased and the default port filled in. The path and the query keep their percent-encoding; `params` is decoded."
+query = '''
+LET u = PARSE_URL("HTTPS://Shop.Example/a b/../books?q=science+fiction&author=Le%20Guin")
+RETURN KEEP(u, "scheme", "host", "port", "path", "query", "params")
+'''
+result = '''
+{
+  "host": "shop.example",
+  "params": {"author": "Le Guin", "q": "science fiction"},
+  "path": "/books",
+  "port": 443,
+  "query": "q=science+fiction&author=Le%20Guin",
+  "scheme": "https"
+}
+'''
+
+[[examples]]
+title = "Change one parameter and build the link again"
+query = '''
+LET u = PARSE_URL("https://shop.example/books?genre=fantasy&page=2")
+RETURN CONCAT(u.scheme, "://", u.host, u.path, "?", QUERY_STRING(MERGE(u.params, { page: 3 })))
+'''
+result = '''
+"https://shop.example/books?genre=fantasy&page=3"
+'''
+
+[[examples]]
+title = "Not an absolute URL"
+text = "The first three give `null`. The fourth parses, with the host taken for a scheme."
+query = '''
+RETURN {
+  relative: PARSE_URL("/books/dune"),
+  no_scheme: PARSE_URL("shop.example/books"),
+  not_text: PARSE_URL(42),
+  host_and_port: KEEP(PARSE_URL("localhost:3000/books"), "scheme", "host", "path")
+}
+'''
+result = '''
+{
+  "host_and_port": {
+    "host": null,
+    "path": "3000/books",
+    "scheme": "localhost"
+  },
+  "no_scheme": null,
+  "not_text": null,
+  "relative": null
+}
+'''

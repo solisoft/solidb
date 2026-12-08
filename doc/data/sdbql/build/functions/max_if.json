@@ -1,0 +1,114 @@
+{
+ "name": "MAX_IF",
+ "slug": "max_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Returns the largest value among the rows of a group where a condition is truthy.",
+ "summary_html": "Returns the largest <code>value</code> among the rows of a group where a condition is truthy.",
+ "signatures": [
+  {
+   "text": "MAX_IF(value, condition)",
+   "html": "<span class=\"sg-fn\">MAX_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to compare, read on each row. <code>null</code> is skipped."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Read on the same row. The row is considered when it is truthy."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The largest value that passes, as stored. <code>null</code> when there is none."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE high = MAX_IF(value, condition)</code>, returns the largest <code>value</code> among the rows of the group whose <code>condition</code> is truthy, as <a class=\"ref\" href=\"/docs/sdbql/functions/max\"><code>MAX</code></a> would over those rows alone. <code>null</code> values are skipped; the result is <code>null</code> when no row passes or every value that passes is <code>null</code>.</p>\n<p>Values are compared in the type order of <a href=\"/docs/sdbql/sort\">SORT</a>: numbers with numbers, ISO 8601 dates as text in date order, and across kinds a text is larger than a number and an array larger than a text.</p>\n<p>Use it for \"the latest paid order\", \"the largest refund\" next to other figures of the group, in one <code>COLLECT</code>. To get another field of that row, use <a class=\"ref\" href=\"/docs/sdbql/functions/arg_max\"><code>ARG_MAX</code></a>. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>MAX_IF</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: MAX_IF</code>, and there is no window form.</li><li>It takes exactly two arguments, both read on every row: one alone is refused with <code>The aggregate MAX_IF takes two arguments</code>.</li><li>The value is returned as it is stored, not converted.</li><li><code>MAX(condition ? value : null)</code> gives the same result. PostgreSQL writes it <code>MAX(value) FILTER (WHERE condition)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Latest paid order and largest paid amount, per store",
+   "text_html": "<p>Madrid's only order is pending: both are <code>null</code>.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE last_paid = MAX_IF(o.placed_at, o.status == \"paid\"),\n            largest_paid = MAX_IF(o.total, o.status == \"paid\")\n  SORT store\n  RETURN { store, last_paid, largest_paid }",
+   "bind": [],
+   "result": "[\n  {\n    \"largest_paid\": 25.8,\n    \"last_paid\": \"2024-12-06T13:20:00Z\",\n    \"store\": \"berlin\"\n  },\n  {\n    \"largest_paid\": 32.3,\n    \"last_paid\": \"2024-11-04T10:12:00Z\",\n    \"store\": \"lyon\"\n  },\n  {\"largest_paid\": null, \"last_paid\": null, \"store\": \"madrid\"},\n  {\n    \"largest_paid\": 47.6,\n    \"last_paid\": \"2024-12-06T11:45:00Z\",\n    \"store\": \"paris\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Values of different kinds",
+   "text_html": "<p>An array sorts after a text, a text after a number.</p>",
+   "query": "FOR r IN [{ x: \"b\" }, { x: 2 }, { x: [1] }, { x: null }, { x: { a: 1 }, skip: true }]\n  COLLECT AGGREGATE high = MAX_IF(r.x, !r.skip)\n  RETURN high",
+   "bind": [],
+   "result": "[\n  [1]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Two arguments, always",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE high = MAX_IF(o.total)\n  RETURN high",
+   "bind": [],
+   "result": "",
+   "error": "The aggregate MAX_IF takes two arguments",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MAX",
+   "href": "/docs/sdbql/functions/max",
+   "summary": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers."
+  },
+  {
+   "name": "MIN_IF",
+   "href": "/docs/sdbql/functions/min_if",
+   "summary": "Returns the smallest value among the rows of a group where a condition is truthy.",
+   "summary_html": "Returns the smallest <code>value</code> among the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "ARG_MAX",
+   "href": "/docs/sdbql/functions/arg_max",
+   "summary": "Returns value from the row of the group where by is the largest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the largest."
+  },
+  {
+   "name": "SUM_IF",
+   "href": "/docs/sdbql/functions/sum_if",
+   "summary": "Adds up value over the rows of a group where a condition is truthy.",
+   "summary_html": "Adds up <code>value</code> over the rows of a group where a condition is truthy."
+  }
+ ],
+ "prev": {
+  "name": "GROUPING",
+  "href": "/docs/sdbql/functions/grouping"
+ },
+ "next": {
+  "name": "MIN_IF",
+  "href": "/docs/sdbql/functions/min_if"
+ }
+}

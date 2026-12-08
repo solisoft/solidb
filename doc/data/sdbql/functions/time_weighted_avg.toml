@@ -1,0 +1,115 @@
+name = "TIME_WEIGHTED_AVG"
+category = "timeseries"
+signature = "TIME_WEIGHTED_AVG(series, method?, end?)"
+summary = "Returns the average of a series over time, each value weighted by how long it lasted."
+see_also = ["AVG", "MOVING_AVG", "RESAMPLE", "FILL", "LTTB"]
+
+description = '''
+Averages a value over time instead of over its points: each value weighs as long as it lasted. It is the average of a gauge read at uneven intervals (a temperature, a stock level, a number of open connections), where [[AVG]] gives a burst of close readings as much weight as a long quiet stretch.
+
+`method` says what the value does between two points:
+
+- `"locf"`, the default: each value holds until the next point (last observation carried forward).
+- `"linear"`: the value moves in a straight line from one point to the next.
+
+The last point closes the series and its value weighs nothing, unless `end` gives a time, in milliseconds or as a date in text, until which it holds.
+
+`series` is an array of objects with a time in `t`, `ts` or `time` (milliseconds, or a date in text) and a value in `v` or `value`, put in time order first. An array of bare numbers is read too: the position of each is its time, so the points are one step apart.
+'''
+
+notes = '''
+- `TIME_WEIGHTED_AVG(null)` is `null`, and so is a series with no value, `[]` included. A first argument that is not an array fails with `TIME_WEIGHTED_AVG: expects an array of numbers or of {t, v} objects`; text or booleans in it fail with `TIME_WEIGHTED_AVG: series items must be numbers or {t, v} objects`.
+- A point without a value (a `null`, an object with no number in `v` or `value`) is skipped: the value before it lasts until the next point that has one, or, with `"linear"`, the line joins its two neighbours.
+- A series that covers no time (one point, or several at the same time, and no `end`) gives the plain average of its values.
+- A time is milliseconds or a date in text such as `"2024-12-06T09:00:00Z"`. Text that is not a date fails with `TIME_WEIGHTED_AVG: a point's time is neither milliseconds nor a date: "soon"`.
+- An object with no time in `t`, `ts` or `time` takes its position in the array as its time, without an error: with a time kept in another field (`at`, `timestamp`), every point weighs the same.
+- `end` is milliseconds or a date in text; anything else fails with `TIME_WEIGHTED_AVG: the end is a time in milliseconds or a date`. A fraction of a millisecond is dropped. An `end` before the last point fails with a message that gives both in milliseconds, `TIME_WEIGHTED_AVG: the end (500) is before the last point (1000)`; an `end` at the last point changes nothing.
+- With both methods the last value stays flat until `end`.
+- `method` is read in any case; `null` is `"locf"`. Anything else fails with `TIME_WEIGHTED_AVG: the method is 'locf' or 'linear'`.
+- The result is a float. On points evenly spaced, `"locf"` with an `end` one step after the last point gives what [[AVG]] gives.
+- It is a function only: `COLLECT … AGGREGATE a = TIME_WEIGHTED_AVG(…)` fails with `Unknown aggregate function: TIME_WEIGHTED_AVG`. Gather the points of each group with `COLLECT … INTO` and call it on the group, as in the footfall example.
+- The older series functions, [[MOVING_AVG]], [[RESAMPLE]] and [[FILL]] among them, do not read a date in text: convert it with [[DATE_TIMESTAMP]] before passing them the same series.
+'''
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Objects with a time in `t`, `ts` or `time` (milliseconds or a date in text) and a value in `v` or `value`, or bare numbers one step apart."
+
+[[params]]
+name = "method"
+type = "string"
+optional = true
+default = '"locf"'
+desc = 'What the value does between two points: `"locf"` holds it, `"linear"` draws a straight line.'
+
+[[params]]
+name = "end"
+type = "number | string"
+optional = true
+desc = "The time until which the last value holds, in milliseconds or as a date in text. By default the time of the last point."
+
+[returns]
+type = "number | null"
+desc = "The average over time, as a float. `null` when `series` is `null` or holds no value."
+
+[[examples]]
+title = "A value read at uneven times"
+text = "10 lasts one second and 20 three seconds: (10 × 1 + 20 × 3) / 4. The last point ends the series and weighs nothing. The plain average of the three values is 10."
+query = '''
+RETURN TIME_WEIGHTED_AVG([{ t: 0, v: 10 }, { t: 1000, v: 20 }, { t: 4000, v: 0 }])
+'''
+result = '''
+17.5
+'''
+
+[[examples]]
+title = "Straight lines between the points"
+text = "From 10 up to 20 during the first second, then from 20 down to 0 during the next three: (15 × 1 + 10 × 3) / 4."
+query = '''
+RETURN TIME_WEIGHTED_AVG([{ t: 0, v: 10 }, { t: 1000, v: 20 }, { t: 4000, v: 0 }], "linear")
+'''
+result = '''
+11.25
+'''
+
+[[examples]]
+title = "Hold the last value until a given time"
+text = "The times and `end` are dates in text here. 10 lasts ten minutes; 20, the last value, lasts the twenty minutes until `end`: (10 × 10 + 20 × 20) / 30."
+query = '''
+RETURN TIME_WEIGHTED_AVG([
+  { t: "2024-12-06T09:00:00Z", v: 10 },
+  { t: "2024-12-06T09:10:00Z", v: 20 }
+], "locf", "2024-12-06T09:30:00Z")
+'''
+result = '''
+16.666666666666668
+'''
+
+[[examples]]
+title = "Average footfall of each store over the day"
+text = "Hourly counts from 09:00, each standing for its hour and the last one until 15:00. Lyon's 11:00 count is missing, so the 18 of 10:00 stands for two hours and the average over time is below the plain one. Paris has every reading, and the two agree."
+query = '''
+FOR f IN footfall
+  COLLECT store = f.store INTO readings = { t: f.ts, v: f.visitors }
+  SORT store
+  RETURN {
+    store,
+    plain: ROUND(AVG(readings[*].v), 1),
+    over_time: ROUND(TIME_WEIGHTED_AVG(readings, "locf", "2024-12-06T15:00:00Z"), 1)
+  }
+'''
+result = '''
+[
+  {"over_time": 21.3, "plain": 22.0, "store": "lyon"},
+  {"over_time": 49.2, "plain": 49.2, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "An end before the last point"
+text = "`end` can only lengthen the series: to average a part of it, filter the points first."
+query = '''
+RETURN TIME_WEIGHTED_AVG([{ t: 0, v: 10 }, { t: 1000, v: 20 }], "locf", 500)
+'''
+error = "Query execution error: TIME_WEIGHTED_AVG: the end (500) is before the last point (1000)"

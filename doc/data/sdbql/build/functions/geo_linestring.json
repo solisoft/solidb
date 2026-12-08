@@ -1,0 +1,116 @@
+{
+ "name": "GEO_LINESTRING",
+ "slug": "geo_linestring",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Builds a GeoJSON LineString from an array of [lon, lat] positions.",
+ "summary_html": "Builds a GeoJSON LineString from an array of <code>[lon, lat]</code> positions.",
+ "signatures": [
+  {
+   "text": "GEO_LINESTRING(positions)",
+   "html": "<span class=\"sg-fn\">GEO_LINESTRING</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"positions\">positions</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "positions",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Two or more positions, each <code>[lon, lat]</code>."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "A GeoJSON LineString."
+ },
+ "description_html": "<p>Returns <code>{type: \"LineString\", coordinates: positions}</code>, with <code>positions</code> as you passed it: a path through two or more points, each written <strong><code>[lon, lat]</code></strong>, longitude first.</p>\n<p>Use it for a route, a border or a delivery round, then test it against a zone with <a class=\"ref\" href=\"/docs/sdbql/functions/geo_intersects\"><code>GEO_INTERSECTS</code></a> (does the route cross the zone?) or <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a> (does the zone hold all of it?).</p>",
+ "notes_html": "<ul><li>Fewer than two positions, <code>null</code>, or anything but an array of positions fails the query: <code>GEO_LINESTRING: invalid coordinates for a LineString</code>.</li><li>Coordinates are not checked against their ranges, and two equal positions are accepted.</li><li>A position can also be a <code>{lat, lon}</code> object; it is kept as is in the result, which is then not GeoJSON, but every <code>GEO_*</code> function reads it.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> measures a line from the average of its vertices, not from its nearest point.</li></ul>",
+ "examples": [
+  {
+   "title": "Paris to Lyon",
+   "text_html": "",
+   "query": "RETURN GEO_LINESTRING([[2.3522, 48.8566], [4.8357, 45.7640]])",
+   "bind": [],
+   "result": "{\"coordinates\": [[2.3522, 48.8566], [4.8357, 45.764]], \"type\": \"LineString\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Does a route cross a zone?",
+   "text_html": "<p>A line across a square crosses it; the square does not contain it, since both ends are outside.</p>",
+   "query": "LET zone = GEO_POLYGON([[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]])\nLET route = GEO_LINESTRING([[-5, 5], [15, 5]])\nRETURN { crosses: GEO_INTERSECTS(zone, route), inside: GEO_CONTAINS(zone, route) }",
+   "bind": [],
+   "result": "{\"crosses\": true, \"inside\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A route through the stores",
+   "text_html": "<p>The stores in order of opening, joined into one line.</p>",
+   "query": "RETURN GEO_LINESTRING(FOR s IN stores SORT s.opened RETURN [s.location.lon, s.location.lat])",
+   "bind": [],
+   "result": "{\n  \"coordinates\": [\n    [2.3622, 48.8592],\n    [4.832, 45.7578],\n    [13.405, 52.5245],\n    [-3.7038, 40.4168]\n  ],\n  \"type\": \"LineString\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "One point is not a line",
+   "text_html": "",
+   "query": "RETURN GEO_LINESTRING([[2.3522, 48.8566]])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_LINESTRING: invalid coordinates for a LineString",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_MULTILINESTRING",
+   "href": "/docs/sdbql/functions/geo_multilinestring",
+   "summary": "Builds a GeoJSON MultiLineString from an array of lines, each an array of [lon, lat] positions.",
+   "summary_html": "Builds a GeoJSON MultiLineString from an array of lines, each an array of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "GEO_INTERSECTS",
+   "href": "/docs/sdbql/functions/geo_intersects",
+   "summary": "Tells whether two geometries share at least one point.",
+   "summary_html": "Tells whether two geometries share at least one point."
+  },
+  {
+   "name": "GEO_POLYGON",
+   "href": "/docs/sdbql/functions/geo_polygon",
+   "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
+   "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes."
+  },
+  {
+   "name": "GEO_LENGTH",
+   "href": "/docs/sdbql/functions/geo_length",
+   "summary": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, 0 for a point.",
+   "summary_html": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, <code>0</code> for a point."
+  }
+ ],
+ "prev": {
+  "name": "GEO_LENGTH",
+  "href": "/docs/sdbql/functions/geo_length"
+ },
+ "next": {
+  "name": "GEO_MULTILINESTRING",
+  "href": "/docs/sdbql/functions/geo_multilinestring"
+ }
+}

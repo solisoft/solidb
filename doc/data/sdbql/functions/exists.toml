@@ -1,0 +1,115 @@
+name = "EXISTS"
+category = "object"
+signatures = ["EXISTS(path)", 'EXISTS(path, "type", typeName)']
+summary = "Tells whether a field is present on a document, even with the value `null`, and optionally of a given type."
+see_also = ["HAS", "IS_NULL", "NOT_NULL", "TYPENAME", "DOCUMENT"]
+
+description = '''
+Returns `true` when the field written as `path` is present, whatever its value. `EXISTS(c.phone)` is `true` for a customer whose `phone` is stored as `null`, and `false` for one that has no `phone` field; `c.phone != null` is `false` for both.
+
+What it tests depends on how the first argument is written:
+
+- A field access (`doc.field`, `doc.a.b`, `doc["field"]`, `doc[@name]`, `list[2]`): whether the last step is present on what comes before it. A missing parent gives `false`.
+- Any other expression (a variable, a function call, a literal, a subquery): whether its value is not `null`.
+
+The second case has consequences. `EXISTS(DOCUMENT("customers/ada"))` tells whether the document exists, because [[DOCUMENT]] returns `null` for a missing one. `EXISTS("customers/ada")` is always `true`: text is not `null`, and the id is not looked up. A subquery returns an array, which is never `null`, so `EXISTS((FOR … RETURN …))` is `true` even with no rows; use `LENGTH(…) > 0` for that.
+
+With `"type"` and a type name, the value must also be of that type:
+
+| Type name | Matches |
+|-----------|---------|
+| `"null"` | a field stored as `null` |
+| `"bool"`, `"boolean"` | `true`, `false` |
+| `"numeric"`, `"number"` | any number |
+| `"string"` | text |
+| `"array"` | an array |
+| `"object"` | an object |
+'''
+
+notes = '''
+- [[HAS]] answers the same question with the name of the field passed as a value: `HAS(doc, "phone")`, `HAS(doc, @field)`.
+- An array position is present when it is inside the array; a negative one counts from the end.
+- A computed `null` never exists, with a type or without: `EXISTS(null, "type", "null")` is `false`, while a field stored as `null` passes that test.
+- `"type"` and the type name are not case-sensitive. An unknown type name fails with `EXISTS: unknown type 'integer' (expected null, bool, numeric, string, array, object)`.
+- Any second argument other than `"type"`, or `"type"` without a name, fails with `EXISTS: expected EXISTS(path) or EXISTS(path, "type", typeName)`.
+- It is not SQL's `EXISTS (subquery)`, and it does not take the `"analyzer"` form of ArangoSearch's `EXISTS`.
+'''
+
+[[params]]
+name = "path"
+type = "any"
+desc = "A field access such as `doc.email`, tested for presence. Any other expression is tested for not being `null`."
+
+[[params]]
+name = "typeName"
+type = "string"
+optional = true
+desc = "After the literal `\"type\"`: one of the type names in the table above."
+
+[returns]
+type = "boolean"
+desc = "`true` when the field is present, and of the type asked for when one is given. Never `null`."
+
+[[examples]]
+title = "Customers whose phone is recorded as unknown"
+text = "The field is there and holds `null`. Every customer passes `c.fax == null`, since none has a `fax` field; `EXISTS` keeps the one where the `null` was stored."
+query = '''
+FOR c IN customers
+  FILTER EXISTS(c.phone) AND c.phone == null
+  RETURN c.name
+'''
+result = '''
+["Dmitri Petrov"]
+'''
+
+[[examples]]
+title = "Documents that lack a field"
+query = '''
+FOR e IN events
+  FILTER NOT EXISTS(e.sku)
+  SORT e._key
+  RETURN { key: e._key, type: e.type }
+'''
+result = '''
+[
+  {"key": "e10", "type": "checkout"},
+  {"key": "e3", "type": "checkout"}
+]
+'''
+
+[[examples]]
+title = "Present, and of the right type"
+text = "Farid's `tags` is stored as `null`: the field exists, but it is not an array."
+query = '''
+FOR c IN customers
+  FILTER NOT EXISTS(c.tags, "type", "array")
+  RETURN { name: c.name, tags: c.tags, present: EXISTS(c.tags) }
+'''
+result = '''
+[
+  {"name": "Farid Haddad", "present": true, "tags": null}
+]
+'''
+
+[[examples]]
+title = "On something that is not a field access, it tests for null"
+text = "A document that is found, one that is not, a piece of text that happens to look like an id, and a subquery with no rows."
+query = '''
+RETURN {
+  found: EXISTS(DOCUMENT("customers/ada")),
+  missing: EXISTS(DOCUMENT("customers/nobody")),
+  text: EXISTS("customers/nobody"),
+  empty_subquery: EXISTS((FOR c IN customers FILTER c.age > 100 RETURN c))
+}
+'''
+result = '''
+{"empty_subquery": true, "found": true, "missing": false, "text": true}
+'''
+
+[[examples]]
+title = "A type it does not know"
+query = '''
+LET d = { a: 1 }
+RETURN EXISTS(d.a, "type", "integer")
+'''
+error = "Query execution error: EXISTS: unknown type 'integer' (expected null, bool, numeric, string, array, object)"

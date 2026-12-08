@@ -1,0 +1,51 @@
+name = "CURRENT_DATABASE"
+category = "database"
+signature = "CURRENT_DATABASE()"
+summary = "Returns the name of the database the query runs in."
+see_also = ["CURRENT_USER", "COLLECTION_COUNT", "DOCUMENT"]
+
+description = '''
+Returns the name of the database in the request's path (`/_api/database/{db}/cursor`), or `"_system"` when the query runs without one.
+
+Use it to label results that several databases feed (one database per tenant, say), or to build an `_id` that names its database. The examples here run in the sample database, `bookshop`.
+'''
+
+notes = '''
+- It takes no arguments: `CURRENT_DATABASE("x")` fails with `CURRENT_DATABASE takes no arguments`.
+- Unlike [[CURRENT_USER]], the answer does not depend on who runs the query.
+'''
+
+[returns]
+type = "string"
+desc = "The database's name, `\"_system\"` when none was selected."
+
+[[examples]]
+title = "Which database"
+query = '''
+RETURN CURRENT_DATABASE()
+'''
+result = '''
+"bookshop"
+'''
+
+[[examples]]
+title = "Label rows with their database"
+query = '''
+FOR s IN stores
+  SORT s._key
+  LIMIT 2
+  RETURN { database: CURRENT_DATABASE(), store: s._key }
+'''
+result = '''
+[
+  {"database": "bookshop", "store": "berlin"},
+  {"database": "bookshop", "store": "lyon"}
+]
+'''
+
+[[examples]]
+title = "No arguments"
+query = '''
+RETURN CURRENT_DATABASE("orders")
+'''
+error = "Query execution error: CURRENT_DATABASE takes no arguments"

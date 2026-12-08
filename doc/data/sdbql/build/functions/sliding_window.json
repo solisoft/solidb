@@ -1,0 +1,149 @@
+{
+ "name": "SLIDING_WINDOW",
+ "slug": "sliding_window",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns every run of size consecutive members of an array.",
+ "summary_html": "Returns every run of <code>size</code> consecutive members of an array.",
+ "signatures": [
+  {
+   "text": "SLIDING_WINDOW(array, size, step?)",
+   "html": "<span class=\"sg-fn\">SLIDING_WINDOW</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"size\">size</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"step\">step</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read, already in the order the windows should follow."
+  },
+  {
+   "name": "size",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many members each window holds: a whole number, 1 or more."
+  },
+  {
+   "name": "step",
+   "type": "number",
+   "optional": true,
+   "default": "1",
+   "desc_html": "How far the start of a window is from the start of the one before: a whole number, 1 or more."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "An array of windows, each an array of exactly <code>size</code> members. <code>[]</code> when <code>array</code> is shorter than <code>size</code>; <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns an array of windows. Each window is an array of <code>size</code> consecutive members of <code>array</code>. The first starts at the first member, and each next one starts <code>step</code> members further on. With the default <code>step</code> of 1, neighbouring windows share all their members but one.</p>\n<p>Only whole windows are returned. Members left at the end that are fewer than <code>size</code> make no window, and an array shorter than <code>size</code> gives <code>[]</code>. That is the difference with <a class=\"ref\" href=\"/docs/sdbql/functions/chunk\"><code>CHUNK</code></a>: <code>SLIDING_WINDOW(array, 2, 2)</code> and <code>CHUNK(array, 2)</code> cut the same pieces, but <code>CHUNK</code> keeps a last piece that is not complete.</p>\n<p>Use it for anything computed over a moving span: an average over three readings, a streak of days, runs of consecutive steps in a clickstream. <code>SLIDING_WINDOW(array, 2)</code> is <a class=\"ref\" href=\"/docs/sdbql/functions/pairwise\"><code>PAIRWISE</code></a>. On the rows of a query, a window function with a frame, such as <code>AVG(x) OVER (ORDER BY t ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)</code>, does the same without building an array; see <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li><code>SLIDING_WINDOW(null, size)</code> is <code>null</code>. Any other first argument that is not an array fails with <code>SLIDING_WINDOW: the first argument must be an array</code>.</li><li><code>size</code> and <code>step</code> must be whole numbers of at least 1. <code>0</code>, a negative number, a fraction or text fails with <code>SLIDING_WINDOW: size must be an integer &gt;= 1</code>, or the same message about <code>step</code>. A whole number that arithmetic produced as a float, such as <code>4 / 2</code>, is accepted.</li><li><code>null</code> for <code>step</code> means the default, 1. <code>null</code> for <code>size</code> is read as 1 too, which gives one window per member: check a size that comes from a bind variable.</li><li>A <code>step</code> larger than <code>size</code> skips the members in between: <code>SLIDING_WINDOW([1, 2, 3, 4, 5], 2, 3)</code> is <code>[[1, 2], [4, 5]]</code>.</li><li>A <code>null</code> member stays in its windows. What happens next depends on the function applied: <a class=\"ref\" href=\"/docs/sdbql/functions/avg\"><code>AVG</code></a> skips it.</li><li>Windows that overlap copy their members. All windows together may hold at most 10,000,000 members; past that the query fails with a message such as <code>SLIDING_WINDOW: 10001 windows of 10000 would hold more than 10000000 items</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Windows of three",
+   "text_html": "",
+   "query": "RETURN SLIDING_WINDOW([1, 2, 3, 4, 5], 3)",
+   "bind": [],
+   "result": "[[1, 2, 3], [2, 3, 4], [3, 4, 5]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The step, and what happens to the rest",
+   "text_html": "<p>With a step of 2 the windows no longer overlap. The <code>5</code> that is left makes no window, where <code>CHUNK</code> keeps it. An array shorter than the size gives no window at all.</p>",
+   "query": "LET a = [1, 2, 3, 4, 5]\nRETURN {\n  step_1: SLIDING_WINDOW(a, 2),\n  step_2: SLIDING_WINDOW(a, 2, 2),\n  chunk: CHUNK(a, 2),\n  too_short: SLIDING_WINDOW(a, 6)\n}",
+   "bind": [],
+   "result": "{\n  \"chunk\": [[1, 2], [3, 4], [5]],\n  \"step_1\": [[1, 2], [2, 3], [3, 4], [4, 5]],\n  \"step_2\": [[1, 2], [3, 4]],\n  \"too_short\": []\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A three-hour average of Paris footfall",
+   "text_html": "<p>Six hourly readings make four windows of three.</p>",
+   "query": "LET hours = (FOR f IN footfall FILTER f.store == \"paris\" SORT f.ts RETURN f)\nFOR w IN SLIDING_WINDOW(hours, 3)\n  RETURN {\n    from: FIRST(w)._key,\n    to: LAST(w)._key,\n    average: ROUND(AVG(w[*].visitors), 1)\n  }",
+   "bind": [],
+   "result": "[\n  {\"average\": 51.0, \"from\": \"paris-09\", \"to\": \"paris-11\"},\n  {\"average\": 57.0, \"from\": \"paris-10\", \"to\": \"paris-12\"},\n  {\"average\": 56.0, \"from\": \"paris-11\", \"to\": \"paris-13\"},\n  {\"average\": 47.3, \"from\": \"paris-12\", \"to\": \"paris-14\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Runs of three steps in a session",
+   "text_html": "<p>Emma's events in order of time, three at a time: the shape to look for a sequence such as view, cart, checkout.</p>",
+   "query": "LET steps = (FOR e IN events FILTER e.user == \"emma\" SORT e.ts RETURN e.type)\nRETURN SLIDING_WINDOW(steps, 3)",
+   "bind": [],
+   "result": "[[\"view\", \"add_to_cart\", \"view\"], [\"add_to_cart\", \"view\", \"checkout\"]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "A size of zero",
+   "text_html": "",
+   "query": "RETURN SLIDING_WINDOW([1, 2, 3], 0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SLIDING_WINDOW: size must be an integer >= 1",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PAIRWISE",
+   "href": "/docs/sdbql/functions/pairwise",
+   "summary": "Returns each member of an array together with the one that follows it.",
+   "summary_html": "Returns each member of an array together with the one that follows it."
+  },
+  {
+   "name": "CHUNK",
+   "href": "/docs/sdbql/functions/chunk",
+   "summary": "Splits an array into consecutive pieces of at most size members.",
+   "summary_html": "Splits an array into consecutive pieces of at most <code>size</code> members."
+  },
+  {
+   "name": "MOVING_AVG",
+   "href": "/docs/sdbql/functions/moving_avg",
+   "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+   "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it."
+  },
+  {
+   "name": "SLICE",
+   "href": "/docs/sdbql/functions/slice",
+   "summary": "Returns a run of consecutive members of an array, from a start position and for a given length.",
+   "summary_html": "Returns a run of consecutive members of an array, from a start position and for a given length."
+  },
+  {
+   "name": "LAG",
+   "href": "/docs/sdbql/functions/lag",
+   "summary": "Returns value from the row offset rows before the current one in its partition, or default when there is none.",
+   "summary_html": "Returns <code>value</code> from the row <code>offset</code> rows before the current one in its partition, or <code>default</code> when there is none."
+  }
+ ],
+ "prev": {
+  "name": "SLICE",
+  "href": "/docs/sdbql/functions/slice"
+ },
+ "next": {
+  "name": "SORTED",
+  "href": "/docs/sdbql/functions/sorted"
+ }
+}

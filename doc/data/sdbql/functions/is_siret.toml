@@ -1,0 +1,114 @@
+name = "IS_SIRET"
+category = "validation"
+signature = "IS_SIRET(value)"
+summary = "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment."
+since = "1.3.0"
+see_also = ["IS_SIREN", "LUHN", "IS_IBAN", "SUBSTITUTE"]
+
+description = '''
+Returns `true` when `value` holds exactly fourteen digits and they pass the [[LUHN]] check. A SIRET is the nine digits of the company's SIREN followed by five digits that number one of its establishments (the NIC), the last being the check digit. Spaces are ignored, so `732 829 320 00074` is tested as it is usually written.
+
+One company is checked differently. La Poste (SIREN `356 000 000`) has more establishments than the Luhn rule leaves numbers for, so its SIRETs are valid when the sum of their fourteen digits is a multiple of 5. Its head office, `356 000 000 00048`, follows the ordinary rule.
+
+The check catches a mistyped digit and nothing else. The Sirene register is not consulted: a number that passes may name no establishment, or one that has closed.
+'''
+
+notes = '''
+- `null`, a boolean, an array or an object gives `false`, never an error.
+- Only white space is removed. Dots, hyphens or a prefix give `false`. A nine-digit SIREN is not a SIRET.
+- The fourteen digits are checked together. The first nine are not checked as a SIREN on their own, and a made-up number can pass one test and fail the other: `73282932100015` is `true` here while `732829321` is not a SIREN. Test both, `IS_SIRET(s) AND IS_SIREN(LEFT(s, 9))`, when it matters.
+- For La Poste the sum rule replaces Luhn: `35600000012340` passes Luhn and is `false`.
+- A whole number is read as its digits. A SIRET that starts with a zero has fewer than fourteen digits once stored as a number and is then `false`: keep it as text.
+- Fourteen zeros pass.
+- It takes exactly one argument; otherwise the query fails with `IS_SIRET requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "string | number"
+desc = "The SIRET to test, with or without spaces."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` holds fourteen digits that pass the check, `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Check one SIRET"
+query = '''
+RETURN IS_SIRET("732 829 320 00074")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Shops whose SIRET is wrong"
+text = "The rows are written in the query; a collection works the same way. A SIREN alone is too short, and the missing one comes back too."
+query = '''
+LET shops = [
+  { name: "Lyon Bellecour", siret: "732 829 320 00074" },
+  { name: "Paris Marais", siret: "732 829 320 00075" },
+  { name: "Lille Centre", siret: "732 829 320" },
+  { name: "Nantes Graslin", siret: null }
+]
+FOR s IN shops
+  FILTER NOT IS_SIRET(s.siret)
+  RETURN s
+'''
+result = '''
+[
+  {"name": "Paris Marais", "siret": "732 829 320 00075"},
+  {"name": "Lille Centre", "siret": "732 829 320"},
+  {"name": "Nantes Graslin", "siret": null}
+]
+'''
+
+[[examples]]
+title = "La Poste follows its own rule"
+text = "The post office's SIRET does not pass Luhn; the sum of its digits, 45, is a multiple of 5. The head office passes Luhn."
+query = '''
+RETURN {
+  post_office: IS_SIRET("356 000 000 49837"),
+  post_office_luhn: LUHN("356 000 000 49837"),
+  head_office: IS_SIRET("356 000 000 00048"),
+  wrong_digit: IS_SIRET("356 000 000 49838")
+}
+'''
+result = '''
+{
+  "head_office": true,
+  "post_office": true,
+  "post_office_luhn": false,
+  "wrong_digit": false
+}
+'''
+
+[[examples]]
+title = "The company behind an establishment"
+text = "The first nine digits are the SIREN. Checking it as well catches numbers that pass as a whole by chance."
+query = '''
+FOR siret IN ["732 829 320 00074", "732 829 321 00015"]
+  LET digits = SUBSTITUTE(siret, " ", "")
+  RETURN {
+    siret,
+    siret_ok: IS_SIRET(digits),
+    siren: LEFT(digits, 9),
+    siren_ok: IS_SIREN(LEFT(digits, 9))
+  }
+'''
+result = '''
+[
+  {
+    "siren": "732829320",
+    "siren_ok": true,
+    "siret": "732 829 320 00074",
+    "siret_ok": true
+  },
+  {
+    "siren": "732829321",
+    "siren_ok": false,
+    "siret": "732 829 321 00015",
+    "siret_ok": true
+  }
+]
+'''

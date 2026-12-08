@@ -1,0 +1,115 @@
+name = "POSITION"
+category = "array"
+signature = "POSITION(array, value, returnIndex?)"
+summary = "Tells whether an array holds a value, or returns the position of that value when asked."
+see_also = ["INDEX_OF", "CONTAINS_ARRAY", "NTH", "FIND_FIRST"]
+
+description = '''
+Returns `true` when one member of `array` equals `value`, and `false` otherwise. Despite its name, the plain call does not return a position.
+
+With `returnIndex` set, the answer is the position of the first matching member, counted from 0, or `-1` when there is none. That form gives exactly what [[INDEX_OF]] gives.
+
+For a plain membership test there are two neighbours. [[CONTAINS_ARRAY]] answers the same `true` or `false`, but returns `null` for a `null` array where `POSITION` fails. The `IN` operator, `value IN array`, answers `false` for a `null` array and reads best in a [[filter]]; see [[operators]].
+'''
+
+notes = '''
+- `null` for `array` fails with `POSITION: first argument must be an array`, as does a text. For the position of a text inside a text, use [[FIND_FIRST]]; SQL's `POSITION(sub IN text)` is that function, not this one.
+- Inside a [[filter]] that error does not stop the query: the row is dropped without a word. `FILTER POSITION(doc.tags, "vip") == false` leaves out the documents whose `tags` is `null`. Write `POSITION(NOT_NULL(doc.tags, []), "vip")`, or use `"vip" NOT IN doc.tags`.
+- `returnIndex` is read as a truth value: `true`, a number other than `0` and a text that is not empty all set it; `false`, `0`, `""` and `null` do not.
+- Members are compared whole, with their type: `1` equals `1.0`, but `1` does not equal `"1"` and `"a"` does not equal `"A"`. Objects and arrays are equal when their contents are, and `null` can be looked for.
+- The array is read from the start, one member at a time.
+- It takes two or three arguments: `POSITION requires 2-3 arguments: array, value, [returnIndex]`.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to look in. `null` is refused."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to look for. Compared as a whole with each member."
+
+[[params]]
+name = "returnIndex"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to get the position of the first match, or `-1`, instead of a boolean."
+
+[returns]
+type = "boolean | number"
+desc = "`true` or `false`; with `returnIndex`, the position of the first match from 0, or `-1`. Never `null`."
+
+[[examples]]
+title = "Is the value there"
+text = "Nothing is in an empty array."
+query = '''
+RETURN [POSITION([10, 20, 30], 20), POSITION([10, 20, 30], 40), POSITION([], 20)]
+'''
+result = '''
+[true, false, false]
+'''
+
+[[examples]]
+title = "Where it is"
+text = "The third argument turns the answer into a position. `INDEX_OF` gives the same number."
+query = '''
+RETURN [POSITION([10, 20, 30], 20, true), POSITION([10, 20, 30], 40, true), INDEX_OF([10, 20, 30], 20)]
+'''
+result = '''
+[1, -1, 1]
+'''
+
+[[examples]]
+title = "Books tagged as classics"
+query = '''
+FOR b IN books
+  FILTER POSITION(b.tags, "classic")
+  SORT b.title
+  RETURN b.title
+'''
+result = '''
+["A Wizard of Earthsea", "Cosmos", "Dune", "Foundation", "The Hobbit"]
+'''
+
+[[examples]]
+title = "Both answers side by side"
+query = '''
+FOR b IN books
+  FILTER b.genre == "science fiction" OR b.genre == "history"
+  SORT b.title
+  RETURN { title: b.title, tags: b.tags, has_empire: POSITION(b.tags, "empire"), at: POSITION(b.tags, "empire", true) }
+'''
+result = '''
+[
+  {
+    "at": -1,
+    "has_empire": false,
+    "tags": ["classic", "desert", "politics"],
+    "title": "Dune"
+  },
+  {
+    "at": 1,
+    "has_empire": true,
+    "tags": ["classic", "empire"],
+    "title": "Foundation"
+  },
+  {"at": 1, "has_empire": true, "tags": ["rome", "empire"], "title": "SPQR"},
+  {
+    "at": -1,
+    "has_empire": false,
+    "tags": ["anthropology", "bestseller"],
+    "title": "Sapiens"
+  }
+]
+'''
+
+[[examples]]
+title = "A null array is refused"
+text = "`CONTAINS_ARRAY(null, \"vip\")` is `null` and `\"vip\" IN null` is `false`; `POSITION` stops the query."
+query = '''
+RETURN POSITION(null, "vip")
+'''
+error = "Query execution error: POSITION: first argument must be an array"

@@ -36,12 +36,30 @@ async fn sql_is_translated_then_run_as_the_caller() {
             200,
             r#""sdbql""#,
         ),
-        // SQL has no bind parameters.
+        // Parameters: named, numbered, or `?` in order.
         post(
             &sql,
-            json!({"query": "SELECT * FROM users WHERE age > @min"}),
+            json!({"query": "SELECT name FROM users WHERE age > @min", "bind_vars": {"min": 18}}),
+            200,
+            r#""result":[{"name":"Ann"}]"#,
+        ),
+        post(
+            &sql,
+            json!({"query": "SELECT name FROM users WHERE age > ? AND name <> ?", "bind_vars": [10, "Ann"]}),
+            200,
+            r#""result":[{"name":"Bob"}]"#,
+        ),
+        post(
+            &sql,
+            json!({"query": "SELECT name FROM users WHERE age < $1", "bind_vars": {"1": 18}}),
+            200,
+            r#""result":[{"name":"Bob"}]"#,
+        ),
+        post(
+            &sql,
+            json!({"query": "SELECT name FROM users", "bind_vars": 3}),
             400,
-            "Unexpected character: @",
+            "bind_vars must be an object or an array",
         ),
         post(
             &sql,

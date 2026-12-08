@@ -1,0 +1,150 @@
+{
+ "name": "EXISTS",
+ "slug": "exists",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a field is present on a document, even with the value null, and optionally of a given type.",
+ "summary_html": "Tells whether a field is present on a document, even with the value <code>null</code>, and optionally of a given type.",
+ "signatures": [
+  {
+   "text": "EXISTS(path)",
+   "html": "<span class=\"sg-fn\">EXISTS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"path\">path</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "EXISTS(path, \"type\", typeName)",
+   "html": "<span class=\"sg-fn\">EXISTS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"path\">path</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">\"</span><span class=\"sg-p\">type</span><span class=\"sg-pt\">\"</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"typeName\">typeName</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "path",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A field access such as <code>doc.email</code>, tested for presence. Any other expression is tested for not being <code>null</code>."
+  },
+  {
+   "name": "typeName",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "After the literal <code>\"type\"</code>: one of the type names in the table above."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when the field is present, and of the type asked for when one is given. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when the field written as <code>path</code> is present, whatever its value. <code>EXISTS(c.phone)</code> is <code>true</code> for a customer whose <code>phone</code> is stored as <code>null</code>, and <code>false</code> for one that has no <code>phone</code> field; <code>c.phone != null</code> is <code>false</code> for both.</p>\n<p>What it tests depends on how the first argument is written:</p>\n<ul><li>A field access (<code>doc.field</code>, <code>doc.a.b</code>, <code>doc[\"field\"]</code>, <code>doc[@name]</code>, <code>list[2]</code>): whether the last step is present on what comes before it. A missing parent gives <code>false</code>.</li><li>Any other expression (a variable, a function call, a literal, a subquery): whether its value is not <code>null</code>.</li></ul>\n<p>The second case has consequences. <code>EXISTS(DOCUMENT(\"customers/ada\"))</code> tells whether the document exists, because <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a> returns <code>null</code> for a missing one. <code>EXISTS(\"customers/ada\")</code> is always <code>true</code>: text is not <code>null</code>, and the id is not looked up. A subquery returns an array, which is never <code>null</code>, so <code>EXISTS((FOR … RETURN …))</code> is <code>true</code> even with no rows; use <code>LENGTH(…) &gt; 0</code> for that.</p>\n<p>With <code>\"type\"</code> and a type name, the value must also be of that type:</p>\n<table><thead><tr><th>Type name</th><th>Matches</th></tr></thead><tbody><tr><td><code>\"null\"</code></td><td>a field stored as <code>null</code></td></tr><tr><td><code>\"bool\"</code>, <code>\"boolean\"</code></td><td><code>true</code>, <code>false</code></td></tr><tr><td><code>\"numeric\"</code>, <code>\"number\"</code></td><td>any number</td></tr><tr><td><code>\"string\"</code></td><td>text</td></tr><tr><td><code>\"array\"</code></td><td>an array</td></tr><tr><td><code>\"object\"</code></td><td>an object</td></tr></tbody></table>",
+ "notes_html": "<ul><li><a class=\"ref\" href=\"/docs/sdbql/functions/has\"><code>HAS</code></a> answers the same question with the name of the field passed as a value: <code>HAS(doc, \"phone\")</code>, <code>HAS(doc, @field)</code>.</li><li>An array position is present when it is inside the array; a negative one counts from the end.</li><li>A computed <code>null</code> never exists, with a type or without: <code>EXISTS(null, \"type\", \"null\")</code> is <code>false</code>, while a field stored as <code>null</code> passes that test.</li><li><code>\"type\"</code> and the type name are not case-sensitive. An unknown type name fails with <code>EXISTS: unknown type 'integer' (expected null, bool, numeric, string, array, object)</code>.</li><li>Any second argument other than <code>\"type\"</code>, or <code>\"type\"</code> without a name, fails with <code>EXISTS: expected EXISTS(path) or EXISTS(path, \"type\", typeName)</code>.</li><li>It is not SQL's <code>EXISTS (subquery)</code>, and it does not take the <code>\"analyzer\"</code> form of ArangoSearch's <code>EXISTS</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Customers whose phone is recorded as unknown",
+   "text_html": "<p>The field is there and holds <code>null</code>. Every customer passes <code>c.fax == null</code>, since none has a <code>fax</code> field; <code>EXISTS</code> keeps the one where the <code>null</code> was stored.</p>",
+   "query": "FOR c IN customers\n  FILTER EXISTS(c.phone) AND c.phone == null\n  RETURN c.name",
+   "bind": [],
+   "result": "[\"Dmitri Petrov\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Documents that lack a field",
+   "text_html": "",
+   "query": "FOR e IN events\n  FILTER NOT EXISTS(e.sku)\n  SORT e._key\n  RETURN { key: e._key, type: e.type }",
+   "bind": [],
+   "result": "[\n  {\"key\": \"e10\", \"type\": \"checkout\"},\n  {\"key\": \"e3\", \"type\": \"checkout\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "Present, and of the right type",
+   "text_html": "<p>Farid's <code>tags</code> is stored as <code>null</code>: the field exists, but it is not an array.</p>",
+   "query": "FOR c IN customers\n  FILTER NOT EXISTS(c.tags, \"type\", \"array\")\n  RETURN { name: c.name, tags: c.tags, present: EXISTS(c.tags) }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Farid Haddad\", \"present\": true, \"tags\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "On something that is not a field access, it tests for null",
+   "text_html": "<p>A document that is found, one that is not, a piece of text that happens to look like an id, and a subquery with no rows.</p>",
+   "query": "RETURN {\n  found: EXISTS(DOCUMENT(\"customers/ada\")),\n  missing: EXISTS(DOCUMENT(\"customers/nobody\")),\n  text: EXISTS(\"customers/nobody\"),\n  empty_subquery: EXISTS((FOR c IN customers FILTER c.age > 100 RETURN c))\n}",
+   "bind": [],
+   "result": "{\"empty_subquery\": true, \"found\": true, \"missing\": false, \"text\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A type it does not know",
+   "text_html": "",
+   "query": "LET d = { a: 1 }\nRETURN EXISTS(d.a, \"type\", \"integer\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: EXISTS: unknown type 'integer' (expected null, bool, numeric, string, array, object)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "HAS",
+   "href": "/docs/sdbql/functions/has",
+   "summary": "Tells whether an object has a key, even when the value of that key is null.",
+   "summary_html": "Tells whether an object has a key, even when the value of that key is <code>null</code>."
+  },
+  {
+   "name": "IS_NULL",
+   "href": "/docs/sdbql/functions/is_null",
+   "summary": "Returns true when the value is null, which includes a field the document does not have.",
+   "summary_html": "Returns true when the value is null, which includes a field the document does not have."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  },
+  {
+   "name": "TYPENAME",
+   "href": "/docs/sdbql/functions/typename",
+   "summary": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+   "summary_html": "Returns the JSON type of a value as text: null, bool, number, string, array or object."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "ENTRIES",
+  "href": "/docs/sdbql/functions/entries"
+ },
+ "next": {
+  "name": "FLATTEN_OBJECT",
+  "href": "/docs/sdbql/functions/flatten_object"
+ }
+}

@@ -1,0 +1,98 @@
+name = "LUHN"
+category = "validation"
+signature = "LUHN(value)"
+summary = "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers."
+since = "1.3.0"
+see_also = ["IS_SIREN", "IS_SIRET", "IS_IBAN", "REGEX_REPLACE"]
+
+description = '''
+Returns `true` when `value` is made of digits whose last one is the right Luhn check digit for those before it. Starting from the right, every second digit is doubled, the digits of the results are added up, and the total must be a multiple of 10. Spaces are ignored, so a card number typed in groups of four is tested as it is.
+
+The check catches a single wrong digit and most swaps of two neighbouring digits. It says nothing more: not that the card was issued, not that it is still valid, not which network it belongs to. No length is asked for either, so the function serves payment cards (16 digits, sometimes 15 or 19), IMEIs (15) and any other number built with a Luhn digit.
+
+French company numbers use the same check with a fixed length: [[IS_SIREN]] and [[IS_SIRET]] add it. Bank account numbers use another one: see [[IS_IBAN]].
+'''
+
+notes = '''
+- `null`, an empty string, a boolean, an array or an object gives `false`, never an error. So does text with anything but digits and white space: hyphens must be removed first, with `REGEX_REPLACE(value, "[^0-9]", "")`.
+- A whole number that is not negative is read as its digits. A negative number or a decimal (`18.0`) is `false`. Identifiers are better kept as text all the same: a number cannot hold leading zeros.
+- There is no minimum length: `"0"` passes, and so does any string of zeros.
+- Only ASCII digits count.
+- It takes exactly one argument; otherwise the query fails with `LUHN requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "string | number"
+desc = "The digits to check, check digit last. Spaces are ignored."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` holds only digits and they pass the Luhn check, `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Check a card number"
+query = '''
+RETURN LUHN("4539 1488 0343 6467")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "What a typing mistake does"
+query = '''
+RETURN {
+  as_issued: LUHN("4539 1488 0343 6467"),
+  one_digit_wrong: LUHN("4539 1488 0343 6468"),
+  two_digits_swapped: LUHN("4539 1488 0343 6476")
+}
+'''
+result = '''
+{"as_issued": true, "one_digit_wrong": false, "two_digits_swapped": false}
+'''
+
+[[examples]]
+title = "Rows whose card number cannot be right"
+text = "The rows are written in the query; a collection works the same way. The number written with hyphens is refused as it stands, and the missing one comes back too."
+query = '''
+LET cards = [
+  { holder: "Ada Morel", number: "4539 1488 0343 6467" },
+  { holder: "Ben Okafor", number: "4539 1488 0343 6476" },
+  { holder: "Emma Schmidt", number: "4111-1111-1111-1111" },
+  { holder: "Farid Haddad", number: null }
+]
+FOR c IN cards
+  FILTER NOT LUHN(c.number)
+  RETURN c
+'''
+result = '''
+[
+  {"holder": "Ben Okafor", "number": "4539 1488 0343 6476"},
+  {"holder": "Emma Schmidt", "number": "4111-1111-1111-1111"},
+  {"holder": "Farid Haddad", "number": null}
+]
+'''
+
+[[examples]]
+title = "Keep the digits only, then check"
+query = '''
+LET typed = "4111-1111-1111-1111"
+LET digits = REGEX_REPLACE(typed, "[^0-9]", "")
+RETURN { as_typed: LUHN(typed), digits, cleaned: LUHN(digits) }
+'''
+result = '''
+{"as_typed": false, "cleaned": true, "digits": "4111111111111111"}
+'''
+
+[[examples]]
+title = "Find the check digit of a new number"
+text = "One digit out of ten completes a number: try them all and keep the one that passes."
+query = '''
+FOR digit IN 0..9
+  FILTER LUHN(CONCAT("7992739871", digit))
+  RETURN CONCAT("7992739871", digit)
+'''
+result = '''
+["79927398713"]
+'''

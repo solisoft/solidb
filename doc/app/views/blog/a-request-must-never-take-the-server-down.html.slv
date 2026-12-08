@@ -122,7 +122,7 @@
   {"_key": "u5499", "name": "Nom 5499", "source": "import-2026-09"},
   {"_key": "u700", "name": "Nom 700", "phone": "keep", "source": "import-2026-09"}
 ]</pre></div></div>
-<p>For how <code>UPSERT</code> decides between its two branches, see <a href="/docs/sdbql-mutations">mutations</a>. For bind variables and the cursor endpoint, see <a href="/docs/api-queries">the query API</a>.</p>
+<p>For how <code>UPSERT</code> decides between its two branches, see <a href="/docs/sdbql/writes">mutations</a>. For bind variables and the cursor endpoint, see <a href="/docs/api-queries">the query API</a>.</p>
 </section>
 
 <section id="lessons"><h2>What it says about the rule</h2>

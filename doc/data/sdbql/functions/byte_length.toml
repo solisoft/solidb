@@ -1,0 +1,82 @@
+name = "BYTE_LENGTH"
+category = "string"
+signature = "BYTE_LENGTH(text)"
+summary = "Returns the number of bytes a text takes when encoded in UTF-8."
+see_also = ["CHAR_LENGTH", "LENGTH", "SUBSTRING_BYTES", "HUMAN_BYTES"]
+
+description = '''
+Counts the bytes of `text` in UTF-8, the encoding SoliDB stores text in. A letter of the basic Latin alphabet takes one byte, an accented letter two, most other scripts and the euro sign three, an emoji four. `BYTE_LENGTH("Chloé")` is 6 where [[CHAR_LENGTH]] counts 5 characters.
+
+Use it when a limit is expressed in bytes: the size of a payload, a column of another system, a message with a byte budget. To count what a reader sees, use [[CHAR_LENGTH]].
+'''
+
+notes = '''
+- `null` gives `null`. An empty string gives `0`.
+- A number, a boolean, an array or an object fails with `BYTE_LENGTH: argument 1 must be a string`.
+- The byte offsets of [[SUBSTRING_BYTES]] are counted the same way.
+- The two counts are equal exactly when the text is plain ASCII, which makes `BYTE_LENGTH(x) != CHAR_LENGTH(x)` a test for text that holds anything else.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to measure."
+
+[returns]
+type = "number | null"
+desc = "The number of bytes, a whole number. `null` when `text` is `null`."
+
+[[examples]]
+title = "Bytes and characters of the same name"
+text = "Five characters, six bytes: the `é` takes two."
+query = '''
+RETURN [BYTE_LENGTH("Chloé"), CHAR_LENGTH("Chloé")]
+'''
+result = '''
+[6, 5]
+'''
+
+[[examples]]
+title = "One to four bytes per character"
+query = '''
+RETURN [BYTE_LENGTH("a"), BYTE_LENGTH("é"), BYTE_LENGTH("€"), BYTE_LENGTH("👍")]
+'''
+result = '''
+[1, 2, 3, 4]
+'''
+
+[[examples]]
+title = "Find the names that are not plain ASCII"
+query = '''
+FOR c IN customers
+  FILTER BYTE_LENGTH(c.name) != CHAR_LENGTH(c.name)
+  SORT c.name
+  RETURN { name: c.name, bytes: BYTE_LENGTH(c.name), chars: CHAR_LENGTH(c.name) }
+'''
+result = '''
+[
+  {"bytes": 15, "chars": 13, "name": "Chloé Lefèvre"}
+]
+'''
+
+[[examples]]
+title = "Descriptions that do not fit in 115 bytes"
+query = '''
+FOR b IN books
+  FILTER BYTE_LENGTH(b.description) > 115
+  SORT b.title
+  RETURN { title: b.title, size: HUMAN_BYTES(BYTE_LENGTH(b.description)) }
+'''
+result = '''
+[
+  {"size": "124 B", "title": "Foundation"},
+  {"size": "120 B", "title": "Sapiens"}
+]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN BYTE_LENGTH(12345)
+'''
+error = "Query execution error: BYTE_LENGTH: argument 1 must be a string"

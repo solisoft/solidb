@@ -1,0 +1,79 @@
+name = "UUIDV7_TIMESTAMP"
+category = "id"
+signature = "UUIDV7_TIMESTAMP(id)"
+summary = "Returns when a version 7 UUID was made, in milliseconds since the Unix epoch, or `null` for anything else."
+since = "3.3.0"
+see_also = ["UUIDV7", "ULID_TIMESTAMP", "DATE_ISO8601", "IS_UUID"]
+
+description = '''
+Reads the first 48 bits of a version 7 UUID, the time it was made, and returns it as a number of milliseconds since 1 January 1970 UTC. [[DATE_ISO8601]] turns that into a date.
+
+A document inserted without `_key` gets a UUIDv7 key from the server, and so do keys made with [[UUIDV7]]. For those documents, `UUIDV7_TIMESTAMP(doc._key)` is the time the key was made: a creation date you did not have to store.
+
+Text that is not a UUID, or a UUID of another version (a [[UUID]] is version 4), gives `null`. That makes it a test for version 7 as well: `UUIDV7_TIMESTAMP(x) != null`.
+'''
+
+notes = '''
+- `null`, a number or any other value that is not text gives `null`.
+- Upper case, the 32-digit form without hyphens, braces (`{…}`), the `urn:uuid:` prefix and spaces around the id are all accepted.
+- The time is what the clock of the machine that made the id said. Nothing checks it: an id made elsewhere can carry any time.
+- A wrong number of arguments fails with `UUIDV7_TIMESTAMP requires 1 argument`.
+'''
+
+[[params]]
+name = "id"
+type = "string"
+desc = "A version 7 UUID."
+
+[returns]
+type = "number | null"
+desc = "Milliseconds since the Unix epoch. `null` when `id` is not a version 7 UUID."
+
+[[examples]]
+title = "When an id was made"
+query = '''
+LET id = "0190163d-8694-739b-aea5-966c26f8ad91"
+RETURN { ms: UUIDV7_TIMESTAMP(id), date: DATE_ISO8601(UUIDV7_TIMESTAMP(id)) }
+'''
+result = '''
+{"date": "2024-06-14T10:14:09.300Z", "ms": 1718360049300}
+'''
+
+[[examples]]
+title = "The creation time of a document from its key"
+text = "Inserted without `_key`, the document gets a UUIDv7 key, and its time is the moment of the insert."
+query = '''
+INSERT { title: "Untitled" } INTO books
+RETURN ABS(UUIDV7_TIMESTAMP(NEW._key) - DATE_NOW()) < 5000
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Other spellings of the same UUID"
+query = '''
+RETURN [
+  UUIDV7_TIMESTAMP("0190163D-8694-739B-AEA5-966C26F8AD91"),
+  UUIDV7_TIMESTAMP("0190163d8694739baea5966c26f8ad91"),
+  UUIDV7_TIMESTAMP("urn:uuid:0190163d-8694-739b-aea5-966c26f8ad91")
+]
+'''
+result = '''
+[1718360049300, 1718360049300, 1718360049300]
+'''
+
+[[examples]]
+title = "Anything else gives null"
+text = "A version 4 UUID, a ULID, text and `null`."
+query = '''
+RETURN [
+  UUIDV7_TIMESTAMP("550e8400-e29b-41d4-a716-446655440000"),
+  UUIDV7_TIMESTAMP("01ARZ3NDEKTSV4RRFFQ69G5FAV"),
+  UUIDV7_TIMESTAMP("nope"),
+  UUIDV7_TIMESTAMP(null)
+]
+'''
+result = '''
+[null, null, null, null]
+'''

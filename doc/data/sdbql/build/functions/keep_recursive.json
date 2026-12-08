@@ -1,0 +1,145 @@
+{
+ "name": "KEEP_RECURSIVE",
+ "slug": "keep_recursive",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Keeps the named keys wherever they appear in an object, at any depth, and drops the rest.",
+ "summary_html": "Keeps the named keys wherever they appear in an object, at any depth, and drops the rest.",
+ "signatures": [
+  {
+   "text": "KEEP_RECURSIVE(value, key, …)",
+   "html": "<span class=\"sg-fn\">KEEP_RECURSIVE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "KEEP_RECURSIVE(value, keys)",
+   "html": "<span class=\"sg-fn\">KEEP_RECURSIVE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"keys\">keys</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "object | array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to filter, or an array of objects."
+  },
+  {
+   "name": "key",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A key name to keep at every depth. Repeat for more."
+  },
+  {
+   "name": "keys",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The names as an array of strings."
+  }
+ ],
+ "returns": {
+  "type": "object | array | null",
+  "desc_html": "The filtered copy. <code>null</code> when <code>value</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns a copy of <code>value</code> in which only the named keys remain, whatever their depth. Where <a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a> looks at the top level, <code>KEEP_RECURSIVE</code> walks nested objects and the objects inside arrays, and applies the same list of names at every level.</p>\n<p>Two rules decide what stays:</p>\n<ul><li>A key that is <strong>named</strong> is kept with its value. If that value holds objects, they are filtered by the same list in turn.</li><li>A key that is <strong>not named</strong> stays only as the way to a named key below it, with nothing but that part. If nothing named is below, it is dropped.</li></ul>\n<p>The first rule has a consequence that surprises: naming a parent does not keep its content. <code>KEEP_RECURSIVE(doc, \"address\")</code> gives <code>{address: {}}</code> when none of the keys inside <code>address</code> is named. Name them too, or use <a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a> when the top level is all you need.</p>",
+ "notes_html": "<ul><li>Text, numbers and arrays of them under a named key are kept as they are. Under a key that is not named they are dropped, along with objects that hold nothing named.</li><li>An object under a named key that holds nothing named becomes <code>{}</code>; it is not removed.</li><li>An array as <code>value</code> is searched like the value of a key that is not named: members with nothing named are dropped, and the result is <code>[]</code> when none has any.</li><li><code>null</code> gives <code>null</code>; text, a number or a boolean comes back unchanged.</li><li>A name that is not a string fails with <code>KEEP_RECURSIVE: attribute names must be strings or arrays of strings</code>. An empty array of names gives <code>{}</code>.</li><li>The names are key names, not paths: there is no way to keep <code>city</code> under <code>address</code> and drop it elsewhere.</li></ul>",
+ "examples": [
+  {
+   "title": "Two names, kept at every depth",
+   "text_html": "<p><code>id</code> is kept at the top and inside each order. <code>address</code> and <code>orders</code> are not named: they stay as the way to <code>city</code> and to the nested <code>id</code>.</p>",
+   "query": "RETURN KEEP_RECURSIVE(\n  {\n    id: 1,\n    name: \"Ada\",\n    address: { city: \"Lyon\", zip: \"69002\" },\n    orders: [{ id: 7, total: 32.3 }, { id: 9, total: 0.1 }]\n  },\n  \"id\", \"city\"\n)",
+   "bind": [],
+   "result": "{\"address\": {\"city\": \"Lyon\"}, \"id\": 1, \"orders\": [{\"id\": 7}, {\"id\": 9}]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An order with its lines cut down to two fields",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o3\"\n  RETURN KEEP_RECURSIVE(o, \"customer\", \"sku\", \"qty\")",
+   "bind": [],
+   "result": "[\n  {\n    \"customer\": \"ben\",\n    \"items\": [{\"qty\": 1, \"sku\": \"hobbit\"}, {\"qty\": 1, \"sku\": \"gene\"}]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Naming a parent does not keep what is inside",
+   "text_html": "<p>The value of a named key is filtered too. To keep <code>address</code> whole, name its keys as well.</p>",
+   "query": "LET doc = { name: \"Ada\", address: { city: \"Lyon\", zip: \"69002\" } }\nRETURN {\n  parent_only: KEEP_RECURSIVE(doc, \"address\"),\n  parent_and_keys: KEEP_RECURSIVE(doc, \"address\", \"city\", \"zip\")\n}",
+   "bind": [],
+   "result": "{\n  \"parent_and_keys\": {\"address\": {\"city\": \"Lyon\", \"zip\": \"69002\"}},\n  \"parent_only\": {\"address\": {}}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An array of objects",
+   "text_html": "<p>The second object and the number hold nothing named <code>a</code>: they are dropped.</p>",
+   "query": "RETURN KEEP_RECURSIVE([{ a: 1, b: 2 }, { b: 3 }, 4], \"a\")",
+   "bind": [],
+   "result": "[{\"a\": 1}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A name that is not text",
+   "text_html": "",
+   "query": "RETURN KEEP_RECURSIVE({ a: 1 }, 1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: KEEP_RECURSIVE: attribute names must be strings or arrays of strings",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  },
+  {
+   "name": "UNSET_RECURSIVE",
+   "href": "/docs/sdbql/functions/unset_recursive",
+   "summary": "Removes the named keys wherever they appear in an object, at any depth.",
+   "summary_html": "Removes the named keys wherever they appear in an object, at any depth."
+  },
+  {
+   "name": "REDACT",
+   "href": "/docs/sdbql/functions/redact",
+   "summary": "Removes a list of sensitive keys from an object, at any depth.",
+   "summary_html": "Removes a list of sensitive keys from an object, at any depth."
+  },
+  {
+   "name": "GET",
+   "href": "/docs/sdbql/functions/get",
+   "summary": "Reads a nested value by a dotted path, with a default for a path that leads nowhere.",
+   "summary_html": "Reads a nested value by a dotted path, with a default for a path that leads nowhere."
+  }
+ ],
+ "prev": {
+  "name": "KEEP",
+  "href": "/docs/sdbql/functions/keep"
+ },
+ "next": {
+  "name": "KEYS",
+  "href": "/docs/sdbql/functions/keys"
+ }
+}

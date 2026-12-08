@@ -1,0 +1,123 @@
+{
+ "name": "GEO_POINT",
+ "slug": "geo_point",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Builds a GeoJSON Point from a latitude and a longitude.",
+ "summary_html": "Builds a GeoJSON Point from a latitude and a longitude.",
+ "signatures": [
+  {
+   "text": "GEO_POINT(lat, lon)",
+   "html": "<span class=\"sg-fn\">GEO_POINT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"lat\">lat</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"lon\">lon</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "lat",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Latitude, in decimal degrees."
+  },
+  {
+   "name": "lon",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Longitude, in decimal degrees."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "A GeoJSON Point, <code>{type: \"Point\", coordinates: [lon, lat]}</code>."
+ },
+ "description_html": "<p>Returns <code>{type: \"Point\", coordinates: [lon, lat]}</code>. The arguments go <strong>latitude first</strong>, as in <a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a>; the result stores them longitude first, as GeoJSON requires. That is the one place the order turns around.</p>\n<p>Every <code>GEO_*</code> function accepts the result as a point, and so does <a class=\"ref\" href=\"/docs/sdbql/functions/near\"><code>NEAR</code></a> as its centre. Use it to store a location in GeoJSON, or to write a point in a query without remembering which way a bare pair goes.</p>",
+ "notes_html": "<ul><li><code>GEO_POINT</code> does <strong>not</strong> check ranges: <code>GEO_POINT(200, 500)</code> returns a point with latitude 200. The functions that read it later answer <code>null</code> (a distance) or <code>false</code> (a containment test) for it.</li><li><code>null</code> or a string for either argument fails the query (<code>GEO_POINT: lat must be a number</code>) rather than giving <code>null</code>, unlike the other geo functions.</li><li>It takes exactly two numbers; an array (<code>GEO_POINT([2.35, 48.85])</code>) is refused.</li><li>AQL's <code>GEO_POINT</code> takes <code>(longitude, latitude)</code>, the other way round. A query ported from AQL builds a point on the other side of the planet, with no error.</li></ul>",
+ "examples": [
+  {
+   "title": "A point for Paris",
+   "text_html": "<p>Latitude in, longitude first out.</p>",
+   "query": "RETURN GEO_POINT(48.8566, 2.3522)",
+   "bind": [],
+   "result": "{\"coordinates\": [2.3522, 48.8566], \"type\": \"Point\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Each store's location as GeoJSON",
+   "text_html": "",
+   "query": "FOR s IN stores\n  SORT s.name\n  LIMIT 2\n  RETURN { store: s.name, point: GEO_POINT(s.location.lat, s.location.lon) }",
+   "bind": [],
+   "result": "[\n  {\n    \"point\": {\"coordinates\": [13.405, 52.5245], \"type\": \"Point\"},\n    \"store\": \"Berlin Mitte\"\n  },\n  {\n    \"point\": {\"coordinates\": [4.832, 45.7578], \"type\": \"Point\"},\n    \"store\": \"Lyon Bellecour\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Out of range is not checked",
+   "text_html": "<p>The point is built; a distance from it is <code>null</code>.</p>",
+   "query": "LET p = GEO_POINT(200, 500)\nRETURN { p, km: GEO_DISTANCE(p, [2.3522, 48.8566]) }",
+   "bind": [],
+   "result": "{\"km\": null, \"p\": {\"coordinates\": [500.0, 200.0], \"type\": \"Point\"}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A missing coordinate is an error",
+   "text_html": "",
+   "query": "RETURN GEO_POINT(null, 2.3522)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_POINT: lat must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  },
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  },
+  {
+   "name": "GEO_MULTIPOINT",
+   "href": "/docs/sdbql/functions/geo_multipoint",
+   "summary": "Builds a GeoJSON MultiPoint from an array of [lon, lat] positions.",
+   "summary_html": "Builds a GeoJSON MultiPoint from an array of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "GEO_POLYGON",
+   "href": "/docs/sdbql/functions/geo_polygon",
+   "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
+   "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes."
+  }
+ ],
+ "prev": {
+  "name": "GEO_MULTIPOLYGON",
+  "href": "/docs/sdbql/functions/geo_multipolygon"
+ },
+ "next": {
+  "name": "GEO_POLYGON",
+  "href": "/docs/sdbql/functions/geo_polygon"
+ }
+}

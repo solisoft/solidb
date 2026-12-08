@@ -1,0 +1,84 @@
+name = "NTH"
+category = "array"
+signature = "NTH(array, position)"
+summary = "Returns the member of an array at a position counted from 0, or from the end when negative."
+see_also = ["FIRST", "LAST", "SLICE", "INDEX_OF", "REPLACE_NTH"]
+
+description = '''
+Returns the member of `array` at `position`. Positions start at 0. A negative `position` counts from the end: `-1` is the last member, `-2` the one before it.
+
+A position outside the array, on either side, gives `null` rather than an error.
+
+`NTH(array, n)` reads the same member as `array[n]`, described in [[values]]. The difference is what happens when the input is not what you expect: brackets answer `null` for anything they cannot read, while `NTH` refuses a `null` array and a position that is not a number. Use `NTH` when a wrong input should stop the query, and brackets when it should not.
+'''
+
+notes = '''
+- `null` for `array` fails with `NTH: first argument must be an array`, where [[FIRST]] and [[LAST]] return `null`. On an attribute that may be missing, write `NTH(NOT_NULL(doc.items, []), 0)`, or use brackets.
+- A text is not an array either: `NTH("abc", 0)` fails. For a character of a text, use [[SUBSTRING]].
+- `position` must be a number: `null` and `"1"` fail with `NTH: index must be a number`. A fraction is cut to its whole part, towards zero: `1.7` reads position 1.
+- `null` also comes back when the member at that position is `null`. Compare `position` with [[LENGTH]] to tell a missing member from a `null` one.
+- Arguments after the second are ignored.
+- To find where a value is, rather than what is at a position, use [[INDEX_OF]].
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to read. `null` is refused."
+
+[[params]]
+name = "position"
+type = "number"
+desc = "The position, from 0. Negative counts from the end: `-1` is the last member."
+
+[returns]
+type = "any"
+desc = "The member at `position`, or `null` when the position is outside the array."
+
+[[examples]]
+title = "From the start and from the end"
+query = '''
+RETURN [NTH(["a", "b", "c"], 0), NTH(["a", "b", "c"], 2), NTH(["a", "b", "c"], -1), NTH(["a", "b", "c"], -3)]
+'''
+result = '''
+["a", "c", "c", "a"]
+'''
+
+[[examples]]
+title = "A position outside the array"
+text = "Past the end, before the start, or in an empty array: `null` each time."
+query = '''
+RETURN [NTH(["a", "b", "c"], 3), NTH(["a", "b", "c"], -4), NTH([], 0)]
+'''
+result = '''
+[null, null, null]
+'''
+
+[[examples]]
+title = "The second line of each order"
+text = "The position comes from a bind variable. Orders with a single line have no second one."
+query = '''
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 4
+  RETURN { order: o._key, lines: LENGTH(o.items), second: NTH(o.items, @position).sku }
+'''
+bind = '{"position": 1}'
+result = '''
+[
+  {"lines": 4, "order": "o1", "second": "foundation"},
+  {"lines": 2, "order": "o3", "second": "gene"},
+  {"lines": 1, "order": "o4", "second": null},
+  {"lines": 1, "order": "o2", "second": null}
+]
+'''
+
+[[examples]]
+title = "A null array is refused"
+text = "Farid's `tags` is `null`. `c.tags[0]` would answer `null` for him; `NTH` stops the query."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN NTH(c.tags, 0)
+'''
+error = "Query execution error: NTH: first argument must be an array"

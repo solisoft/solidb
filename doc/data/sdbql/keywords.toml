@@ -1,0 +1,328 @@
+# Words of SDBQL that are neither a page's title nor a section's, each with
+# where it is documented, so that the search palette (⌘K) finds them.
+# `target` is a language page's slug, with an anchor when the word has a
+# section of its own; tools/sdbql_docs.py build refuses one that does not exist.
+
+[[keywords]]
+name = "IN"
+syntax = "FOR x IN source · value IN array"
+summary = "Names a loop's source, or tests that a value is a member of an array."
+target = "operators#in"
+
+[[keywords]]
+name = "OFFSET"
+syntax = "LIMIT count OFFSET skip"
+summary = "Skips rows before LIMIT keeps the next ones."
+target = "limit#offset"
+
+[[keywords]]
+name = "DISTINCT"
+syntax = "RETURN DISTINCT expression"
+summary = "Returns each value once."
+target = "return#distinct"
+
+[[keywords]]
+name = "ASC / DESC"
+syntax = "SORT expression ASC | DESC"
+summary = "The direction of a sort: smallest first, or largest first."
+target = "sort#largest-first"
+
+[[keywords]]
+name = "AGGREGATE"
+syntax = "COLLECT key = … AGGREGATE name = SUM(…)"
+summary = "Computes totals, averages and other aggregates over each group."
+target = "collect#aggregate"
+
+[[keywords]]
+name = "WITH COUNT INTO"
+syntax = "COLLECT key = … WITH COUNT INTO n"
+summary = "Counts the rows of each group."
+target = "collect#with-count"
+
+[[keywords]]
+name = "INTO"
+syntax = "COLLECT key = … INTO rows"
+summary = "Keeps the rows of each group in an array."
+target = "collect#into"
+
+[[keywords]]
+name = "KEEP"
+syntax = "COLLECT … INTO rows KEEP variable"
+summary = "Keeps only some variables in the rows a COLLECT … INTO holds."
+target = "collect#keep"
+
+[[keywords]]
+name = "ROLLUP / CUBE"
+syntax = "COLLECT a = …, b = … ROLLUP | CUBE"
+summary = "Adds subtotal rows to a COLLECT."
+target = "collect#rollup-cube"
+
+[[keywords]]
+name = "HAVING"
+syntax = "COLLECT … FILTER total > 100"
+summary = "SDBQL has no HAVING: a FILTER after COLLECT filters the groups."
+target = "collect#having"
+
+[[keywords]]
+name = "GROUP BY"
+syntax = "COLLECT key = expression"
+summary = "SQL's GROUP BY is written COLLECT in SDBQL."
+target = "collect"
+
+[[keywords]]
+name = "OVER"
+syntax = "function(…) OVER (PARTITION BY … ORDER BY … ROWS …)"
+summary = "Makes a function a window function, computed over related rows."
+target = "window-functions#over"
+
+[[keywords]]
+name = "PARTITION BY"
+syntax = "OVER (PARTITION BY expression)"
+summary = "Splits a window function's rows into independent groups."
+target = "window-functions#over"
+
+[[keywords]]
+name = "ROWS BETWEEN / RANGE BETWEEN"
+syntax = "OVER (ORDER BY … ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)"
+summary = "The frame: which rows around the current one a window function reads."
+target = "window-functions#frames"
+
+[[keywords]]
+name = "QUALIFY"
+syntax = "QUALIFY window-condition"
+summary = "Filters on the result of a window function."
+target = "window-functions#qualify"
+
+[[keywords]]
+name = "JOIN … ON"
+syntax = "FOR a IN x JOIN y ON condition"
+summary = "Joins a second collection on a condition."
+target = "joins#join-on"
+
+[[keywords]]
+name = "LEFT JOIN"
+syntax = "FOR a IN x LEFT JOIN y ON condition"
+summary = "Keeps the rows that have no match, with null on the other side."
+target = "joins#left-join"
+
+[[keywords]]
+name = "RIGHT JOIN / FULL JOIN"
+syntax = "FOR a IN x RIGHT JOIN y ON condition"
+summary = "Keeps the unmatched rows of the second collection, or of both."
+target = "joins#right-join-and-full-join"
+
+[[keywords]]
+name = "ASOF JOIN"
+syntax = "ASOF JOIN y ON key ASOF time_a, time_b"
+summary = "Matches each row with the latest row of another series at or before its time."
+target = "joins#asof-join"
+
+[[keywords]]
+name = "UNION ALL"
+syntax = "query UNION ALL query"
+summary = "The rows of two queries, duplicates kept."
+target = "set-operations#union-all-keeps-the-duplicates"
+
+[[keywords]]
+name = "INTERSECT"
+syntax = "query INTERSECT query"
+summary = "The rows that two queries both return."
+target = "set-operations#intersect-the-rows-in-both"
+
+[[keywords]]
+name = "EXCEPT"
+syntax = "query EXCEPT query"
+summary = "The rows of a first query that a second does not return."
+target = "set-operations#except-the-rows-of-the-first-that-are-not-in-the-second"
+
+[[keywords]]
+name = "WITH RECURSIVE"
+syntax = "WITH RECURSIVE name AS (base UNION ALL step)"
+summary = "A named query that refers to itself, to walk a hierarchy."
+target = "with#recursive"
+
+[[keywords]]
+name = "OUTBOUND / INBOUND / ANY"
+syntax = "FOR v IN 1..3 OUTBOUND start edges"
+summary = "The direction a traversal follows edges in."
+target = "traversals#directions"
+
+[[keywords]]
+name = "PRUNE"
+syntax = "FOR v IN 1..5 OUTBOUND start edges PRUNE condition"
+summary = "Stops a traversal from going further past a vertex."
+target = "traversals#prune"
+
+[[keywords]]
+name = "GRAPH"
+syntax = "FOR v IN 1..2 OUTBOUND start GRAPH name"
+summary = "Traverses a named graph instead of an edge collection."
+target = "traversals#graph"
+
+[[keywords]]
+name = "K_SHORTEST_PATHS"
+syntax = "FOR p IN K_SHORTEST_PATHS a TO b edges"
+summary = "The shortest paths between two vertices, shortest first."
+target = "shortest-path#k-shortest-paths"
+
+[[keywords]]
+name = "K_PATHS"
+syntax = "FOR p IN 1..3 K_PATHS a TO b edges"
+summary = "Every path between two vertices within a depth range."
+target = "shortest-path#k-paths"
+
+[[keywords]]
+name = "ALL_SHORTEST_PATHS"
+syntax = "FOR p IN ALL_SHORTEST_PATHS a TO b edges"
+summary = "Every path of the shortest length between two vertices."
+target = "shortest-path#all-shortest-paths"
+
+[[keywords]]
+name = "SYSTEM_TIME AS OF"
+syntax = "FOR d IN c SYSTEM_TIME AS OF instant"
+summary = "Reads a versioned collection as it was at an instant."
+target = "time-travel#instant"
+
+[[keywords]]
+name = "VALID_TIME AS OF"
+syntax = "FOR d IN c VALID_TIME AS OF instant"
+summary = "Keeps the documents whose validity period holds an instant."
+target = "time-travel#valid-time"
+
+[[keywords]]
+name = "SATISFIES"
+syntax = "ANY x IN array SATISFIES condition"
+summary = "Tests a condition on the members of an array: ANY, NONE."
+target = "operators#quantifiers"
+
+[[keywords]]
+name = "CASE WHEN"
+syntax = "CASE WHEN condition THEN a ELSE b END"
+summary = "Picks a value by conditions, in order."
+target = "operators#case-when"
+
+[[keywords]]
+name = "LIKE"
+syntax = "text LIKE \"pattern%\""
+summary = "Matches text against a pattern with % and _."
+target = "operators#like"
+
+[[keywords]]
+name = "=~ / !~"
+syntax = "text =~ \"regular expression\""
+summary = "Tests text against a regular expression."
+target = "operators#regex"
+
+[[keywords]]
+name = "??"
+syntax = "value ?? fallback"
+summary = "The fallback for a null value."
+target = "operators#null-coalescing"
+
+[[keywords]]
+name = "?."
+syntax = "doc?.field"
+summary = "Optional chaining; a plain dot already gives null on a missing field."
+target = "operators#optional-chaining"
+
+[[keywords]]
+name = "|>"
+syntax = "value |> FUNCTION(other, args)"
+summary = "Passes a value as the first argument of a function."
+target = "operators#pipeline"
+
+[[keywords]]
+name = "? :"
+syntax = "condition ? a : b"
+summary = "The conditional operator."
+target = "operators#ternary"
+
+[[keywords]]
+name = "<=>"
+syntax = "a <=> b"
+summary = "Compares two values: -1, 0 or 1."
+target = "operators#spaceship"
+
+[[keywords]]
+name = "->"
+syntax = "x -> expression · (acc, x) -> expression"
+summary = "An inline function, passed to MAP, FILTER, REDUCE and the other functions that take one."
+target = "lambdas"
+
+[[keywords]]
+name = "@ (bind variable)"
+syntax = "FILTER c.age > @min"
+summary = "A value sent beside the query, never spliced into its text."
+target = "bind-variables"
+
+[[keywords]]
+name = ".. (range)"
+syntax = "1..10"
+summary = "The whole numbers from one bound to the other, both included."
+target = "values#ranges"
+
+[[keywords]]
+name = "[*]"
+syntax = "array[*].field"
+summary = "Reads a field of every member of an array."
+target = "values#array-expansion"
+
+[[keywords]]
+name = "${ } (template string)"
+syntax = "$\"Hello ${name}\""
+summary = "Builds text with expressions inside it."
+target = "values#string-interpolation"
+
+[[keywords]]
+name = "NEW / OLD"
+syntax = "UPDATE … RETURN { before: OLD, after: NEW }"
+summary = "A written document after and before the write."
+target = "writes#old-new"
+
+[[keywords]]
+name = "OPTIONS (writes)"
+syntax = "INSERT … OPTIONS { overwriteMode: \"update\" }"
+summary = "ignoreErrors, keepNull, mergeObjects, overwriteMode."
+target = "writes#options"
+
+[[keywords]]
+name = "overwriteMode"
+syntax = "INSERT … OPTIONS { overwriteMode: \"ignore\" | \"replace\" | \"update\" | \"conflict\" }"
+summary = "What INSERT does when the key already exists."
+target = "insert#overwritemode-when-the-key-exists"
+
+[[keywords]]
+name = "mergeObjects / keepNull"
+syntax = "UPDATE … OPTIONS { mergeObjects: true, keepNull: false }"
+summary = "Whether UPDATE merges nested objects, and whether it stores null."
+target = "update#a-nested-object-is-replaced-unless-mergeobjects"
+
+[[keywords]]
+name = "DELETE"
+syntax = "REMOVE key IN collection"
+summary = "SDBQL has no DELETE: documents are removed with REMOVE."
+target = "remove#there-is-no-delete"
+
+[[keywords]]
+name = "indexHint"
+syntax = "FOR d IN c OPTIONS { indexHint: \"name\" }"
+summary = "Tells the planner which index to use."
+target = "for#options-telling-the-planner-which-index-to-use"
+
+[[keywords]]
+name = "EXPLAIN ANALYZE"
+syntax = "EXPLAIN ANALYZE query"
+summary = "Runs the query and returns its plan with timings."
+target = "explain#analyze-runs-the-query-and-measures-it"
+
+[[keywords]]
+name = "PERCENT (SAMPLE)"
+syntax = "FOR d IN c SAMPLE 10 PERCENT"
+summary = "Draws a share of the rows at random."
+target = "sample#a-percentage"
+
+[[keywords]]
+name = "Comments (--)"
+syntax = "-- a comment"
+summary = "Comments start with -- and run to the end of the line."
+target = "queries#comments"

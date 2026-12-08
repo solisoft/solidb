@@ -1,0 +1,128 @@
+{
+ "name": "UUID",
+ "slug": "uuid",
+ "category": "id",
+ "category_title": "Identifiers",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a new random UUID, version 4, in its 36-character lower-case form.",
+ "summary_html": "Returns a new random UUID, version 4, in its 36-character lower-case form.",
+ "signatures": [
+  {
+   "text": "UUID()",
+   "html": "<span class=\"sg-fn\">UUID</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "UUID_V4",
+  "UUIDV4"
+ ],
+ "params": [],
+ "returns": {
+  "type": "string",
+  "desc_html": "A version 4 UUID, 36 characters, lower case."
+ },
+ "description_html": "<p>Returns a new version 4 UUID (RFC 9562) at every call, written in lower case as <code>8-4-4-4-12</code> hexadecimal digits: <code>550e8400-e29b-41d4-a716-446655440000</code>. 122 of its 128 bits are random; the 13th digit is always <code>4</code> (the version) and the 17th one of <code>8</code>, <code>9</code>, <code>a</code>, <code>b</code> (the variant). Called in a loop, it draws a new one per row.</p>\n<p>Version 4 UUIDs carry no order: inserted as keys, they land all over the index. When rows are written in time order and read by recency, <a class=\"ref\" href=\"/docs/sdbql/functions/uuidv7\"><code>UUIDV7</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/ulid\"><code>ULID</code></a> keep new keys together and sort by creation time. Use <code>UUID()</code> when the identifier must say nothing, not even when it was made.</p>\n<p><code>UUID_V4()</code> and <code>UUIDV4()</code> are the same function.</p>",
+ "notes_html": "<ul><li>It takes no argument: <code>UUID(1)</code> fails with <code>UUID takes no arguments</code>, under any of its three names.</li><li>The query cache does not know the result is random. Over the HTTP API, <code>RETURN UUID()</code> sent twice with the default settings answers the same UUID twice, the second time with <code>\"cached\": true</code>. Send <code>\"cache\": false</code> with a query that relies on a fresh identifier.</li><li>A value kept in a <a href=\"/docs/sdbql/let\">LET</a> is drawn once: <code>LET id = UUID()</code> before a <code>FOR</code> gives every row the same id.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/is_uuid\"><code>IS_UUID</code></a> accepts what it returns. <a class=\"ref\" href=\"/docs/sdbql/functions/uuidv7_timestamp\"><code>UUIDV7_TIMESTAMP</code></a> gives <code>null</code> for it: a version 4 UUID holds no time.</li><li>A document inserted without <code>_key</code> does not get a version 4 UUID: the server makes a <a class=\"ref\" href=\"/docs/sdbql/functions/uuidv7\"><code>UUIDV7</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "A new UUID",
+   "text_html": "",
+   "query": "RETURN UUID()",
+   "bind": [],
+   "result": "\"3edf70a0-14e7-40cc-9006-0528513f1ec9\"",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What every UUID() has in common",
+   "text_html": "<p>The length, the layout that <a class=\"ref\" href=\"/docs/sdbql/functions/is_uuid\"><code>IS_UUID</code></a> checks, the version digit and the variant digit are fixed.</p>",
+   "query": "LET id = UUID()\nRETURN {\n  length: LENGTH(id),\n  is_uuid: IS_UUID(id),\n  version: SUBSTRING(id, 14, 1),\n  variant_ok: SUBSTRING(id, 19, 1) IN [\"8\", \"9\", \"a\", \"b\"],\n  lower_case: id == LOWER(id)\n}",
+   "bind": [],
+   "result": "{\n  \"is_uuid\": true,\n  \"length\": 36,\n  \"lower_case\": true,\n  \"variant_ok\": true,\n  \"version\": \"4\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One per row, and a new one at every call",
+   "text_html": "",
+   "query": "LET ids = (FOR c IN customers RETURN UUID())\nRETURN { rows: LENGTH(ids), distinct: LENGTH(UNIQUE(ids)), aliases_too: IS_UUID(UUID_V4()) AND IS_UUID(UUIDV4()) }",
+   "bind": [],
+   "result": "{\"aliases_too\": true, \"distinct\": 6, \"rows\": 6}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "No time inside",
+   "text_html": "",
+   "query": "RETURN UUIDV7_TIMESTAMP(UUID())",
+   "bind": [],
+   "result": "null",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "It takes no argument",
+   "text_html": "",
+   "query": "RETURN UUID(16)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UUID takes no arguments",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UUIDV7",
+   "href": "/docs/sdbql/functions/uuidv7",
+   "summary": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits.",
+   "summary_html": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits."
+  },
+  {
+   "name": "ULID",
+   "href": "/docs/sdbql/functions/ulid",
+   "summary": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits.",
+   "summary_html": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits."
+  },
+  {
+   "name": "NANOID",
+   "href": "/docs/sdbql/functions/nanoid",
+   "summary": "Returns a new random id of URL-safe characters, 21 long unless you give another size.",
+   "summary_html": "Returns a new random id of URL-safe characters, 21 long unless you give another size."
+  },
+  {
+   "name": "IS_UUID",
+   "href": "/docs/sdbql/functions/is_uuid",
+   "summary": "Tells whether a value is text written as a UUID: 32 hexadecimal digits in five hyphenated groups.",
+   "summary_html": "Tells whether a value is text written as a UUID: 32 hexadecimal digits in five hyphenated groups."
+  },
+  {
+   "name": "RANDOM_TOKEN",
+   "href": "/docs/sdbql/functions/random_token",
+   "summary": "Returns a random string of length letters and digits, for codes, tokens and temporary passwords.",
+   "summary_html": "Returns a random string of <code>length</code> letters and digits, for codes, tokens and temporary passwords."
+  }
+ ],
+ "prev": {
+  "name": "ULID_TIMESTAMP",
+  "href": "/docs/sdbql/functions/ulid_timestamp"
+ },
+ "next": {
+  "name": "UUIDV5",
+  "href": "/docs/sdbql/functions/uuidv5"
+ }
+}

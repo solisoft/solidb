@@ -1,0 +1,75 @@
+name = "IS_NUMBER"
+category = "type"
+signature = "IS_NUMBER(value)"
+summary = "Returns true when the value is a number, integer or float, and false for anything else, numeric text included."
+aliases = ["IS_NUMERIC"]
+see_also = ["IS_INTEGER", "TO_NUMBER", "TYPENAME", "IS_STRING"]
+
+description = '''
+Returns `true` for any number: an integer, a float, a negative one, zero. Every other value gives `false`, and that includes text that holds a number, such as `"12"` or `"32.30"`.
+
+`IS_NUMERIC` is the same function under another name. Despite the name, it does not accept numeric text either. To know whether text reads as a number, compare it with what [[TO_NUMBER]] makes of it, or test it with [[REGEX_TEST]].
+
+Reach for it before arithmetic on a field whose type you do not trust: `+`, `*` and [[SUM]] quietly read text and `null` as numbers, so a check up front is the only way to see them.
+'''
+
+notes = '''
+- `IS_NUMERIC("12")` is `false`, unlike `is_numeric` in PHP or `ISNUMERIC` in SQL Server.
+- A timestamp in milliseconds is a number; an ISO 8601 date is text.
+- Exactly one argument: `IS_NUMBER()` fails with `IS_NUMBER requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test."
+
+[returns]
+type = "bool"
+desc = "`true` when `value` is a number."
+
+[[examples]]
+title = "Numbers, and things that look like numbers"
+query = '''
+FOR v IN [12, 2.5, -0.0, "12", true, null]
+  RETURN {v, is_number: IS_NUMBER(v), is_numeric: IS_NUMERIC(v)}
+'''
+result = '''
+[
+  {"is_number": true, "is_numeric": true, "v": 12},
+  {"is_number": true, "is_numeric": true, "v": 2.5},
+  {"is_number": true, "is_numeric": true, "v": -0.0},
+  {"is_number": false, "is_numeric": false, "v": "12"},
+  {"is_number": false, "is_numeric": false, "v": true},
+  {"is_number": false, "is_numeric": false, "v": null}
+]
+'''
+
+[[examples]]
+title = "A price stored as text"
+text = "Orders keep the same sum twice: `total` as a number and `amount` as decimal text."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o1"
+  RETURN {total: IS_NUMBER(o.total), amount: IS_NUMBER(o.amount)}
+'''
+result = '''
+[
+  {"amount": false, "total": true}
+]
+'''
+
+[[examples]]
+title = "Keep only the rows that hold a number"
+query = '''
+LET readings = [{t: 1, v: 20.5}, {t: 2, v: "n/a"}, {t: 3, v: null}, {t: 4, v: 21}]
+FOR r IN readings
+  FILTER IS_NUMBER(r.v)
+  RETURN r
+'''
+result = '''
+[
+  {"t": 1, "v": 20.5},
+  {"t": 4, "v": 21}
+]
+'''

@@ -1,0 +1,139 @@
+{
+ "name": "CAMEL_CASE",
+ "slug": "camel_case",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the words of a text joined with no separator, the first in lower case and the others capitalised: first_name becomes firstName.",
+ "summary_html": "Returns the words of a text joined with no separator, the first in lower case and the others capitalised: <code>first_name</code> becomes <code>firstName</code>.",
+ "signatures": [
+  {
+   "text": "CAMEL_CASE(text)",
+   "html": "<span class=\"sg-fn\">CAMEL_CASE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to convert: a name in another convention, a label, a phrase."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The words joined in camel case. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Cuts <code>text</code> into words and joins them with nothing in between. The first word is in lower case; each of the others has its first letter in upper case and the rest in lower case. It reads a name written in any style, <code>first_name</code>, <code>first-name</code>, <code>First Name</code> or <code>FirstName</code>, and returns <code>firstName</code>.</p>\n<p>A new word starts:</p>\n<ul><li>after any character that is neither a letter nor a digit, such as a space, a hyphen, an underscore, a dot or an apostrophe. These characters are dropped.</li><li>at a capital that follows a small letter or a digit: <code>fooBar</code> is <code>foo</code> and <code>bar</code>, <code>sha256Hash</code> is <code>sha256</code> and <code>hash</code>.</li><li>at the last capital of a run of capitals, when a small letter follows it: <code>HTTPServer</code> is <code>http</code> and <code>server</code>.</li></ul>\n<p>An acronym is a word like any other, so it loses its capitals: <code>HTTPServer</code> gives <code>httpServer</code> and <code>user_ID</code> gives <code>userId</code>. Letters with accents are letters, and they keep their accents.</p>\n<p>Use it to give the fields of a document the names a JSON API or a JavaScript client expects. With <a class=\"ref\" href=\"/docs/sdbql/functions/map_keys\"><code>MAP_KEYS</code></a> it renames every key of an object; for a few keys with names of your choice, <a class=\"ref\" href=\"/docs/sdbql/functions/rename_keys\"><code>RENAME_KEYS</code></a> takes a list. <a class=\"ref\" href=\"/docs/sdbql/functions/snake_case\"><code>SNAKE_CASE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/kebab_case\"><code>KEBAB_CASE</code></a> find the words the same way and join them differently.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. A text without any letter or digit, the empty text included, gives <code>\"\"</code>.</li><li>A value that is not text fails with <code>CAMEL_CASE: the argument must be text, not number</code>.</li><li>The first letter of the result is always in lower case. For PascalCase, capitalise it: <code>CAPITALIZE(CAMEL_CASE(\"order_line_item\"))</code> is <code>\"OrderLineItem\"</code>.</li><li>A word that starts with a digit has no letter to capitalise, so it runs into the word before it: <code>CAMEL_CASE(\"address_2\")</code> is <code>\"address2\"</code> and <code>CAMEL_CASE(\"version 2 1\")</code> is <code>\"version21\"</code>.</li><li>An apostrophe separates like any other punctuation: <code>\"don't stop\"</code> gives <code>\"donTStop\"</code>.</li><li>Accents are kept, on capitals too: <code>\"prix élevé\"</code> gives <code>\"prixÉlevé\"</code>. Remove them first with <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> for a name in ASCII.</li><li>Different texts give the same name: <code>\"first_name\"</code>, <code>\"First Name\"</code> and <code>\"FIRST-NAME\"</code> are all <code>\"firstName\"</code>. When <a class=\"ref\" href=\"/docs/sdbql/functions/map_keys\"><code>MAP_KEYS</code></a> gives two keys the same name, one value is lost; its page says which.</li><li>Only the top level of an object is renamed by <a class=\"ref\" href=\"/docs/sdbql/functions/map_keys\"><code>MAP_KEYS</code></a>: the keys of a nested object keep their names.</li></ul>",
+ "examples": [
+  {
+   "title": "A name in another convention",
+   "text_html": "",
+   "query": "RETURN CAMEL_CASE(\"http_server error-code\")",
+   "bind": [],
+   "result": "\"httpServerErrorCode\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Acronyms, digits, accents and punctuation",
+   "text_html": "<p>Acronyms lose their capitals, a digit stays with the letters before it, accents are kept, and punctuation only separates.</p>",
+   "query": "RETURN [\n  CAMEL_CASE(\"XMLHttpRequest\"),\n  CAMEL_CASE(\"user_ID\"),\n  CAMEL_CASE(\"sha256_hash\"),\n  CAMEL_CASE(\"prix élevé\"),\n  CAMEL_CASE(\"  don't stop.  \")\n]",
+   "bind": [],
+   "result": "[\"xmlHttpRequest\", \"userId\", \"sha256Hash\", \"prixÉlevé\", \"donTStop\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A payload with the key names a JavaScript client expects",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a> chooses the fields, <a class=\"ref\" href=\"/docs/sdbql/functions/map_keys\"><code>MAP_KEYS</code></a> renames each of them: <code>joined_at</code> becomes <code>joinedAt</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  LIMIT 2\n  RETURN MAP_KEYS(KEEP(c, \"name\", \"joined_at\", \"tier\"), k -> CAMEL_CASE(k))",
+   "bind": [],
+   "result": "[\n  {\"joinedAt\": \"2023-03-14T09:30:00Z\", \"name\": \"Ada Morel\", \"tier\": \"gold\"},\n  {\n    \"joinedAt\": \"2023-07-02T14:05:00Z\",\n    \"name\": \"Ben Okafor\",\n    \"tier\": \"silver\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "PascalCase, for a class or a type name",
+   "text_html": "",
+   "query": "RETURN CAPITALIZE(CAMEL_CASE(\"order_line_item\"))",
+   "bind": [],
+   "result": "\"OrderLineItem\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN CAMEL_CASE(42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CAMEL_CASE: the argument must be text, not number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SNAKE_CASE",
+   "href": "/docs/sdbql/functions/snake_case",
+   "summary": "Returns the words of a text in lower case, joined by underscores: firstName becomes first_name.",
+   "summary_html": "Returns the words of a text in lower case, joined by underscores: <code>firstName</code> becomes <code>first_name</code>."
+  },
+  {
+   "name": "KEBAB_CASE",
+   "href": "/docs/sdbql/functions/kebab_case",
+   "summary": "Returns the words of a text in lower case, joined by hyphens: firstName becomes first-name.",
+   "summary_html": "Returns the words of a text in lower case, joined by hyphens: <code>firstName</code> becomes <code>first-name</code>."
+  },
+  {
+   "name": "MAP_KEYS",
+   "href": "/docs/sdbql/functions/map_keys",
+   "summary": "Returns a copy of an object with each key renamed to the result of a function.",
+   "summary_html": "Returns a copy of an object with each key renamed to the result of a function."
+  },
+  {
+   "name": "CAPITALIZE",
+   "href": "/docs/sdbql/functions/capitalize",
+   "summary": "Returns the text with its first character in upper case.",
+   "summary_html": "Returns the text with its first character in upper case."
+  },
+  {
+   "name": "TITLE_CASE",
+   "href": "/docs/sdbql/functions/title_case",
+   "summary": "Returns the text with the first letter of every word in upper case and the rest in lower case.",
+   "summary_html": "Returns the text with the first letter of every word in upper case and the rest in lower case."
+  },
+  {
+   "name": "RENAME_KEYS",
+   "href": "/docs/sdbql/functions/rename_keys",
+   "summary": "Returns a copy of an object with some of its top-level keys renamed.",
+   "summary_html": "Returns a copy of an object with some of its top-level keys renamed."
+  }
+ ],
+ "prev": {
+  "name": "BYTE_LENGTH",
+  "href": "/docs/sdbql/functions/byte_length"
+ },
+ "next": {
+  "name": "CAPITALIZE",
+  "href": "/docs/sdbql/functions/capitalize"
+ }
+}

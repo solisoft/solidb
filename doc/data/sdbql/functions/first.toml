@@ -1,0 +1,119 @@
+name = "FIRST"
+category = "array"
+signature = "FIRST(array)"
+summary = "Returns the first member of an array, or the value on the first row of a group."
+forms = ["function", "aggregate"]
+see_also = ["LAST", "NTH", "TAKE", "ANY_VALUE", "ARG_MIN"]
+
+description = '''
+Returns the member at position 0 of `array`. An empty array has no first member and gives `null`; so does `null` in place of the array, which makes `FIRST` safe on an attribute that may be missing.
+
+Its most common use is to take the one row of a subquery. A subquery is always an array, even when it returns a single row: `FIRST(FOR … LIMIT 1 RETURN doc)` gives the document itself, or `null` when nothing matched.
+
+As an aggregate, `COLLECT … AGGREGATE x = FIRST(expr)` keeps the value of `expr` on the first row of each group, `null` included. The first row is the first one that reaches `COLLECT`: reading a collection, that is the order of the keys, not the order of a date field. A `SORT` cannot be written before `COLLECT`, so to choose the order, loop over a sorted subquery, or let [[ARG_MIN]] pick the row with the smallest value of another field. See [[collect]].
+'''
+
+notes = '''
+- `FIRST(array)` and `array[0]` give the same member. The bracket syntax is described in [[values]].
+- A text, a number or an object fails with `FIRST: argument must be an array`. For the first character of a text, use [[LEFT]].
+- `null` comes back in three cases: `array` is `null`, it is empty, or its first member is `null`. [[LENGTH]] tells them apart.
+- The aggregate keeps a `null` when the first row holds one. [[ANY_VALUE]] keeps the first value that is not `null`.
+- The aggregate takes one argument and no `ORDER BY`: `FIRST(o.total ORDER BY o.placed_at)` is refused with `The aggregate FIRST takes no ORDER BY (ARRAY_AGG, COLLECT_LIST and STRING_AGG do)`.
+- There is no window form: `FIRST(x) OVER (…)` fails with `Unknown window function: FIRST`. Use [[FIRST_VALUE]].
+- The aggregate form exists since 3.2.0.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[returns]
+type = "any"
+desc = "The first member, or `null` when `array` is `null` or empty. As an aggregate, the value on the group's first row."
+
+[[examples]]
+title = "The first member, and what an empty array gives"
+query = '''
+RETURN [FIRST([5, 1, 9]), FIRST([]), FIRST(null)]
+'''
+result = '''
+[5, null, null]
+'''
+
+[[examples]]
+title = "One document out of a subquery"
+text = "The latest order of each customer. Without `FIRST`, `latest` would be an array of one order. Farid has none: `FIRST` gives `null`, and reading an attribute of `null` gives `null`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  LET latest = FIRST(
+    FOR o IN orders FILTER o.customer == c._key SORT o.placed_at DESC LIMIT 1 RETURN o
+  )
+  RETURN { name: c.name, latest: latest._key, total: latest.total }
+'''
+result = '''
+[
+  {"latest": "o9", "name": "Ada Morel", "total": 0.1},
+  {"latest": "o10", "name": "Ben Okafor", "total": 0.2},
+  {"latest": "o5", "name": "Chloé Lefèvre", "total": 47.6},
+  {"latest": "o6", "name": "Dmitri Petrov", "total": 8.9},
+  {"latest": "o8", "name": "Emma Schmidt", "total": 9.5},
+  {"latest": null, "name": "Farid Haddad", "total": null}
+]
+'''
+
+[[examples]]
+title = "As an aggregate, the first row is the first one read"
+text = "Orders are read in key order, and `\"o10\"` sorts before `\"o3\"`: for Ben, `FIRST` is not his earliest order. `ARG_MIN` picks the order with the smallest `placed_at`."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE first = FIRST(o._key), earliest = ARG_MIN(o._key, o.placed_at)
+  SORT customer
+  RETURN { customer, first, earliest }
+'''
+result = '''
+[
+  {"customer": "ada", "earliest": "o1", "first": "o1"},
+  {"customer": "ben", "earliest": "o3", "first": "o10"},
+  {"customer": "chloe", "earliest": "o4", "first": "o4"},
+  {"customer": "dmitri", "earliest": "o6", "first": "o6"},
+  {"customer": "emma", "earliest": "o7", "first": "o7"}
+]
+'''
+
+[[examples]]
+title = "Sort first, then group"
+text = "Looping over a sorted subquery gives `FIRST` and `LAST` the order you chose: the status of each customer's first and latest order."
+query = '''
+FOR o IN (FOR x IN orders SORT x.placed_at RETURN x)
+  COLLECT customer = o.customer
+  AGGREGATE first_status = FIRST(o.status), latest_status = LAST(o.status)
+  SORT customer
+  RETURN { customer, first_status, latest_status }
+'''
+result = '''
+[
+  {"customer": "ada", "first_status": "paid", "latest_status": "paid"},
+  {"customer": "ben", "first_status": "paid", "latest_status": "paid"},
+  {
+    "customer": "chloe",
+    "first_status": "cancelled",
+    "latest_status": "paid"
+  },
+  {
+    "customer": "dmitri",
+    "first_status": "pending",
+    "latest_status": "pending"
+  },
+  {"customer": "emma", "first_status": "paid", "latest_status": "shipped"}
+]
+'''
+
+[[examples]]
+title = "A text is not an array"
+query = '''
+RETURN FIRST("abc")
+'''
+error = "Query execution error: FIRST: argument must be an array"

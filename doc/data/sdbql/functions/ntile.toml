@@ -1,0 +1,104 @@
+name = "NTILE"
+category = "window"
+signature = "NTILE(buckets) OVER (PARTITION BY …? ORDER BY …)"
+summary = "Splits each partition into `buckets` groups of nearly equal size, in window order, and returns the group number of each row."
+forms = ["window"]
+see_also = ["CUME_DIST", "PERCENT_RANK", "ROW_NUMBER", "WIDTH_BUCKET"]
+
+description = '''
+`NTILE(4) OVER (ORDER BY …)` cuts the rows of each partition, taken in window order, into 4 runs and numbers them `1` to `4`: quartiles. `NTILE(10)` gives deciles, `NTILE(100)` percentiles of rank.
+
+The groups hold the same number of rows when the rows divide evenly. When they do not, the sizes differ by one at most and the first groups are the larger ones: 10 rows in 4 groups make groups of 3, 3, 2 and 2. With more groups than rows, each row gets its own group and the last numbers are not used.
+
+`NTILE` counts rows, not values: two rows with the same `ORDER BY` value can fall into two groups. To bucket by value, use [[WIDTH_BUCKET]] (equal ranges of the value) or [[CUME_DIST]] (the share of rows at or below a value, ties together). See [[window-functions]].
+'''
+
+notes = '''
+- `buckets` is read once per partition, on its first row in window order, not on every row. A constant or a bind variable is what you want; an expression of the row gives a number that depends on which row comes first.
+- `buckets` must be a positive whole number: `NTILE(0)`, `NTILE()` and `NTILE(null)` fail with `NTILE: bucket count must be a positive integer`, `NTILE(2.5)` and `NTILE("2")` with `NTILE: argument 1 must be an integer`.
+- `NTILE` exists only with `OVER`: `RETURN NTILE(4)` fails with `Unknown function: NTILE`. A frame is ignored.
+- Without `ORDER BY`, the rows are cut in the order they come.
+'''
+
+[[params]]
+name = "buckets"
+type = "number"
+desc = "How many groups to make. A positive whole number, constant across the partition."
+
+[returns]
+type = "number"
+desc = "The row's group, from `1` to `buckets`."
+
+[[examples]]
+title = "Orders in quartiles by total"
+text = "Ten orders in four groups: 3, 3, 2 and 2 rows. In three groups: 4, 3 and 3."
+query = '''
+FOR o IN orders
+  SORT o.total DESC
+  RETURN {
+    order: o._key,
+    total: o.total,
+    quartile: NTILE(4) OVER (ORDER BY o.total DESC),
+    third: NTILE(3) OVER (ORDER BY o.total DESC)
+  }
+'''
+result = '''
+[
+  {"order": "o5", "quartile": 1, "third": 1, "total": 47.6},
+  {"order": "o1", "quartile": 1, "third": 1, "total": 32.3},
+  {"order": "o7", "quartile": 1, "third": 1, "total": 25.8},
+  {"order": "o3", "quartile": 2, "third": 1, "total": 21.4},
+  {"order": "o4", "quartile": 2, "third": 2, "total": 16.5},
+  {"order": "o2", "quartile": 2, "third": 2, "total": 14.0},
+  {"order": "o8", "quartile": 3, "third": 2, "total": 9.5},
+  {"order": "o6", "quartile": 3, "third": 3, "total": 8.9},
+  {"order": "o10", "quartile": 4, "third": 3, "total": 0.2},
+  {"order": "o9", "quartile": 4, "third": 3, "total": 0.1}
+]
+'''
+
+[[examples]]
+title = "More groups than rows"
+text = "Six customers in twenty groups: each customer gets a group of their own, 1 to 6."
+query = '''
+FOR c IN customers
+  SORT c.age
+  RETURN { name: c.name, age: c.age, group: NTILE(20) OVER (ORDER BY c.age) }
+'''
+result = '''
+[
+  {"age": 23, "group": 1, "name": "Emma Schmidt"},
+  {"age": 29, "group": 2, "name": "Chloé Lefèvre"},
+  {"age": 34, "group": 3, "name": "Ada Morel"},
+  {"age": 38, "group": 4, "name": "Farid Haddad"},
+  {"age": 41, "group": 5, "name": "Ben Okafor"},
+  {"age": 52, "group": 6, "name": "Dmitri Petrov"}
+]
+'''
+
+[[examples]]
+title = "The number of groups from a bind variable"
+query = '''
+FOR c IN customers
+  SORT c.age
+  RETURN { name: c.name, half: NTILE(@halves) OVER (ORDER BY c.age) }
+'''
+bind = '{"halves": 2}'
+result = '''
+[
+  {"half": 1, "name": "Emma Schmidt"},
+  {"half": 1, "name": "Chloé Lefèvre"},
+  {"half": 1, "name": "Ada Morel"},
+  {"half": 2, "name": "Farid Haddad"},
+  {"half": 2, "name": "Ben Okafor"},
+  {"half": 2, "name": "Dmitri Petrov"}
+]
+'''
+
+[[examples]]
+title = "Zero groups"
+query = '''
+FOR c IN customers
+  RETURN NTILE(0) OVER (ORDER BY c.age)
+'''
+error = "Query execution error: NTILE: bucket count must be a positive integer"

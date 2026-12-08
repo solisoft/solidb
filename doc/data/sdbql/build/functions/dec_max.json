@@ -1,0 +1,138 @@
+{
+ "name": "DEC_MAX",
+ "slug": "dec_max",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns the largest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+ "summary_html": "Returns the largest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "DEC_MAX(values)",
+   "html": "<span class=\"sg-fn\">DEC_MAX</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimals to compare: text such as <code>\"19.90\"</code>, integers, <code>null</code>. In the aggregate form, an expression evaluated on each row instead, such as <code>o.amount</code>."
+  }
+ ],
+ "returns": {
+  "type": "string | number | null",
+  "desc_html": "The largest value, as it was given: text stays text, an integer stays a number. <code>null</code> when <code>values</code> is <code>null</code> or holds no decimal."
+ },
+ "description_html": "<p>Returns the value of <code>values</code> whose decimal is the largest. The values are decimals written as text (<code>\"19.90\"</code>) or integers, and they are compared as numbers: <code>\"100.00\"</code> is larger than <code>\"9.00\"</code>.</p>\n<p>The winner comes back exactly as it was given. <code>\"100.00\"</code> stays <code>\"100.00\"</code>, with its zeros, and an integer stays a number. <code>null</code> values are skipped; an array that is empty or holds only <code>null</code> gives <code>null</code>.</p>\n<p><code>DEC_MAX</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>DEC_MAX(array)</code>, on a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE largest = DEC_MAX(o.amount)</code>, the largest value over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/max\"><code>MAX</code></a> accepts text too, but compares it character by character: for <code>MAX</code>, <code>\"9.00\"</code> is larger than <code>\"100.00\"</code> because <code>9</code> comes after <code>1</code>. On the sample orders <code>MAX</code> answers <code>\"9.50\"</code> where the largest amount is <code>\"47.60\"</code>. Use <code>DEC_MAX</code> for every amount kept as decimal text.</p>",
+ "notes_html": "<ul><li>The function form takes an array or <code>null</code>: <code>DEC_MAX(null)</code> is <code>null</code>, and anything else fails with <code>DEC_MAX: expects an array, not …</code>.</li><li>A value that is not a decimal fails the query instead of being skipped: a float (<code>32.3 is a float, which holds no exact decimal</code>), a boolean, text such as <code>\"n/a\"</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li>Of equal decimals written differently, such as <code>\"1.0\"</code> and <code>\"1.00\"</code>, the first one met is returned.</li><li>The result is not rewritten: text given with spaces around it comes back with them. Pass it to <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> for a fixed number of decimals.</li><li>The aggregate takes one argument: <code>DEC_MAX(o.amount, 2)</code> is refused with <code>The aggregate DEC_MAX takes one argument</code>.</li><li>There is no window form: <code>DEC_MAX(o.amount) OVER (…)</code> fails with <code>Unknown window function: DEC_MAX</code>.</li><li><code>DEC_MAX</code> returns the value, not the row it came from. For the largest orders themselves, use <code>SORT DEC_KEY(o.amount) DESC</code> with a <a href=\"/docs/sdbql/limit\">LIMIT</a>. See <a class=\"ref\" href=\"/docs/sdbql/functions/dec_key\"><code>DEC_KEY</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "The largest of an array, as a decimal and as text",
+   "text_html": "<p><code>MAX</code> compares the characters and picks <code>\"9.00\"</code>.</p>",
+   "query": "LET prices = [\"9.00\", \"100.00\", \"25.5\", null]\nRETURN { dec_max: DEC_MAX(prices), max: MAX(prices) }",
+   "bind": [],
+   "result": "{\"dec_max\": \"100.00\", \"max\": \"9.00\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The largest order of each store",
+   "text_html": "<p>As an aggregate, next to <code>MAX</code> on the same text. Berlin sold for 25.80 and for 9.50: in text order <code>\"9.50\"</code> comes last.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE largest = DEC_MAX(o.amount), text_max = MAX(o.amount)\n  SORT store\n  RETURN { store, largest, text_max }",
+   "bind": [],
+   "result": "[\n  {\"largest\": \"25.80\", \"store\": \"berlin\", \"text_max\": \"9.50\"},\n  {\"largest\": \"32.30\", \"store\": \"lyon\", \"text_max\": \"32.30\"},\n  {\"largest\": \"8.90\", \"store\": \"madrid\", \"text_max\": \"8.90\"},\n  {\"largest\": \"47.60\", \"store\": \"paris\", \"text_max\": \"47.60\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The largest order of all, from a subquery",
+   "text_html": "",
+   "query": "RETURN {\n  dec_max: DEC_MAX(FOR o IN orders RETURN o.amount),\n  max: MAX(FOR o IN orders RETURN o.amount)\n}",
+   "bind": [],
+   "result": "{\"dec_max\": \"47.60\", \"max\": \"9.50\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The value comes back as it was given",
+   "text_html": "<p>The first of two equal decimals, an integer as a number, and <code>null</code> when there is nothing to compare.</p>",
+   "query": "RETURN [DEC_MAX([\"1.0\", \"1.00\", 1]), DEC_MAX([3, \"2.50\", 7]), DEC_MAX([null]), DEC_MAX([])]",
+   "bind": [],
+   "result": "[\"1.0\", 7, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A field stored as a float",
+   "text_html": "<p><code>total</code> is a number in the sample orders. For numbers, use <a class=\"ref\" href=\"/docs/sdbql/functions/max\"><code>MAX</code></a>.</p>",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE largest = DEC_MAX(o.total)\n  RETURN largest",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_MAX: 32.3 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(32.3) to take the float's shortest form",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_MIN",
+   "href": "/docs/sdbql/functions/dec_min",
+   "summary": "Returns the smallest of decimals written as text, compared as numbers: of an array or of the rows of a group.",
+   "summary_html": "Returns the smallest of decimals written as text, compared as numbers: of an array or of the rows of a group."
+  },
+  {
+   "name": "MAX",
+   "href": "/docs/sdbql/functions/max",
+   "summary": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers."
+  },
+  {
+   "name": "DEC_CMP",
+   "href": "/docs/sdbql/functions/dec_cmp",
+   "summary": "Compares two decimals written as text by value and returns -1, 0 or 1.",
+   "summary_html": "Compares two decimals written as text by value and returns -1, 0 or 1."
+  },
+  {
+   "name": "DEC_KEY",
+   "href": "/docs/sdbql/functions/dec_key",
+   "summary": "Returns a text key that sorts the way the decimal does, for SORT, range filters and indexes.",
+   "summary_html": "Returns a text key that sorts the way the decimal does, for SORT, range filters and indexes."
+  },
+  {
+   "name": "DEC_SUM",
+   "href": "/docs/sdbql/functions/dec_sum",
+   "summary": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+   "summary_html": "Adds up decimals written as text, exactly: the members of an array or the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "DEC_KEY",
+  "href": "/docs/sdbql/functions/dec_key"
+ },
+ "next": {
+  "name": "DEC_MIN",
+  "href": "/docs/sdbql/functions/dec_min"
+ }
+}

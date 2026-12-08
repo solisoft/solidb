@@ -1,0 +1,113 @@
+{
+ "name": "TO_ARRAY",
+ "slug": "to_array",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Wraps a value in an array: null gives an empty array, an array comes back as it is, an object gives its values.",
+ "summary_html": "Wraps a value in an array: null gives an empty array, an array comes back as it is, an object gives its values.",
+ "signatures": [
+  {
+   "text": "TO_ARRAY(value)",
+   "html": "<span class=\"sg-fn\">TO_ARRAY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "TO_LIST"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to convert."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The value as an array. Never <code>null</code>: <code>null</code> gives <code>[]</code>."
+ },
+ "description_html": "<p>Returns an array for every input:</p>\n<table><thead><tr><th><code>value</code></th><th>Result</th></tr></thead><tbody><tr><td><code>null</code></td><td><code>[]</code></td></tr><tr><td>an array</td><td>itself, unchanged (not flattened)</td></tr><tr><td>an object</td><td>the values of its attributes, in alphabetical order of the names: <code>{b: 2, a: 1}</code> gives <code>[1, 2]</code></td></tr><tr><td>anything else: a number, a boolean, text</td><td>a one-element array: <code>5</code> gives <code>[5]</code>, <code>\"\"</code> gives <code>[\"\"]</code></td></tr></tbody></table>\n<p>Reach for it on a field that holds sometimes a list, sometimes a single value, sometimes nothing: <code>FOR t IN TO_ARRAY(doc.tags)</code> runs over all three without a test, and <code>LENGTH(TO_ARRAY(doc.tags))</code> counts <code>0</code> for a missing list.</p>",
+ "notes_html": "<ul><li>Text is not split: <code>TO_ARRAY(\"a,b\")</code> is <code>[\"a,b\"]</code>. Use <a class=\"ref\" href=\"/docs/sdbql/functions/split\"><code>SPLIT</code></a> for that.</li><li>The values of an object lose their names. Use <a class=\"ref\" href=\"/docs/sdbql/functions/entries\"><code>ENTRIES</code></a> to keep them.</li><li>Exactly one argument: <code>TO_ARRAY()</code> fails with <code>TO_ARRAY requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "What each kind of value becomes",
+   "text_html": "",
+   "query": "FOR v IN [null, 5, \"a,b\", \"\", true, [1, [2]], {}, {b: 2, a: 1}]\n  RETURN {v, array: TO_ARRAY(v)}",
+   "bind": [],
+   "result": "[\n  {\"array\": [], \"v\": null},\n  {\"array\": [5], \"v\": 5},\n  {\"array\": [\"a,b\"], \"v\": \"a,b\"},\n  {\"array\": [\"\"], \"v\": \"\"},\n  {\"array\": [true], \"v\": true},\n  {\"array\": [1, [2]], \"v\": [1, [2]]},\n  {\"array\": [], \"v\": {}},\n  {\"array\": [1, 2], \"v\": {\"a\": 1, \"b\": 2}}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Count tags, missing ones included",
+   "text_html": "<p>Farid's <code>tags</code> is <code>null</code> and Dmitri's is <code>[]</code>; both count zero.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN {customer: c._key, tags: LENGTH(TO_ARRAY(c.tags))}",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"tags\": 2},\n  {\"customer\": \"ben\", \"tags\": 1},\n  {\"customer\": \"chloe\", \"tags\": 1},\n  {\"customer\": \"dmitri\", \"tags\": 0},\n  {\"customer\": \"emma\", \"tags\": 2},\n  {\"customer\": \"farid\", \"tags\": 0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Iterate over a single value or a list",
+   "text_html": "",
+   "query": "LET rows = [{sku: \"dune\", tag: \"classic\"}, {sku: \"hobbit\", tag: [\"classic\", \"dragon\"]}, {sku: \"gene\", tag: null}]\nFOR r IN rows\n  FOR t IN TO_LIST(r.tag)\n    RETURN {sku: r.sku, tag: t}",
+   "bind": [],
+   "result": "[\n  {\"sku\": \"dune\", \"tag\": \"classic\"},\n  {\"sku\": \"hobbit\", \"tag\": \"classic\"},\n  {\"sku\": \"hobbit\", \"tag\": \"dragon\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_ARRAY",
+   "href": "/docs/sdbql/functions/is_array",
+   "summary": "Returns true when the value is an array, empty or not.",
+   "summary_html": "Returns true when the value is an array, empty or not."
+  },
+  {
+   "name": "VALUES",
+   "href": "/docs/sdbql/functions/values",
+   "summary": "Returns the top-level values of an object, as an array.",
+   "summary_html": "Returns the top-level values of an object, as an array."
+  },
+  {
+   "name": "SPLIT",
+   "href": "/docs/sdbql/functions/split",
+   "summary": "Cuts text at every occurrence of a separator and returns the parts as an array.",
+   "summary_html": "Cuts text at every occurrence of a separator and returns the parts as an array."
+  },
+  {
+   "name": "FLATTEN",
+   "href": "/docs/sdbql/functions/flatten",
+   "summary": "Replaces the arrays inside an array by their members, down to a given depth.",
+   "summary_html": "Replaces the arrays inside an array by their members, down to a given depth."
+  },
+  {
+   "name": "LENGTH",
+   "href": "/docs/sdbql/functions/length",
+   "summary": "Counts the members of an array, the attributes of an object or the characters of a text.",
+   "summary_html": "Counts the members of an array, the attributes of an object or the characters of a text."
+  }
+ ],
+ "prev": {
+  "name": "IS_STRING",
+  "href": "/docs/sdbql/functions/is_string"
+ },
+ "next": {
+  "name": "TO_BOOL",
+  "href": "/docs/sdbql/functions/to_bool"
+ }
+}

@@ -1,0 +1,136 @@
+{
+ "name": "CONTAINS_ARRAY",
+ "slug": "contains_array",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether one member of an array equals a value.",
+ "summary_html": "Tells whether one member of an array equals a value.",
+ "signatures": [
+  {
+   "text": "CONTAINS_ARRAY(array, value)",
+   "html": "<span class=\"sg-fn\">CONTAINS_ARRAY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to look in."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to look for. Compared as a whole with each member."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> or <code>false</code>. <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when one member of <code>array</code> equals <code>value</code>, and <code>false</code> when none does. A <code>null</code> array gives <code>null</code>.</p>\n<p>The name reads \"<code>CONTAINS</code>, for an array\", not \"contains an array\". <a class=\"ref\" href=\"/docs/sdbql/functions/contains\"><code>CONTAINS</code></a> does the same when its first argument is an array, but searches for a piece of text when its first argument is a text. <code>CONTAINS_ARRAY</code> never searches text: given a text, it fails. Use it when the first argument must be an array and anything else is a mistake you want to hear about.</p>\n<p>Among its neighbours, <a class=\"ref\" href=\"/docs/sdbql/functions/position\"><code>POSITION</code></a> gives the same <code>true</code> or <code>false</code> but fails on a <code>null</code> array, and can return the position instead; <a class=\"ref\" href=\"/docs/sdbql/functions/index_of\"><code>INDEX_OF</code></a> returns the position only. The <code>IN</code> operator, <code>value IN array</code>, is the shortest spelling and answers <code>false</code> for a <code>null</code> array; see <a href=\"/docs/sdbql/operators\">Operators</a>.</p>",
+ "notes_html": "<ul><li>The comparison is on whole members, with their type: <code>CONTAINS_ARRAY([\"ab\"], \"a\")</code> is <code>false</code>, and <code>2</code> does not equal <code>\"2\"</code>. <code>1</code> equals <code>1.0</code>. Objects and arrays are equal when their contents are, and <code>null</code> can be looked for.</li><li>It does not test whether the members of one array are all in another: <code>CONTAINS_ARRAY([1, 2], [1])</code> looks for a member that is the array <code>[1]</code> and answers <code>false</code>. For that, write <code>[1] ALL IN [1, 2]</code>, or compare with <a class=\"ref\" href=\"/docs/sdbql/functions/intersection\"><code>INTERSECTION</code></a>.</li><li><code>null</code> for <code>array</code> gives <code>null</code>, not <code>false</code>. A <a href=\"/docs/sdbql/filter\">FILTER</a> drops a <code>null</code> row, but <code>NOT CONTAINS_ARRAY(…)</code> keeps it: <code>NOT null</code> is <code>true</code>. <code>FILTER CONTAINS_ARRAY(doc.tags, \"vip\") == false</code> drops it again, since <code>null == false</code> is <code>false</code>.</li><li>A text, a number or an object as first argument fails with <code>CONTAINS: first argument must be an array</code>. The message names <code>CONTAINS</code>, whichever name was called.</li><li>Arguments after the second are ignored: there is no <code>returnIndex</code> here.</li><li>The array is read from the start, one member at a time.</li></ul>",
+ "examples": [
+  {
+   "title": "Is the value a member",
+   "text_html": "",
+   "query": "RETURN [CONTAINS_ARRAY([1, 2, 3], 2), CONTAINS_ARRAY([1, 2, 3], 9), CONTAINS_ARRAY([], 1)]",
+   "bind": [],
+   "result": "[true, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Who is tagged vip, next to the IN operator",
+   "text_html": "<p>Farid's <code>tags</code> is <code>null</code>: the function answers <code>null</code>, the operator <code>false</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, vip: CONTAINS_ARRAY(c.tags, \"vip\"), in_operator: \"vip\" IN c.tags }",
+   "bind": [],
+   "result": "[\n  {\"in_operator\": true, \"name\": \"Ada Morel\", \"vip\": true},\n  {\"in_operator\": false, \"name\": \"Ben Okafor\", \"vip\": false},\n  {\"in_operator\": true, \"name\": \"Chloé Lefèvre\", \"vip\": true},\n  {\"in_operator\": false, \"name\": \"Dmitri Petrov\", \"vip\": false},\n  {\"in_operator\": false, \"name\": \"Emma Schmidt\", \"vip\": false},\n  {\"in_operator\": false, \"name\": \"Farid Haddad\", \"vip\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Customers without the vip tag",
+   "text_html": "<p>Farid is listed: <code>NOT null</code> is <code>true</code>. Written as <code>CONTAINS_ARRAY(c.tags, \"vip\") == false</code>, the filter would leave him out.</p>",
+   "query": "FOR c IN customers\n  FILTER NOT CONTAINS_ARRAY(c.tags, \"vip\")\n  SORT c._key\n  RETURN c.name",
+   "bind": [],
+   "result": "[\"Ben Okafor\", \"Dmitri Petrov\", \"Emma Schmidt\", \"Farid Haddad\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Whole members, not parts of them",
+   "text_html": "<p>Part of a text is not a member, a text is not a number, and the last call looks for a member that is itself the array <code>[1]</code>.</p>",
+   "query": "RETURN [\n  CONTAINS_ARRAY([\"ab\", \"cd\"], \"a\"),\n  CONTAINS_ARRAY([1, 2], \"2\"),\n  CONTAINS_ARRAY([[1, 2], [3]], [1, 2]),\n  CONTAINS_ARRAY([1, 2], [1])\n]",
+   "bind": [],
+   "result": "[false, false, true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A text is refused",
+   "text_html": "<p><code>CONTAINS(\"hello\", \"ell\")</code> would search the text and answer <code>true</code>.</p>",
+   "query": "RETURN CONTAINS_ARRAY(\"hello\", \"ell\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CONTAINS: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CONTAINS",
+   "href": "/docs/sdbql/functions/contains",
+   "summary": "Tells whether a text holds another text, or an array holds a value.",
+   "summary_html": "Tells whether a text holds another text, or an array holds a value."
+  },
+  {
+   "name": "POSITION",
+   "href": "/docs/sdbql/functions/position",
+   "summary": "Tells whether an array holds a value, or returns the position of that value when asked.",
+   "summary_html": "Tells whether an array holds a value, or returns the position of that value when asked."
+  },
+  {
+   "name": "INDEX_OF",
+   "href": "/docs/sdbql/functions/index_of",
+   "summary": "Returns the position of the first member of an array that equals a value, or -1 when there is none.",
+   "summary_html": "Returns the position of the first member of an array that equals a value, or -1 when there is none."
+  },
+  {
+   "name": "INTERSECTION",
+   "href": "/docs/sdbql/functions/intersection",
+   "summary": "Returns the values that every one of several arrays holds.",
+   "summary_html": "Returns the values that every one of several arrays holds."
+  }
+ ],
+ "prev": {
+  "name": "CONTAINS_ANY",
+  "href": "/docs/sdbql/functions/contains_any"
+ },
+ "next": {
+  "name": "DROP",
+  "href": "/docs/sdbql/functions/drop"
+ }
+}

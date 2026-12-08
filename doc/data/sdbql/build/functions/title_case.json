@@ -1,0 +1,129 @@
+{
+ "name": "TITLE_CASE",
+ "slug": "title_case",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the text with the first letter of every word in upper case and the rest in lower case.",
+ "summary_html": "Returns the text with the first letter of every word in upper case and the rest in lower case.",
+ "signatures": [
+  {
+   "text": "TITLE_CASE(text)",
+   "html": "<span class=\"sg-fn\">TITLE_CASE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "INITCAP"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to convert."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text in title case. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Puts the first character of each word in upper case and every other character in lower case. A word is a run of characters between spaces, tabs or line breaks. The whitespace itself is copied as it is: two spaces stay two spaces, a tab stays a tab.</p>\n<p>Use it to tidy names and labels typed in any case: <code>\"aDA mOREL\"</code> becomes <code>\"Ada Morel\"</code>. To capitalise the first word only and leave the rest alone, use <a class=\"ref\" href=\"/docs/sdbql/functions/capitalize\"><code>CAPITALIZE</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. An empty string gives an empty string.</li><li>A number, a boolean, an array or an object fails with <code>TITLE_CASE requires a string argument</code>, under either name.</li><li>Only whitespace separates words. A hyphen or an apostrophe does not: <code>\"jean-luc o'neill\"</code> gives <code>\"Jean-luc O'neill\"</code>.</li><li>Every word is capitalised, small words included: <code>\"a wizard of earthsea\"</code> gives <code>\"A Wizard Of Earthsea\"</code>. The function knows no language rules.</li><li>Capitals inside a word are lowered: <code>\"iPhone\"</code> gives <code>\"Iphone\"</code> and <code>\"NASA\"</code> gives <code>\"Nasa\"</code>.</li><li><code>INITCAP</code> is the name PostgreSQL and Oracle give this function. There, any character that is not a letter or a digit starts a new word, so <code>initcap('jean-luc')</code> is <code>Jean-Luc</code>; here it is <code>Jean-luc</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Capitalise every word",
+   "text_html": "",
+   "query": "RETURN TITLE_CASE(\"the selfish gene\")",
+   "bind": [],
+   "result": "\"The Selfish Gene\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Genres as headings",
+   "text_html": "",
+   "query": "FOR b IN books\n  COLLECT genre = TITLE_CASE(b.genre) WITH COUNT INTO books\n  RETURN { genre, books }",
+   "bind": [],
+   "result": "[\n  {\"books\": 2, \"genre\": \"Fantasy\"},\n  {\"books\": 2, \"genre\": \"History\"},\n  {\"books\": 2, \"genre\": \"Science\"},\n  {\"books\": 2, \"genre\": \"Science Fiction\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Tidy a name typed in any case",
+   "text_html": "<p>The two spaces between the words are kept.</p>",
+   "query": "RETURN [TITLE_CASE(\"aDA mOREL\"), TITLE_CASE(\"CHLOÉ  LEFÈVRE\")]",
+   "bind": [],
+   "result": "[\"Ada Morel\", \"Chloé  Lefèvre\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Hyphens, apostrophes and small words",
+   "text_html": "<p>Only whitespace starts a new word, and no word is too small to be capitalised.</p>",
+   "query": "RETURN [\n  TITLE_CASE(\"jean-luc o'neill\"),\n  TITLE_CASE(\"a wizard of earthsea\"),\n  TITLE_CASE(\"iPhone and NASA\")\n]",
+   "bind": [],
+   "result": "[\"Jean-luc O'neill\", \"A Wizard Of Earthsea\", \"Iphone And Nasa\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN INITCAP(42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: TITLE_CASE requires a string argument",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CAPITALIZE",
+   "href": "/docs/sdbql/functions/capitalize",
+   "summary": "Returns the text with its first character in upper case.",
+   "summary_html": "Returns the text with its first character in upper case."
+  },
+  {
+   "name": "UPPER",
+   "href": "/docs/sdbql/functions/upper",
+   "summary": "Returns the text with every letter in upper case.",
+   "summary_html": "Returns the text with every letter in upper case."
+  },
+  {
+   "name": "LOWER",
+   "href": "/docs/sdbql/functions/lower",
+   "summary": "Returns the text with every letter in lower case.",
+   "summary_html": "Returns the text with every letter in lower case."
+  },
+  {
+   "name": "WORD_COUNT",
+   "href": "/docs/sdbql/functions/word_count",
+   "summary": "Returns the number of words in a text, counting what stands between whitespace.",
+   "summary_html": "Returns the number of words in a text, counting what stands between whitespace."
+  }
+ ],
+ "prev": {
+  "name": "TEXT_CHUNK",
+  "href": "/docs/sdbql/functions/text_chunk"
+ },
+ "next": {
+  "name": "TRIM",
+  "href": "/docs/sdbql/functions/trim"
+ }
+}

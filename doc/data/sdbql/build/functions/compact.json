@@ -1,0 +1,153 @@
+{
+ "name": "COMPACT",
+ "slug": "compact",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns an array without its null members, or an object without its null attributes.",
+ "summary_html": "Returns an array without its null members, or an object without its null attributes.",
+ "signatures": [
+  {
+   "text": "COMPACT(value, recursive?)",
+   "html": "<span class=\"sg-fn\">COMPACT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"recursive\">recursive</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "array | object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array or object to clean."
+  },
+  {
+   "name": "recursive",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to clean nested arrays and objects as well, at every depth."
+  }
+ ],
+ "returns": {
+  "type": "array | object | null",
+  "desc_html": "A new array or object without its <code>null</code> entries. <code>null</code> when <code>value</code> is <code>null</code>."
+ },
+ "description_html": "<p>Given an array, returns a new array with the <code>null</code> members taken out and the others in their original order. Given an object, returns a new object without the attributes whose value is <code>null</code>.</p>\n<p>Only <code>null</code> goes. <code>0</code>, <code>false</code>, <code>\"\"</code>, <code>[]</code> and <code>{}</code> are values and stay where they are.</p>\n<p>By default only the top level is cleaned: a <code>null</code> inside a nested array or object is left alone. With <code>recursive</code> set, every level is cleaned. A nested array or object that ends up empty is kept, as <code>[]</code> or <code>{}</code>.</p>\n<p>Use it before aggregating a list that has gaps, or to build an object for output or for an <a href=\"/docs/sdbql/insert\">INSERT</a> without attributes that carry nothing.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>value</code> gives <code>null</code>. A text, a number or a boolean fails with <code>COMPACT: expects an array or an object, not string</code> (or <code>number</code>, <code>bool</code>).</li><li><code>recursive</code> is read as a truth value: <code>true</code>, a number other than <code>0</code> and a text that is not empty all set it.</li><li>To treat blank text as missing as well, turn it into <code>null</code> first with <a class=\"ref\" href=\"/docs/sdbql/functions/blank_to_null\"><code>BLANK_TO_NULL</code></a>. To remove a value other than <code>null</code>, use <a class=\"ref\" href=\"/docs/sdbql/functions/remove_value\"><code>REMOVE_VALUE</code></a>.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/length\"><code>LENGTH</code></a> counts <code>null</code> members; <code>LENGTH(COMPACT(array))</code> counts the ones that hold something.</li><li>The recursive form goes at most 256 levels deep; past that the query fails with <code>COMPACT: nested more than 256 levels</code>.</li><li>It takes one or two arguments: <code>COMPACT requires 1-2 arguments: array or object, [recursive]</code>.</li><li>Unlike the <code>compact</code> of some libraries, it does not remove <code>false</code>, <code>0</code> or empty text.</li></ul>",
+ "examples": [
+  {
+   "title": "An array without its nulls",
+   "text_html": "",
+   "query": "RETURN COMPACT([1, null, 2, null])",
+   "bind": [],
+   "result": "[1, 2]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Only null goes",
+   "text_html": "",
+   "query": "RETURN COMPACT([0, false, \"\", [], {}, null])",
+   "bind": [],
+   "result": "[0, false, \"\", [], {}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A series with a missing reading",
+   "text_html": "<p>Lyon's 11:00 count is <code>null</code>. <code>COMPACT</code> leaves the five hours that were measured.</p>",
+   "query": "LET readings = (FOR f IN footfall FILTER f.store == \"lyon\" SORT f.ts RETURN f.visitors)\nRETURN { readings, measured: COMPACT(readings), hours: LENGTH(readings), hours_measured: LENGTH(COMPACT(readings)) }",
+   "bind": [],
+   "result": "{\n  \"hours\": 6,\n  \"hours_measured\": 5,\n  \"measured\": [12, 18, 31, 27, 22],\n  \"readings\": [12, 18, null, 31, 27, 22]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Contact details without the empty attributes",
+   "text_html": "<p>Dmitri has no phone and Farid no email: the attribute is left out instead of being <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"ada\", \"dmitri\", \"farid\"]\n  SORT c._key\n  RETURN COMPACT({ name: c.name, email: c.email, phone: c.phone })",
+   "bind": [],
+   "result": "[\n  {\n    \"email\": \"ada@example.com\",\n    \"name\": \"Ada Morel\",\n    \"phone\": \"+33 6 12 34 56 78\"\n  },\n  {\"email\": \"dmitri@example.net\", \"name\": \"Dmitri Petrov\"},\n  {\"name\": \"Farid Haddad\", \"phone\": \"+33 1 44 55 66 77\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Nested values need the recursive flag",
+   "text_html": "",
+   "query": "LET doc = { name: \"Ann\", phone: null, address: { street: null, city: \"Lyon\" }, tags: [\"a\", null] }\nRETURN { shallow: COMPACT(doc), deep: COMPACT(doc, true) }",
+   "bind": [],
+   "result": "{\n  \"deep\": {\"address\": {\"city\": \"Lyon\"}, \"name\": \"Ann\", \"tags\": [\"a\"]},\n  \"shallow\": {\n    \"address\": {\"city\": \"Lyon\", \"street\": null},\n    \"name\": \"Ann\",\n    \"tags\": [\"a\", null]\n  }\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A text is neither an array nor an object",
+   "text_html": "",
+   "query": "RETURN COMPACT(\"abc\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: COMPACT: expects an array or an object, not string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REMOVE_VALUE",
+   "href": "/docs/sdbql/functions/remove_value",
+   "summary": "Returns an array without the members equal to a value: all of them, or only the first few.",
+   "summary_html": "Returns an array without the members equal to a value: all of them, or only the first few."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  },
+  {
+   "name": "COALESCE_EMPTY",
+   "href": "/docs/sdbql/functions/coalesce_empty",
+   "summary": "Returns the first argument that holds something: not null, not blank text, not an empty array or object.",
+   "summary_html": "Returns the first argument that holds something: not null, not blank text, not an empty array or object."
+  },
+  {
+   "name": "BLANK_TO_NULL",
+   "href": "/docs/sdbql/functions/blank_to_null",
+   "summary": "Returns null for text that is empty or holds only whitespace, and any other value unchanged.",
+   "summary_html": "Returns null for text that is empty or holds only whitespace, and any other value unchanged."
+  },
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  }
+ ],
+ "prev": {
+  "name": "CHUNK",
+  "href": "/docs/sdbql/functions/chunk"
+ },
+ "next": {
+  "name": "CONTAINS_ALL",
+  "href": "/docs/sdbql/functions/contains_all"
+ }
+}

@@ -46,10 +46,10 @@ fn test_function_abs() {
     let (engine, _tmp) = create_test_engine();
 
     // ABS returns floating point
-    assert_eq!(execute_query(&engine, "RETURN ABS(-5)"), json!(5.0));
-    assert_eq!(execute_query(&engine, "RETURN ABS(5)"), json!(5.0));
+    assert_eq!(execute_query(&engine, "RETURN ABS(-5)"), json!(5));
+    assert_eq!(execute_query(&engine, "RETURN ABS(5)"), json!(5));
     assert_eq!(execute_query(&engine, "RETURN ABS(-3.5)"), json!(3.5));
-    assert_eq!(execute_query(&engine, "RETURN ABS(0)"), json!(0.0));
+    assert_eq!(execute_query(&engine, "RETURN ABS(0)"), json!(0));
 }
 
 #[test]
@@ -68,9 +68,9 @@ fn test_function_sqrt() {
 fn test_function_pow() {
     let (engine, _tmp) = create_test_engine();
 
-    assert_eq!(execute_query(&engine, "RETURN POW(2, 3)"), json!(8.0));
-    assert_eq!(execute_query(&engine, "RETURN POW(10, 2)"), json!(100.0));
-    assert_eq!(execute_query(&engine, "RETURN POWER(5, 0)"), json!(1.0));
+    assert_eq!(execute_query(&engine, "RETURN POW(2, 3)"), json!(8));
+    assert_eq!(execute_query(&engine, "RETURN POW(10, 2)"), json!(100));
+    assert_eq!(execute_query(&engine, "RETURN POWER(5, 0)"), json!(1));
 }
 
 #[test]
@@ -357,8 +357,8 @@ fn test_math_mod_clamp_minmax() {
     assert_eq!(execute_query(&engine, "RETURN MOD(7, 3)"), json!(1.0));
     assert_eq!(execute_query(&engine, "RETURN CLAMP(10, 0, 5)"), json!(5.0));
     assert_eq!(execute_query(&engine, "RETURN CLAMP(-1, 0, 5)"), json!(0.0));
-    assert_eq!(execute_query(&engine, "RETURN MIN(3, 1, 2)"), json!(1.0));
-    assert_eq!(execute_query(&engine, "RETURN MAX(3, 1, 2)"), json!(3.0));
+    assert_eq!(execute_query(&engine, "RETURN MIN(3, 1, 2)"), json!(1));
+    assert_eq!(execute_query(&engine, "RETURN MAX(3, 1, 2)"), json!(3));
 }
 
 #[test]
@@ -746,7 +746,7 @@ fn test_function_min() {
 
     assert_eq!(
         execute_query(&engine, "RETURN MIN([5, 2, 8, 1, 9])"),
-        json!(1.0)
+        json!(1)
     );
 }
 
@@ -756,7 +756,7 @@ fn test_function_max() {
 
     assert_eq!(
         execute_query(&engine, "RETURN MAX([5, 2, 8, 1, 9])"),
-        json!(9.0)
+        json!(9)
     );
 }
 

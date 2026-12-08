@@ -200,6 +200,16 @@ fn required_action(method: &Method, path: &str) -> PermissionAction {
 /// collection; deeper paths (documents, indexes, schema, ...) do not.
 /// Creating or changing Lua services/scripts is equivalent to installing
 /// server-side code; listing them stays a Read.
+///
+/// Triggers are in the same family (card #1286). A trigger names a script,
+/// and the queue runs that script as `_system` with the admin role, its
+/// request body being the changed document. At Write, an editor who may not
+/// install a script could still have an installed one run as admin, with a
+/// body they chose: `solidb.auth.has_role("admin")` true, `solidb.env`
+/// holding the database's secrets, `_jobs` writable. Creating, changing,
+/// deleting and toggling a trigger is therefore Admin, as the driver's
+/// `CreateTrigger`/`UpdateTrigger`/`DeleteTrigger`/`ToggleTrigger` already
+/// were. Listing and reading triggers stay a Read.
 fn is_script_or_service_mutation(method: &Method, path: &str) -> bool {
     if matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS) {
         return false;
@@ -215,6 +225,8 @@ fn is_script_or_service_mutation(method: &Method, path: &str) -> bool {
         || rest.starts_with("scripts/")
         || rest == "services"
         || rest.starts_with("services/")
+        || rest == "triggers"
+        || rest.starts_with("triggers/")
 }
 
 /// Adding, dropping or renaming a column of a columnar collection
@@ -466,6 +478,32 @@ mod tests {
         let put = Method::PUT;
         let post = Method::POST;
         let delete = Method::DELETE;
+
+        // Card #1286: a trigger runs its script as `_system`/admin, so
+        // changing one is installing what runs as admin.
+        for (method, path) in [
+            (&post, "/_api/database/{db}/triggers"),
+            (&put, "/_api/database/{db}/triggers/{id}"),
+            (&delete, "/_api/database/{db}/triggers/{id}"),
+            (&post, "/_api/database/{db}/triggers/{id}/toggle"),
+        ] {
+            assert_eq!(
+                required_action(method, path),
+                PermissionAction::Admin,
+                "{method} {path}"
+            );
+        }
+        assert_eq!(
+            required_action(&Method::GET, "/_api/database/{db}/triggers"),
+            PermissionAction::Read
+        );
+        assert_eq!(
+            required_action(
+                &Method::GET,
+                "/_api/database/{db}/collections/{coll}/triggers"
+            ),
+            PermissionAction::Read
+        );
 
         assert_eq!(
             required_action(&put, "/_api/database/{db}/collection/{name}/truncate"),

@@ -1,0 +1,112 @@
+name = "DIFF"
+category = "object"
+signature = "DIFF(old, new)"
+summary = "Lists the fields that differ between two objects, each with its old and its new value."
+since = "1.3.0"
+see_also = ["MATCHES", "FLATTEN_OBJECT", "MERGE_PATCH", "JSON_PATCH", "DOC_HISTORY"]
+
+description = '''
+Returns an object with one key per field that is not the same in `old` and in `new`. The key is the field's name, and its value is `{ old: …, new: … }`. Fields that are equal on both sides are left out, so two equal objects give `{}`.
+
+When a field holds an object on both sides, the two are compared key by key, and a difference inside is reported under its dotted path, such as `"address.city"`. Everything else is compared whole: an array that gained one member is reported as one change, with the two full arrays.
+
+A field that only one side has reads as `null` on the other. A field added in `new` appears with `old: null`, a field removed with `new: null`.
+
+Use it to write an audit log from `OLD` and `NEW` in an [[update]], to show what an edit changed, or to compare two documents.
+'''
+
+notes = '''
+- `null` for either argument counts as an empty object, so `DIFF(null, doc)` lists every field of `doc`. That suits an insert, where there is no old version.
+- Anything else that is not an object fails with `DIFF: the first argument must be an object or null` (or `the second argument`).
+- Because a missing field reads as `null`, a field that is `null` on one side and absent on the other is not a difference.
+- Numbers are compared by value: `1` and `1.0` are equal. Text and a number are not: `"1"` and `1` differ.
+- On stored documents, `_rev` and `_updated_at` change on every write. Remove them from both sides with [[UNSET]], or every update reports them.
+- An object replaced by a value that is not an object is reported whole, under the field's own name.
+- A key that itself holds a dot is written as it is, and can collide with a path of the same spelling.
+- The result tells what changed, not how to apply it. To build a patch, see [[MERGE_PATCH]] and [[JSON_PATCH]].
+'''
+
+[[params]]
+name = "old"
+type = "object | null"
+desc = "The object before the change."
+
+[[params]]
+name = "new"
+type = "object | null"
+desc = "The object after the change."
+
+[returns]
+type = "object"
+desc = "One key per differing field, by dotted path, each holding `{old, new}`. `{}` when nothing differs. Never `null`."
+
+[[examples]]
+title = "A changed field, a nested one, an array and a new field"
+text = "`name` and `address.zip` are the same on both sides and are left out."
+query = '''
+RETURN DIFF(
+  { name: "Ada", tags: ["vip"], address: { city: "Lyon", zip: "69002" } },
+  { name: "Ada", tags: ["vip", "press"], address: { city: "Paris", zip: "69002" }, age: 34 }
+)
+'''
+result = '''
+{
+  "address.city": {"new": "Paris", "old": "Lyon"},
+  "age": {"new": 34, "old": null},
+  "tags": {"new": ["vip", "press"], "old": ["vip"]}
+}
+'''
+
+[[examples]]
+title = "What an UPDATE changed, for an audit log"
+text = "`OLD` and `NEW` are the document before and after the write. Without the [[UNSET]], `_rev` and `_updated_at` would be listed too."
+query = '''
+UPDATE "ada" WITH { city: "Paris", tier: "platinum" } IN customers
+RETURN DIFF(UNSET(OLD, "_rev", "_updated_at"), UNSET(NEW, "_rev", "_updated_at"))
+'''
+result = '''
+{
+  "city": {"new": "Paris", "old": "Lyon"},
+  "tier": {"new": "platinum", "old": "gold"}
+}
+'''
+
+[[examples]]
+title = "Compare two customers on a few fields"
+query = '''
+LET fields = ["city", "country", "tier", "age"]
+RETURN DIFF(
+  KEEP(DOCUMENT("customers/ada"), fields),
+  KEEP(DOCUMENT("customers/chloe"), fields)
+)
+'''
+result = '''
+{"age": {"new": 29, "old": 34}, "city": {"new": "Paris", "old": "Lyon"}}
+'''
+
+[[examples]]
+title = "No old version, equal numbers, null against missing"
+query = '''
+RETURN {
+  inserted: DIFF(null, { name: "Ada", city: "Lyon" }),
+  same_number: DIFF({ n: 1 }, { n: 1.0 }),
+  null_or_missing: DIFF({ fax: null }, {})
+}
+'''
+result = '''
+{
+  "inserted": {
+    "city": {"new": "Lyon", "old": null},
+    "name": {"new": "Ada", "old": null}
+  },
+  "null_or_missing": {},
+  "same_number": {}
+}
+'''
+
+[[examples]]
+title = "Arrays are not compared at the top level"
+query = '''
+RETURN DIFF([1, 2], [1, 3])
+'''
+error = "Query execution error: DIFF: the first argument must be an object or null"

@@ -1,0 +1,91 @@
+name = "ANY_VALUE"
+category = "aggregate"
+signature = "ANY_VALUE(expr)"
+summary = "Returns the first value of a group that is not null."
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["FIRST", "LAST", "ARG_MIN", "ARRAY_AGG"]
+
+description = '''
+In `COLLECT … AGGREGATE x = ANY_VALUE(expr)`, returns `expr` from the first row of the group where it is not `null`. When it is `null` on every row, the result is `null`.
+
+Reach for it when a field depends on the group key and you want it in the result without adding it to the key and without keeping the rows with `INTO`: the customer's name when grouping by customer key, the city of a store when grouping by store. Every row of the group holds the same value, so whichever row it comes from does not matter.
+
+"First" is the order the rows reach `COLLECT`: for a collection, the order of its keys. When the row matters, [[ARG_MIN]] or [[ARG_MAX]] pick it by another field; [[FIRST]] keeps the first row's value even when it is `null`. See [[collect]].
+'''
+
+notes = '''
+- `ANY_VALUE` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: ANY_VALUE`, and there is no window form ([[FIRST_VALUE]] is the window function).
+- It takes one argument. `ANY_VALUE()` fails with `Unknown aggregate function: ANY_VALUE`, a second argument with `The aggregate ANY_VALUE takes one argument`.
+- Unlike SQL, where `ANY_VALUE` may return any row's value, SoliDB's is reproducible: the first that is not `null`, also on several threads and in `ROLLUP` subtotals.
+'''
+
+[[params]]
+name = "expr"
+type = "any"
+desc = "The value to keep, read on each row."
+
+[returns]
+type = "any"
+desc = "The first value of the group that is not `null`; `null` when there is none."
+
+[[examples]]
+title = "A field that depends on the group key"
+text = "Orders grouped by store, joined to the store; its name comes along without being a key."
+query = '''
+FOR o IN orders
+  FOR s IN stores
+    FILTER s._key == o.store
+    COLLECT store = o.store
+    AGGREGATE name = ANY_VALUE(s.name), orders = COUNT()
+    SORT store
+    RETURN { store, name, orders }
+'''
+result = '''
+[
+  {"name": "Berlin Mitte", "orders": 4, "store": "berlin"},
+  {"name": "Lyon Bellecour", "orders": 2, "store": "lyon"},
+  {"name": "Madrid Centro", "orders": 1, "store": "madrid"},
+  {"name": "Paris Marais", "orders": 3, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "A null is passed over"
+text = "Dmitri, the first bronze customer by key, has no phone; Farid has one. `ANY_VALUE` keeps Farid's, where [[FIRST]] keeps Dmitri's `null`. A field no row has gives `null`."
+query = '''
+FOR c IN customers
+  COLLECT tier = c.tier
+  AGGREGATE phone = ANY_VALUE(c.phone), first = FIRST(c.phone), none = ANY_VALUE(c.nickname)
+  SORT tier
+  RETURN { tier, phone, first, none }
+'''
+result = '''
+[
+  {
+    "first": null,
+    "none": null,
+    "phone": "+33 1 44 55 66 77",
+    "tier": "bronze"
+  },
+  {
+    "first": "+33 6 12 34 56 78",
+    "none": null,
+    "phone": "+33 6 12 34 56 78",
+    "tier": "gold"
+  },
+  {
+    "first": "+49 30 901820",
+    "none": null,
+    "phone": "+49 30 901820",
+    "tier": "silver"
+  }
+]
+'''
+
+[[examples]]
+title = "Not a function"
+query = '''
+RETURN ANY_VALUE([null, 1, 2])
+'''
+error = "Query execution error: Unknown function: ANY_VALUE"

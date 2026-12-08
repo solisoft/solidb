@@ -1,0 +1,114 @@
+{
+ "name": "AVG_IF",
+ "slug": "avg_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Returns the mean of value over the rows of a group where a condition is truthy.",
+ "summary_html": "Returns the mean of <code>value</code> over the rows of a group where a condition is truthy.",
+ "signatures": [
+  {
+   "text": "AVG_IF(value, condition)",
+   "html": "<span class=\"sg-fn\">AVG_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "AVERAGE_IF"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to average, read on each row. Only numbers count."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Read on the same row. The row enters the mean when it is truthy."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The mean, as a float. <code>null</code> when no row that passes holds a number."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE mean = AVG_IF(value, condition)</code>, averages <code>value</code> over the rows of the group whose <code>condition</code> is truthy, as <a class=\"ref\" href=\"/docs/sdbql/functions/avg\"><code>AVG</code></a> would over those rows alone. The result is a float, and <code>null</code> when no row passes or none of those that pass holds a number.</p>\n<p>Only numbers enter the mean: a <code>null</code> or a text <code>value</code> is skipped and does not count in the divisor. Truthy follows the rules of <a href=\"/docs/sdbql/filter\">FILTER</a>: <code>false</code>, <code>0</code>, <code>\"\"</code> and <code>null</code> are false.</p>\n<p>It puts several means side by side in one <code>COLLECT</code>: the average paid order next to the average of all orders, per store. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>AVG_IF</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: AVG_IF</code>, and there is no window form.</li><li><code>AVERAGE_IF</code> is the same aggregate; both are refused outside <code>COLLECT</code>.</li><li>It takes exactly two arguments, both read on every row: one alone is refused with <code>The aggregate AVG_IF takes two arguments</code>.</li><li><code>AVG(condition ? value : null)</code> gives the same mean. <code>AVG(condition ? value : 0)</code> does not: the zeros enter the divisor.</li><li>The mean is a binary float: round it for display with <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a>, after testing for <code>null</code>: <code>ROUND(null, 2)</code> fails with <code>ROUND: argument must be a number</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Average paid order per store",
+   "text_html": "<p>Madrid has no paid order: its mean is <code>null</code>, which <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> refuses, hence the test.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE all_orders = AVG(o.total), paid = AVG_IF(o.total, o.status == \"paid\")\n  SORT store\n  RETURN { store, all_orders: ROUND(all_orders, 2), paid: paid == null ? null : ROUND(paid, 2) }",
+   "bind": [],
+   "result": "[\n  {\"all_orders\": 14.23, \"paid\": 15.8, \"store\": \"berlin\"},\n  {\"all_orders\": 23.15, \"paid\": 32.3, \"store\": \"lyon\"},\n  {\"all_orders\": 8.9, \"paid\": null, \"store\": \"madrid\"},\n  {\"all_orders\": 21.4, \"paid\": 23.85, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A skipped value is not a zero",
+   "text_html": "<p>The <code>null</code> reading passes the condition but stays out of the divisor; written as <code>0</code> it would pull the mean down.</p>",
+   "query": "FOR r IN [{ v: 10, ok: true }, { v: null, ok: true }, { v: 20, ok: true }, { v: 99, ok: false }]\n  COLLECT AGGREGATE mean = AVG_IF(r.v, r.ok), as_zero = AVG_IF(r.v ?? 0, r.ok), same = AVERAGE_IF(r.v, r.ok)\n  RETURN { mean, as_zero, same }",
+   "bind": [],
+   "result": "[\n  {\"as_zero\": 10.0, \"mean\": 15.0, \"same\": 15.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a function",
+   "text_html": "",
+   "query": "RETURN AVG_IF([1, 2], [true, false])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown function: AVG_IF",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "SUM_IF",
+   "href": "/docs/sdbql/functions/sum_if",
+   "summary": "Adds up value over the rows of a group where a condition is truthy.",
+   "summary_html": "Adds up <code>value</code> over the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "ARRAY_AGG",
+  "href": "/docs/sdbql/functions/array_agg"
+ },
+ "next": {
+  "name": "BOOL_AND",
+  "href": "/docs/sdbql/functions/bool_and"
+ }
+}

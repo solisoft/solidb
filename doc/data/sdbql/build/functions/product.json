@@ -1,0 +1,125 @@
+{
+ "name": "PRODUCT",
+ "slug": "product",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Multiplies the numbers of an array together.",
+ "summary_html": "Multiplies the numbers of an array together.",
+ "signatures": [
+  {
+   "text": "PRODUCT(values)",
+   "html": "<span class=\"sg-fn\">PRODUCT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array of numbers to multiply."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The product, as a float. <code>1.0</code> when <code>values</code> holds no number, <code>null</code> when <code>values</code> is <code>null</code> or the product is too large for a float."
+ },
+ "description_html": "<p>Returns the product of the numbers in <code>values</code>, always as a float: <code>PRODUCT([2, 3, 4])</code> is <code>24.0</code>.</p>\n<p>Whatever is not a number is skipped: <code>null</code>, booleans, and text even when it reads as a number. With nothing to multiply the result is <code>1.0</code>, the empty product, as the sum of nothing is <code>0</code>.</p>\n<p>Use it to compound rates (growth factors, discounts, probabilities of independent events) held in an array.</p>",
+ "notes_html": "<ul><li><code>PRODUCT(null)</code> is <code>null</code>. Any other value that is not an array fails with <code>PRODUCT: argument must be an array</code>.</li><li>The numbers are multiplied as floats. Past 2^53 the result is no longer exact to the unit (<code>PRODUCT(1..25)</code> is <code>1.5511210043330986e+25</code>), and a product outside the range of a float is <code>null</code>.</li><li>A single <code>0</code> in the array makes the product <code>0.0</code>.</li><li><code>PRODUCT</code> is a function only: it is neither a <code>COLLECT</code> aggregate nor a window function. To multiply over the rows of a group, gather the values with <code>ARRAY_AGG</code> and pass the array.</li></ul>",
+ "examples": [
+  {
+   "title": "Multiply the numbers of an array",
+   "text_html": "",
+   "query": "RETURN PRODUCT([2, 3, 4])",
+   "bind": [],
+   "result": "24.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Compound three years of growth",
+   "text_html": "<p>Growth of 5 %, 2 % and 10 % over three years, as one factor.</p>",
+   "query": "RETURN ROUND(PRODUCT([1.05, 1.02, 1.10]), 4)",
+   "bind": [],
+   "result": "1.1781",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A factorial from a range",
+   "text_html": "",
+   "query": "RETURN [PRODUCT(1..5), PRODUCT(1..10)]",
+   "bind": [],
+   "result": "[120.0, 3628800.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is skipped, an empty array and null",
+   "text_html": "",
+   "query": "RETURN [PRODUCT([2, null, \"3\", 4]), PRODUCT([]), PRODUCT(null)]",
+   "bind": [],
+   "result": "[8.0, 1.0, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not an array",
+   "text_html": "",
+   "query": "RETURN PRODUCT(5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: PRODUCT: argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "POW",
+   "href": "/docs/sdbql/functions/pow",
+   "summary": "Raises a number to a power, or returns null when the result is not a finite number.",
+   "summary_html": "Raises a number to a power, or returns <code>null</code> when the result is not a finite number."
+  },
+  {
+   "name": "REDUCE",
+   "href": "/docs/sdbql/functions/reduce",
+   "summary": "Folds an array into one value by applying a function to an accumulator and each element in turn.",
+   "summary_html": "Folds an array into one value by applying a function to an accumulator and each element in turn."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  }
+ ],
+ "prev": {
+  "name": "PERCENTILES",
+  "href": "/docs/sdbql/functions/percentiles"
+ },
+ "next": {
+  "name": "PROPORTION_TEST",
+  "href": "/docs/sdbql/functions/proportion_test"
+ }
+}

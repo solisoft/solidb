@@ -1,0 +1,114 @@
+name = "SIMILARITY"
+category = "matching"
+signature = "SIMILARITY(text1, text2)"
+summary = "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+see_also = ["NGRAM_MATCH", "NGRAM_SIMILARITY", "LEVENSHTEIN", "JACCARD", "UNACCENT"]
+
+description = '''
+Cuts each string into trigrams, every run of three characters in a row, and returns the [[JACCARD|Jaccard index]] of the two sets: the trigrams found in both, divided by the trigrams found in either. `1` means the same set of trigrams, `0` means none in common. Higher is closer.
+
+Before cutting, both strings are lower-cased, punctuation is removed and runs of white space become one space. Accents are kept: `é` and `e` are different characters, so fold them with [[UNACCENT]] when the text was typed by a person.
+
+The score is a ratio, so it does not depend on the length as an [[LEVENSHTEIN|edit distance]] does, and words in another order still share most of their trigrams. It falls fast on short text, where one wrong letter spoils up to three trigrams out of a handful: `hello` and `hallo` score `0.2`. Use it to rank candidates with [[sort]], look at the scores your own data gives, then pick a threshold; [[NGRAM_MATCH]] applies one for you. [[NGRAM_SIMILARITY]] is the variant where you choose the size of the n-grams and nothing is normalised.
+'''
+
+notes = '''
+- `null` or a value that is not a string is an error: `SIMILARITY: first argument must be a string`. In a `RETURN` or a `LET` it stops the query; written directly in a [[filter]] it is not reported and the row is dropped.
+- A trigram counts once however often it occurs: `SIMILARITY("aaaa", "aaaaaaaa")` is `1`.
+- Text of one or two characters is kept whole as its only "trigram", so two short strings score `1` when equal and `0` otherwise, and `SIMILARITY("ab", "abc")` is `0`.
+- Two strings with nothing left after the clean-up (empty, or punctuation only) score `1`; one of them against real text scores `0`.
+- Two strings of one or two characters that hold non-ASCII characters can score `1` whatever they hold: `SIMILARITY("éé", "àà")` and `SIMILARITY("日本", "中国")` are both `1`. It happens when the text is shorter than three characters but takes three bytes or more: such a string yields no trigram at all, and two empty sets count as equal.
+- The order of the arguments does not change the answer.
+- No index serves it: it is computed for every document that reaches it.
+'''
+
+[[params]]
+name = "text1"
+type = "string"
+desc = "The first string."
+
+[[params]]
+name = "text2"
+type = "string"
+desc = "The string to compare it with."
+
+[returns]
+type = "number"
+desc = "A score from `0` (no trigram in common) to `1` (same trigrams). Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "A title with a word missing"
+query = '''
+RETURN SIMILARITY("A Wizard of Earthsea", "Wizard of Earthsea")
+'''
+result = '''
+0.8888888888888888
+'''
+
+[[examples]]
+title = "Rank customers against a misspelled name"
+text = "[[UNACCENT]] on the stored name lets `Lefèvre` share trigrams with the typed `Lefebvre`. Only one customer shares any trigram at all with what was typed."
+query = '''
+FOR c IN customers
+  LET score = SIMILARITY(UNACCENT(c.name), @typed)
+  FILTER score > 0
+  SORT score DESC
+  RETURN { name: c.name, score: ROUND(score, 2) }
+'''
+bind = '{"typed": "Cloe Lefebvre"}'
+result = '''
+[
+  {"name": "Chloé Lefèvre", "score": 0.47}
+]
+'''
+
+[[examples]]
+title = "Find a book from a title typed from memory"
+query = '''
+FOR b IN books
+  LET score = SIMILARITY(b.title, "the hobit")
+  FILTER score > 0
+  SORT score DESC
+  RETURN { title: b.title, score: ROUND(score, 2) }
+'''
+result = '''
+[
+  {"score": 0.67, "title": "The Hobbit"},
+  {"score": 0.11, "title": "The Selfish Gene"}
+]
+'''
+
+[[examples]]
+title = "What the clean-up ignores, and what it keeps"
+text = "Case, punctuation and spacing do not count. Word order counts a little. An accent counts as another letter: `Chloé` and `Chloe` share half of their trigrams."
+query = '''
+RETURN {
+  punctuation_and_case: SIMILARITY("Le Guin, Ursula K.", "le guin   ursula k"),
+  word_order: ROUND(SIMILARITY("Ursula K. Le Guin", "Le Guin, Ursula K."), 2),
+  accent: SIMILARITY("Chloé", "Chloe"),
+  accent_folded: SIMILARITY(UNACCENT("Chloé"), "Chloe")
+}
+'''
+result = '''
+{
+  "accent": 0.5,
+  "accent_folded": 1.0,
+  "punctuation_and_case": 1.0,
+  "word_order": 0.65
+}
+'''
+
+[[examples]]
+title = "Very short text is all or nothing"
+text = "Three-letter words have one trigram each, and two-letter words none. The last pair shows the edge described in the notes."
+query = '''
+RETURN [
+  SIMILARITY("abc", "abd"),
+  SIMILARITY("ab", "abc"),
+  SIMILARITY("ab", "AB"),
+  SIMILARITY("éé", "àà")
+]
+'''
+result = '''
+[0.0, 0.0, 1.0, 1.0]
+'''

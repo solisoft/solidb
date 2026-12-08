@@ -1,0 +1,123 @@
+{
+ "name": "EMA",
+ "slug": "ema",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns the exponential moving average of a series, which weighs recent values more than old ones.",
+ "summary_html": "Returns the exponential moving average of a series, which weighs recent values more than old ones.",
+ "signatures": [
+  {
+   "text": "EMA(series, smoothing)",
+   "html": "<span class=\"sg-fn\">EMA</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"smoothing\">smoothing</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers and <code>null</code>s, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and a value in <code>v</code> or <code>value</code>."
+  },
+  {
+   "name": "smoothing",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An alpha above 0 and up to 1, or a whole span above 1 standing for <code>2 / (span + 1)</code>."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The series with each value replaced by the average at that point, <code>null</code> where the value was <code>null</code>. <code>null</code> when <code>series</code> is <code>null</code>."
+ },
+ "description_html": "<p>Each point gets <code>alpha × value + (1 − alpha) × the average so far</code>. The first value is its own average; every later one pulls the average towards it by <code>alpha</code>. The average reacts faster than a <a class=\"ref\" href=\"/docs/sdbql/functions/moving_avg\"><code>MOVING_AVG</code></a> of the same span and never drops an old value at once: its weight fades.</p>\n<p><code>smoothing</code> is either:</p>\n<ul><li><strong>an alpha</strong> above 0 and up to 1: the weight of the newest value. <code>0.5</code> follows the series closely, <code>0.1</code> smooths a lot, <code>1</code> returns the series as it is.</li><li><strong>a span</strong>, a whole number above 1, read as <code>alpha = 2 / (span + 1)</code>, the convention of trading charts and pandas: <code>9</code> is an alpha of <code>0.2</code>, <code>3</code> an alpha of <code>0.5</code>.</li></ul>\n<p>The result has the shape of <code>series</code>: an array of numbers gives an array of numbers of the same length; an array of <code>{ t, v }</code> objects gives the same objects, other fields kept, with <code>v</code> (or <code>value</code>) replaced. Objects take their time from <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and are put in time order; a bare number's time is its position. Only the order matters: the time between points does not change the weights.</p>",
+ "notes_html": "<ul><li>A <code>null</code> value gives <code>null</code> at its place and leaves the average where it was; the next value goes on from it.</li><li><code>EMA(null, …)</code> is <code>null</code>. A first argument that is not an array, or items that are text or booleans, fail with <code>EMA: expects an array of numbers or of {t, v} objects</code> or <code>EMA: series items must be numbers or {t, v} objects</code>.</li><li><code>0</code>, a negative number, a span with a fraction (<code>2.5</code>) and text fail with <code>EMA: the smoothing is an alpha (0 &lt; alpha &lt;= 1) or a whole span &gt; 1</code>.</li><li>There is no window function form. A running average over rows is <code>AVG(x) OVER (ORDER BY …)</code>; for the exponential one, build the series and call <code>EMA</code>. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Half weight on the newest value",
+   "text_html": "",
+   "query": "RETURN EMA([10, 20, 30], 0.5)",
+   "bind": [],
+   "result": "[10.0, 15.0, 22.5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A span instead of an alpha",
+   "text_html": "<p>A span of 3 is an alpha of 2 / 4 = 0.5: the same averages. A <code>null</code> stays <code>null</code> and the average carries over it.</p>",
+   "query": "RETURN { span_3: EMA([10, 20, 30], 3), with_gap: EMA([10, 20, null, 30], 0.5) }",
+   "bind": [],
+   "result": "{\"span_3\": [10.0, 15.0, 22.5], \"with_gap\": [10.0, 15.0, null, 22.5]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Smoothed footfall in Paris",
+   "text_html": "",
+   "query": "LET series = (\n  FOR f IN footfall\n    FILTER f.store == \"paris\"\n    SORT f.ts\n    RETURN { hour: SUBSTRING(f.ts, 11, 5), v: f.visitors }\n)\nFOR p IN EMA(series, 0.5)\n  RETURN { hour: p.hour, ema: p.v }",
+   "bind": [],
+   "result": "[\n  {\"ema\": 40.0, \"hour\": \"09:00\"},\n  {\"ema\": 46.0, \"hour\": \"10:00\"},\n  {\"ema\": 53.5, \"hour\": \"11:00\"},\n  {\"ema\": 55.75, \"hour\": \"12:00\"},\n  {\"ema\": 52.375, \"hour\": \"13:00\"},\n  {\"ema\": 43.6875, \"hour\": \"14:00\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A span must be a whole number",
+   "text_html": "",
+   "query": "RETURN EMA([1, 2, 3], 2.5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: EMA: the smoothing is an alpha (0 < alpha <= 1) or a whole span > 1",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MOVING_AVG",
+   "href": "/docs/sdbql/functions/moving_avg",
+   "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+   "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it."
+  },
+  {
+   "name": "PCT_CHANGE",
+   "href": "/docs/sdbql/functions/pct_change",
+   "summary": "Returns, for each point of a series, its change in percent from the point periods before.",
+   "summary_html": "Returns, for each point of a series, its change in percent from the point <code>periods</code> before."
+  },
+  {
+   "name": "CUMULATIVE_SUM",
+   "href": "/docs/sdbql/functions/cumulative_sum",
+   "summary": "Returns the running total of a series: at each point, the sum of every value up to it.",
+   "summary_html": "Returns the running total of a series: at each point, the sum of every value up to it."
+  },
+  {
+   "name": "FILL",
+   "href": "/docs/sdbql/functions/fill",
+   "summary": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant.",
+   "summary_html": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant."
+  }
+ ],
+ "prev": {
+  "name": "DELTA",
+  "href": "/docs/sdbql/functions/delta"
+ },
+ "next": {
+  "name": "FILL",
+  "href": "/docs/sdbql/functions/fill"
+ }
+}

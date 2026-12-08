@@ -1,0 +1,89 @@
+name = "VARIANCE"
+category = "statistics"
+signature = "VARIANCE(values)"
+summary = "Returns the population variance of the numbers of an array or of the rows of a group."
+aliases = ["VAR_POP", "VARIANCE_POPULATION"]
+forms = ["function", "aggregate"]
+see_also = ["VARIANCE_SAMPLE", "STDDEV", "AVG"]
+
+description = '''
+Returns the mean of the squared distances between the numbers in `values` and their mean. It is the square of [[STDDEV]], and so is expressed in the square of the values' unit: for a spread you can read next to the values, take `STDDEV`.
+
+This is the population formula, which divides by the count `n`. When the values are a sample of something larger, use [[VARIANCE_SAMPLE]], which divides by `n - 1`.
+
+Only numbers count: `null`, text and booleans are skipped. One number gives `0.0`; no number gives `null`. The result is always a float.
+
+`VARIANCE` comes in two forms:
+
+- **Function**: `VARIANCE(array)`, on a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE v = VARIANCE(o.total)`, over the rows of each group. See [[collect]].
+'''
+
+notes = '''
+- The function form takes an array and nothing else: `VARIANCE(null)` and `VARIANCE(5)` fail with `VARIANCE: not applicable to (…)`.
+- `VARIANCE` is the population variance, as in AQL and MySQL. In PostgreSQL the function of that name is the sample variance: when porting a query from there, use [[VARIANCE_SAMPLE]].
+- There is no window form: `VARIANCE(x) OVER (…)` fails with `Unknown window function: VARIANCE`.
+- The result does not depend on the order of the values: it is computed from their exact sum and the exact sum of their squares, and rounded once.
+- When the squares of the values leave the range of a float, the result is `null`: `VARIANCE([1e200, -1e200])`.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[returns]
+type = "number | null"
+desc = "The population variance, as a float. `null` when `values` holds no number."
+
+[[examples]]
+title = "The variance of eight values"
+text = "It is the square of their standard deviation."
+query = '''
+RETURN [VARIANCE([2, 4, 4, 4, 5, 5, 7, 9]), STDDEV([2, 4, 4, 4, 5, 5, 7, 9])]
+'''
+result = '''
+[4.0, 2.0]
+'''
+
+[[examples]]
+title = "Variance of the hourly visitors of each store"
+text = "As an aggregate. The variance is in visitors squared, the deviation in visitors."
+query = '''
+FOR f IN footfall
+  COLLECT store = f.store
+  AGGREGATE mean = AVG(f.visitors), variance = VARIANCE(f.visitors), deviation = STDDEV(f.visitors)
+  SORT store
+  RETURN { store, mean: ROUND(mean, 1), variance: ROUND(variance, 1), deviation: ROUND(deviation, 1) }
+'''
+result = '''
+[
+  {"deviation": 6.7, "mean": 22.0, "store": "lyon", "variance": 44.4},
+  {"deviation": 9.2, "mean": 49.2, "store": "paris", "variance": 85.1}
+]
+'''
+
+[[examples]]
+title = "The three names of the population variance"
+query = '''
+RETURN [VARIANCE([1, 2, 3, 4, 5]), VAR_POP([1, 2, 3, 4, 5]), VARIANCE_POPULATION([1, 2, 3, 4, 5])]
+'''
+result = '''
+[2.0, 2.0, 2.0]
+'''
+
+[[examples]]
+title = "One value, no value, and what is skipped"
+query = '''
+RETURN [VARIANCE([7]), VARIANCE([]), VARIANCE([1, null, "x", 3])]
+'''
+result = '''
+[0.0, null, 1.0]
+'''
+
+[[examples]]
+title = "A number is not an array"
+query = '''
+RETURN VARIANCE(5)
+'''
+error = "Query execution error: VARIANCE: not applicable to (number)"

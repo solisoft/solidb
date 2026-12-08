@@ -1,0 +1,62 @@
+name = "SHA512"
+category = "crypto"
+signature = "SHA512(value)"
+summary = "Returns the SHA-512 digest of a value as 128 lower-case hexadecimal characters."
+see_also = ["SHA256", "HMAC_SHA512", "HMAC_SHA256", "SHA1", "ARGON2_HASH"]
+
+description = '''
+Computes the 512-bit SHA-512 digest of the UTF-8 bytes of `value` and returns it as 128 hexadecimal digits in lower case, the form `sha512sum` prints.
+
+Text is hashed as it is. Any other value is first turned into text: a number as [[TO_STRING]] writes it, a boolean as `"true"` or `"false"`, an array or object as compact JSON with sorted keys.
+
+It is as safe as [[SHA256]] for fingerprints and twice as long. Reach for it when a protocol or another system asks for SHA-512; otherwise [[SHA256]] is shorter to store and compare. Neither is a password hash: use [[ARGON2_HASH]].
+'''
+
+notes = '''
+- `null` gives `null`.
+- Not for passwords. Use [[ARGON2_HASH]].
+- For a digest keyed with a secret, the HMAC with SHA-512 is [[HMAC_SHA512]]; [[HMAC_SHA256]] is the shorter one.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The text to hash. Other values are turned into text first."
+
+[returns]
+type = "string | null"
+desc = "128 lower-case hexadecimal digits. `null` when `value` is `null`."
+
+[[examples]]
+title = "Digest of a text"
+query = '''
+RETURN SHA512("abc")
+'''
+result = '''
+"ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+'''
+
+[[examples]]
+title = "Its length, and the first characters per book"
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 3
+  RETURN { book: b._key, len: LENGTH(SHA512(b.title)), start: SUBSTRING(SHA512(b.title), 0, 12) }
+'''
+result = '''
+[
+  {"book": "cosmos", "len": 128, "start": "55fbe10ce059"},
+  {"book": "dune", "len": 128, "start": "ae45c1b1f4d0"},
+  {"book": "earthsea", "len": 128, "start": "d5b446ba2bb5"}
+]
+'''
+
+[[examples]]
+title = "null"
+query = '''
+RETURN SHA512(null)
+'''
+result = '''
+null
+'''

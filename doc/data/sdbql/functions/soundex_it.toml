@@ -1,0 +1,105 @@
+name = "SOUNDEX_IT"
+category = "matching"
+signature = "SOUNDEX_IT(text)"
+summary = "Returns a Soundex code tuned for Italian names: `gli`, `gn`, `ch`, `gh`, `sc` and double consonants by their sound."
+see_also = ["SOUNDEX", "SOUNDEX_ES", "UNACCENT", "SIMILARITY", "LEVENSHTEIN"]
+
+description = '''
+Returns a code of four characters, a letter and three digits like [[SOUNDEX]], worked out for Italian spelling. Before the digits are assigned, the accents of `à è é ì ò ù` are folded and groups of letters are replaced by their sound: `gli` by `li`, `gn` by `n`, `sce` and `sci` by `se` and `si`, `che` and `chi` by `ke` and `ki`, `ghe` and `ghi` by `ge` and `gi`, `qu` by `ku`; `h` is removed and a doubled consonant counts once.
+
+Plain [[SOUNDEX]] codes the silent `g` of `gli`: `Castiglione` and `Castilione`, `Guglielmo` and `Gulielmo` get different codes there, and one code each here. It also drops an accented first letter, so `Èlia` becomes `L000`; `SOUNDEX_IT` reads it as `Elia`. `SOUNDEX(text, "it")` is the same call.
+
+The digits are not those of English Soundex: `b p` are 1, `c k q` are 2, `d t` are 3, `l` is 4, `m n` are 5, `r` is 6, `g j` are 7, `s x z` are 8 and `f v` are 9. Compare its codes with each other only.
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, never an error. Text without a letter gives an empty string.
+- The first character is the first letter as written: `Quattrocchi` gives `Q362` and `Cuattrocchi` gives `C362`; `Giuseppe` gives `G810` and `Juseppe` gives `J810`.
+- Only the six accented letters above are folded. Another one is dropped, and when it is the first letter the next one takes its place: `Ída`, with an acute accent, gives `D000` where `Ìda` and `Ida` give `I300`.
+- `gn` is read as `n`, so `Agnelli` and `Anelli` share `A540`.
+- The whole text is one word and only its first four sounds count: encode each word of a full name on its own.
+- Case does not count.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The name to encode, read as a single word."
+
+[returns]
+type = "string | null"
+desc = "The code: the first letter and three digits. An empty string when `text` has no letter, `null` when `text` is not a string."
+
+[[examples]]
+title = "Castiglione, with and without its silent g"
+text = "English [[SOUNDEX]] gives the `g` a digit. The Italian rules read `gli` as `li`."
+query = '''
+RETURN {
+  soundex: [SOUNDEX("Castiglione"), SOUNDEX("Castilione")],
+  soundex_it: [SOUNDEX_IT("Castiglione"), SOUNDEX_IT("Castilione")]
+}
+'''
+result = '''
+{"soundex": ["C232", "C234"], "soundex_it": ["C834", "C834"]}
+'''
+
+[[examples]]
+title = "Find a person from a last name written as it was heard"
+text = "The list stands for a collection of people."
+query = '''
+LET people = ["Marco Castiglione", "Giulia Bianchi", "Luca Agnelli", "Sara Schiavone"]
+FOR name IN people
+  LET last_name = LAST(SPLIT(name, " "))
+  FILTER SOUNDEX_IT(last_name) == SOUNDEX_IT(@heard)
+  RETURN name
+'''
+bind = '{"heard": "Skiavone"}'
+result = '''
+["Sara Schiavone"]
+'''
+
+[[examples]]
+title = "Group the spellings of a list of names"
+text = "`gli`, `chi`, a double consonant, `gn` and `sch`: each pair lands on one code."
+query = '''
+LET names = ["Guglielmo", "Gulielmo", "Bianchi", "Bianki", "Rossi", "Rosi", "Agnelli", "Anelli", "Schiavone", "Skiavone"]
+FOR name IN names
+  COLLECT code = SOUNDEX_IT(name) INTO spellings = name
+  RETURN { code, spellings }
+'''
+result = '''
+[
+  {"code": "A540", "spellings": ["Agnelli", "Anelli"]},
+  {"code": "B520", "spellings": ["Bianchi", "Bianki"]},
+  {"code": "G445", "spellings": ["Guglielmo", "Gulielmo"]},
+  {"code": "R800", "spellings": ["Rossi", "Rosi"]},
+  {"code": "S295", "spellings": ["Schiavone", "Skiavone"]}
+]
+'''
+
+[[examples]]
+title = "First letters and accents"
+text = "Another first letter is another code, even for the same sound. A grave accent is folded; the acute `Í` is not, and `Ída` loses its first letter."
+query = '''
+RETURN {
+  first_letter: [SOUNDEX_IT("Quattrocchi"), SOUNDEX_IT("Cuattrocchi")],
+  grave: [SOUNDEX_IT("Èlia"), SOUNDEX_IT("Elia")],
+  acute: [SOUNDEX_IT("Ída"), SOUNDEX_IT("Ida")]
+}
+'''
+result = '''
+{
+  "acute": ["D000", "I300"],
+  "first_letter": ["Q362", "C362"],
+  "grave": ["E400", "E400"]
+}
+'''
+
+[[examples]]
+title = "What is not text, and text without letters"
+query = '''
+RETURN [SOUNDEX_IT(null), SOUNDEX_IT(42), SOUNDEX_IT("42")]
+'''
+result = '''
+[null, null, ""]
+'''

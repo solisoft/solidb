@@ -1,0 +1,136 @@
+{
+ "name": "DOC_AS_OF",
+ "slug": "doc_as_of",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a document of a versioned collection as it was at an instant.",
+ "summary_html": "Returns a document of a versioned collection as it was at an instant.",
+ "signatures": [
+  {
+   "text": "DOC_AS_OF(collection, key, instant)",
+   "html": "<span class=\"sg-fn\">DOC_AS_OF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"instant\">instant</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of a versioned collection."
+  },
+  {
+   "name": "key",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The document's <code>_key</code>."
+  },
+  {
+   "name": "instant",
+   "type": "number | string | object",
+   "optional": false,
+   "default": null,
+   "desc_html": "Milliseconds since the epoch, an RFC 3339 date and time, or <code>{ micros: n }</code>."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "The document as it was at <code>instant</code>. <code>null</code> when it did not exist then, or when the collection keeps no versions."
+ },
+ "description_html": "<p>Returns the newest version of the document <code>key</code> written at or before <code>instant</code>, or <code>null</code> when the document did not exist then (not yet inserted, or already removed). The collection must keep its versions: it was created with <code>versioning: true</code>.</p>\n<p><code>instant</code> takes three forms:</p>\n<table><thead><tr><th>Form</th><th>Example</th><th>Read as</th></tr></thead><tbody><tr><td>a number</td><td><code>DATE_NOW()</code>, <code>1733479200000</code></td><td>milliseconds since the epoch, up to the end of that millisecond</td></tr><tr><td>text</td><td><code>\"2024-12-06T09:00:00Z\"</code></td><td>an RFC 3339 date and time, with its zone</td></tr><tr><td><code>{ micros: n }</code></td><td>a <code>ts_micros</code> of <a class=\"ref\" href=\"/docs/sdbql/functions/doc_history\"><code>DOC_HISTORY</code></a>, what <a class=\"ref\" href=\"/docs/sdbql/functions/version_tag\"><code>VERSION_TAG</code></a> returns</td><td>microseconds since the epoch, exactly</td></tr></tbody></table>\n<p><code>DOC_AS_OF</code> reads one document. To read the whole collection as it was, use <code>FOR p IN prices SYSTEM_TIME AS OF instant</code>, described in <a href=\"/docs/sdbql/time-travel\">Reading the past</a>; to see what changed between two instants, <a class=\"ref\" href=\"/docs/sdbql/functions/snapshot_diff\"><code>SNAPSHOT_DIFF</code></a>.</p>",
+ "notes_html": "<ul><li>On a collection that is not versioned the answer is always <code>null</code>: it has no version to read.</li><li>A number covers its whole millisecond: two writes within the same millisecond are both \"at or before\" it. For the instant just before a version, use <code>{ micros: v.ts_micros - 1 }</code>.</li><li>Text must be a full RFC 3339 date and time: <code>\"2024-12-06\"</code> fails with <code>DOC_AS_OF: string timestamp must be RFC3339 (e.g. 2026-07-13T12:00:00Z)</code>. A negative number fails, and <code>null</code> or a boolean fails with <code>DOC_AS_OF: timestamp must be epoch millis (number) or an RFC3339 string</code>.</li><li>The document comes back whole, with the <code>_rev</code> and <code>_updated_at</code> it had then: project the fields you need.</li><li>A user bound by a <a class=\"ref\" href=\"/docs/sdbql/functions/row_policy\"><code>ROW_POLICY</code></a> gets <code>null</code> for a version the policy does not admit.</li><li><code>collection</code> and <code>key</code> must be text. An unknown collection fails with a <code>CollectionNotFound</code> error whose message is the name.</li></ul>",
+ "examples": [
+  {
+   "title": "Change a price",
+   "text_html": "<p><code>prices</code> is versioned. This update writes a second version of <code>dune</code>; the next examples read both.</p>",
+   "query": "UPDATE \"dune\" WITH { price: 11.5 } IN prices\n  RETURN { was: OLD.price, now: NEW.price }",
+   "bind": [],
+   "result": "{\"now\": 11.5, \"was\": 9.99}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "The price just before the change, and now",
+   "text_html": "<p>The newest version's <code>ts_micros</code>, minus one microsecond, is the last instant of the old price.</p>",
+   "query": "LET change = FIRST(DOC_HISTORY(\"prices\", \"dune\"))\nRETURN {\n  before: DOC_AS_OF(\"prices\", \"dune\", { micros: change.ts_micros - 1 }).price,\n  now: DOC_AS_OF(\"prices\", \"dune\", DATE_NOW()).price\n}",
+   "bind": [],
+   "result": "{\"before\": 9.99, \"now\": 11.5}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "Before the document existed",
+   "text_html": "<p>The sample collection was loaded long after 2020; <code>ghost</code> never existed.</p>",
+   "query": "RETURN {\n  in_2020: DOC_AS_OF(\"prices\", \"dune\", \"2020-01-01T00:00:00Z\"),\n  unknown_key: DOC_AS_OF(\"prices\", \"ghost\", DATE_NOW())\n}",
+   "bind": [],
+   "result": "{\"in_2020\": null, \"unknown_key\": null}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "A date without a time",
+   "text_html": "",
+   "query": "RETURN DOC_AS_OF(\"prices\", \"dune\", \"2024-12-06\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DOC_AS_OF: string timestamp must be RFC3339 (e.g. 2026-07-13T12:00:00Z)",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DOC_HISTORY",
+   "href": "/docs/sdbql/functions/doc_history",
+   "summary": "Returns every stored version of a document of a versioned collection, newest first.",
+   "summary_html": "Returns every stored version of a document of a versioned collection, newest first."
+  },
+  {
+   "name": "SNAPSHOT_DIFF",
+   "href": "/docs/sdbql/functions/snapshot_diff",
+   "summary": "Compares a versioned collection at two instants and returns the documents inserted, updated and deleted in between.",
+   "summary_html": "Compares a versioned collection at two instants and returns the documents inserted, updated and deleted in between."
+  },
+  {
+   "name": "VERSION_TAG",
+   "href": "/docs/sdbql/functions/version_tag",
+   "summary": "Returns the instant a versioned collection saved under a name, to read the collection or a document as they were then.",
+   "summary_html": "Returns the instant a versioned collection saved under a name, to read the collection or a document as they were then."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "CURRENT_USER",
+  "href": "/docs/sdbql/functions/current_user"
+ },
+ "next": {
+  "name": "DOC_HISTORY",
+  "href": "/docs/sdbql/functions/doc_history"
+ }
+}

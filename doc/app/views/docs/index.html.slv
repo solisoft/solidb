@@ -3,12 +3,22 @@
     Copy is trusted and static, so the escaping output tag is fine throughout. %>
 <%
 lead = [
-  { "slug": "getting-started", "icon": "fa-rocket", "label": "Getting Started",
+  { "slug": "getting-started", "num": "01", "icon": "fa-rocket", "label": "Getting Started",
     "desc": "Install SoliDB, connect, and run your first query in under five minutes." },
-  { "slug": "sdbql", "icon": "fa-terminal", "label": "SDBQL Reference",
-    "desc": "The FOR / FILTER / RETURN language — joins, graph traversal, and 175 functions." },
-  { "slug": "api", "icon": "fa-code", "label": "API Reference",
+  { "slug": "sdbql", "num": "02", "icon": "fa-terminal", "label": "SDBQL Reference",
+    "desc": "" },
+  { "slug": "api", "num": "03", "icon": "fa-code", "label": "API Reference",
     "desc": "The complete HTTP + JSON surface: databases, documents, queries, and more." }
+]
+
+models = [
+  { "slug": "documents", "label": "Documents", "query": "FOR … FILTER … RETURN" },
+  { "slug": "graphs", "label": "Graphs", "query": "1..3 OUTBOUND" },
+  { "slug": "vector-search", "label": "Vectors", "query": "VECTOR_SIMILARITY" },
+  { "slug": "sdbql/functions/search", "label": "Full-text search", "query": "FULLTEXT · BM25" },
+  { "slug": "timeseries", "label": "Time series", "query": "TIME_BUCKET" },
+  { "slug": "columnar", "label": "Columnar tables", "query": "COLLECT … AGGREGATE" },
+  { "slug": "sdbql/functions/geo", "label": "Geo", "query": "GEO_DISTANCE" }
 ]
 
 groups = [
@@ -78,57 +88,76 @@ groups = [
   ] }
 ]
 
-methods = [
-  { "suffix": "string",  "label": "String",  "count": 40 },
-  { "suffix": "numeric", "label": "Numeric", "count": 30 },
-  { "suffix": "array",   "label": "Array",   "count": 24 },
-  { "suffix": "date",    "label": "Date",    "count": 19 },
-  { "suffix": "geo",     "label": "Geo",     "count": 3 },
-  { "suffix": "vector",  "label": "Vector",  "count": 4 },
-  { "suffix": "search",  "label": "Search",  "count": 5 },
-  { "suffix": "crypto",  "label": "Crypto",  "count": 6 },
-  { "suffix": "misc",    "label": "Other",   "count": 44 }
-]
+# The function categories and their counts come from the compiled SDBQL
+# reference (data/sdbql/build/nav.json), not from this view.
+sdbql_source = File.read("data/sdbql/build/nav.json") rescue nil
+sdbql = sdbql_source.nil? ? {"functions": 0, "categories": []} : json_parse(sdbql_source)
+function_count = sdbql["functions"]
+lead[1]["desc"] = "The FOR / FILTER / RETURN language: joins, grouping, graph traversal, and " +
+  str(function_count) + " functions, each on its own page."
 %>
 
 <div class="dh">
 
   <!-- ============================ HERO ============================ -->
   <section class="dh-hero">
-    <span class="eyebrow">Documentation</span>
-    <h1 class="dh-title">The SoliDB documentation.</h1>
-    <p class="dh-lede">
-      Guides, the HTTP API, and every SDBQL function: documents, graphs, vectors and
-      time-series, live queries, replication and sharding.
-    </p>
+    <div class="dh-hero-aura" aria-hidden="true"></div>
+    <div class="dh-hero-grid">
+      <div class="dh-hero-copy">
+        <div class="hero-badge"><span class="hero-badge-dot" aria-hidden="true"></span><span>Documentation · Guides, API &amp; <%= function_count %> SDBQL functions</span></div>
+        <h1 class="dh-title">The SoliDB documentation.</h1>
+        <p class="dh-lede">
+          Guides, the HTTP API, and every SDBQL function: documents, graphs, vectors and
+          time-series, live queries, replication and sharding.
+        </p>
 
-    <button type="button" class="dh-search" onclick="SoliDocsSearch.open()">
-      <i class="fas fa-search si" aria-hidden="true"></i>
-      <span class="stxt">Search pages and 175 SDBQL methods</span>
-      <kbd class="docs-kbd">⌘K</kbd>
-    </button>
+        <button type="button" class="dh-search" onclick="SoliDocsSearch.open()">
+          <svg class="si" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <span class="stxt">Search pages and <%= function_count %> SDBQL functions…</span>
+          <kbd class="docs-kbd">⌘K</kbd>
+        </button>
 
-    <div class="dh-quick">
-      <a class="dh-chip" href="/docs/getting-started">Quick start</a>
-      <a class="dh-chip" href="/docs/sdbql">SDBQL</a>
-      <a class="dh-chip" href="/docs/api">API</a>
-      <a class="dh-chip" href="/docs/clients">Clients</a>
-      <a class="dh-chip" href="/docs/comparison">Compare</a>
+        <div class="dh-quick">
+          <a class="dh-chip" href="/docs/getting-started">Quick start</a>
+          <a class="dh-chip" href="/docs/sdbql">SDBQL</a>
+          <a class="dh-chip" href="/docs/api">API</a>
+          <a class="dh-chip" href="/docs/clients">Clients</a>
+          <a class="dh-chip" href="/docs/comparison">Compare</a>
+        </div>
+      </div>
+
+      <div class="dh-models-panel" aria-label="The seven data models">
+        <div class="dh-models-bar">
+          <span class="capture-label"><span class="capture-dots" aria-hidden="true"><i></i><i></i><i></i></span>seven-models.sdbql</span>
+          <span class="dh-models-meta">7 models · 1 engine</span>
+        </div>
+        <ul class="dh-models">
+          <% for m in models %>
+            <li><a href="/docs/<%= m["slug"] %>"><b><%= m["label"] %></b><code><%= m["query"] %></code></a></li>
+          <% end %>
+        </ul>
+      </div>
     </div>
   </section>
 
   <!-- ========================= START HERE ========================= -->
   <section class="dh-sec">
     <div class="dh-sec-head">
-      <h2 class="dh-sec-title">Start here</h2>
+      <div class="dh-sec-titles">
+        <span class="eyebrow">Essentials</span>
+        <h2 class="dh-sec-title">Start here</h2>
+      </div>
     </div>
     <div class="dh-cards dh-lead">
       <% for item in lead %>
         <a class="dh-card" href="/docs/<%= item["slug"] %>">
-          <span class="ci"><i class="fas <%= item["icon"] %>"></i></span>
+          <div class="dh-card-top">
+            <span class="ci"><i class="fas <%= item["icon"] %>"></i></span>
+            <span class="dh-card-num"><%= item["num"] %></span>
+          </div>
           <h3><%= item["label"] %></h3>
           <p><%= item["desc"] %></p>
-          <span class="cgo">Read <i class="fas fa-arrow-right"></i></span>
+          <span class="cgo">Read guide <i class="fas fa-arrow-right"></i></span>
         </a>
       <% end %>
     </div>
@@ -137,20 +166,23 @@ methods = [
   <!-- ====================== SDBQL METHOD INDEX ==================== -->
   <section class="dh-sec">
     <div class="dh-sec-head">
-      <h2 class="dh-sec-title">SDBQL methods</h2>
-      <a class="dh-sec-link" href="/docs/sdbql">Full reference →</a>
+      <div class="dh-sec-titles">
+        <span class="eyebrow">Query language</span>
+        <h2 class="dh-sec-title">SDBQL functions</h2>
+      </div>
+      <a class="dh-sec-link" href="/docs/sdbql/functions">All <%= function_count %> functions →</a>
     </div>
     <div class="dh-methods">
-      <% for cat in methods %>
-        <a class="dh-method" href="/docs/sdbql-functions-<%= cat["suffix"] %>">
-          <span class="mname"><%= cat["label"] %></span>
+      <% for cat in sdbql["categories"] %>
+        <a class="dh-method" href="<%= cat["href"] %>">
+          <span class="mname"><%= cat["title"] %></span>
           <span class="mcount"><%= cat["count"] %></span>
         </a>
       <% end %>
     </div>
     <p class="dh-methods-note">
-      <span class="amb">175 functions</span> across 9 categories. Press
-      <kbd>⌘K</kbd> to search any method by name or signature.
+      <span class="amb"><%= function_count %> functions</span>, each on a page of its own with examples
+      run against a server. Press <kbd>⌘K</kbd> to find one by name or by what it does.
     </p>
   </section>
 
@@ -158,13 +190,18 @@ methods = [
   <% for group in groups %>
     <section class="dh-sec">
       <div class="dh-sec-head">
-        <h2 class="dh-sec-title"><%= group["title"] %></h2>
+        <div class="dh-sec-titles">
+          <h2 class="dh-sec-title"><%= group["title"] %></h2>
+        </div>
+        <span class="dh-sec-count"><%= group["items"].length %> topics</span>
       </div>
       <div class="dh-cards">
         <% for item in group["items"] %>
           <a class="dh-card" href="/docs/<%= item["slug"] %>">
-            <span class="ci"><i class="fas <%= item["icon"] %>"></i></span>
-            <h3><%= item["label"] %></h3>
+            <div class="dh-card-head">
+              <span class="ci"><i class="fas <%= item["icon"] %>"></i></span>
+              <h3><%= item["label"] %></h3>
+            </div>
             <p><%= item["desc"] %></p>
           </a>
         <% end %>

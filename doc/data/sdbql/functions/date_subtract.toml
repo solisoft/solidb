@@ -1,0 +1,139 @@
+name = "DATE_SUBTRACT"
+category = "date"
+signatures = ["DATE_SUBTRACT(date, amount, unit, timezone?)", "DATE_SUBTRACT(date, duration, timezone?)"]
+summary = "Subtracts an amount of time from a date and returns the new date."
+aliases = ["DATE_SUB"]
+see_also = ["DATE_ADD", "DATE_DIFF", "DATE_TRUNC", "DURATION", "DATE_ADD_BUSINESS_DAYS"]
+
+description = '''
+Moves a date backward by `amount` units, or forward when `amount` is negative: `DATE_SUBTRACT(date, 3, "days")` is `DATE_ADD(date, -3, "days")`. The second form takes the whole shift as one ISO 8601 duration, such as `"P1DT2H"` for a day and two hours.
+
+Years and months are calendar units: a month before 31 March is the last day of February, not a date in early March. Weeks, days and smaller units have a fixed length, unless you pass a `timezone`: a day is then a calendar day in that zone, and keeps the same local time across a daylight-saving change.
+
+| Unit | Accepted spellings |
+|------|--------------------|
+| year | `"y"`, `"year"`, `"years"` |
+| month | `"m"`, `"month"`, `"months"` |
+| week | `"w"`, `"week"`, `"weeks"` |
+| day | `"d"`, `"day"`, `"days"` |
+| hour | `"h"`, `"hour"`, `"hours"` |
+| minute | `"i"`, `"minute"`, `"minutes"` |
+| second | `"s"`, `"second"`, `"seconds"` |
+| millisecond | `"f"`, `"ms"`, `"millisecond"`, `"milliseconds"` |
+
+Units are not case-sensitive. `"m"` is a month; a minute is `"i"`.
+'''
+
+notes = '''
+- `null` for `date` or `amount` gives `null`.
+- A date that cannot be read fails the query: `Invalid date string 'yesterday'`. A value that is neither text nor a number fails with `Date must be a timestamp or date string`.
+- A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds: `1700000000` and `1700000000000` are the same instant.
+- An `amount` written as text is taken for a duration: `DATE_SUBTRACT(date, "1", "day")` fails, because `"1"` is not an ISO 8601 duration. Convert it first with [[TO_NUMBER]].
+- A negative duration goes forward: `DATE_SUBTRACT("2024-03-10", "-P1D")` is 11 March.
+- There is no quarter unit: subtract three months.
+- A result outside the range of dates the server can represent fails with `DATE_ADD: result is out of the representable date range`; the message names `DATE_ADD` under both functions.
+- To go back by working days and skip weekends and holidays, use [[DATE_ADD_BUSINESS_DAYS]] with a negative count.
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = 'An ISO 8601 date (`"2024-03-10"`, `"2024-03-10T08:00:00Z"`) or a Unix timestamp in milliseconds.'
+
+[[params]]
+name = "amount"
+type = "number"
+desc = "How many units to subtract. Negative to go forward. A fraction is cut to its whole part."
+
+[[params]]
+name = "unit"
+type = "string"
+desc = "One of the units in the table above."
+
+[[params]]
+name = "duration"
+type = "string"
+desc = 'An ISO 8601 duration: `"P1M"`, `"PT36H"`, `"P1W"`.'
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = 'An IANA time zone name, such as `"Europe/Paris"`. Calendar units are then counted in that zone.'
+
+[returns]
+type = "string | null"
+desc = "The new date in ISO 8601, in UTC with milliseconds. `null` when `date` or `amount` is `null`."
+
+[[examples]]
+title = "A month before 31 March"
+text = "February has no 31st, so the result is its last day; 2024 is a leap year."
+query = '''
+RETURN DATE_SUBTRACT("2024-03-31T00:00:00Z", 1, "month")
+'''
+result = '''
+"2024-02-29T00:00:00.000Z"
+'''
+
+[[examples]]
+title = "Orders of the last seven days"
+text = "The cut-off is computed once from a bind variable, then compared with the date each order was placed."
+query = '''
+LET since = DATE_SUBTRACT(@today, 7, "days")
+FOR o IN orders
+  FILTER o.placed_at >= since
+  SORT o.placed_at
+  RETURN { order: o._key, placed_at: o.placed_at }
+'''
+bind = '{"today": "2024-12-07T00:00:00Z"}'
+result = '''
+[
+  {"order": "o6", "placed_at": "2024-12-01T08:30:00Z"},
+  {"order": "o7", "placed_at": "2024-12-02T14:55:00Z"},
+  {"order": "o8", "placed_at": "2024-12-03T17:10:00Z"},
+  {"order": "o9", "placed_at": "2024-12-06T11:45:00Z"},
+  {"order": "o10", "placed_at": "2024-12-06T13:20:00Z"}
+]
+'''
+
+[[examples]]
+title = "A calendar day back is not always 24 hours back"
+text = "Paris leaves summer time on 27 October 2024, a day of 25 hours. One day earlier is the same hour on the clock there; 24 hours earlier is not."
+query = '''
+RETURN {
+  one_day: DATE_SUBTRACT("2024-10-27T12:00:00Z", 1, "day", "Europe/Paris"),
+  hours_24: DATE_SUBTRACT("2024-10-27T12:00:00Z", 24, "hour", "Europe/Paris")
+}
+'''
+result = '''
+{
+  "hours_24": "2024-10-26T12:00:00.000Z",
+  "one_day": "2024-10-26T11:00:00.000Z"
+}
+'''
+
+[[examples]]
+title = "An ISO 8601 duration, a timestamp in milliseconds, and the alias"
+query = '''
+RETURN [
+  DATE_SUBTRACT("2024-03-10", "P1DT2H"),
+  DATE_SUBTRACT(1700000000000, 2, "days"),
+  DATE_SUB("2024-03-10", 1, "week")
+]
+'''
+result = '''
+[
+  "2024-03-08T22:00:00.000Z",
+  "2023-11-12T22:13:20.000Z",
+  "2024-03-03T00:00:00.000Z"
+]
+'''
+
+[[examples]]
+title = "An amount written as text"
+text = "A text in second place is read as a duration, and `\"1\"` is not one."
+query = '''
+RETURN DATE_SUBTRACT("2024-03-10", "1", "day")
+'''
+error = "Query execution error: DATE_SUBTRACT: '1' is not an ISO 8601 duration (like 'P1DT2H'); pass a number and a unit instead"

@@ -1,0 +1,99 @@
+{
+ "name": "SIGN",
+ "slug": "sign",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns -1, 0 or 1 according to the sign of a number.",
+ "summary_html": "Returns -1, 0 or 1 according to the sign of a number.",
+ "signatures": [
+  {
+   "text": "SIGN(number)",
+   "html": "<span class=\"sg-fn\">SIGN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The integer <code>-1</code>, <code>0</code> or <code>1</code>. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns <code>1</code> for a positive <code>number</code>, <code>-1</code> for a negative one and <code>0</code> for zero. Unlike the other math functions, the result is an integer, not a float.</p>\n<p>It turns a difference into a direction: <code>SIGN(now - before)</code> says whether a value went up, down or stayed, which is easier to group, count or compare than the difference itself.</p>",
+ "notes_html": "<ul><li><code>null</code>, text, booleans, arrays and objects fail with <code>SIGN: argument must be a number</code>.</li><li>Negative zero is zero: <code>SIGN(-0.0)</code> is <code>0</code>.</li><li>However small the value, the answer is a full <code>-1</code> or <code>1</code>: <code>SIGN(0.1)</code> is <code>1</code>.</li><li><code>SIGN(x) * ABS(x)</code> gives <code>x</code> back, as a float.</li></ul>",
+ "examples": [
+  {
+   "title": "Negative, zero, positive",
+   "text_html": "",
+   "query": "RETURN [SIGN(-5), SIGN(0), SIGN(0.1)]",
+   "bind": [],
+   "result": "[-1, 0, 1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Did footfall go up or down from one hour to the next",
+   "text_html": "<p>The visitors of the Paris store, hour by hour, and the direction of each change.</p>",
+   "query": "LET visitors = (FOR f IN footfall FILTER f.store == \"paris\" SORT f.ts RETURN f.visitors)\nFOR i IN 1..LENGTH(visitors) - 1\n  RETURN { from: visitors[i - 1], to: visitors[i], trend: SIGN(visitors[i] - visitors[i - 1]) }",
+   "bind": [],
+   "result": "[\n  {\"from\": 40, \"to\": 52, \"trend\": 1},\n  {\"from\": 52, \"to\": 61, \"trend\": 1},\n  {\"from\": 61, \"to\": 58, \"trend\": -1},\n  {\"from\": 58, \"to\": 49, \"trend\": -1},\n  {\"from\": 49, \"to\": 35, \"trend\": -1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A number written as text is refused",
+   "text_html": "",
+   "query": "RETURN SIGN(\"-5\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SIGN: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ABS",
+   "href": "/docs/sdbql/functions/abs",
+   "summary": "Returns the absolute value of a number: an integer for an integer, a float for a float.",
+   "summary_html": "Returns the absolute value of a number: an integer for an integer, a float for a float."
+  },
+  {
+   "name": "CLAMP",
+   "href": "/docs/sdbql/functions/clamp",
+   "summary": "Limits a number to a range: below min it becomes min, above max it becomes max.",
+   "summary_html": "Limits a number to a range: below <code>min</code> it becomes <code>min</code>, above <code>max</code> it becomes <code>max</code>."
+  },
+  {
+   "name": "DELTA",
+   "href": "/docs/sdbql/functions/delta",
+   "summary": "Returns the change between each point of a series and the one before it.",
+   "summary_html": "Returns the change between each point of a series and the one before it."
+  }
+ ],
+ "prev": {
+  "name": "SAFE_DIV",
+  "href": "/docs/sdbql/functions/safe_div"
+ },
+ "next": {
+  "name": "SIN",
+  "href": "/docs/sdbql/functions/sin"
+ }
+}

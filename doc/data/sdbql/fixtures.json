@@ -1,0 +1,772 @@
+{
+ "about": "The sample bookshop the SDBQL reference's examples run on.",
+ "collections": [
+  {
+   "name": "customers",
+   "about": "Six customers of the bookshop. Farid has no email and no tags; Dmitri has no phone.",
+   "docs": [
+    {
+     "_key": "ada",
+     "name": "Ada Morel",
+     "email": "ada@example.com",
+     "city": "Lyon",
+     "country": "FR",
+     "tier": "gold",
+     "age": 34,
+     "joined_at": "2023-03-14T09:30:00Z",
+     "tags": [
+      "vip",
+      "newsletter"
+     ],
+     "phone": "+33 6 12 34 56 78"
+    },
+    {
+     "_key": "ben",
+     "name": "Ben Okafor",
+     "email": "ben@example.org",
+     "city": "Berlin",
+     "country": "DE",
+     "tier": "silver",
+     "age": 41,
+     "joined_at": "2023-07-02T14:05:00Z",
+     "tags": [
+      "newsletter"
+     ],
+     "phone": "+49 30 901820"
+    },
+    {
+     "_key": "chloe",
+     "name": "Chloé Lefèvre",
+     "email": "chloe@example.com",
+     "city": "Paris",
+     "country": "FR",
+     "tier": "gold",
+     "age": 29,
+     "joined_at": "2022-11-20T18:45:00Z",
+     "tags": [
+      "vip"
+     ],
+     "phone": "01 42 68 53 00"
+    },
+    {
+     "_key": "dmitri",
+     "name": "Dmitri Petrov",
+     "email": "dmitri@example.net",
+     "city": "Madrid",
+     "country": "ES",
+     "tier": "bronze",
+     "age": 52,
+     "joined_at": "2024-01-09T08:00:00Z",
+     "tags": [],
+     "phone": null
+    },
+    {
+     "_key": "emma",
+     "name": "Emma Schmidt",
+     "email": "emma@example.org",
+     "city": "Berlin",
+     "country": "DE",
+     "tier": "silver",
+     "age": 23,
+     "joined_at": "2024-05-27T11:15:00Z",
+     "tags": [
+      "newsletter",
+      "student"
+     ],
+     "phone": "+49 30 123456"
+    },
+    {
+     "_key": "farid",
+     "name": "Farid Haddad",
+     "email": null,
+     "city": "Paris",
+     "country": "FR",
+     "tier": "bronze",
+     "age": 38,
+     "joined_at": "2024-09-03T16:20:00Z",
+     "tags": null,
+     "phone": "+33 1 44 55 66 77"
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "name": "books",
+   "about": "Eight books. `description` has a fulltext index (books_description) and `embedding` a 4-dimension cosine vector index (books_embedding).",
+   "docs": [
+    {
+     "_key": "dune",
+     "title": "Dune",
+     "author": "Frank Herbert",
+     "genre": "science fiction",
+     "year": 1965,
+     "pages": 612,
+     "price": 12.9,
+     "stock": 14,
+     "tags": [
+      "classic",
+      "desert",
+      "politics"
+     ],
+     "description": "On the desert planet Arrakis, a young heir is drawn into a war over the spice that powers interstellar travel.",
+     "embedding": [
+      0.9,
+      0.2,
+      0.1,
+      0.3
+     ]
+    },
+    {
+     "_key": "foundation",
+     "title": "Foundation",
+     "author": "Isaac Asimov",
+     "genre": "science fiction",
+     "year": 1951,
+     "pages": 255,
+     "price": 9.5,
+     "stock": 0,
+     "tags": [
+      "classic",
+      "empire"
+     ],
+     "description": "A mathematician predicts the fall of a galactic empire and founds a colony of scholars to shorten the dark age that follows.",
+     "embedding": [
+      0.95,
+      0.05,
+      0.3,
+      0.4
+     ]
+    },
+    {
+     "_key": "earthsea",
+     "title": "A Wizard of Earthsea",
+     "author": "Ursula K. Le Guin",
+     "genre": "fantasy",
+     "year": 1968,
+     "pages": 205,
+     "price": 8.9,
+     "stock": 7,
+     "tags": [
+      "classic",
+      "magic",
+      "coming of age"
+     ],
+     "description": "A gifted boy from a remote island studies magic and must face the shadow he let loose into the world.",
+     "embedding": [
+      0.1,
+      0.95,
+      0.1,
+      0.05
+     ]
+    },
+    {
+     "_key": "hobbit",
+     "title": "The Hobbit",
+     "author": "J. R. R. Tolkien",
+     "genre": "fantasy",
+     "year": 1937,
+     "pages": 310,
+     "price": 10.5,
+     "stock": 21,
+     "tags": [
+      "classic",
+      "dragon",
+      "adventure"
+     ],
+     "description": "A quiet hobbit joins a company of dwarves on a journey to win back their mountain and its treasure from a dragon.",
+     "embedding": [
+      0.05,
+      0.9,
+      0.2,
+      0.0
+     ]
+    },
+    {
+     "_key": "sapiens",
+     "title": "Sapiens",
+     "author": "Yuval Noah Harari",
+     "genre": "history",
+     "year": 2011,
+     "pages": 498,
+     "price": 14.0,
+     "stock": 9,
+     "tags": [
+      "anthropology",
+      "bestseller"
+     ],
+     "description": "A brief history of humankind, from the first tool makers to the empires, money and science that shaped the modern world.",
+     "embedding": [
+      0.2,
+      0.05,
+      0.9,
+      0.5
+     ]
+    },
+    {
+     "_key": "spqr",
+     "title": "SPQR",
+     "author": "Mary Beard",
+     "genre": "history",
+     "year": 2015,
+     "pages": 608,
+     "price": 16.5,
+     "stock": 3,
+     "tags": [
+      "rome",
+      "empire"
+     ],
+     "description": "A history of ancient Rome: how a small village grew into an empire, and what its citizens thought of it.",
+     "embedding": [
+      0.1,
+      0.1,
+      0.95,
+      0.2
+     ]
+    },
+    {
+     "_key": "cosmos",
+     "title": "Cosmos",
+     "author": "Carl Sagan",
+     "genre": "science",
+     "year": 1980,
+     "pages": 365,
+     "price": 11.9,
+     "stock": 5,
+     "tags": [
+      "astronomy",
+      "classic"
+     ],
+     "description": "A journey through space and time that explains how science came to understand the universe and our place in it.",
+     "embedding": [
+      0.5,
+      0.05,
+      0.4,
+      0.95
+     ]
+    },
+    {
+     "_key": "gene",
+     "title": "The Selfish Gene",
+     "author": "Richard Dawkins",
+     "genre": "science",
+     "year": 1976,
+     "pages": 360,
+     "price": 10.9,
+     "stock": 0,
+     "tags": [
+      "biology",
+      "evolution"
+     ],
+     "description": "Evolution seen from the point of view of the gene, and why cooperation can emerge from selfish replicators.",
+     "embedding": [
+      0.2,
+      0.0,
+      0.3,
+      0.9
+     ]
+    }
+   ],
+   "indexes": [
+    {
+     "api": "index",
+     "body": {
+      "name": "books_description",
+      "fields": [
+       "description"
+      ],
+      "type": "fulltext"
+     }
+    },
+    {
+     "api": "vector",
+     "body": {
+      "name": "books_embedding",
+      "field": "embedding",
+      "dimension": 4,
+      "metric": "cosine"
+     }
+    }
+   ]
+  },
+  {
+   "name": "orders",
+   "about": "Ten orders. `total` is a number, `amount` the same sum as decimal text; `items` is an array of lines.",
+   "docs": [
+    {
+     "_key": "o1",
+     "customer": "ada",
+     "store": "lyon",
+     "status": "paid",
+     "total": 32.3,
+     "amount": "32.30",
+     "placed_at": "2024-11-04T10:12:00Z",
+     "items": [
+      {
+       "sku": "dune",
+       "qty": 1,
+       "price": 12.9
+      },
+      {
+       "sku": "foundation",
+       "qty": 1,
+       "price": 9.5
+      },
+      {
+       "sku": "earthsea",
+       "qty": 1,
+       "price": 8.9
+      },
+      {
+       "sku": "bookmark",
+       "qty": 1,
+       "price": 1.0
+      }
+     ]
+    },
+    {
+     "_key": "o2",
+     "customer": "ada",
+     "store": "lyon",
+     "status": "shipped",
+     "total": 14.0,
+     "amount": "14.00",
+     "placed_at": "2024-11-18T16:40:00Z",
+     "items": [
+      {
+       "sku": "sapiens",
+       "qty": 1,
+       "price": 14.0
+      }
+     ]
+    },
+    {
+     "_key": "o3",
+     "customer": "ben",
+     "store": "berlin",
+     "status": "paid",
+     "total": 21.4,
+     "amount": "21.40",
+     "placed_at": "2024-11-05T09:03:00Z",
+     "items": [
+      {
+       "sku": "hobbit",
+       "qty": 1,
+       "price": 10.5
+      },
+      {
+       "sku": "gene",
+       "qty": 1,
+       "price": 10.9
+      }
+     ]
+    },
+    {
+     "_key": "o4",
+     "customer": "chloe",
+     "store": "paris",
+     "status": "cancelled",
+     "total": 16.5,
+     "amount": "16.50",
+     "placed_at": "2024-11-07T19:25:00Z",
+     "items": [
+      {
+       "sku": "spqr",
+       "qty": 1,
+       "price": 16.5
+      }
+     ]
+    },
+    {
+     "_key": "o5",
+     "customer": "chloe",
+     "store": "paris",
+     "status": "paid",
+     "total": 47.6,
+     "amount": "47.60",
+     "placed_at": "2024-11-21T12:00:00Z",
+     "items": [
+      {
+       "sku": "cosmos",
+       "qty": 4,
+       "price": 11.9
+      }
+     ]
+    },
+    {
+     "_key": "o6",
+     "customer": "dmitri",
+     "store": "madrid",
+     "status": "pending",
+     "total": 8.9,
+     "amount": "8.90",
+     "placed_at": "2024-12-01T08:30:00Z",
+     "items": [
+      {
+       "sku": "earthsea",
+       "qty": 1,
+       "price": 8.9
+      }
+     ]
+    },
+    {
+     "_key": "o7",
+     "customer": "emma",
+     "store": "berlin",
+     "status": "paid",
+     "total": 25.8,
+     "amount": "25.80",
+     "placed_at": "2024-12-02T14:55:00Z",
+     "items": [
+      {
+       "sku": "dune",
+       "qty": 2,
+       "price": 12.9
+      }
+     ]
+    },
+    {
+     "_key": "o8",
+     "customer": "emma",
+     "store": "berlin",
+     "status": "shipped",
+     "total": 9.5,
+     "amount": "9.50",
+     "placed_at": "2024-12-03T17:10:00Z",
+     "items": [
+      {
+       "sku": "foundation",
+       "qty": 1,
+       "price": 9.5
+      }
+     ]
+    },
+    {
+     "_key": "o9",
+     "customer": "ada",
+     "store": "paris",
+     "status": "paid",
+     "total": 0.1,
+     "amount": "0.10",
+     "placed_at": "2024-12-06T11:45:00Z",
+     "items": [
+      {
+       "sku": "bookmark",
+       "qty": 1,
+       "price": 0.1
+      }
+     ]
+    },
+    {
+     "_key": "o10",
+     "customer": "ben",
+     "store": "berlin",
+     "status": "paid",
+     "total": 0.2,
+     "amount": "0.20",
+     "placed_at": "2024-12-06T13:20:00Z",
+     "items": [
+      {
+       "sku": "bookmark",
+       "qty": 2,
+       "price": 0.1
+      }
+     ]
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "name": "stores",
+   "about": "Four stores. `location` is a {lat, lon} point with a geo index (stores_location).",
+   "docs": [
+    {
+     "_key": "lyon",
+     "name": "Lyon Bellecour",
+     "city": "Lyon",
+     "country": "FR",
+     "location": {
+      "lat": 45.7578,
+      "lon": 4.832
+     },
+     "opened": "2019-04-01"
+    },
+    {
+     "_key": "paris",
+     "name": "Paris Marais",
+     "city": "Paris",
+     "country": "FR",
+     "location": {
+      "lat": 48.8592,
+      "lon": 2.3622
+     },
+     "opened": "2016-09-15"
+    },
+    {
+     "_key": "berlin",
+     "name": "Berlin Mitte",
+     "city": "Berlin",
+     "country": "DE",
+     "location": {
+      "lat": 52.5245,
+      "lon": 13.405
+     },
+     "opened": "2021-02-20"
+    },
+    {
+     "_key": "madrid",
+     "name": "Madrid Centro",
+     "city": "Madrid",
+     "country": "ES",
+     "location": {
+      "lat": 40.4168,
+      "lon": -3.7038
+     },
+     "opened": "2023-06-10"
+    }
+   ],
+   "indexes": [
+    {
+     "api": "geo",
+     "body": {
+      "name": "stores_location",
+      "field": "location"
+     }
+    }
+   ]
+  },
+  {
+   "name": "follows",
+   "type": "edge",
+   "about": "Who follows whom among the customers: an edge collection.",
+   "docs": [
+    {
+     "_key": "f1",
+     "_from": "customers/ada",
+     "_to": "customers/ben",
+     "since": 2023
+    },
+    {
+     "_key": "f2",
+     "_from": "customers/ada",
+     "_to": "customers/chloe",
+     "since": 2023
+    },
+    {
+     "_key": "f3",
+     "_from": "customers/ben",
+     "_to": "customers/emma",
+     "since": 2024
+    },
+    {
+     "_key": "f4",
+     "_from": "customers/chloe",
+     "_to": "customers/ada",
+     "since": 2022
+    },
+    {
+     "_key": "f5",
+     "_from": "customers/chloe",
+     "_to": "customers/farid",
+     "since": 2024
+    },
+    {
+     "_key": "f6",
+     "_from": "customers/emma",
+     "_to": "customers/ada",
+     "since": 2024
+    },
+    {
+     "_key": "f7",
+     "_from": "customers/farid",
+     "_to": "customers/dmitri",
+     "since": 2024
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "name": "footfall",
+   "about": "Visitors counted per store and per hour on 6 December 2024. Lyon's 11:00 reading is missing (null).",
+   "docs": [
+    {
+     "_key": "lyon-09",
+     "store": "lyon",
+     "ts": "2024-12-06T09:00:00Z",
+     "visitors": 12
+    },
+    {
+     "_key": "lyon-10",
+     "store": "lyon",
+     "ts": "2024-12-06T10:00:00Z",
+     "visitors": 18
+    },
+    {
+     "_key": "lyon-11",
+     "store": "lyon",
+     "ts": "2024-12-06T11:00:00Z",
+     "visitors": null
+    },
+    {
+     "_key": "lyon-12",
+     "store": "lyon",
+     "ts": "2024-12-06T12:00:00Z",
+     "visitors": 31
+    },
+    {
+     "_key": "lyon-13",
+     "store": "lyon",
+     "ts": "2024-12-06T13:00:00Z",
+     "visitors": 27
+    },
+    {
+     "_key": "lyon-14",
+     "store": "lyon",
+     "ts": "2024-12-06T14:00:00Z",
+     "visitors": 22
+    },
+    {
+     "_key": "paris-09",
+     "store": "paris",
+     "ts": "2024-12-06T09:00:00Z",
+     "visitors": 40
+    },
+    {
+     "_key": "paris-10",
+     "store": "paris",
+     "ts": "2024-12-06T10:00:00Z",
+     "visitors": 52
+    },
+    {
+     "_key": "paris-11",
+     "store": "paris",
+     "ts": "2024-12-06T11:00:00Z",
+     "visitors": 61
+    },
+    {
+     "_key": "paris-12",
+     "store": "paris",
+     "ts": "2024-12-06T12:00:00Z",
+     "visitors": 58
+    },
+    {
+     "_key": "paris-13",
+     "store": "paris",
+     "ts": "2024-12-06T13:00:00Z",
+     "visitors": 49
+    },
+    {
+     "_key": "paris-14",
+     "store": "paris",
+     "ts": "2024-12-06T14:00:00Z",
+     "visitors": 35
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "name": "events",
+   "about": "A clickstream: views, carts and checkouts, with `ts` in milliseconds since the epoch.",
+   "docs": [
+    {
+     "_key": "e1",
+     "user": "ada",
+     "type": "view",
+     "sku": "dune",
+     "ts": 1733479200000
+    },
+    {
+     "_key": "e2",
+     "user": "ada",
+     "type": "add_to_cart",
+     "sku": "dune",
+     "ts": 1733479320000
+    },
+    {
+     "_key": "e3",
+     "user": "ada",
+     "type": "checkout",
+     "ts": 1733479500000
+    },
+    {
+     "_key": "e4",
+     "user": "ben",
+     "type": "view",
+     "sku": "hobbit",
+     "ts": 1733479260000
+    },
+    {
+     "_key": "e5",
+     "user": "ben",
+     "type": "view",
+     "sku": "gene",
+     "ts": 1733479290000
+    },
+    {
+     "_key": "e6",
+     "user": "ben",
+     "type": "add_to_cart",
+     "sku": "gene",
+     "ts": 1733483200000
+    },
+    {
+     "_key": "e7",
+     "user": "emma",
+     "type": "view",
+     "sku": "cosmos",
+     "ts": 1733479230000
+    },
+    {
+     "_key": "e8",
+     "user": "emma",
+     "type": "add_to_cart",
+     "sku": "cosmos",
+     "ts": 1733479245000
+    },
+    {
+     "_key": "e9",
+     "user": "emma",
+     "type": "view",
+     "sku": "spqr",
+     "ts": 1733486400000
+    },
+    {
+     "_key": "e10",
+     "user": "emma",
+     "type": "checkout",
+     "ts": 1733486460000
+    }
+   ],
+   "indexes": []
+  },
+  {
+   "name": "prices",
+   "options": {
+    "versioning": true
+   },
+   "about": "The list price of three books. The collection keeps every version of a document, so `DOC_AS_OF` and `DOC_HISTORY` can read a price as it was. The instant right after loading is named `launch` (see `VERSION_TAG`).",
+   "docs": [
+    {
+     "_key": "dune",
+     "book": "books/dune",
+     "price": 9.99,
+     "currency": "EUR"
+    },
+    {
+     "_key": "hobbit",
+     "book": "books/hobbit",
+     "price": 8.5,
+     "currency": "EUR"
+    },
+    {
+     "_key": "sapiens",
+     "book": "books/sapiens",
+     "price": 14.0,
+     "currency": "EUR"
+    }
+   ],
+   "version_tags": [
+    "launch"
+   ]
+  }
+ ]
+}

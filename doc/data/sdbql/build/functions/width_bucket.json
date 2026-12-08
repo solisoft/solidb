@@ -1,0 +1,153 @@
+{
+ "name": "WIDTH_BUCKET",
+ "slug": "width_bucket",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns the number of the bucket a value falls in, among count equal buckets from low to high.",
+ "summary_html": "Returns the number of the bucket a value falls in, among <code>count</code> equal buckets from <code>low</code> to <code>high</code>.",
+ "signatures": [
+  {
+   "text": "WIDTH_BUCKET(value, low, high, count)",
+   "html": "<span class=\"sg-fn\">WIDTH_BUCKET</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"low\">low</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"high\">high</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"count\">count</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The number to place."
+  },
+  {
+   "name": "low",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Where bucket 1 starts. Included in bucket 1."
+  },
+  {
+   "name": "high",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Where the last bucket ends. Not included: <code>high</code> falls in bucket <code>count + 1</code>."
+  },
+  {
+   "name": "count",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many buckets to cut the range into: an integer from 1 to 1000000."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "An integer from <code>0</code> (before the range) to <code>count + 1</code> (past it). <code>null</code> when any argument is <code>null</code>."
+ },
+ "description_html": "<p>Cuts the range from <code>low</code> to <code>high</code> into <code>count</code> buckets of the same width and returns the number of the one <code>value</code> belongs to, from <code>1</code> to <code>count</code>. A bucket holds its lower edge and not its upper one: with <code>WIDTH_BUCKET(x, 0, 100, 10)</code>, the value <code>10</code> is in bucket 2.</p>\n<p>Values outside the range are not refused and not dropped. Below <code>low</code> the answer is <code>0</code>; at <code>high</code> or above it is <code>count + 1</code>. <code>high</code> itself is therefore already outside.</p>\n<p>It is the function of the same name in SQL, and its main use is the same: group rows into bands with <a href=\"/docs/sdbql/collect\">COLLECT</a>, as in <code>COLLECT band = WIDTH_BUCKET(c.age, 20, 60, 4) WITH COUNT INTO n</code>. Bucket <code>b</code> starts at <code>low + (b - 1) × (high - low) / count</code>. To count the members of an array per bucket in one call, with the bounds of each bucket in the answer, use <a class=\"ref\" href=\"/docs/sdbql/functions/histogram\"><code>HISTOGRAM</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for any of the four arguments gives <code>null</code>.</li><li><code>count</code> must be written as an integer from 1 to 1000000. A float is refused even when it is whole: <code>10.0</code>, or the result of <a class=\"ref\" href=\"/docs/sdbql/functions/floor\"><code>FLOOR</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/ceil\"><code>CEIL</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a>, fails with <code>WIDTH_BUCKET: count must be an integer from 1 to 1000000</code>. Integer arithmetic such as <code>2 * 5</code> and counts such as <code>LENGTH(arr)</code> are accepted.</li><li><code>value</code>, <code>low</code> and <code>high</code> must be numbers: text fails with <code>WIDTH_BUCKET: value, low and high must be numbers</code>.</li><li><code>low</code> and <code>high</code> must differ: <code>WIDTH_BUCKET: low and high must be different finite numbers</code>.</li><li>When <code>low</code> is greater than <code>high</code>, the buckets are numbered downward from <code>low</code>: bucket 1 holds <code>low</code> and the values just under it, a value above <code>low</code> gives <code>0</code>, and a value at <code>high</code> or below gives <code>count + 1</code>.</li><li>Grouping on the result only returns the buckets that hold a row. To list the empty ones too, loop over <code>RANGE(1, count)</code> and count the rows of each.</li><li>The result is an integer.</li></ul>",
+ "examples": [
+  {
+   "title": "Ten buckets from 0 to 100",
+   "text_html": "<p>Each bucket is 10 wide. 42 is in the fifth, which runs from 40 to 50.</p>",
+   "query": "RETURN WIDTH_BUCKET(42, 0, 100, 10)",
+   "bind": [],
+   "result": "5",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The age band of each customer",
+   "text_html": "<p>Four bands of ten years from 20 to 60: band 1 is 20 to 29, band 4 is 50 to 59.</p>",
+   "query": "FOR c IN customers\n  SORT c.age\n  RETURN { name: c.name, age: c.age, band: WIDTH_BUCKET(c.age, 20, 60, 4) }",
+   "bind": [],
+   "result": "[\n  {\"age\": 23, \"band\": 1, \"name\": \"Emma Schmidt\"},\n  {\"age\": 29, \"band\": 1, \"name\": \"Chloé Lefèvre\"},\n  {\"age\": 34, \"band\": 2, \"name\": \"Ada Morel\"},\n  {\"age\": 38, \"band\": 2, \"name\": \"Farid Haddad\"},\n  {\"age\": 41, \"band\": 3, \"name\": \"Ben Okafor\"},\n  {\"age\": 52, \"band\": 4, \"name\": \"Dmitri Petrov\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A histogram of book lengths",
+   "text_html": "<p>Books per band of 100 pages, from 200 to 600. No book has 500 to 599 pages, so band 4 is absent. Band 5 is the overflow: the two books of 600 pages and more.</p>",
+   "query": "FOR b IN books\n  COLLECT band = WIDTH_BUCKET(b.pages, 200, 600, 4) WITH COUNT INTO n\n  RETURN { band, from_pages: 200 + (band - 1) * 100, books: n }",
+   "bind": [],
+   "result": "[\n  {\"band\": 1, \"books\": 2, \"from_pages\": 200},\n  {\"band\": 2, \"books\": 3, \"from_pages\": 300},\n  {\"band\": 3, \"books\": 1, \"from_pages\": 400},\n  {\"band\": 5, \"books\": 2, \"from_pages\": 600}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Edges, values outside the range, a reversed range, and null",
+   "text_html": "<p>A lower edge belongs to the bucket it opens. In the reversed range from 100 down to 0, bucket 1 is the top one.</p>",
+   "query": "RETURN {\n  lower_edge: WIDTH_BUCKET(10, 0, 100, 10),\n  below: WIDTH_BUCKET(-1, 0, 100, 10),\n  at_high: WIDTH_BUCKET(100, 0, 100, 10),\n  reversed: WIDTH_BUCKET(95, 100, 0, 5),\n  null_value: WIDTH_BUCKET(null, 0, 100, 10)\n}",
+   "bind": [],
+   "result": "{\n  \"at_high\": 11,\n  \"below\": 0,\n  \"lower_edge\": 2,\n  \"null_value\": null,\n  \"reversed\": 1\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A count that is a float",
+   "text_html": "<p><code>FLOOR</code> returns <code>10.0</code>, which is not accepted as a number of buckets.</p>",
+   "query": "RETURN WIDTH_BUCKET(42, 0, 100, FLOOR(10.5))",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: WIDTH_BUCKET: count must be an integer from 1 to 1000000",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "HISTOGRAM",
+   "href": "/docs/sdbql/functions/histogram",
+   "summary": "Counts how many numbers of an array fall in each of a series of buckets.",
+   "summary_html": "Counts how many numbers of an array fall in each of a series of buckets."
+  },
+  {
+   "name": "FLOOR",
+   "href": "/docs/sdbql/functions/floor",
+   "summary": "Rounds a number down to the previous whole number, returned as a float.",
+   "summary_html": "Rounds a number down to the previous whole number, returned as a float."
+  },
+  {
+   "name": "TIME_BUCKET",
+   "href": "/docs/sdbql/functions/time_bucket",
+   "summary": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month.",
+   "summary_html": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month."
+  },
+  {
+   "name": "RANGE",
+   "href": "/docs/sdbql/functions/range",
+   "summary": "Returns the array of numbers from start to end, both included, step apart.",
+   "summary_html": "Returns the array of numbers from <code>start</code> to <code>end</code>, both included, <code>step</code> apart."
+  },
+  {
+   "name": "IN_RANGE",
+   "href": "/docs/sdbql/functions/in_range",
+   "summary": "Tells whether a value lies between two bounds, each of which can be included or left out.",
+   "summary_html": "Tells whether a value lies between two bounds, each of which can be included or left out."
+  }
+ ],
+ "prev": {
+  "name": "TRUNC",
+  "href": "/docs/sdbql/functions/trunc"
+ },
+ "next": null
+}

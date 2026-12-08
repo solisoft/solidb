@@ -1,0 +1,142 @@
+{
+ "name": "MERGE_PATCH",
+ "slug": "merge_patch",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Applies an RFC 7386 merge patch: objects merge key by key, and a null in the patch removes the key.",
+ "summary_html": "Applies an RFC 7386 merge patch: objects merge key by key, and a <code>null</code> in the patch removes the key.",
+ "signatures": [
+  {
+   "text": "MERGE_PATCH(document, patch)",
+   "html": "<span class=\"sg-fn\">MERGE_PATCH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"document\">document</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"patch\">patch</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "document",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to patch, usually an object."
+  },
+  {
+   "name": "patch",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The merge patch. An object merges; anything else replaces <code>document</code>."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The merged value."
+ },
+ "description_html": "<p>Returns <code>document</code> with <code>patch</code> merged into it. For each key of <code>patch</code>: a <code>null</code> removes the key from the document, an object is merged into the object already there, level by level, and any other value (text, number, array) replaces what was there.</p>\n<p>The <code>null</code> rule is what sets it apart from <a class=\"ref\" href=\"/docs/sdbql/functions/merge\"><code>MERGE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/deep_merge\"><code>MERGE_RECURSIVE</code></a>, which keep a key whose new value is <code>null</code>: with <code>MERGE_PATCH</code>, a partial update sent by a client can delete fields as well as set them. Arrays are never merged: an array in the patch replaces the whole array.</p>\n<p>When <code>patch</code> is not an object (an array, a string, <code>null</code>), it replaces the whole document, as the RFC says. When <code>document</code> is not an object, it is treated as an empty one. For changes that need array positions or a <code>test</code>, use <a class=\"ref\" href=\"/docs/sdbql/functions/json_patch\"><code>JSON_PATCH</code></a>.</p>",
+ "notes_html": "<ul><li><code>MERGE_PATCH(doc, null)</code> is <code>null</code>: a <code>null</code> patch replaces the document.</li><li>A <code>null</code> in the patch for a key the document does not have does nothing, and the <code>null</code> is not written: <code>MERGE_PATCH(null, {a: 1, b: null})</code> is <code>{\"a\": 1}</code>.</li><li>An empty patch <code>{}</code> returns the document unchanged.</li><li>An object in the patch over a value that is not an object replaces it, with its <code>null</code> members dropped.</li><li>Nesting deeper than the executor's limit fails the query with a \"too deep\" error.</li></ul>",
+ "examples": [
+  {
+   "title": "Change one key, remove another",
+   "text_html": "",
+   "query": "RETURN MERGE_PATCH({ a: \"b\", c: { d: \"e\", f: \"g\" } }, { a: \"z\", c: { f: null } })",
+   "bind": [],
+   "result": "{\"a\": \"z\", \"c\": {\"d\": \"e\"}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A partial update from a form",
+   "text_html": "<p>Farid adds an e-mail, clears his phone and gets a tag. Applied to three fields of the stored document.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key == \"farid\"\n  RETURN MERGE_PATCH(KEEP(c, \"name\", \"email\", \"phone\", \"tags\"), @changes)",
+   "bind": [
+    {
+     "name": "changes",
+     "value": "{\"email\": \"farid@example.com\", \"phone\": null, \"tags\": [\"new\"]}"
+    }
+   ],
+   "result": "[\n  {\"email\": \"farid@example.com\", \"name\": \"Farid Haddad\", \"tags\": [\"new\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Arrays are replaced, not merged",
+   "text_html": "",
+   "query": "RETURN MERGE_PATCH({ tags: [\"vip\", \"newsletter\"], tier: \"gold\" }, { tags: [\"student\"] })",
+   "bind": [],
+   "result": "{\"tags\": [\"student\"], \"tier\": \"gold\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null removes, MERGE keeps it",
+   "text_html": "",
+   "query": "RETURN {\n  merge_patch: MERGE_PATCH({ a: 1, b: 2 }, { b: null }),\n  merge: MERGE({ a: 1, b: 2 }, { b: null })\n}",
+   "bind": [],
+   "result": "{\"merge\": {\"a\": 1, \"b\": null}, \"merge_patch\": {\"a\": 1}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A patch that is not an object replaces the document",
+   "text_html": "",
+   "query": "RETURN [MERGE_PATCH({ a: 1 }, [1, 2]), MERGE_PATCH({ a: 1 }, \"x\"), MERGE_PATCH({ a: 1 }, null)]",
+   "bind": [],
+   "result": "[[1, 2], \"x\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "JSON_PATCH",
+   "href": "/docs/sdbql/functions/json_patch",
+   "summary": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value.",
+   "summary_html": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  },
+  {
+   "name": "DEEP_MERGE",
+   "href": "/docs/sdbql/functions/deep_merge",
+   "summary": "Merges objects into one, merging nested objects key by key instead of replacing them.",
+   "summary_html": "Merges objects into one, merging nested objects key by key instead of replacing them."
+  },
+  {
+   "name": "DEEP_MERGE",
+   "href": "/docs/sdbql/functions/deep_merge",
+   "summary": "Merges objects into one, merging nested objects key by key instead of replacing them.",
+   "summary_html": "Merges objects into one, merging nested objects key by key instead of replacing them."
+  },
+  {
+   "name": "UNSET",
+   "href": "/docs/sdbql/functions/unset",
+   "summary": "Returns a copy of an object without the keys you name.",
+   "summary_html": "Returns a copy of an object without the keys you name."
+  }
+ ],
+ "prev": {
+  "name": "JSON_STRINGIFY_PRETTY",
+  "href": "/docs/sdbql/functions/json_stringify_pretty"
+ },
+ "next": null
+}

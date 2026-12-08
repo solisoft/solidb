@@ -1,0 +1,149 @@
+{
+ "name": "SPLIT_PART",
+ "slug": "split_part",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Returns the n-th part of text cut at a separator, counting from 1.",
+ "summary_html": "Returns the n-th part of text cut at a separator, counting from 1.",
+ "signatures": [
+  {
+   "text": "SPLIT_PART(text, separator, n)",
+   "html": "<span class=\"sg-fn\">SPLIT_PART</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"separator\">separator</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"n\">n</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to cut."
+  },
+  {
+   "name": "separator",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Where to cut. Matched exactly, case included."
+  },
+  {
+   "name": "n",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Which part to return, starting at 1. Negative to count from the end. Never <code>0</code>."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The part, or an empty string when <code>text</code> has fewer parts than <code>n</code> asks for. <code>null</code> when an argument is <code>null</code>."
+ },
+ "description_html": "<p>Cuts <code>text</code> at every occurrence of <code>separator</code> and returns one of the parts: the first for an <code>n</code> of 1, the second for 2, and so on. A negative <code>n</code> counts from the end, so <code>-1</code> is the last part.</p>\n<p>When there is no such part, the result is an empty string, not <code>null</code>. This is the <code>split_part</code> of PostgreSQL. It gives in one call what <code>SPLIT(text, separator)[n - 1]</code> gives in two, without building the array.</p>",
+ "notes_html": "<ul><li><code>null</code> for any of the three arguments gives <code>null</code>.</li><li><code>n</code> must be a whole number other than <code>0</code>: <code>0</code>, <code>1.5</code> and <code>\"2\"</code> fail the query. <code>2.0</code> is accepted.</li><li>The count starts at 1, where array indexes and <a class=\"ref\" href=\"/docs/sdbql/functions/substring\"><code>SUBSTRING</code></a> start at 0.</li><li>With an empty <code>separator</code> the text is one single part: an <code>n</code> of <code>1</code> or <code>-1</code> returns it whole, any other <code>n</code> returns <code>\"\"</code>.</li><li><code>text</code> and <code>separator</code> that are not strings are written as text first: <code>SPLIT_PART(2024.5, \".\", 1)</code> is <code>\"2024\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The month of a date",
+   "text_html": "",
+   "query": "RETURN SPLIT_PART(\"2024-03-15\", \"-\", 2)",
+   "bind": [],
+   "result": "\"03\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers per email domain",
+   "text_html": "<p>The domain is the second part of the address. Farid has no email and is filtered out first.</p>",
+   "query": "FOR c IN customers\n  FILTER c.email != null\n  COLLECT domain = SPLIT_PART(c.email, \"@\", 2) WITH COUNT INTO n\n  SORT n DESC, domain\n  RETURN { domain, n }",
+   "bind": [],
+   "result": "[\n  {\"domain\": \"example.com\", \"n\": 2},\n  {\"domain\": \"example.org\", \"n\": 2},\n  {\"domain\": \"example.net\", \"n\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Count from the end",
+   "text_html": "",
+   "query": "RETURN [\n  SPLIT_PART(\"books/fantasy/earthsea.epub\", \"/\", -1),\n  SPLIT_PART(\"books/fantasy/earthsea.epub\", \"/\", -2)\n]",
+   "bind": [],
+   "result": "[\"earthsea.epub\", \"fantasy\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A part that does not exist is an empty string",
+   "text_html": "",
+   "query": "RETURN [\n  SPLIT_PART(\"a,b,c\", \",\", 5),\n  SPLIT_PART(\"no comma here\", \",\", 2),\n  SPLIT_PART(null, \",\", 1)\n]",
+   "bind": [],
+   "result": "[\"\", \"\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "There is no part zero",
+   "text_html": "",
+   "query": "RETURN SPLIT_PART(\"a,b,c\", \",\", 0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SPLIT_PART: n must be a non-zero integer",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SPLIT",
+   "href": "/docs/sdbql/functions/split",
+   "summary": "Cuts text at every occurrence of a separator and returns the parts as an array.",
+   "summary_html": "Cuts text at every occurrence of a separator and returns the parts as an array."
+  },
+  {
+   "name": "REGEX_EXTRACT",
+   "href": "/docs/sdbql/functions/regex_extract",
+   "summary": "Returns the first match of a regular expression in a text, or one capture group of that match.",
+   "summary_html": "Returns the first match of a regular expression in a text, or one capture group of that match."
+  },
+  {
+   "name": "SUBSTRING",
+   "href": "/docs/sdbql/functions/substring",
+   "summary": "Returns the part of a text that starts at a position and runs for a given number of characters.",
+   "summary_html": "Returns the part of a text that starts at a position and runs for a given number of characters."
+  },
+  {
+   "name": "LEFT",
+   "href": "/docs/sdbql/functions/left",
+   "summary": "Returns the first length characters of a text.",
+   "summary_html": "Returns the first <code>length</code> characters of a text."
+  },
+  {
+   "name": "RIGHT",
+   "href": "/docs/sdbql/functions/right",
+   "summary": "Returns the last length characters of a text.",
+   "summary_html": "Returns the last <code>length</code> characters of a text."
+  }
+ ],
+ "prev": {
+  "name": "SPLIT",
+  "href": "/docs/sdbql/functions/split"
+ },
+ "next": {
+  "name": "STARTS_WITH",
+  "href": "/docs/sdbql/functions/starts_with"
+ }
+}

@@ -1,0 +1,137 @@
+{
+ "name": "ARGON2_VERIFY",
+ "slug": "argon2_verify",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a password matches a stored Argon2 hash in PHC string format.",
+ "summary_html": "Tells whether a password matches a stored Argon2 hash in PHC string format.",
+ "signatures": [
+  {
+   "text": "ARGON2_VERIFY(hash, password)",
+   "html": "<span class=\"sg-fn\">ARGON2_VERIFY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"hash\">hash</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"password\">password</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "hash",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The stored hash, a PHC string such as <code>$argon2id$v=19$m=19456,t=2,p=1$…</code>."
+  },
+  {
+   "name": "password",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The password to check. Other values are turned into text first."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> when the password matches, <code>false</code> when it does not. <code>null</code> when <code>hash</code> or <code>password</code> is <code>null</code>."
+ },
+ "description_html": "<p>Hashes <code>password</code> again with the salt and the parameters written in <code>hash</code>, and returns <code>true</code> when the result is the same, <code>false</code> when it is not. Use it to check a login against the hash <a class=\"ref\" href=\"/docs/sdbql/functions/argon2_hash\"><code>ARGON2_HASH</code></a> stored at sign-up.</p>\n<p>It reads Argon2 hashes in the PHC string format, Argon2id or Argon2i, made by SoliDB or by another library, with its own memory, passes and lanes. So hashes imported from another system keep working, as long as their parameters stay within the server's policy: at most 64 MiB of memory (<code>m=65536</code>), 10 passes and 4 lanes. A hash that asks for more fails the query before any work is done, since a hostile hash could otherwise make each call allocate gigabytes.</p>\n<p>A wrong password is <code>false</code>. A <code>hash</code> that is not an Argon2 PHC string (a bcrypt hash, plain text, a truncated string) is not <code>false</code>: it fails the query with <code>ARGON2_VERIFY: invalid hash format</code>. Wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> when stored hashes may be of another kind.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>hash</code> or <code>password</code> gives <code>null</code>, not <code>false</code>. Test <code>ARGON2_VERIFY(h, p) == true</code> when a missing hash must count as a failed login.</li><li>Each call costs as much as the hash it checks: about 18 ms and 19 MiB for a hash from <a class=\"ref\" href=\"/docs/sdbql/functions/argon2_hash\"><code>ARGON2_HASH</code></a>.</li><li>A query may make at most 64 password hashing calls in all, counting this function, <a class=\"ref\" href=\"/docs/sdbql/functions/argon2_hash\"><code>ARGON2_HASH</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/bcrypt_verify\"><code>BCRYPT_VERIFY</code></a> together; the 65th fails with <code>ARGON2_VERIFY: at most 64 Argon2 calls per query</code>. Calls running at once on the server, bcrypt checks included, are capped at the number of CPU cores.</li><li>The password is compared, not the hash: two different hashes of the same password both give <code>true</code>.</li><li>The parameter policy error reads <code>ARGON2_VERIFY: hash parameters exceed the policy (m &lt;= 65536 KiB, t &lt;= 10, p &lt;= 4)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check a login",
+   "text_html": "<p>The hash was stored at sign-up; the password is what the user typed.</p>",
+   "query": "RETURN [ARGON2_VERIFY(@stored, \"pw\"), ARGON2_VERIFY(@stored, \"PW\")]",
+   "bind": [
+    {
+     "name": "stored",
+     "value": "\"$argon2id$v=19$m=19456,t=2,p=1$xJWg7LJp5jaCqh/9a1oHYg$7VZELL6s5qGiCPqxziaNrvFri7z6WGCFnhjTK3EJeoU\""
+    }
+   ],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A hash made by another library",
+   "text_html": "<p>An Argon2i hash with other parameters, from the <code>argon2</code> command-line tool, is read with its own settings.</p>",
+   "query": "RETURN ARGON2_VERIFY(\"$argon2i$v=19$m=4096,t=1,p=1$c29tZXNhbHR2YWx1ZQ$0dfDheX0M5qLj7EKl2yPdJvRkk8CQNAK2AMzo3zzyvE\", \"pw\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Hash and check in one query",
+   "text_html": "",
+   "query": "LET h = ARGON2_HASH(\"s3cret\")\nRETURN { right: ARGON2_VERIFY(h, \"s3cret\"), wrong: ARGON2_VERIFY(h, \"S3cret\"), no_hash: ARGON2_VERIFY(null, \"s3cret\") }",
+   "bind": [],
+   "result": "{\"no_hash\": null, \"right\": true, \"wrong\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Something that is not an Argon2 hash",
+   "text_html": "",
+   "query": "RETURN ARGON2_VERIFY(\"5f4dcc3b5aa765d61d8327deb882cf99\", \"password\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ARGON2_VERIFY: invalid hash format",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A hash that asks for too much memory",
+   "text_html": "",
+   "query": "RETURN ARGON2_VERIFY(\"$argon2id$v=19$m=131072,t=2,p=1$xJWg7LJp5jaCqh/9a1oHYg$7VZELL6s5qGiCPqxziaNrvFri7z6WGCFnhjTK3EJeoU\", \"pw\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ARGON2_VERIFY: hash parameters exceed the policy (m <= 65536 KiB, t <= 10, p <= 4)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ARGON2_HASH",
+   "href": "/docs/sdbql/functions/argon2_hash",
+   "summary": "Hashes a password with Argon2id and a random salt, and returns the result as a PHC string to store.",
+   "summary_html": "Hashes a password with Argon2id and a random salt, and returns the result as a PHC string to store."
+  },
+  {
+   "name": "BCRYPT_VERIFY",
+   "href": "/docs/sdbql/functions/bcrypt_verify",
+   "summary": "Tells whether a password matches a stored bcrypt hash, for accounts imported from a system that hashed with bcrypt.",
+   "summary_html": "Tells whether a password matches a stored bcrypt hash, for accounts imported from a system that hashed with bcrypt."
+  },
+  {
+   "name": "HMAC_SHA256",
+   "href": "/docs/sdbql/functions/hmac_sha256",
+   "summary": "Returns the HMAC-SHA256 signature of a message under a secret key, as 64 lower-case hexadecimal characters.",
+   "summary_html": "Returns the HMAC-SHA256 signature of a message under a secret key, as 64 lower-case hexadecimal characters."
+  },
+  {
+   "name": "SHA256",
+   "href": "/docs/sdbql/functions/sha256",
+   "summary": "Returns the SHA-256 digest of a value as 64 lower-case hexadecimal characters.",
+   "summary_html": "Returns the SHA-256 digest of a value as 64 lower-case hexadecimal characters."
+  }
+ ],
+ "prev": {
+  "name": "ARGON2_HASH",
+  "href": "/docs/sdbql/functions/argon2_hash"
+ },
+ "next": {
+  "name": "BASE64_DECODE",
+  "href": "/docs/sdbql/functions/base64_decode"
+ }
+}

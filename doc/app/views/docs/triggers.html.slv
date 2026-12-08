@@ -499,6 +499,10 @@ return { success = true }</code></pre>
           </div>
           <div class="divide-y divide-white/5">
 
+            <div class="p-6">
+              <p class="text-sm text-gray-400">Listing and reading triggers needs Read on the database. Creating, changing, deleting and toggling one needs Admin on the database, as installing a script does: the queue runs a trigger's script as <code class="text-amber-400">_system</code> with the admin role, so whoever chooses which script runs, and on which documents, holds that role for the run. An editor gets <code class="text-amber-400">403</code>. The binary driver's trigger commands follow the same rule.</p>
+            </div>
+
             <!-- List Triggers -->
             <div class="p-6 hover:bg-white/5 transition-colors">
               <div class="flex items-center gap-3 mb-2">

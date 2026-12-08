@@ -1,0 +1,108 @@
+name = "DISTANCE"
+category = "geo"
+signature = "DISTANCE(lat1, lon1, lat2, lon2)"
+summary = "Returns the distance in metres between two points given as four numbers, latitude first."
+see_also = ["GEO_DISTANCE", "GEO_IN_RANGE", "NEAR", "GEO_POINT"]
+
+description = '''
+Returns the great-circle distance in metres between (`lat1`, `lon1`) and (`lat2`, `lon2`). It uses the haversine formula on a sphere of radius 6,371 km, so the answer can differ from a distance measured on the WGS84 ellipsoid by up to about 0.5 %. Paris to Lyon comes out at 391.5 km.
+
+The order is **latitude, then longitude**, for each point: the opposite of GeoJSON and of the bare `[lon, lat]` pairs the `GEO_*` functions read. Swapped arguments are not an error as long as they stay in range: the query answers a distance between two other places. A latitude outside -90..90 or a longitude outside -180..180 gives `null`.
+
+Use `DISTANCE` when the coordinates are stored as two numbers (`s.location.lat`, `s.location.lon`). When they are stored as one value (a `{lat, lon}` object, a GeoJSON Point), [[GEO_DISTANCE]] takes it whole. For a radius test, [[GEO_IN_RANGE]] returns a boolean that is never true for a missing point.
+'''
+
+notes = '''
+- `null` for any argument gives `null`. In a `FILTER`, `DISTANCE(...) <= r` is then **true**, because `null` sorts below every number: a document with no coordinates passes a radius filter. Guard it with `IS_NUMBER(s.location.lat) AND …`, or use [[GEO_IN_RANGE]].
+- A string or any other non-number fails the query: `DISTANCE: lat1 must be a number`. A wrong number of arguments fails too.
+- On a collection with a geo index on the object that holds the two fields (`location` for `s.location.lat` / `s.location.lon`), two shapes read the index instead of every document: `FILTER IS_NUMBER(s.location.lat) AND DISTANCE(s.location.lat, s.location.lon, lat, lon) <= r` (the guard is required: without it a document missing from the index would pass, so the planner scans), and `SORT DISTANCE(s.location.lat, s.location.lon, lat, lon) LIMIT n` (ascending, and only when every document of the collection is in the index). The `DISTANCE` call must be written in the `FILTER` or `SORT` itself: `LET d = DISTANCE(…) … SORT d` scans. `EXPLAIN ANALYZE` shows `index_lookup` or `geo_index_sort` with the index name. See [Indexes](/docs/indexes).
+- The longest possible answer is half the circumference, 20,015 km.
+- AQL's `DISTANCE` takes the same arguments in the same order and also answers metres.
+'''
+
+[[params]]
+name = "lat1"
+type = "number"
+desc = "Latitude of the first point, in decimal degrees, -90 to 90."
+
+[[params]]
+name = "lon1"
+type = "number"
+desc = "Longitude of the first point, in decimal degrees, -180 to 180."
+
+[[params]]
+name = "lat2"
+type = "number"
+desc = "Latitude of the second point."
+
+[[params]]
+name = "lon2"
+type = "number"
+desc = "Longitude of the second point."
+
+[returns]
+type = "number | null"
+desc = "The distance in metres, a float. `null` when an argument is `null` or a coordinate is out of range."
+
+[[examples]]
+title = "Paris to Lyon, as the crow flies"
+text = "Latitude first for each city. About 392 km."
+query = '''
+RETURN ROUND(DISTANCE(48.8566, 2.3522, 45.7640, 4.8357) / 1000, 1)
+'''
+result = '''
+391.5
+'''
+
+[[examples]]
+title = "Stores sorted by distance from a customer"
+text = "A customer in Strasbourg; the three nearest stores. `SORT DISTANCE(…) LIMIT` reads the geo index of `stores`."
+query = '''
+FOR s IN stores
+  SORT DISTANCE(s.location.lat, s.location.lon, 48.5734, 7.7521)
+  LIMIT 3
+  RETURN { store: s.name, km: ROUND(DISTANCE(s.location.lat, s.location.lon, 48.5734, 7.7521) / 1000) }
+'''
+result = '''
+[
+  {"km": 383.0, "store": "Lyon Bellecour"},
+  {"km": 397.0, "store": "Paris Marais"},
+  {"km": 593.0, "store": "Berlin Mitte"}
+]
+'''
+
+[[examples]]
+title = "Stores within 500 km of Paris"
+text = "The `IS_NUMBER` guard keeps documents without coordinates out, and lets the geo index serve the filter."
+query = '''
+FOR s IN stores
+  FILTER IS_NUMBER(s.location.lat)
+     AND DISTANCE(s.location.lat, s.location.lon, 48.8566, 2.3522) <= 500000
+  SORT s.name
+  RETURN s.name
+'''
+result = '''
+["Lyon Bellecour", "Paris Marais"]
+'''
+
+[[examples]]
+title = "Longitude first gives a wrong distance, not an error"
+text = "The same two cities with each pair swapped: the query measures between two points near the Horn of Africa and answers 440 km instead of 392."
+query = '''
+RETURN ROUND(DISTANCE(2.3522, 48.8566, 4.8357, 45.7640) / 1000, 1)
+'''
+result = '''
+440.5
+'''
+
+[[examples]]
+title = "A missing coordinate passes a radius filter"
+text = "The second row has no location: `DISTANCE` gives `null`, and `null <= 50000` is true."
+query = '''
+FOR p IN [{ n: "Louvre", loc: { lat: 48.8606, lon: 2.3376 } }, { n: "no address" }]
+  FILTER DISTANCE(p.loc.lat, p.loc.lon, 48.8566, 2.3522) <= 50000
+  RETURN p.n
+'''
+result = '''
+["Louvre", "no address"]
+'''

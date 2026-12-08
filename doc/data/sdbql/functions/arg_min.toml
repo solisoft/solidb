@@ -1,0 +1,92 @@
+name = "ARG_MIN"
+category = "aggregate"
+signature = "ARG_MIN(value, by)"
+summary = "Returns `value` from the row of the group where `by` is the smallest."
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["ARG_MAX", "MIN_BY", "MIN", "FIRST", "ARRAY_AGG"]
+
+description = '''
+In `COLLECT … AGGREGATE x = ARG_MIN(value, by)`, finds the row of the group with the smallest `by` and returns its `value`: each customer's first order, the cheapest book of each genre, the youngest customer of each country, in one pass and without keeping the group's rows with `INTO`.
+
+`by` is compared in the type order of [[sort]]: ISO 8601 dates compare as dates, and a number is smaller than a text. Rows where `by` is `null` are skipped, so a missing date never wins as "the smallest"; when every row's is `null`, the result is `null`. Of two rows with the same smallest `by`, the earlier one's `value` wins.
+
+It is the mirror of [[ARG_MAX]]. See [[collect]].
+'''
+
+notes = '''
+- `ARG_MIN` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: ARG_MIN`, and there is no window form ([[FIRST_VALUE]] with an `ORDER BY` covers that case).
+- `MIN_BY(value, by)` is the same aggregate. As a function, [[MIN_BY]] is something else: it takes an array and a lambda and returns the member with the smallest result.
+- It takes exactly two arguments, both read on every row: one alone is refused with `The aggregate ARG_MIN takes two arguments`.
+- In SQL, `MIN` skips `null` too, but `ORDER BY x LIMIT 1` puts `null` first in ascending order. `ARG_MIN` never picks a row whose `by` is `null`.
+- Unlike [[FIRST]], it does not depend on the order rows reach `COLLECT`, apart from ties.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to return, read on each row."
+
+[[params]]
+name = "by"
+type = "any"
+desc = "What to compare, read on the same row. `null` skips the row."
+
+[returns]
+type = "any"
+desc = "`value` from the row with the smallest `by`. `null` when every `by` of the group is `null`."
+
+[[examples]]
+title = "Each customer's first order, and the smallest"
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE first = ARG_MIN(o._key, o.placed_at), smallest = ARG_MIN(o._key, o.total)
+  SORT customer
+  RETURN { customer, first, smallest }
+'''
+result = '''
+[
+  {"customer": "ada", "first": "o1", "smallest": "o9"},
+  {"customer": "ben", "first": "o3", "smallest": "o10"},
+  {"customer": "chloe", "first": "o4", "smallest": "o4"},
+  {"customer": "dmitri", "first": "o6", "smallest": "o6"},
+  {"customer": "emma", "first": "o7", "smallest": "o8"}
+]
+'''
+
+[[examples]]
+title = "The youngest customer of each country"
+query = '''
+FOR c IN customers
+  COLLECT country = c.country
+  AGGREGATE youngest = ARG_MIN(c.name, c.age), age = MIN(c.age)
+  SORT country
+  RETURN { country, youngest, age }
+'''
+result = '''
+[
+  {"age": 23, "country": "DE", "youngest": "Emma Schmidt"},
+  {"age": 52, "country": "ES", "youngest": "Dmitri Petrov"},
+  {"age": 29, "country": "FR", "youngest": "Chloé Lefèvre"}
+]
+'''
+
+[[examples]]
+title = "A null is never the smallest"
+text = "`b` has no score; `a` and `c` share the smallest and the earlier row wins."
+query = '''
+FOR r IN [{ n: "a", s: 3 }, { n: "b", s: null }, { n: "c", s: 3 }, { n: "d", s: 8 }]
+  COLLECT AGGREGATE lowest = ARG_MIN(r.n, r.s)
+  RETURN lowest
+'''
+result = '''
+["a"]
+'''
+
+[[examples]]
+title = "Not a function"
+query = '''
+RETURN ARG_MIN(["a", "b"], [2, 1])
+'''
+error = "Query execution error: Unknown function: ARG_MIN"

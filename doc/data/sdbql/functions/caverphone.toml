@@ -1,0 +1,125 @@
+name = "CAVERPHONE"
+category = "matching"
+signature = "CAVERPHONE(text)"
+summary = "Returns the Caverphone code of a name: ten characters of consonant sounds, padded with `1`."
+see_also = ["NYSIIS", "METAPHONE", "SOUNDEX", "COLOGNE", "UNACCENT"]
+
+description = '''
+Returns a code of exactly ten characters. The name is rewritten to its sounds by the rules of Caverphone 2, an algorithm written in New Zealand to match surnames across old registers: `ph` and `v` become `F`, `c`, `q`, `x` and `g` become `K` (`c` before `e`, `i`, `y` becomes `S`), `d` becomes `T`, `b` becomes `P`, `z` becomes `S`, every vowel becomes `A`, a final `e`, `gh`, `w` and most `h` are dropped, and a repeated letter counts once. The result is padded with `1` up to ten characters, or cut at ten. Two names match when their codes are equal.
+
+It merges more than [[NYSIIS]]: `b` with `p`, `d` with `t`, `v` with `f`, so `Petrov` and `Petroff`, `Schmidt` and `Schmitt` match, and so do `Robert` and `Rupert`. It keeps more of the name than [[SOUNDEX]], up to ten sounds against four, and it does not depend on the first letter being the same: `Karen` and `Caren` match. Choose it for surnames of British and European origin when a missed match costs more than a false one.
+
+Only the letters `a` to `z` are read; accented letters are dropped, so run [[UNACCENT]] first. The whole text is one word.
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, never an error. So does a call with no argument.
+- Text without a letter from `a` to `z`, the empty string included, gives `"1111111111"`, not an empty string as the other phonetic functions do. All such values match each other: leave them out before grouping duplicates.
+- A first vowel becomes `A` like any other: `Ada`, `Eda` and `Ida` all give `ATA1111111`.
+- `y` is kept as a letter: `Smith` gives `SMAT111111` and `Smyth` gives `SMYT111111`, which do not match.
+- Names longer than ten sounds share a code when they start alike: `Christopherson` and `Christophersen` both give `KRASTAFARS`.
+- Case does not count.
+- The call runs for every document that reaches it. To look names up through an index, store the code in a field when the document is written.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The name to encode, read as a single word."
+
+[returns]
+type = "string | null"
+desc = "A code of ten characters: capital letters, then `1` as padding. `null` when `text` is not a string."
+
+[[examples]]
+title = "Two spellings of a surname"
+query = '''
+RETURN [CAVERPHONE("Stevenson"), CAVERPHONE("Stephenson")]
+'''
+result = '''
+["STAFANSAN1", "STAFANSAN1"]
+'''
+
+[[examples]]
+title = "Find a customer from a last name spelled by ear"
+text = "`Petroff` for `Petrov` is a pair that [[NYSIIS]] keeps apart."
+query = '''
+FOR c IN customers
+  LET last_name = LAST(SPLIT(c.name, " "))
+  FILTER CAVERPHONE(last_name) == CAVERPHONE(@heard)
+  RETURN c.name
+'''
+bind = '{"heard": "Petroff"}'
+result = '''
+["Dmitri Petrov"]
+'''
+
+[[examples]]
+title = "Looser than NYSIIS, and not the same as SOUNDEX"
+text = "Whether the two names of each pair get the same code. The third pair is a false match that only [[NYSIIS]] avoids; the fourth is lost here to the `y`."
+query = '''
+FOR pair IN [["Petrov", "Petroff"], ["Schmidt", "Schmitt"], ["Robert", "Rupert"], ["Smith", "Smyth"]]
+  RETURN {
+    pair,
+    caverphone: CAVERPHONE(pair[0]) == CAVERPHONE(pair[1]),
+    nysiis: NYSIIS(pair[0]) == NYSIIS(pair[1]),
+    soundex: SOUNDEX(pair[0]) == SOUNDEX(pair[1])
+  }
+'''
+result = '''
+[
+  {
+    "caverphone": true,
+    "nysiis": false,
+    "pair": ["Petrov", "Petroff"],
+    "soundex": true
+  },
+  {
+    "caverphone": true,
+    "nysiis": false,
+    "pair": ["Schmidt", "Schmitt"],
+    "soundex": true
+  },
+  {
+    "caverphone": true,
+    "nysiis": false,
+    "pair": ["Robert", "Rupert"],
+    "soundex": true
+  },
+  {
+    "caverphone": false,
+    "nysiis": false,
+    "pair": ["Smith", "Smyth"],
+    "soundex": true
+  }
+]
+'''
+
+[[examples]]
+title = "The codes of the customers' last names"
+text = "Short names are mostly padding. The initial vowel of `Okafor` is an `A`, and the `è` of `Lefèvre` is dropped."
+query = '''
+FOR c IN customers
+  SORT c.name
+  RETURN { name: c.name, code: CAVERPHONE(LAST(SPLIT(c.name, " "))) }
+'''
+result = '''
+[
+  {"code": "MARAL11111", "name": "Ada Morel"},
+  {"code": "AKAFAR1111", "name": "Ben Okafor"},
+  {"code": "LAFR111111", "name": "Chloé Lefèvre"},
+  {"code": "PATRAF1111", "name": "Dmitri Petrov"},
+  {"code": "SKMAT11111", "name": "Emma Schmidt"},
+  {"code": "ATAT111111", "name": "Farid Haddad"}
+]
+'''
+
+[[examples]]
+title = "Text without letters is ten 1s, not an empty string"
+text = "`null` and a number give `null`. A string with no letter, or an empty one, gives the padding alone, and the two are equal."
+query = '''
+RETURN [CAVERPHONE(null), CAVERPHONE(42), CAVERPHONE("42"), CAVERPHONE("")]
+'''
+result = '''
+[null, null, "1111111111", "1111111111"]
+'''

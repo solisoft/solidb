@@ -1,0 +1,155 @@
+name = "HYBRID_SEARCH"
+category = "search"
+signature = "HYBRID_SEARCH(collection, vector_index, fulltext_field, query_vector, text_query, options?)"
+summary = "Runs a vector search and a fulltext search on one collection and merges the two rankings into one."
+see_also = ["FULLTEXT", "SEARCH_INDEX", "VECTOR_SEARCH", "RERANK"]
+
+description = '''
+Searches `collection` twice, with `query_vector` on the vector index `vector_index` and with the words of `text_query` on the fulltext index of `fulltext_field`, then merges the two lists. Each hit is an object:
+
+| Key | Holds |
+|-----|-------|
+| `doc` | The document. |
+| `score` | The merged score, highest first. |
+| `vector_score` | Its similarity in the vector search, or `null` when that search did not find it. |
+| `text_score` | Its BM25 score in the fulltext search, or `null`. |
+| `sources` | Which searches found it: `"vector"`, `"fulltext"`, or both. |
+
+With `fusion: "weighted"` (the default), each search's scores are rescaled from 0 for its worst hit to 1 for its best, and the merged score is `vector_weight × vector + text_weight × text`, between 0 and 1 with the default weights. With `fusion: "rrf"` (reciprocal rank fusion), a document gets `1 / (60 + rank)` from each search that found it: only ranks count, not scores, so it is robust when one search's scores are spread out and the other's are not.
+
+Use it for retrieval where a meaning and a few exact words both matter: the vector finds the documents about the subject, the words lift those that name it. Each search fetches three times `limit` candidates before merging. See [Hybrid search](/docs/hybrid-search) and [Vector search](/docs/vector-search).
+'''
+
+notes = '''
+- The fulltext leg matches exact words only, like [[SEARCH_INDEX]]: `text_score` can differ from the score [[FULLTEXT]] gives with near-misses.
+- `query_vector` may be a text, or `null` to use `text_query`: the index's embedding provider then turns it into a vector. An index without one fails with `vector index 'books_embedding' has no embedding source: search it with a vector, or create it with embedding_source so a text can be embedded`.
+- A vector of the wrong length fails: `Query vector dimension mismatch: expected 4, got 2`. An unknown vector index fails with `Vector Index 'nope' not found`. A field with no fulltext index is not an error: the text search finds nothing and only `vector` hits remain.
+- `limit` defaults to 10 and is capped at 10,000. Unknown options and an unknown `fusion` are ignored (the weighted fusion applies).
+- Two documents with the same merged score come in no fixed order; add a [[sort]] on a second key when the order matters.
+- A Euclidean index's distances are turned around before they are rescaled, so the nearest document still scores 1.
+- Rows hidden from the caller by a row policy are left out.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The collection to search."
+
+[[params]]
+name = "vector_index"
+type = "string"
+desc = "The name of the vector index, such as `\"books_embedding\"`."
+
+[[params]]
+name = "fulltext_field"
+type = "string"
+desc = "The field that holds the fulltext index."
+
+[[params]]
+name = "query_vector"
+type = "array | string | null"
+desc = "The vector to search for, of the index's dimension. A text, or `null` for `text_query`, is embedded by the index's provider."
+
+[[params]]
+name = "text_query"
+type = "string"
+desc = "The words for the fulltext search."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`vector_weight` and `text_weight` (default `0.5` each), `limit` (default 10), `fusion`: `\"weighted\"` (default) or `\"rrf\"`."
+
+[returns]
+type = "array"
+desc = "The hits `{doc, score, vector_score, text_score, sources}`, highest `score` first."
+
+[[examples]]
+title = "Books about history that mention empires"
+text = "The vector `[0.15, 0.1, 0.9, 0.4]` points at the history books of the sample data. SPQR is near it and holds both words, so it comes first; Sapiens is nearer but holds only *history*."
+query = '''
+FOR h IN HYBRID_SEARCH("books", "books_embedding", "description", [0.15, 0.1, 0.9, 0.4], "empire history", { limit: 4 })
+  RETURN {
+    title: h.doc.title,
+    score: ROUND(h.score, 3),
+    vector: ROUND(h.vector_score, 3),
+    text: h.text_score == null ? null : ROUND(h.text_score, 3),
+    sources: h.sources
+  }
+'''
+result = '''
+[
+  {
+    "score": 0.989,
+    "sources": ["vector", "fulltext"],
+    "text": 2.583,
+    "title": "SPQR",
+    "vector": 0.977
+  },
+  {
+    "score": 0.51,
+    "sources": ["vector", "fulltext"],
+    "text": 1.263,
+    "title": "Sapiens",
+    "vector": 0.994
+  },
+  {
+    "score": 0.317,
+    "sources": ["vector"],
+    "text": null,
+    "title": "Cosmos",
+    "vector": 0.714
+  },
+  {
+    "score": 0.295,
+    "sources": ["vector"],
+    "text": null,
+    "title": "The Selfish Gene",
+    "vector": 0.68
+  }
+]
+'''
+
+[[examples]]
+title = "More weight on the words"
+query = '''
+FOR h IN HYBRID_SEARCH("books", "books_embedding", "description", [0.15, 0.1, 0.9, 0.4], "empire history",
+                       { vector_weight: 0.2, text_weight: 0.8, limit: 3 })
+  RETURN { title: h.doc.title, score: ROUND(h.score, 3) }
+'''
+result = '''
+[
+  {"score": 0.996, "title": "SPQR"},
+  {"score": 0.216, "title": "Sapiens"},
+  {"score": 0.127, "title": "Cosmos"}
+]
+'''
+
+[[examples]]
+title = "Reciprocal rank fusion"
+text = "SPQR and Sapiens are first and second in one search and second and first in the other: by rank they tie. The `SORT` on the title fixes their order."
+query = '''
+FOR h IN HYBRID_SEARCH("books", "books_embedding", "description", [0.15, 0.1, 0.9, 0.4], "empire history", { fusion: "rrf", limit: 3 })
+  SORT h.score DESC, h.doc.title
+  RETURN { title: h.doc.title, score: ROUND(h.score, 5), sources: h.sources }
+'''
+result = '''
+[
+  {"score": 0.03252, "sources": ["vector", "fulltext"], "title": "SPQR"},
+  {"score": 0.03252, "sources": ["vector", "fulltext"], "title": "Sapiens"},
+  {
+    "score": 0.03126,
+    "sources": ["vector", "fulltext"],
+    "title": "Foundation"
+  }
+]
+'''
+
+[[examples]]
+title = "A text instead of a vector, with no embedding provider"
+text = "The sample index stores vectors made elsewhere and has no provider to turn a text into one."
+query = '''
+RETURN HYBRID_SEARCH("books", "books_embedding", "description", null, "empire history")
+'''
+error = "vector index 'books_embedding' has no embedding source: search it with a vector, or create it with embedding_source so a text can be embedded"

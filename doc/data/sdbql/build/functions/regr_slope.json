@@ -1,0 +1,147 @@
+{
+ "name": "REGR_SLOPE",
+ "slug": "regr_slope",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+ "summary_html": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "REGR_SLOPE(ys, xs)",
+   "html": "<span class=\"sg-fn\">REGR_SLOPE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"ys\">ys</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"xs\">xs</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "ys",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The dependent values, <code>y</code>: what the line predicts. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  },
+  {
+   "name": "xs",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The independent values, <code>x</code>: an array of the same length as <code>ys</code>, paired with it by position. In the aggregate form, an expression evaluated on each row."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The slope, as a float. <code>null</code> when an array is <code>null</code>, when no pair holds two numbers, or when every <code>x</code> is the same."
+ },
+ "description_html": "<p>Fits the straight line <code>y = slope * x + intercept</code> that passes closest to the pairs (least squares) and returns its slope: by how much <code>y</code> changes, on average, when <code>x</code> grows by 1. A positive slope means that <code>y</code> rises with <code>x</code>, a negative one that it falls, and <code>0.0</code> that the best line is flat. <a class=\"ref\" href=\"/docs/sdbql/functions/regr_intercept\"><code>REGR_INTERCEPT</code></a> returns the other half of the line, and <a class=\"ref\" href=\"/docs/sdbql/functions/regr_r2\"><code>REGR_R2</code></a> says how well the line fits.</p>\n<p>The order of the arguments matters. The dependent variable <code>y</code> comes first and the variable that explains it second, as in SQL. <code>REGR_SLOPE(xs, ys)</code> is the slope of another line, the one that predicts <code>x</code> from <code>y</code>, and it is not the inverse of the first.</p>\n<p>A pair counts only when both of its values are numbers: a pair with <code>null</code>, text or a boolean on either side is skipped. The result is <code>null</code> when no line can be drawn: no pair is left, or every <code>x</code> is the same, which is the case of a single pair. When every <code>y</code> is the same the line is flat and the slope is <code>0.0</code>.</p>\n<p>The slope is <code>COVAR_POP(ys, xs) / VARIANCE(xs)</code>.</p>\n<p><code>REGR_SLOPE</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>REGR_SLOPE(ys, xs)</code>, on two arrays of the same length, paired by position. Each is a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE slope = REGR_SLOPE(d.y, d.x)</code>, two expressions evaluated on each row of the group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li><code>null</code> in place of either array gives <code>null</code>. Any other value that is not an array fails with <code>REGR_SLOPE: expects two arrays of numbers, y then x</code>.</li><li>Arrays of different lengths fail with <code>REGR_SLOPE: the two arrays must have the same length (2 and 1)</code>. The function pairs by position, so take both arrays from the same rows.</li><li>Both forms take two arguments. The function fails with <code>REGR_SLOPE requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length</code>; the aggregate is refused with <code>The aggregate REGR_SLOPE takes two arguments</code>.</li><li>In the aggregate form, a row where either expression is <code>null</code>, missing or not a number is skipped and does not fail.</li><li>The slope is in units of <code>y</code> per unit of <code>x</code>. It says nothing of how well the line fits: <code>REGR_SLOPE([4, 1, 0, 1, 4], [-2, -1, 0, 1, 2])</code> is <code>0.0</code> although each <code>y</code> is the square of its <code>x</code>. Read <a class=\"ref\" href=\"/docs/sdbql/functions/regr_r2\"><code>REGR_R2</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/corr\"><code>CORR</code></a> next to it, and the number of rows.</li><li>The result does not depend on the order of the pairs. The sums behind it are exact, so the aggregate, a <code>ROLLUP</code> subtotal and the function give the same digits for the same pairs. The aggregate keeps running sums for each group, not its rows.</li><li>When the squares of the values leave the range of a float (values around <code>1e200</code>), the result is <code>null</code>.</li><li>There is no window form: <code>REGR_SLOPE(a, b) OVER (…)</code> fails with <code>Unknown window function: REGR_SLOPE</code>.</li><li>Of SQL's regression aggregates, only <code>REGR_SLOPE</code>, <a class=\"ref\" href=\"/docs/sdbql/functions/regr_intercept\"><code>REGR_INTERCEPT</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/regr_r2\"><code>REGR_R2</code></a> exist. <code>REGR_COUNT</code>, <code>REGR_AVGX</code>, <code>REGR_AVGY</code>, <code>REGR_SXX</code>, <code>REGR_SYY</code> and <code>REGR_SXY</code> fail with <code>Unknown function</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The slope of the line through four points",
+   "text_html": "<p><code>y</code> grows by 2.3 for each step of <code>x</code>, on average.</p>",
+   "query": "RETURN REGR_SLOPE([2, 4, 6, 9], [1, 2, 3, 4])",
+   "bind": [],
+   "result": "2.3",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Which argument comes first",
+   "text_html": "<p>The second call explains <code>x</code> by <code>y</code>. Its slope is not <code>1 / 2.3</code>, which would be 0.4348.</p>",
+   "query": "RETURN [\n  REGR_SLOPE([2, 4, 6, 9], [1, 2, 3, 4]),\n  REGR_SLOPE([1, 2, 3, 4], [2, 4, 6, 9])\n]",
+   "bind": [],
+   "result": "[2.3, 0.42990654205607476]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What one more article adds to an order, per status",
+   "text_html": "<p>As an aggregate. <code>units</code> is how many articles an order holds. The two shipped orders hold one unit each: <code>x</code> never varies, so there is no slope, as for the statuses with a single order.</p>",
+   "query": "FOR o IN orders\n  LET units = SUM(o.items[*].qty)\n  COLLECT status = o.status\n  AGGREGATE per_unit = REGR_SLOPE(o.total, units), orders = COUNT()\n  SORT status\n  RETURN { status, orders, per_unit }",
+   "bind": [],
+   "result": "[\n  {\"orders\": 1, \"per_unit\": null, \"status\": \"cancelled\"},\n  {\"orders\": 6, \"per_unit\": 12.8, \"status\": \"paid\"},\n  {\"orders\": 1, \"per_unit\": null, \"status\": \"pending\"},\n  {\"orders\": 2, \"per_unit\": null, \"status\": \"shipped\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "No line, a flat line, and skipped pairs",
+   "text_html": "<p>Every <code>x</code> the same, every <code>y</code> the same, then three pairs left of five: <code>(1, 3)</code>, <code>(3, 7)</code> and <code>(5, 11)</code>.</p>",
+   "query": "RETURN [\n  REGR_SLOPE([1, 2, 3], [5, 5, 5]),\n  REGR_SLOPE([5, 5, 5], [1, 2, 3]),\n  REGR_SLOPE([3, null, 7, \"9\", 11], [1, 2, 3, 4, 5]),\n  REGR_SLOPE([], [])\n]",
+   "bind": [],
+   "result": "[null, 0.0, 2.0, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One array is not enough",
+   "text_html": "",
+   "query": "RETURN REGR_SLOPE([2, 4, 6, 9])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REGR_SLOPE requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REGR_INTERCEPT",
+   "href": "/docs/sdbql/functions/regr_intercept",
+   "summary": "Returns the value at x = 0 of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the value at <code>x = 0</code> of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "REGR_R2",
+   "href": "/docs/sdbql/functions/regr_r2",
+   "summary": "Returns the share of the variance of y that the least-squares line on x explains, from 0 to 1, for two arrays or for the rows of a group.",
+   "summary_html": "Returns the share of the variance of <code>y</code> that the least-squares line on <code>x</code> explains, from 0 to 1, for two arrays or for the rows of a group."
+  },
+  {
+   "name": "CORR",
+   "href": "/docs/sdbql/functions/corr",
+   "summary": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "COVAR_POP",
+   "href": "/docs/sdbql/functions/covar_pop",
+   "summary": "Returns the population covariance of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the population covariance of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "COVAR_SAMP",
+   "href": "/docs/sdbql/functions/covar_samp",
+   "summary": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "VARIANCE",
+   "href": "/docs/sdbql/functions/variance",
+   "summary": "Returns the population variance of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population variance of the numbers of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "REGR_R2",
+  "href": "/docs/sdbql/functions/regr_r2"
+ },
+ "next": {
+  "name": "SKETCH_MERGE",
+  "href": "/docs/sdbql/functions/sketch_merge"
+ }
+}

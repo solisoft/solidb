@@ -1,0 +1,113 @@
+{
+ "name": "VARIANCE_SAMPLE",
+ "slug": "variance_sample",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the sample variance of the numbers of an array or of the rows of a group.",
+ "summary_html": "Returns the sample variance of the numbers of an array or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "VARIANCE_SAMPLE(values)",
+   "html": "<span class=\"sg-fn\">VARIANCE_SAMPLE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "VAR_SAMP"
+ ],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The sample variance, as a float. <code>null</code> when <code>values</code> holds fewer than two numbers."
+ },
+ "description_html": "<p>Estimates the variance of a larger population from the sample in <code>values</code>. It adds up the squared distances to the mean and divides by <code>n - 1</code> rather than by <code>n</code>, which makes it a little larger than <a class=\"ref\" href=\"/docs/sdbql/functions/variance\"><code>VARIANCE</code></a> on the same values. Its square root is <a class=\"ref\" href=\"/docs/sdbql/functions/stddev_sample\"><code>STDDEV_SAMPLE</code></a>.</p>\n<p>Use it when the values are a sample. When they are everything there is to describe, use <code>VARIANCE</code>.</p>\n<p>Only numbers count: <code>null</code>, text and booleans are skipped. A sample needs two numbers: with one or none, the result is <code>null</code>. The result is always a float.</p>\n<p><code>VARIANCE_SAMPLE</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>VARIANCE_SAMPLE(array)</code>.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE v = VARIANCE_SAMPLE(o.total)</code>, over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li>A group of one row gives <code>null</code>, where <code>VARIANCE</code> gives <code>0.0</code>.</li><li>The function form takes an array and nothing else. Given something else, <code>VAR_SAMP</code> fails with <code>VAR_SAMP: not applicable to (…)</code> and the long name with <code>Unknown function: VARIANCE_SAMPLE</code>, although the function exists.</li><li>This is what PostgreSQL calls <code>variance</code> and <code>var_samp</code>.</li><li>There is no window form.</li><li>The result does not depend on the order of the values: it is computed from their exact sum and the exact sum of their squares, and rounded once.</li></ul>",
+ "examples": [
+  {
+   "title": "Sample and population variance of the same values",
+   "text_html": "<p>The sum of the squared distances is 10: divided by 4 for the sample, by 5 for the population. <code>VAR_SAMP</code> is the same function.</p>",
+   "query": "RETURN {\n  sample: VARIANCE_SAMPLE([1, 2, 3, 4, 5]),\n  short_name: VAR_SAMP([1, 2, 3, 4, 5]),\n  population: VARIANCE([1, 2, 3, 4, 5])\n}",
+   "bind": [],
+   "result": "{\"population\": 2.0, \"sample\": 2.5, \"short_name\": 2.5}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Variance of order values per store",
+   "text_html": "<p>As an aggregate. Madrid has one order: a sample of one has no variance.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE sample = VARIANCE_SAMPLE(o.total), orders = COUNT()\n  SORT store\n  RETURN { store, orders, sample }",
+   "bind": [],
+   "result": "[\n  {\"orders\": 4, \"sample\": 134.82916666666668, \"store\": \"berlin\"},\n  {\"orders\": 2, \"sample\": 167.44499999999994, \"store\": \"lyon\"},\n  {\"orders\": 1, \"sample\": null, \"store\": \"madrid\"},\n  {\"orders\": 3, \"sample\": 582.07, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Fewer than two numbers",
+   "text_html": "<p><code>null</code> and text do not count: the third array holds one number.</p>",
+   "query": "RETURN [VARIANCE_SAMPLE([7]), VARIANCE_SAMPLE([]), VARIANCE_SAMPLE([7, null, \"x\"]), VARIANCE_SAMPLE([7, 9])]",
+   "bind": [],
+   "result": "[null, null, null, 2.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Something that is not an array",
+   "text_html": "<p>The message comes from the short name; the long one answers <code>Unknown function</code>.</p>",
+   "query": "RETURN VAR_SAMP(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: VAR_SAMP: not applicable to (null)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VARIANCE",
+   "href": "/docs/sdbql/functions/variance",
+   "summary": "Returns the population variance of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population variance of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "STDDEV_SAMPLE",
+   "href": "/docs/sdbql/functions/stddev_sample",
+   "summary": "Returns the sample standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the sample standard deviation of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  }
+ ],
+ "prev": {
+  "name": "VARIANCE",
+  "href": "/docs/sdbql/functions/variance"
+ },
+ "next": {
+  "name": "WEIGHTED_AVG",
+  "href": "/docs/sdbql/functions/weighted_avg"
+ }
+}

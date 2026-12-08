@@ -1,0 +1,112 @@
+{
+ "name": "RESAMPLE",
+ "slug": "resample",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Downsamples a series into fixed intervals, with the last value and the average of each interval.",
+ "summary_html": "Downsamples a series into fixed intervals, with the last value and the average of each interval.",
+ "signatures": [
+  {
+   "text": "RESAMPLE(series, interval)",
+   "html": "<span class=\"sg-fn\">RESAMPLE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"interval\">interval</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and a value in <code>v</code> or <code>value</code>."
+  },
+  {
+   "name": "interval",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The width of an interval: <code>\"30s\"</code>, <code>\"5m\"</code>, <code>\"1h\"</code>, <code>\"1d\"</code>…"
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "<code>[{ t, v, avg }, …]</code> in time order, one per interval that holds a point. <code>[]</code> for an empty series."
+ },
+ "description_html": "<p>Cuts the time into intervals of <code>interval</code>, counted from the Unix epoch, and returns one <code>{ t, v, avg }</code> object for each interval that holds at least one point: <code>t</code> is the start of the interval in milliseconds, <code>v</code> the last value in it, <code>avg</code> the average of its values.</p>\n<p><code>series</code> is read as <a class=\"ref\" href=\"/docs/sdbql/functions/delta\"><code>DELTA</code></a> reads it: numbers, whose time is their position, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and a value in <code>v</code> or <code>value</code>, put in time order first. <code>interval</code> is a whole number and a unit: <code>\"ms\"</code>, <code>\"s\"</code>, <code>\"m\"</code>, <code>\"h\"</code>, <code>\"d\"</code>, <code>\"w\"</code> or their long names.</p>\n<p><code>RESAMPLE</code> works on an array already in memory: a series built in the query, or the points of one device. To aggregate the rows of a collection per interval with any aggregate (sum, count, maximum), group them with <code>COLLECT bucket = TIME_BUCKET(…)</code> instead: see <a class=\"ref\" href=\"/docs/sdbql/functions/time_bucket\"><code>TIME_BUCKET</code></a> and <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li>An interval with no point gives no object: the result has holes where the series had none. Fill them by building the timeline and calling <a class=\"ref\" href=\"/docs/sdbql/functions/fill\"><code>FILL</code></a>.</li><li>Intervals are aligned on the epoch in UTC: <code>\"3h\"</code> starts at 00:00, 03:00, 06:00 UTC, <code>\"1d\"</code> at midnight UTC. There is no time zone or origin, as <a class=\"ref\" href=\"/docs/sdbql/functions/time_bucket\"><code>TIME_BUCKET</code></a> has.</li><li>Months and years are refused: <code>interval '1mo': months and years have no fixed length here; use days or weeks</code>. <code>interval</code> must be text.</li><li><code>v</code> and <code>avg</code> are floats. <code>null</code> items are skipped; an object whose value is <code>null</code> or missing fails with <code>time-series object needs numeric v/value</code>.</li><li>A time written as text is not read: the point's position is used instead. Convert dates with <a class=\"ref\" href=\"/docs/sdbql/functions/date_timestamp\"><code>DATE_TIMESTAMP</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Readings at uneven times, per minute",
+   "text_html": "<p>No reading falls between 2 and 3 minutes: that minute is missing from the result.</p>",
+   "query": "RETURN RESAMPLE([{ t: 0, v: 1 }, { t: 20000, v: 3 }, { t: 70000, v: 8 }, { t: 200000, v: 2 }], \"1m\")",
+   "bind": [],
+   "result": "[\n  {\"avg\": 2.0, \"t\": 0, \"v\": 3.0},\n  {\"avg\": 8.0, \"t\": 60000, \"v\": 8.0},\n  {\"avg\": 2.0, \"t\": 180000, \"v\": 2.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Paris footfall in three-hour blocks",
+   "text_html": "<p>Hourly counts from 09:00 to 14:00 fall in two blocks, 09:00 to 12:00 and 12:00 to 15:00. <code>v</code> is the last hour's count, <code>avg</code> the average of the block.</p>",
+   "query": "LET series = (\n  FOR f IN footfall\n    FILTER f.store == \"paris\"\n    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors }\n)\nFOR b IN RESAMPLE(series, \"3h\")\n  RETURN { from: DATE_ISO8601(b.t), last: b.v, avg: ROUND(b.avg, 1) }",
+   "bind": [],
+   "result": "[\n  {\"avg\": 51.0, \"from\": \"2024-12-06T09:00:00.000Z\", \"last\": 61.0},\n  {\"avg\": 47.3, \"from\": \"2024-12-06T12:00:00.000Z\", \"last\": 35.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A month has no fixed length",
+   "text_html": "",
+   "query": "RETURN RESAMPLE([1, 2, 3], \"1mo\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: interval '1mo': months and years have no fixed length here; use days or weeks",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TIME_BUCKET",
+   "href": "/docs/sdbql/functions/time_bucket",
+   "summary": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month.",
+   "summary_html": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month."
+  },
+  {
+   "name": "FILL",
+   "href": "/docs/sdbql/functions/fill",
+   "summary": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant.",
+   "summary_html": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant."
+  },
+  {
+   "name": "MOVING_AVG",
+   "href": "/docs/sdbql/functions/moving_avg",
+   "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+   "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it."
+  },
+  {
+   "name": "LTTB",
+   "href": "/docs/sdbql/functions/lttb",
+   "summary": "Reduces a series to n of its points, chosen so that a line drawn through them keeps the shape of the original.",
+   "summary_html": "Reduces a series to <code>n</code> of its points, chosen so that a line drawn through them keeps the shape of the original."
+  }
+ ],
+ "prev": {
+  "name": "RATE",
+  "href": "/docs/sdbql/functions/rate"
+ },
+ "next": {
+  "name": "RETENTION",
+  "href": "/docs/sdbql/functions/retention"
+ }
+}

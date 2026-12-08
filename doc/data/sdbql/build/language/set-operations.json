@@ -1,0 +1,72 @@
+{
+ "slug": "set-operations",
+ "title": "UNION, INTERSECT, EXCEPT",
+ "summary": "Combine the rows of two queries: all of them, those in both, or those in the first only.",
+ "summary_html": "Combine the rows of two queries: all of them, those in both, or those in the first only.",
+ "group": "Combining",
+ "order": 32,
+ "syntax": "query UNION [ALL] | INTERSECT | EXCEPT query",
+ "html": "<p>A set operator stands between two complete queries, each with its own <code>RETURN</code>, and makes one result of their rows. <code>UNION</code> returns the rows of both, each row once. The customers who have a paid order, or a shipped one:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR o IN orders\n  FILTER o.status == \"paid\"\n  RETURN o.customer\nUNION\nFOR o IN orders\n  FILTER o.status == \"shipped\"\n  RETURN o.customer</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"ada\", \"ben\", \"chloe\", \"emma\"]</code></pre></div>\n<h2 id=\"union-all-keeps-the-duplicates\">UNION ALL keeps the duplicates</h2>\n<p><code>UNION ALL</code> appends the rows of the second query to those of the first and removes nothing. Ada has two paid orders and one shipped: she is there three times.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR o IN orders\n  FILTER o.status == \"paid\"\n  RETURN o.customer\nUNION ALL\nFOR o IN orders\n  FILTER o.status == \"shipped\"\n  RETURN o.customer</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"ada\", \"ben\", \"ben\", \"chloe\", \"emma\", \"ada\", \"ada\", \"emma\"]</code></pre></div>\n<h2 id=\"intersect-the-rows-in-both\">INTERSECT: the rows in both</h2>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR o IN orders\n  FILTER o.status == \"paid\"\n  RETURN o.customer\nINTERSECT\nFOR o IN orders\n  FILTER o.status == \"shipped\"\n  RETURN o.customer</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"ada\", \"emma\"]</code></pre></div>\n<h2 id=\"except-the-rows-of-the-first-that-are-not-in-the-second\">EXCEPT: the rows of the first that are not in the second</h2>\n<p>The side matters. The customers who never ordered are the keys of <code>customers</code> less the keys that <code>orders</code> names; the other way round, the result would be empty.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  RETURN c._key\nEXCEPT\nFOR o IN orders\n  RETURN o.customer</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"farid\"]</code></pre></div>\n<h2 id=\"comparison\">How rows are compared</h2>\n<p>A row is what a <code>RETURN</code> produced: a number, a text, an array, an object. Two rows are the same when their values are equal, as <code>==</code> understands it:</p>\n<ul><li><code>1</code> and <code>1.0</code> are one row; <code>2</code> and <code>\"2\"</code> are two.</li><li>Two objects are the same row when they have the same fields with the same values, in whatever order the fields were written.</li><li>Two arrays are the same row when they hold the same values in the same order.</li></ul>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR x IN [1, 2]\n  RETURN x\nUNION\nFOR y IN [2.0, \"2\", 3]\n  RETURN y</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[1, 2, \"2\", 3]</code></pre></div>\n<p>So return the same shape on both sides. Here the two sides write the fields in a different order and the rows still meet:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER c.country == \"FR\"\n  RETURN { name: c.name, tier: c.tier }\nINTERSECT\nFOR c IN customers\n  FILTER c.tier == \"gold\"\n  RETURN { tier: c.tier, name: c.name }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"name\": \"Ada Morel\", \"tier\": \"gold\"},\n  {\"name\": \"Chloé Lefèvre\", \"tier\": \"gold\"}\n]</code></pre></div>\n<p>Nothing checks that the two sides look alike. A <code>UNION</code> of names and of objects is accepted and returns a list that holds both.</p>\n<p><code>UNION</code>, <code>INTERSECT</code> and <code>EXCEPT</code> return each row once, and that includes the rows of the first query among themselves. <code>[1, 1, 2]</code> less a value it does not hold comes back as two rows:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR x IN [1, 1, 2]\n  RETURN x\nEXCEPT\nFOR y IN [5]\n  RETURN y</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[1, 2]</code></pre></div>\n<h2 id=\"the-order-of-the-result\">The order of the result</h2>\n<p>The rows of the first query come first, in its order, then the rows of the second that were not seen yet. <code>INTERSECT</code> and <code>EXCEPT</code> keep the order of the first query.</p>\n<p>A <a href=\"/docs/sdbql/sort\">SORT</a> or a <a href=\"/docs/sdbql/limit\">LIMIT</a> written in a block belongs to that block. The two oldest customers, then the two youngest:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  SORT c.age DESC\n  LIMIT 2\n  RETURN c.name\nUNION ALL\nFOR c IN customers\n  SORT c.age\n  LIMIT 2\n  RETURN c.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"Dmitri Petrov\", \"Ben Okafor\", \"Emma Schmidt\", \"Chloé Lefèvre\"]</code></pre></div>\n<h2 id=\"sort-limit\">Sorting and limiting the combined result</h2>\n<p>A block ends with its <code>RETURN</code>, so nothing can be written after the last one:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR o IN orders\n  FILTER o.status == \"paid\"\n  RETURN o.customer\nUNION\nFOR o IN orders\n  FILTER o.status == \"shipped\"\n  RETURN o.customer\nSORT 1</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Unexpected token after query: Sort</code></pre></div>\n<p>Put the combination in parentheses and loop over it. It is then a <a href=\"/docs/sdbql/subqueries\">subquery</a>, and the outer query sorts, limits, filters or groups its rows:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR customer IN (\n    FOR o IN orders FILTER o.status == \"paid\" RETURN o.customer\n    UNION\n    FOR o IN orders FILTER o.status == \"shipped\" RETURN o.customer\n  )\n  SORT customer DESC\n  LIMIT 2\n  RETURN customer</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"emma\", \"chloe\"]</code></pre></div>\n<p>The same parentheses make it a function argument: <code>LENGTH(… UNION …)</code> counts the combined rows.</p>\n<h2 id=\"precedence\">Several operators</h2>\n<p><code>INTERSECT</code> binds tighter than <code>UNION</code> and <code>EXCEPT</code>, as in SQL. <code>a UNION b INTERSECT c</code> is <code>a UNION (b INTERSECT c)</code>: here, the customers with a paid order, plus those who have a shipped order and live in Germany.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR o IN orders FILTER o.status == \"paid\" RETURN o.customer\nUNION\nFOR o IN orders FILTER o.status == \"shipped\" RETURN o.customer\nINTERSECT\nFOR c IN customers FILTER c.country == \"DE\" RETURN c._key</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"ada\", \"ben\", \"chloe\", \"emma\"]</code></pre></div>\n<p>Parentheses around a block, or around several, group them differently. With the union in parentheses, the intersection applies to all of it:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">(\n  FOR o IN orders FILTER o.status == \"paid\" RETURN o.customer\n  UNION\n  FOR o IN orders FILTER o.status == \"shipped\" RETURN o.customer\n)\nINTERSECT\nFOR c IN customers FILTER c.country == \"DE\" RETURN c._key</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"ben\", \"emma\"]</code></pre></div>\n<p><code>UNION</code> and <code>EXCEPT</code> have the same precedence and are applied from left to right: <code>a EXCEPT b EXCEPT c</code> is <code>(a EXCEPT b) EXCEPT c</code>.</p>\n<h2 id=\"what-each-block-can-see\">What each block can see</h2>\n<p>Each block is a query of its own, with its own variables. A <a href=\"/docs/sdbql/let\">LET</a> written before the first block belongs to the first block, and the second cannot read it:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">LET wanted = \"paid\"\nFOR o IN orders\n  FILTER o.status == wanted\n  RETURN o.customer\nUNION\nFOR c IN customers\n  RETURN CONCAT(c._key, \" \", wanted)</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Query execution error: Variable 'wanted' not found</code></pre></div>\n<p>In a <code>FILTER</code>, the same mistake does not even fail. A <a href=\"/docs/sdbql/filter\">FILTER</a> drops the rows whose condition cannot be evaluated, so the second block returns nothing and the result is quietly that of the first.</p>\n<p>Two things are shared by every block: <a href=\"/docs/sdbql/bind-variables\">bind variables</a>, and the names defined by a <a href=\"/docs/sdbql/with\">WITH</a> written before the first block, which is evaluated once for the whole statement.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">WITH paid AS (FOR o IN orders FILTER o.status == \"paid\" RETURN o)\nFOR o IN paid\n  FILTER o.total &gt; 30\n  RETURN o._key\nUNION\nFOR o IN paid\n  FILTER o.store == \"berlin\"\n  RETURN o._key</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"o1\", \"o5\", \"o10\", \"o3\", \"o7\"]</code></pre></div>\n<h2 id=\"where-a-set-operator-can-be-written\">Where a set operator can be written</h2>\n<ul><li>Between two blocks of a statement, as above.</li><li>Inside a subquery, between its blocks: <code>(FOR … RETURN … UNION FOR … RETURN …)</code>.</li><li>In the body of a <a href=\"/docs/sdbql/with\">CTE</a>. <code>WITH RECURSIVE</code> requires <code>UNION ALL</code> between its two parts.</li></ul>\n<p>A block starts with <code>FOR</code>, <code>LET</code>, <code>RETURN</code> or <code>WITH</code>, and may be wrapped in parentheses. An operator with nothing after it is a parse error (<code>Expected a query after UNION/INTERSECT/EXCEPT</code>). There is no <code>UNION DISTINCT</code> and no <code>MINUS</code>: <code>UNION</code> alone is the distinct one, and <code>EXCEPT</code> is the difference.</p>\n<h2 id=\"what-it-costs\">What it costs</h2>\n<p>Every block runs in full, one after the other, and its rows are held until the combination is done; together they count against the query's row ceiling. <code>UNION ALL</code> only appends. The other three hash every row to find the duplicates.</p>\n<p>Two blocks over the same collection read it twice. When the two sides differ only by their condition, one loop with <code>FILTER a OR b</code> reads it once and returns each document once, which is what the <code>UNION</code> was for.</p>\n<h2 id=\"array-functions\">Not the array functions</h2>\n<p>The operators combine queries. To combine two arrays inside one expression, two <code>tags</code> fields for example, use the functions:</p>\n<table><thead><tr><th>Between queries</th><th>Between arrays</th></tr></thead><tbody><tr><td><code>UNION</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/union\"><code>UNION</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/union\"><code>UNION_DISTINCT</code></a></td></tr><tr><td><code>UNION ALL</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/append\"><code>APPEND</code></a></td></tr><tr><td><code>INTERSECT</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/intersection\"><code>INTERSECTION</code></a></td></tr><tr><td><code>EXCEPT</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/minus\"><code>MINUS</code></a></td></tr><tr><td></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/outersection\"><code>OUTERSECTION</code></a>: the values that are in one array only</td></tr></tbody></table>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">LET dune = DOCUMENT(\"books/dune\").tags\nLET foundation = DOCUMENT(\"books/foundation\").tags\nRETURN {\n  both: INTERSECTION(dune, foundation),\n  either: UNION(dune, foundation),\n  dune_only: MINUS(dune, foundation)\n}</code></pre><pre class=\"ex-r\"><code class=\"language-json\">{\n  \"both\": [\"classic\"],\n  \"dune_only\": [\"desert\", \"politics\"],\n  \"either\": [\"classic\", \"desert\", \"politics\", \"empire\"]\n}</code></pre></div>\n<p>The functions compare values the way the operators compare rows, and the function <code>UNION</code> removes duplicates too.</p>",
+ "headings": [
+  {
+   "id": "union-all-keeps-the-duplicates",
+   "title": "UNION ALL keeps the duplicates",
+   "level": 2
+  },
+  {
+   "id": "intersect-the-rows-in-both",
+   "title": "INTERSECT: the rows in both",
+   "level": 2
+  },
+  {
+   "id": "except-the-rows-of-the-first-that-are-not-in-the-second",
+   "title": "EXCEPT: the rows of the first that are not in the second",
+   "level": 2
+  },
+  {
+   "id": "comparison",
+   "title": "How rows are compared",
+   "level": 2
+  },
+  {
+   "id": "the-order-of-the-result",
+   "title": "The order of the result",
+   "level": 2
+  },
+  {
+   "id": "sort-limit",
+   "title": "Sorting and limiting the combined result",
+   "level": 2
+  },
+  {
+   "id": "precedence",
+   "title": "Several operators",
+   "level": 2
+  },
+  {
+   "id": "what-each-block-can-see",
+   "title": "What each block can see",
+   "level": 2
+  },
+  {
+   "id": "where-a-set-operator-can-be-written",
+   "title": "Where a set operator can be written",
+   "level": 2
+  },
+  {
+   "id": "what-it-costs",
+   "title": "What it costs",
+   "level": 2
+  },
+  {
+   "id": "array-functions",
+   "title": "Not the array functions",
+   "level": 2
+  }
+ ],
+ "uses": [
+  "orders",
+  "customers",
+  "books"
+ ]
+}

@@ -1,0 +1,62 @@
+name = "GEO_MULTIPOINT"
+category = "geo"
+signature = "GEO_MULTIPOINT(positions)"
+summary = "Builds a GeoJSON MultiPoint from an array of `[lon, lat]` positions."
+see_also = ["GEO_POINT", "GEO_LINESTRING", "GEO_CONTAINS", "GEO_INTERSECTS"]
+
+description = '''
+Returns `{type: "MultiPoint", coordinates: positions}`: a set of separate points, each written **`[lon, lat]`**, longitude first. Unlike [[GEO_LINESTRING]], the points are not joined.
+
+Use it to test a group of locations at once: [[GEO_CONTAINS]] with a polygon first is true when every point is inside, [[GEO_INTERSECTS]] when at least one is.
+'''
+
+notes = '''
+- An empty array, `null`, or a bare pair (`[2.35, 48.85]`, which is one position, not a list) fails the query: `GEO_MULTIPOINT: invalid coordinates for a MultiPoint`.
+- Coordinates are not checked against their ranges.
+- [[GEO_DISTANCE]] measures a MultiPoint from the average of its points.
+'''
+
+[[params]]
+name = "positions"
+type = "array"
+desc = "One or more positions, each `[lon, lat]`."
+
+[returns]
+type = "object"
+desc = "A GeoJSON MultiPoint."
+
+[[examples]]
+title = "Every store as one geometry"
+query = '''
+RETURN GEO_MULTIPOINT(FOR s IN stores SORT s._key RETURN [s.location.lon, s.location.lat])
+'''
+result = '''
+{
+  "coordinates": [
+    [13.405, 52.5245],
+    [4.832, 45.7578],
+    [-3.7038, 40.4168],
+    [2.3622, 48.8592]
+  ],
+  "type": "MultiPoint"
+}
+'''
+
+[[examples]]
+title = "All inside, or some inside"
+text = "Of the four stores, two are in the box around France."
+query = '''
+LET france = GEO_POLYGON([[[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1], [-5, 42.3]]])
+LET spots = GEO_MULTIPOINT(FOR s IN stores RETURN [s.location.lon, s.location.lat])
+RETURN { every: GEO_CONTAINS(france, spots), some: GEO_INTERSECTS(france, spots) }
+'''
+result = '''
+{"every": false, "some": true}
+'''
+
+[[examples]]
+title = "A single pair is not a list"
+query = '''
+RETURN GEO_MULTIPOINT([2.3522, 48.8566])
+'''
+error = "Query execution error: GEO_MULTIPOINT: invalid coordinates for a MultiPoint"

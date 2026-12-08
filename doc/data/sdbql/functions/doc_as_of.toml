@@ -1,0 +1,93 @@
+name = "DOC_AS_OF"
+category = "database"
+signature = "DOC_AS_OF(collection, key, instant)"
+summary = "Returns a document of a versioned collection as it was at an instant."
+see_also = ["DOC_HISTORY", "SNAPSHOT_DIFF", "VERSION_TAG", "DOCUMENT"]
+
+description = '''
+Returns the newest version of the document `key` written at or before `instant`, or `null` when the document did not exist then (not yet inserted, or already removed). The collection must keep its versions: it was created with `versioning: true`.
+
+`instant` takes three forms:
+
+| Form | Example | Read as |
+|------|---------|---------|
+| a number | `DATE_NOW()`, `1733479200000` | milliseconds since the epoch, up to the end of that millisecond |
+| text | `"2024-12-06T09:00:00Z"` | an RFC 3339 date and time, with its zone |
+| `{ micros: n }` | a `ts_micros` of [[DOC_HISTORY]], what [[VERSION_TAG]] returns | microseconds since the epoch, exactly |
+
+`DOC_AS_OF` reads one document. To read the whole collection as it was, use `FOR p IN prices SYSTEM_TIME AS OF instant`, described in [[time-travel]]; to see what changed between two instants, [[SNAPSHOT_DIFF]].
+'''
+
+notes = '''
+- On a collection that is not versioned the answer is always `null`: it has no version to read.
+- A number covers its whole millisecond: two writes within the same millisecond are both "at or before" it. For the instant just before a version, use `{ micros: v.ts_micros - 1 }`.
+- Text must be a full RFC 3339 date and time: `"2024-12-06"` fails with `DOC_AS_OF: string timestamp must be RFC3339 (e.g. 2026-07-13T12:00:00Z)`. A negative number fails, and `null` or a boolean fails with `DOC_AS_OF: timestamp must be epoch millis (number) or an RFC3339 string`.
+- The document comes back whole, with the `_rev` and `_updated_at` it had then: project the fields you need.
+- A user bound by a [[ROW_POLICY]] gets `null` for a version the policy does not admit.
+- `collection` and `key` must be text. An unknown collection fails with a `CollectionNotFound` error whose message is the name.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The name of a versioned collection."
+
+[[params]]
+name = "key"
+type = "string"
+desc = "The document's `_key`."
+
+[[params]]
+name = "instant"
+type = "number | string | object"
+desc = "Milliseconds since the epoch, an RFC 3339 date and time, or `{ micros: n }`."
+
+[returns]
+type = "object | null"
+desc = "The document as it was at `instant`. `null` when it did not exist then, or when the collection keeps no versions."
+
+[[examples]]
+title = "Change a price"
+text = "`prices` is versioned. This update writes a second version of `dune`; the next examples read both."
+query = '''
+UPDATE "dune" WITH { price: 11.5 } IN prices
+  RETURN { was: OLD.price, now: NEW.price }
+'''
+keep = true
+result = '''
+{"now": 11.5, "was": 9.99}
+'''
+
+[[examples]]
+title = "The price just before the change, and now"
+text = "The newest version's `ts_micros`, minus one microsecond, is the last instant of the old price."
+query = '''
+LET change = FIRST(DOC_HISTORY("prices", "dune"))
+RETURN {
+  before: DOC_AS_OF("prices", "dune", { micros: change.ts_micros - 1 }).price,
+  now: DOC_AS_OF("prices", "dune", DATE_NOW()).price
+}
+'''
+result = '''
+{"before": 9.99, "now": 11.5}
+'''
+
+[[examples]]
+title = "Before the document existed"
+text = "The sample collection was loaded long after 2020; `ghost` never existed."
+query = '''
+RETURN {
+  in_2020: DOC_AS_OF("prices", "dune", "2020-01-01T00:00:00Z"),
+  unknown_key: DOC_AS_OF("prices", "ghost", DATE_NOW())
+}
+'''
+result = '''
+{"in_2020": null, "unknown_key": null}
+'''
+
+[[examples]]
+title = "A date without a time"
+query = '''
+RETURN DOC_AS_OF("prices", "dune", "2024-12-06")
+'''
+error = "Query execution error: DOC_AS_OF: string timestamp must be RFC3339 (e.g. 2026-07-13T12:00:00Z)"

@@ -1,0 +1,131 @@
+{
+ "name": "TRY",
+ "slug": "try",
+ "category": "logic",
+ "category_title": "Conditions and null handling",
+ "forms": [
+  "function"
+ ],
+ "since": "1.2.2",
+ "summary": "Evaluates an expression and returns fallback, or null, when it fails, instead of stopping the query.",
+ "summary_html": "Evaluates an expression and returns <code>fallback</code>, or null, when it fails, instead of stopping the query.",
+ "signatures": [
+  {
+   "text": "TRY(expression, fallback?)",
+   "html": "<span class=\"sg-fn\">TRY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"expression\">expression</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"fallback\">fallback</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "expression",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The expression to evaluate. Write it inline: it is evaluated inside <code>TRY</code>."
+  },
+  {
+   "name": "fallback",
+   "type": "any",
+   "optional": true,
+   "default": "null",
+   "desc_html": "What to return when <code>expression</code> fails. Evaluated only then."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The value of <code>expression</code>, or <code>fallback</code> when it fails (<code>null</code> without one)."
+ },
+ "description_html": "<p>Returns the value of <code>expression</code>. If evaluating it raises an error, <code>TRY</code> returns <code>fallback</code> instead, or <code>null</code> without one, and the query goes on. One row that a function cannot read no longer aborts the whole query.</p>\n<p><code>fallback</code> is evaluated only when <code>expression</code> fails. A failure in <code>fallback</code> itself is not caught.</p>\n<p>What is caught: the errors of the expression's own values. A function given an argument of the wrong type, a date it cannot read, an <a class=\"ref\" href=\"/docs/sdbql/functions/assert\"><code>ASSERT</code></a> that fails, a subquery whose rows fail one of those. What is not caught, and still stops the query: a collection that does not exist, a permission refused, the query's timeout and the limit on intermediate rows.</p>",
+ "notes_html": "<ul><li>A mistake in the query is an error like any other and is caught too: a misspelt function name (<code>TRY(UPPR(x), \"-\")</code> returns <code>\"-\"</code>) or a bind variable that was not sent. Run the expression once without <code>TRY</code> while writing it.</li><li>Many functions do not fail on bad input and so give <code>TRY</code> nothing to catch: <a class=\"ref\" href=\"/docs/sdbql/functions/json_parse\"><code>JSON_PARSE</code></a> of bad JSON, <code>1 / 0</code> and <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a> of a missing key return <code>null</code>, <a class=\"ref\" href=\"/docs/sdbql/functions/to_number\"><code>TO_NUMBER</code></a> of text that is not a number returns <code>0</code>. Test their results instead.</li><li>One or two arguments: <code>TRY()</code> fails with <code>TRY requires 1-2 arguments: expression, [fallback]</code>.</li><li>It cannot be called through <a class=\"ref\" href=\"/docs/sdbql/functions/call\"><code>CALL</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/apply\"><code>APPLY</code></a>: <code>CALL(\"TRY\", 1)</code> fails with <code>Unknown function: TRY</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Dates that cannot be read",
+   "text_html": "<p>The second value is not a date the date functions know. Without <code>TRY</code>, it would fail the whole query.</p>",
+   "query": "FOR v IN [\"2024-11-04\", \"4/11/2024\", null, 1700000000000]\n  RETURN {v, next_day: TRY(DATE_ADD(v, 1, \"day\"), \"unreadable\")}",
+   "bind": [],
+   "result": "[\n  {\"next_day\": \"2024-11-05T00:00:00.000Z\", \"v\": \"2024-11-04\"},\n  {\"next_day\": \"unreadable\", \"v\": \"4/11/2024\"},\n  {\"next_day\": null, \"v\": null},\n  {\"next_day\": \"2023-11-15T22:13:20.000Z\", \"v\": 1700000000000}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A failed ASSERT, caught",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o.customer == \"ada\"\n  SORT o._key\n  RETURN {order: o._key, checked: TRY(ASSERT(o.total >= 1, \"below the minimum\"), false)}",
+   "bind": [],
+   "result": "[\n  {\"checked\": true, \"order\": \"o1\"},\n  {\"checked\": true, \"order\": \"o2\"},\n  {\"checked\": false, \"order\": \"o9\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Without a fallback, null",
+   "text_html": "",
+   "query": "RETURN [TRY(PAD_LEFT(42, 5, \"0\")), TRY(PAD_LEFT(\"42\", 5, \"0\"))]",
+   "bind": [],
+   "result": "[null, \"00042\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A misspelt function is caught too",
+   "text_html": "<p><code>UPPR</code> does not exist. The fallback hides the mistake.</p>",
+   "query": "RETURN TRY(UPPR(\"dune\"), \"fallback\")",
+   "bind": [],
+   "result": "\"fallback\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A missing collection is not caught",
+   "text_html": "<p>The server answers 404 <code>CollectionNotFound</code>, whose message is the name of the collection.</p>",
+   "query": "RETURN TRY(LENGTH(FOR x IN no_such_collection RETURN x), 0)",
+   "bind": [],
+   "result": "",
+   "error": "no_such_collection",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ASSERT",
+   "href": "/docs/sdbql/functions/assert",
+   "summary": "Stops the query with an error when the condition is false or null, and returns true otherwise.",
+   "summary_html": "Stops the query with an error when the condition is false or null, and returns true otherwise."
+  },
+  {
+   "name": "IF",
+   "href": "/docs/sdbql/functions/if",
+   "summary": "Returns then when the condition is true and otherwise when it is not, evaluating only the branch it returns.",
+   "summary_html": "Returns <code>then</code> when the condition is true and <code>otherwise</code> when it is not, evaluating only the branch it returns."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  },
+  {
+   "name": "SAFE_DIV",
+   "href": "/docs/sdbql/functions/safe_div",
+   "summary": "Divides a by b, and returns fallback when b is zero or either side is not a number.",
+   "summary_html": "Divides <code>a</code> by <code>b</code>, and returns <code>fallback</code> when <code>b</code> is zero or either side is not a number."
+  }
+ ],
+ "prev": {
+  "name": "NULLIF",
+  "href": "/docs/sdbql/functions/nullif"
+ },
+ "next": null
+}

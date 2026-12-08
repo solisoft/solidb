@@ -1,0 +1,117 @@
+name = "GROUPING"
+category = "aggregate"
+signature = "GROUPING(variable)"
+summary = "Tells, on a row of `COLLECT … ROLLUP` or `CUBE`, whether a group variable was rolled up into a subtotal."
+since = "3.1.0"
+see_also = ["COUNT", "SUM", "COALESCE"]
+
+description = '''
+On the rows a `COLLECT` returns, `GROUPING(variable)` is `1` when `variable` was rolled up on that row, and `0` when it holds a real group key. Name the group variable itself: `GROUPING(country)`, not `GROUPING(c.country)`.
+
+`COLLECT … ROLLUP` adds subtotal rows after the detail groups: one per prefix of the group variables, then a grand total. `CUBE` adds one for every combination. On those rows the rolled-up variables are `null`, which is also what a group gets when its documents really hold `null`. `GROUPING` tells the two apart. On an ordinary `COLLECT`, it is always `0`.
+
+It can be read by every clause after the `COLLECT`: `FILTER GROUPING(tier) == 1` keeps the subtotals, `SORT GROUPING(country), country` puts them where you want, and `RETURN` can label them. See [[collect]].
+'''
+
+notes = '''
+- `GROUPING` is read only on the rows of a `COLLECT`. Anywhere else it fails with `GROUPING() is only valid on the rows of a COLLECT`.
+- The argument is a name, not evaluated: an expression fails with `GROUPING() takes a group variable name, not an expression`, a name the `COLLECT` did not declare with `GROUPING(x) is not a group variable of this COLLECT`, and more than one argument with `GROUPING() takes one group variable, as in GROUPING(country)`.
+- It is not an aggregate: it cannot be written in `AGGREGATE`.
+- Unlike SQL, it takes one variable. SQL's `GROUPING(a, b)` bit mask is written `GROUPING(a) * 2 + GROUPING(b)`.
+- `ROLLUP` and `CUBE` take at most 31 group variables.
+'''
+
+[[params]]
+name = "variable"
+type = "name"
+desc = "A group variable of the `COLLECT`, by name."
+
+[returns]
+type = "number"
+desc = "`1` when the variable was rolled up on this row, `0` when it is a real key."
+
+[[examples]]
+title = "Customers per country and tier, with subtotals"
+text = "`ROLLUP` adds one row per country with `tier` rolled up, then the grand total with both rolled up."
+query = '''
+FOR c IN customers
+  COLLECT country = c.country, tier = c.tier ROLLUP
+  AGGREGATE n = COUNT()
+  RETURN { country, tier, n, g_country: GROUPING(country), g_tier: GROUPING(tier) }
+'''
+result = '''
+[
+  {"country": "DE", "g_country": 0, "g_tier": 0, "n": 2, "tier": "silver"},
+  {"country": "ES", "g_country": 0, "g_tier": 0, "n": 1, "tier": "bronze"},
+  {"country": "FR", "g_country": 0, "g_tier": 0, "n": 1, "tier": "bronze"},
+  {"country": "FR", "g_country": 0, "g_tier": 0, "n": 2, "tier": "gold"},
+  {"country": "DE", "g_country": 0, "g_tier": 1, "n": 2, "tier": null},
+  {"country": "ES", "g_country": 0, "g_tier": 1, "n": 1, "tier": null},
+  {"country": "FR", "g_country": 0, "g_tier": 1, "n": 3, "tier": null},
+  {"country": null, "g_country": 1, "g_tier": 1, "n": 6, "tier": null}
+]
+'''
+
+[[examples]]
+title = "Label the grand total"
+query = '''
+FOR o IN orders
+  COLLECT store = o.store ROLLUP
+  AGGREGATE total = SUM(o.total)
+  SORT GROUPING(store), store
+  RETURN { store: GROUPING(store) == 1 ? "(all stores)" : store, total }
+'''
+result = '''
+[
+  {"store": "berlin", "total": 56.9},
+  {"store": "lyon", "total": 46.3},
+  {"store": "madrid", "total": 8.9},
+  {"store": "paris", "total": 64.2},
+  {"store": "(all stores)", "total": 176.3}
+]
+'''
+
+[[examples]]
+title = "A null key and a subtotal"
+text = "Farid's email is `null`, so his group's key is `null` too. Only `GROUPING` says which row is the total."
+query = '''
+FOR c IN customers
+  COLLECT email = c.email ROLLUP
+  AGGREGATE n = COUNT()
+  FILTER email == null
+  RETURN { email, n, subtotal: GROUPING(email) }
+'''
+result = '''
+[
+  {"email": null, "n": 1, "subtotal": 0},
+  {"email": null, "n": 6, "subtotal": 1}
+]
+'''
+
+[[examples]]
+title = "Per tier across countries, with CUBE"
+text = "`CUBE` also rolls up `country` alone; the `FILTER` keeps those rows."
+query = '''
+FOR c IN customers
+  COLLECT country = c.country, tier = c.tier CUBE
+  AGGREGATE n = COUNT()
+  FILTER GROUPING(country) == 1 AND GROUPING(tier) == 0
+  SORT tier
+  RETURN { tier, n }
+'''
+result = '''
+[
+  {"n": 2, "tier": "bronze"},
+  {"n": 2, "tier": "gold"},
+  {"n": 2, "tier": "silver"}
+]
+'''
+
+[[examples]]
+title = "A name, not an expression"
+query = '''
+FOR c IN customers
+  COLLECT tier = c.tier ROLLUP
+  RETURN GROUPING(c.tier)
+'''
+error = "Query execution error: GROUPING() takes a group variable name, not an expression. Write GROUPING(country), naming a variable of the COLLECT."

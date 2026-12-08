@@ -1,0 +1,105 @@
+name = "SUBSTRING"
+category = "string"
+signature = "SUBSTRING(text, start, length?)"
+summary = "Returns the part of a text that starts at a position and runs for a given number of characters."
+aliases = ["SUBSTR"]
+see_also = ["LEFT", "RIGHT", "SUBSTRING_BYTES", "SPLIT_PART", "FIND_FIRST"]
+
+description = '''
+Returns the part of `text` that begins at position `start` and is `length` characters long. Without `length`, the part runs to the end of the text. Positions start at 0: the first character is at position 0.
+
+A negative `start` counts from the end: `-1` is the last character, `-5` the fifth from the end. A part that reaches past the end of the text stops there, and a `start` past the end gives an empty string. Neither is an error.
+
+[[LEFT]] and [[RIGHT]] are shorter to write for the start or the end of a text. Positions count characters; when your offsets count bytes, use [[SUBSTRING_BYTES]].
+'''
+
+notes = '''
+- `null` for `text` or `start` gives `null`. A `null` `length` is the same as no `length`.
+- Positions start at 0, as in AQL and JavaScript. SQL counts from 1: SQL's `SUBSTRING('hello', 2, 3)` is `SUBSTRING("hello", 1, 3)` here.
+- The third argument is a length, not an end position.
+- A `length` of `0` or less gives an empty string.
+- A negative `start` that reaches back past the first character begins at the first character: `SUBSTRING("hello", -10, 2)` is `"he"`.
+- A fraction is cut to its whole part. A `start` or `length` that is not a number reads as `0`.
+- `text` must be a string: a number fails with `SUBSTRING: argument 1 must be a string`. Convert it first with [[TO_STRING]].
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to take a part of."
+
+[[params]]
+name = "start"
+type = "number"
+desc = "The position of the first character to keep, counted from 0. Negative to count from the end."
+
+[[params]]
+name = "length"
+type = "number"
+optional = true
+desc = "How many characters to keep. Without it, everything up to the end of the text."
+
+[returns]
+type = "string | null"
+desc = "The part of the text, empty when the range holds nothing. `null` when `text` or `start` is `null`."
+
+[[examples]]
+title = "From a position to the end, or for a given length"
+query = '''
+RETURN [SUBSTRING("hello world", 6), SUBSTRING("hello world", 0, 5)]
+'''
+result = '''
+["world", "hello"]
+'''
+
+[[examples]]
+title = "The time of day of each order"
+text = "In an ISO 8601 date the time starts at position 11. Hours and minutes are the next five characters."
+query = '''
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 3
+  RETURN { order: o._key, time: SUBSTRING(o.placed_at, 11, 5) }
+'''
+result = '''
+[
+  {"order": "o1", "time": "10:12"},
+  {"order": "o3", "time": "09:03"},
+  {"order": "o4", "time": "19:25"}
+]
+'''
+
+[[examples]]
+title = "Count from the end"
+query = '''
+RETURN [SUBSTRING("hello world", -5), SUBSTRING("hello world", -5, 3)]
+'''
+result = '''
+["world", "wor"]
+'''
+
+[[examples]]
+title = "Past the end of the text, and null"
+text = "A start past the end, a length that is too long, a negative start that is too far back, a length of zero, a missing text."
+query = '''
+RETURN [
+  SUBSTRING("hello", 10),
+  SUBSTRING("hello", 2, 100),
+  SUBSTRING("hello", -10, 2),
+  SUBSTRING("hello", 2, 0),
+  SUBSTRING(null, 2)
+]
+'''
+result = '''
+["", "llo", "he", "", null]
+'''
+
+[[examples]]
+title = "Characters, not bytes"
+text = "Each accented letter is one position for `SUBSTRING` and two for [[SUBSTRING_BYTES]], so the same numbers give different parts."
+query = '''
+RETURN [SUBSTRING("Chloé Lefèvre", 4, 5), SUBSTRING_BYTES("Chloé Lefèvre", 4, 5)]
+'''
+result = '''
+["é Lef", "é Le"]
+'''

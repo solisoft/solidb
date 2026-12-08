@@ -1,0 +1,86 @@
+name = "SAMPLE"
+category = "database"
+signature = "SAMPLE(collection, count)"
+summary = "Returns `count` documents of a collection picked at random, each at most once, in random order."
+see_also = ["SHUFFLE", "COLLECTION_COUNT", "RANDOM", "FIRST"]
+
+description = '''
+Draws `count` distinct documents from `collection`, every document having the same chance, and returns them as an array in random order. A collection with fewer documents than `count` comes back whole, shuffled. Every call draws again, so two calls in one query give two different samples.
+
+Use it to look at a few documents of a large collection, to spot-check data, or to take a random training or test set. Inside a loop, the `SAMPLE n` clause of [[for]] does the same on any source, after a [[filter]]: see [[sample]]. To pick from an array you already have, use [[SHUFFLE]] and [[SLICE]].
+'''
+
+notes = '''
+- `count` must be a non-negative integer: a negative number, a fraction, text or `null` fail with `SAMPLE: count must be a number`. `0` gives `[]` without reading the collection.
+- `collection` must be the name of a collection, as a string: a collection that does not exist fails the query.
+- The function reads every document of the collection to draw the sample: its cost is that of a full scan, however small `count` is.
+- Rows hidden from the caller by a row policy are never drawn.
+- Documents are returned whole: project the fields you need.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The name of the collection to draw from."
+
+[[params]]
+name = "count"
+type = "number"
+desc = "How many documents to draw: a whole number, `0` or more."
+
+[returns]
+type = "array"
+desc = "Up to `count` documents, in random order. All of them when the collection holds fewer."
+
+[[examples]]
+title = "Two books at random"
+query = '''
+RETURN SAMPLE("books", 2)[*].title
+'''
+volatile = true
+result = '''
+["The Selfish Gene", "SPQR"]
+'''
+
+[[examples]]
+title = "How many come back"
+text = "Never more than the collection holds: the sample books are eight."
+query = '''
+RETURN [LENGTH(SAMPLE("books", 3)), LENGTH(SAMPLE("books", 50)), LENGTH(SAMPLE("books", 0))]
+'''
+result = '''
+[3, 8, 0]
+'''
+
+[[examples]]
+title = "No document twice"
+text = "Asking for as many documents as there are returns each of them once, in a random order."
+query = '''
+LET picked = SAMPLE("books", 8)
+RETURN { count: LENGTH(picked), distinct: COUNT_DISTINCT(picked[*]._key) }
+'''
+result = '''
+{"count": 8, "distinct": 8}
+'''
+
+[[examples]]
+title = "Loop over a sample"
+query = '''
+FOR c IN SAMPLE("customers", 3)
+  RETURN { name: c.name, city: c.city }
+'''
+volatile = true
+result = '''
+[
+  {"city": "Paris", "name": "Chloé Lefèvre"},
+  {"city": "Madrid", "name": "Dmitri Petrov"},
+  {"city": "Berlin", "name": "Ben Okafor"}
+]
+'''
+
+[[examples]]
+title = "A negative count"
+query = '''
+RETURN SAMPLE("books", -1)
+'''
+error = "Query execution error: SAMPLE: count must be a number"

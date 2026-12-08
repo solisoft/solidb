@@ -1,0 +1,134 @@
+{
+ "name": "SKEWNESS",
+ "slug": "skewness",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the sample skewness of the numbers of an array or of the rows of a group: how lopsided they are around their mean.",
+ "summary_html": "Returns the sample skewness of the numbers of an array or of the rows of a group: how lopsided they are around their mean.",
+ "signatures": [
+  {
+   "text": "SKEWNESS(values)",
+   "html": "<span class=\"sg-fn\">SKEWNESS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The numbers to read; <code>null</code>, text and booleans are skipped. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The sample skewness, as a float. <code>null</code> when <code>values</code> is <code>null</code>, holds fewer than three numbers, or never varies."
+ },
+ "description_html": "<p>Measures the asymmetry of <code>values</code>. <code>0</code> means the values spread as far below the mean as above it. A positive skewness means a long tail of high values: a few large orders among many small ones. A negative one means a long tail of low values.</p>\n<p>This is the adjusted Fisher-Pearson coefficient, the sample formula that Excel's <code>SKEW</code> and the default of most statistics packages compute: the third moment about the mean divided by the deviation cubed, times <code>√(n·(n−1)) / (n−2)</code>. It needs at least three values.</p>\n<p>Only numbers count: <code>null</code>, text and booleans are skipped. The result is <code>null</code> when fewer than three numbers are left, or when they are all equal. It is always a float.</p>\n<p><code>SKEWNESS</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>SKEWNESS(array)</code>, on a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE s = SKEWNESS(o.total)</code>, over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li><code>SKEWNESS(null)</code> is <code>null</code>. Any other value that is not an array fails with <code>SKEWNESS: expects an array of numbers</code>.</li><li>Two values, or values that never vary, give <code>null</code>, not <code>0</code>.</li><li>The adjusted formula gives larger values than the population one (<code>g1</code>, without the correction) on small samples. pandas' <code>skew()</code> and Excel's <code>SKEW</code> agree with it; Excel's <code>SKEW.P</code> and SciPy's <code>skew()</code> with its default <code>bias=True</code> do not.</li><li>The values are sorted before they are summed, so the result does not depend on their order: the function and the aggregate give the same digits for the same values.</li><li>The aggregate keeps every number of the group until the end, as <code>MEDIAN</code> does: its memory grows with the size of the group.</li><li>There is no window form: <code>SKEWNESS(x) OVER (…)</code> fails with <code>Unknown window function: SKEWNESS</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A long tail to the right",
+   "text_html": "<p>Three small values and one large one: the skewness is positive. The second set is symmetric.</p>",
+   "query": "RETURN [SKEWNESS([1, 2, 3, 100]), SKEWNESS([1, 2, 3])]",
+   "bind": [],
+   "result": "[1.9983346633184749, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The value Excel's SKEW gives",
+   "text_html": "",
+   "query": "RETURN SKEWNESS([3, 4, 5, 2, 3, 4, 5, 6, 4, 7])",
+   "bind": [],
+   "result": "0.3595430714067974",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Which stores have a few large orders",
+   "text_html": "<p>As an aggregate. Lyon's two orders and Madrid's one are too few for a skewness.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE s = SKEWNESS(o.total), orders = COUNT()\n  SORT store\n  RETURN { store, orders, skewness: s }",
+   "bind": [],
+   "result": "[\n  {\"orders\": 4, \"skewness\": -0.4019871292368498, \"store\": \"berlin\"},\n  {\"orders\": 2, \"skewness\": null, \"store\": \"lyon\"},\n  {\"orders\": 1, \"skewness\": null, \"store\": \"madrid\"},\n  {\"orders\": 3, \"skewness\": 0.8762472423483284, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Too few values, values that do not vary, and what is skipped",
+   "text_html": "",
+   "query": "RETURN [SKEWNESS([1, 2]), SKEWNESS([4, 4, 4]), SKEWNESS([1, null, \"x\", 2, 6]), SKEWNESS(null)]",
+   "bind": [],
+   "result": "[null, null, 1.4578629673213046, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Something that is not an array",
+   "text_html": "",
+   "query": "RETURN SKEWNESS(5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SKEWNESS: expects an array of numbers",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "KURTOSIS",
+   "href": "/docs/sdbql/functions/kurtosis",
+   "summary": "Returns the sample excess kurtosis of the numbers of an array or of the rows of a group: how heavy their tails are next to a normal law.",
+   "summary_html": "Returns the sample excess kurtosis of the numbers of an array or of the rows of a group: how heavy their tails are next to a normal law."
+  },
+  {
+   "name": "STDDEV",
+   "href": "/docs/sdbql/functions/stddev",
+   "summary": "Returns the population standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population standard deviation of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "MAD",
+   "href": "/docs/sdbql/functions/mad",
+   "summary": "Returns the median absolute deviation of the numbers of an array or of the rows of a group: the median of their distances to the median.",
+   "summary_html": "Returns the median absolute deviation of the numbers of an array or of the rows of a group: the median of their distances to the median."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  }
+ ],
+ "prev": {
+  "name": "SKETCH_MERGE",
+  "href": "/docs/sdbql/functions/sketch_merge"
+ },
+ "next": {
+  "name": "STDDEV",
+  "href": "/docs/sdbql/functions/stddev"
+ }
+}

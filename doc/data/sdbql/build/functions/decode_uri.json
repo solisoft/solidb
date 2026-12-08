@@ -1,0 +1,129 @@
+{
+ "name": "DECODE_URI",
+ "slug": "decode_uri",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Decodes the percent-encoded characters of a text.",
+ "summary_html": "Decodes the percent-encoded characters of a text.",
+ "signatures": [
+  {
+   "text": "DECODE_URI(text)",
+   "html": "<span class=\"sg-fn\">DECODE_URI</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "DECODE_URI_COMPONENT"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The percent-encoded text."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The decoded text. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>text</code> with every <code>%</code> followed by two hexadecimal digits replaced by the byte they write. The bytes are then read as UTF-8, so <code>%C3%A9</code> gives <code>é</code>. It is the reverse of <a class=\"ref\" href=\"/docs/sdbql/functions/encode_uri\"><code>ENCODE_URI</code></a>.</p>\n<p>A <code>+</code> stays a <code>+</code>, as with JavaScript's <code>decodeURIComponent</code>. Values that come from an HTML form or a query string, where a space travels as <code>+</code>, need <a class=\"ref\" href=\"/docs/sdbql/functions/url_decode\"><code>URL_DECODE</code></a>: the plus sign is the only difference between the two functions.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A value that is not text fails with <code>DECODE_URI requires a string argument</code>.</li><li>A text that is not well encoded never fails. A <code>%</code> that is not followed by two hexadecimal digits is kept as it is: <code>\"100%\"</code> and <code>\"%zz\"</code> come back unchanged.</li><li>Bytes that are not valid UTF-8 come out as the replacement character <code>�</code>. That is what a text encoded in Latin-1 gives: <code>DECODE_URI(\"%E9\")</code>.</li><li>The hexadecimal digits may be in either case: <code>%c3%a9</code> and <code>%C3%A9</code> are the same.</li><li>Every escape is decoded, those of <code>/</code>, <code>?</code> and <code>&amp;</code> included. JavaScript's <code>decodeURI</code> leaves these; this function behaves as <code>decodeURIComponent</code> under both names.</li><li>Decoding happens once: <code>%2541</code> gives <code>%41</code>, not <code>A</code>.</li><li>To take a whole URL apart, <a class=\"ref\" href=\"/docs/sdbql/functions/parse_url\"><code>PARSE_URL</code></a> returns its pieces with the parameters already decoded.</li></ul>",
+ "examples": [
+  {
+   "title": "A space and accented letters",
+   "text_html": "",
+   "query": "RETURN [DECODE_URI(\"hello%20world\"), DECODE_URI(\"%C3%A9t%C3%A9\"), DECODE_URI(\"caf%c3%a9\")]",
+   "bind": [],
+   "result": "[\"hello world\", \"été\", \"café\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "There and back with customer names",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c.country == \"FR\"\n  SORT c._key\n  LET encoded = ENCODE_URI(c.name)\n  RETURN { encoded, decoded: DECODE_URI(encoded) }",
+   "bind": [],
+   "result": "[\n  {\"decoded\": \"Ada Morel\", \"encoded\": \"Ada%20Morel\"},\n  {\"decoded\": \"Chloé Lefèvre\", \"encoded\": \"Chlo%C3%A9%20Lef%C3%A8vre\"},\n  {\"decoded\": \"Farid Haddad\", \"encoded\": \"Farid%20Haddad\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A plus sign stays a plus sign",
+   "text_html": "<p>The same form value read by the two functions.</p>",
+   "query": "RETURN {\n  decode_uri: DECODE_URI(\"science+fiction+%26+fantasy\"),\n  url_decode: URL_DECODE(\"science+fiction+%26+fantasy\")\n}",
+   "bind": [],
+   "result": "{\n  \"decode_uri\": \"science+fiction+&+fantasy\",\n  \"url_decode\": \"science fiction & fantasy\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Badly encoded text is not an error",
+   "text_html": "<p>A lone <code>%</code> and a <code>%</code> before letters that are not hexadecimal are kept. <code>%E9</code> is the Latin-1 byte of <code>é</code>, which is not UTF-8.</p>",
+   "query": "RETURN [DECODE_URI(\"100%\"), DECODE_URI(\"%zz\"), DECODE_URI(\"%E9\")]",
+   "bind": [],
+   "result": "[\"100%\", \"%zz\", \"�\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN DECODE_URI(42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DECODE_URI requires a string argument",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "URL_DECODE",
+   "href": "/docs/sdbql/functions/url_decode",
+   "summary": "Decodes a form-encoded text: percent escapes, and + as a space.",
+   "summary_html": "Decodes a form-encoded text: percent escapes, and <code>+</code> as a space."
+  },
+  {
+   "name": "ENCODE_URI",
+   "href": "/docs/sdbql/functions/encode_uri",
+   "summary": "Percent-encodes a text so that it can be placed inside a URL.",
+   "summary_html": "Percent-encodes a text so that it can be placed inside a URL."
+  },
+  {
+   "name": "PARSE_URL",
+   "href": "/docs/sdbql/functions/parse_url",
+   "summary": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment.",
+   "summary_html": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment."
+  },
+  {
+   "name": "QUERY_STRING",
+   "href": "/docs/sdbql/functions/query_string",
+   "summary": "Builds a URL query string from an object, or parses a query string into an object.",
+   "summary_html": "Builds a URL query string from an object, or parses a query string into an object."
+  }
+ ],
+ "prev": {
+  "name": "CONTAINS",
+  "href": "/docs/sdbql/functions/contains"
+ },
+ "next": {
+  "name": "ENCODE_URI",
+  "href": "/docs/sdbql/functions/encode_uri"
+ }
+}

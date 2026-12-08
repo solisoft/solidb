@@ -1,0 +1,124 @@
+name = "BIT_OR"
+category = "numeric"
+signatures = ["BIT_OR(a, b)", "BIT_OR(value)"]
+summary = "Returns the bits set in either of two integers, or in any integer of a group."
+forms = ["function", "aggregate"]
+since = "1.0.0"
+see_also = ["BIT_AND", "BIT_XOR", "BIT_NOT", "BIT_SHIFT_LEFT", "BOOL_OR"]
+
+description = '''
+Combines integers bit by bit: a bit of the result is 1 where it is 1 in at least one operand. `BIT_OR(12, 10)` is `14`, because 1100 and 1010 together cover 1110.
+
+`BIT_OR` comes in two forms:
+
+- **Function**: `BIT_OR(a, b)`, with exactly two integers.
+- **Aggregate**: `COLLECT … AGGREGATE effective = BIT_OR(g.perms)` combines the expression over the rows of each group, and so collects every bit that some row has. See [[collect]].
+
+With flags packed into one number, it is how a flag is set (`BIT_OR(perms, 2)` adds the flag worth 2 and leaves the others alone) and how several masks are merged into one.
+'''
+
+notes = '''
+- The function returns `null` when either argument is `null`.
+- The aggregate skips `null` rows. A group with no integer at all gives `null`.
+- The function fails on a fraction or on text: `BIT_OR: arguments must be integers`. The aggregate does not fail: one row holding a fraction, text or a boolean makes the result of its group `null`.
+- A float with no fractional part, such as `6.0`, is read as the integer in both forms.
+- The function takes two arguments, no more: `BIT_OR(1, 2, 8)` fails with `BIT_OR requires 2 arguments`. Nest the calls, or fold an array with [[REDUCE]].
+- Integers are 64 bits wide and signed: setting bit 63 gives a negative number.
+- There is no window form: `BIT_OR(x) OVER (…)` fails with `Unknown window function: BIT_OR`.
+'''
+
+[[params]]
+name = "a"
+type = "number"
+desc = "An integer."
+
+[[params]]
+name = "b"
+type = "number"
+desc = "A second integer."
+
+[[params]]
+name = "value"
+type = "number"
+desc = "In the aggregate form, an expression evaluated on each row of the group, such as `g.perms`."
+
+[returns]
+type = "number | null"
+desc = "An integer holding every bit set in at least one operand. `null` as described in the notes."
+
+[[examples]]
+title = "The bits of two numbers put together"
+text = "12 is 1100 in binary and 10 is 1010. Together they cover 1110, which is 14."
+query = '''
+RETURN BIT_OR(12, 10)
+'''
+result = '''
+14
+'''
+
+[[examples]]
+title = "Grant a permission"
+text = "Permissions kept as one number: 1 to read, 2 to write, 4 to administer. Setting the write bit changes nothing for Ben, who already has it."
+query = '''
+LET staff = [
+  { name: "Ben", perms: 3 },
+  { name: "Chloé", perms: 1 },
+  { name: "Dmitri", perms: 5 }
+]
+FOR s IN staff
+  RETURN { name: s.name, before: s.perms, after: BIT_OR(s.perms, 2) }
+'''
+result = '''
+[
+  {"after": 3, "before": 3, "name": "Ben"},
+  {"after": 3, "before": 1, "name": "Chloé"},
+  {"after": 7, "before": 5, "name": "Dmitri"}
+]
+'''
+
+[[examples]]
+title = "As an aggregate: what a user may do through all their roles"
+query = '''
+LET grants = [
+  { user: "ada", role: "editor", perms: 3 },
+  { user: "ada", role: "billing", perms: 8 },
+  { user: "ben", role: "reader", perms: 1 }
+]
+FOR g IN grants
+  COLLECT user = g.user AGGREGATE effective = BIT_OR(g.perms)
+  RETURN { user, effective }
+'''
+result = '''
+[
+  {"effective": 11, "user": "ada"},
+  {"effective": 1, "user": "ben"}
+]
+'''
+
+[[examples]]
+title = "Merge an array of masks"
+text = "The function takes two integers. `REDUCE` applies it along an array, starting from `0`."
+query = '''
+RETURN REDUCE([1, 2, 8], (acc, m) -> BIT_OR(acc, m), 0)
+'''
+result = '''
+11
+'''
+
+[[examples]]
+title = "Null in the function, null and text in the aggregate"
+text = "The function answers `null` as soon as one side is `null`. The aggregate skips the `null` of group `a`, and answers `null` for group `b` because of the text."
+query = '''
+LET rows = [
+  { g: "a", n: 4 }, { g: "a", n: null }, { g: "a", n: 1 },
+  { g: "b", n: 4 }, { g: "b", n: "x" }
+]
+LET grouped = (FOR r IN rows COLLECT g = r.g AGGREGATE bits = BIT_OR(r.n) RETURN { g, bits })
+RETURN { function: BIT_OR(4, null), aggregate: grouped }
+'''
+result = '''
+{
+  "aggregate": [{"bits": 5, "g": "a"}, {"bits": null, "g": "b"}],
+  "function": null
+}
+'''

@@ -1,0 +1,84 @@
+name = "CHAR_LENGTH"
+category = "string"
+signature = "CHAR_LENGTH(text)"
+summary = "Returns the number of characters in a text."
+aliases = ["CHARACTER_LENGTH"]
+see_also = ["BYTE_LENGTH", "LENGTH", "WORD_COUNT", "TRUNCATE_TEXT"]
+
+description = '''
+Counts the characters of `text`. An accented letter, a Chinese character or an emoji counts as one, however many bytes it takes to store: `CHAR_LENGTH("Chloé")` is 5. For the size in bytes, use [[BYTE_LENGTH]].
+
+[[LENGTH]] gives the same count for a text, and also accepts arrays, objects and `null`. `CHAR_LENGTH` accepts text only: a field that holds a number or an array where text was expected fails the query instead of being measured as something else.
+'''
+
+notes = '''
+- `null` gives `null`. An empty string gives `0`.
+- A number, a boolean, an array or an object fails with `CHAR_LENGTH: argument 1 must be a string`.
+- A character is a Unicode code point. A letter written with a separate combining accent, or an emoji followed by a skin-tone modifier, counts as two.
+- The positions that [[SUBSTRING]], [[LEFT]], [[RIGHT]] and [[PAD_LEFT]] work with are counted the same way.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to measure."
+
+[returns]
+type = "number | null"
+desc = "The number of characters, a whole number. `null` when `text` is `null`."
+
+[[examples]]
+title = "Count the characters of a name"
+text = "The `é` is one character, stored on two bytes."
+query = '''
+RETURN [CHAR_LENGTH("Chloé"), BYTE_LENGTH("Chloé")]
+'''
+result = '''
+[5, 6]
+'''
+
+[[examples]]
+title = "The books with the longest description"
+query = '''
+FOR b IN books
+  SORT CHAR_LENGTH(b.description) DESC
+  LIMIT 3
+  RETURN { title: b.title, length: CHAR_LENGTH(b.description) }
+'''
+result = '''
+[
+  {"length": 124, "title": "Foundation"},
+  {"length": 120, "title": "Sapiens"},
+  {"length": 113, "title": "The Hobbit"}
+]
+'''
+
+[[examples]]
+title = "Names too long for a 12-character badge"
+query = '''
+FOR c IN customers
+  FILTER CHAR_LENGTH(c.name) > 12
+  SORT c.name
+  RETURN c.name
+'''
+result = '''
+["Chloé Lefèvre", "Dmitri Petrov"]
+'''
+
+[[examples]]
+title = "An emoji with a skin tone is two characters"
+text = "The thumb and its skin-tone modifier are two code points, shown as one sign."
+query = '''
+RETURN [CHAR_LENGTH("👍"), CHAR_LENGTH("👍🏽"), CHAR_LENGTH(""), CHAR_LENGTH(null)]
+'''
+result = '''
+[1, 2, 0, null]
+'''
+
+[[examples]]
+title = "A number is not text"
+text = "[[LENGTH]] would answer `5`, the number of digits."
+query = '''
+RETURN CHAR_LENGTH(12345)
+'''
+error = "Query execution error: CHAR_LENGTH: argument 1 must be a string"

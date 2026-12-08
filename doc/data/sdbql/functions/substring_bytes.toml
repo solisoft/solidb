@@ -1,0 +1,98 @@
+name = "SUBSTRING_BYTES"
+category = "string"
+signature = "SUBSTRING_BYTES(text, offset, length?)"
+summary = "Returns the part of a text between two byte offsets of its UTF-8 encoding."
+see_also = ["SUBSTRING", "BYTE_LENGTH", "LEFT", "RIGHT"]
+
+description = '''
+Returns the part of `text` that begins `offset` bytes from its start and is `length` bytes long, counted on the UTF-8 encoding of the text. Without `length`, the part runs to the end. A negative `offset` counts bytes from the end.
+
+When the part would begin or end in the middle of a character that takes several bytes, the result is `null`: half a character is not text. On plain ASCII text, where every character is one byte, the result is the same as [[SUBSTRING]].
+
+Use it when the offsets come from a tool that counts bytes, such as a parser, a tokenizer or a fixed-width export. For positions a person would count, use [[SUBSTRING]].
+'''
+
+notes = '''
+- `null` for `text` or `offset` gives `null`. A `null` `length` is the same as no `length`.
+- `null` is also what a range that cuts a character gives. The result alone does not say which of the two happened.
+- A part that reaches past the end of the text stops there. An `offset` past the end gives an empty string, and so does a `length` of `0` or less.
+- A negative `offset` that reaches back past the first byte begins at the first byte.
+- `text` must be a string: a number fails with `SUBSTRING_BYTES: argument 1 must be a string`.
+- [[BYTE_LENGTH]] gives the size that these offsets are counted in.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to take a part of."
+
+[[params]]
+name = "offset"
+type = "number"
+desc = "The byte at which the part begins, counted from 0. Negative to count from the end."
+
+[[params]]
+name = "length"
+type = "number"
+optional = true
+desc = "How many bytes to keep. Without it, everything up to the end of the text."
+
+[returns]
+type = "string | null"
+desc = "The part of the text. `null` when `text` or `offset` is `null`, or when the range cuts a character in two."
+
+[[examples]]
+title = "Three bytes of an ASCII text"
+query = '''
+RETURN SUBSTRING_BYTES("hello", 1, 3)
+'''
+result = '''
+"ell"
+'''
+
+[[examples]]
+title = "Bytes and characters do not land in the same place"
+text = "The `é` takes two bytes. Four characters from position 3 reach the `u`; four bytes from offset 3 stop one letter sooner."
+query = '''
+RETURN [SUBSTRING("café au lait", 3, 4), SUBSTRING_BYTES("café au lait", 3, 4)]
+'''
+result = '''
+["é au", "é a"]
+'''
+
+[[examples]]
+title = "A range that cuts a character gives null"
+text = "`café` is five bytes long. Three bytes stop before the `é`, five take it whole, four would keep half of it."
+query = '''
+RETURN [
+  SUBSTRING_BYTES("café", 0, 3),
+  SUBSTRING_BYTES("café", 0, 4),
+  SUBSTRING_BYTES("café", 0, 5)
+]
+'''
+result = '''
+["caf", null, "café"]
+'''
+
+[[examples]]
+title = "The first five bytes of each name"
+text = "The fifth byte of `Chloé Lefèvre` is the first half of its `é`, so that row is `null`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 4
+  RETURN SUBSTRING_BYTES(c.name, 0, 5)
+'''
+result = '''
+["Ada M", "Ben O", null, "Dmitr"]
+'''
+
+[[examples]]
+title = "Count bytes from the end"
+text = "The last two bytes of `café` are its `é`. The last byte alone is half of it."
+query = '''
+RETURN [SUBSTRING_BYTES("hello", -2), SUBSTRING_BYTES("café", -2), SUBSTRING_BYTES("café", -1)]
+'''
+result = '''
+["lo", "é", null]
+'''

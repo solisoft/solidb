@@ -1,0 +1,134 @@
+{
+ "name": "MOD",
+ "slug": "mod",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the remainder of dividing one number by another, as a float.",
+ "summary_html": "Returns the remainder of dividing one number by another, as a float.",
+ "signatures": [
+  {
+   "text": "MOD(a, b)",
+   "html": "<span class=\"sg-fn\">MOD</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The dividend. Its sign is the sign of the result."
+  },
+  {
+   "name": "b",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The divisor. <code>0</code> is an error."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The remainder, as a float. <code>null</code> when <code>a</code> or <code>b</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns what is left of <code>a</code> once <code>b</code> has been taken out of it a whole number of times: <code>MOD(10, 3)</code> is <code>1.0</code>. It works on fractions too, and the remainder has the sign of <code>a</code>: <code>MOD(5.5, 2)</code> is <code>1.5</code>, <code>MOD(-10, 3)</code> is <code>-1.0</code>.</p>\n<p>The <code>%</code> operator computes the same remainder. The two differ at the edges:</p>\n<table><thead><tr><th>Case</th><th><code>MOD(a, b)</code></th><th><code>a % b</code></th></tr></thead><tbody><tr><td>Two integers</td><td>a float: <code>1.0</code></td><td>an integer: <code>1</code></td></tr><tr><td><code>b</code> is <code>0</code></td><td>fails the query</td><td><code>null</code></td></tr><tr><td>A <code>null</code> argument</td><td><code>null</code></td><td>read as <code>0</code></td></tr><tr><td>A number written as text</td><td>fails the query</td><td>converted: <code>\"10\" % 3</code> is <code>1</code></td></tr></tbody></table>\n<p>Use <code>MOD</code> when a zero divisor or a text value should stop the query instead of slipping through. Use <code>%</code> to keep integers as integers.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>a</code> or <code>b</code> gives <code>null</code>, where most math functions fail on <code>null</code>.</li><li>Text, booleans, arrays and objects fail with <code>MOD: argument must be a number</code>.</li><li>The sign rule is the one of SQL's <code>MOD</code> and of <code>%</code> in JavaScript, not of <code>%</code> in Python: <code>MOD(-10, 3)</code> is <code>-1.0</code>, not <code>2</code>. The second example gets the non-negative remainder.</li><li>When <code>a</code> is a negative multiple of <code>b</code>, the result is negative zero: <code>MOD(-7, 7)</code> is <code>-0.0</code>. It equals <code>0</code> in comparisons.</li><li>The computation is done on floats. Decimal fractions keep their rounding error (<code>MOD(0.3, 0.1)</code> is <code>0.09999999999999998</code>), and an integer past 2^53 loses its last digits: <code>MOD(9007199254740993, 2)</code> is <code>0.0</code>, where <code>9007199254740993 % 2</code> is <code>1</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The remainder, also of fractions",
+   "text_html": "",
+   "query": "RETURN [MOD(10, 3), MOD(5.5, 2), MOD(10, 2.5)]",
+   "bind": [],
+   "result": "[1.0, 1.5, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Below zero the sign follows the first argument",
+   "text_html": "<p>The <code>%</code> operator follows the same rule. For a remainder that is never negative, as a position on a clock or in a cycle, add <code>b</code> and take the remainder again.</p>",
+   "query": "RETURN [MOD(-10, 3), -10 % 3, MOD(10, -3), MOD(MOD(-10, 3) + 3, 3)]",
+   "bind": [],
+   "result": "[-1.0, -1, 1.0, 2.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Full boxes of six, and the copies left over",
+   "text_html": "",
+   "query": "FOR b IN books\n  FILTER b.stock > 0\n  SORT b.stock DESC\n  LIMIT 4\n  RETURN { title: b.title, stock: b.stock, boxes: FLOOR(b.stock / 6), loose: MOD(b.stock, 6) }",
+   "bind": [],
+   "result": "[\n  {\"boxes\": 3.0, \"loose\": 3.0, \"stock\": 21, \"title\": \"The Hobbit\"},\n  {\"boxes\": 2.0, \"loose\": 2.0, \"stock\": 14, \"title\": \"Dune\"},\n  {\"boxes\": 1.0, \"loose\": 3.0, \"stock\": 9, \"title\": \"Sapiens\"},\n  {\"boxes\": 1.0, \"loose\": 1.0, \"stock\": 7, \"title\": \"A Wizard of Earthsea\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "MOD against the % operator",
+   "text_html": "",
+   "query": "RETURN {\n  mod: MOD(10, 3),\n  percent: 10 % 3,\n  mod_null: MOD(null, 3),\n  percent_null: null % 3,\n  percent_zero: 10 % 0\n}",
+   "bind": [],
+   "result": "{\n  \"mod\": 1.0,\n  \"mod_null\": null,\n  \"percent\": 1,\n  \"percent_null\": 0,\n  \"percent_zero\": null\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A zero divisor is an error",
+   "text_html": "",
+   "query": "RETURN MOD(10, 0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MOD: divisor cannot be 0",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FLOOR",
+   "href": "/docs/sdbql/functions/floor",
+   "summary": "Rounds a number down to the previous whole number, returned as a float.",
+   "summary_html": "Rounds a number down to the previous whole number, returned as a float."
+  },
+  {
+   "name": "TRUNC",
+   "href": "/docs/sdbql/functions/trunc",
+   "summary": "Drops the fractional part of a number, rounding towards zero, and returns a float.",
+   "summary_html": "Drops the fractional part of a number, rounding towards zero, and returns a float."
+  },
+  {
+   "name": "SAFE_DIV",
+   "href": "/docs/sdbql/functions/safe_div",
+   "summary": "Divides a by b, and returns fallback when b is zero or either side is not a number.",
+   "summary_html": "Divides <code>a</code> by <code>b</code>, and returns <code>fallback</code> when <code>b</code> is zero or either side is not a number."
+  },
+  {
+   "name": "GCD",
+   "href": "/docs/sdbql/functions/gcd",
+   "summary": "Returns the greatest common divisor of two or more integers.",
+   "summary_html": "Returns the greatest common divisor of two or more integers."
+  }
+ ],
+ "prev": {
+  "name": "LOG2",
+  "href": "/docs/sdbql/functions/log2"
+ },
+ "next": {
+  "name": "PI",
+  "href": "/docs/sdbql/functions/pi"
+ }
+}

@@ -1,0 +1,125 @@
+{
+ "name": "IS_UUID",
+ "slug": "is_uuid",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value is text written as a UUID: 32 hexadecimal digits in five hyphenated groups.",
+ "summary_html": "Tells whether a value is text written as a UUID: 32 hexadecimal digits in five hyphenated groups.",
+ "signatures": [
+  {
+   "text": "IS_UUID(value)",
+   "html": "<span class=\"sg-fn\">IS_UUID</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be a UUID."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is a string in the UUID layout, <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is a string of 36 characters in the canonical UUID layout, <code>8-4-4-4-12</code> hexadecimal digits separated by hyphens, as in <code>550e8400-e29b-41d4-a716-446655440000</code>. Upper and lower case both pass. Everything else gives <code>false</code>, <code>null</code> and numbers included.</p>\n<p>Only the layout is checked. The version and variant digits are not read, so the nil UUID (all zeros), a string of 32 <code>f</code> and identifiers of any version pass. Whether a document with that identifier exists is another question: look it up.</p>\n<p>Use it to refuse a malformed identifier before running a query with it, or to find, in an import, the rows whose identifier came from somewhere else. What <a class=\"ref\" href=\"/docs/sdbql/functions/uuid\"><code>UUID</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/uuidv7\"><code>UUIDV7</code></a> generate always passes; a <a class=\"ref\" href=\"/docs/sdbql/functions/ulid\"><code>ULID</code></a> does not.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object gives <code>false</code>, never an error.</li><li>Other spellings of a UUID are refused: 32 digits without hyphens, braces around it (<code>{…}</code>), the <code>urn:uuid:</code> prefix. The text is tested as it stands, so a space before or after it gives <code>false</code>.</li><li>The value is not changed. <code>550E8400-…</code> and <code>550e8400-…</code> are both valid and are two different strings: apply <a class=\"ref\" href=\"/docs/sdbql/functions/lower\"><code>LOWER</code></a> before comparing or storing them.</li><li>To tell a version 7 UUID from the others, test <code>UUIDV7_TIMESTAMP(value) != null</code>.</li><li>Called with no argument it returns <code>false</code>. Arguments after the first are ignored.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one identifier",
+   "text_html": "",
+   "query": "RETURN IS_UUID(\"550e8400-e29b-41d4-a716-446655440000\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Identifiers of an import that are not UUIDs",
+   "text_html": "<p>The list arrives as a bind variable. The one without hyphens, the plain key and the <code>null</code> are returned.</p>",
+   "query": "FOR id IN @ids\n  FILTER NOT IS_UUID(id)\n  RETURN id",
+   "bind": [
+    {
+     "name": "ids",
+     "value": "[\"550e8400-e29b-41d4-a716-446655440000\", \"550e8400e29b41d4a716446655440000\", \"ada\", null]"
+    }
+   ],
+   "result": "[\"550e8400e29b41d4a716446655440000\", \"ada\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What the generators produce",
+   "text_html": "<p>Both UUID generators give values that pass. A ULID is 26 characters of another alphabet.</p>",
+   "query": "RETURN { uuid: IS_UUID(UUID()), uuidv7: IS_UUID(UUIDV7()), ulid: IS_UUID(ULID()) }",
+   "bind": [],
+   "result": "{\"ulid\": false, \"uuid\": true, \"uuidv7\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The layout only, in either case",
+   "text_html": "<p>The nil UUID passes: no version is asked for. Braces and the URN prefix do not.</p>",
+   "query": "RETURN {\n  upper_case: IS_UUID(\"550E8400-E29B-41D4-A716-446655440000\"),\n  nil: IS_UUID(\"00000000-0000-0000-0000-000000000000\"),\n  braces: IS_UUID(\"{550e8400-e29b-41d4-a716-446655440000}\"),\n  urn: IS_UUID(\"urn:uuid:550e8400-e29b-41d4-a716-446655440000\"),\n  not_hex: IS_UUID(\"550e8400-e29b-41d4-a716-44665544zzzz\")\n}",
+   "bind": [],
+   "result": "{\n  \"braces\": false,\n  \"nil\": true,\n  \"not_hex\": false,\n  \"upper_case\": true,\n  \"urn\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UUID",
+   "href": "/docs/sdbql/functions/uuid",
+   "summary": "Returns a new random UUID, version 4, in its 36-character lower-case form.",
+   "summary_html": "Returns a new random UUID, version 4, in its 36-character lower-case form."
+  },
+  {
+   "name": "UUIDV7",
+   "href": "/docs/sdbql/functions/uuidv7",
+   "summary": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits.",
+   "summary_html": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits."
+  },
+  {
+   "name": "UUIDV7_TIMESTAMP",
+   "href": "/docs/sdbql/functions/uuidv7_timestamp",
+   "summary": "Returns when a version 7 UUID was made, in milliseconds since the Unix epoch, or null for anything else.",
+   "summary_html": "Returns when a version 7 UUID was made, in milliseconds since the Unix epoch, or <code>null</code> for anything else."
+  },
+  {
+   "name": "ULID",
+   "href": "/docs/sdbql/functions/ulid",
+   "summary": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits.",
+   "summary_html": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits."
+  },
+  {
+   "name": "IS_KEY",
+   "href": "/docs/sdbql/functions/is_key",
+   "summary": "Tells whether a value is text that is safe to use as a document key.",
+   "summary_html": "Tells whether a value is text that is safe to use as a document key."
+  }
+ ],
+ "prev": {
+  "name": "IS_URL",
+  "href": "/docs/sdbql/functions/is_url"
+ },
+ "next": {
+  "name": "IS_VAT",
+  "href": "/docs/sdbql/functions/is_vat"
+ }
+}

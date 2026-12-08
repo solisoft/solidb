@@ -15,6 +15,8 @@
 use crate::error::{DbError, DbResult};
 use serde_json::{json, Value};
 
+mod more;
+
 pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
     match name {
         "DELTA" => Ok(Some(delta(args)?)),
@@ -28,7 +30,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
         "WIDTH_BUCKET" => Ok(Some(width_bucket(args)?)),
         "HISTOGRAM" => Ok(Some(histogram(args)?)),
         "SESSIONIZE" => Ok(Some(sessionize(args)?)),
-        _ => Ok(None),
+        _ => more::evaluate(name, args),
     }
 }
 

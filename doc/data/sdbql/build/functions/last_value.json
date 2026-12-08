@@ -1,0 +1,115 @@
+{
+ "name": "LAST_VALUE",
+ "slug": "last_value",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": null,
+ "summary": "Returns value from the last row of the partition, or of the window frame when one is given.",
+ "summary_html": "Returns <code>value</code> from the last row of the partition, or of the window frame when one is given.",
+ "signatures": [
+  {
+   "text": "LAST_VALUE(value) OVER (PARTITION BY …? ORDER BY …? frame?)",
+   "html": "<span class=\"sg-fn\">LAST_VALUE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-kw\">PARTITION</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-p\">frame</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to read on the last row."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "<code>value</code> on the last row of the partition or frame. <code>null</code> when the frame is empty."
+ },
+ "description_html": "<p><code>LAST_VALUE(value) OVER (PARTITION BY … ORDER BY …)</code> puts on every row the <code>value</code> of the partition's last row in window order: each order next to the customer's latest, each reading next to the day's closing reading. Without a frame, it is the same on every row of the partition, <code>ORDER BY</code> or not.</p>\n<p>This is where SoliDB differs from SQL. In SQL, a window with <code>ORDER BY</code> and no frame ends at the current row, so <code>LAST_VALUE</code> returns the current row's own value, a classic trap. SoliDB reads the whole partition when no frame is given, and <code>LAST_VALUE</code> returns what its name says. To get SQL's behaviour, write the frame: <code>ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code>.</p>\n<p>With a frame, it reads the last row of the frame, and a frame that holds no row gives <code>null</code>. The last row's <code>value</code> is returned as it is, <code>null</code> included. See <a href=\"/docs/sdbql/window-functions\">Window functions</a> for frames.</p>",
+ "notes_html": "<ul><li>A query written for PostgreSQL or MySQL that relies on the default frame (<code>LAST_VALUE(x) OVER (ORDER BY t)</code> to mean \"the current row\") gives the partition's last value here. Add the frame to keep its meaning.</li><li><code>LAST_VALUE</code> does not skip <code>null</code>: there is no <code>IGNORE NULLS</code>. For the last value that is not <code>null</code>, use <code>COLLECT … AGGREGATE</code> with <a class=\"ref\" href=\"/docs/sdbql/functions/arg_max\"><code>ARG_MAX</code></a>, whose <code>by</code> you can set to <code>null</code> on the rows to skip.</li><li><code>LAST_VALUE</code> exists only with <code>OVER</code>: <code>RETURN LAST_VALUE([1])</code> fails with <code>Unknown function: LAST_VALUE</code>. The aggregate <a class=\"ref\" href=\"/docs/sdbql/functions/last\"><code>LAST</code></a> and the array function <code>LAST</code> are other things.</li></ul>",
+ "examples": [
+  {
+   "title": "Each order next to the customer's latest",
+   "text_html": "<p>With <code>ORDER BY</code> and no frame, still the partition's last row, on every row.</p>",
+   "query": "FOR o IN orders\n  FILTER o.customer IN [\"ada\", \"emma\"]\n  SORT o.customer, o.placed_at\n  RETURN {\n    customer: o.customer,\n    order: o._key,\n    latest: LAST_VALUE(o._key) OVER (PARTITION BY o.customer ORDER BY o.placed_at)\n  }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"latest\": \"o9\", \"order\": \"o1\"},\n  {\"customer\": \"ada\", \"latest\": \"o9\", \"order\": \"o2\"},\n  {\"customer\": \"ada\", \"latest\": \"o9\", \"order\": \"o9\"},\n  {\"customer\": \"emma\", \"latest\": \"o8\", \"order\": \"o7\"},\n  {\"customer\": \"emma\", \"latest\": \"o8\", \"order\": \"o8\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "SQL's default frame, written out",
+   "text_html": "<p>With the frame SQL uses by default, the last row of the frame is the current row.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"paris\"\n  SORT f.ts\n  RETURN {\n    hour: DATE_HOUR(f.ts),\n    visitors: f.visitors,\n    closing: LAST_VALUE(f.visitors) OVER (ORDER BY f.ts),\n    sql_style: LAST_VALUE(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)\n  }",
+   "bind": [],
+   "result": "[\n  {\"closing\": 35, \"hour\": 9, \"sql_style\": 40, \"visitors\": 40},\n  {\"closing\": 35, \"hour\": 10, \"sql_style\": 52, \"visitors\": 52},\n  {\"closing\": 35, \"hour\": 11, \"sql_style\": 61, \"visitors\": 61},\n  {\"closing\": 35, \"hour\": 12, \"sql_style\": 58, \"visitors\": 58},\n  {\"closing\": 35, \"hour\": 13, \"sql_style\": 49, \"visitors\": 49},\n  {\"closing\": 35, \"hour\": 14, \"sql_style\": 35, \"visitors\": 35}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A null last row is returned as null",
+   "text_html": "<p>Lyon's last reading of the day is 22, but in the frame ending at 11:00 the last row is the missing reading.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"lyon\"\n  SORT f.ts\n  LIMIT 4\n  RETURN {\n    hour: DATE_HOUR(f.ts),\n    closing: LAST_VALUE(f.visitors) OVER (ORDER BY f.ts),\n    so_far: LAST_VALUE(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)\n  }",
+   "bind": [],
+   "result": "[\n  {\"closing\": 22, \"hour\": 9, \"so_far\": 12},\n  {\"closing\": 22, \"hour\": 10, \"so_far\": 18},\n  {\"closing\": 22, \"hour\": 11, \"so_far\": null},\n  {\"closing\": 22, \"hour\": 12, \"so_far\": 31}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FIRST_VALUE",
+   "href": "/docs/sdbql/functions/first_value",
+   "summary": "Returns value from the first row of the partition, or of the window frame when one is given.",
+   "summary_html": "Returns <code>value</code> from the first row of the partition, or of the window frame when one is given."
+  },
+  {
+   "name": "NTH_VALUE",
+   "href": "/docs/sdbql/functions/nth_value",
+   "summary": "Returns value from the n-th row of the partition, counted from 1, or of the window frame when one is given.",
+   "summary_html": "Returns <code>value</code> from the n-th row of the partition, counted from 1, or of the window frame when one is given."
+  },
+  {
+   "name": "LEAD",
+   "href": "/docs/sdbql/functions/lead",
+   "summary": "Returns value from the row offset rows after the current one in its partition, or default when there is none.",
+   "summary_html": "Returns <code>value</code> from the row <code>offset</code> rows after the current one in its partition, or <code>default</code> when there is none."
+  },
+  {
+   "name": "ARG_MAX",
+   "href": "/docs/sdbql/functions/arg_max",
+   "summary": "Returns value from the row of the group where by is the largest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the largest."
+  },
+  {
+   "name": "LAST",
+   "href": "/docs/sdbql/functions/last",
+   "summary": "Returns the last member of an array, or the value on the last row of a group.",
+   "summary_html": "Returns the last member of an array, or the value on the last row of a group."
+  }
+ ],
+ "prev": {
+  "name": "LAG",
+  "href": "/docs/sdbql/functions/lag"
+ },
+ "next": {
+  "name": "LEAD",
+  "href": "/docs/sdbql/functions/lead"
+ }
+}

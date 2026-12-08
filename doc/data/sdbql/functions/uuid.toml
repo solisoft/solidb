@@ -1,0 +1,85 @@
+name = "UUID"
+category = "id"
+signature = "UUID()"
+summary = "Returns a new random UUID, version 4, in its 36-character lower-case form."
+aliases = ["UUID_V4", "UUIDV4"]
+see_also = ["UUIDV7", "ULID", "NANOID", "IS_UUID", "RANDOM_TOKEN"]
+
+description = '''
+Returns a new version 4 UUID (RFC 9562) at every call, written in lower case as `8-4-4-4-12` hexadecimal digits: `550e8400-e29b-41d4-a716-446655440000`. 122 of its 128 bits are random; the 13th digit is always `4` (the version) and the 17th one of `8`, `9`, `a`, `b` (the variant). Called in a loop, it draws a new one per row.
+
+Version 4 UUIDs carry no order: inserted as keys, they land all over the index. When rows are written in time order and read by recency, [[UUIDV7]] or [[ULID]] keep new keys together and sort by creation time. Use `UUID()` when the identifier must say nothing, not even when it was made.
+
+`UUID_V4()` and `UUIDV4()` are the same function.
+'''
+
+notes = '''
+- It takes no argument: `UUID(1)` fails with `UUID takes no arguments`, under any of its three names.
+- The query cache does not know the result is random. Over the HTTP API, `RETURN UUID()` sent twice with the default settings answers the same UUID twice, the second time with `"cached": true`. Send `"cache": false` with a query that relies on a fresh identifier.
+- A value kept in a [[let]] is drawn once: `LET id = UUID()` before a `FOR` gives every row the same id.
+- [[IS_UUID]] accepts what it returns. [[UUIDV7_TIMESTAMP]] gives `null` for it: a version 4 UUID holds no time.
+- A document inserted without `_key` does not get a version 4 UUID: the server makes a [[UUIDV7]].
+'''
+
+[returns]
+type = "string"
+desc = "A version 4 UUID, 36 characters, lower case."
+
+[[examples]]
+title = "A new UUID"
+volatile = true
+query = '''
+RETURN UUID()
+'''
+result = '''
+"3edf70a0-14e7-40cc-9006-0528513f1ec9"
+'''
+
+[[examples]]
+title = "What every UUID() has in common"
+text = "The length, the layout that [[IS_UUID]] checks, the version digit and the variant digit are fixed."
+query = '''
+LET id = UUID()
+RETURN {
+  length: LENGTH(id),
+  is_uuid: IS_UUID(id),
+  version: SUBSTRING(id, 14, 1),
+  variant_ok: SUBSTRING(id, 19, 1) IN ["8", "9", "a", "b"],
+  lower_case: id == LOWER(id)
+}
+'''
+result = '''
+{
+  "is_uuid": true,
+  "length": 36,
+  "lower_case": true,
+  "variant_ok": true,
+  "version": "4"
+}
+'''
+
+[[examples]]
+title = "One per row, and a new one at every call"
+query = '''
+LET ids = (FOR c IN customers RETURN UUID())
+RETURN { rows: LENGTH(ids), distinct: LENGTH(UNIQUE(ids)), aliases_too: IS_UUID(UUID_V4()) AND IS_UUID(UUIDV4()) }
+'''
+result = '''
+{"aliases_too": true, "distinct": 6, "rows": 6}
+'''
+
+[[examples]]
+title = "No time inside"
+query = '''
+RETURN UUIDV7_TIMESTAMP(UUID())
+'''
+result = '''
+null
+'''
+
+[[examples]]
+title = "It takes no argument"
+query = '''
+RETURN UUID(16)
+'''
+error = "Query execution error: UUID takes no arguments"

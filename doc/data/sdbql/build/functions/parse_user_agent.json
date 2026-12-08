@@ -1,0 +1,125 @@
+{
+ "name": "PARSE_USER_AGENT",
+ "slug": "parse_user_agent",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Reads the browser, the system, the kind of device and whether it is a robot from a User-Agent header.",
+ "summary_html": "Reads the browser, the system, the kind of device and whether it is a robot from a <code>User-Agent</code> header.",
+ "signatures": [
+  {
+   "text": "PARSE_USER_AGENT(text)",
+   "html": "<span class=\"sg-fn\">PARSE_USER_AGENT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value of a <code>User-Agent</code> header."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "An object with the keys <code>browser</code>, <code>browser_version</code>, <code>os</code>, <code>os_version</code>, <code>device</code> and <code>bot</code>. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns an object with the same six keys for any text:</p>\n<table><thead><tr><th>Key</th><th>Holds</th></tr></thead><tbody><tr><td><code>browser</code></td><td><code>\"Chrome\"</code>, <code>\"Firefox\"</code>, <code>\"Safari\"</code>, <code>\"Edge\"</code>, <code>\"Opera\"</code>, <code>\"Samsung Internet\"</code>, <code>\"Yandex Browser\"</code>, <code>\"Vivaldi\"</code>, <code>\"Internet Explorer\"</code>; for a robot, its name. <code>null</code> when none is recognised.</td></tr><tr><td><code>browser_version</code></td><td>The version written after the browser's token, as text (<code>\"120.0.2210.91\"</code>); <code>null</code> for a robot.</td></tr><tr><td><code>os</code></td><td><code>\"Windows\"</code>, <code>\"iOS\"</code>, <code>\"Android\"</code>, <code>\"ChromeOS\"</code>, <code>\"macOS\"</code>, <code>\"Linux\"</code>, or <code>null</code>.</td></tr><tr><td><code>os_version</code></td><td><code>\"10\"</code>, <code>\"7\"</code>, <code>\"XP\"</code> for Windows, the dotted version for iOS, Android and macOS (<code>\"10.15.7\"</code>), <code>null</code> for ChromeOS and Linux.</td></tr><tr><td><code>device</code></td><td><code>\"desktop\"</code>, <code>\"mobile\"</code>, <code>\"tablet\"</code>, or <code>\"bot\"</code> for a robot. <code>null</code> when the header names no known browser and no known system.</td></tr><tr><td><code>bot</code></td><td><code>true</code> for a robot, <code>false</code> otherwise.</td></tr></tbody></table>\n<p>The header is read by the tokens browsers have written for years, in the order that tells them apart: Edge and Opera also write <code>Chrome/</code>, Chrome also writes <code>Safari/</code>. Use it to count visits by browser or to separate phones from desktops in stored request logs.</p>\n<p>There is no database of devices behind it. The model of a phone is not given, and a browser that pretends to be another one is taken at its word.</p>",
+ "notes_html": "<ul><li>Windows 11 sends the same header as Windows 10: both give <code>os_version: \"10\"</code>.</li><li>A robot is recognised by its token (<code>Googlebot</code>, <code>bingbot</code>, <code>GPTBot</code>, <code>ClaudeBot</code>, <code>HeadlessChrome</code>, <code>curl/</code>, <code>python-requests</code>… about twenty), or by a product name that ends with <code>bot</code>, <code>crawler</code>, <code>spider</code>, <code>slurp</code> or <code>scraper</code>, in any case: the word must not be followed by a letter, a digit or a space. <code>SomeSpider/1.0</code> and <code>AdsBot-Google-Mobile</code> are robots; the phone <code>CUBOT X30</code> and the word <code>Bottle</code> are not.</li><li>An unknown robot is named by the product that holds the word, as written: <code>\"SomeSpider\"</code>, <code>\"AdsBot-Google-Mobile\"</code>.</li><li>An Android header without <code>Mobile</code> is a tablet. An iPad that asks for desktop sites sends the header of a Mac and reads as <code>macOS</code>.</li><li>Text that names no known browser and no known system gives <code>null</code> for every key but <code>bot</code>, which is <code>false</code>; <code>device</code> is <code>null</code> too. With a known system and no known browser, <code>device</code> is still given: <code>Mozilla/5.0 (X11; Linux x86_64)</code> is a <code>\"desktop\"</code>.</li><li><code>null</code> gives <code>null</code>. Any other value that is not text fails with <code>PARSE_USER_AGENT: expects text, not number</code> (or the type given).</li><li>It takes exactly one argument; otherwise the query fails with <code>PARSE_USER_AGENT requires 1 argument: the text of a User-Agent header</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Read a desktop browser",
+   "text_html": "<p>Edge writes <code>Chrome/</code> and <code>Safari/</code> too; its own token wins.</p>",
+   "query": "RETURN PARSE_USER_AGENT(\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.2210.91\")",
+   "bind": [],
+   "result": "{\n  \"bot\": false,\n  \"browser\": \"Edge\",\n  \"browser_version\": \"120.0.2210.91\",\n  \"device\": \"desktop\",\n  \"os\": \"Windows\",\n  \"os_version\": \"10\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A phone",
+   "text_html": "",
+   "query": "RETURN PARSE_USER_AGENT(\"Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1\")",
+   "bind": [],
+   "result": "{\n  \"bot\": false,\n  \"browser\": \"Safari\",\n  \"browser_version\": \"17.2\",\n  \"device\": \"mobile\",\n  \"os\": \"iOS\",\n  \"os_version\": \"17.2\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Visits by kind of device, robots apart",
+   "text_html": "<p>The rows are written in the query; a request log stored in a collection works the same way.</p>",
+   "query": "LET visits = [\n  { ua: \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\" },\n  { ua: \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Safari/605.1.15\" },\n  { ua: \"Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.144 Mobile Safari/537.36\" },\n  { ua: \"Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1\" },\n  { ua: \"Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/23.0 Chrome/115.0.0.0 Safari/537.36\" },\n  { ua: \"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)\" },\n  { ua: \"curl/8.4.0\" }\n]\nFOR v IN visits\n  COLLECT device = PARSE_USER_AGENT(v.ua).device WITH COUNT INTO visits_count\n  SORT visits_count DESC, device\n  RETURN { device, visits_count }",
+   "bind": [],
+   "result": "[\n  {\"device\": \"bot\", \"visits_count\": 2},\n  {\"device\": \"desktop\", \"visits_count\": 2},\n  {\"device\": \"mobile\", \"visits_count\": 2},\n  {\"device\": \"tablet\", \"visits_count\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Robots, known and unknown",
+   "text_html": "<p>The last one is a phone whose model name holds <code>bot</code>.</p>",
+   "query": "FOR ua IN [\n  \"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)\",\n  \"MyCrawler/1.0 (+https://example.com)\",\n  \"Mozilla/5.0 (compatible; SomeSpider/1.0; +https://example.com)\",\n  \"AdsBot-Google-Mobile (+http://www.google.com/mobile/adsbot.html)\",\n  \"Mozilla/5.0 (Linux; Android 10; CUBOT X30) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36\"\n]\n  RETURN KEEP(PARSE_USER_AGENT(ua), \"browser\", \"device\", \"bot\")",
+   "bind": [],
+   "result": "[\n  {\"bot\": true, \"browser\": \"Googlebot\", \"device\": \"bot\"},\n  {\"bot\": true, \"browser\": \"MyCrawler\", \"device\": \"bot\"},\n  {\"bot\": true, \"browser\": \"SomeSpider\", \"device\": \"bot\"},\n  {\"bot\": true, \"browser\": \"AdsBot-Google-Mobile\", \"device\": \"bot\"},\n  {\"bot\": false, \"browser\": \"Chrome\", \"device\": \"mobile\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Empty, unknown and null",
+   "text_html": "",
+   "query": "RETURN {\n  empty: PARSE_USER_AGENT(\"\").device,\n  unknown: KEEP(PARSE_USER_AGENT(\"SomethingElse\"), \"browser\", \"device\"),\n  missing: PARSE_USER_AGENT(null)\n}",
+   "bind": [],
+   "result": "{\n  \"empty\": null,\n  \"missing\": null,\n  \"unknown\": {\"browser\": null, \"device\": null}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_URL",
+   "href": "/docs/sdbql/functions/parse_url",
+   "summary": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment.",
+   "summary_html": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment."
+  },
+  {
+   "name": "IS_IP",
+   "href": "/docs/sdbql/functions/is_ip",
+   "summary": "Tells whether a value is text holding one IP address, IPv4 or IPv6, or one of the two when asked.",
+   "summary_html": "Tells whether a value is text holding one IP address, IPv4 or IPv6, or one of the two when asked."
+  },
+  {
+   "name": "REGEX_TEST",
+   "href": "/docs/sdbql/functions/regex_test",
+   "summary": "Tells whether a regular expression matches somewhere in a text.",
+   "summary_html": "Tells whether a regular expression matches somewhere in a text."
+  },
+  {
+   "name": "CONTAINS",
+   "href": "/docs/sdbql/functions/contains",
+   "summary": "Tells whether a text holds another text, or an array holds a value.",
+   "summary_html": "Tells whether a text holds another text, or an array holds a value."
+  }
+ ],
+ "prev": {
+  "name": "PARSE_URL",
+  "href": "/docs/sdbql/functions/parse_url"
+ },
+ "next": {
+  "name": "PHONE_COUNTRY",
+  "href": "/docs/sdbql/functions/phone_country"
+ }
+}

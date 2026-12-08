@@ -35,6 +35,12 @@ pub fn as_int(v: &Value) -> Option<i64> {
     }
 }
 
+/// A count: an integral number, as [`as_int`] reads it, that is not
+/// negative. `5.0` and `ROUND(4.6)` count as 5.
+pub fn as_count(v: &Value) -> Option<u64> {
+    as_int(v).and_then(|i| u64::try_from(i).ok())
+}
+
 /// AQL `LENGTH` / `COUNT`: elements, attributes or characters; `true` is 1,
 /// `false` and `null` are 0, and a number is the length of its string form.
 fn length_of(v: &Value) -> usize {
@@ -75,6 +81,57 @@ fn resolve_position(pos: i64, len: usize) -> Option<usize> {
 fn dedup_values(items: Vec<Value>) -> Vec<Value> {
     let mut seen = ValueSet::with_capacity(items.len());
     items.into_iter().filter(|v| seen.insert(v)).collect()
+}
+
+/// `CONTAINS_ANY` and `CONTAINS_ALL`: null for a null haystack or null
+/// values; no value at all is in nothing (`ANY`) and in everything (`ALL`).
+fn contains_several(name: &str, args: &[Value]) -> DbResult<Value> {
+    if args.len() != 2 {
+        return Err(DbError::ExecutionError(format!(
+            "{name} requires 2 arguments: an array or a text, and the values to look for"
+        )));
+    }
+    if args[0].is_null() || args[1].is_null() {
+        return Ok(Value::Null);
+    }
+    let Value::Array(wanted) = &args[1] else {
+        return Err(DbError::ExecutionError(format!(
+            "{name}: the values to look for must be an array"
+        )));
+    };
+    let all = name == "CONTAINS_ALL";
+    let found = |has: &dyn Fn(&Value) -> bool| {
+        if all {
+            wanted.iter().all(has)
+        } else {
+            wanted.iter().any(has)
+        }
+    };
+    Ok(Value::Bool(match &args[0] {
+        // A few values are compared; many are looked up.
+        Value::Array(items) if items.len() * wanted.len() <= 64 => {
+            found(&|value| items.iter().any(|item| values_equal(item, value)))
+        }
+        Value::Array(items) => {
+            let set = ValueSet::from_values(items);
+            found(&|value| set.contains(value))
+        }
+        Value::String(text) => {
+            if let Some(other) = wanted.iter().find(|value| !value.is_string()) {
+                return Err(DbError::ExecutionError(format!(
+                    "{name}: in a text only texts can be looked for, not {}",
+                    super::misc::type_name(other)
+                )));
+            }
+            found(&|value| value.as_str().is_some_and(|part| text.contains(part)))
+        }
+        other => {
+            return Err(DbError::ExecutionError(format!(
+                "{name}: the first argument must be an array or a text, not {}",
+                super::misc::type_name(other)
+            )))
+        }
+    }))
 }
 
 /// Evaluate array functions
@@ -286,6 +343,14 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 arr.iter().any(|item| values_equal(item, &args[1])),
             )))
         }
+        // CONTAINS_ANY(haystack, values) / CONTAINS_ALL(haystack, values):
+        // whether an array holds one, or each, of the values — or a text
+        // one, or each, of the texts.
+        "CONTAINS_ANY" | "CONTAINS_ALL" => Ok(Some(contains_several(name, args)?)),
+        // With a lambda these never reach this module (`expression.rs`).
+        "TAKE_WHILE" | "DROP_WHILE" | "FIND_INDEX" => Err(DbError::ExecutionError(format!(
+            "{name} takes an array and a lambda: {name}(array, x -> condition)"
+        ))),
         "TAKE" => {
             if args.len() != 2 {
                 return Err(DbError::ExecutionError(
@@ -1244,6 +1309,86 @@ mod tests {
         evaluate(name, args)
             .unwrap_or_else(|e| panic!("{name}: {e}"))
             .unwrap_or_else(|| panic!("{name} not handled"))
+    }
+
+    #[test]
+    fn contains_any_and_all() {
+        let any = |a: Value, b: Value| call("CONTAINS_ANY", &[a, b]);
+        let all = |a: Value, b: Value| call("CONTAINS_ALL", &[a, b]);
+        assert_eq!(any(json!([1, 2, 3]), json!([3, 9])), json!(true));
+        assert_eq!(any(json!([1, 2, 3]), json!([8, 9])), json!(false));
+        assert_eq!(all(json!([1, 2, 3]), json!([3, 1])), json!(true));
+        assert_eq!(all(json!([1, 2, 3]), json!([3, 9])), json!(false));
+        // No value: in nothing, and in everything.
+        assert_eq!(any(json!([1]), json!([])), json!(false));
+        assert_eq!(all(json!([1]), json!([])), json!(true));
+        assert_eq!(all(json!([]), json!([])), json!(true));
+        // Equality is the query's: 1 is 1.0, arrays and objects by value.
+        assert_eq!(any(json!([1]), json!([1.0])), json!(true));
+        assert_eq!(
+            all(
+                json!([[1, 2], {"a": 1}, null]),
+                json!([{"a": 1}, [1, 2], null])
+            ),
+            json!(true)
+        );
+        assert_eq!(any(json!(["1"]), json!([1])), json!(false));
+        // Past a few values a set answers, and answers the same.
+        let many: Vec<Value> = (0..200).map(Value::from).collect();
+        assert_eq!(all(json!(many), json!([199, 0, 57.0])), json!(true));
+        assert_eq!(all(json!(many), json!([199, 200])), json!(false));
+        assert_eq!(any(json!(many), json!([-1, 200, 3])), json!(true));
+        assert_eq!(any(json!(many), json!([-1, 200])), json!(false));
+        // In a text: parts of it.
+        assert_eq!(
+            any(json!("hello world"), json!(["xyz", "wor"])),
+            json!(true)
+        );
+        assert_eq!(
+            all(json!("hello world"), json!(["hello", "wor"])),
+            json!(true)
+        );
+        assert_eq!(
+            all(json!("hello world"), json!(["hello", "xyz"])),
+            json!(false)
+        );
+        assert_eq!(all(json!("hello"), json!([""])), json!(true));
+        // Null in, null out.
+        assert_eq!(any(Value::Null, json!([1])), Value::Null);
+        assert_eq!(all(json!([1]), Value::Null), Value::Null);
+        for (args, said) in [
+            (
+                vec![json!("abc"), json!([1])],
+                "only texts can be looked for, not number",
+            ),
+            (
+                vec![json!(5), json!([1])],
+                "must be an array or a text, not number",
+            ),
+            (
+                vec![json!([1]), json!(1)],
+                "the values to look for must be an array",
+            ),
+            (vec![json!([1])], "requires 2 arguments"),
+        ] {
+            for name in ["CONTAINS_ANY", "CONTAINS_ALL"] {
+                let err = evaluate(name, &args).unwrap_err().to_string();
+                assert!(err.contains(said) && err.contains(name), "{err}");
+            }
+        }
+    }
+
+    #[test]
+    fn lambda_functions_ask_for_their_lambda() {
+        for name in ["TAKE_WHILE", "DROP_WHILE", "FIND_INDEX"] {
+            let err = evaluate(name, &[json!([1]), json!(1)])
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains(&format!("{name}(array, x -> condition)")),
+                "{err}"
+            );
+        }
     }
 
     #[test]

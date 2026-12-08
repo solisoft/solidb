@@ -1,0 +1,88 @@
+name = "DEC_SUM_IF"
+category = "aggregate"
+signature = "DEC_SUM_IF(value, condition)"
+summary = "Adds up decimals written as text over the rows of a group where a condition is truthy, exactly."
+forms = ["aggregate"]
+since = "3.3.0"
+see_also = ["DEC_SUM", "SUM_IF", "DEC_ADD", "COUNT_IF"]
+
+description = '''
+In `COLLECT … AGGREGATE total = DEC_SUM_IF(value, condition)`, adds the decimals in `value` over the rows of the group whose `condition` is truthy, as [[DEC_SUM]] would over those rows alone. The total is exact and comes back as text: `"47.40"`, never `47.399999999999999`. When no row passes, it is `"0"`.
+
+`value` is a decimal written as text (`"19.90"`, `"-3"`) or an integer; `null` is skipped. A float, or text that is not a decimal, fails the whole query when its row passes the condition: amounts kept as floats have already lost their exact value. The total keeps the most digits after the point any value had.
+
+It is the aggregate for money: the paid revenue next to the whole revenue, per store or per month, in one `COLLECT`. See [[collect]].
+'''
+
+notes = '''
+- `DEC_SUM_IF` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: DEC_SUM_IF`, and there is no window form.
+- It takes exactly two arguments, both read on every row: one alone is refused with `The aggregate DEC_SUM_IF takes two arguments`.
+- A row that fails the condition is not read: text that is not a decimal there does not fail the query.
+- The error message names `DEC_SUM`, not `DEC_SUM_IF`: `DEC_SUM: 32.3 is a float, which holds no exact decimal; pass decimals as text ("19.90"), or TO_STRING(32.3) to take the float's shortest form`.
+- A total that needs more than 28 significant digits fails the query.
+'''
+
+[[params]]
+name = "value"
+type = "string | number"
+desc = "The decimal to add, as text, or an integer. `null` is skipped."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Read on the same row. The row is added when it is truthy."
+
+[returns]
+type = "string"
+desc = "The exact total, as text. `\"0\"` when no row passes."
+
+[[examples]]
+title = "Paid revenue per store, to the cent"
+text = "`amount` is the order total kept as decimal text. Madrid has no paid order."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE revenue = DEC_SUM(o.amount),
+            paid = DEC_SUM_IF(o.amount, o.status == "paid"),
+            paid_float = SUM_IF(o.total, o.status == "paid")
+  SORT store
+  RETURN { store, revenue, paid, paid_float }
+'''
+result = '''
+[
+  {
+    "paid": "47.40",
+    "paid_float": 47.4,
+    "revenue": "56.90",
+    "store": "berlin"
+  },
+  {"paid": "32.30", "paid_float": 32.3, "revenue": "46.30", "store": "lyon"},
+  {"paid": "0", "paid_float": 0, "revenue": "8.90", "store": "madrid"},
+  {
+    "paid": "47.70",
+    "paid_float": 47.7,
+    "revenue": "64.20",
+    "store": "paris"
+  }
+]
+'''
+
+[[examples]]
+title = "Integers, null, and a bad value on a row that does not pass"
+query = '''
+FOR r IN [{ x: "1.10", ok: true }, { x: 2, ok: true }, { x: null, ok: true }, { x: "n/a", ok: false }]
+  COLLECT AGGREGATE total = DEC_SUM_IF(r.x, r.ok)
+  RETURN total
+'''
+result = '''
+["3.10"]
+'''
+
+[[examples]]
+title = "A float is refused"
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE total = DEC_SUM_IF(o.total, o.status == "paid")
+  RETURN total
+'''
+error = "Query execution error: DEC_SUM: 32.3 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(32.3) to take the float's shortest form"

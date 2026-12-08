@@ -1,0 +1,135 @@
+{
+ "name": "SORTED_DESC",
+ "slug": "sorted_desc",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the members of an array in descending order.",
+ "summary_html": "Returns the members of an array in descending order.",
+ "signatures": [
+  {
+   "text": "SORTED_DESC(array)",
+   "html": "<span class=\"sg-fn\">SORTED_DESC</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to sort. Its members can be of any type, and of several types at once."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "A new array with the same members, largest first. Never <code>null</code>: an argument that is not an array fails the query."
+ },
+ "description_html": "<p>Returns a copy of <code>array</code> with its members from largest to smallest. It is <a class=\"ref\" href=\"/docs/sdbql/functions/sorted\"><code>SORTED</code></a> turned around: objects first, then arrays, text, numbers, booleans, and <code>null</code> last. The order inside each type is turned around too. Text goes from the highest code point down, so lower case comes before upper case and <code>\"9\"</code> before <code>\"10\"</code>.</p>\n<p>Use it on a small array that should read largest first: the prices of an order's lines, the scores kept in a document. When only the first few are wanted, <a class=\"ref\" href=\"/docs/sdbql/functions/top_k\"><code>TOP_K</code></a> finds them without sorting the whole array. To order objects by one of their attributes use <a class=\"ref\" href=\"/docs/sdbql/functions/sort_by\"><code>SORT_BY</code></a>, and to order the rows of a query use the <a href=\"/docs/sdbql/sort\">SORT</a> clause with <code>DESC</code>.</p>",
+ "notes_html": "<ul><li><code>array</code> must be an array: <code>SORTED_DESC(null)</code> fails with <code>SORTED_DESC: argument must be an array</code>. An attribute that may be <code>null</code> needs a fallback: <code>SORTED_DESC(doc.scores ?? [])</code>.</li><li>Text is not an array of characters: <code>SORTED_DESC(\"cba\")</code> fails with the same message.</li><li>The result holds the same values as <code>REVERSE(SORTED(array))</code>, built in one step.</li><li>The sort is not stable: <code>1</code> and <code>1.0</code>, which are equal, come out in no promised order.</li><li>There is no aggregate form. In a <code>COLLECT</code>, gather the values with <a class=\"ref\" href=\"/docs/sdbql/functions/sorted_unique\"><code>SORTED_UNIQUE</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/array_agg\"><code>COLLECT_LIST</code></a> and sort afterwards.</li></ul>",
+ "examples": [
+  {
+   "title": "Numbers in descending order",
+   "text_html": "",
+   "query": "RETURN SORTED_DESC([3, 10, 1.5, 7])",
+   "bind": [],
+   "result": "[10, 7, 3, 1.5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The lines of an order, most expensive first",
+   "text_html": "<p><code>o.items[*].price</code> is the array of the prices of an order's lines.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key IN [\"o1\", \"o3\"]\n  SORT o._key\n  RETURN { order: o._key, prices: SORTED_DESC(o.items[*].price) }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o1\", \"prices\": [12.9, 9.5, 8.9, 1.0]},\n  {\"order\": \"o3\", \"prices\": [10.9, 10.5]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The three largest order totals",
+   "text_html": "<p>Sorting everything and taking three gives the same answer as <code>TOP_K</code>, which does not sort the rest.</p>",
+   "query": "LET totals = (FOR o IN orders RETURN o.total)\nRETURN {\n  sorted: TAKE(SORTED_DESC(totals), 3),\n  top_k: TOP_K(totals, 3)\n}",
+   "bind": [],
+   "result": "{\"sorted\": [47.6, 32.3, 25.8], \"top_k\": [47.6, 32.3, 25.8]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Values of several types",
+   "text_html": "<p>Objects first and <code>null</code> last: the order of <code>SORTED</code>, read backwards.</p>",
+   "query": "RETURN SORTED_DESC([null, true, 3, \"b\", \"B\", [1], { a: 1 }, false, 1.5])",
+   "bind": [],
+   "result": "[{\"a\": 1}, [1], \"b\", \"B\", 3, 1.5, true, false, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text is not an array of characters",
+   "text_html": "",
+   "query": "RETURN SORTED_DESC(\"cba\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SORTED_DESC: argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SORTED",
+   "href": "/docs/sdbql/functions/sorted",
+   "summary": "Returns the members of an array in ascending order.",
+   "summary_html": "Returns the members of an array in ascending order."
+  },
+  {
+   "name": "TOP_K",
+   "href": "/docs/sdbql/functions/top_k",
+   "summary": "Returns the k largest items of an array, or the k smallest, in order.",
+   "summary_html": "Returns the <code>k</code> largest items of an array, or the <code>k</code> smallest, in order."
+  },
+  {
+   "name": "REVERSE",
+   "href": "/docs/sdbql/functions/reverse",
+   "summary": "Returns a text with its characters in reverse order, or an array with its members in reverse order.",
+   "summary_html": "Returns a text with its characters in reverse order, or an array with its members in reverse order."
+  },
+  {
+   "name": "SORT_BY",
+   "href": "/docs/sdbql/functions/sort_by",
+   "summary": "Returns the elements of an array sorted by a key computed for each of them.",
+   "summary_html": "Returns the elements of an array sorted by a key computed for each of them."
+  },
+  {
+   "name": "MAX",
+   "href": "/docs/sdbql/functions/max",
+   "summary": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers."
+  }
+ ],
+ "prev": {
+  "name": "SORTED",
+  "href": "/docs/sdbql/functions/sorted"
+ },
+ "next": {
+  "name": "SORTED_UNIQUE",
+  "href": "/docs/sdbql/functions/sorted_unique"
+ }
+}

@@ -1,0 +1,89 @@
+name = "HASH"
+category = "crypto"
+signature = "HASH(value)"
+summary = "Returns a stable 52-bit number computed from any value, for grouping, bucketing and change detection."
+see_also = ["FNV64", "CRC32", "MD5", "SHA256"]
+
+description = '''
+Returns a whole number between `0` and `2^52 - 1` computed from the content of `value`. Equal values give equal numbers: the order of an object's keys does not count, and neither does the difference between `1` and `1.0`. The number fits in a JavaScript number without losing digits, so a client in a browser reads it exactly.
+
+Unlike [[MD5]] and the other digests, it does not turn `value` into text first. The type is part of the hash: `HASH(1)` and `HASH("1")` differ, and so do `HASH(null)` and `HASH("")`. It is computed with SeaHash over that typed form of the value, with no random seed, so the same value gives the same number on every node and after a restart. It is SoliDB's own number: do not expect the one ArangoDB's `HASH()` gives.
+
+Because it is a number, it is the one to reach for when you need `% n`: an A/B split, a shard, a sample that stays the same from run to run. It is not a cryptographic hash: anyone can find two values with the same number.
+'''
+
+notes = '''
+- `null` does not give `null`: it is hashed like any other value.
+- Two different values can share a number (52 bits). Use it to detect a change, then compare the values when it matters.
+- Not for security or passwords: see [[SHA256]], [[HMAC_SHA256]] and [[ARGON2_HASH]].
+- A wrong number of arguments fails with `HASH requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Any value: text, number, boolean, `null`, array or object."
+
+[returns]
+type = "number"
+desc = "A whole number from 0 to 2^52 - 1. Never `null`."
+
+[[examples]]
+title = "A number for a text"
+query = '''
+RETURN HASH("ada")
+'''
+result = '''
+1893182040896820
+'''
+
+[[examples]]
+title = "A stable A/B split of the customers"
+text = "Each customer always lands in the same group, run after run, without storing the group."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { customer: c._key, group: HASH(c._key) % 2 == 0 ? "A" : "B" }
+'''
+result = '''
+[
+  {"customer": "ada", "group": "A"},
+  {"customer": "ben", "group": "B"},
+  {"customer": "chloe", "group": "B"},
+  {"customer": "dmitri", "group": "B"},
+  {"customer": "emma", "group": "B"},
+  {"customer": "farid", "group": "A"}
+]
+'''
+
+[[examples]]
+title = "Key order and 1.0 do not count, the type does"
+query = '''
+RETURN {
+  same_content: HASH({ a: 1, b: [1, 2] }) == HASH({ b: [1.0, 2], a: 1 }),
+  number_vs_text: HASH(1) == HASH("1"),
+  null_hashed: HASH(null)
+}
+'''
+result = '''
+{
+  "null_hashed": 3938980842529221,
+  "number_vs_text": false,
+  "same_content": true
+}
+'''
+
+[[examples]]
+title = "Size of each group"
+text = "Three buckets, counted with [[collect]]. With six customers, the third bucket happens to stay empty."
+query = '''
+FOR c IN customers
+  COLLECT bucket = HASH(c._key) % 3 WITH COUNT INTO n
+  RETURN { bucket, n }
+'''
+result = '''
+[
+  {"bucket": 0, "n": 2},
+  {"bucket": 1, "n": 4}
+]
+'''

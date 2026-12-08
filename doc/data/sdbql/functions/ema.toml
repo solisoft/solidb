@@ -1,0 +1,87 @@
+name = "EMA"
+category = "timeseries"
+signature = "EMA(series, smoothing)"
+summary = "Returns the exponential moving average of a series, which weighs recent values more than old ones."
+since = "3.3.0"
+see_also = ["MOVING_AVG", "PCT_CHANGE", "CUMULATIVE_SUM", "FILL"]
+
+description = '''
+Each point gets `alpha × value + (1 − alpha) × the average so far`. The first value is its own average; every later one pulls the average towards it by `alpha`. The average reacts faster than a [[MOVING_AVG]] of the same span and never drops an old value at once: its weight fades.
+
+`smoothing` is either:
+
+- **an alpha** above 0 and up to 1: the weight of the newest value. `0.5` follows the series closely, `0.1` smooths a lot, `1` returns the series as it is.
+- **a span**, a whole number above 1, read as `alpha = 2 / (span + 1)`, the convention of trading charts and pandas: `9` is an alpha of `0.2`, `3` an alpha of `0.5`.
+
+The result has the shape of `series`: an array of numbers gives an array of numbers of the same length; an array of `{ t, v }` objects gives the same objects, other fields kept, with `v` (or `value`) replaced. Objects take their time from `t`, `ts` or `time` (milliseconds) and are put in time order; a bare number's time is its position. Only the order matters: the time between points does not change the weights.
+'''
+
+notes = '''
+- A `null` value gives `null` at its place and leaves the average where it was; the next value goes on from it.
+- `EMA(null, …)` is `null`. A first argument that is not an array, or items that are text or booleans, fail with `EMA: expects an array of numbers or of {t, v} objects` or `EMA: series items must be numbers or {t, v} objects`.
+- `0`, a negative number, a span with a fraction (`2.5`) and text fail with `EMA: the smoothing is an alpha (0 < alpha <= 1) or a whole span > 1`.
+- There is no window function form. A running average over rows is `AVG(x) OVER (ORDER BY …)`; for the exponential one, build the series and call `EMA`. See [[window-functions]].
+'''
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Numbers and `null`s, or objects with a time in `t`, `ts` or `time` (milliseconds) and a value in `v` or `value`."
+
+[[params]]
+name = "smoothing"
+type = "number"
+desc = "An alpha above 0 and up to 1, or a whole span above 1 standing for `2 / (span + 1)`."
+
+[returns]
+type = "array | null"
+desc = "The series with each value replaced by the average at that point, `null` where the value was `null`. `null` when `series` is `null`."
+
+[[examples]]
+title = "Half weight on the newest value"
+query = '''
+RETURN EMA([10, 20, 30], 0.5)
+'''
+result = '''
+[10.0, 15.0, 22.5]
+'''
+
+[[examples]]
+title = "A span instead of an alpha"
+text = "A span of 3 is an alpha of 2 / 4 = 0.5: the same averages. A `null` stays `null` and the average carries over it."
+query = '''
+RETURN { span_3: EMA([10, 20, 30], 3), with_gap: EMA([10, 20, null, 30], 0.5) }
+'''
+result = '''
+{"span_3": [10.0, 15.0, 22.5], "with_gap": [10.0, 15.0, null, 22.5]}
+'''
+
+[[examples]]
+title = "Smoothed footfall in Paris"
+query = '''
+LET series = (
+  FOR f IN footfall
+    FILTER f.store == "paris"
+    SORT f.ts
+    RETURN { hour: SUBSTRING(f.ts, 11, 5), v: f.visitors }
+)
+FOR p IN EMA(series, 0.5)
+  RETURN { hour: p.hour, ema: p.v }
+'''
+result = '''
+[
+  {"ema": 40.0, "hour": "09:00"},
+  {"ema": 46.0, "hour": "10:00"},
+  {"ema": 53.5, "hour": "11:00"},
+  {"ema": 55.75, "hour": "12:00"},
+  {"ema": 52.375, "hour": "13:00"},
+  {"ema": 43.6875, "hour": "14:00"}
+]
+'''
+
+[[examples]]
+title = "A span must be a whole number"
+query = '''
+RETURN EMA([1, 2, 3], 2.5)
+'''
+error = "Query execution error: EMA: the smoothing is an alpha (0 < alpha <= 1) or a whole span > 1"

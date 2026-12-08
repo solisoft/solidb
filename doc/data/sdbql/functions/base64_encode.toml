@@ -1,0 +1,75 @@
+name = "BASE64_ENCODE"
+category = "crypto"
+signature = "BASE64_ENCODE(value)"
+summary = "Encodes the UTF-8 bytes of a text in standard Base64, with padding."
+aliases = ["TO_BASE64"]
+see_also = ["BASE64_DECODE", "HEX_ENCODE", "ENCODE_URI", "JSON_STRINGIFY"]
+
+description = '''
+Returns the standard Base64 form (RFC 4648) of the UTF-8 bytes of `value`: the alphabet `A–Z a–z 0–9 + /`, padded with `=` to a multiple of four characters, on one line.
+
+Text is encoded as it is. Any other value is first turned into text: a number as [[TO_STRING]] writes it, a boolean as `"true"` or `"false"`, an array or object as compact JSON with sorted keys. [[BASE64_DECODE]] turns the result back into the text.
+
+Use it to build an HTTP Basic `Authorization` header, a `data:` URL, or to carry text with quotes and line breaks through a channel that mangles them. Base64 hides nothing: anyone can decode it.
+'''
+
+notes = '''
+- `null` gives `null`. The empty string gives `""`.
+- There is no URL-safe variant and no option to drop the padding. For a URL, replace the characters with [[TRANSLATE]] or [[SUBSTITUTE]]: `+` to `-`, `/` to `_`, and remove the `=`.
+- The input is always text: there is no binary value in SDBQL, so it cannot encode raw bytes such as a digest. `BASE64_ENCODE(SHA256(x))` encodes the 64 hexadecimal characters.
+- `TO_BASE64` is the same function under another name.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The text to encode. Other values are turned into text first."
+
+[returns]
+type = "string | null"
+desc = "The Base64 text, padded with `=`. `null` when `value` is `null`."
+
+[[examples]]
+title = "Encode a text"
+query = '''
+RETURN BASE64_ENCODE("Hello World")
+'''
+result = '''
+"SGVsbG8gV29ybGQ="
+'''
+
+[[examples]]
+title = "An HTTP Basic Authorization header"
+query = '''
+RETURN CONCAT("Basic ", BASE64_ENCODE(CONCAT(@user, ":", @password)))
+'''
+bind = '{"user": "ada", "password": "s3cret"}'
+result = '''
+"Basic YWRhOnMzY3JldA=="
+'''
+
+[[examples]]
+title = "Accents, an object, and the standard alphabet"
+text = "`é` is two bytes in UTF-8. The last value shows `+` from the standard alphabet, where URL-safe Base64 would write `-`."
+query = '''
+RETURN [BASE64_ENCODE("é"), BASE64_ENCODE({ a: 1 }), BASE64_ENCODE("??>>"), BASE64_ENCODE(null)]
+'''
+result = '''
+["w6k=", "eyJhIjoxfQ==", "Pz8+Pg==", null]
+'''
+
+[[examples]]
+title = "Encode a field of each customer"
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 3
+  RETURN { customer: c._key, token: BASE64_ENCODE(c.email) }
+'''
+result = '''
+[
+  {"customer": "ada", "token": "YWRhQGV4YW1wbGUuY29t"},
+  {"customer": "ben", "token": "YmVuQGV4YW1wbGUub3Jn"},
+  {"customer": "chloe", "token": "Y2hsb2VAZXhhbXBsZS5jb20="}
+]
+'''

@@ -1,0 +1,115 @@
+{
+ "name": "TO_STRING",
+ "slug": "to_string",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON.",
+ "summary_html": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON.",
+ "signatures": [
+  {
+   "text": "TO_STRING(value)",
+   "html": "<span class=\"sg-fn\">TO_STRING</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "TO_STR"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to convert."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "The value as text. Never <code>null</code>: <code>null</code> gives <code>\"\"</code>."
+ },
+ "description_html": "<p>Returns text for every input:</p>\n<table><thead><tr><th><code>value</code></th><th>Result</th></tr></thead><tbody><tr><td>text</td><td>itself, unchanged</td></tr><tr><td><code>null</code></td><td><code>\"\"</code>, empty text</td></tr><tr><td><code>true</code>, <code>false</code></td><td><code>\"true\"</code>, <code>\"false\"</code></td></tr><tr><td>an integer</td><td>its digits: <code>12</code> is <code>\"12\"</code></td></tr><tr><td>a whole float below <code>1e15</code></td><td>without a fraction: <code>2.0</code> is <code>\"2\"</code></td></tr><tr><td>any other float</td><td>its shortest exact form: <code>2.5</code> is <code>\"2.5\"</code>, <code>0.1 + 0.2</code> is <code>\"0.30000000000000004\"</code></td></tr><tr><td>an array, an object</td><td>compact JSON: <code>[5,\"a\"]</code>, <code>{\"a\":[true],\"b\":1}</code></td></tr></tbody></table>\n<p>Reach for it before a text function that refuses numbers, such as <a class=\"ref\" href=\"/docs/sdbql/functions/pad_left\"><code>PAD_LEFT</code></a>, or to build a key out of several fields. <a class=\"ref\" href=\"/docs/sdbql/functions/concat\"><code>CONCAT</code></a> converts numbers, booleans and <code>null</code> by itself, the same way, but joins the items of an array instead of writing JSON. For numbers meant to be read by people, with a fixed number of decimals or thousands separators, use <a class=\"ref\" href=\"/docs/sdbql/functions/number_format\"><code>NUMBER_FORMAT</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> becomes <code>\"\"</code>, not <code>\"null\"</code>: a missing field disappears from the text without a trace. Check it first with <a class=\"ref\" href=\"/docs/sdbql/functions/is_null\"><code>IS_NULL</code></a> if that matters.</li><li>The attributes of an object come out in alphabetical order, whatever order they were written in.</li><li>Large floats keep their float form: <code>1e15</code> gives <code>\"1000000000000000.0\"</code> and <code>1e20</code> gives <code>\"1e+20\"</code>.</li><li><code>-0.0</code> gives <code>\"0\"</code>.</li><li>To get JSON for any value, text included (<code>\"abc\"</code> as <code>\"\\\"abc\\\"\"</code>), use <a class=\"ref\" href=\"/docs/sdbql/functions/json_stringify\"><code>JSON_STRINGIFY</code></a>.</li><li>Exactly one argument: <code>TO_STRING()</code> fails with <code>TO_STRING requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "What each kind of value becomes",
+   "text_html": "",
+   "query": "FOR v IN [null, true, 12, 2.0, 2.5, 0.1 + 0.2, 1e20, \"12\", [5, \"a\"], {b: 1, a: [true]}]\n  RETURN {v, text: TO_STRING(v)}",
+   "bind": [],
+   "result": "[\n  {\"text\": \"\", \"v\": null},\n  {\"text\": \"true\", \"v\": true},\n  {\"text\": \"12\", \"v\": 12},\n  {\"text\": \"2\", \"v\": 2.0},\n  {\"text\": \"2.5\", \"v\": 2.5},\n  {\"text\": \"0.30000000000000004\", \"v\": 0.30000000000000004},\n  {\"text\": \"1e+20\", \"v\": 1e+20},\n  {\"text\": \"12\", \"v\": \"12\"},\n  {\"text\": \"[5,\\\"a\\\"]\", \"v\": [5, \"a\"]},\n  {\"text\": \"{\\\"a\\\":[true],\\\"b\\\":1}\", \"v\": {\"a\": [true], \"b\": 1}}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Pad a number",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/pad_left\"><code>PAD_LEFT</code></a> takes text only.</p>",
+   "query": "FOR b IN books\n  SORT b.year\n  LIMIT 3\n  RETURN CONCAT(b.title, \" (\", PAD_LEFT(TO_STRING(b.pages), 4, \"0\"), \" pages)\")",
+   "bind": [],
+   "result": "[\"The Hobbit (0310 pages)\", \"Foundation (0255 pages)\", \"Dune (0612 pages)\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A missing value leaves no trace",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"ada\", \"dmitri\"]\n  SORT c._key\n  RETURN CONCAT(c.name, \" / \", TO_STR(c.phone))",
+   "bind": [],
+   "result": "[\"Ada Morel / +33 6 12 34 56 78\", \"Dmitri Petrov / \"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TO_NUMBER",
+   "href": "/docs/sdbql/functions/to_number",
+   "summary": "Converts a value to a number, and returns 0 for anything it cannot read as one.",
+   "summary_html": "Converts a value to a number, and returns 0 for anything it cannot read as one."
+  },
+  {
+   "name": "CONCAT",
+   "href": "/docs/sdbql/functions/concat",
+   "summary": "Joins any number of values into one text, end to end.",
+   "summary_html": "Joins any number of values into one text, end to end."
+  },
+  {
+   "name": "NUMBER_FORMAT",
+   "href": "/docs/sdbql/functions/number_format",
+   "summary": "Writes a number as display text, with thousands grouped and a fixed number of decimals.",
+   "summary_html": "Writes a number as display text, with thousands grouped and a fixed number of decimals."
+  },
+  {
+   "name": "JSON_STRINGIFY",
+   "href": "/docs/sdbql/functions/json_stringify",
+   "summary": "Writes any value as compact JSON text.",
+   "summary_html": "Writes any value as compact JSON text."
+  },
+  {
+   "name": "IS_STRING",
+   "href": "/docs/sdbql/functions/is_string",
+   "summary": "Returns true when the value is text, empty text included.",
+   "summary_html": "Returns true when the value is text, empty text included."
+  }
+ ],
+ "prev": {
+  "name": "TO_NUMBER",
+  "href": "/docs/sdbql/functions/to_number"
+ },
+ "next": {
+  "name": "TYPENAME",
+  "href": "/docs/sdbql/functions/typename"
+ }
+}

@@ -1,0 +1,127 @@
+{
+ "name": "BASE64_DECODE",
+ "slug": "base64_decode",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Decodes standard Base64 back into the text it encodes.",
+ "summary_html": "Decodes standard Base64 back into the text it encodes.",
+ "signatures": [
+  {
+   "text": "BASE64_DECODE(text)",
+   "html": "<span class=\"sg-fn\">BASE64_DECODE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "FROM_BASE64"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Standard Base64, with padding."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The decoded text. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Reads <code>text</code> as standard Base64 (RFC 4648: <code>A–Z a–z 0–9 + /</code>, padded with <code>=</code>) and returns the bytes it holds as a UTF-8 string. It is the inverse of <a class=\"ref\" href=\"/docs/sdbql/functions/base64_encode\"><code>BASE64_ENCODE</code></a>.</p>\n<p>The decoder is strict. The padding must be there, the URL-safe characters <code>-</code> and <code>_</code> are refused, and so are spaces and line breaks. Any of these fails the query with <code>BASE64_DECODE: invalid base64</code>. Bytes that are not valid UTF-8 (an image, a compressed blob, a raw digest) fail with <code>BASE64_DECODE: result is not valid utf8</code>, since SDBQL has no binary value to return.</p>\n<p>Use it to read a value that arrives Base64-encoded: a JWT segment once its padding is restored, a header, a field written by another system. Wrap it in <a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> when some rows may not be valid Base64.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. The empty string gives <code>\"\"</code>.</li><li>To read URL-safe Base64, turn <code>-</code> into <code>+</code> and <code>_</code> into <code>/</code> with <a class=\"ref\" href=\"/docs/sdbql/functions/translate\"><code>TRANSLATE</code></a>, and add <code>=</code> until the length is a multiple of four.</li><li>A value that is not text is turned into text first, then decoded.</li><li><code>FROM_BASE64</code> is the same function. Its error messages still name <code>BASE64_DECODE</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Decode a text",
+   "text_html": "",
+   "query": "RETURN BASE64_DECODE(\"SGVsbG8gV29ybGQ=\")",
+   "bind": [],
+   "result": "\"Hello World\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Read a JSON payload that arrives in Base64",
+   "text_html": "",
+   "query": "RETURN JSON_PARSE(BASE64_DECODE(@payload)).order",
+   "bind": [
+    {
+     "name": "payload",
+     "value": "\"eyJvcmRlciI6Im8xIiwic3RhdHVzIjoicGFpZCJ9\""
+    }
+   ],
+   "result": "\"o1\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Missing padding is refused",
+   "text_html": "",
+   "query": "RETURN BASE64_DECODE(\"SGVsbG8gV29ybGQ\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: BASE64_DECODE: invalid base64",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null instead of a failure",
+   "text_html": "<p>URL-safe characters, and bytes that are not text: both fail, and <a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> turns that into <code>null</code>.</p>",
+   "query": "RETURN [TRY(BASE64_DECODE(\"Pz8-Pg==\")), TRY(BASE64_DECODE(\"/w==\")), BASE64_DECODE(null)]",
+   "bind": [],
+   "result": "[null, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BASE64_ENCODE",
+   "href": "/docs/sdbql/functions/base64_encode",
+   "summary": "Encodes the UTF-8 bytes of a text in standard Base64, with padding.",
+   "summary_html": "Encodes the UTF-8 bytes of a text in standard Base64, with padding."
+  },
+  {
+   "name": "HEX_DECODE",
+   "href": "/docs/sdbql/functions/hex_decode",
+   "summary": "Reads hexadecimal text, two digits per byte, back into the UTF-8 text it encodes.",
+   "summary_html": "Reads hexadecimal text, two digits per byte, back into the UTF-8 text it encodes."
+  },
+  {
+   "name": "DECODE_URI",
+   "href": "/docs/sdbql/functions/decode_uri",
+   "summary": "Decodes the percent-encoded characters of a text.",
+   "summary_html": "Decodes the percent-encoded characters of a text."
+  },
+  {
+   "name": "JSON_PARSE",
+   "href": "/docs/sdbql/functions/json_parse",
+   "summary": "Reads a JSON text and returns the value it holds, or null when the text is not valid JSON.",
+   "summary_html": "Reads a JSON text and returns the value it holds, or <code>null</code> when the text is not valid JSON."
+  },
+  {
+   "name": "TRY",
+   "href": "/docs/sdbql/functions/try",
+   "summary": "Evaluates an expression and returns fallback, or null, when it fails, instead of stopping the query.",
+   "summary_html": "Evaluates an expression and returns <code>fallback</code>, or null, when it fails, instead of stopping the query."
+  }
+ ],
+ "prev": {
+  "name": "ARGON2_VERIFY",
+  "href": "/docs/sdbql/functions/argon2_verify"
+ },
+ "next": {
+  "name": "BASE64_ENCODE",
+  "href": "/docs/sdbql/functions/base64_encode"
+ }
+}

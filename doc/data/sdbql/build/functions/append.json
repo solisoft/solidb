@@ -1,0 +1,177 @@
+{
+ "name": "APPEND",
+ "slug": "append",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Adds the members of one or more arrays at the end of an array.",
+ "summary_html": "Adds the members of one or more arrays at the end of an array.",
+ "signatures": [
+  {
+   "text": "APPEND(array, values, unique?)",
+   "html": "<span class=\"sg-fn\">APPEND</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"unique\">unique</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "APPEND(array, values, more…)",
+   "html": "<span class=\"sg-fn\">APPEND</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"more\">more</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to add to. <code>null</code> is refused."
+  },
+  {
+   "name": "values",
+   "type": "array | any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array whose members are added. A value that is not an array is added as one member."
+  },
+  {
+   "name": "unique",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to keep each value once in the result. Read as a flag only when it is the third and last argument, and a boolean."
+  },
+  {
+   "name": "more",
+   "type": "array | any",
+   "optional": true,
+   "default": null,
+   "desc_html": "Further arrays or values, appended in the order written."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "A new array. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns a new array: the members of <code>array</code>, then the members of <code>values</code>. It joins two arrays end to end, keeping every member and the order. When <code>values</code> is not an array it is added as a single member, as <a class=\"ref\" href=\"/docs/sdbql/functions/push\"><code>PUSH</code></a> would add it.</p>\n<p>That is the difference with <a class=\"ref\" href=\"/docs/sdbql/functions/push\"><code>PUSH</code></a>: <code>PUSH([1, 2], [3, 4])</code> adds one member, the array <code>[3, 4]</code>; <code>APPEND([1, 2], [3, 4])</code> adds two, <code>3</code> and <code>4</code>. Only one level is opened: an array nested inside <code>values</code> stays an array.</p>\n<p>With <code>unique</code> set to <code>true</code>, the result holds each value once. The duplicates are removed from the whole result, those that <code>array</code> already had included, and the first occurrence keeps its place.</p>\n<p>With more arguments, each one after <code>array</code> is appended in turn, an array by its members and anything else as one member: <code>APPEND(a, b, c)</code> joins three arrays.</p>",
+ "notes_html": "<ul><li>A boolean in third position is always the <code>unique</code> flag, never a value: <code>APPEND([1], [2], true)</code> is <code>[1, 2]</code>. To append a boolean, put it inside <code>values</code>: <code>APPEND([1], [2, true])</code>.</li><li>Only a boolean is the flag. Any other third argument is a value to append: <code>APPEND([1, 2], [2], 1)</code> is <code>[1, 2, 2, 1]</code>, not a deduplicated array. <a class=\"ref\" href=\"/docs/sdbql/functions/push\"><code>PUSH</code></a> is looser and reads <code>1</code> as <code>true</code>.</li><li>With four arguments or more there is no flag at all, and a boolean among them is appended as a value.</li><li><code>null</code> for <code>array</code> fails with <code>APPEND: first argument must be an array</code>, as does a text. A <code>null</code> in <code>values</code> is not skipped: it is appended as a <code>null</code> member. On attributes that may be <code>null</code>, fall back to an empty array on both sides: <code>APPEND(NOT_NULL(doc.tags, []), NOT_NULL(@more, []))</code>.</li><li>An empty array adds nothing, on either side: <code>APPEND([], [1])</code> is <code>[1]</code> and <code>APPEND([], [])</code> is <code>[]</code>.</li><li>Members are compared whole, with their type: <code>1</code> equals <code>1.0</code>, but <code>1</code> does not equal <code>\"1\"</code>.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/union\"><code>UNION</code></a> also joins arrays, but always removes duplicates. <a class=\"ref\" href=\"/docs/sdbql/functions/flatten\"><code>FLATTEN</code></a> opens an array of arrays.</li><li><code>APPEND</code> changes nothing that is stored: write the result back with <a href=\"/docs/sdbql/update\">UPDATE</a> to keep it.</li><li>The form with more than three arguments is SoliDB's own; AQL's <code>APPEND</code> stops at <code>unique</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Join two arrays",
+   "text_html": "",
+   "query": "RETURN APPEND([\"dune\", \"hobbit\"], [\"sapiens\", \"spqr\"])",
+   "bind": [],
+   "result": "[\"dune\", \"hobbit\", \"sapiens\", \"spqr\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "APPEND opens the array, PUSH does not",
+   "text_html": "<p>A value that is not an array is added the same way by both.</p>",
+   "query": "RETURN {\n  append: APPEND([1, 2], [3, 4]),\n  push: PUSH([1, 2], [3, 4]),\n  append_one: APPEND([1, 2], 3)\n}",
+   "bind": [],
+   "result": "{\"append\": [1, 2, 3, 4], \"append_one\": [1, 2, 3], \"push\": [1, 2, [3, 4]]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Each value once",
+   "text_html": "<p>The flag removes every duplicate, also the ones the first array already had. Without it, nothing is removed.</p>",
+   "query": "RETURN [APPEND([1, 2], [2, 3, 3], true), APPEND([1, 1, 2], [3], true), APPEND([1, 2], [2, 3])]",
+   "bind": [],
+   "result": "[[1, 2, 3], [1, 2, 3], [1, 2, 2, 3]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Add two tags to the newsletter subscribers",
+   "text_html": "<p>Customers who already have <code>vip</code> keep one copy of it, where it was.</p>",
+   "query": "FOR c IN customers\n  FILTER \"newsletter\" IN c.tags\n  SORT c._key\n  RETURN { name: c.name, tags: APPEND(c.tags, [\"vip\", \"early-access\"], true) }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"tags\": [\"vip\", \"newsletter\", \"early-access\"]},\n  {\"name\": \"Ben Okafor\", \"tags\": [\"newsletter\", \"vip\", \"early-access\"]},\n  {\n    \"name\": \"Emma Schmidt\",\n    \"tags\": [\"newsletter\", \"student\", \"vip\", \"early-access\"]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Several arrays and values at once",
+   "text_html": "<p>Each argument is appended in turn. An array nested in an argument stays nested.</p>",
+   "query": "RETURN [APPEND([1], [2], [3, 4], 5), APPEND([1], [[2, 3]])]",
+   "bind": [],
+   "result": "[[1, 2, 3, 4, 5], [1, [2, 3]]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A boolean in third place is the flag, and nothing else is",
+   "text_html": "<p><code>true</code> is not appended in the first call. In the last one, <code>1</code> is not a flag: it is appended, and the duplicate <code>2</code> stays.</p>",
+   "query": "RETURN [APPEND([1], [2], true), APPEND([1], [2, true]), APPEND([1, 2], [2], 1)]",
+   "bind": [],
+   "result": "[[1, 2], [1, 2, true], [1, 2, 2, 1]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null array is refused",
+   "text_html": "",
+   "query": "RETURN APPEND(null, [1])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: APPEND: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PUSH",
+   "href": "/docs/sdbql/functions/push",
+   "summary": "Adds one value at the end of an array, or gathers the values of a group into an array.",
+   "summary_html": "Adds one value at the end of an array, or gathers the values of a group into an array."
+  },
+  {
+   "name": "UNSHIFT",
+   "href": "/docs/sdbql/functions/unshift",
+   "summary": "Adds one or more values at the start of an array.",
+   "summary_html": "Adds one or more values at the start of an array."
+  },
+  {
+   "name": "UNION",
+   "href": "/docs/sdbql/functions/union",
+   "summary": "Returns every different value found in any of several arrays.",
+   "summary_html": "Returns every different value found in any of several arrays."
+  },
+  {
+   "name": "FLATTEN",
+   "href": "/docs/sdbql/functions/flatten",
+   "summary": "Replaces the arrays inside an array by their members, down to a given depth.",
+   "summary_html": "Replaces the arrays inside an array by their members, down to a given depth."
+  },
+  {
+   "name": "REMOVE_VALUES",
+   "href": "/docs/sdbql/functions/remove_values",
+   "summary": "Returns an array without the members that equal any value of a list.",
+   "summary_html": "Returns an array without the members that equal any value of a list."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "CHUNK",
+  "href": "/docs/sdbql/functions/chunk"
+ }
+}

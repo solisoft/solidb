@@ -1,0 +1,139 @@
+{
+ "name": "SUM",
+ "slug": "sum",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate",
+  "window"
+ ],
+ "since": null,
+ "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+ "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+ "signatures": [
+  {
+   "text": "SUM(values)",
+   "html": "<span class=\"sg-fn\">SUM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to add up. In the aggregate and window forms, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The total: an integer when every value added is one, a float otherwise. <code>0</code> when no number was found."
+ },
+ "description_html": "<p>Returns the total of the numbers in <code>values</code>. Integers add up to an integer; one float among them makes the total a float. When there is nothing to add the total is <code>0</code>, not <code>null</code>.</p>\n<p>Whatever is not a number is skipped: <code>null</code>, booleans, nested arrays, and text even when it reads as a number (<code>\"12\"</code>).</p>\n<p><code>SUM</code> comes in three forms:</p>\n<ul><li><strong>Function</strong>: <code>SUM(array)</code>. The array is a literal, an array attribute (<code>o.items[*].qty</code>) or a subquery (<code>SUM(FOR o IN orders RETURN o.total)</code>).</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE total = SUM(o.total)</code> adds the expression over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li><li><strong>Window</strong>: <code>SUM(o.total) OVER (…)</code> puts a total next to each row. With <code>ORDER BY</code> it is a running total up to the current row, without it the total of the whole partition. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</li></ul>\n<p>The function and the aggregate add exactly and round once, at the end: the total does not depend on the order of the values, and <code>SUM([0.1, 0.2, 0.3])</code> is <code>0.6</code> where <code>0.1 + 0.2 + 0.3</code> is <code>0.6000000000000001</code>.</p>",
+ "notes_html": "<ul><li>The function form takes an array and nothing else: <code>SUM(null)</code> and <code>SUM(5)</code> fail with <code>SUM: not applicable to (…)</code>. An attribute that may be missing needs a fallback: <code>SUM(NOT_NULL(doc.items, [])[*].qty)</code>.</li><li>In the aggregate and window forms, a row whose value is <code>null</code> or not a number adds nothing and does not fail.</li><li>A float total is still a binary float. The paid orders of the sample shop add up to <code>127.39999999999999</code>, the exact sum of the floats as they are stored. For money, keep amounts as decimal text and add them with <a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum\"><code>DEC_SUM</code></a>, or round the total with <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a>.</li><li>A window without a frame adds the rows one after another, as <code>+</code> does, so its last digit can differ from the function's: <code>0.6000000000000001</code> for the three values above.</li><li>An integer total that no longer fits 64 bits comes back as a float. A total outside the range of a float is <code>null</code>.</li><li>Unlike SQL, the sum of no rows is <code>0</code>, not <code>NULL</code>.</li><li>The aggregate takes one argument: <code>SUM(o.total, 2)</code> is refused with <code>The aggregate SUM takes one argument</code>. To add only some rows of a group, use <a class=\"ref\" href=\"/docs/sdbql/functions/sum_if\"><code>SUM_IF</code></a>.</li><li>Booleans are not counted as <code>1</code>. To count the rows where a condition holds, use <a class=\"ref\" href=\"/docs/sdbql/functions/count_if\"><code>COUNT_IF</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Add the numbers of an array",
+   "text_html": "<p>Integers give an integer and one float gives a float. <code>null</code>, text and booleans are skipped; an empty array adds up to <code>0</code>.</p>",
+   "query": "RETURN [SUM([1, 2, 3]), SUM([1, 2.5]), SUM([1, null, \"2\", true]), SUM([])]",
+   "bind": [],
+   "result": "[6, 3.5, 1, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Units sold in each order",
+   "text_html": "<p><code>o.items[*].qty</code> is the array of the quantities of an order's lines.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 4\n  RETURN { order: o._key, lines: LENGTH(o.items), units: SUM(o.items[*].qty) }",
+   "bind": [],
+   "result": "[\n  {\"lines\": 4, \"order\": \"o1\", \"units\": 4},\n  {\"lines\": 2, \"order\": \"o3\", \"units\": 2},\n  {\"lines\": 1, \"order\": \"o4\", \"units\": 1},\n  {\"lines\": 1, \"order\": \"o2\", \"units\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Revenue per order status",
+   "text_html": "<p>As an aggregate. The paid total shows what a float sum looks like; <code>DEC_SUM</code> on the same amounts kept as decimal text is exact.</p>",
+   "query": "FOR o IN orders\n  COLLECT status = o.status\n  AGGREGATE total = SUM(o.total), exact = DEC_SUM(o.amount), orders = COUNT()\n  SORT status\n  RETURN { status, orders, total, exact }",
+   "bind": [],
+   "result": "[\n  {\"exact\": \"16.50\", \"orders\": 1, \"status\": \"cancelled\", \"total\": 16.5},\n  {\n    \"exact\": \"127.40\",\n    \"orders\": 6,\n    \"status\": \"paid\",\n    \"total\": 127.39999999999999\n  },\n  {\"exact\": \"8.90\", \"orders\": 1, \"status\": \"pending\", \"total\": 8.9},\n  {\"exact\": \"23.50\", \"orders\": 2, \"status\": \"shipped\", \"total\": 23.5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A running total per customer",
+   "text_html": "<p>As a window function: each row keeps its own fields and gains the total of the customer's orders up to that one.</p>",
+   "query": "FOR o IN orders\n  FILTER o.customer IN [\"ada\", \"emma\"]\n  SORT o.customer, o.placed_at\n  RETURN {\n    customer: o.customer,\n    order: o._key,\n    total: o.total,\n    running: SUM(o.total) OVER (PARTITION BY o.customer ORDER BY o.placed_at)\n  }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"order\": \"o1\", \"running\": 32.3, \"total\": 32.3},\n  {\"customer\": \"ada\", \"order\": \"o2\", \"running\": 46.3, \"total\": 14.0},\n  {\"customer\": \"ada\", \"order\": \"o9\", \"running\": 46.4, \"total\": 0.1},\n  {\"customer\": \"emma\", \"order\": \"o7\", \"running\": 25.8, \"total\": 25.8},\n  {\"customer\": \"emma\", \"order\": \"o8\", \"running\": 35.3, \"total\": 9.5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Something that is not an array",
+   "text_html": "",
+   "query": "RETURN SUM(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SUM: not applicable to (null)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "SUM_BY",
+   "href": "/docs/sdbql/functions/sum_by",
+   "summary": "Adds up a number taken from each element of an array.",
+   "summary_html": "Adds up a number taken from each element of an array."
+  },
+  {
+   "name": "SUM_IF",
+   "href": "/docs/sdbql/functions/sum_if",
+   "summary": "Adds up value over the rows of a group where a condition is truthy.",
+   "summary_html": "Adds up <code>value</code> over the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "DEC_SUM",
+   "href": "/docs/sdbql/functions/dec_sum",
+   "summary": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+   "summary_html": "Adds up decimals written as text, exactly: the members of an array or the rows of a group."
+  },
+  {
+   "name": "CUMULATIVE_SUM",
+   "href": "/docs/sdbql/functions/cumulative_sum",
+   "summary": "Returns the running total of a series: at each point, the sum of every value up to it.",
+   "summary_html": "Returns the running total of a series: at each point, the sum of every value up to it."
+  }
+ ],
+ "prev": {
+  "name": "STDDEV_SAMPLE",
+  "href": "/docs/sdbql/functions/stddev_sample"
+ },
+ "next": {
+  "name": "T_TEST",
+  "href": "/docs/sdbql/functions/t_test"
+ }
+}

@@ -1,0 +1,140 @@
+name = "FULLTEXT"
+category = "search"
+signatures = ["FULLTEXT(collection, field, query, distance?)", "FULLTEXT(collection, field, query, options?)"]
+summary = "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+see_also = ["SEARCH_INDEX", "BM25", "SNIPPET", "HIGHLIGHT", "HYBRID_SEARCH"]
+
+description = '''
+Looks up the words of `query` in the fulltext index on `field` of `collection`, and returns an array of hits, best first. Each hit is an object:
+
+| Key | Holds |
+|-----|-------|
+| `doc` | The whole document. |
+| `score` | Its BM25 relevance to the query. |
+| `matched` | The query words found in the document; a near-miss counts for the word it stands in for. |
+| `field` | The indexed field that scored. |
+| `spans` | `[[start, end], …]`: where the matching words are in that field, in characters, `end` excluded. |
+
+Words are split on anything that is not a letter or a digit and lowercased; there is no stemming, so `empire` does not find `empires`, and accents count unless the index was created with `fold_accents`. Words shorter than the index's minimum length (3 by default) are left out of the query. A document is a candidate only when it holds at least one query word exactly. Among the candidates, a word within `distance` edits of a query word counts as half an occurrence: no edit for query words of up to 2 letters, 1 edit up to 5 letters, 2 beyond. So a typo raises the score of a document that already matched, but a query made only of a typo finds nothing.
+
+The score is BM25: a word weighs more the fewer documents hold it, repeating it helps less and less, and a long field scores lower than a short one with the same matches. Scores rank the hits of one query; they are not on a fixed scale and are not comparable from one query to another. `{phrase: n}` keeps only the documents where the query words appear in that order, with at most `n` other words inside the match.
+
+Use `FULLTEXT` as the source of a [[for]] loop to rank documents by text relevance. [[SEARCH_INDEX]] is the same search with no fuzzy matching and no phrase. [[BM25]] scores a field you already have, without an index. [[HYBRID_SEARCH]] fuses this ranking with a vector search; see [Hybrid search](/docs/hybrid-search).
+'''
+
+notes = '''
+- `field` needs a fulltext index. On a field without one, or a collection with none, the result is `[]`, not an error.
+- A collection that does not exist fails the query. `collection`, `field` and `query` must be strings: `null` for `query` fails with `FULLTEXT: query must be a string`.
+- `limit` defaults to 100 and is capped at 10,000. An unknown option fails with `FULLTEXT: unknown option 'foo' (expected distance, limit, phrase)`.
+- Common words need no stop-word list: a word in most documents has a weight close to zero.
+- The `phrase` option reads the index, and is not the [[PHRASE]] function, which compares two texts in memory.
+- Rows hidden from the caller by a row policy are left out of the hits.
+- The hit holds the whole document, `_rev` and timestamps included: project the fields you need in `RETURN`.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The name of the collection to search."
+
+[[params]]
+name = "field"
+type = "string"
+desc = "The field that holds the fulltext index, such as `\"description\"`."
+
+[[params]]
+name = "query"
+type = "string"
+desc = "The words to look for, in any order."
+
+[[params]]
+name = "distance"
+type = "number"
+optional = true
+default = "2"
+desc = "The most edits at which a word of a candidate still counts as a near-miss of a query word. `0` asks for the exact words."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`distance` as above; `limit`, the most hits to return (default 100); `phrase`, the most extra words allowed inside an ordered match (`0`: the words are next to each other)."
+
+[returns]
+type = "array"
+desc = "The hits `{doc, score, matched, field, spans}`, highest score first. An empty array when nothing matches or the field has no fulltext index."
+
+[[examples]]
+title = "Rank books by two words"
+text = "The sample `books` collection has a fulltext index on `description`. SPQR holds both words; Sapiens holds `history` and `empires`, which counts as a near-miss of `empire`."
+query = '''
+FOR h IN FULLTEXT("books", "description", "empire history")
+  RETURN { title: h.doc.title, score: ROUND(h.score, 3), matched: h.matched }
+'''
+result = '''
+[
+  {"matched": ["empire", "history"], "score": 2.583, "title": "SPQR"},
+  {"matched": ["empire", "history"], "score": 2.05, "title": "Sapiens"},
+  {"matched": ["empire"], "score": 1.237, "title": "Foundation"}
+]
+'''
+
+[[examples]]
+title = "Exact words only"
+text = "With a distance of `0`, `empires` no longer stands in for `empire` and Sapiens scores on `history` alone. And the query `empires` finds Sapiens alone: SPQR and Foundation hold no exact word of it, so they are not even candidates for a near-miss."
+query = '''
+LET exact = (
+  FOR h IN FULLTEXT("books", "description", "empire history", 0)
+    RETURN { title: h.doc.title, score: ROUND(h.score, 3), matched: h.matched }
+)
+LET plural = (FOR h IN FULLTEXT("books", "description", "empires") RETURN h.doc.title)
+RETURN { exact, plural }
+'''
+result = '''
+{
+  "exact": [
+    {
+      "matched": ["empire", "history"],
+      "score": 2.583,
+      "title": "SPQR"
+    },
+    {"matched": ["history"], "score": 1.263, "title": "Sapiens"},
+    {"matched": ["empire"], "score": 1.237, "title": "Foundation"}
+  ],
+  "plural": ["Sapiens"]
+}
+'''
+
+[[examples]]
+title = "Words in this order, next to each other"
+text = "`phrase: 0` keeps a document only when it says *galactic empire*. The spans point at that occurrence, so [[SNIPPET]] can quote it."
+query = '''
+FOR h IN FULLTEXT("books", "description", "galactic empire", { phrase: 0, limit: 5 })
+  RETURN { title: h.doc.title, spans: h.spans, passage: SNIPPET(h, 30) }
+'''
+result = '''
+[
+  {
+    "passage": "…the fall of a galactic empire…",
+    "spans": [[39, 47], [48, 54]],
+    "title": "Foundation"
+  }
+]
+'''
+
+[[examples]]
+title = "A field without a fulltext index"
+text = "`title` has no fulltext index: the search finds nothing, even though a title says Dune."
+query = '''
+RETURN FULLTEXT("books", "title", "dune")
+'''
+result = '''
+[]
+'''
+
+[[examples]]
+title = "An option it does not know"
+query = '''
+RETURN FULLTEXT("books", "description", "empire", { top: 3 })
+'''
+error = "Query execution error: FULLTEXT: unknown option 'top' (expected distance, limit, phrase)"

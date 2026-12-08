@@ -1,0 +1,82 @@
+name = "RANDOM_TOKEN"
+category = "id"
+signature = "RANDOM_TOKEN(length)"
+summary = "Returns a random string of `length` letters and digits, for codes, tokens and temporary passwords."
+since = "1.0.0"
+see_also = ["NANOID", "UUID", "SHA256", "RANDOM"]
+
+description = '''
+Returns `length` characters drawn at random from the 62 letters and digits `A–Z a–z 0–9`, with no symbols. Each character carries about 5.95 bits, so 22 characters give some 130 bits, more than a [[UUID]].
+
+Use it for an API key, an e-mail confirmation code, a password-reset token, a temporary password: anywhere a value must be hard to guess and survive being copied, typed, or put in a URL with no escaping. Store the [[SHA256]] of a token rather than the token itself, so that a leak of the database does not leak working tokens.
+
+[[NANOID]] does the same with a 64-character alphabet that includes `_` and `-`, and a default length.
+'''
+
+notes = '''
+- `length` is required. `null` gives `null`.
+- `length` is cut to a whole number: `2.7` gives 2 characters. `0` or a negative number gives `""`. Text such as `"5"` and booleans count as `0` and also give `""`, without an error.
+- The longest token is 4096 characters; more fails with `RANDOM_TOKEN: n must be <= 4096`.
+- The query cache does not know the result is random. Over the HTTP API, `RETURN RANDOM_TOKEN(32)` sent twice with the default settings answers the same token twice, the second time with `"cached": true`. Send `"cache": false` with every query that makes a token.
+'''
+
+[[params]]
+name = "length"
+type = "number"
+desc = "How many characters, from 0 to 4096."
+
+[returns]
+type = "string | null"
+desc = "`length` random letters and digits. `null` when `length` is `null`."
+
+[[examples]]
+title = "A 32-character token"
+volatile = true
+query = '''
+RETURN RANDOM_TOKEN(32)
+'''
+result = '''
+"UDpdaJ0G3BrCba87sGVfKiRZd074iKnn"
+'''
+
+[[examples]]
+title = "Only letters and digits"
+query = '''
+LET t = RANDOM_TOKEN(64)
+RETURN { length: LENGTH(t), alphanumeric: REGEX_TEST(t, "^[A-Za-z0-9]{64}$") }
+'''
+result = '''
+{"alphanumeric": true, "length": 64}
+'''
+
+[[examples]]
+title = "A reset token, and the digest to store"
+text = "The token is sent to the user; only its digest goes into the database."
+query = '''
+FOR c IN customers
+  FILTER c._key == "ada"
+  LET token = RANDOM_TOKEN(24)
+  RETURN { customer: c._key, token_length: LENGTH(token), stored_length: LENGTH(SHA256(token)) }
+'''
+result = '''
+[
+  {"customer": "ada", "stored_length": 64, "token_length": 24}
+]
+'''
+
+[[examples]]
+title = "Edge lengths"
+text = "A fraction is cut; zero, a negative number and text give an empty string; `null` gives `null`."
+query = '''
+RETURN [LENGTH(RANDOM_TOKEN(2.7)), RANDOM_TOKEN(0), RANDOM_TOKEN(-3), RANDOM_TOKEN("5"), RANDOM_TOKEN(null)]
+'''
+result = '''
+[2, "", "", "", null]
+'''
+
+[[examples]]
+title = "Too long"
+query = '''
+RETURN RANDOM_TOKEN(5000)
+'''
+error = "Query execution error: RANDOM_TOKEN: n must be <= 4096"

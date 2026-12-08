@@ -1,0 +1,94 @@
+name = "REPEAT"
+category = "string"
+signature = "REPEAT(text, count, separator?)"
+summary = "Returns a text written `count` times in a row, with an optional separator between the copies."
+see_also = ["PAD_LEFT", "PAD_RIGHT", "CONCAT", "JOIN"]
+
+description = '''
+Writes `text` `count` times, one copy after the other. With `separator`, that text is written between two copies, never before the first or after the last.
+
+Use it to draw a rule or a bar, or to build a list of placeholders. To fill a value up to a given width, [[PAD_LEFT]] and [[PAD_RIGHT]] work out the number of copies for you.
+'''
+
+notes = '''
+- `null` for `text` or `count` gives `null`. A `null` separator means no separator.
+- A `count` of `0` or less gives an empty string. A fraction is cut to its whole part: `2.7` writes two copies.
+- A `count` that is not a number, such as `"3"`, reads as `0`.
+- `text` must be a string: a number fails with `REPEAT: argument 1 must be a string`. A `separator` that is not text is written as text.
+- The result is capped at 1 MiB, counted in bytes: an accented letter weighs two. The size is checked before anything is built.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to repeat."
+
+[[params]]
+name = "count"
+type = "number"
+desc = "How many copies to write."
+
+[[params]]
+name = "separator"
+type = "string"
+optional = true
+desc = "What to write between two copies. Nothing by default."
+
+[returns]
+type = "string | null"
+desc = "The copies in one text. `null` when `text` or `count` is `null`."
+
+[[examples]]
+title = "Write a text three times"
+query = '''
+RETURN REPEAT("ab", 3)
+'''
+result = '''
+"ababab"
+'''
+
+[[examples]]
+title = "A list of placeholders"
+text = "The separator goes between the copies only."
+query = '''
+RETURN CONCAT("(", REPEAT("?", 3, ", "), ")")
+'''
+result = '''
+"(?, ?, ?)"
+'''
+
+[[examples]]
+title = "A bar chart in text"
+text = "One `#` for every two visitors of the Lyon store. The 11:00 reading is missing, so its bar is empty."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "lyon"
+  SORT f.ts
+  RETURN CONCAT(SUBSTRING(f.ts, 11, 5), " ", REPEAT("#", f.visitors / 2))
+'''
+result = '''
+[
+  "09:00 ######",
+  "10:00 #########",
+  "11:00 ",
+  "12:00 ###############",
+  "13:00 #############",
+  "14:00 ###########"
+]
+'''
+
+[[examples]]
+title = "Zero, a negative count, a fraction"
+query = '''
+RETURN [REPEAT("ab", 0), REPEAT("ab", -1), REPEAT("ab", 2.7)]
+'''
+result = '''
+["", "", "abab"]
+'''
+
+[[examples]]
+title = "A result past 1 MiB is refused"
+query = '''
+RETURN REPEAT("x", 2000000)
+'''
+error = "Query execution error: REPEAT: result would be 2000000 bytes (max 1048576)"

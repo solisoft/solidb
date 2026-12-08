@@ -1,0 +1,62 @@
+name = "IS_ARRAY"
+category = "type"
+signature = "IS_ARRAY(value)"
+summary = "Returns true when the value is an array, empty or not."
+aliases = ["IS_LIST"]
+see_also = ["TO_ARRAY", "IS_OBJECT", "IS_EMPTY", "LENGTH", "TYPENAME"]
+
+description = '''
+Returns `true` for any array: `[]`, `[1, 2]`, an array of documents. Every other value gives `false`; text is not an array of characters, and an object is not an array of its values.
+
+Use it before reading a field as a list, when some documents hold a list, others a single value and others `null`. Often you do not need the test at all: [[TO_ARRAY]] makes a list out of any of them, and `FOR t IN TO_ARRAY(doc.tags)` iterates over all three shapes.
+'''
+
+notes = '''
+- An empty array is an array: `IS_ARRAY([])` is `true`. To ask whether it holds something, use [[IS_EMPTY]] or [[LENGTH]].
+- Exactly one argument: `IS_ARRAY()` fails with `IS_ARRAY requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test."
+
+[returns]
+type = "bool"
+desc = "`true` when `value` is an array."
+
+[[examples]]
+title = "Only arrays are arrays"
+query = '''
+RETURN [IS_ARRAY([]), IS_ARRAY([1, 2]), IS_ARRAY("abc"), IS_ARRAY({a: 1}), IS_LIST(null)]
+'''
+result = '''
+[true, true, false, false, false]
+'''
+
+[[examples]]
+title = "Customers whose tags are not a list"
+text = "Farid's document has `tags: null`. Dmitri's has an empty list, which is still a list."
+query = '''
+FOR c IN customers
+  FILTER !IS_ARRAY(c.tags)
+  RETURN {name: c.name, tags: c.tags}
+'''
+result = '''
+[
+  {"name": "Farid Haddad", "tags": null}
+]
+'''
+
+[[examples]]
+title = "Accept one value or a list"
+query = '''
+FOR input IN ["sci-fi", ["history", "science"]]
+  RETURN IS_ARRAY(input) ? input : [input]
+'''
+result = '''
+[
+  ["sci-fi"],
+  ["history", "science"]
+]
+'''

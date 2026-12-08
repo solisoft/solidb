@@ -1,0 +1,163 @@
+{
+ "name": "MIN_BY",
+ "slug": "min_by",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "1.2.2",
+ "summary": "Returns the element of an array with the smallest key, or in a COLLECT the value of the row with the smallest key.",
+ "summary_html": "Returns the element of an array with the smallest key, or in a COLLECT the value of the row with the smallest key.",
+ "signatures": [
+  {
+   "text": "MIN_BY(array, key)",
+   "html": "<span class=\"sg-fn\">MIN_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "MIN_BY(value, by)",
+   "html": "<span class=\"sg-fn\">MIN_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"by\">by</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "Function form: the array to search."
+  },
+  {
+   "name": "key",
+   "type": "lambda | string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Function form: what to compare, as a lambda <code>x -&gt; expression</code> or an attribute path as text."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Aggregate form: the expression to return, read on the row that wins."
+  },
+  {
+   "name": "by",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Aggregate form: the expression that is compared from row to row."
+  }
+ ],
+ "returns": {
+  "type": "any | null",
+  "desc_html": "Function: the whole element with the smallest key. Aggregate: <code>value</code> from the row with the smallest <code>by</code>. <code>null</code> when there is nothing to compare."
+ },
+ "description_html": "<p><code>MIN_BY</code> answers \"which one\", where <a class=\"ref\" href=\"/docs/sdbql/functions/min\"><code>MIN</code></a> answers \"how much\": it returns the cheapest offer, not its price. It is two things under one name, and where the call is written decides which one runs.</p>\n<ul><li><strong>Function</strong>: <code>MIN_BY(array, key)</code> computes a key for each element of <code>array</code> and returns the element whose key is the smallest. <code>key</code> is a lambda, <code>x -&gt; expression</code>, or the path of an attribute as text: <code>\"price\"</code>, <code>\"location.lat\"</code>. See <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</li><li><strong>Aggregate</strong>: in <code>COLLECT … AGGREGATE first = MIN_BY(value, by)</code> it is <a class=\"ref\" href=\"/docs/sdbql/functions/arg_min\"><code>ARG_MIN</code></a>: for each group, <code>value</code> as it reads on the row where <code>by</code> is the smallest. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>Written directly after <code>AGGREGATE name =</code>, the call is the aggregate, and both arguments are expressions evaluated on each row. Anywhere else it is the function, including inside the argument of an aggregate.</p>\n<p>In both forms a <code>null</code> key is skipped, and of two equal keys the earlier element or row wins. <a class=\"ref\" href=\"/docs/sdbql/functions/max_by\"><code>MAX_BY</code></a> is the same function for the largest key.</p>",
+ "notes_html": "<ul><li>An element whose key is <code>null</code>, or whose attribute is missing, is never returned, although <code>null</code> sorts before every other value: <code>MIN_BY([3, null, 1], x -&gt; x)</code> is <code>1</code>. When every key is <code>null</code>, or the array is empty, the result is <code>null</code>.</li><li>Keys of different types are ordered by type before value: any number is smaller than any text. Keep the keys of one type.</li><li>A <code>null</code> array gives <code>null</code> with a path. With a lambda the same call fails: <code>MIN_BY expects an array as first argument, got Null</code>.</li><li>A first argument that is neither <code>null</code> nor an array fails with <code>MIN_BY: the first argument must be an array</code>; a key that is neither text nor a lambda with <code>MIN_BY: second argument must be an attribute path or a lambda</code>.</li><li>After <code>AGGREGATE name =</code> a text second argument is not a path: <code>MIN_BY(o.items, \"price\")</code> there compares the text <code>\"price\"</code> from row to row. To use the function on each row of a group, put it inside an aggregate: <code>MIN(MIN_BY(o.items, \"price\").price)</code>.</li><li>In a path, a number between dots is a position in an array: <code>\"items.0.price\"</code>.</li><li>The function arrived in 1.2.2, the aggregate in 3.2.0.</li></ul>",
+ "examples": [
+  {
+   "title": "The shortest word",
+   "text_html": "",
+   "query": "RETURN MIN_BY([\"pear\", \"fig\", \"banana\"], w -> LENGTH(w))",
+   "bind": [],
+   "result": "\"fig\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The cheapest and the dearest line of each order",
+   "text_html": "<p>With a path as text. The result is the whole line, of which the query keeps the <code>sku</code>.</p>",
+   "query": "FOR o IN orders\n  SORT o._key\n  LIMIT 4\n  RETURN {\n    order: o._key,\n    cheapest: MIN_BY(o.items, \"price\").sku,\n    dearest: MAX_BY(o.items, \"price\").sku\n  }",
+   "bind": [],
+   "result": "[\n  {\"cheapest\": \"bookmark\", \"dearest\": \"dune\", \"order\": \"o1\"},\n  {\"cheapest\": \"bookmark\", \"dearest\": \"bookmark\", \"order\": \"o10\"},\n  {\"cheapest\": \"sapiens\", \"dearest\": \"sapiens\", \"order\": \"o2\"},\n  {\"cheapest\": \"hobbit\", \"dearest\": \"gene\", \"order\": \"o3\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The first order of each customer",
+   "text_html": "<p>The aggregate form: the <code>_key</code> of the order whose <code>placed_at</code> is the earliest in the group.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE first_order = MIN_BY(o._key, o.placed_at)\n  SORT customer\n  RETURN { customer, first_order }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"first_order\": \"o1\"},\n  {\"customer\": \"ben\", \"first_order\": \"o3\"},\n  {\"customer\": \"chloe\", \"first_order\": \"o4\"},\n  {\"customer\": \"dmitri\", \"first_order\": \"o6\"},\n  {\"customer\": \"emma\", \"first_order\": \"o7\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A path into a nested object",
+   "text_html": "<p>The southernmost and the northernmost store, by the latitude inside <code>location</code>.</p>",
+   "query": "LET shops = (FOR s IN stores RETURN { name: s.name, location: s.location })\nRETURN {\n  south: MIN_BY(shops, \"location.lat\").name,\n  north: MAX_BY(shops, \"location.lat\").name\n}",
+   "bind": [],
+   "result": "{\"north\": \"Berlin Mitte\", \"south\": \"Madrid Centro\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A null array, with a lambda",
+   "text_html": "<p><code>MIN_BY(null, \"price\")</code> returns <code>null</code>. The lambda form does not.</p>",
+   "query": "RETURN MIN_BY(null, x -> x.price)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MIN_BY expects an array as first argument, got Null",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MAX_BY",
+   "href": "/docs/sdbql/functions/max_by",
+   "summary": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key.",
+   "summary_html": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key."
+  },
+  {
+   "name": "ARG_MIN",
+   "href": "/docs/sdbql/functions/arg_min",
+   "summary": "Returns value from the row of the group where by is the smallest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the smallest."
+  },
+  {
+   "name": "MIN",
+   "href": "/docs/sdbql/functions/min",
+   "summary": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers."
+  },
+  {
+   "name": "TOP_K",
+   "href": "/docs/sdbql/functions/top_k",
+   "summary": "Returns the k largest items of an array, or the k smallest, in order.",
+   "summary_html": "Returns the <code>k</code> largest items of an array, or the <code>k</code> smallest, in order."
+  },
+  {
+   "name": "SORT_BY",
+   "href": "/docs/sdbql/functions/sort_by",
+   "summary": "Returns the elements of an array sorted by a key computed for each of them.",
+   "summary_html": "Returns the elements of an array sorted by a key computed for each of them."
+  }
+ ],
+ "prev": {
+  "name": "MAX_BY",
+  "href": "/docs/sdbql/functions/max_by"
+ },
+ "next": {
+  "name": "NONE",
+  "href": "/docs/sdbql/functions/none"
+ }
+}

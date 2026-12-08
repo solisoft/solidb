@@ -1,0 +1,82 @@
+name = "MINHASH_COUNT"
+category = "matching"
+signature = "MINHASH_COUNT(error?)"
+summary = "Returns how many hashes a MinHash signature needs for its similarity estimate to stay within a given error."
+since = "1.0.0"
+see_also = ["MINHASH", "MINHASH_ERROR", "JACCARD"]
+
+description = '''
+Returns the number of hashes to ask [[MINHASH]] for, so that the [[JACCARD|Jaccard index]] estimated from two signatures is expected to fall within `error` of the exact one. The answer is 1 / `error`², rounded up: 400 hashes for an error of 0.05.
+
+It is the inverse of [[MINHASH_ERROR]]. Halving the error takes four times as many hashes, so pick the largest error the use can live with: at 0.1, a pair estimated at 0.8 is still well apart from a pair estimated at 0.3.
+
+[[MINHASH]] holds 1024 hashes at most, which is an error of 0.03125. For a smaller error this function still answers the number the formula gives, and [[MINHASH]] cuts it down to 1024 without saying so.
+'''
+
+notes = '''
+- With no argument, `null` or a value that is not a number (the string `"0.1"` included), the error is taken as `0.05` and the answer is `400`.
+- An error of 0 or less gives `1`. So does an error of 1 or more.
+- The function is plain arithmetic: it reads no signature and no data.
+'''
+
+[[params]]
+name = "error"
+type = "number"
+optional = true
+default = "0.05"
+desc = "The expected error to stay within, between 0 and 1. `0.05` means the estimate is expected within 0.05 of the exact index."
+
+[returns]
+type = "number"
+desc = "The number of hashes, a whole number of 1 or more. Never `null`."
+
+[[examples]]
+title = "Hashes needed for an error of 0.05"
+query = '''
+RETURN MINHASH_COUNT(0.05)
+'''
+result = '''
+400
+'''
+
+[[examples]]
+title = "What precision costs"
+text = "The last row is more than [[MINHASH]] can hold: its limit of 1024 hashes is the row above."
+query = '''
+FOR error IN [0.25, 0.1, 0.05, 0.03125, 0.01]
+  RETURN { error, hashes: MINHASH_COUNT(error) }
+'''
+result = '''
+[
+  {"error": 0.25, "hashes": 16},
+  {"error": 0.1, "hashes": 100},
+  {"error": 0.05, "hashes": 400},
+  {"error": 0.03125, "hashes": 1024},
+  {"error": 0.01, "hashes": 10000}
+]
+'''
+
+[[examples]]
+title = "Size a signature from the error you accept"
+text = "An error of 0.1 gives signatures of 100 hashes. Asking for 0.01 gives 1024, the most [[MINHASH]] returns."
+query = '''
+LET n = MINHASH_COUNT(0.1)
+RETURN {
+  hashes: n,
+  signature_length: LENGTH(MINHASH(1..50, n)),
+  capped: LENGTH(MINHASH(1..50, MINHASH_COUNT(0.01)))
+}
+'''
+result = '''
+{"capped": 1024, "hashes": 100, "signature_length": 100}
+'''
+
+[[examples]]
+title = "No argument, and arguments that are not an error"
+text = "Nothing, `null` and a string fall back to 0.05. An error of 0, or above 1, gives one hash."
+query = '''
+RETURN [MINHASH_COUNT(), MINHASH_COUNT(null), MINHASH_COUNT("0.1"), MINHASH_COUNT(0), MINHASH_COUNT(2)]
+'''
+result = '''
+[400, 400, 400, 1, 1]
+'''

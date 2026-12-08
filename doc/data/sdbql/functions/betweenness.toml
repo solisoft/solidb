@@ -1,0 +1,119 @@
+name = "BETWEENNESS"
+category = "graph"
+signature = "BETWEENNESS(edge_collection, options?)"
+summary = "Scores each vertex of an edge collection by betweenness centrality: how many shortest paths between two other vertices pass through it."
+see_also = ["CLOSENESS", "PAGERANK", "DEGREE_CENTRALITY", "CONNECTED_COMPONENTS", "TRIANGLE_COUNT", "DOCUMENT"]
+
+description = '''
+Reads every edge of `edge_collection`, finds the shortest paths between its vertices, and returns `[{node, score}, …]`, highest score first, equal scores in the order of `node`. The score of a vertex is the number of pairs of other vertices whose shortest path passes through it. When several paths between two vertices are equally short, each counts for its share: a vertex on one of two such paths gets one half. The length of a path is its number of edges; a `weight` field on an edge is not read.
+
+By default a path follows the edges from `_from` to `_to`, and the way from one vertex to another is counted apart from the way back. With `directed: false` an edge is walked both ways and a pair of vertices counts once. `normalized: true` divides each score by the number of pairs a vertex could stand between, `(n - 1) * (n - 2)` for `n` vertices, half that with `directed: false`: the score then goes from 0 to 1 and can be compared between graphs of different sizes.
+
+The exact score takes a search from every vertex. On a large graph, `sample: k` searches from `k` vertices only and multiplies what it counts by `n / k`: an estimate, at `k / n` of the work. The `k` vertices are picked by a hash of their ids, which scatters the picks among the vertices whatever the ids look like, numbered ids included. The choice is not random: the same collection gives the same estimate on every call.
+
+A high score marks a broker or a bottleneck: a vertex that many of the shortest routes depend on, even with few edges of its own. [[DEGREE_CENTRALITY]] counts a vertex's edges, [[PAGERANK]] weighs who points to it, and [[CLOSENESS]] measures how near the rest of the graph is. `node` is an id as the edges hold it: read the document with [[DOCUMENT]]. [Graphs](/docs/graphs) covers the rest of the graph features.
+'''
+
+notes = '''
+- `sample` must be at least 1: `{ sample: 0 }` fails with `BETWEENNESS: option 'sample' must be at least 1`. A `sample` equal to or above the number of vertices is the exact computation.
+- A sampled score is an estimate, and the fewer the vertices searched from, the further it can be from the exact score: compare the fourth example with the first. It is not bounded as the exact score is: on the sample data `{ sample: 1, normalized: true }` gives Ada 1.2.
+- The work is counted as the vertices searched from × (vertices + edges), an edge counting twice with `directed: false`, and a call may not exceed 2,000,000,000. Past that it fails before searching, and the message gives the largest `sample` that fits: `BETWEENNESS: counting the paths from 40006 nodes of a graph of 40006 nodes and 40007 edges is too much work: pass {sample: n}, 24995 at most here`.
+- Options are checked strictly. An unknown key fails, as the last example shows. So does a value of the wrong type (`BETWEENNESS: option 'directed' must be a boolean`, `BETWEENNESS: option 'sample' must be a non-negative integer`) and an `options` argument that is not an object (`BETWEENNESS: options must be an object`). `null`, as `options` or as the value of an option, means the default.
+- `limit` shortens the result, not the work: every vertex is scored first. Without `limit` every vertex is returned, where [[PAGERANK]] stops at 100 by default.
+- An edge from a vertex to itself is ignored, and several edges from one vertex to the same other count as one: repeating an edge does not add shortest paths.
+- Only ids that appear in an edge are scored, whether or not a document has them. A vertex that no shortest path passes through is listed with a score of 0.
+- `node` is the id as the edge holds it. When edges hold the short form, as the sample data does, it differs from a document's stored `_id`, which has the database in front (`bookshop:customers/ada`): `FILTER c._id == row.node` matches nothing. [[DOCUMENT]] accepts both forms.
+- The whole edge collection is read on every call, within the query's row ceiling. Inside a [[for]] loop the call runs again for every row: compute it once with [[let]] before the loop.
+- A first argument that is not a string fails with `BETWEENNESS: edge_collection must be string`: the edges must be stored, a list of edges is not accepted. A collection that does not exist fails with a not-found error (HTTP 404) whose message is the collection's name. A collection whose documents have no `_from` and `_to` gives `[]`.
+'''
+
+[[params]]
+name = "edge_collection"
+type = "string"
+desc = "The name of the edge collection whose edges form the graph."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`directed` (`true`): follow each edge from `_from` to `_to`; `false` walks it both ways. `normalized` (`false`): divide by the number of pairs, for a score from 0 to 1. `sample`: search from that many vertices only, at least 1; every vertex by default. `limit`: how many vertices to return; all of them by default."
+
+[returns]
+type = "array"
+desc = "Objects `{node, score}`, one per vertex, highest score first, then by `node`, at most `limit` of them. `[]` for a collection without edges."
+
+[[examples]]
+title = "Who the shortest paths pass through"
+text = "Following who follows whom, nine shortest paths between two other customers pass through Ada and six through Chloé. Dmitri follows no one, so no path passes through him."
+query = '''
+RETURN BETWEENNESS("follows")
+'''
+result = '''
+[
+  {"node": "customers/ada", "score": 9.0},
+  {"node": "customers/chloe", "score": 6.0},
+  {"node": "customers/emma", "score": 4.0},
+  {"node": "customers/farid", "score": 4.0},
+  {"node": "customers/ben", "score": 2.0},
+  {"node": "customers/dmitri", "score": 0.0}
+]
+'''
+
+[[examples]]
+title = "Ignore direction, score from 0 to 1"
+text = "Read as links that work both ways, the graph gives each customer 10 pairs of others to stand between. Ada and Chloé each stand between 6 of them, and Farid between 4: he is all that links Dmitri to the rest."
+query = '''
+RETURN BETWEENNESS("follows", { directed: false, normalized: true, limit: 3 })
+'''
+result = '''
+[
+  {"node": "customers/ada", "score": 0.6},
+  {"node": "customers/chloe", "score": 0.6},
+  {"node": "customers/farid", "score": 0.4}
+]
+'''
+
+[[examples]]
+title = "The brokers, by name"
+text = "Compute once before the loop, then read each customer."
+query = '''
+LET scores = BETWEENNESS("follows")
+FOR s IN scores
+  FILTER s.score > 0
+  LET c = DOCUMENT(s.node)
+  RETURN { name: c.name, city: c.city, score: s.score }
+'''
+result = '''
+[
+  {"city": "Lyon", "name": "Ada Morel", "score": 9.0},
+  {"city": "Paris", "name": "Chloé Lefèvre", "score": 6.0},
+  {"city": "Berlin", "name": "Emma Schmidt", "score": 4.0},
+  {"city": "Paris", "name": "Farid Haddad", "score": 4.0},
+  {"city": "Berlin", "name": "Ben Okafor", "score": 2.0}
+]
+'''
+
+[[examples]]
+title = "An estimate from a sample"
+text = "Paths are counted from three of the six customers and the counts doubled. On so small a graph the estimate is rough: Ada gets 18 where the exact score is 9, and Emma 8 for 4. The order of the six is unchanged."
+query = '''
+RETURN BETWEENNESS("follows", { sample: 3 })
+'''
+result = '''
+[
+  {"node": "customers/ada", "score": 18.0},
+  {"node": "customers/chloe", "score": 8.0},
+  {"node": "customers/emma", "score": 8.0},
+  {"node": "customers/farid", "score": 6.0},
+  {"node": "customers/ben", "score": 2.0},
+  {"node": "customers/dmitri", "score": 0.0}
+]
+'''
+
+[[examples]]
+title = "Edge weights are not an option"
+text = "Every edge is one step. [[PAGERANK]] reads a `weight` field; this function has no such option."
+query = '''
+RETURN BETWEENNESS("follows", { weight: "since" })
+'''
+error = "BETWEENNESS: unknown option 'weight'"

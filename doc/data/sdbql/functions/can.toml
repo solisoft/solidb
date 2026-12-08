@@ -1,0 +1,89 @@
+name = "CAN"
+category = "database"
+signature = "CAN(action?, doc?)"
+summary = "Tells whether the user running the query may read, write or administer, and, given a document, whether its owner or access list lets them."
+see_also = ["CURRENT_USER", "CURRENT_ROLES", "ROW_POLICY"]
+
+description = '''
+Checks two things in turn and returns `true` only when both pass.
+
+1. **The role.** `action` is `"read"`, `"write"` or `"admin"`, in any case. `"admin"` needs the admin permission; `"write"` needs write or admin; `"read"`, and any other action, needs any of the three. Without `doc`, this is the answer.
+2. **The document.** Given `doc`, the user passes when they are its owner: the document's `owner` or `_owner` field is their user name. Otherwise, when the document has an `_acl` object, the list under the action's name (or under `"*"` when there is none) must hold the user's name, one of their roles, or `"*"`. A document with no `_acl`, or none for this action, lets anyone with the role through.
+
+```sdbql
+{ owner: "ada", _acl: { read: ["viewer", "ben"], write: ["editor"] } }
+```
+
+`CAN` decides nothing by itself: it is a value your query tests. Use it to filter documents by their access lists (`FILTER CAN("read", d)`), or to show a button only to who may use it. To hide rows from users whatever query they write, declare a [[ROW_POLICY]] on the collection; users and roles are described in [Security](/docs/security#users-roles).
+'''
+
+notes = '''
+- With no user (a query run with no principal), the answer is `false`.
+- The admin role passes step 1, not step 2: an administrator who is neither the owner nor in the `_acl` list gets `false`. The answers on this page come from the docs server, where queries run as `admin`.
+- An `action` that is not text is read as `"read"`. A `doc` that is not an object, or `null`, skips step 2.
+- The owner check comes first: the owner passes even when the `_acl` list leaves them out.
+- A query that calls `CAN` is never served from the query cache.
+'''
+
+[[params]]
+name = "action"
+type = "string"
+optional = true
+default = '"read"'
+desc = "`\"read\"`, `\"write\"` or `\"admin\"`. Also the key read in the document's `_acl`."
+
+[[params]]
+name = "doc"
+type = "object"
+optional = true
+desc = "A document whose `owner`, `_owner` and `_acl` fields are checked."
+
+[returns]
+type = "boolean"
+desc = "`true` when the user's role allows `action` and, given `doc`, the owner or access list lets them through."
+
+[[examples]]
+title = "What may I do"
+query = '''
+RETURN { read: CAN("read"), write: CAN("write"), admin: CAN("admin") }
+'''
+result = '''
+{"admin": true, "read": true, "write": true}
+'''
+
+[[examples]]
+title = "Documents with access lists"
+text = "The first document names `admin` as its owner, the second lets every user read it, the third only the `editor` role. Even an administrator is held to the list."
+query = '''
+LET docs = [
+  { title: "roadmap", owner: "admin", _acl: { read: ["ben"] } },
+  { title: "price list", _acl: { "*": ["*"] } },
+  { title: "payroll", _acl: { read: ["editor"] } },
+  { title: "readme" }
+]
+FOR d IN docs
+  RETURN { title: d.title, readable: CAN("read", d) }
+'''
+result = '''
+[
+  {"readable": true, "title": "roadmap"},
+  {"readable": true, "title": "price list"},
+  {"readable": false, "title": "payroll"},
+  {"readable": true, "title": "readme"}
+]
+'''
+
+[[examples]]
+title = "Keep what the user may change"
+query = '''
+LET docs = [
+  { title: "draft", _acl: { write: ["admin", "editor"] } },
+  { title: "published", _acl: { write: ["editor"] } }
+]
+FOR d IN docs
+  FILTER CAN("write", d)
+  RETURN d.title
+'''
+result = '''
+["draft"]
+'''

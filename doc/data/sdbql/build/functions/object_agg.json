@@ -1,0 +1,127 @@
+{
+ "name": "OBJECT_AGG",
+ "slug": "object_agg",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.3.0",
+ "summary": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another.",
+ "summary_html": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another.",
+ "signatures": [
+  {
+   "text": "OBJECT_AGG(key, value)",
+   "html": "<span class=\"sg-fn\">OBJECT_AGG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "key",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The attribute name, read on each row. Written as text; <code>null</code> skips the row."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The attribute value, read on the same row."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "One attribute per distinct key of the group. <code>{}</code> when every key is <code>null</code>."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE m = OBJECT_AGG(key, value)</code>, reads <code>key</code> and <code>value</code> on each row of the group and returns the object <code>{ [key]: value, … }</code>. It saves the detour through an array of pairs and a conversion: a lookup table per group in one step.</p>\n<p>A key is written as text: <code>2</code> becomes <code>\"2\"</code>, <code>true</code> becomes <code>\"true\"</code>, an array becomes its JSON text. A row whose key is <code>null</code> is skipped. When two rows have the same key, the later row's value wins, in the order the rows reach <code>COLLECT</code>. The value is taken as it is, <code>null</code> included.</p>\n<p>A group with no key that is not <code>null</code> gives <code>{}</code>. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>OBJECT_AGG</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: OBJECT_AGG</code>, and there is no window form. To build an object from two arrays, use <a class=\"ref\" href=\"/docs/sdbql/functions/zip\"><code>ZIP</code></a>.</li><li>It takes exactly two arguments: <code>OBJECT_AGG(o.status)</code> is refused with <code>The aggregate OBJECT_AGG takes two arguments</code>. Both are read on every row.</li><li>It takes no <code>ORDER BY</code>. Which row wins a repeated key follows the order rows reach <code>COLLECT</code>; to choose it, loop over a sorted subquery.</li><li>The attributes of the result are listed in key order, as in every object SoliDB returns, not in row order.</li><li>Unlike PostgreSQL's <code>json_object_agg</code>, a <code>null</code> key is skipped rather than an error.</li></ul>",
+ "examples": [
+  {
+   "title": "Each customer's orders, by order key",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE totals = OBJECT_AGG(o._key, o.total)\n  SORT customer\n  LIMIT 3\n  RETURN { customer, totals }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"totals\": {\"o1\": 32.3, \"o2\": 14.0, \"o9\": 0.1}},\n  {\"customer\": \"ben\", \"totals\": {\"o10\": 0.2, \"o3\": 21.4}},\n  {\"customer\": \"chloe\", \"totals\": {\"o4\": 16.5, \"o5\": 47.6}}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A lookup table of countries",
+   "text_html": "<p>With no group key, one object for the whole collection. Two French customers share the key <code>FR</code>: the later row's city stays.</p>",
+   "query": "FOR c IN customers\n  COLLECT AGGREGATE cities = OBJECT_AGG(c.country, c.city)\n  RETURN cities",
+   "bind": [],
+   "result": "[\n  {\"DE\": \"Berlin\", \"ES\": \"Madrid\", \"FR\": \"Paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Keys that are not text, a null key, a repeated key",
+   "text_html": "",
+   "query": "FOR r IN [\n  { k: \"a\", v: 1 }, { k: \"b\", v: 2 }, { k: \"a\", v: 3 },\n  { k: null, v: 4 }, { k: 2, v: 5 }, { k: true, v: 6 }\n]\n  COLLECT AGGREGATE m = OBJECT_AGG(r.k, r.v)\n  RETURN m",
+   "bind": [],
+   "result": "[\n  {\"2\": 5, \"a\": 3, \"b\": 2, \"true\": 6}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Two arguments, always",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE m = OBJECT_AGG(o._key)\n  RETURN m",
+   "bind": [],
+   "result": "",
+   "error": "The aggregate OBJECT_AGG takes two arguments",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ARRAY_AGG",
+   "href": "/docs/sdbql/functions/array_agg",
+   "summary": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY.",
+   "summary_html": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY."
+  },
+  {
+   "name": "ZIP",
+   "href": "/docs/sdbql/functions/zip",
+   "summary": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values.",
+   "summary_html": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  },
+  {
+   "name": "STRING_AGG",
+   "href": "/docs/sdbql/functions/string_agg",
+   "summary": "Joins the values of a group into one text, with a separator, in row order or in the order of its own ORDER BY.",
+   "summary_html": "Joins the values of a group into one text, with a separator, in row order or in the order of its own ORDER BY."
+  }
+ ],
+ "prev": {
+  "name": "MIN_IF",
+  "href": "/docs/sdbql/functions/min_if"
+ },
+ "next": {
+  "name": "STRING_AGG",
+  "href": "/docs/sdbql/functions/string_agg"
+ }
+}

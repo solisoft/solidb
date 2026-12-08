@@ -1,0 +1,98 @@
+name = "IF"
+category = "logic"
+signature = "IF(condition, then, otherwise)"
+summary = "Returns `then` when the condition is true and `otherwise` when it is not, evaluating only the branch it returns."
+see_also = ["COALESCE", "NULLIF", "TO_BOOL", "ASSERT", "TRY"]
+
+description = '''
+Reads `condition` with the same rule as [[filter]]: `null`, `false`, `0` and `""` are false, everything else is true, `[]`, `{}` and `"0"` included. See [[TO_BOOL]] for the whole table. When it is true, `IF` returns `then`; otherwise it returns `otherwise`.
+
+Only the branch that is returned is evaluated. The other one never runs, so it can hold a lookup that would be wasted, a division that would fail, or an [[ASSERT]] that would stop the query.
+
+`IF(c, a, b)` and the operator `c ? a : b` ([[operators]]) behave alike: same truthiness rule, same lazy branches. Pick whichever reads better; the operator nests without parentheses, `IF` stands out in a long expression. To fall back from `null` only, [[COALESCE]] or `??` say it more directly than `IF(x != null, x, d)`.
+'''
+
+notes = '''
+- Exactly three arguments: `IF(c, a)` fails with `IF requires 3 arguments: condition, true_value, false_value`. There is no default for `otherwise`; write `null`.
+- Called through [[CALL]] or [[APPLY]], the condition is read differently: only `false` and `null` are false there, so `CALL("IF", 0, "a", "b")` returns `"a"` where `IF(0, "a", "b")` returns `"b"`. Both branches are then evaluated, as for any argument of `CALL`.
+- MySQL's `IF` reads `0` as false too; SQL's `CASE WHEN` is the standard form of the same choice.
+'''
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Read as a boolean: `null`, `false`, `0` and `\"\"` are false."
+
+[[params]]
+name = "then"
+type = "any"
+desc = "Returned, and evaluated, when `condition` is true."
+
+[[params]]
+name = "otherwise"
+type = "any"
+desc = "Returned, and evaluated, when `condition` is false."
+
+[returns]
+type = "any"
+desc = "`then` or `otherwise`, whichever the condition chose, as it is."
+
+[[examples]]
+title = "Count only paid orders"
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE paid = SUM(IF(o.status == "paid", o.total, 0)), all = SUM(o.total)
+  RETURN {paid, all}
+'''
+result = '''
+[
+  {"all": 176.3, "paid": 127.39999999999999}
+]
+'''
+
+[[examples]]
+title = "The condition is read like FILTER reads it"
+text = "`0` and `\"\"` are false; `[]`, `{}` and `\"0\"` are true."
+query = '''
+FOR v IN [true, 1, 0, "", "0", [], {}, null]
+  RETURN IF(v, "yes", "no")
+'''
+result = '''
+["yes", "yes", "no", "no", "yes", "yes", "yes", "no"]
+'''
+
+[[examples]]
+title = "The first tag, or a placeholder"
+text = "`LENGTH` of an empty or missing list is `0`, which is false."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN {customer: c._key, first_tag: IF(LENGTH(c.tags), c.tags[0], "none")}
+'''
+result = '''
+[
+  {"customer": "ada", "first_tag": "vip"},
+  {"customer": "ben", "first_tag": "newsletter"},
+  {"customer": "chloe", "first_tag": "vip"},
+  {"customer": "dmitri", "first_tag": "none"},
+  {"customer": "emma", "first_tag": "newsletter"},
+  {"customer": "farid", "first_tag": "none"}
+]
+'''
+
+[[examples]]
+title = "The branch not taken never runs"
+text = "The `ASSERT` would stop the query if it were evaluated."
+query = '''
+RETURN IF(1 > 0, "fine", ASSERT(false, "never evaluated"))
+'''
+result = '''
+"fine"
+'''
+
+[[examples]]
+title = "Three arguments, always"
+query = '''
+RETURN IF(true, "yes")
+'''
+error = "Query execution error: IF requires 3 arguments: condition, true_value, false_value"

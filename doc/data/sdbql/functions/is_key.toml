@@ -1,0 +1,89 @@
+name = "IS_KEY"
+category = "object"
+signature = "IS_KEY(value)"
+summary = "Tells whether a value is text that is safe to use as a document key."
+since = "1.0.0"
+see_also = ["PARSE_KEY", "DOCUMENT", "IS_STRING", "IS_UUID", "SLUGIFY"]
+
+description = '''
+Returns `true` when `value` is a string of 1 to 254 characters made only of ASCII letters, digits and the four signs `_`, `-`, `:` and `.`. Anything else is `false`: text with a space, a `/` or an accented letter, an empty string, and every value that is not text.
+
+It checks the spelling only. It does not look for a document, and `true` does not mean the key is in use or free.
+
+The rule is stricter than what the server stores. `INSERT { _key: "gift card" }` succeeds, and so does a key with a slash or an accent. `IS_KEY` describes the keys that cause no trouble later: they sit unchanged in a URL, and they cannot be mistaken for an id, which a key holding a `/` can. Use it to check a key that comes from outside before you insert with it.
+'''
+
+notes = '''
+- A number is not a key, even a whole one: `IS_KEY(42)` is `false`. An [[insert]] refuses it too, with `_key must be a string`.
+- `null` gives `false`, not `null`.
+- An id is not a key: `IS_KEY("customers/ada")` is `false` because of the slash. Take the key out with [[PARSE_KEY]] first.
+- Keys the server generates pass the test.
+- The set of signs is narrower than the one AQL's `IS_KEY` accepts, which also allows `@`, `+`, `=` and other punctuation.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test."
+
+[returns]
+type = "boolean"
+desc = "`true` for a well-formed key, `false` for everything else. Never `null`."
+
+[[examples]]
+title = "A well-formed key"
+query = '''
+RETURN IS_KEY("INV-2024_001")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "What passes and what does not"
+query = '''
+FOR k IN ["ada", "user:42", "order 42", "2024/001", "é", ""]
+  RETURN { key: k, ok: IS_KEY(k) }
+'''
+result = '''
+[
+  {"key": "ada", "ok": true},
+  {"key": "user:42", "ok": true},
+  {"key": "order 42", "ok": false},
+  {"key": "2024/001", "ok": false},
+  {"key": "é", "ok": false},
+  {"key": "", "ok": false}
+]
+'''
+
+[[examples]]
+title = "Insert only the rows whose key is well formed"
+text = "The second row would be stored under `gift card`, space included. The filter leaves it out."
+query = '''
+FOR row IN [{ sku: "bookmark-xl" }, { sku: "gift card" }]
+  FILTER IS_KEY(row.sku)
+  INSERT { _key: row.sku, title: row.sku } INTO books
+  RETURN NEW._key
+'''
+result = '''
+["bookmark-xl"]
+'''
+
+[[examples]]
+title = "The server stores keys that IS_KEY refuses"
+query = '''
+INSERT { _key: "gift card", title: "Gift card" } INTO books
+RETURN { stored: NEW._key, is_key: IS_KEY(NEW._key) }
+'''
+result = '''
+{"is_key": false, "stored": "gift card"}
+'''
+
+[[examples]]
+title = "Not text, and an id instead of a key"
+query = '''
+RETURN [IS_KEY(42), IS_KEY(null), IS_KEY("customers/ada"), IS_KEY(PARSE_KEY("customers/ada"))]
+'''
+result = '''
+[false, false, false, true]
+'''

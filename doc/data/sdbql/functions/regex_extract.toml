@@ -1,0 +1,119 @@
+name = "REGEX_EXTRACT"
+category = "string"
+signature = "REGEX_EXTRACT(text, pattern, group?, caseInsensitive?)"
+summary = "Returns the first match of a regular expression in a text, or one capture group of that match."
+since = "3.2.0"
+see_also = ["REGEX_MATCHES", "REGEX_TEST", "REGEX_REPLACE", "SUBSTRING", "SPLIT_PART"]
+
+description = '''
+Returns the part of `text` that the first match of `pattern` covers. With `group`, it returns what one capture group of that match caught instead. A number counts the groups from 1, in the order of their opening parenthesis, and 0 is the whole match. A text names a group written `(?P<name>…)` or `(?<name>…)`.
+
+The answer is `null` when the pattern matches nowhere, and also when it matches but the group took no part in the match, as the second branch of `(a)|(b)` on `"a"`.
+
+Use it to pull one field out of a formatted value: the year of a reference, the domain of an address, the country code of a phone number. For every match instead of the first, use [[REGEX_MATCHES]]; for a yes or no, [[REGEX_TEST]], whose page describes the pattern syntax.
+'''
+
+notes = '''
+- `null` for `text` or `pattern` gives `null`.
+- `text` must be a string: a number fails with `REGEX_EXTRACT: argument 1 must be a string`.
+- A group the pattern does not have is an error whatever the text, not a `null`: `the pattern has no group 2 (it has 1)`, `the pattern has no group named 'year'`.
+- `group` is a whole number from 0, or a name. A negative number, a fraction or a boolean fails with `the group must be a number from 0 or a name`.
+- To ignore case and keep the whole match, pass `null` or `0` as `group`: `REGEX_EXTRACT(text, pattern, null, true)`.
+- In a query string every backslash of the pattern is written twice: `"(\\d+)"`.
+- No look-around, no back-references, and a pattern of 1024 bytes at most: the limits are those of [[REGEX_TEST]]. Patterns are compiled once and cached.
+- Inside a [[filter]] an error does not stop the query: the row is dropped without a word.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to search."
+
+[[params]]
+name = "pattern"
+type = "string"
+desc = "The regular expression, with or without capture groups."
+
+[[params]]
+name = "group"
+type = "number | string"
+optional = true
+default = "0"
+desc = "The capture group to return: its number, from 1, or its name. 0 is the whole match."
+
+[[params]]
+name = "caseInsensitive"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to ignore the difference between upper and lower case."
+
+[returns]
+type = "string | null"
+desc = "The matched text, or the text of the group. `null` when nothing matches, when the group took no part in the match, or when `text` or `pattern` is `null`."
+
+[[examples]]
+title = "The whole match, a numbered group, and no match"
+query = '''
+RETURN [
+  REGEX_EXTRACT("INV-2024-0042", "\\d+"),
+  REGEX_EXTRACT("INV-2024-0042", "INV-(\\d+)-(\\d+)", 2),
+  REGEX_EXTRACT("INV-2024-0042", "[a-z]+")
+]
+'''
+result = '''
+["2024", "0042", null]
+'''
+
+[[examples]]
+title = "The domain of each email address, by a named group"
+text = "Farid has no email: `null` in, `null` out."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, domain: REGEX_EXTRACT(c.email, "@(?P<domain>.+)$", "domain") }
+'''
+result = '''
+[
+  {"domain": "example.com", "name": "Ada Morel"},
+  {"domain": "example.org", "name": "Ben Okafor"},
+  {"domain": "example.com", "name": "Chloé Lefèvre"},
+  {"domain": "example.net", "name": "Dmitri Petrov"},
+  {"domain": "example.org", "name": "Emma Schmidt"},
+  {"domain": null, "name": "Farid Haddad"}
+]
+'''
+
+[[examples]]
+title = "Customers per country calling code"
+text = "The group catches the digits after the plus sign. Numbers written without one, and the missing number, fall under `null`."
+query = '''
+FOR c IN customers
+  COLLECT code = REGEX_EXTRACT(c.phone, "^\\+(\\d+)", 1) WITH COUNT INTO n
+  SORT code
+  RETURN { code, n }
+'''
+result = '''
+[
+  {"code": null, "n": 2},
+  {"code": "33", "n": 2},
+  {"code": "49", "n": 2}
+]
+'''
+
+[[examples]]
+title = "Ignoring case without choosing a group"
+query = '''
+RETURN REGEX_EXTRACT("Ref: inv-77", "INV-\\d+", null, true)
+'''
+result = '''
+"inv-77"
+'''
+
+[[examples]]
+title = "A group the pattern does not have"
+text = "The pattern has one group. Asking for the second fails even though the text would not have matched."
+query = '''
+RETURN REGEX_EXTRACT("nothing here", "(\\d+)", 2)
+'''
+error = "Query execution error: REGEX_EXTRACT: the pattern has no group 2 (it has 1)"

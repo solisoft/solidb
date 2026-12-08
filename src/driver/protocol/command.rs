@@ -869,7 +869,10 @@ impl Command {
             | DeleteScript { .. }
             | CreateTrigger { .. }
             | UpdateTrigger { .. }
-            | DeleteTrigger { .. } => Some(A::Admin),
+            | DeleteTrigger { .. }
+            // Enabling a trigger starts its script running as admin
+            // (card #1286), as the HTTP `…/triggers/{id}/toggle` now is.
+            | ToggleTrigger { .. } => Some(A::Admin),
 
             // Global management commands — Admin (and denied outright for
             // database-scoped API keys since database() is None)
@@ -911,4 +914,36 @@ pub struct TransactionStep {
     /// debit filtered on the balance that matched nothing.
     #[serde(default)]
     pub require_rows: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Command;
+    use crate::server::authorization::PermissionAction;
+
+    /// Card #1286: a trigger runs its script as `_system` with the admin
+    /// role, so every command that creates, changes, removes or enables one
+    /// needs Admin, as installing a script does. Reading them stays a Read.
+    #[test]
+    fn trigger_changes_need_admin_and_reads_need_read() {
+        let db = || "shop".to_string();
+        let id = || "t1".to_string();
+        let toggle = Command::ToggleTrigger {
+            database: db(),
+            trigger_id: id(),
+        };
+        let delete = Command::DeleteTrigger {
+            database: db(),
+            trigger_id: id(),
+        };
+        for command in [toggle, delete] {
+            assert_eq!(
+                command.required_action(),
+                Some(PermissionAction::Admin),
+                "{command:?}"
+            );
+        }
+        let list = Command::ListTriggers { database: db() };
+        assert_eq!(list.required_action(), Some(PermissionAction::Read));
+    }
 }

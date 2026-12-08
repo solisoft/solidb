@@ -1,0 +1,78 @@
+name = "PARSE_COLLECTION"
+category = "object"
+signature = "PARSE_COLLECTION(id)"
+summary = "Returns the collection part of a document id."
+since = "1.0.0"
+see_also = ["PARSE_KEY", "PARSE_IDENTIFIER", "IS_SAME_COLLECTION", "DOCUMENT"]
+
+description = '''
+Returns what stands before the first `/` of an id: `"customers"` for `"customers/ada"`. Given a document instead of text, it reads the document's `_id`. Nothing is looked up, so the collection does not have to exist.
+
+Use it on references that may point to several collections, such as the `_from` and `_to` of an edge, to group or filter by the collection they name.
+
+The `_id` stored on a document has the database in front, `"bookshop:customers/ada"`, and the prefix is not removed: the result is `"bookshop:customers"`. The short ids that edges hold have no prefix.
+'''
+
+notes = '''
+- Text with no `/` has no collection part: the result is `null`.
+- `null`, a number, a boolean, an array, and an object without a `_id` string give `null`. There is no error for a value that is not an id.
+- To get the bare collection name from a stored `_id`, cut the prefix: `LAST(SPLIT(PARSE_COLLECTION(doc._id), ":"))`.
+- It is the `collection` of [[PARSE_IDENTIFIER]]'s result.
+'''
+
+[[params]]
+name = "id"
+type = "string | object | null"
+desc = "A document id, short or with the database in front, or a document, whose `_id` is used."
+
+[returns]
+type = "string | null"
+desc = "The text before the first `/`. `null` when there is no `/` or `id` is not text or a document with a `_id`."
+
+[[examples]]
+title = "The collection of a short id"
+query = '''
+RETURN PARSE_COLLECTION("customers/ada")
+'''
+result = '''
+"customers"
+'''
+
+[[examples]]
+title = "Which collections do the edges point to"
+query = '''
+FOR f IN follows
+  COLLECT target = PARSE_COLLECTION(f._to) WITH COUNT INTO n
+  RETURN { target, n }
+'''
+result = '''
+[
+  {"n": 7, "target": "customers"}
+]
+'''
+
+[[examples]]
+title = "A stored _id keeps its database prefix"
+text = "Cutting at the `:` leaves the bare name."
+query = '''
+FOR c IN customers
+  FILTER c._key == "ada"
+  RETURN {
+    raw: PARSE_COLLECTION(c._id),
+    collection: LAST(SPLIT(PARSE_COLLECTION(c._id), ":"))
+  }
+'''
+result = '''
+[
+  {"collection": "customers", "raw": "bookshop:customers"}
+]
+'''
+
+[[examples]]
+title = "No slash, or not an id"
+query = '''
+RETURN [PARSE_COLLECTION("ada"), PARSE_COLLECTION(42), PARSE_COLLECTION(null)]
+'''
+result = '''
+[null, null, null]
+'''

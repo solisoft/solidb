@@ -1,0 +1,88 @@
+name = "POW"
+category = "numeric"
+signature = "POW(base, exponent)"
+summary = "Raises a number to a power, or returns `null` when the result is not a finite number."
+aliases = ["POWER"]
+see_also = ["SQRT", "CBRT", "EXP", "EXP2", "LOG"]
+
+description = '''
+Returns `base` multiplied by itself `exponent` times: `POW(2, 10)` is `1024`. An integer raised to a whole, non-negative exponent gives an integer; any other case gives a float. The exponent can be negative, which gives the inverse, or a fraction, which gives a root: `POW(2, -1)` is `0.5` and `POW(9, 0.5)` is `3.0`.
+
+When the result is not a finite number the function returns `null`, without an error. That happens on overflow (`POW(10, 400)`), on a negative base with a fractional exponent (`POW(-8, 1 / 3)`) and on zero raised to a negative power.
+
+SDBQL has no power operator. `^` is the bitwise exclusive or, so `2 ^ 10` is `8`, and `**` is a syntax error.
+'''
+
+notes = '''
+- `null` for either argument fails with `POW: argument must be a number`, as do text and booleans. Only a result that is not finite is `null`.
+- An integer result stays an integer up to 2^53 (`POW(2, 53)` is `9007199254740992`); past that it is the nearest float: `POW(2, 64)` is `1.8446744073709552e+19`.
+- A float base stays a float: `POW(2.5, 2)` is `6.25`, `POW(2.0, 2)` is `4.0`.
+- `POW(0, 0)` is `1`.
+- Up to 3.4.0 the result was always a float (`POW(2, 10)` was `1024.0`).
+- For a square or cube root, [[SQRT]] and [[CBRT]] are more exact than a fractional exponent, and `CBRT` accepts negative numbers. For powers of e and of 2, see [[EXP]] and [[EXP2]].
+'''
+
+[[params]]
+name = "base"
+type = "number"
+desc = "The number to raise."
+
+[[params]]
+name = "exponent"
+type = "number"
+desc = "The power. Negative for an inverse, fractional for a root."
+
+[returns]
+type = "number | null"
+desc = "The power: an integer for an integer base and a whole exponent (up to 2^53), a float otherwise. `null` when the result overflows or is not a real number."
+
+[[examples]]
+title = "Whole, negative and fractional exponents"
+query = '''
+RETURN [POW(2, 10), POW(2, -1), POW(9, 0.5), POW(-2, 3)]
+'''
+result = '''
+[1024, 0.5, 3.0, -8]
+'''
+
+[[examples]]
+title = "Prices after three years of a 2 % yearly rise"
+query = '''
+FOR b IN books
+  SORT b.price DESC
+  LIMIT 3
+  RETURN { title: b.title, price: b.price, in_3_years: ROUND(b.price * POW(1.02, 3), 2) }
+'''
+result = '''
+[
+  {"in_3_years": 17.51, "price": 16.5, "title": "SPQR"},
+  {"in_3_years": 14.86, "price": 14.0, "title": "Sapiens"},
+  {"in_3_years": 13.69, "price": 12.9, "title": "Dune"}
+]
+'''
+
+[[examples]]
+title = "A result that is not a finite number is null"
+text = "Overflow, the root of a negative number, a division by zero in disguise. `POW(0, 0)` is 1."
+query = '''
+RETURN [POW(10, 400), POW(-8, 1 / 3), POW(0, -1), POW(0, 0)]
+'''
+result = '''
+[null, null, null, 1]
+'''
+
+[[examples]]
+title = "The ^ operator is not a power"
+query = '''
+RETURN [POW(2, 10), 2 ^ 10]
+'''
+result = '''
+[1024, 8]
+'''
+
+[[examples]]
+title = "A null argument fails the query"
+query = '''
+RETURN POW(2, null)
+'''
+error = "Query execution error: POW: argument must be a number"

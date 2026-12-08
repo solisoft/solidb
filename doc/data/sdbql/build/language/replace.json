@@ -1,0 +1,56 @@
+{
+ "slug": "replace",
+ "title": "REPLACE",
+ "summary": "Replaces a stored document with a new one: the fields not given are gone.",
+ "summary_html": "Replaces a stored document with a new one: the fields not given are gone.",
+ "group": "Writing",
+ "order": 53,
+ "syntax": "REPLACE key [WITH document] IN collection [OPTIONS { … }] [RETURN OLD | NEW]",
+ "html": "<p><code>REPLACE</code> stores <code>document</code> in place of the document that <code>key</code> names. Nothing of the old document is kept, apart from its key and the fields the server manages. Dmitri moves to Lisbon and, because the new document has no <code>tier</code>, loses his:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REPLACE \"dmitri\" WITH { name: \"Dmitri Petrov\", city: \"Lisbon\", country: \"PT\" } IN customers\n  RETURN { city: NEW.city, was: OLD.city, tier: NEW.tier, tier_was: OLD.tier }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">{\"city\": \"Lisbon\", \"tier\": null, \"tier_was\": \"bronze\", \"was\": \"Madrid\"}</code></pre></div>\n<p>What <code>REPLACE</code> shares with the other write statements (<code>OLD</code> and <code>NEW</code>, <code>OPTIONS</code>, the counters, atomicity) is on <a href=\"/docs/sdbql/writes\">How writes work</a>.</p>\n<h2 id=\"next-to-update-what-disappears\">Next to UPDATE: what disappears</h2>\n<p><a href=\"/docs/sdbql/update\">UPDATE</a> merges: the fields given are written, the others stay.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">UPDATE \"dmitri\" WITH { city: \"Lisbon\" } IN customers\n  RETURN UNSET(NEW, \"_id\", \"_rev\", \"_created_at\", \"_updated_at\")</code></pre><pre class=\"ex-r\"><code class=\"language-json\">{\n  \"_key\": \"dmitri\",\n  \"age\": 52,\n  \"city\": \"Lisbon\",\n  \"country\": \"ES\",\n  \"email\": \"dmitri@example.net\",\n  \"joined_at\": \"2024-01-09T08:00:00Z\",\n  \"name\": \"Dmitri Petrov\",\n  \"phone\": null,\n  \"tags\": [],\n  \"tier\": \"bronze\"\n}</code></pre></div>\n<p><code>REPLACE</code> with the same object leaves a document that holds that object and nothing else:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REPLACE \"dmitri\" WITH { city: \"Lisbon\" } IN customers\n  RETURN UNSET(NEW, \"_id\", \"_rev\", \"_created_at\", \"_updated_at\")</code></pre><pre class=\"ex-r\"><code class=\"language-json\">{\"_key\": \"dmitri\", \"city\": \"Lisbon\"}</code></pre></div>\n<p>Use <code>UPDATE</code> to change a few fields. Use <code>REPLACE</code> when the program holds the whole document and what is stored must be exactly that, with no field left over from an earlier version.</p>\n<h2 id=\"what-survives\">What survives</h2>\n<p>The <code>_key</code>, the <code>_id</code> and <code>_created_at</code> are kept. <code>_rev</code> and <code>_updated_at</code> are renewed, as by any write. Values given for these five fields in the new document are dropped, a different <code>_key</code> included: a replacement cannot rename a document.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REPLACE \"ada\" WITH { _key: \"someone-else\", name: \"Ada Morel\" } IN customers\n  RETURN {\n    key: NEW._key,\n    id: NEW._id,\n    created_kept: NEW._created_at == OLD._created_at,\n    updated_later: NEW._updated_at &gt; OLD._updated_at,\n    rev_renewed: NEW._rev != OLD._rev\n  }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">{\n  \"created_kept\": true,\n  \"id\": \"bookshop:customers/ada\",\n  \"key\": \"ada\",\n  \"rev_renewed\": true,\n  \"updated_later\": true\n}</code></pre></div>\n<h2 id=\"without-with-the-document-names-its-key\">Without WITH: the document names its key</h2>\n<p><code>REPLACE document IN collection</code> reads the key from the document's <code>_key</code>. It is the form to use with a whole document held in a <a href=\"/docs/sdbql/bind-variables\">bind variable</a>: <code>REPLACE @doc IN customers</code>.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REPLACE { _key: \"ben\", name: \"Ben Okafor\", tier: \"gold\" } IN customers\n  RETURN UNSET(NEW, \"_id\", \"_rev\", \"_created_at\", \"_updated_at\")</code></pre><pre class=\"ex-r\"><code class=\"language-json\">{\"_key\": \"ben\", \"name\": \"Ben Okafor\", \"tier\": \"gold\"}</code></pre></div>\n<p>As for <code>UPDATE</code>, <code>key</code> is a <code>_key</code> string or an object with a <code>_key</code> field. An object without one is an error, not a search.</p>\n<h2 id=\"in-a-for-rebuilding-documents\">In a FOR: rebuilding documents</h2>\n<p>After a <a href=\"/docs/sdbql/for\">FOR</a>, <code>REPLACE</code> runs once for each row. The new document is an expression: build it from the loop variable to keep only what is wanted.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER c.country == \"FR\"\n  REPLACE c WITH { name: c.name, city: c.city } IN customers\n  SORT NEW.name\n  RETURN UNSET(NEW, \"_id\", \"_rev\", \"_created_at\", \"_updated_at\")</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"_key\": \"ada\", \"city\": \"Lyon\", \"name\": \"Ada Morel\"},\n  {\"_key\": \"chloe\", \"city\": \"Paris\", \"name\": \"Chloé Lefèvre\"},\n  {\"_key\": \"farid\", \"city\": \"Paris\", \"name\": \"Farid Haddad\"}\n]</code></pre></div>\n<p>To drop one field and keep the rest, replace the document with itself minus that field. <a class=\"ref\" href=\"/docs/sdbql/functions/unset\"><code>UNSET</code></a> returns a document without the fields named:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER c.phone == null\n  REPLACE c WITH UNSET(c, \"phone\") IN customers\n  RETURN { name: NEW.name, has_phone: HAS(NEW, \"phone\") }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"has_phone\": false, \"name\": \"Dmitri Petrov\"}\n]</code></pre></div>\n<p><code>UPDATE … OPTIONS { keepNull: false }</code> removes a field as well; see <a href=\"/docs/sdbql/update\">UPDATE</a>.</p>\n<h2 id=\"a-key-that-does-not-exist\">A key that does not exist</h2>\n<p><code>REPLACE</code> never inserts. A key that names no document fails the statement. The message is the key, with the error type <code>DocumentNotFound</code> (HTTP 404):</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REPLACE \"nobody\" WITH { name: \"Nobody\" } IN customers</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">nobody</code></pre></div>\n<p><code>OPTIONS { ignoreErrors: true }</code> skips such a row:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR key IN [\"ben\", \"nobody\"]\n  REPLACE key WITH { name: UPPER(key) } IN customers OPTIONS { ignoreErrors: true }\n  RETURN { key: NEW._key, name: NEW.name }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"key\": \"ben\", \"name\": \"BEN\"}\n]</code></pre></div>\n<p>To store the document whether or not its key exists, use <a href=\"/docs/sdbql/insert\">INSERT</a> with <code>OPTIONS { overwriteMode: \"replace\" }</code>, or the <code>REPLACE</code> form of <a href=\"/docs/sdbql/upsert\">UPSERT</a>.</p>\n<h2 id=\"replacing-an-edge\">Replacing an edge</h2>\n<p><code>_from</code> and <code>_to</code> are fields like the others, so they go too. The new document must give them again:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REPLACE \"f1\" WITH { since: 2020 } IN follows</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Edge document must have a _from field</code></pre></div>\n<h2 id=\"null-and-the-merge-options\">null and the merge options</h2>\n<p>The new document is stored as given. <code>keepNull</code> and <code>mergeObjects</code> are accepted and change nothing, since nothing is merged: a <code>null</code> stays.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">REPLACE \"emma\" WITH { name: \"Emma Schmidt\", phone: null } IN customers OPTIONS { keepNull: false }\n  RETURN { has_phone: HAS(NEW, \"phone\") }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">{\"has_phone\": true}</code></pre></div>\n<h2 id=\"how-it-is-written\">How it is written</h2>\n<p><code>REPLACE</code> writes one row at a time. In a loop, an error on one row leaves the rows before it replaced: see <a href=\"/docs/sdbql/writes#atomic\">What is atomic</a>.</p>\n<p>When <code>REPLACE</code> names the document the loop read (<code>REPLACE c WITH …</code>) and another query writes that document first, the row is evaluated again on the current version, as for <a href=\"/docs/sdbql/update\">UPDATE</a>: a replacement computed from the stored values, <code>REPLACE b WITH MERGE(b, { stock: b.stock + 1 })</code>, loses no concurrent change.</p>\n<p><code>REPLACE</code> is refused inside a transaction (\"not supported inside a transaction\"); a plain <code>UPDATE</code> is accepted there. See <a href=\"/docs/transactions\">Transactions</a>.</p>",
+ "headings": [
+  {
+   "id": "next-to-update-what-disappears",
+   "title": "Next to UPDATE: what disappears",
+   "level": 2
+  },
+  {
+   "id": "what-survives",
+   "title": "What survives",
+   "level": 2
+  },
+  {
+   "id": "without-with-the-document-names-its-key",
+   "title": "Without WITH: the document names its key",
+   "level": 2
+  },
+  {
+   "id": "in-a-for-rebuilding-documents",
+   "title": "In a FOR: rebuilding documents",
+   "level": 2
+  },
+  {
+   "id": "a-key-that-does-not-exist",
+   "title": "A key that does not exist",
+   "level": 2
+  },
+  {
+   "id": "replacing-an-edge",
+   "title": "Replacing an edge",
+   "level": 2
+  },
+  {
+   "id": "null-and-the-merge-options",
+   "title": "null and the merge options",
+   "level": 2
+  },
+  {
+   "id": "how-it-is-written",
+   "title": "How it is written",
+   "level": 2
+  }
+ ],
+ "uses": [
+  "customers",
+  "follows"
+ ]
+}

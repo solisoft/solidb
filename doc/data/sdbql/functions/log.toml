@@ -1,0 +1,83 @@
+name = "LOG"
+category = "numeric"
+signature = "LOG(number)"
+summary = "Returns the natural logarithm of a positive number."
+aliases = ["LN"]
+see_also = ["LOG2", "LOG10", "EXP", "E"]
+
+description = '''
+Returns the logarithm of `number` in base e, as a float: the power e must be raised to in order to give `number`. `LOG(1)` is `0.0`, values below 1 give a negative result, and [[EXP]] undoes it.
+
+`LOG` takes one argument and has no base parameter. For base 2 and base 10 use [[LOG2]] and [[LOG10]], which are exact on powers of their base. For any other base, divide two logarithms: `LOG(x) / LOG(base)`.
+
+In a query the logarithm compresses values that span several orders of magnitude, such as counts, prices or sizes, so that the largest ones do not drown the others in a score.
+'''
+
+notes = '''
+- Zero and negative numbers fail with `LOG: argument must be positive`. The message says `LOG` also when the function was called as `LN`.
+- `null`, text, booleans, arrays and objects fail with `LOG: argument must be a number`.
+- A count that can be zero needs `LOG(1 + n)`, as in the fourth example.
+- As in AQL and MySQL, `LOG(x)` is the natural logarithm. PostgreSQL's `LOG(x)` is base 10: that one is [[LOG10]] here.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "A number above zero."
+
+[returns]
+type = "number"
+desc = "The natural logarithm, as a float. Never `null`: `null`, zero and negative arguments are errors."
+
+[[examples]]
+title = "The natural logarithm"
+query = '''
+RETURN [LOG(1), LOG(E()), LOG(10), LOG(0.5)]
+'''
+result = '''
+[0.0, 1.0, 2.302585092994046, -0.6931471805599453]
+'''
+
+[[examples]]
+title = "There is no base argument"
+query = '''
+RETURN LOG(8, 2)
+'''
+error = "Query execution error: LOG requires 1 argument(s)"
+
+[[examples]]
+title = "Another base: divide by the logarithm of the base"
+text = "The division can miss a whole result by one digit. Round it, or use [[LOG2]] and [[LOG10]] where they apply."
+query = '''
+RETURN [LOG(125) / LOG(5), ROUND(LOG(125) / LOG(5), 9), LOG2(8), LOG10(1000)]
+'''
+result = '''
+[3.0000000000000004, 3.0, 3.0, 3.0]
+'''
+
+[[examples]]
+title = "Dampen a stock count in a score"
+text = "From 7 copies to 21 the weight grows by half, not threefold. Adding 1 keeps a stock of zero inside the domain."
+query = '''
+FOR b IN books
+  SORT b.stock DESC
+  LIMIT 4
+  RETURN { title: b.title, stock: b.stock, weight: ROUND(LOG(1 + b.stock), 3) }
+'''
+result = '''
+[
+  {"stock": 21, "title": "The Hobbit", "weight": 3.091},
+  {"stock": 14, "title": "Dune", "weight": 2.708},
+  {"stock": 9, "title": "Sapiens", "weight": 2.303},
+  {"stock": 7, "title": "A Wizard of Earthsea", "weight": 2.079}
+]
+'''
+
+[[examples]]
+title = "A zero in the data fails the query"
+text = "Two books of the sample are out of stock."
+query = '''
+FOR b IN books
+  RETURN LOG(b.stock)
+'''
+error = "Query execution error: LOG: argument must be positive"

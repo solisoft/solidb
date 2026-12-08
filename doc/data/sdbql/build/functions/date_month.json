@@ -1,0 +1,142 @@
+{
+ "name": "DATE_MONTH",
+ "slug": "date_month",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the month of a date as a number from 1 (January) to 12 (December).",
+ "summary_html": "Returns the month of a date as a number from 1 (January) to 12 (December).",
+ "signatures": [
+  {
+   "text": "DATE_MONTH(date, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_MONTH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. The month is then the one on the calendar of that zone."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "A whole number from 1 to 12. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the month in which <code>date</code> falls, counted from 1: January is <code>1</code> and December is <code>12</code>. Subtract one before using it as an index into an array of month names.</p>\n<p>The month is read in UTC unless you pass a <code>timezone</code>. On the last evening of a month, the same instant is already in the next month further east.</p>\n<p>The number carries no year: grouping by <code>DATE_MONTH</code> alone puts November 2023 and November 2024 in the same group. Group by <a class=\"ref\" href=\"/docs/sdbql/functions/date_year\"><code>DATE_YEAR</code></a> and <code>DATE_MONTH</code> together, or by <code>DATE_TRUNC(date, \"month\")</code>, which keeps the month as a date. For the English name of the month, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a> with <code>\"%B\"</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> for <code>timezone</code> means UTC.</li><li>A date that cannot be read fails the query: <code>Invalid date string '2024-06'</code>. A year and a month alone are not a date; write <code>\"2024-06-01\"</code>. A boolean, an array or an object fails with <code>Date must be a timestamp or date string</code>.</li><li>A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.</li><li>Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: <code>DATE_MONTH(\"2024-02-01T00:30:00+02:00\")</code> is <code>1</code>, because that instant is 31 January in UTC.</li><li><code>timezone</code> is an IANA name in its exact spelling: <code>\"+02:00\"</code>, <code>\"Paris\"</code> and <code>\"europe/paris\"</code> fail with <code>unknown timezone '…'</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> lists the names.</li><li>Counted from 1, as in SQL's <code>EXTRACT(MONTH …)</code> and AQL's <code>DATE_MONTH</code>, and unlike JavaScript's <code>getMonth()</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "January is 1, December is 12",
+   "text_html": "",
+   "query": "RETURN [DATE_MONTH(\"2024-01-15\"), DATE_MONTH(\"2024-12-15T08:00:00Z\")]",
+   "bind": [],
+   "result": "[1, 12]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Revenue per month",
+   "text_html": "<p>Orders of the sample shop that were not cancelled, grouped by year and month so that the same month of two years stays apart.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status != \"cancelled\"\n  COLLECT year = DATE_YEAR(o.placed_at), month = DATE_MONTH(o.placed_at)\n    AGGREGATE orders = COUNT(1), revenue = SUM(o.total)\n  SORT year, month\n  RETURN { year, month, orders, revenue: ROUND(revenue, 2) }",
+   "bind": [],
+   "result": "[\n  {\"month\": 11, \"orders\": 4, \"revenue\": 115.3, \"year\": 2024},\n  {\"month\": 12, \"orders\": 5, \"revenue\": 44.5, \"year\": 2024}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Month names in French",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a> writes month names in English only. For another language, index your own list with the month number minus one.</p>",
+   "query": "LET mois = [\"janvier\", \"février\", \"mars\", \"avril\", \"mai\", \"juin\", \"juillet\", \"août\", \"septembre\", \"octobre\", \"novembre\", \"décembre\"]\nFOR c IN customers\n  SORT c.joined_at\n  LIMIT 3\n  RETURN { name: c.name, joined: CONCAT(mois[DATE_MONTH(c.joined_at) - 1], \" \", DATE_YEAR(c.joined_at)) }",
+   "bind": [],
+   "result": "[\n  {\"joined\": \"novembre 2022\", \"name\": \"Chloé Lefèvre\"},\n  {\"joined\": \"mars 2023\", \"name\": \"Ada Morel\"},\n  {\"joined\": \"juillet 2023\", \"name\": \"Ben Okafor\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "The last evening of January, in UTC and in Paris",
+   "text_html": "",
+   "query": "RETURN {\n  utc: DATE_MONTH(\"2024-01-31T23:30:00Z\"),\n  paris: DATE_MONTH(\"2024-01-31T23:30:00Z\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\"paris\": 2, \"utc\": 1}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A city is not a time zone",
+   "text_html": "",
+   "query": "RETURN DATE_MONTH(\"2024-01-31T23:30:00Z\", \"Paris\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: unknown timezone 'Paris'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_YEAR",
+   "href": "/docs/sdbql/functions/date_year",
+   "summary": "Returns the year of a date as a number.",
+   "summary_html": "Returns the year of a date as a number."
+  },
+  {
+   "name": "DATE_DAY",
+   "href": "/docs/sdbql/functions/date_day",
+   "summary": "Returns the day of the month of a date, from 1 to 31.",
+   "summary_html": "Returns the day of the month of a date, from 1 to 31."
+  },
+  {
+   "name": "DATE_QUARTER",
+   "href": "/docs/sdbql/functions/date_quarter",
+   "summary": "Returns the quarter of the year of a date, from 1 to 4.",
+   "summary_html": "Returns the quarter of the year of a date, from 1 to 4."
+  },
+  {
+   "name": "DATE_DAYS_IN_MONTH",
+   "href": "/docs/sdbql/functions/date_days_in_month",
+   "summary": "Returns the number of days in the month of a date, from 28 to 31.",
+   "summary_html": "Returns the number of days in the month of a date, from 28 to 31."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  }
+ ],
+ "prev": {
+  "name": "DATE_MINUTE",
+  "href": "/docs/sdbql/functions/date_minute"
+ },
+ "next": {
+  "name": "DATE_NOW",
+  "href": "/docs/sdbql/functions/date_now"
+ }
+}

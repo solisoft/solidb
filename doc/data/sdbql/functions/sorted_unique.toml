@@ -1,0 +1,111 @@
+name = "SORTED_UNIQUE"
+category = "array"
+signature = "SORTED_UNIQUE(array)"
+summary = "Returns the different values of an array, or of a group, in ascending order."
+forms = ["function", "aggregate"]
+see_also = ["UNIQUE", "SORTED", "COUNT_DISTINCT", "UNION", "COUNT_BY"]
+
+description = '''
+Returns each different value of `array` once, from smallest to largest. It is `SORTED(UNIQUE(array))` in one call. Values are compared as [[UNIQUE]] compares them: `1` and `1.0` are one value, `"a"` and `"A"` are two, arrays and objects are compared by content. They are ordered as [[SORTED]] orders them: `null`, booleans, numbers, text by code point, arrays, objects.
+
+`SORTED_UNIQUE` comes in two forms:
+
+- **Function**: `SORTED_UNIQUE(array)`.
+- **Aggregate**: `COLLECT … AGGREGATE customers = SORTED_UNIQUE(o.customer)` gives the different values of the expression over the rows of each group, sorted. See [[collect]].
+
+As an aggregate, prefer it to `UNIQUE` whenever the list is shown or compared: its order does not depend on the order in which the rows were read.
+
+`SORTED_UNIQUE` compares and orders whole values. To keep one object per key and order the objects by one of their attributes, combine [[DISTINCT_BY]] and [[SORT_BY]]. To order the rows of a query, use the [[sort]] clause.
+'''
+
+notes = '''
+- Unlike `SORTED` and `UNIQUE`, the function accepts `null` and returns `null`. Any other value that is not an array fails with `SORTED_UNIQUE: first argument must be an array`.
+- A `null` among the values is kept, once, and comes first. In the aggregate form a row whose value is `null` adds it.
+- When `1` and `1.0` both occur, the one that comes first in `array` is the one kept: `SORTED_UNIQUE([2.0, 1, 2])` is `[1, 2.0]`.
+- Text is ordered by code point: upper case before lower case, accented letters after `z`. See [[SORTED]] for the whole order.
+- In the aggregate form an array is one value: `SORTED_UNIQUE(c.tags)` over a group gives the different arrays of tags, not the different tags. A group without rows gives `[]`.
+- There is no window form: `SORTED_UNIQUE(x) OVER (…)` fails with `Unknown window function: SORTED_UNIQUE`.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.customer`."
+
+[returns]
+type = "array | null"
+desc = "Each different value once, smallest first. `null` when `array` is `null`; `[]` for an empty array or a group without rows."
+
+[[examples]]
+title = "Each value once, smallest first"
+query = '''
+RETURN SORTED_UNIQUE([3, 1, 2, 3, 1])
+'''
+result = '''
+[1, 2, 3]
+'''
+
+[[examples]]
+title = "The genres of the catalogue"
+query = '''
+RETURN SORTED_UNIQUE(FOR b IN books RETURN b.genre)
+'''
+result = '''
+["fantasy", "history", "science", "science fiction"]
+'''
+
+[[examples]]
+title = "Who ordered from each store"
+text = "As an aggregate, next to `UNIQUE` on the same rows. In Paris the scan met Chloé's orders before Ada's; `SORTED_UNIQUE` does not depend on that."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE customers = SORTED_UNIQUE(o.customer), as_read = UNIQUE(o.customer)
+  SORT store
+  RETURN { store, customers, as_read }
+'''
+result = '''
+[
+  {
+    "as_read": ["ben", "emma"],
+    "customers": ["ben", "emma"],
+    "store": "berlin"
+  },
+  {"as_read": ["ada"], "customers": ["ada"], "store": "lyon"},
+  {"as_read": ["dmitri"], "customers": ["dmitri"], "store": "madrid"},
+  {
+    "as_read": ["chloe", "ada"],
+    "customers": ["ada", "chloe"],
+    "store": "paris"
+  }
+]
+'''
+
+[[examples]]
+title = "Values of several types"
+text = "`2` and `2.0` are one value and the first one met is kept. `\"B\"` sorts before `\"a\"`."
+query = '''
+RETURN SORTED_UNIQUE([2, "b", null, 2.0, "a", "B", true, null, "b"])
+'''
+result = '''
+[null, true, 2, "B", "a", "b"]
+'''
+
+[[examples]]
+title = "null gives null"
+text = "Farid's `tags` are `null` and Dmitri's are an empty array. Neither fails the query."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, tags: SORTED_UNIQUE(c.tags) }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "tags": ["newsletter", "vip"]},
+  {"name": "Ben Okafor", "tags": ["newsletter"]},
+  {"name": "Chloé Lefèvre", "tags": ["vip"]},
+  {"name": "Dmitri Petrov", "tags": []},
+  {"name": "Emma Schmidt", "tags": ["newsletter", "student"]},
+  {"name": "Farid Haddad", "tags": null}
+]
+'''

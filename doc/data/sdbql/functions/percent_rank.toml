@@ -1,0 +1,91 @@
+name = "PERCENT_RANK"
+category = "window"
+signature = "PERCENT_RANK() OVER (PARTITION BY …? ORDER BY …)"
+summary = "Returns the relative rank of each row in its partition, from 0 for the first to 1 for the last."
+forms = ["window"]
+see_also = ["CUME_DIST", "RANK", "NTILE", "PERCENTILE"]
+
+description = '''
+`PERCENT_RANK() OVER (ORDER BY …)` is `(rank - 1) / (rows - 1)`, where `rank` is the row's [[RANK]] and `rows` the number of rows of its partition. The first row gets `0.0`, the last `1.0`, and the others fall evenly between. Tied rows share the value of their rank.
+
+Read it as "the share of the other rows that come before this one": `0.25` means a quarter of the other rows rank ahead. It is a float, always.
+
+A partition of one row gives `0.0`. Without `ORDER BY`, every row ties with every other and gets `0.0`. [[CUME_DIST]] counts the row itself and its peers instead, so it never gives `0`. See [[window-functions]].
+'''
+
+notes = '''
+- `PERCENT_RANK` exists only with `OVER`: `RETURN PERCENT_RANK()` fails with `Unknown function: PERCENT_RANK`. Arguments and a frame are ignored.
+- The result is a binary float: `1 / 3` comes back as `0.3333333333333333`. Round it for display with [[ROUND]].
+- To find the value at a given share of the rows, rather than the share of a given row, use [[PERCENTILE]] or [[MEDIAN]].
+'''
+
+[returns]
+type = "number"
+desc = "A float from `0.0` to `1.0`."
+
+[[examples]]
+title = "Where each paid order stands among the paid orders"
+text = "Six rows: each one is a fifth further than the one before."
+query = '''
+FOR o IN orders
+  FILTER o.status == "paid"
+  SORT o.total
+  RETURN { order: o._key, total: o.total, pct: ROUND(PERCENT_RANK() OVER (ORDER BY o.total), 3) }
+'''
+result = '''
+[
+  {"order": "o9", "pct": 0.0, "total": 0.1},
+  {"order": "o10", "pct": 0.2, "total": 0.2},
+  {"order": "o3", "pct": 0.4, "total": 21.4},
+  {"order": "o7", "pct": 0.6, "total": 25.8},
+  {"order": "o1", "pct": 0.8, "total": 32.3},
+  {"order": "o5", "pct": 1.0, "total": 47.6}
+]
+'''
+
+[[examples]]
+title = "Ties share their rank's value"
+text = "Five customers: ranks 1, 2, 2, 2, 5 give `0`, `0.25` three times, then `1`. `CUME_DIST` counts the peers too."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer WITH COUNT INTO orders
+  SORT orders DESC, customer
+  RETURN {
+    customer,
+    orders,
+    rank: RANK() OVER (ORDER BY orders DESC),
+    pct: PERCENT_RANK() OVER (ORDER BY orders DESC),
+    cume: CUME_DIST() OVER (ORDER BY orders DESC)
+  }
+'''
+result = '''
+[
+  {"cume": 0.2, "customer": "ada", "orders": 3, "pct": 0.0, "rank": 1},
+  {"cume": 0.8, "customer": "ben", "orders": 2, "pct": 0.25, "rank": 2},
+  {"cume": 0.8, "customer": "chloe", "orders": 2, "pct": 0.25, "rank": 2},
+  {"cume": 0.8, "customer": "emma", "orders": 2, "pct": 0.25, "rank": 2},
+  {"cume": 1.0, "customer": "dmitri", "orders": 1, "pct": 1.0, "rank": 5}
+]
+'''
+
+[[examples]]
+title = "One row, or no ORDER BY, gives 0"
+text = "Madrid has one order; the second column has no `ORDER BY`."
+query = '''
+FOR o IN orders
+  FILTER o.store IN ["madrid", "lyon"]
+  SORT o.store, o.total
+  RETURN {
+    store: o.store,
+    total: o.total,
+    pct: PERCENT_RANK() OVER (PARTITION BY o.store ORDER BY o.total),
+    unordered: PERCENT_RANK() OVER (PARTITION BY o.store)
+  }
+'''
+result = '''
+[
+  {"pct": 0.0, "store": "lyon", "total": 14.0, "unordered": 0.0},
+  {"pct": 1.0, "store": "lyon", "total": 32.3, "unordered": 0.0},
+  {"pct": 0.0, "store": "madrid", "total": 8.9, "unordered": 0.0}
+]
+'''

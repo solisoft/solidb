@@ -1,0 +1,60 @@
+name = "IS_OBJECT"
+category = "type"
+signature = "IS_OBJECT(value)"
+summary = "Returns true when the value is an object, a stored document included, and false for anything else."
+aliases = ["IS_DOCUMENT"]
+see_also = ["IS_ARRAY", "IS_EMPTY", "KEYS", "HAS", "TYPENAME"]
+
+description = '''
+Returns `true` for any object: `{}`, `{a: 1}`, a document read from a collection. Every other value gives `false`, arrays included.
+
+`IS_DOCUMENT` is the same function under another name. It does not check that the object was read from a collection, nor that it has a `_key` or an `_id`: any object passes, and a document id written as text, such as `"customers/ada"`, does not.
+
+Use it before reading attributes of a value whose shape varies, for instance a field that holds sometimes an address object and sometimes a line of text.
+'''
+
+notes = '''
+- An empty object is an object: `IS_OBJECT({})` is `true`. To ask whether it has attributes, use [[IS_EMPTY]].
+- Exactly one argument: `IS_OBJECT()` fails with `IS_OBJECT requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test."
+
+[returns]
+type = "bool"
+desc = "`true` when `value` is an object."
+
+[[examples]]
+title = "Objects, arrays and an id"
+query = '''
+RETURN [IS_OBJECT({}), IS_OBJECT({a: 1}), IS_OBJECT([]), IS_DOCUMENT("customers/ada"), IS_OBJECT(null)]
+'''
+result = '''
+[true, true, false, false, false]
+'''
+
+[[examples]]
+title = "A document is an object"
+query = '''
+FOR o IN orders
+  FILTER o._key == "o2"
+  RETURN {order: IS_DOCUMENT(o), items: IS_OBJECT(o.items), first_item: IS_OBJECT(o.items[0])}
+'''
+result = '''
+[
+  {"first_item": true, "items": false, "order": true}
+]
+'''
+
+[[examples]]
+title = "An address as text or as an object"
+query = '''
+FOR address IN ["12 rue de la Paix, Paris", {street: "Unter den Linden 5", city: "Berlin"}]
+  RETURN IS_OBJECT(address) ? address.city : LAST(SPLIT(address, ", "))
+'''
+result = '''
+["Paris", "Berlin"]
+'''

@@ -1,0 +1,84 @@
+name = "UNFLATTEN_OBJECT"
+category = "object"
+signature = "UNFLATTEN_OBJECT(object, separator?)"
+summary = "Rebuilds nested objects from keys written as paths, such as `address.city`."
+since = "3.3.0"
+see_also = ["FLATTEN_OBJECT", "SET_PATH", "FROM_ENTRIES", "ZIP_OBJECT"]
+
+description = '''
+Splits every key of `object` at `separator` and nests the value under the names it finds: `{"address.city": "Lyon"}` becomes `{address: {city: "Lyon"}}`. Keys that share a beginning end up in the same nested object. A key without the separator stays where it is.
+
+It is the reverse of [[FLATTEN_OBJECT]]: `UNFLATTEN_OBJECT(FLATTEN_OBJECT(doc))` gives `doc` back, as long as no key of `doc` holds the separator. Use it on flat input that names its fields by path: the columns of a CSV import, form fields such as `user.name`, settings read from environment variables.
+'''
+
+notes = '''
+- `null` for `object` gives `null`. Anything else that is not an object fails with `UNFLATTEN_OBJECT: expects an object, not array`.
+- Only objects are built. A number in a key is a key like any other: `{"tags.0": "a"}` gives `{tags: {"0": "a"}}`, not an array.
+- A name cannot be both a value and an object: `{"a": 1, "a.b": 2}` fails with `UNFLATTEN_OBJECT: 'a' is both a value and an object`.
+- A value that is already an object is merged with the paths that go through it, as long as no key is given twice: `{"a": {c: 2}, "a.b": 1}` gives `{a: {b: 1, c: 2}}`.
+- Two separators in a row, or one at the start of a key, make a key named `""`: `{"a..b": 1}` gives `{a: {"": {b: 1}}}`.
+- `separator` must be a non-empty string; `null` means the default.
+- A key with more than 256 segments fails with `UNFLATTEN_OBJECT: nested more than 256 levels`.
+'''
+
+[[params]]
+name = "object"
+type = "object | null"
+desc = "A flat object whose keys are paths."
+
+[[params]]
+name = "separator"
+type = "string"
+optional = true
+default = '"."'
+desc = "What separates the names in a key. One character or several."
+
+[returns]
+type = "object | null"
+desc = "The nested object. `null` when `object` is `null`."
+
+[[examples]]
+title = "Paths become nested objects"
+query = '''
+RETURN UNFLATTEN_OBJECT({ "name": "Ada", "address.city": "Lyon", "address.geo.lat": 45.76 })
+'''
+result = '''
+{"address": {"city": "Lyon", "geo": {"lat": 45.76}}, "name": "Ada"}
+'''
+
+[[examples]]
+title = "Form fields with another separator"
+query = '''
+RETURN UNFLATTEN_OBJECT({ user__name: "Ada", user__email: "ada@example.com", plan: "gold" }, "__")
+'''
+result = '''
+{"plan": "gold", "user": {"email": "ada@example.com", "name": "Ada"}}
+'''
+
+[[examples]]
+title = "There and back on a stored document"
+query = '''
+FOR s IN stores
+  FILTER s._key == "lyon"
+  LET doc = KEEP(s, "name", "location")
+  RETURN UNFLATTEN_OBJECT(FLATTEN_OBJECT(doc)) == doc
+'''
+result = '''
+[true]
+'''
+
+[[examples]]
+title = "A number in a key does not make an array"
+query = '''
+RETURN UNFLATTEN_OBJECT({ "tags.0": "a", "tags.1": "b" })
+'''
+result = '''
+{"tags": {"0": "a", "1": "b"}}
+'''
+
+[[examples]]
+title = "A name that is both a value and an object"
+query = '''
+RETURN UNFLATTEN_OBJECT({ "a": 1, "a.b": 2 })
+'''
+error = "Query execution error: UNFLATTEN_OBJECT: 'a' is both a value and an object"

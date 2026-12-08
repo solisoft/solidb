@@ -308,11 +308,28 @@ impl Parser {
         // FOR clause is now optional - allow simple RETURN queries
         // e.g., RETURN 1 + 1, RETURN MERGE({a: 1}, {b: 2})
 
-        let sort_clause = if matches!(self.current_token(), Token::Sort) {
+        let mut sort_clause = if matches!(self.current_token(), Token::Sort) {
             Some(self.parse_sort_clause()?)
         } else {
             None
         };
+        // A window function in SORT is computed in a LET at the end of the
+        // body, as one written there would be, and SORT reads its value:
+        // windows are computed over the rows a LET sees, which SORT alone
+        // never did (the key came out null and the order was the scan's).
+        if let Some(sort) = &mut sort_clause {
+            for (i, (expr, _)) in sort.fields.iter_mut().enumerate() {
+                if crate::sdbql::executor::contains_window_functions(expr) {
+                    let variable = format!("__sort_window_{}", i + 1);
+                    let expression =
+                        std::mem::replace(expr, Expression::Variable(variable.clone()));
+                    body_clauses.push(BodyClause::Let(LetClause {
+                        variable,
+                        expression,
+                    }));
+                }
+            }
+        }
 
         // Optional standalone OFFSET before LIMIT: OFFSET n LIMIT m
         let mut offset_expr: Option<Expression> = None;

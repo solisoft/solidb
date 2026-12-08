@@ -1,0 +1,158 @@
+{
+ "name": "REMOVE_VALUE",
+ "slug": "remove_value",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns an array without the members equal to a value: all of them, or only the first few.",
+ "summary_html": "Returns an array without the members equal to a value: all of them, or only the first few.",
+ "signatures": [
+  {
+   "text": "REMOVE_VALUE(array, value, limit?)",
+   "html": "<span class=\"sg-fn\">REMOVE_VALUE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"limit\">limit</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to remove from."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to remove. Compared as a whole with each member."
+  },
+  {
+   "name": "limit",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "The most occurrences to remove, from the start. Left out or <code>null</code>: all of them."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "A new array without the removed members. <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns a new array holding the members of <code>array</code> that do not equal <code>value</code>, in their original order. Every occurrence is removed.</p>\n<p>With <code>limit</code>, only the first <code>limit</code> occurrences are removed, counted from the start of the array; later ones stay. <code>REMOVE_VALUE(array, value, 1)</code> removes one copy.</p>\n<p><code>value</code> is one value, compared as a whole: an array given as <code>value</code> removes the members that are that very array, not the members it lists. To remove any of several values in one call, use <a class=\"ref\" href=\"/docs/sdbql/functions/remove_values\"><code>REMOVE_VALUES</code></a>, which takes a list and has no <code>limit</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> gives <code>null</code>. A text or any other value fails with <code>REMOVE_VALUE: first argument must be an array</code>.</li><li>A value that is not in the array removes nothing, without an error.</li><li>Members are compared whole, with their type: <code>1</code> equals <code>1.0</code>, but <code>1</code> does not equal <code>\"1\"</code> and <code>\"a\"</code> does not equal <code>\"A\"</code>. Objects and arrays are equal when their contents are. <code>null</code> is a value like another: <code>REMOVE_VALUE(a, null)</code> removes the <code>null</code> members, as <a class=\"ref\" href=\"/docs/sdbql/functions/compact\"><code>COMPACT</code></a> does.</li><li><code>limit</code> must be a whole number: a fraction or a text fails with <code>REMOVE_VALUE: limit must be an integer</code>. <code>null</code> means no limit. Zero or a negative number removes nothing.</li><li>It takes two or three arguments: <code>REMOVE_VALUE requires 2-3 arguments: array, value, [limit]</code>.</li><li><code>REMOVE_VALUE</code> changes nothing that is stored: write the result back with <a href=\"/docs/sdbql/update\">UPDATE</a> to keep it.</li></ul>",
+ "examples": [
+  {
+   "title": "Every occurrence",
+   "text_html": "",
+   "query": "RETURN REMOVE_VALUE([1, 2, 1, 3, 1], 1)",
+   "bind": [],
+   "result": "[2, 3]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Only the first one, or the first two",
+   "text_html": "<p>A limit of zero removes nothing.</p>",
+   "query": "RETURN [\n  REMOVE_VALUE([1, 2, 1, 3, 1], 1, 1),\n  REMOVE_VALUE([1, 2, 1, 3, 1], 1, 2),\n  REMOVE_VALUE([1, 2, 1, 3, 1], 1, 0)\n]",
+   "bind": [],
+   "result": "[[2, 1, 3, 1], [2, 3, 1], [1, 2, 1, 3, 1]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Store the result: unsubscribe everyone from the newsletter",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER \"newsletter\" IN c.tags\n  UPDATE c WITH { tags: REMOVE_VALUE(c.tags, \"newsletter\") } IN customers\n  RETURN { name: NEW.name, before: OLD.tags, after: NEW.tags }",
+   "bind": [],
+   "result": "[\n  {\"after\": [\"vip\"], \"before\": [\"vip\", \"newsletter\"], \"name\": \"Ada Morel\"},\n  {\"after\": [], \"before\": [\"newsletter\"], \"name\": \"Ben Okafor\"},\n  {\n    \"after\": [\"student\"],\n    \"before\": [\"newsletter\", \"student\"],\n    \"name\": \"Emma Schmidt\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Compared as a whole, with its type",
+   "text_html": "<p>The text <code>\"1\"</code> is not the number <code>1</code>. An array as <code>value</code> matches the member that is that array. <code>null</code> is a value like another.</p>",
+   "query": "RETURN [\n  REMOVE_VALUE([1, \"1\", 1.0], 1),\n  REMOVE_VALUE([[1, 2], 3], [1, 2]),\n  REMOVE_VALUE([1, null, 2], null)\n]",
+   "bind": [],
+   "result": "[[\"1\"], [3], [1, 2]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Nothing to remove",
+   "text_html": "<p>A <code>null</code> array stays <code>null</code>; an absent value leaves the array as it is.</p>",
+   "query": "RETURN [REMOVE_VALUE(null, 1), REMOVE_VALUE([], 1), REMOVE_VALUE([1, 2], 9)]",
+   "bind": [],
+   "result": "[null, [], [1, 2]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The limit must be a whole number",
+   "text_html": "",
+   "query": "RETURN REMOVE_VALUE([1, 2, 1], 1, \"1\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REMOVE_VALUE: limit must be an integer",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REMOVE_VALUES",
+   "href": "/docs/sdbql/functions/remove_values",
+   "summary": "Returns an array without the members that equal any value of a list.",
+   "summary_html": "Returns an array without the members that equal any value of a list."
+  },
+  {
+   "name": "REMOVE_NTH",
+   "href": "/docs/sdbql/functions/remove_nth",
+   "summary": "Returns an array without the member at a given position.",
+   "summary_html": "Returns an array without the member at a given position."
+  },
+  {
+   "name": "MINUS",
+   "href": "/docs/sdbql/functions/minus",
+   "summary": "Returns the values of an array that none of the other arrays hold.",
+   "summary_html": "Returns the values of an array that none of the other arrays hold."
+  },
+  {
+   "name": "PUSH",
+   "href": "/docs/sdbql/functions/push",
+   "summary": "Adds one value at the end of an array, or gathers the values of a group into an array.",
+   "summary_html": "Adds one value at the end of an array, or gathers the values of a group into an array."
+  },
+  {
+   "name": "COMPACT",
+   "href": "/docs/sdbql/functions/compact",
+   "summary": "Returns an array without its null members, or an object without its null attributes.",
+   "summary_html": "Returns an array without its null members, or an object without its null attributes."
+  }
+ ],
+ "prev": {
+  "name": "REMOVE_NTH",
+  "href": "/docs/sdbql/functions/remove_nth"
+ },
+ "next": {
+  "name": "REMOVE_VALUES",
+  "href": "/docs/sdbql/functions/remove_values"
+ }
+}

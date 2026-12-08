@@ -1,0 +1,146 @@
+name = "DECAY_EXP"
+category = "numeric"
+signature = "DECAY_EXP(value, origin, scale, offset, decay)"
+summary = "Scores how close a number is to an origin, from 1 down toward 0, losing the same share at every step."
+see_also = ["DECAY_GAUSS", "DECAY_LINEAR", "DISTANCE", "DATE_DIFF", "BM25"]
+
+description = '''
+Turns a distance into a score between 0 and 1, to rank rows by how near they are to an ideal value: a number of kilometres, an age in days, a price.
+
+Picture a hill with a flat top. The top is centred on `origin` and reaches `offset` on each side: every `value` there scores `1`. Beyond the edge of the top the score goes down, and `scale` and `decay` fix one point of the slope: `scale` further than the edge, the score is exactly `decay`. With `DECAY_EXP(age_days, 0, 7, 0, 0.5)`, something from today scores `1`, a week old `0.5`, two weeks old `0.25`: a half-life of seven days.
+
+The three decay functions take the same arguments and agree on those two points. They differ in the shape of the slope, where `d` is how far `value` lies beyond the flat top:
+
+| Function | Score | Shape |
+|---|---|---|
+| [[DECAY_GAUSS]] | `decay ^ (d² / scale²)` | A bell: gentle next to the top, then faster and faster. `decay` to the power 4 at twice `scale`, to the power 9 at three times. |
+| `DECAY_EXP` | `decay ^ (d / scale)` | Steepest at the start, then a long tail: multiplied by `decay` every `scale`, never 0. |
+| [[DECAY_LINEAR]] | `1 - d × (1 - decay) / scale`, at least 0 | A straight line, exactly 0 from `scale / (1 - decay)` on. |
+
+Choose the exponential when the first steps away from the ideal should cost the most, and when far rows must keep a small score that still tells them apart: freshness, distance to a shop. Sort on the score, or multiply another score by it.
+'''
+
+notes = '''
+- All five arguments are required. There is no default for `offset` or `decay`.
+- Only the distance counts, not its direction: a value below `origin` scores like one the same distance above.
+- `null` is not a number: a row whose `value` is `null` or missing fails the query with `DECAY_EXP: argument must be a number`. Filter such rows out first, or give them a value with `??`. Inside a [[filter]], the error does not show: the row is dropped.
+- `scale` must be greater than 0, `offset` 0 or more, and `decay` strictly between 0 and 1. Each has its own message, such as `DECAY_EXP: scale must be greater than 0`.
+- When `value` is an array, every member must be a number; an empty array gives `[]`.
+- The score is a float, also when it is `1.0`.
+- To score dates, turn them into numbers first: an age with [[DATE_DIFF]], or milliseconds with [[DATE_TIMESTAMP]].
+'''
+
+[[params]]
+name = "value"
+type = "number | array"
+desc = "The number to score, or an array of numbers to score one by one."
+
+[[params]]
+name = "origin"
+type = "number"
+desc = "The ideal value, where the score is 1."
+
+[[params]]
+name = "scale"
+type = "number"
+desc = "The distance beyond the flat top at which the score equals `decay`. Greater than 0."
+
+[[params]]
+name = "offset"
+type = "number"
+desc = "Half the width of the flat top: values within `offset` of `origin` score 1. `0` for no flat top."
+
+[[params]]
+name = "decay"
+type = "number"
+desc = "The score at `scale` beyond the flat top. Strictly between 0 and 1."
+
+[returns]
+type = "number | array"
+desc = "A float from 1 (at the origin) toward 0, never 0 itself, or an array of them when `value` is an array."
+
+[[examples]]
+title = "The curve, point by point"
+text = "With a `decay` of 0.5 and a `scale` of 10, the score halves every 10."
+query = '''
+FOR distance IN [0, 10, 20, 30, 40]
+  RETURN { distance, score: DECAY_EXP(distance, 0, 10, 0, 0.5) }
+'''
+result = '''
+[
+  {"distance": 0, "score": 1.0},
+  {"distance": 10, "score": 0.5},
+  {"distance": 20, "score": 0.25},
+  {"distance": 30, "score": 0.125},
+  {"distance": 40, "score": 0.0625}
+]
+'''
+
+[[examples]]
+title = "Rank stores by distance from a customer"
+text = "A customer in Geneva. Any store within 50 km would score 1, and the score halves every 400 km after that."
+query = '''
+FOR s IN stores
+  LET km = DISTANCE(s.location.lat, s.location.lon, 46.2044, 6.1432) / 1000
+  LET score = DECAY_EXP(km, 0, 400, 50, 0.5)
+  SORT score DESC
+  RETURN { store: s.name, km: ROUND(km), score: ROUND(score, 3) }
+'''
+result = '''
+[
+  {"km": 113.0, "score": 0.897, "store": "Lyon Bellecour"},
+  {"km": 409.0, "score": 0.536, "store": "Paris Marais"},
+  {"km": 877.0, "score": 0.239, "store": "Berlin Mitte"},
+  {"km": 1023.0, "score": 0.185, "store": "Madrid Centro"}
+]
+'''
+
+[[examples]]
+title = "Favour recent orders without forgetting large ones"
+text = "The total of each order, multiplied by a freshness score that halves every 7 days, as seen on 7 December 2024. A small order from this week ends up above larger ones from last month."
+query = '''
+FOR o IN orders
+  LET age_days = DATE_DIFF(o.placed_at, "2024-12-07T00:00:00Z", "days")
+  LET score = o.total * DECAY_EXP(age_days, 0, 7, 0, 0.5)
+  SORT score DESC
+  LIMIT 5
+  RETURN { order: o._key, total: o.total, age_days, score: ROUND(score, 2) }
+'''
+result = '''
+[
+  {"age_days": 4, "order": "o7", "score": 17.36, "total": 25.8},
+  {"age_days": 15, "order": "o5", "score": 10.78, "total": 47.6},
+  {"age_days": 3, "order": "o8", "score": 7.06, "total": 9.5},
+  {"age_days": 5, "order": "o6", "score": 5.42, "total": 8.9},
+  {"age_days": 18, "order": "o2", "score": 2.36, "total": 14.0}
+]
+'''
+
+[[examples]]
+title = "The three shapes at the same distances"
+text = "No flat top here. All three are 1 at the origin and 0.5 at a distance of 10; they part ways before and after."
+query = '''
+FOR d IN [0, 5, 10, 20, 40]
+  RETURN {
+    distance: d,
+    gauss: ROUND(DECAY_GAUSS(d, 0, 10, 0, 0.5), 3),
+    exp: ROUND(DECAY_EXP(d, 0, 10, 0, 0.5), 3),
+    linear: ROUND(DECAY_LINEAR(d, 0, 10, 0, 0.5), 3)
+  }
+'''
+result = '''
+[
+  {"distance": 0, "exp": 1.0, "gauss": 1.0, "linear": 1.0},
+  {"distance": 5, "exp": 0.707, "gauss": 0.841, "linear": 0.75},
+  {"distance": 10, "exp": 0.5, "gauss": 0.5, "linear": 0.5},
+  {"distance": 20, "exp": 0.25, "gauss": 0.063, "linear": 0.0},
+  {"distance": 40, "exp": 0.063, "gauss": 0.0, "linear": 0.0}
+]
+'''
+
+[[examples]]
+title = "A decay of 1 is refused"
+query = '''
+RETURN DECAY_EXP(5, 0, 10, 0, 1)
+'''
+error = "Query execution error: DECAY_EXP: decay must be between 0 and 1 (exclusive)"

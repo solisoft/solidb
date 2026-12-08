@@ -1,0 +1,136 @@
+{
+ "name": "PARTITION",
+ "slug": "partition",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Splits an array in two: the elements that pass a test and those that fail it.",
+ "summary_html": "Splits an array in two: the elements that pass a test and those that fail it.",
+ "signatures": [
+  {
+   "text": "PARTITION(array, predicate)",
+   "html": "<span class=\"sg-fn\">PARTITION</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to split."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda | string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The test: a lambda <code>x -&gt; condition</code>, or an attribute path as text whose value is read as true or false."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "<code>{ pass, fail }</code>, two arrays in the order of <code>array</code>. <code>null</code> when <code>array</code> is <code>null</code> (path form)."
+ },
+ "description_html": "<p>Returns an object with two arrays: <code>pass</code>, the elements of <code>array</code> for which <code>predicate</code> is truthy, and <code>fail</code>, all the others. Every element lands on one side, and each side keeps the order of <code>array</code>. <code>predicate</code> is a lambda, <code>x -&gt; condition</code>, or the path of an attribute as text, in which case the test is whether that attribute is truthy. See <a href=\"/docs/sdbql/lambdas\">Inline functions</a> for the lambda form.</p>\n<p>It does in one pass what two <a class=\"ref\" href=\"/docs/sdbql/functions/filter\"><code>FILTER</code></a> calls with opposite conditions do in two. For more than two groups, use <a class=\"ref\" href=\"/docs/sdbql/functions/group_by\"><code>GROUP_BY</code></a>.</p>\n<p><code>PARTITION BY</code> inside <code>OVER (…)</code> is something else: the clause that splits the rows of a window function. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li><code>null</code>, <code>false</code>, <code>0</code> and <code>\"\"</code> are falsy; anything else is truthy. With a path, an element that lacks the attribute goes to <code>fail</code>.</li><li>Both <code>pass</code> and <code>fail</code> are always there, as empty arrays when no element went to that side.</li><li>A <code>null</code> array gives <code>null</code> with a path. With a lambda the same call fails: <code>PARTITION expects an array as first argument, got Null</code>.</li><li>A first argument that is neither <code>null</code> nor an array fails with <code>PARTITION: the first argument must be an array</code>; a predicate that is neither text nor a lambda with <code>PARTITION: second argument must be an attribute path or a lambda</code>.</li><li><code>predicate</code> is required: <code>PARTITION(arr)</code> fails with <code>PARTITION requires 2 arguments: array, an attribute path or a lambda</code>.</li><li>In a pipeline it reads <code>array |&gt; PARTITION(x -&gt; x &gt; 2)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Even numbers on one side, odd on the other",
+   "text_html": "",
+   "query": "RETURN PARTITION([1, 2, 3, 4, 5, 6], x -> x % 2 == 0)",
+   "bind": [],
+   "result": "{\"fail\": [1, 3, 5], \"pass\": [2, 4, 6]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The lines of an order at 10 and over, and the others",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o._key IN [\"o1\", \"o3\"]\n  SORT o._key\n  LET split = PARTITION(o.items, i -> i.price >= 10)\n  RETURN { order: o._key, ten_and_over: split.pass[*].sku, under_ten: split.fail[*].sku }",
+   "bind": [],
+   "result": "[\n  {\n    \"order\": \"o1\",\n    \"ten_and_over\": [\"dune\"],\n    \"under_ten\": [\"foundation\", \"earthsea\", \"bookmark\"]\n  },\n  {\"order\": \"o3\", \"ten_and_over\": [\"hobbit\", \"gene\"], \"under_ten\": []}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Books in stock and sold out, with a path",
+   "text_html": "<p>The test is the <code>stock</code> attribute itself: <code>0</code> is falsy, any other number passes.</p>",
+   "query": "LET titles = (FOR b IN books SORT b.title RETURN { title: b.title, stock: b.stock })\nLET split = PARTITION(titles, \"stock\")\nRETURN { in_stock: split.pass[*].title, sold_out: split.fail[*].title }",
+   "bind": [],
+   "result": "{\n  \"in_stock\": [\n    \"A Wizard of Earthsea\",\n    \"Cosmos\",\n    \"Dune\",\n    \"SPQR\",\n    \"Sapiens\",\n    \"The Hobbit\"\n  ],\n  \"sold_out\": [\"Foundation\", \"The Selfish Gene\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "What a path reads as false",
+   "text_html": "<p><code>0</code> and a missing attribute fail; <code>true</code> and a text that is not empty pass.</p>",
+   "query": "RETURN PARTITION(\n  [{ n: \"a\", on: true }, { n: \"b\", on: 0 }, { n: \"c\" }, { n: \"d\", on: \"yes\" }],\n  \"on\"\n)",
+   "bind": [],
+   "result": "{\n  \"fail\": [{\"n\": \"b\", \"on\": 0}, {\"n\": \"c\"}],\n  \"pass\": [{\"n\": \"a\", \"on\": true}, {\"n\": \"d\", \"on\": \"yes\"}]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null array, with a lambda",
+   "text_html": "<p><code>PARTITION(null, \"on\")</code> returns <code>null</code>. The lambda form does not.</p>",
+   "query": "RETURN PARTITION(null, x -> x > 1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: PARTITION expects an array as first argument, got Null",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FILTER",
+   "href": "/docs/sdbql/functions/filter",
+   "summary": "Returns the elements of an array for which a function answers true.",
+   "summary_html": "Returns the elements of an array for which a function answers true."
+  },
+  {
+   "name": "GROUP_BY",
+   "href": "/docs/sdbql/functions/group_by",
+   "summary": "Groups the elements of an array by a key computed for each of them.",
+   "summary_html": "Groups the elements of an array by a key computed for each of them."
+  },
+  {
+   "name": "SOME",
+   "href": "/docs/sdbql/functions/some",
+   "summary": "Tells whether a function answers true for at least one element of an array.",
+   "summary_html": "Tells whether a function answers true for at least one element of an array."
+  },
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  }
+ ],
+ "prev": {
+  "name": "NONE",
+  "href": "/docs/sdbql/functions/none"
+ },
+ "next": {
+  "name": "REDUCE",
+  "href": "/docs/sdbql/functions/reduce"
+ }
+}

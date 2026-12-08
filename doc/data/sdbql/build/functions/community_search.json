@@ -1,0 +1,112 @@
+{
+ "name": "COMMUNITY_SEARCH",
+ "slug": "community_search",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Searches the community summaries of a graph, built beforehand, for the ones that best match a text.",
+ "summary_html": "Searches the community summaries of a graph, built beforehand, for the ones that best match a text.",
+ "signatures": [
+  {
+   "text": "COMMUNITY_SEARCH(text, options?)",
+   "html": "<span class=\"sg-fn\">COMMUNITY_SEARCH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to look for in the summaries."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>run_id</code>: one build. <code>edge_collection</code>: the latest build of that edge collection. <code>limit</code> (5): how many summaries to return."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Objects <code>{community_id, title, summary, keywords, size, run_id, score}</code>, best first. <code>[]</code> when there are no summaries or none matches."
+ },
+ "description_html": "<p>Answers the questions no single document answers, \"what are the main themes of this graph?\", from summaries computed in advance. A community build (<code>POST /_api/database/{db}/graph/community/build</code> with <code>{\"edge_collection\": \"links\", \"summarize\": true}</code>) splits the graph into densely linked groups with the Louvain method and writes a summary of each into <code>_community_summaries</code>. <code>COMMUNITY_SEARCH</code> searches those summaries and returns the best <code>limit</code> (5) of them, highest <code>score</code> first:</p>\n<table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody><tr><td><code>community_id</code></td><td>The community's number within its build.</td></tr><tr><td><code>title</code></td><td>The id of its most central member, or a title written by the LLM.</td></tr><tr><td><code>summary</code></td><td><code>A community of 12 connected entities. Key topics: …</code>, or the LLM's summary.</td></tr><tr><td><code>keywords</code></td><td>Up to 8 frequent words of its members.</td></tr><tr><td><code>size</code></td><td>How many vertices it has.</td></tr><tr><td><code>run_id</code></td><td>The build it comes from.</td></tr><tr><td><code>score</code></td><td>How well it matches <code>text</code>.</td></tr></tbody></table>\n<p>The search uses the full-text index the build creates on <code>summary</code> and <code>title</code>; when that finds nothing, it falls back to the share of the words of <code>text</code> (three letters or more) found in the summary, title and keywords. <code>options.run_id</code> keeps one build; <code>options.edge_collection</code> keeps the latest build of that edge collection; with neither, summaries of every build are searched.</p>\n<p>The search itself calls no provider. The build writes its summaries with an LLM when the provider it is given (or <code>NL_DEFAULT_PROVIDER</code>, else <code>anthropic</code>) has its key in <code>_env</code>, and from keywords otherwise. For questions about particular documents, use <a class=\"ref\" href=\"/docs/sdbql/functions/graph_rag\"><code>GRAPH_RAG</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/neighbors\"><code>NEIGHBORS</code></a>. <a href=\"/docs/graph-rag\">Graph RAG</a> describes the build and its options.</p>",
+ "notes_html": "<ul><li>Before any build the database has no summaries, and the result is <code>[]</code>, not an error.</li><li><code>text</code> must be a string: <code>COMMUNITY_SEARCH: query_text must be a string</code>.</li><li>Options are checked strictly: only <code>run_id</code>, <code>edge_collection</code> and <code>limit</code>; anything else fails with <code>COMMUNITY_SEARCH: unknown option</code>.</li><li>An <code>edge_collection</code> that was never built finds no run to filter on, and the search then covers every build.</li><li>The summaries are a snapshot taken at build time: run the build again after the graph changes.</li></ul>",
+ "examples": [
+  {
+   "title": "Before any community build",
+   "text_html": "<p>The sample database has never been through a build: there is nothing to search.</p>",
+   "query": "RETURN COMMUNITY_SEARCH(\"rome empire\", { edge_collection: \"follows\", limit: 3 })",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "After a build of a links graph",
+   "text_html": "<p>After <code>POST …/graph/community/build {\"edge_collection\": \"links\", \"summarize\": true}</code> on a graph of articles, without an LLM, so the summaries are made of keywords.</p>",
+   "query": "FOR c IN COMMUNITY_SEARCH(\"vector database\", { edge_collection: \"links\", limit: 2 })\n  RETURN { id: c.community_id, title: c.title, summary: c.summary, size: c.size, score: c.score }",
+   "bind": [],
+   "result": "[\n  {\n    \"id\": 0,\n    \"score\": 1.0,\n    \"size\": 3,\n    \"summary\": \"A community of 3 connected entities. Key topics: database, vector, embedding, search.\",\n    \"title\": \"articles/hnsw\"\n  },\n  {\n    \"id\": 2,\n    \"score\": 0.5,\n    \"size\": 4,\n    \"summary\": \"A community of 4 connected entities. Key topics: database, replication, cluster, sharding.\",\n    \"title\": \"articles/raft\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "needs a community build, an HTTP call the docs examples cannot make",
+   "uses": []
+  },
+  {
+   "title": "An option it does not take",
+   "text_html": "",
+   "query": "RETURN COMMUNITY_SEARCH(\"rome\", { top: 3 })",
+   "bind": [],
+   "result": "",
+   "error": "COMMUNITY_SEARCH: unknown option 'top'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GRAPH_RAG",
+   "href": "/docs/sdbql/functions/graph_rag",
+   "summary": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list.",
+   "summary_html": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list."
+  },
+  {
+   "name": "NEIGHBORS",
+   "href": "/docs/sdbql/functions/neighbors",
+   "summary": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance.",
+   "summary_html": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance."
+  },
+  {
+   "name": "PAGERANK",
+   "href": "/docs/sdbql/functions/pagerank",
+   "summary": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one.",
+   "summary_html": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one."
+  },
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  }
+ ],
+ "prev": {
+  "name": "CLOSENESS",
+  "href": "/docs/sdbql/functions/closeness"
+ },
+ "next": {
+  "name": "CONNECTED_COMPONENTS",
+  "href": "/docs/sdbql/functions/connected_components"
+ }
+}

@@ -102,7 +102,18 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 Err(_) => Value::from(r),
             }))
         }
-        "ABS" => unary(name, args, f64::abs),
+        // An integer stays one (SQL's ABS): `ABS(-3)` is `3`, not `3.0`.
+        "ABS" => match args {
+            [Value::Number(n)] if n.is_u64() => Ok(Some(args[0].clone())),
+            [Value::Number(n)] if n.is_i64() => {
+                Ok(Some(match n.as_i64().and_then(i64::checked_abs) {
+                    Some(i) => Value::from(i),
+                    // |i64::MIN| is a u64.
+                    None => Value::from(n.as_i64().unwrap_or(0).unsigned_abs()),
+                }))
+            }
+            _ => unary(name, args, f64::abs),
+        },
         "SIGN" => {
             check_args(name, args, 1)?;
             let x = get_number(&args[0], name)?;
@@ -130,6 +141,15 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 return Err(DbError::ExecutionError(
                     "POW requires 2 arguments: base, exponent".to_string(),
                 ));
+            }
+            // Integers to a whole power stay an integer while the result
+            // is exact in a float too (|r| <= 2^53): `POW(2, 10)` is `1024`.
+            if let (Some(b), Some(e)) = (args[0].as_i64(), args[1].as_u64()) {
+                if let Some(r) = u32::try_from(e).ok().and_then(|e| b.checked_pow(e)) {
+                    if r.unsigned_abs() <= 1 << 53 {
+                        return Ok(Some(Value::from(r)));
+                    }
+                }
             }
             let base = get_number(&args[0], name)?;
             let exp = get_number(&args[1], name)?;
@@ -224,25 +244,30 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             let hi = get_number(&args[2], name)?;
             Ok(Some(num(v.clamp(lo.min(hi), lo.max(hi)))))
         }
-        "MIN" if args.len() >= 2 && args.iter().all(|v| v.is_number() || v.is_null()) => {
+        // The value comes back as given: an integer stays one.
+        "MIN" | "MAX" if args.len() >= 2 && args.iter().all(|v| v.is_number() || v.is_null()) => {
             if args.iter().any(Value::is_null) {
                 return Ok(Some(Value::Null));
             }
-            let min = args
-                .iter()
-                .filter_map(|v| v.as_f64())
-                .fold(f64::INFINITY, f64::min);
-            Ok(Some(num(min)))
-        }
-        "MAX" if args.len() >= 2 && args.iter().all(|v| v.is_number() || v.is_null()) => {
-            if args.iter().any(Value::is_null) {
-                return Ok(Some(Value::Null));
+            let want_min = name == "MIN";
+            let mut best: Option<&Value> = None;
+            for v in args {
+                let better = match best {
+                    None => true,
+                    Some(cur) => {
+                        let (a, b) = (v.as_f64().unwrap_or(0.0), cur.as_f64().unwrap_or(0.0));
+                        if want_min {
+                            a < b
+                        } else {
+                            a > b
+                        }
+                    }
+                };
+                if better {
+                    best = Some(v);
+                }
             }
-            let max = args
-                .iter()
-                .filter_map(|v| v.as_f64())
-                .fold(f64::NEG_INFINITY, f64::max);
-            Ok(Some(num(max)))
+            Ok(Some(best.cloned().unwrap_or(Value::Null)))
         }
         // SQL's GREATEST / LEAST: any number of values, of any type, in the
         // type order of SORT (null < bool < number < string < array <
@@ -274,8 +299,8 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             Ok(Some(best.cloned().unwrap_or(Value::Null)))
         }
         // AQL: the smallest / largest non-null element in the type order
-        // (null < bool < number < string < array < object). Numbers keep
-        // coming back as floats, as they always have.
+        // (null < bool < number < string < array < object), as given: an
+        // integer stays one, like the MIN / MAX aggregates.
         "MIN" | "MINIMUM" | "MAX" | "MAXIMUM" if args.len() == 1 && args[0].is_array() => {
             let arr = args[0].as_array().unwrap();
             let want_min = name.starts_with("MIN");
@@ -296,11 +321,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                     best = Some(v);
                 }
             }
-            Ok(Some(match best {
-                None => Value::Null,
-                Some(Value::Number(n)) => n.as_f64().map(num).unwrap_or(Value::Null),
-                Some(v) => v.clone(),
-            }))
+            Ok(Some(best.cloned().unwrap_or(Value::Null)))
         }
         "SUM" if args.len() == 1 && args[0].is_array() => {
             // Exact, rounded once: what `COLLECT … AGGREGATE SUM` gives. The
@@ -979,6 +1000,20 @@ mod tests {
     #[test]
     fn non_finite_results_are_null() {
         assert_eq!(call("POW", &[json!(10), json!(400)]), Value::Null);
+        assert_eq!(call("POW", &[json!(2), json!(10)]), json!(1024));
+        assert_eq!(call("POW", &[json!(-3), json!(3)]), json!(-27));
+        assert_eq!(call("POW", &[json!(2), json!(-1)]), json!(0.5));
+        assert_eq!(call("POW", &[json!(2.0), json!(2)]), json!(4.0));
+        assert_eq!(
+            call("POW", &[json!(2), json!(60)]),
+            json!(1152921504606846976.0)
+        );
+        assert_eq!(call("ABS", &[json!(-3)]), json!(3));
+        assert_eq!(call("ABS", &[json!(-2.5)]), json!(2.5));
+        assert_eq!(
+            call("ABS", &[json!(i64::MIN)]),
+            json!(9223372036854775808u64)
+        );
         assert_eq!(call("POW", &[json!(-8), json!(1.0 / 3.0)]), Value::Null);
         assert_eq!(call("EXP", &[json!(1000)]), Value::Null);
     }
@@ -1097,7 +1132,9 @@ mod tests {
 
     #[test]
     fn min_max_use_the_aql_order() {
-        assert_eq!(call("MIN", &[json!([5, 2, 8])]), json!(2.0));
+        assert_eq!(call("MIN", &[json!([5, 2, 8])]), json!(2));
+        assert_eq!(call("MIN", &[json!([5, 2.5])]), json!(2.5));
+        assert_eq!(call("MAX", &[json!(3), json!(7)]), json!(7));
         assert_eq!(call("MAX", &[json!(["b", "a", null])]), json!("b"));
         assert_eq!(call("MIN", &[json!(["b", "a"])]), json!("a"));
         assert_eq!(call("MIN", &[json!([null])]), Value::Null);

@@ -1,0 +1,120 @@
+name = "MINHASH"
+category = "matching"
+signature = "MINHASH(array, numHashes)"
+summary = "Returns a MinHash signature of an array: a fixed number of hashes from which the overlap of two sets can be estimated."
+since = "1.0.0"
+see_also = ["MINHASH_COUNT", "MINHASH_ERROR", "JACCARD", "APPROX_COUNT_DISTINCT"]
+
+description = '''
+Returns an array of `numHashes` strings of 16 hexadecimal digits. Each one is the smallest hash of the values of `array` under one hash function, a different function for each position. Two sets that share a given fraction of their values agree on about that fraction of the positions, so the share of positions where two signatures hold the same string estimates the [[JACCARD|Jaccard index]] of the two sets.
+
+A signature has the same size whatever the size of the set. Store it with the document, and compare signatures where comparing the full sets would cost too much. There is no function for the comparison: count the equal positions, as the examples do. The more hashes, the closer the estimate: [[MINHASH_ERROR]] gives the expected error for a number of hashes, and [[MINHASH_COUNT]] the number of hashes for an error.
+
+The signature depends on the set of values only. Duplicates and order do not change it, and the same values give the same signature on every call. For two small sets, [[JACCARD]] is exact and cheaper.
+'''
+
+notes = '''
+- `array` that is `null` or not an array fails with `MINHASH: first argument must be an array`. Both arguments are required.
+- `numHashes` is brought into the range 1 to 1024: `0` or a negative number gives one hash, `5000` gives 1024.
+- A `numHashes` that is not a whole number, such as `2.5`, `"64"` or `null`, is not refused: the signature has one hash.
+- An empty array gives `ffffffffffffffff` in every position. Two empty arrays agree everywhere, which estimates 1, as `JACCARD([], [])` answers.
+- Values are hashed as values: `1` and `1.0` are the same, `1` and `"1"` are not.
+- Compare signatures of the same length only, position by position. `JACCARD` of two signatures is not the estimate: it ignores the positions and comes out lower.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The set of values to summarise. Duplicates count once."
+
+[[params]]
+name = "numHashes"
+type = "number"
+desc = "How many hashes the signature holds, a whole number from 1 to 1024."
+
+[returns]
+type = "array"
+desc = "An array of `numHashes` strings, each 16 hexadecimal digits. Never `null`: a `null` array is an error."
+
+[[examples]]
+title = "A signature of three hashes"
+text = "The same values in another order, with one repeated, give the same signature."
+query = '''
+RETURN [
+  MINHASH(["dune", "desert", "spice"], 3),
+  MINHASH(["spice", "dune", "desert", "dune"], 3)
+]
+'''
+result = '''
+[
+  ["027ee2d06c575926", "b727784d50a34407", "16d1c7ec22c38035"],
+  ["027ee2d06c575926", "b727784d50a34407", "16d1c7ec22c38035"]
+]
+'''
+
+[[examples]]
+title = "Estimate the overlap of two sets, with more and more hashes"
+text = "The numbers 1 to 100 and 51 to 150 share 50 values out of 150: an index of one third. The estimate is the share of positions where the two signatures agree."
+query = '''
+FOR n IN [16, 64, 256, 1024]
+  LET a = MINHASH(1..100, n)
+  LET b = MINHASH(51..150, n)
+  LET same = LENGTH(FOR i IN 0..(n - 1) FILTER a[i] == b[i] RETURN 1)
+  RETURN { hashes: n, estimate: ROUND(same / n, 3), exact: ROUND(JACCARD(1..100, 51..150), 3) }
+'''
+result = '''
+[
+  {"estimate": 0.438, "exact": 0.333, "hashes": 16},
+  {"estimate": 0.391, "exact": 0.333, "hashes": 64},
+  {"estimate": 0.355, "exact": 0.333, "hashes": 256},
+  {"estimate": 0.346, "exact": 0.333, "hashes": 1024}
+]
+'''
+
+[[examples]]
+title = "Customers who bought the same books, from signatures"
+text = "Each customer's products are reduced to a signature of 64 hashes, then the signatures are compared pair by pair. The exact figures, on the page of [[JACCARD]], are 0.4, 0.2 and 0.14."
+query = '''
+LET baskets = (
+  FOR o IN orders
+    COLLECT customer = o.customer INTO lines = o.items[*].sku
+    RETURN { customer, signature: MINHASH(FLATTEN(lines), 64) }
+)
+FOR a IN baskets
+  FOR b IN baskets
+    FILTER a.customer < b.customer
+    LET same = LENGTH(FOR i IN 0..63 FILTER a.signature[i] == b.signature[i] RETURN 1)
+    FILTER same > 0
+    SORT same DESC, a.customer, b.customer
+    RETURN { a: a.customer, b: b.customer, estimate: ROUND(same / 64, 2) }
+'''
+result = '''
+[
+  {"a": "ada", "b": "emma", "estimate": 0.39},
+  {"a": "ada", "b": "dmitri", "estimate": 0.19},
+  {"a": "ada", "b": "ben", "estimate": 0.16}
+]
+'''
+
+[[examples]]
+title = "How many hashes you get, and the signature of an empty array"
+text = "Asked for 0, 5000 and 2.5 hashes, the function returns 1, 1024 and 1. An empty array has the largest possible hash in every position."
+query = '''
+RETURN {
+  lengths: [LENGTH(MINHASH(["a"], 0)), LENGTH(MINHASH(["a"], 5000)), LENGTH(MINHASH(["a"], 2.5))],
+  empty: MINHASH([], 2)
+}
+'''
+result = '''
+{"empty": ["ffffffffffffffff", "ffffffffffffffff"], "lengths": [1, 1024, 1]}
+'''
+
+[[examples]]
+title = "A null field stops the query"
+text = "Farid's `tags` field is `null`. Add `FILTER c.tags != null` before the call."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { customer: c._key, signature: MINHASH(c.tags, 2) }
+'''
+error = "Query execution error: MINHASH: first argument must be an array"

@@ -1,0 +1,141 @@
+{
+ "name": "DATE_UTCTOLOCAL",
+ "slug": "date_utctolocal",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset.",
+ "summary_html": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset.",
+ "signatures": [
+  {
+   "text": "DATE_UTCTOLOCAL(date, timezone, zoneinfo?)",
+   "html": "<span class=\"sg-fn\">DATE_UTCTOLOCAL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"timezone\">timezone</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"zoneinfo\">zoneinfo</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>."
+  },
+  {
+   "name": "zoneinfo",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to get an object with the local time and details of the zone at that date."
+  }
+ ],
+ "returns": {
+  "type": "string | object | null",
+  "desc_html": "The local time in ISO 8601 with milliseconds and no offset, or with <code>zoneinfo</code> an object <code>{local, tzdb, zoneInfo: {name, offset, dst, begin, end}}</code>. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns what a clock on the wall shows in <code>timezone</code> at the instant <code>date</code>: <code>\"2026-09-24T14:05:00.000\"</code> for 12:05 UTC in Paris in September. The result has milliseconds and no <code>Z</code> or offset, which marks it as a local time and not an instant.</p>\n<p>With <code>zoneinfo</code> set to <code>true</code>, the function returns an object instead: the same text under <code>local</code>, and under <code>zoneInfo</code> the zone's abbreviation, its offset from UTC in seconds and whether daylight saving is in effect at that date.</p>\n<p>Use it to show or export times as people of a place read them. To write the date in another layout, <a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a> takes a time zone too. The reverse is <a class=\"ref\" href=\"/docs/sdbql/functions/date_localtoutc\"><code>DATE_LOCALTOUTC</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>.</li><li><code>timezone</code> is required and must be an IANA name: <code>null</code> or a number fails with <code>DATE_UTCTOLOCAL: timezone must be a string</code>, and a name that <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> does not list fails with <code>unknown timezone 'Paris'</code>.</li><li><code>zoneinfo</code> must be a boolean: <code>\"yes\"</code> fails with <code>DATE_UTCTOLOCAL: zoneinfo must be a boolean</code>. <code>null</code> is <code>false</code>.</li><li>The result is not an instant any more. Passed to another date function, it is read as UTC: <code>DATE_HOUR</code> of it gives the local hour, and <code>DATE_TIMESTAMP</code> of it is off by the zone's offset. Do not store it in place of the UTC date.</li><li>A date with an offset is first brought to its instant: <code>\"2026-09-24T12:05:00+02:00\"</code> is 10:05 UTC, which is 12:05 in Paris.</li><li>In the object, <code>zoneInfo.begin</code> and <code>zoneInfo.end</code> are always <code>null</code>, and <code>tzdb</code> is the version of the IANA time zone database compiled into the server.</li><li>A date that cannot be read fails the query: <code>Invalid date string 'noon'</code>. A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.</li></ul>",
+ "examples": [
+  {
+   "title": "Noon UTC, on the clocks of Paris",
+   "text_html": "",
+   "query": "RETURN DATE_UTCTOLOCAL(\"2026-09-24T12:05:00Z\", \"Europe/Paris\")",
+   "bind": [],
+   "result": "\"2026-09-24T14:05:00.000\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The orders of the Berlin store, in Berlin time",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o.store == \"berlin\"\n  SORT o.placed_at\n  RETURN { order: o._key, utc: o.placed_at, berlin: DATE_UTCTOLOCAL(o.placed_at, \"Europe/Berlin\") }",
+   "bind": [],
+   "result": "[\n  {\n    \"berlin\": \"2024-11-05T10:03:00.000\",\n    \"order\": \"o3\",\n    \"utc\": \"2024-11-05T09:03:00Z\"\n  },\n  {\n    \"berlin\": \"2024-12-02T15:55:00.000\",\n    \"order\": \"o7\",\n    \"utc\": \"2024-12-02T14:55:00Z\"\n  },\n  {\n    \"berlin\": \"2024-12-03T18:10:00.000\",\n    \"order\": \"o8\",\n    \"utc\": \"2024-12-03T17:10:00Z\"\n  },\n  {\n    \"berlin\": \"2024-12-06T14:20:00.000\",\n    \"order\": \"o10\",\n    \"utc\": \"2024-12-06T13:20:00Z\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The zone's name, offset and daylight saving at that date",
+   "text_html": "",
+   "query": "RETURN DATE_UTCTOLOCAL(\"2026-09-24T12:05:00Z\", \"Europe/Paris\", true)",
+   "bind": [],
+   "result": "{\n  \"local\": \"2026-09-24T14:05:00.000\",\n  \"tzdb\": \"2025b\",\n  \"zoneInfo\": {\n    \"begin\": null,\n    \"dst\": true,\n    \"end\": null,\n    \"name\": \"CEST\",\n    \"offset\": 7200\n  }\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Winter and summer",
+   "text_html": "<p>The same hour in UTC is not the same hour in Paris all year. <code>offset</code> is in seconds.</p>",
+   "query": "FOR d IN [\"2026-01-24T12:00:00Z\", \"2026-07-24T12:00:00Z\"]\n  LET z = DATE_UTCTOLOCAL(d, \"Europe/Paris\", true)\n  RETURN { local: z.local, zone: z.zoneInfo.name, offset_hours: z.zoneInfo.offset / 3600 }",
+   "bind": [],
+   "result": "[\n  {\"local\": \"2026-01-24T13:00:00.000\", \"offset_hours\": 1, \"zone\": \"CET\"},\n  {\"local\": \"2026-07-24T14:00:00.000\", \"offset_hours\": 2, \"zone\": \"CEST\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A city is not a time zone",
+   "text_html": "",
+   "query": "RETURN DATE_UTCTOLOCAL(\"2026-09-24T12:05:00Z\", \"Paris\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: unknown timezone 'Paris'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_LOCALTOUTC",
+   "href": "/docs/sdbql/functions/date_localtoutc",
+   "summary": "Reads a date as a local time in a time zone and returns the instant in UTC.",
+   "summary_html": "Reads a date as a local time in a time zone and returns the instant in UTC."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  },
+  {
+   "name": "DATE_TIMEZONES",
+   "href": "/docs/sdbql/functions/date_timezones",
+   "summary": "Returns the names of every time zone the date functions accept.",
+   "summary_html": "Returns the names of every time zone the date functions accept."
+  },
+  {
+   "name": "DATE_TIMEZONE",
+   "href": "/docs/sdbql/functions/date_timezone",
+   "summary": "Returns the name of the time zone the server runs in.",
+   "summary_html": "Returns the name of the time zone the server runs in."
+  }
+ ],
+ "prev": {
+  "name": "DATE_TRUNC",
+  "href": "/docs/sdbql/functions/date_trunc"
+ },
+ "next": {
+  "name": "DATE_YEAR",
+  "href": "/docs/sdbql/functions/date_year"
+ }
+}

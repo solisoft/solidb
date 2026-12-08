@@ -1,0 +1,154 @@
+{
+ "name": "FUNNEL",
+ "slug": "funnel",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Counts how many actors reach each step of a sequence of events, in order and within a time window.",
+ "summary_html": "Counts how many actors reach each step of a sequence of events, in order and within a time window.",
+ "signatures": [
+  {
+   "text": "FUNNEL(events, steps, window?, options?)",
+   "html": "<span class=\"sg-fn\">FUNNEL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"events\">events</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"steps\">steps</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"window\">window</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "events",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The events, objects with a time, a type and, most often, an actor."
+  },
+  {
+   "name": "steps",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The steps in order, 1 to 64 of them. Each is text, the type of the event, or an object of fields the event must hold."
+  },
+  {
+   "name": "window",
+   "type": "string | number",
+   "optional": true,
+   "default": null,
+   "desc_html": "The longest time from the first step to any later one: an interval such as <code>\"30m\"</code>, or milliseconds. <code>null</code> for no bound."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>{ by, time, field }</code>: the paths of the actor, of the time and of the type. All optional."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "<code>[{ step, index, count, rate, step_rate }, …]</code>, one object per step, in the order of <code>steps</code>. <code>null</code> when <code>events</code> is <code>null</code>."
+ },
+ "description_html": "<p>Follows each actor through <code>steps</code> and returns one object per step, in the order of <code>steps</code>:</p>\n<table><thead><tr><th>Field</th><th>Holds</th></tr></thead><tbody><tr><td><code>step</code></td><td>the step, as given</td></tr><tr><td><code>index</code></td><td>its place in <code>steps</code>, from 1</td></tr><tr><td><code>count</code></td><td>how many actors reached it</td></tr><tr><td><code>rate</code></td><td><code>count</code> over the count of the first step</td></tr><tr><td><code>step_rate</code></td><td><code>count</code> over the count of the step before</td></tr></tbody></table>\n<p>An actor reaches a step when its events, taken in time order, match that step and every step before it, one event per step. Events in between are skipped. A step is either text, the type of the event, or an object of fields the event must hold: <code>{ type: \"pay\", \"props.plan\": \"pro\" }</code>.</p>\n<p><code>window</code> bounds the whole sequence: every step must come at most <code>window</code> after the event that matched the first step. It is an interval (<code>\"30m\"</code>, <code>\"1d\"</code>) or a number of milliseconds; <code>null</code>, or no <code>window</code>, means no bound. Any event of the first step can start the sequence, so a later one starts the clock again.</p>\n<p><code>events</code> is an array of objects, not a collection: gather the documents with a subquery, <code>LET evs = (FOR e IN events RETURN e)</code>. The <code>options</code> object says where to read them:</p>\n<table><thead><tr><th>Option</th><th>Meaning</th></tr></thead><tbody><tr><td><code>by</code></td><td>The path of the actor, such as <code>\"user\"</code> or <code>\"account.id\"</code>. Without it, all the events belong to one actor.</td></tr><tr><td><code>time</code></td><td>The path of the event's time. By default the first of <code>t</code>, <code>ts</code>, <code>time</code> and <code>at</code> that holds a value. A number is milliseconds; text is read as a date.</td></tr><tr><td><code>field</code></td><td>The path a text step is compared with. <code>\"type\"</code> by default.</td></tr></tbody></table>",
+ "notes_html": "<ul><li><code>FUNNEL(null, …)</code> is <code>null</code>. An empty array gives every step with a <code>count</code> of <code>0</code> and <code>null</code> rates: a rate is <code>null</code> whenever the count it divides by is <code>0</code>.</li><li>A first argument that is neither an array nor <code>null</code> fails with <code>FUNNEL: expects an array of events</code>. A collection name is not an array: <code>FUNNEL(events, …)</code> fails with <code>Variable 'events' not found</code>. An item that is neither an object nor <code>null</code> fails with <code>FUNNEL: event 0 is not an object but number</code>.</li><li>An event without a time is left out. When no event has one, the time is not where the function looks and the call fails: <code>FUNNEL: no event has a time at t, ts, time, at: name its field with the option 'time'</code>, or <code>FUNNEL: no event has a time at 'when'</code> when <code>time</code> is given.</li><li>An event without an actor at <code>by</code> is left out as well, and that never fails: a <code>by</code> that no event has gives a <code>count</code> of <code>0</code> at every step.</li><li>A number is always milliseconds: multiply seconds by 1000 first. A time that is neither a number nor a date fails with <code>FUNNEL: event 0 has a time that is neither milliseconds nor a date: \"yesterday\"</code>.</li><li>Each actor's events are sorted by time before they are read, so the array need not be in order. Events at the same time keep their order in the array.</li><li>Actors are told apart by value and type: the user <code>1</code> and the user <code>\"1\"</code> are two actors.</li><li>One event moves an actor forward by one step: <code>[\"view\", \"view\"]</code> asks for two views.</li><li>A text step matches text only: <code>\"1\"</code> does not match an event whose type is the number <code>1</code>. In an object step each key is a path and each value is compared by value (<code>1</code> equals <code>1.0</code>); <code>{}</code> matches every event.</li><li><code>steps</code> holds 1 to 64 steps. Anything else fails with <code>FUNNEL: steps must be an array of 1 to 64 steps, like [\"visit\", \"signup\"]</code>; a step that is neither text nor an object fails with <code>FUNNEL: a step is an event type (text) or an object of fields to match, not number</code>.</li><li>A step exactly <code>window</code> after the first one is still in. As a number, <code>window</code> may be <code>0</code> (same millisecond); a negative number, or one with a fraction such as <code>2.5</code>, fails with <code>FUNNEL: the window is an interval like '7d' or milliseconds &gt;= 0</code>. As text it takes the fixed units of <a class=\"ref\" href=\"/docs/sdbql/functions/time_bucket\"><code>TIME_BUCKET</code></a>, from <code>\"ms\"</code> to <code>\"w\"</code>; months and years are refused.</li><li><code>options</code> must be an object (<code>FUNNEL: options must be an object, like {by: \"user_id\"}</code>) and each of its paths text that is not empty (<code>FUNNEL: option 'by' must be the name of a field, as text</code>). A key other than the three of the table fails with <code>FUNNEL: unknown option 'per' (known: by, time, field)</code>.</li><li>The whole array is held in memory and each event is compared with each step. Before a funnel over many documents, keep only the fields it reads: <code>RETURN KEEP(e, \"user\", \"type\", \"ts\")</code>.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/match_seq\"><code>MATCH_SEQ</code></a> answers a neighbouring question: it returns the events of each key that completes the whole sequence, with a time limit from one step to the next. <code>FUNNEL</code> counts the actors step by step, with one limit from the first step.</li></ul>",
+ "examples": [
+  {
+   "title": "From a view to a checkout",
+   "text_html": "<p>The clickstream of the sample shop, one actor per user. The three users viewed a book and put one in their cart; Ben never checked out.</p>",
+   "query": "LET evs = (FOR e IN events RETURN e)\nRETURN FUNNEL(evs, [\"view\", \"add_to_cart\", \"checkout\"], null, { by: \"user\" })",
+   "bind": [],
+   "result": "[\n  {\"count\": 3, \"index\": 1, \"rate\": 1.0, \"step\": \"view\", \"step_rate\": 1.0},\n  {\n    \"count\": 3,\n    \"index\": 2,\n    \"rate\": 1.0,\n    \"step\": \"add_to_cart\",\n    \"step_rate\": 1.0\n  },\n  {\n    \"count\": 2,\n    \"index\": 3,\n    \"rate\": 0.6666666666666666,\n    \"step\": \"checkout\",\n    \"step_rate\": 0.6666666666666666\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "Within thirty minutes of the first view",
+   "text_html": "<p>Ben filled his cart more than an hour after his views. Emma checked out two hours after her first view; her second view starts the clock again, but no cart follows it.</p>",
+   "query": "LET evs = (FOR e IN events RETURN e)\nFOR s IN FUNNEL(evs, [\"view\", \"add_to_cart\", \"checkout\"], \"30m\", { by: \"user\" })\n  RETURN { step: s.step, users: s.count }",
+   "bind": [],
+   "result": "[\n  {\"step\": \"view\", \"users\": 3},\n  {\"step\": \"add_to_cart\", \"users\": 2},\n  {\"step\": \"checkout\", \"users\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "A step that asks for more than a type",
+   "text_html": "<p>The time is a date in <code>when</code> and the type is in <code>name</code>. The second step is an object: a payment on the <code>pro</code> plan. Account 2 pays on the free plan; account 3 pays two hours after it opened.</p>",
+   "query": "LET evs = [\n  { account: 1, name: \"open\", when: \"2026-01-01T10:00:00Z\" },\n  { account: 1, name: \"pay\", when: \"2026-01-01T10:10:00Z\", props: { plan: \"pro\" } },\n  { account: 2, name: \"open\", when: \"2026-01-01T11:00:00Z\" },\n  { account: 2, name: \"pay\", when: \"2026-01-01T11:05:00Z\", props: { plan: \"free\" } },\n  { account: 3, name: \"open\", when: \"2026-01-01T12:00:00Z\" },\n  { account: 3, name: \"pay\", when: \"2026-01-01T14:00:00Z\", props: { plan: \"pro\" } }\n]\nFOR s IN FUNNEL(evs, [\"open\", { name: \"pay\", \"props.plan\": \"pro\" }], \"1h\", { by: \"account\", time: \"when\", field: \"name\" })\n  RETURN { step: s.step, accounts: s.count }",
+   "bind": [],
+   "result": "[\n  {\"accounts\": 3, \"step\": \"open\"},\n  {\"accounts\": 1, \"step\": {\"name\": \"pay\", \"props.plan\": \"pro\"}}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Without by, a single actor",
+   "text_html": "<p>With no <code>by</code>, the ten clicks are read as one actor's: each count is 0 or 1. That answers whether a sequence happened at all, in the events of one user or one session.</p>",
+   "query": "LET evs = (FOR e IN events RETURN e)\nRETURN FUNNEL(evs, [\"view\", \"add_to_cart\", \"checkout\"])[*].count",
+   "bind": [],
+   "result": "[1, 1, 1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "Documents that keep their time in another field",
+   "text_html": "<p>Orders hold their time in <code>placed_at</code>, which is none of the fields read by default. The message says what to add, here <code>time: \"placed_at\"</code>.</p>",
+   "query": "LET placed = (FOR o IN orders RETURN o)\nRETURN FUNNEL(placed, [{ status: \"paid\" }, { status: \"shipped\" }], null, { by: \"customer\" })",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FUNNEL: no event has a time at t, ts, time, at: name its field with the option 'time'",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RETENTION",
+   "href": "/docs/sdbql/functions/retention",
+   "summary": "Groups actors into cohorts by the day, week or month of their first event and counts how many of each cohort are active in the periods that follow.",
+   "summary_html": "Groups actors into cohorts by the day, week or month of their first event and counts how many of each cohort are active in the periods that follow."
+  },
+  {
+   "name": "MATCH_SEQ",
+   "href": "/docs/sdbql/functions/match_seq",
+   "summary": "Finds, for each user or other key, the events that follow a sequence of steps in order, each within a time limit of the one before.",
+   "summary_html": "Finds, for each user or other key, the events that follow a sequence of steps in order, each within a time limit of the one before."
+  },
+  {
+   "name": "SESSIONIZE",
+   "href": "/docs/sdbql/functions/sessionize",
+   "summary": "Cuts a list of events into sessions wherever more than gap passes between two of them.",
+   "summary_html": "Cuts a list of events into sessions wherever more than <code>gap</code> passes between two of them."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "FORECAST_LINEAR",
+  "href": "/docs/sdbql/functions/forecast_linear"
+ },
+ "next": {
+  "name": "LTTB",
+  "href": "/docs/sdbql/functions/lttb"
+ }
+}

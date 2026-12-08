@@ -1,0 +1,146 @@
+{
+ "name": "GEO_DISTANCE",
+ "slug": "geo_distance",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+ "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON.",
+ "signatures": [
+  {
+   "text": "GEO_DISTANCE(a, b)",
+   "html": "<span class=\"sg-fn\">GEO_DISTANCE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first point: <code>{lat, lon}</code>, <code>[lon, lat]</code>, or a GeoJSON geometry."
+  },
+  {
+   "name": "b",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The second point, in any of the same forms."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The distance in metres, a float. <code>null</code> when an argument is <code>null</code> or out of range."
+ },
+ "description_html": "<p>Returns the great-circle distance in metres between <code>a</code> and <code>b</code>, by the haversine formula on a sphere of radius 6,371 km, as <a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a> does. The difference is the shape of the arguments: each point is one value, so a stored location goes in whole, <code>GEO_DISTANCE(s.location, here)</code>.</p>\n<p>A point can be written as:</p>\n<table><thead><tr><th>Form</th><th>Example</th></tr></thead><tbody><tr><td>an object with <code>lat</code> and <code>lon</code> (also <code>latitude</code>, <code>lng</code>, <code>longitude</code>)</td><td><code>{lat: 48.8566, lon: 2.3522}</code></td></tr><tr><td>a bare pair, <strong>longitude first</strong></td><td><code>[2.3522, 48.8566]</code></td></tr><tr><td>a GeoJSON Point, as <a class=\"ref\" href=\"/docs/sdbql/functions/geo_point\"><code>GEO_POINT</code></a> builds</td><td><code>{type: \"Point\", coordinates: [2.3522, 48.8566]}</code></td></tr></tbody></table>\n<p>The bare pair is the trap: it is read <code>[lon, lat]</code>, as in GeoJSON and AQL. A pair written <code>[lat, lon]</code> gives a wrong distance, with no error. Objects carry their names and cannot be swapped.</p>\n<p>Any other geometry (a line, a polygon) is measured from the average of its vertices, not from its nearest point.</p>",
+ "notes_html": "<ul><li><code>null</code> for either argument gives <code>null</code>; so does a coordinate out of range (a latitude above 90). In a <code>FILTER</code>, <code>GEO_DISTANCE(…) &lt;= r</code> is then <strong>true</strong>, since <code>null</code> sorts below every number: guard with <code>s.location != null AND …</code>, or use <a class=\"ref\" href=\"/docs/sdbql/functions/geo_in_range\"><code>GEO_IN_RANGE</code></a>.</li><li>A value that is not a point or a geometry fails the query: <code>GEO_DISTANCE: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)</code>.</li><li>With a geo index on <code>location</code>, <code>FILTER s.location != null AND GEO_DISTANCE(s.location, here) &lt;= r</code> reads the index (the guard is required), and so does <code>SORT GEO_DISTANCE(s.location, here) LIMIT n</code> when <code>here</code> is an object or a GeoJSON Point: with a bare pair the planner scans. See <a href=\"/docs/indexes\">Indexes</a>.</li><li>The geo index, and <a class=\"ref\" href=\"/docs/sdbql/functions/near\"><code>NEAR</code></a>, read a stored bare array as <code>[lat, lon]</code>, the opposite of this function. Store locations as <code>{lat, lon}</code> objects and both agree.</li><li>AQL's <code>GEO_DISTANCE</code> also measures between centroids; it accepts an <code>ellipsoid</code> third argument, which SoliDB does not.</li></ul>",
+ "examples": [
+  {
+   "title": "Paris to Lyon, from two objects",
+   "text_html": "",
+   "query": "RETURN ROUND(GEO_DISTANCE({lat: 48.8566, lon: 2.3522}, {lat: 45.7640, lon: 4.8357}) / 1000, 1)",
+   "bind": [],
+   "result": "391.5",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The nearest stores to a point",
+   "text_html": "<p><code>location</code> goes in whole. With an object as the second point, <code>SORT … LIMIT</code> reads the geo index.</p>",
+   "query": "FOR s IN stores\n  SORT GEO_DISTANCE(s.location, {lat: 48.5734, lon: 7.7521})\n  LIMIT 2\n  RETURN { store: s.name, km: ROUND(GEO_DISTANCE(s.location, {lat: 48.5734, lon: 7.7521}) / 1000) }",
+   "bind": [],
+   "result": "[\n  {\"km\": 383.0, \"store\": \"Lyon Bellecour\"},\n  {\"km\": 397.0, \"store\": \"Paris Marais\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A bare pair is longitude first",
+   "text_html": "<p>The first pair is right; the second is written latitude first and answers 440 km, with no error.</p>",
+   "query": "RETURN {\n  lon_lat: ROUND(GEO_DISTANCE([2.3522, 48.8566], [4.8357, 45.7640]) / 1000, 1),\n  lat_lon: ROUND(GEO_DISTANCE([48.8566, 2.3522], [45.7640, 4.8357]) / 1000, 1)\n}",
+   "bind": [],
+   "result": "{\"lat_lon\": 440.5, \"lon_lat\": 391.5}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A line is measured from its middle",
+   "text_html": "<p>A line from Paris to Lyon, and Paris: the distance is taken from the average of the line's two vertices, half-way, not from its nearest end.</p>",
+   "query": "RETURN ROUND(GEO_DISTANCE(GEO_LINESTRING([[2.3522, 48.8566], [4.8357, 45.7640]]), [2.3522, 48.8566]) / 1000)",
+   "bind": [],
+   "result": "195.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a point",
+   "text_html": "",
+   "query": "RETURN GEO_DISTANCE(\"Paris\", [4.8357, 45.7640])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_DISTANCE: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DISTANCE",
+   "href": "/docs/sdbql/functions/distance",
+   "summary": "Returns the distance in metres between two points given as four numbers, latitude first.",
+   "summary_html": "Returns the distance in metres between two points given as four numbers, latitude first."
+  },
+  {
+   "name": "GEO_IN_RANGE",
+   "href": "/docs/sdbql/functions/geo_in_range",
+   "summary": "Tells whether a point lies between low and high metres from an origin.",
+   "summary_html": "Tells whether a point lies between <code>low</code> and <code>high</code> metres from an origin."
+  },
+  {
+   "name": "NEAR",
+   "href": "/docs/sdbql/functions/near",
+   "summary": "Returns the documents of a collection whose geo-indexed field lies within radius metres of a point, nearest first.",
+   "summary_html": "Returns the documents of a collection whose geo-indexed field lies within <code>radius</code> metres of a point, nearest first."
+  },
+  {
+   "name": "GEO_POINT",
+   "href": "/docs/sdbql/functions/geo_point",
+   "summary": "Builds a GeoJSON Point from a latitude and a longitude.",
+   "summary_html": "Builds a GeoJSON Point from a latitude and a longitude."
+  },
+  {
+   "name": "GEO_LENGTH",
+   "href": "/docs/sdbql/functions/geo_length",
+   "summary": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, 0 for a point.",
+   "summary_html": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, <code>0</code> for a point."
+  },
+  {
+   "name": "GEO_CENTROID",
+   "href": "/docs/sdbql/functions/geo_centroid",
+   "summary": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points.",
+   "summary_html": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points."
+  }
+ ],
+ "prev": {
+  "name": "GEO_DESTINATION",
+  "href": "/docs/sdbql/functions/geo_destination"
+ },
+ "next": {
+  "name": "GEO_EQUALS",
+  "href": "/docs/sdbql/functions/geo_equals"
+ }
+}

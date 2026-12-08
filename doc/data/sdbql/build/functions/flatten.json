@@ -1,0 +1,142 @@
+{
+ "name": "FLATTEN",
+ "slug": "flatten",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Replaces the arrays inside an array by their members, down to a given depth.",
+ "summary_html": "Replaces the arrays inside an array by their members, down to a given depth.",
+ "signatures": [
+  {
+   "text": "FLATTEN(array, depth?)",
+   "html": "<span class=\"sg-fn\">FLATTEN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"depth\">depth</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to flatten. Its members can be of any type; only those that are arrays are opened."
+  },
+  {
+   "name": "depth",
+   "type": "number",
+   "optional": true,
+   "default": "1",
+   "desc_html": "How many levels of nested arrays to open. <code>0</code> opens none."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "A new array. Never <code>null</code>: a first argument that is not an array fails the query."
+ },
+ "description_html": "<p>Returns a new array in which every member of <code>array</code> that is itself an array has been replaced by its own members, in place and in order. Members that are not arrays are copied as they are.</p>\n<p><code>depth</code> says how many levels of nesting to open. With the default, <code>1</code>, the arrays directly inside <code>array</code> are opened and what they hold is left alone. <code>2</code> opens those as well, and so on; a depth larger than the nesting flattens everything. <code>0</code> returns the array unchanged.</p>\n<p>Reach for it when a subquery returns one array per row and you want one list: every tag of every customer, every line of every order. <code>FLATTEN(FOR … RETURN doc.items)</code> is the usual shape. When the inner arrays have to be computed from each member first, <a class=\"ref\" href=\"/docs/sdbql/functions/flat_map\"><code>FLAT_MAP</code></a> does both steps in one call.</p>",
+ "notes_html": "<ul><li><code>array</code> must be an array. <code>FLATTEN(null)</code> fails with <code>FLATTEN: first argument must be an array</code>; it does not give <code>null</code>.</li><li>A member that is <code>null</code> stays in the result as <code>null</code>, while a member that is an empty array adds nothing. A document whose attribute is <code>null</code> therefore leaves a <code>null</code> in the flattened list. Write <code>doc.tags ?? []</code> in the subquery, or pass the result through <a class=\"ref\" href=\"/docs/sdbql/functions/compact\"><code>COMPACT</code></a>.</li><li>Objects are never opened, even when their attributes hold arrays.</li><li>A <code>depth</code> that is not a whole number (<code>\"2\"</code>, <code>2.5</code>, <code>null</code>) is ignored and <code>1</code> is used. A negative <code>depth</code> counts as <code>0</code>.</li><li>Arguments after <code>depth</code> are accepted and ignored.</li><li>The expansion <code>array[**]</code> flattens one level, as <code>FLATTEN(array)</code> does.</li><li><code>FLATTEN</code> keeps repeated values. Wrap it in <a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a> to keep each value once.</li></ul>",
+ "examples": [
+  {
+   "title": "One list out of nested arrays",
+   "text_html": "<p>The arrays inside are opened; <code>4</code>, which is not an array, is copied.</p>",
+   "query": "RETURN FLATTEN([[1, 2], [3], 4])",
+   "bind": [],
+   "result": "[1, 2, 3, 4]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "How deep to go",
+   "text_html": "<p>The default opens one level. A depth larger than the nesting opens everything.</p>",
+   "query": "LET nested = [1, [2, [3, [4]]]]\nRETURN {\n  depth_0: FLATTEN(nested, 0),\n  depth_1: FLATTEN(nested),\n  depth_2: FLATTEN(nested, 2),\n  depth_9: FLATTEN(nested, 9)\n}",
+   "bind": [],
+   "result": "{\n  \"depth_0\": [1, [2, [3, [4]]]],\n  \"depth_1\": [1, 2, [3, [4]]],\n  \"depth_2\": [1, 2, 3, [4]],\n  \"depth_9\": [1, 2, 3, 4]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Everything Ada ordered",
+   "text_html": "<p>The subquery returns one array of skus per order. <code>FLATTEN</code> makes one list of them, in the order of the orders. The bookmark is there twice, once for each order that holds it.</p>",
+   "query": "RETURN FLATTEN(\n  FOR o IN orders\n    FILTER o.customer == \"ada\"\n    SORT o.placed_at\n    RETURN o.items[*].sku\n)",
+   "bind": [],
+   "result": "[\"dune\", \"foundation\", \"earthsea\", \"bookmark\", \"sapiens\", \"bookmark\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The tags customers use, and the null that stays",
+   "text_html": "<p>Dmitri's <code>tags</code> are an empty array and add nothing. Farid's are <code>null</code>, and that <code>null</code> is still in the list. <code>RETURN c.tags ?? []</code> in the subquery would leave it out.</p>",
+   "query": "RETURN UNIQUE(FLATTEN(FOR c IN customers SORT c._key RETURN c.tags))",
+   "bind": [],
+   "result": "[\"vip\", \"newsletter\", \"student\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "null is not an empty array",
+   "text_html": "",
+   "query": "RETURN FLATTEN(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FLATTEN: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FLAT_MAP",
+   "href": "/docs/sdbql/functions/flat_map",
+   "summary": "Calls a function on each element of an array and joins the arrays it returns into one.",
+   "summary_html": "Calls a function on each element of an array and joins the arrays it returns into one."
+  },
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  },
+  {
+   "name": "APPEND",
+   "href": "/docs/sdbql/functions/append",
+   "summary": "Adds the members of one or more arrays at the end of an array.",
+   "summary_html": "Adds the members of one or more arrays at the end of an array."
+  },
+  {
+   "name": "COMPACT",
+   "href": "/docs/sdbql/functions/compact",
+   "summary": "Returns an array without its null members, or an object without its null attributes.",
+   "summary_html": "Returns an array without its null members, or an object without its null attributes."
+  },
+  {
+   "name": "CHUNK",
+   "href": "/docs/sdbql/functions/chunk",
+   "summary": "Splits an array into consecutive pieces of at most size members.",
+   "summary_html": "Splits an array into consecutive pieces of at most <code>size</code> members."
+  }
+ ],
+ "prev": {
+  "name": "FIRST",
+  "href": "/docs/sdbql/functions/first"
+ },
+ "next": {
+  "name": "INDEX_OF",
+  "href": "/docs/sdbql/functions/index_of"
+ }
+}

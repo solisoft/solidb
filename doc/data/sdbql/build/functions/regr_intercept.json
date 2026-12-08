@@ -1,0 +1,149 @@
+{
+ "name": "REGR_INTERCEPT",
+ "slug": "regr_intercept",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the value at x = 0 of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+ "summary_html": "Returns the value at <code>x = 0</code> of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "REGR_INTERCEPT(ys, xs)",
+   "html": "<span class=\"sg-fn\">REGR_INTERCEPT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"ys\">ys</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"xs\">xs</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "ys",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The dependent values, <code>y</code>: what the line predicts. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  },
+  {
+   "name": "xs",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The independent values, <code>x</code>: an array of the same length as <code>ys</code>, paired with it by position. In the aggregate form, an expression evaluated on each row."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The intercept, as a float. <code>null</code> when an array is <code>null</code>, when no pair holds two numbers, or when every <code>x</code> is the same."
+ },
+ "description_html": "<p>Fits the straight line <code>y = slope * x + intercept</code> that passes closest to the pairs (least squares) and returns its intercept: the value the line gives for <code>x = 0</code>. With <a class=\"ref\" href=\"/docs/sdbql/functions/regr_slope\"><code>REGR_SLOPE</code></a> it makes the whole line, from which you estimate <code>y</code> for any <code>x</code>: <code>REGR_INTERCEPT(ys, xs) + REGR_SLOPE(ys, xs) * x</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/regr_r2\"><code>REGR_R2</code></a> says how well the line fits.</p>\n<p>The intercept is read at <code>x = 0</code>, wherever your data lies. When the <code>xs</code> are far from zero (years, hours of the day, timestamps), it describes a point the data never comes near, and can make no sense by itself: a negative number of visitors at midnight. Subtract a reference from <code>x</code> to put the zero where you want to read the line: <code>hour - 9</code> gives the line's value at 9 o'clock.</p>\n<p>The dependent variable <code>y</code> comes first and the variable that explains it second, as in SQL. Swapping them fits another line.</p>\n<p>A pair counts only when both of its values are numbers: a pair with <code>null</code>, text or a boolean on either side is skipped. The result is <code>null</code> when no line can be drawn: no pair is left, or every <code>x</code> is the same, which is the case of a single pair. When every <code>y</code> is the same the line is flat and the intercept is that value.</p>\n<p>The line passes through the point of the two means, so the intercept is <code>AVG(ys) - REGR_SLOPE(ys, xs) * AVG(xs)</code> over the pairs that count.</p>\n<p><code>REGR_INTERCEPT</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>REGR_INTERCEPT(ys, xs)</code>, on two arrays of the same length, paired by position. Each is a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE base = REGR_INTERCEPT(d.y, d.x)</code>, two expressions evaluated on each row of the group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li><code>null</code> in place of either array gives <code>null</code>. Any other value that is not an array fails with <code>REGR_INTERCEPT: expects two arrays of numbers, y then x</code>.</li><li>Arrays of different lengths fail with <code>REGR_INTERCEPT: the two arrays must have the same length (4 and 3)</code>. The function pairs by position, so take both arrays from the same rows.</li><li>Both forms take two arguments. The function fails with <code>REGR_INTERCEPT requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length</code>; the aggregate is refused with <code>The aggregate REGR_INTERCEPT takes two arguments</code>.</li><li>In the aggregate form, a row where either expression is <code>null</code>, missing or not a number is skipped and does not fail.</li><li>The line is fitted on the <code>xs</code> you give. Read far outside their range it can return values that make no sense, as the -7 visitors of the third example do. Read <a class=\"ref\" href=\"/docs/sdbql/functions/regr_r2\"><code>REGR_R2</code></a> and the number of rows before using an estimate.</li><li>The result does not depend on the order of the pairs. The sums behind it are exact, so the aggregate, a <code>ROLLUP</code> subtotal and the function give the same digits for the same pairs. The aggregate keeps running sums for each group, not its rows.</li><li>When the squares of the values leave the range of a float (values around <code>1e200</code>), the result is <code>null</code>.</li><li>There is no window form: <code>REGR_INTERCEPT(a, b) OVER (…)</code> fails with <code>Unknown window function: REGR_INTERCEPT</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Where the line through four points starts",
+   "text_html": "<p>With the slope <a class=\"ref\" href=\"/docs/sdbql/functions/regr_slope\"><code>REGR_SLOPE</code></a> gives for the same points, the line is <code>y = 2.3 * x - 0.5</code>.</p>",
+   "query": "RETURN REGR_INTERCEPT([2, 4, 6, 9], [1, 2, 3, 4])",
+   "bind": [],
+   "result": "-0.5",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Estimate the total of an order of three articles",
+   "text_html": "<p>As an aggregate over all the orders: the line is fitted on the units and the total of each order, then read at <code>x = 3</code>.</p>",
+   "query": "FOR o IN orders\n  LET units = SUM(o.items[*].qty)\n  COLLECT AGGREGATE base = REGR_INTERCEPT(o.total, units), per_unit = REGR_SLOPE(o.total, units)\n  RETURN {\n    base: ROUND(base, 2),\n    per_unit: ROUND(per_unit, 2),\n    three_units: ROUND(base + per_unit * 3, 2)\n  }",
+   "bind": [],
+   "result": "[\n  {\"base\": -1.29, \"per_unit\": 9.96, \"three_units\": 28.58}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Put the zero where the line is read",
+   "text_html": "<p>The readings run from 9:00 to 14:00. Read at hour 0, Lyon's line gives -7 visitors at midnight; with <code>hour - 9</code> the intercept is the line's value at opening time. Lyon's 11:00 reading is <code>null</code>, so its pair is skipped.</p>",
+   "query": "FOR f IN footfall\n  LET hour = DATE_HOUR(f.ts)\n  COLLECT store = f.store\n  AGGREGATE per_hour = REGR_SLOPE(f.visitors, hour),\n            at_midnight = REGR_INTERCEPT(f.visitors, hour),\n            at_opening = REGR_INTERCEPT(f.visitors, hour - 9)\n  SORT store\n  RETURN {\n    store,\n    per_hour: ROUND(per_hour, 2),\n    at_midnight: ROUND(at_midnight, 1),\n    at_opening: ROUND(at_opening, 1)\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"at_midnight\": -7.0,\n    \"at_opening\": 15.5,\n    \"per_hour\": 2.5,\n    \"store\": \"lyon\"\n  },\n  {\n    \"at_midnight\": 61.3,\n    \"at_opening\": 51.8,\n    \"per_hour\": -1.06,\n    \"store\": \"paris\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "No line, and a flat one",
+   "text_html": "<p>Every <code>x</code> the same: no line. Every <code>y</code> the same: a flat line at that value. One pair, or a <code>null</code> array: nothing.</p>",
+   "query": "RETURN [\n  REGR_INTERCEPT([1, 2, 3], [5, 5, 5]),\n  REGR_INTERCEPT([5, 5, 5], [1, 2, 3]),\n  REGR_INTERCEPT([7], [2]),\n  REGR_INTERCEPT(null, [1])\n]",
+   "bind": [],
+   "result": "[null, 5.0, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Arrays of different lengths",
+   "text_html": "",
+   "query": "RETURN REGR_INTERCEPT([2, 4, 6, 9], [1, 2, 3])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REGR_INTERCEPT: the two arrays must have the same length (4 and 3)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REGR_SLOPE",
+   "href": "/docs/sdbql/functions/regr_slope",
+   "summary": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "REGR_R2",
+   "href": "/docs/sdbql/functions/regr_r2",
+   "summary": "Returns the share of the variance of y that the least-squares line on x explains, from 0 to 1, for two arrays or for the rows of a group.",
+   "summary_html": "Returns the share of the variance of <code>y</code> that the least-squares line on <code>x</code> explains, from 0 to 1, for two arrays or for the rows of a group."
+  },
+  {
+   "name": "CORR",
+   "href": "/docs/sdbql/functions/corr",
+   "summary": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "COVAR_POP",
+   "href": "/docs/sdbql/functions/covar_pop",
+   "summary": "Returns the population covariance of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the population covariance of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "COVAR_SAMP",
+   "href": "/docs/sdbql/functions/covar_samp",
+   "summary": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  }
+ ],
+ "prev": {
+  "name": "PROPORTION_TEST",
+  "href": "/docs/sdbql/functions/proportion_test"
+ },
+ "next": {
+  "name": "REGR_R2",
+  "href": "/docs/sdbql/functions/regr_r2"
+ }
+}

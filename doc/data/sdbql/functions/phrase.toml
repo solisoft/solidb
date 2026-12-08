@@ -1,0 +1,90 @@
+name = "PHRASE"
+category = "search"
+signature = "PHRASE(text, words…)"
+summary = "Returns true when the words appear in `text` one after the other, ignoring case, punctuation and a few stop words."
+since = "1.0.0"
+see_also = ["TOKENS", "BOOST", "SEARCH_SCORE", "FULLTEXT", "CONTAINS"]
+
+description = '''
+Splits `text` and the `words` into words as [[TOKENS]] does (lowercase, cut at punctuation, without the stop words `a`, `an`, `the`, `and`, `or`, `of`, `to`, `in`), then returns `true` when the words of `words` occur in `text` in that order and next to each other.
+
+Because stop words are removed from both sides, they do not count as gaps: `"fall galactic"` is found in *the fall of a galactic empire*. Several `words` arguments, or an array, are joined into one phrase: `PHRASE(t, "galactic", "empire")` is `PHRASE(t, "galactic empire")`.
+
+It works anywhere a boolean does, in [[filter]] as well as in a [[search]] clause, where a match scores 1 and [[BOOST]] can weigh it. It reads the text in memory and needs no index; to find a phrase through a fulltext index, use [[FULLTEXT]] with its `phrase` option.
+'''
+
+notes = '''
+- `text` that is `null` or not a string is treated as empty: the result is `false`, unless the phrase is empty.
+- An empty phrase, or one made only of stop words, matches every text: `PHRASE("a b", "")` is `true`.
+- Non-text items of `words` are skipped.
+- Fewer than two arguments fail with `PHRASE requires 2+ argument(s)`.
+- Words are compared exactly after lowercasing: no stemming, accents count.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to look in."
+
+[[params]]
+name = "words"
+type = "string | array"
+desc = "The phrase, as one string, several strings or an array of strings."
+
+[returns]
+type = "boolean"
+desc = "`true` when the phrase occurs in `text`."
+
+[[examples]]
+title = "Stop words are not gaps"
+query = '''
+RETURN [
+  PHRASE("The fall of a galactic empire", "fall galactic"),
+  PHRASE("The fall of a galactic empire", "Galactic", "EMPIRE"),
+  PHRASE("The fall of a galactic empire", "empire galactic")
+]
+'''
+result = '''
+[true, true, false]
+'''
+
+[[examples]]
+title = "In a SEARCH clause"
+text = "A match scores 1 for [[SEARCH_SCORE]]."
+query = '''
+FOR b IN books
+  SEARCH PHRASE(b.description, "galactic empire")
+  RETURN { title: b.title, score: SEARCH_SCORE() }
+'''
+result = '''
+[
+  {"score": 1.0, "title": "Foundation"}
+]
+'''
+
+[[examples]]
+title = "As a filter"
+query = '''
+FOR b IN books
+  FILTER PHRASE(b.description, ["space", "time"])
+  RETURN b.title
+'''
+result = '''
+["Cosmos"]
+'''
+
+[[examples]]
+title = "Empty phrase, missing text"
+query = '''
+RETURN [PHRASE("Dune", ""), PHRASE(null, "Dune")]
+'''
+result = '''
+[true, false]
+'''
+
+[[examples]]
+title = "No phrase at all"
+query = '''
+RETURN PHRASE("The fall of a galactic empire")
+'''
+error = "Query execution error: PHRASE requires 2+ argument(s)"

@@ -17,9 +17,9 @@ end
 
 describe("Share metadata") do
   test("a docs subpage is titled by its sidebar group and label") do
-    body = res_body(get("/docs/sdbql-functions-date"))
-    expect(share_title_tag(body)).to_equal("SDBQL Reference: Date Functions — SoliDB Docs")
-    expect(share_meta(body, "og:title")).to_equal("SDBQL Reference: Date Functions — SoliDB Docs")
+    body = res_body(get("/docs/api-databases"))
+    expect(share_title_tag(body)).to_equal("API Reference: Databases — SoliDB Docs")
+    expect(share_meta(body, "og:title")).to_equal("API Reference: Databases — SoliDB Docs")
     expect(share_meta(body, "og:type")).to_equal("article")
   end
 
@@ -44,7 +44,7 @@ describe("Share metadata") do
   end
 
   test("a long lead is cut on a word, with an ellipsis, within 160 characters") do
-    description = share_meta(res_body(get("/docs/sdbql")), "og:description")
+    description = share_meta(res_body(get("/docs/columnar")), "og:description")
     expect(description.ends_with("…")).to_equal(true)
     expect(description.chars().length <= 160).to_equal(true)
   end
@@ -52,7 +52,7 @@ describe("Share metadata") do
   test("no sidebar page falls back to the site-wide description") do
     fallback = "The SoliDB documentation — SDBQL, the HTTP API"
     slugs = ["api", "api-auth", "api-monitoring", "changelog", "clients", "clients-rust",
-      "graph-rag", "scripting-utils", "sdbql-cte", "sdbql-operators", "timeseries", "tooling"]
+      "graph-rag", "scripting-utils", "sdbql/collect", "sdbql/operators", "timeseries", "tooling"]
     slugs.each do |slug|
       description = share_meta(res_body(get("/docs/" + slug)), "og:description")
       expect(description.blank?).to_equal(false)

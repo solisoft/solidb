@@ -1,0 +1,145 @@
+{
+ "name": "SOUNDEX",
+ "slug": "soundex",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+ "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+ "signatures": [
+  {
+   "text": "SOUNDEX(text, locale?)",
+   "html": "<span class=\"sg-fn\">SOUNDEX</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"locale\">locale</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name to encode, read as a single word."
+  },
+  {
+   "name": "locale",
+   "type": "string",
+   "optional": true,
+   "default": "\"en\"",
+   "desc_html": "The language whose rules to apply: one of the codes in the table above, in lower case."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The code: a letter and three digits for English, the other algorithm's code with a <code>locale</code>. An empty string when <code>text</code> has no letter, <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns a code of four characters: the first letter of <code>text</code>, then three digits for the consonants that follow. Letters that sound alike share a digit (<code>b f p v</code> are 1, <code>c g j k q s x z</code> are 2, <code>d t</code> are 3, <code>l</code> is 4, <code>m n</code> are 5, <code>r</code> is 6), vowels and <code>h</code>, <code>w</code>, <code>y</code> are skipped, and a sound repeated without a vowel in between counts once. The code is cut at four characters, or padded with <code>0</code>. Two names match when their codes are equal: there is no score and no \"closer\".</p>\n<p>It is the coarsest of the phonetic functions. Only the first letter and the next three sounds count, so unrelated names share a code (<code>Robert</code> and <code>Rupert</code> are both <code>R163</code>), and the first letter must be the same (<code>Catherine</code> is <code>C365</code>, <code>Katherine</code> is <code>K365</code>). Use it to find candidates, then rank them with <a class=\"ref\" href=\"/docs/sdbql/functions/levenshtein\"><code>LEVENSHTEIN</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a>. <a class=\"ref\" href=\"/docs/sdbql/functions/metaphone\"><code>METAPHONE</code></a> knows the silent letters of English spelling, and <a class=\"ref\" href=\"/docs/sdbql/functions/nysiis\"><code>NYSIIS</code></a> keeps the whole name.</p>\n<p>Only the letters <code>a</code> to <code>z</code> are read. Digits, spaces, punctuation and accented letters are dropped, not folded: run <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> first. The whole text is taken as one word, so encode each word of a full name on its own.</p>\n<p><code>locale</code> switches to the rules of another language:</p>\n<table><thead><tr><th><code>locale</code></th><th>Same as</th></tr></thead><tbody><tr><td><code>\"en\"</code>, or left out</td><td>English Soundex, as described above</td></tr><tr><td><code>\"de\"</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/cologne\"><code>COLOGNE</code></a></td></tr><tr><td><code>\"fr\"</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/soundex_fr\"><code>SOUNDEX_FR</code></a></td></tr><tr><td><code>\"es\"</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/soundex_es\"><code>SOUNDEX_ES</code></a></td></tr><tr><td><code>\"it\"</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/soundex_it\"><code>SOUNDEX_IT</code></a></td></tr><tr><td><code>\"pt\"</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/soundex_pt\"><code>SOUNDEX_PT</code></a></td></tr><tr><td><code>\"nl\"</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/soundex_nl\"><code>SOUNDEX_NL</code></a></td></tr><tr><td><code>\"el\"</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/soundex_el\"><code>SOUNDEX_EL</code></a></td></tr><tr><td><code>\"ja\"</code></td><td><a class=\"ref\" href=\"/docs/sdbql/functions/soundex_ja\"><code>SOUNDEX_JA</code></a></td></tr></tbody></table>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string gives <code>null</code>, never an error. So does a call with no argument at all; arguments after <code>locale</code> are ignored.</li><li>Text without a letter from <code>a</code> to <code>z</code> (empty, digits only, another script) gives an empty string. Two such values have equal codes: leave empty codes out before grouping duplicates.</li><li>An accented first letter is dropped like any other, and the next letter takes its place: <code>SOUNDEX(\"Éric\")</code> is <code>R200</code>, <code>SOUNDEX(\"Eric\")</code> is <code>E620</code>.</li><li><code>locale</code> is case-sensitive. A value that is not in the table, <code>\"FR\"</code> included, gives the English code without an error.</li><li><code>h</code> and <code>w</code> separate two consonants as a vowel does: <code>Ashcraft</code> is <code>A226</code>, where the variant used by the US census gives <code>A261</code>. Compare codes from this function with each other, not with codes computed elsewhere.</li><li>Case does not count.</li><li>The call runs for every document that reaches it. To look names up through an index, store the code in a field when the document is written.</li></ul>",
+ "examples": [
+  {
+   "title": "Three spellings, one code",
+   "text_html": "",
+   "query": "RETURN [SOUNDEX(\"Smith\"), SOUNDEX(\"Smyth\"), SOUNDEX(\"Schmidt\")]",
+   "bind": [],
+   "result": "[\"S530\", \"S530\", \"S530\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a customer from a last name heard on the phone",
+   "text_html": "<p>The last word of the stored name is encoded and compared with the code of what was heard.</p>",
+   "query": "FOR c IN customers\n  FILTER SOUNDEX(LAST(SPLIT(c.name, \" \"))) == SOUNDEX(@heard)\n  RETURN c.name",
+   "bind": [
+    {
+     "name": "heard",
+     "value": "\"Schmitt\""
+    }
+   ],
+   "result": "[\"Emma Schmidt\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Accented letters are dropped, not folded",
+   "text_html": "<p>Without its <code>è</code>, <code>Lefèvre</code> is read as <code>Lefvre</code> and gets another code than <code>Lefevre</code>. <code>Éric</code> loses its first letter. <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> first gives the expected codes.</p>",
+   "query": "RETURN {\n  as_stored: [SOUNDEX(\"Lefèvre\"), SOUNDEX(\"Éric\")],\n  unaccented: [SOUNDEX(UNACCENT(\"Lefèvre\")), SOUNDEX(UNACCENT(\"Éric\"))],\n  typed: [SOUNDEX(\"Lefevre\"), SOUNDEX(\"Eric\")]\n}",
+   "bind": [],
+   "result": "{\n  \"as_stored\": [\"L160\", \"R200\"],\n  \"typed\": [\"L116\", \"E620\"],\n  \"unaccented\": [\"L116\", \"E620\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another language with locale",
+   "text_html": "<p>In French the final <code>t</code> of <code>Dupont</code> is silent, and <code>\"fr\"</code> gives both spellings one code. <code>\"de\"</code> returns the <a class=\"ref\" href=\"/docs/sdbql/functions/cologne\"><code>COLOGNE</code></a> code. An unknown locale, here in upper case, falls back to English.</p>",
+   "query": "RETURN {\n  english: [SOUNDEX(\"Dupont\"), SOUNDEX(\"Dupon\")],\n  french: [SOUNDEX(\"Dupont\", \"fr\"), SOUNDEX(\"Dupon\", \"fr\")],\n  german: SOUNDEX(\"Müller\", \"de\"),\n  unknown: SOUNDEX(\"Dupont\", \"FR\")\n}",
+   "bind": [],
+   "result": "{\n  \"english\": [\"D153\", \"D150\"],\n  \"french\": [\"D130\", \"D130\"],\n  \"german\": \"60507\",\n  \"unknown\": \"D153\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is not text, and text without letters",
+   "text_html": "<p><code>null</code> and a number give <code>null</code>. A string with no letter gives an empty code.</p>",
+   "query": "RETURN [SOUNDEX(null), SOUNDEX(42), SOUNDEX(\"42\"), SOUNDEX(\"\")]",
+   "bind": [],
+   "result": "[null, null, \"\", \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "METAPHONE",
+   "href": "/docs/sdbql/functions/metaphone",
+   "summary": "Returns the Metaphone code of a word: its consonant sounds, as English spelling pronounces them.",
+   "summary_html": "Returns the Metaphone code of a word: its consonant sounds, as English spelling pronounces them."
+  },
+  {
+   "name": "NYSIIS",
+   "href": "/docs/sdbql/functions/nysiis",
+   "summary": "Returns the NYSIIS code of a name: a phonetic spelling in capital letters, as long as the name needs.",
+   "summary_html": "Returns the NYSIIS code of a name: a phonetic spelling in capital letters, as long as the name needs."
+  },
+  {
+   "name": "COLOGNE",
+   "href": "/docs/sdbql/functions/cologne",
+   "summary": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German.",
+   "summary_html": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German."
+  },
+  {
+   "name": "SOUNDEX_FR",
+   "href": "/docs/sdbql/functions/soundex_fr",
+   "summary": "Returns a Soundex code tuned for French names: a letter and three digits that ignore accents and silent final letters.",
+   "summary_html": "Returns a Soundex code tuned for French names: a letter and three digits that ignore accents and silent final letters."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": {
+  "name": "SIMILARITY",
+  "href": "/docs/sdbql/functions/similarity"
+ },
+ "next": {
+  "name": "SOUNDEX_EL",
+  "href": "/docs/sdbql/functions/soundex_el"
+ }
+}

@@ -1,0 +1,125 @@
+name = "MIN_BY"
+category = "lambda"
+signatures = ["MIN_BY(array, key)", "MIN_BY(value, by)"]
+summary = "Returns the element of an array with the smallest key, or in a COLLECT the value of the row with the smallest key."
+forms = ["function", "aggregate"]
+since = "1.2.2"
+see_also = ["MAX_BY", "ARG_MIN", "MIN", "TOP_K", "SORT_BY"]
+
+description = '''
+`MIN_BY` answers "which one", where [[MIN]] answers "how much": it returns the cheapest offer, not its price. It is two things under one name, and where the call is written decides which one runs.
+
+- **Function**: `MIN_BY(array, key)` computes a key for each element of `array` and returns the element whose key is the smallest. `key` is a lambda, `x -> expression`, or the path of an attribute as text: `"price"`, `"location.lat"`. See [[lambdas]].
+- **Aggregate**: in `COLLECT … AGGREGATE first = MIN_BY(value, by)` it is [[ARG_MIN]]: for each group, `value` as it reads on the row where `by` is the smallest. See [[collect]].
+
+Written directly after `AGGREGATE name =`, the call is the aggregate, and both arguments are expressions evaluated on each row. Anywhere else it is the function, including inside the argument of an aggregate.
+
+In both forms a `null` key is skipped, and of two equal keys the earlier element or row wins. [[MAX_BY]] is the same function for the largest key.
+'''
+
+notes = '''
+- An element whose key is `null`, or whose attribute is missing, is never returned, although `null` sorts before every other value: `MIN_BY([3, null, 1], x -> x)` is `1`. When every key is `null`, or the array is empty, the result is `null`.
+- Keys of different types are ordered by type before value: any number is smaller than any text. Keep the keys of one type.
+- A `null` array gives `null` with a path. With a lambda the same call fails: `MIN_BY expects an array as first argument, got Null`.
+- A first argument that is neither `null` nor an array fails with `MIN_BY: the first argument must be an array`; a key that is neither text nor a lambda with `MIN_BY: second argument must be an attribute path or a lambda`.
+- After `AGGREGATE name =` a text second argument is not a path: `MIN_BY(o.items, "price")` there compares the text `"price"` from row to row. To use the function on each row of a group, put it inside an aggregate: `MIN(MIN_BY(o.items, "price").price)`.
+- In a path, a number between dots is a position in an array: `"items.0.price"`.
+- The function arrived in 1.2.2, the aggregate in 3.2.0.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "Function form: the array to search."
+
+[[params]]
+name = "key"
+type = "lambda | string"
+desc = "Function form: what to compare, as a lambda `x -> expression` or an attribute path as text."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Aggregate form: the expression to return, read on the row that wins."
+
+[[params]]
+name = "by"
+type = "any"
+desc = "Aggregate form: the expression that is compared from row to row."
+
+[returns]
+type = "any | null"
+desc = "Function: the whole element with the smallest key. Aggregate: `value` from the row with the smallest `by`. `null` when there is nothing to compare."
+
+[[examples]]
+title = "The shortest word"
+query = '''
+RETURN MIN_BY(["pear", "fig", "banana"], w -> LENGTH(w))
+'''
+result = '''
+"fig"
+'''
+
+[[examples]]
+title = "The cheapest and the dearest line of each order"
+text = "With a path as text. The result is the whole line, of which the query keeps the `sku`."
+query = '''
+FOR o IN orders
+  SORT o._key
+  LIMIT 4
+  RETURN {
+    order: o._key,
+    cheapest: MIN_BY(o.items, "price").sku,
+    dearest: MAX_BY(o.items, "price").sku
+  }
+'''
+result = '''
+[
+  {"cheapest": "bookmark", "dearest": "dune", "order": "o1"},
+  {"cheapest": "bookmark", "dearest": "bookmark", "order": "o10"},
+  {"cheapest": "sapiens", "dearest": "sapiens", "order": "o2"},
+  {"cheapest": "hobbit", "dearest": "gene", "order": "o3"}
+]
+'''
+
+[[examples]]
+title = "The first order of each customer"
+text = "The aggregate form: the `_key` of the order whose `placed_at` is the earliest in the group."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE first_order = MIN_BY(o._key, o.placed_at)
+  SORT customer
+  RETURN { customer, first_order }
+'''
+result = '''
+[
+  {"customer": "ada", "first_order": "o1"},
+  {"customer": "ben", "first_order": "o3"},
+  {"customer": "chloe", "first_order": "o4"},
+  {"customer": "dmitri", "first_order": "o6"},
+  {"customer": "emma", "first_order": "o7"}
+]
+'''
+
+[[examples]]
+title = "A path into a nested object"
+text = "The southernmost and the northernmost store, by the latitude inside `location`."
+query = '''
+LET shops = (FOR s IN stores RETURN { name: s.name, location: s.location })
+RETURN {
+  south: MIN_BY(shops, "location.lat").name,
+  north: MAX_BY(shops, "location.lat").name
+}
+'''
+result = '''
+{"north": "Berlin Mitte", "south": "Madrid Centro"}
+'''
+
+[[examples]]
+title = "A null array, with a lambda"
+text = "`MIN_BY(null, \"price\")` returns `null`. The lambda form does not."
+query = '''
+RETURN MIN_BY(null, x -> x.price)
+'''
+error = "Query execution error: MIN_BY expects an array as first argument, got Null"

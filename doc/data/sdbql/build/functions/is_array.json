@@ -1,0 +1,110 @@
+{
+ "name": "IS_ARRAY",
+ "slug": "is_array",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns true when the value is an array, empty or not.",
+ "summary_html": "Returns true when the value is an array, empty or not.",
+ "signatures": [
+  {
+   "text": "IS_ARRAY(value)",
+   "html": "<span class=\"sg-fn\">IS_ARRAY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "IS_LIST"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  }
+ ],
+ "returns": {
+  "type": "bool",
+  "desc_html": "<code>true</code> when <code>value</code> is an array."
+ },
+ "description_html": "<p>Returns <code>true</code> for any array: <code>[]</code>, <code>[1, 2]</code>, an array of documents. Every other value gives <code>false</code>; text is not an array of characters, and an object is not an array of its values.</p>\n<p>Use it before reading a field as a list, when some documents hold a list, others a single value and others <code>null</code>. Often you do not need the test at all: <a class=\"ref\" href=\"/docs/sdbql/functions/to_array\"><code>TO_ARRAY</code></a> makes a list out of any of them, and <code>FOR t IN TO_ARRAY(doc.tags)</code> iterates over all three shapes.</p>",
+ "notes_html": "<ul><li>An empty array is an array: <code>IS_ARRAY([])</code> is <code>true</code>. To ask whether it holds something, use <a class=\"ref\" href=\"/docs/sdbql/functions/is_empty\"><code>IS_EMPTY</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/length\"><code>LENGTH</code></a>.</li><li>Exactly one argument: <code>IS_ARRAY()</code> fails with <code>IS_ARRAY requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Only arrays are arrays",
+   "text_html": "",
+   "query": "RETURN [IS_ARRAY([]), IS_ARRAY([1, 2]), IS_ARRAY(\"abc\"), IS_ARRAY({a: 1}), IS_LIST(null)]",
+   "bind": [],
+   "result": "[true, true, false, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers whose tags are not a list",
+   "text_html": "<p>Farid's document has <code>tags: null</code>. Dmitri's has an empty list, which is still a list.</p>",
+   "query": "FOR c IN customers\n  FILTER !IS_ARRAY(c.tags)\n  RETURN {name: c.name, tags: c.tags}",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Farid Haddad\", \"tags\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Accept one value or a list",
+   "text_html": "",
+   "query": "FOR input IN [\"sci-fi\", [\"history\", \"science\"]]\n  RETURN IS_ARRAY(input) ? input : [input]",
+   "bind": [],
+   "result": "[\n  [\"sci-fi\"],\n  [\"history\", \"science\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TO_ARRAY",
+   "href": "/docs/sdbql/functions/to_array",
+   "summary": "Wraps a value in an array: null gives an empty array, an array comes back as it is, an object gives its values.",
+   "summary_html": "Wraps a value in an array: null gives an empty array, an array comes back as it is, an object gives its values."
+  },
+  {
+   "name": "IS_OBJECT",
+   "href": "/docs/sdbql/functions/is_object",
+   "summary": "Returns true when the value is an object, a stored document included, and false for anything else.",
+   "summary_html": "Returns true when the value is an object, a stored document included, and false for anything else."
+  },
+  {
+   "name": "IS_EMPTY",
+   "href": "/docs/sdbql/functions/is_empty",
+   "summary": "Returns true for null, empty text, an empty array and an empty object.",
+   "summary_html": "Returns true for null, empty text, an empty array and an empty object."
+  },
+  {
+   "name": "LENGTH",
+   "href": "/docs/sdbql/functions/length",
+   "summary": "Counts the members of an array, the attributes of an object or the characters of a text.",
+   "summary_html": "Counts the members of an array, the attributes of an object or the characters of a text."
+  },
+  {
+   "name": "TYPENAME",
+   "href": "/docs/sdbql/functions/typename",
+   "summary": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+   "summary_html": "Returns the JSON type of a value as text: null, bool, number, string, array or object."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "IS_BOOLEAN",
+  "href": "/docs/sdbql/functions/is_boolean"
+ }
+}

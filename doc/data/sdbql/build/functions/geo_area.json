@@ -1,0 +1,138 @@
+{
+ "name": "GEO_AREA",
+ "slug": "geo_area",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the area of a polygon in square metres.",
+ "summary_html": "Returns the area of a polygon in square metres.",
+ "signatures": [
+  {
+   "text": "GEO_AREA(geometry, ellipsoid?)",
+   "html": "<span class=\"sg-fn\">GEO_AREA</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"geometry\">geometry</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"ellipsoid\">ellipsoid</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "geometry",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A GeoJSON Polygon or MultiPolygon, or a ring of <code>[lon, lat]</code> pairs."
+  },
+  {
+   "name": "ellipsoid",
+   "type": "string",
+   "optional": true,
+   "default": "\"sphere\"",
+   "desc_html": "<code>\"sphere\"</code> (radius 6,371 km) or <code>\"wgs84\"</code> (the sphere of equal area, 6,371,007.2 m)."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The area in square metres. <code>0</code> for a point or a line, <code>null</code> when <code>geometry</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the surface of a Polygon or MultiPolygon on a sphere, in square metres, with its holes taken out. Divide by <code>1e6</code> for square kilometres. A one-degree square at the equator gives 12,364 km².</p>\n<p>The default sphere has a radius of 6,371 km, the one every distance function uses. <code>\"wgs84\"</code> uses 6,371,007.2 m instead, the radius of the sphere with the same surface as the WGS84 ellipsoid; the answers differ by about 2 parts in a million. Neither is an ellipsoidal area: expect differences of a few tenths of a percent from GIS software.</p>\n<p>The polygon can be GeoJSON, as <a class=\"ref\" href=\"/docs/sdbql/functions/geo_polygon\"><code>GEO_POLYGON</code></a> builds, or a bare ring of <code>[lon, lat]</code> pairs. Points and lines have no area and give <code>0</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A value that is not a geometry fails the query: <code>GEO_AREA: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)</code>.</li><li><code>ellipsoid</code> is <code>\"sphere\"</code> or <code>\"wgs84\"</code>, in any case; anything else fails with <code>GEO_AREA: ellipsoid must be 'sphere' or 'wgs84'</code>.</li><li>The winding order of the ring does not matter: clockwise and counter-clockwise give the same area.</li><li>Overlapping parts of a MultiPolygon are counted twice.</li></ul>",
+ "examples": [
+  {
+   "title": "A box around Paris, in km²",
+   "text_html": "<p>Longitude first in each pair.</p>",
+   "query": "RETURN ROUND(GEO_AREA(GEO_POLYGON([[[2.224, 48.902], [2.470, 48.902], [2.470, 48.816], [2.224, 48.816], [2.224, 48.902]]])) / 1e6, 1)",
+   "bind": [],
+   "result": "172.1",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A hole is taken out",
+   "text_html": "<p>A 10-degree square with a 2-degree hole, then the same square without it.</p>",
+   "query": "LET border = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]\nLET hole = [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]\nRETURN {\n  with_hole: ROUND(GEO_AREA(GEO_POLYGON([border, hole])) / 1e6),\n  without: ROUND(GEO_AREA(GEO_POLYGON([border])) / 1e6)\n}",
+   "bind": [],
+   "result": "{\"with_hole\": 1180897.0, \"without\": 1230163.0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The two spheres",
+   "text_html": "",
+   "query": "LET square = GEO_POLYGON([[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]])\nRETURN [ROUND(GEO_AREA(square) / 1e6, 3), ROUND(GEO_AREA(square, \"wgs84\") / 1e6, 3)]",
+   "bind": [],
+   "result": "[12363.684, 12363.712]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Points and lines have no area",
+   "text_html": "",
+   "query": "RETURN [GEO_AREA([2.3522, 48.8566]), GEO_AREA(GEO_LINESTRING([[2.3522, 48.8566], [4.8357, 45.7640]]))]",
+   "bind": [],
+   "result": "[0.0, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An ellipsoid it does not know",
+   "text_html": "",
+   "query": "RETURN GEO_AREA(GEO_POLYGON([[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]), \"clarke\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_AREA: ellipsoid must be 'sphere' or 'wgs84'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_POLYGON",
+   "href": "/docs/sdbql/functions/geo_polygon",
+   "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
+   "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes."
+  },
+  {
+   "name": "GEO_MULTIPOLYGON",
+   "href": "/docs/sdbql/functions/geo_multipolygon",
+   "summary": "Builds a GeoJSON MultiPolygon from an array of polygons, each an array of rings of [lon, lat] pairs.",
+   "summary_html": "Builds a GeoJSON MultiPolygon from an array of polygons, each an array of rings of <code>[lon, lat]</code> pairs."
+  },
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  },
+  {
+   "name": "GEO_LENGTH",
+   "href": "/docs/sdbql/functions/geo_length",
+   "summary": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, 0 for a point.",
+   "summary_html": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, <code>0</code> for a point."
+  },
+  {
+   "name": "GEO_CENTROID",
+   "href": "/docs/sdbql/functions/geo_centroid",
+   "summary": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points.",
+   "summary_html": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points."
+  }
+ ],
+ "prev": {
+  "name": "GEOHASH_ENCODE",
+  "href": "/docs/sdbql/functions/geohash_encode"
+ },
+ "next": {
+  "name": "GEO_BBOX",
+  "href": "/docs/sdbql/functions/geo_bbox"
+ }
+}

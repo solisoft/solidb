@@ -1,0 +1,124 @@
+name = "SUM_BY"
+category = "lambda"
+signature = "SUM_BY(array, value)"
+summary = "Adds up a number taken from each element of an array."
+since = "3.3.0"
+see_also = ["SUM", "REDUCE", "MAP", "COUNT_BY", "MAX_BY"]
+
+description = '''
+Computes a number for each element of `array` and returns the total. `value` is a lambda, `x -> expression`, or the path of an attribute as text: `"qty"`, `"price.amount"`. It is `SUM(MAP(array, …))` in one step, without the intermediate array. See [[lambdas]] for the lambda form.
+
+The total is computed as [[SUM]] computes it: exactly, rounded once at the end. It does not depend on the order of the elements and does not pile up the rounding of each addition, as a [[REDUCE]] with `+` does. Integers add up to an integer; one float makes the total a float. An empty array gives `0`.
+
+What is not a number adds nothing: `null`, a missing attribute, booleans, and text even when it reads as a number (`"3"`).
+
+It is for an array inside one row. To add over the *rows* of a query, use `AGGREGATE total = SUM(…)` in a [[collect]]; the two combine, as in `SUM(SUM_BY(o.items, "qty"))`.
+'''
+
+notes = '''
+- A `null` array gives `null` with a path. With a lambda the same call fails: `SUM_BY expects an array as first argument, got Null`. Write `SUM_BY(doc.items ?? [], …)` for an attribute that may be missing.
+- A first argument that is neither `null` nor an array fails with `SUM_BY: the first argument must be an array`; a `value` that is neither text nor a lambda with `SUM_BY: second argument must be an attribute path or a lambda`.
+- `value` is required: `SUM_BY(arr)` fails with `SUM_BY requires 2 arguments: array, an attribute path or a lambda`. To add the elements themselves, use [[SUM]].
+- `SUM_BY` is not an aggregate. Directly after `AGGREGATE name =` it fails with `The aggregate SUM_BY takes one argument`; put it inside `SUM(…)`.
+- A float total is still a binary float: exact addition removes the noise of the additions, not that of the values.
+- In a path, a number between dots is a position in an array: `"prices.0.amount"`.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array whose elements are read."
+
+[[params]]
+name = "value"
+type = "lambda | string"
+desc = "The number to take from each element: a lambda `x -> expression`, or an attribute path as text."
+
+[returns]
+type = "number | null"
+desc = "The total: an integer when every number added is one, a float otherwise. `0` when there is nothing to add; `null` when `array` is `null` (path form)."
+
+[[examples]]
+title = "Add up one field"
+query = '''
+RETURN SUM_BY([{ qty: 2 }, { qty: 3 }], "qty")
+'''
+result = '''
+5
+'''
+
+[[examples]]
+title = "Units and amount of each order"
+text = "A path for the units, a lambda for quantity times price. `stored` is the total the order keeps."
+query = '''
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 4
+  RETURN {
+    order: o._key,
+    units: SUM_BY(o.items, "qty"),
+    amount: SUM_BY(o.items, i -> i.qty * i.price),
+    stored: o.total
+  }
+'''
+result = '''
+[
+  {"amount": 32.3, "order": "o1", "stored": 32.3, "units": 4},
+  {"amount": 21.4, "order": "o3", "stored": 21.4, "units": 2},
+  {"amount": 16.5, "order": "o4", "stored": 16.5, "units": 1},
+  {"amount": 14.0, "order": "o2", "stored": 14.0, "units": 1}
+]
+'''
+
+[[examples]]
+title = "Exact where a REDUCE drifts"
+text = "The lines of all the paid orders, added both ways."
+query = '''
+LET lines = (
+  FOR o IN orders
+    FILTER o.status == "paid"
+    FOR i IN o.items
+      SORT o.placed_at
+      RETURN i
+)
+RETURN {
+  sum_by: SUM_BY(lines, i -> i.qty * i.price),
+  reduce: REDUCE(lines, (sum, i) -> sum + i.qty * i.price, 0)
+}
+'''
+result = '''
+{"reduce": 127.39999999999999, "sum_by": 127.4}
+'''
+
+[[examples]]
+title = "Units sold per store"
+text = "`SUM_BY` adds inside each order, the `SUM` aggregate adds the orders of a store."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE units = SUM(SUM_BY(o.items, "qty"))
+  SORT store
+  RETURN { store, units }
+'''
+result = '''
+[
+  {"store": "berlin", "units": 7},
+  {"store": "lyon", "units": 5},
+  {"store": "madrid", "units": 1},
+  {"store": "paris", "units": 6}
+]
+'''
+
+[[examples]]
+title = "What is skipped, and an empty array"
+text = "In the first call only `1` and `2.5` are numbers. The second adds integers and stays an integer."
+query = '''
+RETURN [
+  SUM_BY([{ q: 1 }, { q: 2.5 }, { q: "3" }, { q: null }, {}], "q"),
+  SUM_BY([{ q: 1 }, { q: 2 }], "q"),
+  SUM_BY([], "q")
+]
+'''
+result = '''
+[3.5, 3, 0]
+'''

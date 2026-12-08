@@ -1,0 +1,101 @@
+name = "JSON_POINTER"
+category = "json"
+signature = "JSON_POINTER(value, pointer, default?)"
+summary = "Reads the part of a value that an RFC 6901 JSON Pointer such as `/lines/0/sku` designates."
+since = "1.0.0"
+see_also = ["GET", "VALUE", "JSON_PATCH", "HAS"]
+
+description = '''
+Follows `pointer` into `value` and returns what it finds there. A pointer is a list of steps, each one starting with `/`: an object key, or an array index counted from `0`. `"/lines/0/sku"` is the `sku` of the first member of `lines`. The empty pointer `""` designates the whole value.
+
+When the path leads nowhere (a missing key, an index past the end, a step into a string), the answer is `default`, or `null` without one. A key that exists and holds `null` gives `null`, not `default`.
+
+Two characters are written with an escape inside a step, as RFC 6901 says: `~1` stands for `/` and `~0` for `~`. So `"/a~1b"` reads the key `a/b`. Use it when the path comes from outside (a JSON Patch, an API error, a configuration) in pointer form; inside a query, `value.lines[0].sku` or [[GET]] read the same thing.
+'''
+
+notes = '''
+- A pointer that does not start with `/` (and is not `""`) finds nothing: `JSON_POINTER({a: 1}, "a")` is `null`. It is not an error.
+- `/` alone is the key `""` (the empty string), not the whole value.
+- Array steps are plain decimal numbers. A negative index (`/-1`), a leading zero (`/01`) and `-` find nothing.
+- `null` for `value` gives `default`, or `null`.
+- `pointer` must be a string: a number or `null` fails with `JSON_POINTER: pointer must be a string`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The object or array to read from."
+
+[[params]]
+name = "pointer"
+type = "string"
+desc = "An RFC 6901 pointer: `\"\"` or steps that each start with `/`."
+
+[[params]]
+name = "default"
+type = "any"
+optional = true
+default = "null"
+desc = "What to return when the pointer leads nowhere."
+
+[returns]
+type = "any"
+desc = "The value at `pointer`, or `default` (`null` without one) when there is none."
+
+[[examples]]
+title = "Read a nested field"
+query = '''
+LET o = { id: "o1", lines: [{ sku: "dune", qty: 1 }, { sku: "emma", qty: 2 }] }
+RETURN [JSON_POINTER(o, "/lines/1/sku"), JSON_POINTER(o, "/lines/0/qty")]
+'''
+result = '''
+["emma", 1]
+'''
+
+[[examples]]
+title = "First tag of each customer, with a default"
+text = "Dmitri has no tags and Farid's `tags` is `null`: both get the default."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { customer: c._key, first_tag: JSON_POINTER(c, "/tags/0", "none") }
+'''
+result = '''
+[
+  {"customer": "ada", "first_tag": "vip"},
+  {"customer": "ben", "first_tag": "newsletter"},
+  {"customer": "chloe", "first_tag": "vip"},
+  {"customer": "dmitri", "first_tag": "none"},
+  {"customer": "emma", "first_tag": "newsletter"},
+  {"customer": "farid", "first_tag": "none"}
+]
+'''
+
+[[examples]]
+title = "Keys that hold / or ~"
+text = "`~1` is a `/` in a key, `~0` a `~`."
+query = '''
+LET d = { "a/b": 1, "m~n": 2 }
+RETURN [JSON_POINTER(d, "/a~1b"), JSON_POINTER(d, "/m~0n")]
+'''
+result = '''
+[1, 2]
+'''
+
+[[examples]]
+title = "Paths that lead nowhere"
+text = "A missing index, a pointer without its leading `/`, a key that holds `null`: only the first two use the default."
+query = '''
+LET d = { a: [10, 20], n: null }
+RETURN [JSON_POINTER(d, "/a/5", "none"), JSON_POINTER(d, "a", "none"), JSON_POINTER(d, "/n", "none")]
+'''
+result = '''
+["none", "none", null]
+'''
+
+[[examples]]
+title = "The pointer must be text"
+query = '''
+RETURN JSON_POINTER({ a: [10, 20] }, 1)
+'''
+error = "Query execution error: JSON_POINTER: pointer must be a string"

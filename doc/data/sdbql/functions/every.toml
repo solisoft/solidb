@@ -1,0 +1,123 @@
+name = "EVERY"
+category = "lambda"
+signatures = ["EVERY(array, predicate)", "EVERY(condition)"]
+summary = "Tells whether every element of an array passes a test, or whether a condition holds on every row of a group."
+forms = ["function", "aggregate"]
+see_also = ["ALL", "BOOL_AND", "SOME", "NONE", "BOOL_OR"]
+
+description = '''
+`EVERY` is two things under one name, and where the call is written decides which one runs.
+
+- **Function**: `EVERY(array, predicate)` is [[ALL]] under another name. It returns `true` when `predicate` is truthy for every element of `array`, `false` at the first element for which it is not, and `true` for an empty array. The predicate is a lambda, `x -> condition`: see [[lambdas]].
+- **Aggregate**: in `COLLECT … AGGREGATE ok = EVERY(condition)` it is [[BOOL_AND]]. It returns `true` when `condition` is truthy on every row of the group. Rows where `condition` is `null` are skipped; a group with no other row gives `null`. See [[collect]].
+
+Written directly after `AGGREGATE name =`, the call is the aggregate and takes one argument. Anywhere else it is the function and needs a lambda, including inside the argument of an aggregate: `EVERY(EVERY(o.items, i -> i.qty == 1))` asks whether every order of the group has only single-unit lines.
+'''
+
+notes = '''
+- The two forms treat `null` differently. The function reads a `null` from the predicate as false: `EVERY([1, null], x -> x)` is `false`. The aggregate skips the rows where the condition is `null`.
+- `AGGREGATE ok = EVERY(o.items, i -> …)` fails with `The aggregate EVERY takes one argument`. Nest the function inside the aggregate instead.
+- Outside `AGGREGATE`, a call without a lambda fails with `Unknown function: EVERY`.
+- In the function form `array` must be an array: `null` fails with `EVERY expects an array as first argument, got Null`. Write `EVERY(doc.tags ?? [], …)` for an attribute that may be missing.
+- There is no window form: `EVERY(…) OVER (…)` fails with `Unknown window function: EVERY`.
+- The aggregate arrived in 3.2.0.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "Function form: the array to test."
+
+[[params]]
+name = "predicate"
+type = "lambda"
+desc = "Function form: a function of one element, written `x -> condition`."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Aggregate form: an expression evaluated on each row of the group and read as true or false."
+
+[returns]
+type = "boolean | null"
+desc = "Function: `true` when every element passes or the array is empty. Aggregate: `true` when the condition holds on every row where it is not `null`; `null` when it is `null` on all of them."
+
+[[examples]]
+title = "Are all the numbers even"
+text = "All pass, one fails, and an empty array."
+query = '''
+RETURN [
+  EVERY([2, 4, 6], x -> x % 2 == 0),
+  EVERY([2, 3], x -> x % 2 == 0),
+  EVERY([], x -> false)
+]
+'''
+result = '''
+[true, false, true]
+'''
+
+[[examples]]
+title = "Books whose tags are all single words"
+text = "The function form, on the `tags` array of each book. *A Wizard of Earthsea* is tagged `coming of age`."
+query = '''
+FOR b IN books
+  SORT b.title
+  LIMIT 4
+  RETURN { title: b.title, one_word_tags: EVERY(b.tags, t -> NOT CONTAINS(t, " ")) }
+'''
+result = '''
+[
+  {"one_word_tags": false, "title": "A Wizard of Earthsea"},
+  {"one_word_tags": true, "title": "Cosmos"},
+  {"one_word_tags": true, "title": "Dune"},
+  {"one_word_tags": true, "title": "Foundation"}
+]
+'''
+
+[[examples]]
+title = "Customers whose orders are all paid"
+text = "The aggregate form: one answer per group, from a condition evaluated on each order."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE all_paid = EVERY(o.status == "paid"), orders = COUNT()
+  SORT customer
+  RETURN { customer, orders, all_paid }
+'''
+result = '''
+[
+  {"all_paid": false, "customer": "ada", "orders": 3},
+  {"all_paid": true, "customer": "ben", "orders": 2},
+  {"all_paid": false, "customer": "chloe", "orders": 2},
+  {"all_paid": false, "customer": "dmitri", "orders": 1},
+  {"all_paid": false, "customer": "emma", "orders": 2}
+]
+'''
+
+[[examples]]
+title = "Both forms in one expression"
+text = "The inner call is the function: does this order hold single-unit lines only. The outer one is the aggregate: is that so for every order of the status."
+query = '''
+FOR o IN orders
+  COLLECT status = o.status
+  AGGREGATE single_units = EVERY(EVERY(o.items, i -> i.qty == 1))
+  SORT status
+  RETURN { status, single_units }
+'''
+result = '''
+[
+  {"single_units": true, "status": "cancelled"},
+  {"single_units": false, "status": "paid"},
+  {"single_units": true, "status": "pending"},
+  {"single_units": true, "status": "shipped"}
+]
+'''
+
+[[examples]]
+title = "A lambda directly after AGGREGATE"
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE ok = EVERY(o.items, i -> i.qty == 1)
+  RETURN ok
+'''
+error = "The aggregate EVERY takes one argument"

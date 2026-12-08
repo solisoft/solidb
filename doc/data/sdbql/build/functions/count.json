@@ -1,0 +1,156 @@
+{
+ "name": "COUNT",
+ "slug": "count",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "function",
+  "aggregate",
+  "window"
+ ],
+ "since": null,
+ "summary": "Counts the rows of a group or of a window, or the members of an array.",
+ "summary_html": "Counts the rows of a group or of a window, or the members of an array.",
+ "signatures": [
+  {
+   "text": "COUNT(value)",
+   "html": "<span class=\"sg-fn\">COUNT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "COUNT()",
+   "html": "<span class=\"sg-fn\">COUNT</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "COUNT(expr) OVER (…)",
+   "html": "<span class=\"sg-fn\">COUNT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"expr\">expr</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The function form: the array, object or text to measure."
+  },
+  {
+   "name": "expr",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The aggregate and window forms: an expression read on each row. The rows where it is <code>null</code> are not counted. Leave it out (<code>COUNT()</code>) in an aggregate to count every row."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "A whole number, <code>0</code> or more. Never <code>null</code>."
+ },
+ "description_html": "<p><code>COUNT</code> has three forms, and what it counts depends on the form.</p>\n<ul><li><strong>Aggregate</strong>: in <code>COLLECT … AGGREGATE</code>, <code>COUNT()</code> with nothing between the parentheses counts the rows of each group. <code>COUNT(expr)</code> counts only the rows where <code>expr</code> is not <code>null</code>: a missing attribute is not counted, an empty array or an empty text is. <code>WITH COUNT INTO n</code> gives the same number as <code>COUNT()</code>, and can be written next to an <code>AGGREGATE</code>. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li><li><strong>Window</strong>: <code>COUNT(expr) OVER (…)</code> puts next to each row the number of rows of its partition where <code>expr</code> is not <code>null</code>. With <code>ORDER BY</code> it is a running count, up to the current row; without one, the count of the whole partition. To count every row, give it a value that is never <code>null</code>: <code>COUNT(1) OVER (…)</code>. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</li><li><strong>Function</strong>: <code>COUNT(value)</code> on a value is <a class=\"ref\" href=\"/docs/sdbql/functions/length\"><code>LENGTH</code></a> under another name: the members of an array, the attributes of an object, the characters of a text, <code>0</code> for <code>null</code>. <code>COUNT(FOR … RETURN 1)</code> counts the rows of a subquery.</li></ul>\n<p>For the number of documents of a whole collection, <a class=\"ref\" href=\"/docs/sdbql/functions/collection_count\"><code>COLLECTION_COUNT</code></a> reads it without a scan. To count the rows where a condition holds, use <a class=\"ref\" href=\"/docs/sdbql/functions/count_if\"><code>COUNT_IF</code></a>; to count distinct values, <a class=\"ref\" href=\"/docs/sdbql/functions/count_distinct\"><code>COUNT_DISTINCT</code></a>.</p>",
+ "notes_html": "<ul><li><code>COUNT(*)</code> does not parse: <code>Unexpected token in expression: Star</code>. Write <code>COUNT()</code> in an aggregate and <code>COUNT(1)</code> in a window.</li><li><code>COUNT() OVER (…)</code>, with no argument, counts nothing and gives <code>0</code> on every row: the missing argument is read as <code>null</code> on each row. Pass <code>1</code>.</li><li>The aggregate takes at most one argument: <code>COUNT(c.email, 2)</code> is refused with <code>The aggregate COUNT takes one argument</code>, and an <code>ORDER BY</code> inside the call with <code>The aggregate COUNT takes no ORDER BY</code>.</li><li><code>COUNT(expr)</code> in an aggregate does not look at what <code>expr</code> holds beyond <code>null</code>: <code>false</code>, <code>0</code>, <code>\"\"</code> and <code>[]</code> are counted. <a class=\"ref\" href=\"/docs/sdbql/functions/length\"><code>LENGTH</code></a> as an aggregate counts every row, <code>null</code> included.</li><li>A running count (<code>ORDER BY</code> and no frame) counts row by row: two rows with the same <code>ORDER BY</code> value get two different counts. SQL's default frame gives both rows the same count; write <code>RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW</code> for that.</li><li>The function takes exactly one argument: <code>COUNT()</code> outside <code>COLLECT</code> fails with <code>COUNT requires 1 argument(s)</code>. It never returns <code>null</code>: <code>COUNT(null)</code> is <code>0</code>, and a number or a boolean is measured as <a class=\"ref\" href=\"/docs/sdbql/functions/length\"><code>LENGTH</code></a> measures it.</li><li><code>COUNT(FOR d IN c FILTER d.f == x RETURN 1)</code> is counted from the <a href=\"/docs/indexes\">index</a> on <code>f</code> when there is one, without reading a document.</li></ul>",
+ "examples": [
+  {
+   "title": "Customers per country, with and without an email",
+   "text_html": "<p><code>COUNT()</code> counts the rows of the group, as <code>WITH COUNT INTO</code> does. <code>COUNT(c.email)</code> skips Farid, whose <code>email</code> is <code>null</code>; Dmitri's <code>tags</code> is an empty array, which counts.</p>",
+   "query": "FOR c IN customers\n  COLLECT country = c.country\n  AGGREGATE customers = COUNT(), with_email = COUNT(c.email), with_tags = COUNT(c.tags)\n  WITH COUNT INTO n\n  SORT country\n  RETURN { country, n, customers, with_email, with_tags }",
+   "bind": [],
+   "result": "[\n  {\"country\": \"DE\", \"customers\": 2, \"n\": 2, \"with_email\": 2, \"with_tags\": 2},\n  {\"country\": \"ES\", \"customers\": 1, \"n\": 1, \"with_email\": 1, \"with_tags\": 1},\n  {\"country\": \"FR\", \"customers\": 3, \"n\": 3, \"with_email\": 2, \"with_tags\": 2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "The members of an array",
+   "text_html": "<p>As a function, <code>COUNT</code> is <a class=\"ref\" href=\"/docs/sdbql/functions/length\"><code>LENGTH</code></a>: <code>null</code> members count, <code>null</code> itself is <code>0</code>.</p>",
+   "query": "RETURN [COUNT([1, null, 3]), COUNT({ a: 1, b: 2 }), COUNT(\"héllo\"), COUNT(null)]",
+   "bind": [],
+   "result": "[3, 2, 5, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Order 2 of 3: a running count and the partition's count",
+   "text_html": "<p>As a window function. <code>COUNT(1)</code> counts every row; with <code>ORDER BY</code> it counts up to the current row.</p>",
+   "query": "FOR o IN orders\n  FILTER o.customer IN [\"ada\", \"ben\"]\n  SORT o.customer, o.placed_at\n  RETURN {\n    customer: o.customer,\n    order: o._key,\n    nth: COUNT(1) OVER (PARTITION BY o.customer ORDER BY o.placed_at),\n    of: COUNT(1) OVER (PARTITION BY o.customer)\n  }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"nth\": 1, \"of\": 3, \"order\": \"o1\"},\n  {\"customer\": \"ada\", \"nth\": 2, \"of\": 3, \"order\": \"o2\"},\n  {\"customer\": \"ada\", \"nth\": 3, \"of\": 3, \"order\": \"o9\"},\n  {\"customer\": \"ben\", \"nth\": 1, \"of\": 2, \"order\": \"o3\"},\n  {\"customer\": \"ben\", \"nth\": 2, \"of\": 2, \"order\": \"o10\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A window COUNT without an argument counts nothing",
+   "text_html": "<p><code>COUNT()</code> counts rows in an aggregate, but in a window it counts the rows where its missing argument is not <code>null</code>: none. <code>COUNT(1)</code> gives <code>6</code>, not <code>3</code>: windows are computed before <code>LIMIT</code> cuts the rows.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  LIMIT 3\n  RETURN { name: c.name, empty: COUNT() OVER (), rows: COUNT(1) OVER () }",
+   "bind": [],
+   "result": "[\n  {\"empty\": 0, \"name\": \"Ada Morel\", \"rows\": 6},\n  {\"empty\": 0, \"name\": \"Ben Okafor\", \"rows\": 6},\n  {\"empty\": 0, \"name\": \"Chloé Lefèvre\", \"rows\": 6}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "COUNT(*) is SQL, not SDBQL",
+   "text_html": "",
+   "query": "FOR c IN customers\n  COLLECT AGGREGATE n = COUNT(*)\n  RETURN n",
+   "bind": [],
+   "result": "",
+   "error": "Unexpected token in expression: Star",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LENGTH",
+   "href": "/docs/sdbql/functions/length",
+   "summary": "Counts the members of an array, the attributes of an object or the characters of a text.",
+   "summary_html": "Counts the members of an array, the attributes of an object or the characters of a text."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  },
+  {
+   "name": "COLLECTION_COUNT",
+   "href": "/docs/sdbql/functions/collection_count",
+   "summary": "Returns the number of documents in a collection, from its stored count, without reading them.",
+   "summary_html": "Returns the number of documents in a collection, from its stored count, without reading them."
+  },
+  {
+   "name": "ROW_NUMBER",
+   "href": "/docs/sdbql/functions/row_number",
+   "summary": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row.",
+   "summary_html": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row."
+  }
+ ],
+ "prev": {
+  "name": "BOOL_OR",
+  "href": "/docs/sdbql/functions/bool_or"
+ },
+ "next": {
+  "name": "COUNT_DISTINCT_IF",
+  "href": "/docs/sdbql/functions/count_distinct_if"
+ }
+}

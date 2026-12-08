@@ -1,0 +1,91 @@
+name = "CONCAT"
+category = "string"
+signature = "CONCAT(value…)"
+summary = "Joins any number of values into one text, end to end."
+see_also = ["CONCAT_SEPARATOR", "JOIN", "TO_STRING", "REPEAT"]
+
+description = '''
+Writes each argument as text and puts the results one after the other, with nothing in between. Text is copied as it is, numbers and booleans are written as a query result shows them, and `null` adds nothing. An array adds each of its members in turn, as if they had been passed one by one.
+
+Use it to build a label, a message or a document id from several fields. When the parts need something between them, [[CONCAT_SEPARATOR]] writes the separator and leaves out the missing parts; to join the members of one array, use [[JOIN]].
+'''
+
+notes = '''
+- `null` never makes the result `null`: `CONCAT("a", null, "b")` is `"ab"`, and `CONCAT()` or `CONCAT(null)` is `""`.
+- A float with no fractional part is written without one: `2.0` adds `2`.
+- An object, or an array inside an array, is written as JSON.
+- The `+` operator joins two texts, but with a number or `null` on one side it adds numbers: `"a" + 1` is `1`. `CONCAT` always builds text.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "A value to add to the text. Pass as many as needed; with none, the result is an empty string."
+
+[returns]
+type = "string"
+desc = "The joined text. Never `null`: with nothing to write, an empty string."
+
+[[examples]]
+title = "Build a reference from text and numbers"
+query = '''
+RETURN CONCAT("INV-", 2024, "-", 7)
+'''
+result = '''
+"INV-2024-7"
+'''
+
+[[examples]]
+title = "A label for each customer"
+query = '''
+FOR c IN customers
+  SORT c.name
+  LIMIT 3
+  RETURN CONCAT(c.name, " (", c.city, ", ", c.country, ")")
+'''
+result = '''
+[
+  "Ada Morel (Lyon, FR)",
+  "Ben Okafor (Berlin, DE)",
+  "Chloé Lefèvre (Paris, FR)"
+]
+'''
+
+[[examples]]
+title = "Build a document id to read another collection"
+text = "An order holds the key of its customer. `CONCAT` turns it into the id that [[DOCUMENT]] reads, and writes the total, a number, into the sentence."
+query = '''
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 3
+  RETURN CONCAT(DOCUMENT(CONCAT("customers/", o.customer)).name, " paid ", o.total, " EUR")
+'''
+result = '''
+[
+  "Ada Morel paid 32.3 EUR",
+  "Ben Okafor paid 21.4 EUR",
+  "Chloé Lefèvre paid 16.5 EUR"
+]
+'''
+
+[[examples]]
+title = "A missing field adds nothing"
+text = "Farid has no email. The brackets around it are still written: when a missing part should take its punctuation with it, use [[CONCAT_SEPARATOR]]."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["ada", "farid"]
+  SORT c._key
+  RETURN CONCAT(c.name, " <", c.email, ">")
+'''
+result = '''
+["Ada Morel <ada@example.com>", "Farid Haddad <>"]
+'''
+
+[[examples]]
+title = "Arrays, numbers, booleans and objects"
+query = '''
+RETURN CONCAT("tags: ", ["vip", "newsletter"], " ", 2.0, " ", true, " ", {a: 1})
+'''
+result = '''
+"tags: vipnewsletter 2 true {\"a\":1}"
+'''

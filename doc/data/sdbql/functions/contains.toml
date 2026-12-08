@@ -1,0 +1,116 @@
+name = "CONTAINS"
+category = "string"
+signatures = ["CONTAINS(text, search, returnIndex?)", "CONTAINS(array, value)"]
+summary = "Tells whether a text holds another text, or an array holds a value."
+see_also = ["CONTAINS_ARRAY", "FIND_FIRST", "STARTS_WITH", "LIKE", "REGEX_TEST"]
+
+description = '''
+Returns `true` when `search` occurs anywhere in `text`. The comparison is exact: upper and lower case differ, and so do accented letters. With `returnIndex` set to `true` the answer is the position of the first occurrence instead, counted in characters from 0, or `-1` when there is none.
+
+When the first argument is an array, `CONTAINS` tests membership: `true` when one member of `array` equals `value`. That form is [[CONTAINS_ARRAY]] under another name. It compares whole values, so `CONTAINS(["ab"], "a")` is `false`, and it ignores `returnIndex`.
+
+Reach for it when the text may be anywhere in the field. For the start or the end of a field, [[STARTS_WITH]] and [[ENDS_WITH]] say so directly; for wildcards use [[LIKE]], and for a pattern [[REGEX_TEST]].
+'''
+
+notes = '''
+- `null` for `text` or `search` gives `null`, and so does a `null` array. A [[filter]] drops a `null` row, but `NOT CONTAINS(…)` keeps it: `NOT null` is `true`.
+- A number, a boolean or an object as first argument fails with `CONTAINS: argument 1 must be a string`. With a text first, `search` must be text too. Inside a [[filter]] that error does not stop the query: the row is dropped without a word.
+- An empty `search` is found in every text, at index 0.
+- `returnIndex` counts only as the boolean `true`. `1` or `"yes"` are read as `false`.
+- To ignore case, lower both sides with [[LOWER]]. To ignore accents, pass both through [[UNACCENT]].
+- No index serves `CONTAINS` in a `FILTER`: every document of the collection is read. On a large collection, `LIKE(doc.field, "%term%")` can read a [trigram index](/docs/indexes).
+- For membership in an array, `value IN array` is the usual way to write the test in a `FILTER`. It answers `false`, not `null`, when the array is `null`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to look in."
+
+[[params]]
+name = "search"
+type = "string"
+desc = "The text to look for."
+
+[[params]]
+name = "returnIndex"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to get the position of the first occurrence, in characters from 0, instead of a boolean."
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to look in."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to look for among the members. Compared as a whole, with its type: `2` does not equal `\"2\"`."
+
+[returns]
+type = "boolean | number | null"
+desc = "`true` or `false`; with `returnIndex`, the index of the first occurrence or `-1`. `null` when `text`, `search` or `array` is `null`."
+
+[[examples]]
+title = "Is the word in the text, and where"
+query = '''
+RETURN [CONTAINS("foobar", "bar"), CONTAINS("foobar", "bar", true), CONTAINS("foobar", "xyz", true)]
+'''
+result = '''
+[true, 3, -1]
+'''
+
+[[examples]]
+title = "Books whose description mentions an empire"
+text = "A substring test, not a word test: \"empires\" in the description of Sapiens matches too."
+query = '''
+FOR b IN books
+  FILTER CONTAINS(b.description, "empire")
+  SORT b.title
+  RETURN { title: b.title, at: CONTAINS(b.description, "empire", true) }
+'''
+result = '''
+[
+  {"at": 48, "title": "Foundation"},
+  {"at": 60, "title": "SPQR"},
+  {"at": 64, "title": "Sapiens"}
+]
+'''
+
+[[examples]]
+title = "Case counts"
+text = "Lower the field and write the search in lower case to ignore case."
+query = '''
+RETURN [CONTAINS("The Hobbit", "hobbit"), CONTAINS(LOWER("The Hobbit"), "hobbit")]
+'''
+result = '''
+[false, true]
+'''
+
+[[examples]]
+title = "An array as first argument: membership"
+text = "Farid has no `tags` and no `email`: both tests answer `null` for him."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, vip: CONTAINS(c.tags, "vip"), dot_com: CONTAINS(c.email, ".com") }
+'''
+result = '''
+[
+  {"dot_com": true, "name": "Ada Morel", "vip": true},
+  {"dot_com": false, "name": "Ben Okafor", "vip": false},
+  {"dot_com": true, "name": "Chloé Lefèvre", "vip": true},
+  {"dot_com": false, "name": "Dmitri Petrov", "vip": false},
+  {"dot_com": false, "name": "Emma Schmidt", "vip": false},
+  {"dot_com": null, "name": "Farid Haddad", "vip": null}
+]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN CONTAINS(2024, "20")
+'''
+error = "Query execution error: CONTAINS: argument 1 must be a string"

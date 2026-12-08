@@ -1,0 +1,108 @@
+name = "SOUNDEX_JA"
+category = "matching"
+signature = "SOUNDEX_JA(text)"
+summary = "Returns a Soundex code for Japanese names, the same in hiragana, katakana and romaji."
+see_also = ["SOUNDEX", "SOUNDEX_EL", "SIMILARITY", "LEVENSHTEIN"]
+
+description = '''
+Returns a code of four characters, a letter and three digits like [[SOUNDEX]]. The text is first turned into romaji: each hiragana or katakana character becomes its syllable (`し` is `si`, `ち` is `ti`, `つ` is `tu`, `ふ` is `hu`, `じ` is `zi`), the small `っ` is dropped, and Latin letters are kept as they are. Common romaji spellings are then brought to the same form: `sh` becomes `s`, `ch` and `ts` become `t`, and long vowels (`aa`, `ii`, `uu`, `ee`, `oo`, `ou`) become short. The code is the first letter of that form and three digits.
+
+A name therefore gets one code in the three scripts: `たなか`, `タナカ` and `Tanaka` all give `T420`. Plain [[SOUNDEX]] reads the letters `a` to `z` only: it returns an empty string for kana, and uses other digits for romaji. `SOUNDEX(text, "ja")` is the same call.
+
+The digits are not those of English Soundex: `b p` are 1, `g k` are 2, `d t` are 3, `m n` are 4, `r` is 5, `s z` are 6, `h f v` are 7 and `w y` are 8.
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, never an error.
+- Kanji are not read: they are skipped, and a name written only in kanji gives an empty string. Encode the field that holds the reading in kana.
+- Half-width katakana are skipped as well.
+- The Hepburn spellings `fu` and `ji` do not match their kana, which are read `hu` and `zi`: `ふじた` gives `H630` and `Fujita` gives `F300`. `shi`, `chi` and `tsu` do match.
+- A long vowel written with a macron or doubled matches the short one (`Satō`, `Satou`, `Sato`). Written with an `h` it does not: `Ohno` gives `O740`, `おおの` and `Ono` give `O400`.
+- The Latin letters `l`, `j`, `c`, `q` and `x` have no digit.
+- The whole text is one word and only its first four sounds count: encode the family name and the given name separately.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The name to encode, in hiragana, katakana or Latin letters, read as a single word."
+
+[returns]
+type = "string | null"
+desc = "The code: a Latin letter and three digits. An empty string when `text` holds no kana and no Latin letter, `null` when `text` is not a string."
+
+[[examples]]
+title = "One code in three scripts"
+text = "English [[SOUNDEX]] has nothing to read in the kana, and codes the romaji with other digits."
+query = '''
+RETURN {
+  soundex: [SOUNDEX("たなか"), SOUNDEX("Tanaka")],
+  soundex_ja: [SOUNDEX_JA("たなか"), SOUNDEX_JA("タナカ"), SOUNDEX_JA("Tanaka")]
+}
+'''
+result = '''
+{"soundex": ["", "T520"], "soundex_ja": ["T420", "T420", "T420"]}
+'''
+
+[[examples]]
+title = "Find a person from a family name typed in romaji"
+text = "The list stands for a collection where each person has a name in kanji and its reading in hiragana. The reading is what gets encoded."
+query = '''
+LET people = [
+  { name: "田中 太郎", reading: "たなか たろう" },
+  { name: "鈴木 花子", reading: "すずき はなこ" },
+  { name: "清水 健", reading: "しみず けん" }
+]
+FOR p IN people
+  LET family_name = FIRST(SPLIT(p.reading, " "))
+  FILTER SOUNDEX_JA(family_name) == SOUNDEX_JA(@typed)
+  RETURN p.name
+'''
+bind = '{"typed": "Shimizu"}'
+result = '''
+["清水 健"]
+'''
+
+[[examples]]
+title = "Group names written in any of the three scripts"
+query = '''
+LET names = ["さとう", "サトウ", "Satou", "Sato", "すずき", "Suzuki", "つちや", "Tsuchiya", "こばやし", "Kobayashi"]
+FOR name IN names
+  COLLECT code = SOUNDEX_JA(name) INTO spellings = name
+  RETURN { code, spellings }
+'''
+result = '''
+[
+  {"code": "K186", "spellings": ["こばやし", "Kobayashi"]},
+  {"code": "S300", "spellings": ["さとう", "サトウ", "Satou", "Sato"]},
+  {"code": "S620", "spellings": ["すずき", "Suzuki"]},
+  {"code": "T380", "spellings": ["つちや", "Tsuchiya"]}
+]
+'''
+
+[[examples]]
+title = "Kanji, and romaji that does not match"
+text = "Kanji give nothing to encode. `Fujita` in Hepburn romaji misses the kana, which the spelling `Huzita` matches. `Ohno` keeps its `h`."
+query = '''
+RETURN {
+  kanji: SOUNDEX_JA("田中"),
+  fu_and_ji: [SOUNDEX_JA("ふじた"), SOUNDEX_JA("Huzita"), SOUNDEX_JA("Fujita")],
+  long_o: [SOUNDEX_JA("おおの"), SOUNDEX_JA("Ono"), SOUNDEX_JA("Ohno")]
+}
+'''
+result = '''
+{
+  "fu_and_ji": ["H630", "H630", "F300"],
+  "kanji": "",
+  "long_o": ["O400", "O400", "O740"]
+}
+'''
+
+[[examples]]
+title = "What is not text, and text without letters"
+query = '''
+RETURN [SOUNDEX_JA(null), SOUNDEX_JA(42), SOUNDEX_JA("42")]
+'''
+result = '''
+[null, null, ""]
+'''

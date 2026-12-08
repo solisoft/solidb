@@ -1,0 +1,118 @@
+name = "ROUND"
+category = "numeric"
+signature = "ROUND(number, decimals?, mode?)"
+summary = "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode."
+see_also = ["FLOOR", "CEIL", "TRUNC", "DEC_ROUND", "NUMBER_FORMAT"]
+
+description = '''
+Returns `number` rounded to `decimals` places, as a float. Without `decimals` it rounds to a whole number, and a value exactly halfway goes away from zero: `ROUND(2.5)` is `3.0` and `ROUND(-2.5)` is `-3.0`. A negative `decimals` rounds to tens, hundreds and so on.
+
+Without a `mode`, the rounding is done on the binary value of the float. `1.005` is stored as 1.00499999999999989…, so `ROUND(1.005, 2)` is `1.0`. With a `mode`, the function rounds the decimal digits you read, the shortest text that writes the number, and `ROUND(1.005, 2, "half_up")` is `1.01`.
+
+| Mode | Rounds |
+|------|--------|
+| `"half_up"` | to the nearest; a tie goes away from zero |
+| `"half_down"` | to the nearest; a tie goes towards zero |
+| `"half_even"`, `"bankers"` | to the nearest; a tie goes to the even digit |
+| `"up"` | away from zero |
+| `"down"`, `"trunc"` | towards zero |
+| `"ceil"`, `"ceiling"` | towards positive infinity |
+| `"floor"` | towards negative infinity |
+
+Mode names are not case-sensitive, and `"half-even"` is read as `"half_even"`.
+'''
+
+notes = '''
+- The result is a float even with no decimals: `ROUND(7)` is `7.0`. It does not keep trailing zeros either: `ROUND(2.5, 2)` is `2.5`. To print a fixed number of decimals, use [[NUMBER_FORMAT]].
+- `null` for `number` fails with `ROUND: argument must be a number`, as do text and booleans. `null` for `decimals` counts as `0`, and `null` for `mode` as no mode.
+- `decimals` must be a whole number: `2.0` is accepted, `0.5` and `"2"` fail with `ROUND: decimals must be an integer`. It is clamped to ±308, the range of a float's exponent: `ROUND(1.5, 400)` is `1.5` and `ROUND(1234.5, -400)` is `0.0`.
+- A tie goes away from zero, where AQL's `ROUND(-2.5)` gives `-2`.
+- For money kept as decimal text, [[DEC_ROUND]] rounds exactly; its default mode is `half_even`, not this function's.
+- The `mode` argument exists since 1.3.0.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "The value to round."
+
+[[params]]
+name = "decimals"
+type = "number"
+optional = true
+default = "0"
+desc = "How many decimals to keep. Negative rounds to the left of the decimal point: `-2` rounds to hundreds."
+
+[[params]]
+name = "mode"
+type = "string"
+optional = true
+desc = "One of the modes in the table above. Leave it out for the plain rounding on the binary value."
+
+[returns]
+type = "number"
+desc = "The rounded value, as a float. Never `null`: a `null` number is an error."
+
+[[examples]]
+title = "A half goes away from zero; decimals can be negative"
+query = '''
+RETURN [ROUND(2.5), ROUND(-2.5), ROUND(3.14159, 2), ROUND(1234.5, -2)]
+'''
+result = '''
+[3.0, -3.0, 3.14, 1200.0]
+'''
+
+[[examples]]
+title = "Average order value per customer, to the cent"
+text = "An average of floats rarely stops at two decimals."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer AGGREGATE average = AVG(o.total)
+  SORT customer
+  RETURN { customer, average, rounded: ROUND(average, 2) }
+'''
+result = '''
+[
+  {"average": 15.466666666666667, "customer": "ada", "rounded": 15.47},
+  {"average": 10.799999999999999, "customer": "ben", "rounded": 10.8},
+  {"average": 32.05, "customer": "chloe", "rounded": 32.05},
+  {"average": 8.9, "customer": "dmitri", "rounded": 8.9},
+  {"average": 17.65, "customer": "emma", "rounded": 17.65}
+]
+'''
+
+[[examples]]
+title = "1.005 rounds down, unless you name a mode"
+text = "The float nearest to 1.005 is slightly below it. A mode makes the function read the digits `1.005` instead."
+query = '''
+RETURN [ROUND(1.005, 2), ROUND(1.005, 2, "half_up"), ROUND(1.005, 2, "half_even")]
+'''
+result = '''
+[1.0, 1.01, 1.0]
+'''
+
+[[examples]]
+title = "What each mode does"
+text = "Each row holds the mode, then 2.5, -2.5, 2.1 and -2.1 rounded with it."
+query = '''
+FOR mode IN ["half_up", "half_down", "half_even", "up", "down", "ceil", "floor"]
+  RETURN [mode, ROUND(2.5, 0, mode), ROUND(-2.5, 0, mode), ROUND(2.1, 0, mode), ROUND(-2.1, 0, mode)]
+'''
+result = '''
+[
+  ["half_up", 3.0, -3.0, 2.0, -2.0],
+  ["half_down", 2.0, -2.0, 2.0, -2.0],
+  ["half_even", 2.0, -2.0, 2.0, -2.0],
+  ["up", 3.0, -3.0, 3.0, -3.0],
+  ["down", 2.0, -2.0, 2.0, -2.0],
+  ["ceil", 3.0, -2.0, 3.0, -2.0],
+  ["floor", 2.0, -3.0, 2.0, -3.0]
+]
+'''
+
+[[examples]]
+title = "A mode it does not know"
+query = '''
+RETURN ROUND(2.5, 0, "nearest")
+'''
+error = "Query execution error: ROUND: unknown mode 'nearest' (half_up, half_down, half_even, up, down, ceil, floor)"

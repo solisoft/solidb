@@ -1,0 +1,78 @@
+name = "AVG_IF"
+category = "aggregate"
+signature = "AVG_IF(value, condition)"
+summary = "Returns the mean of `value` over the rows of a group where a condition is truthy."
+aliases = ["AVERAGE_IF"]
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["AVG", "SUM_IF", "COUNT_IF", "MEDIAN"]
+
+description = '''
+In `COLLECT … AGGREGATE mean = AVG_IF(value, condition)`, averages `value` over the rows of the group whose `condition` is truthy, as [[AVG]] would over those rows alone. The result is a float, and `null` when no row passes or none of those that pass holds a number.
+
+Only numbers enter the mean: a `null` or a text `value` is skipped and does not count in the divisor. Truthy follows the rules of [[filter]]: `false`, `0`, `""` and `null` are false.
+
+It puts several means side by side in one `COLLECT`: the average paid order next to the average of all orders, per store. See [[collect]].
+'''
+
+notes = '''
+- `AVG_IF` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: AVG_IF`, and there is no window form.
+- `AVERAGE_IF` is the same aggregate; both are refused outside `COLLECT`.
+- It takes exactly two arguments, both read on every row: one alone is refused with `The aggregate AVG_IF takes two arguments`.
+- `AVG(condition ? value : null)` gives the same mean. `AVG(condition ? value : 0)` does not: the zeros enter the divisor.
+- The mean is a binary float: round it for display with [[ROUND]], after testing for `null`: `ROUND(null, 2)` fails with `ROUND: argument must be a number`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to average, read on each row. Only numbers count."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Read on the same row. The row enters the mean when it is truthy."
+
+[returns]
+type = "number | null"
+desc = "The mean, as a float. `null` when no row that passes holds a number."
+
+[[examples]]
+title = "Average paid order per store"
+text = "Madrid has no paid order: its mean is `null`, which [[ROUND]] refuses, hence the test."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE all_orders = AVG(o.total), paid = AVG_IF(o.total, o.status == "paid")
+  SORT store
+  RETURN { store, all_orders: ROUND(all_orders, 2), paid: paid == null ? null : ROUND(paid, 2) }
+'''
+result = '''
+[
+  {"all_orders": 14.23, "paid": 15.8, "store": "berlin"},
+  {"all_orders": 23.15, "paid": 32.3, "store": "lyon"},
+  {"all_orders": 8.9, "paid": null, "store": "madrid"},
+  {"all_orders": 21.4, "paid": 23.85, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "A skipped value is not a zero"
+text = "The `null` reading passes the condition but stays out of the divisor; written as `0` it would pull the mean down."
+query = '''
+FOR r IN [{ v: 10, ok: true }, { v: null, ok: true }, { v: 20, ok: true }, { v: 99, ok: false }]
+  COLLECT AGGREGATE mean = AVG_IF(r.v, r.ok), as_zero = AVG_IF(r.v ?? 0, r.ok), same = AVERAGE_IF(r.v, r.ok)
+  RETURN { mean, as_zero, same }
+'''
+result = '''
+[
+  {"as_zero": 10.0, "mean": 15.0, "same": 15.0}
+]
+'''
+
+[[examples]]
+title = "Not a function"
+query = '''
+RETURN AVG_IF([1, 2], [true, false])
+'''
+error = "Query execution error: Unknown function: AVG_IF"

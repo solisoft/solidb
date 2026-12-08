@@ -1,0 +1,124 @@
+name = "VECTOR_SEARCH"
+category = "vector"
+signature = "VECTOR_SEARCH(collection, index, query, k, options?)"
+summary = "Asks a vector index for the `k` documents nearest to a query vector, optionally among those that match a filter."
+see_also = ["VECTOR_SIMILARITY", "VECTOR_INDEX_STATS", "HYBRID_SEARCH", "GRAPH_RAG", "EMBED"]
+
+description = '''
+Searches the vector index `index` of `collection` and returns at most `k` rows, best first. Each row is an object `{doc, score}`: `doc` is the whole document, `score` how close it is, measured with the index's metric:
+
+| Index metric | `score` | Best first means |
+|---|---|---|
+| `cosine` | The cosine similarity, -1 to 1 (as [[VECTOR_SIMILARITY]]) | highest first |
+| `euclidean` | The Euclidean distance, 0 and up | lowest first |
+| `dot` | The dot product | highest first |
+
+The search reads the index, not the collection: below 10,000 vectors it compares the query with every indexed vector (exact); from 10,000 on it walks the HNSW graph (approximate, tuned by `ef`). See [Vector search](/docs/vector-search) for creating and tuning the index.
+
+`query` is usually an array of numbers, of the index's dimension. A text is accepted when the index was created with an `embedding_source`: it is then embedded with the index's own provider and model before the search. For a multivector index (ColBERT, ColPali), pass the list of query vectors.
+
+`options.filter` keeps only the documents whose fields equal the given values (`{genre: "history"}`, dotted paths allowed). The filter is applied during the search, which widens until it has `k` matching rows or has looked at 10,000 candidates, so a selective filter still returns `k` rows when there are that many.
+'''
+
+notes = '''
+- `k` must be a non-negative integer: `-1` or `2.5` fail with `VECTOR_SEARCH: k must be a non-negative integer`. `k = 0` returns `[]`; `k` and `ef` are capped at 10,000.
+- A query vector of the wrong length fails: `Query vector dimension mismatch: expected 4, got 3`.
+- A text query on an index without `embedding_source` fails: `vector index 'books_embedding' has no embedding source: search it with a vector, or create it with embedding_source so a text can be embedded`.
+- An unknown index fails with `Vector Index 'name' not found`; an unknown collection with a not-found error whose message is the collection's name.
+- `filter` compares with equality only: an object such as `{year: {">": 1960}}` is compared as a value and matches nothing. For ranges, over-fetch and filter in the query, or use a [[filter]] on the rows.
+- `options` that is not an object, and unknown keys in it, are ignored. `overfetch` (1 to 100) multiplies the candidates read per round; with a filter it defaults to 4.
+- Documents hidden from the caller by a row policy are dropped from the result, so a search may return fewer than `k` rows.
+- The rows carry whole documents, embedding included: project what you need (`r.doc.title`) rather than returning `r`.
+- [[explain]] does not show the index for a `VECTOR_SEARCH` source. Writing `FOR d IN books SORT VECTOR_SIMILARITY(d.embedding, @q) DESC LIMIT k` instead is a full scan of the collection.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The collection that holds the vector index."
+
+[[params]]
+name = "index"
+type = "string"
+desc = "The name of the vector index."
+
+[[params]]
+name = "query"
+type = "array | string"
+desc = "The query vector; a list of vectors for a multivector index; or a text, embedded with the index's provider when the index has an `embedding_source`."
+
+[[params]]
+name = "k"
+type = "number"
+desc = "How many rows to return at most. A non-negative integer, capped at 10,000."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`filter`: an object of field-to-value equalities. `overfetch`: a candidate multiplier, 1 to 100 (4 when a filter is set). `ef`: the HNSW search width, for indexes past 10,000 vectors."
+
+[returns]
+type = "array"
+desc = "Up to `k` objects `{doc, score}`, best first. `[]` when nothing matches or `k` is 0."
+
+[[examples]]
+title = "The three books nearest to a vector"
+text = "`books_embedding` is a cosine index, so `score` is the cosine similarity and the best row comes first. The query is Dune's own embedding."
+query = '''
+FOR r IN VECTOR_SEARCH("books", "books_embedding", [0.9, 0.2, 0.1, 0.3], 3)
+  RETURN { book: r.doc.title, score: r.score }
+'''
+result = '''
+[
+  {"book": "Dune", "score": 1.0},
+  {"book": "Foundation", "score": 0.9689764976501465},
+  {"book": "Cosmos", "score": 0.7023361325263977}
+]
+'''
+
+[[examples]]
+title = "Nearest among the history books"
+text = "The filter is applied inside the search: the two history books come back although neither is among the three nearest overall."
+query = '''
+FOR r IN VECTOR_SEARCH("books", "books_embedding", [0.9, 0.2, 0.1, 0.3], 3, { filter: { genre: "history" } })
+  RETURN { book: r.doc.title, genre: r.doc.genre, score: ROUND(r.score, 4) }
+'''
+result = '''
+[
+  {"book": "Sapiens", "genre": "history", "score": 0.4202},
+  {"book": "SPQR", "genre": "history", "score": 0.2771}
+]
+'''
+
+[[examples]]
+title = "Books like the one a customer is looking at"
+text = "Search with a stored embedding, then drop the book itself and keep what is in stock."
+query = '''
+LET seen = DOCUMENT("books/hobbit")
+FOR r IN VECTOR_SEARCH("books", "books_embedding", seen.embedding, 4)
+  FILTER r.doc._key != seen._key AND r.doc.stock > 0
+  RETURN { book: r.doc.title, stock: r.doc.stock, score: ROUND(r.score, 3) }
+'''
+result = '''
+[
+  {"book": "A Wizard of Earthsea", "score": 0.991, "stock": 7},
+  {"book": "SPQR", "score": 0.315, "stock": 3},
+  {"book": "Dune", "score": 0.272, "stock": 14}
+]
+'''
+
+[[examples]]
+title = "A query vector of the wrong length"
+query = '''
+RETURN VECTOR_SEARCH("books", "books_embedding", [0.9, 0.2, 0.1], 3)
+'''
+error = "Query vector dimension mismatch: expected 4, got 3"
+
+[[examples]]
+title = "A text, on an index that has no embedding source"
+text = "The sample index stores vectors computed elsewhere, so it cannot embed a text query."
+query = '''
+RETURN VECTOR_SEARCH("books", "books_embedding", "a desert planet", 3)
+'''
+error = "vector index 'books_embedding' has no embedding source: search it with a vector, or create it with embedding_source so a text can be embedded"

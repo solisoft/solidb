@@ -1,0 +1,109 @@
+name = "GEOHASH_DECODE"
+category = "geo"
+signature = "GEOHASH_DECODE(hash)"
+summary = "Returns the cell a geohash stands for: its centre as `lat` and `lon`, and its bounding box."
+see_also = ["GEOHASH_ENCODE", "GEO_BBOX", "GEO_DISTANCE", "GEO_POLYGON", "GEO_CONTAINS"]
+
+description = '''
+Returns an object `{lat, lon, bbox}`. `lat` and `lon` are the centre of the cell that `hash` names; `bbox` holds its bounds, `[min_lon, min_lat, max_lon, max_lat]`, in the order [[GEO_BBOX]] uses.
+
+A geohash names a cell, not a point. The point that [[GEOHASH_ENCODE]] was given lies somewhere in `bbox`, and the centre is the best guess at it: the shorter the hash, the larger the cell and the further off the guess can be. The table on the [[GEOHASH_ENCODE]] page gives the size of a cell for each length.
+
+The result has a `lat` and a `lon`, so every `GEO_*` function reads it as the point at the centre: `GEO_DISTANCE(GEOHASH_DECODE(h), here)`. To work with the cell itself, read `bbox`.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A value that is not text fails the query: `GEOHASH_DECODE: a geohash is text, like "u09tvw"`.
+- A text that is not a geohash fails too: `GEOHASH_DECODE: 'paris' is not a geohash (1 to 20 characters among 0123456789bcdefghjkmnpqrstuvwxyz)`. That is an empty text, one longer than 20 characters, or one with a character outside the alphabet, which has no `a`, `i`, `l` or `o`. Spaces around the hash are not trimmed.
+- Upper case reads as lower case: `"U09TVW0"` and `"u09tvw0"` give the same cell.
+- It reads up to 20 characters, although [[GEOHASH_ENCODE]] writes 12 at most.
+- Encoding the centre at the same length gives the hash back. At a greater length it gives the hash of the centre, not of the point first encoded.
+- A point on the west or south edge of `bbox` belongs to the cell; one on the east or north edge belongs to the next cell.
+- `GEO_BBOX(GEOHASH_DECODE(h))` is the box of the centre, a point, not the cell's: use `GEOHASH_DECODE(h).bbox`.
+'''
+
+[[params]]
+name = "hash"
+type = "string"
+desc = "A geohash of 1 to 20 characters, in either case."
+
+[returns]
+type = "object | null"
+desc = "`{lat, lon, bbox}`: the centre of the cell and its bounds `[min_lon, min_lat, max_lon, max_lat]`. `null` when `hash` is `null`."
+
+[[examples]]
+title = "The cell of a geohash"
+text = "Seven characters: a cell about 100 metres wide and 150 metres high, in the middle of Paris."
+query = '''
+RETURN GEOHASH_DECODE("u09tvw0")
+'''
+result = '''
+{
+  "bbox": [
+    2.35107421875,
+    48.856201171875,
+    2.352447509765625,
+    48.857574462890625
+  ],
+  "lat": 48.85688781738281,
+  "lon": 2.3517608642578125
+}
+'''
+
+[[examples]]
+title = "How large a cell is"
+text = "The width and the height of a cell of 5 characters, measured across its middle with [[DISTANCE]]."
+query = '''
+LET cell = GEOHASH_DECODE("u09tv")
+RETURN {
+  width_m: ROUND(DISTANCE(cell.lat, cell.bbox[0], cell.lat, cell.bbox[2])),
+  height_m: ROUND(DISTANCE(cell.bbox[1], cell.lon, cell.bbox[3], cell.lon))
+}
+'''
+result = '''
+{"height_m": 4886.0, "width_m": 3216.0}
+'''
+
+[[examples]]
+title = "What a hash of 5 characters loses"
+text = "Each store, the hash of its location, and how far the decoded centre is from the store. The result of `GEOHASH_DECODE` goes into [[GEO_DISTANCE]] as a point."
+query = '''
+FOR s IN stores
+  SORT s.name
+  LET hash = GEOHASH_ENCODE(s.location, 5)
+  RETURN { store: s.name, hash, off_by_m: ROUND(GEO_DISTANCE(s.location, GEOHASH_DECODE(hash))) }
+'''
+result = '''
+[
+  {"hash": "u33dc", "off_by_m": 1924.0, "store": "Berlin Mitte"},
+  {"hash": "u05km", "off_by_m": 1992.0, "store": "Lyon Bellecour"},
+  {"hash": "ezjmg", "off_by_m": 1295.0, "store": "Madrid Centro"},
+  {"hash": "u09tv", "off_by_m": 1755.0, "store": "Paris Marais"}
+]
+'''
+
+[[examples]]
+title = "One marker per cell"
+text = "Stores counted per cell of 2 characters, with the centre of the cell to draw the marker at."
+query = '''
+FOR s IN stores
+  COLLECT hash = GEOHASH_ENCODE(s.location, 2) WITH COUNT INTO n
+  LET cell = GEOHASH_DECODE(hash)
+  RETURN { hash, stores: n, lat: cell.lat, lon: cell.lon }
+'''
+result = '''
+[
+  {"hash": "ez", "lat": 42.1875, "lon": -5.625, "stores": 1},
+  {"hash": "u0", "lat": 47.8125, "lon": 5.625, "stores": 2},
+  {"hash": "u3", "lat": 53.4375, "lon": 16.875, "stores": 1}
+]
+'''
+
+[[examples]]
+title = "Not a geohash"
+text = "The alphabet has no `a` and no `i`."
+query = '''
+RETURN GEOHASH_DECODE("paris")
+'''
+error = "Query execution error: GEOHASH_DECODE: 'paris' is not a geohash (1 to 20 characters among 0123456789bcdefghjkmnpqrstuvwxyz)"

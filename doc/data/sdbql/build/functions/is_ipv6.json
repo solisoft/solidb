@@ -1,0 +1,108 @@
+{
+ "name": "IS_IPV6",
+ "slug": "is_ipv6",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Tells whether a value is text holding one IPv6 address.",
+ "summary_html": "Tells whether a value is text holding one IPv6 address.",
+ "signatures": [
+  {
+   "text": "IS_IPV6(value)",
+   "html": "<span class=\"sg-fn\">IS_IPV6</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be an address."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is a string holding one IPv6 address, <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is a string holding one IPv6 address, and <code>false</code> for everything else. The address may be written in full (<code>2001:0db8:0000:0000:0000:0000:0000:0001</code>), shortened with <code>::</code> (<code>2001:db8::1</code>, <code>::1</code>, <code>::</code>), in upper or lower case, or with an IPv4 tail (<code>::ffff:10.0.0.1</code>).</p>\n<p>Only the syntax is checked, not whether the address is assigned or reachable. It gives the same answer as <code>IS_IP(value, 6)</code>. To accept both families, use <a class=\"ref\" href=\"/docs/sdbql/functions/is_ip\"><code>IS_IP</code></a>; to ask whether an address is in a network such as <code>2001:db8::/32</code>, use <a class=\"ref\" href=\"/docs/sdbql/functions/cidr_contains\"><code>CIDR_CONTAINS</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object gives <code>false</code>, never an error.</li><li>An IPv4 address is <code>false</code>. Its IPv4-mapped form, <code>::ffff:10.0.0.1</code>, is an IPv6 address and gives <code>true</code>.</li><li>The text is tested as it stands. Brackets (<code>[::1]</code>, as in a URL), a zone (<code>fe80::1%eth0</code>), a prefix length (<code>2001:db8::/32</code>) and spaces around the text give <code>false</code>.</li><li>It takes exactly one argument: <code>IS_IPV6(\"::1\", 6)</code> fails with <code>IS_IPV6 requires 1 argument</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one address",
+   "text_html": "",
+   "query": "RETURN IS_IPV6(\"2001:db8::1\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The spellings it accepts",
+   "text_html": "",
+   "query": "RETURN {\n  full: IS_IPV6(\"2001:0db8:0000:0000:0000:0000:0000:0001\"),\n  loopback: IS_IPV6(\"::1\"),\n  unspecified: IS_IPV6(\"::\"),\n  upper_case: IS_IPV6(\"2001:DB8::1\"),\n  ipv4_mapped: IS_IPV6(\"::ffff:10.0.0.1\")\n}",
+   "bind": [],
+   "result": "{\n  \"full\": true,\n  \"ipv4_mapped\": true,\n  \"loopback\": true,\n  \"unspecified\": true,\n  \"upper_case\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What it refuses",
+   "text_html": "",
+   "query": "RETURN {\n  ipv4: IS_IPV6(\"10.0.0.1\"),\n  brackets: IS_IPV6(\"[::1]\"),\n  zone: IS_IPV6(\"fe80::1%eth0\"),\n  network: IS_IPV6(\"2001:db8::/32\"),\n  seven_groups: IS_IPV6(\"1:2:3:4:5:6:7\"),\n  missing: IS_IPV6(null)\n}",
+   "bind": [],
+   "result": "{\n  \"brackets\": false,\n  \"ipv4\": false,\n  \"missing\": false,\n  \"network\": false,\n  \"seven_groups\": false,\n  \"zone\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Share of requests that came over IPv6",
+   "text_html": "<p>The log is written in the query; a collection works the same way.</p>",
+   "query": "LET log = [\n  { ip: \"10.1.2.3\", path: \"/books\" },\n  { ip: \"2001:db8::1\", path: \"/books/dune\" },\n  { ip: \"2001:db8:1::5\", path: \"/cart\" },\n  { ip: \"203.0.113.9\", path: \"/cart\" }\n]\nFOR l IN log\n  COLLECT AGGREGATE requests = COUNT(), over_ipv6 = COUNT_IF(IS_IPV6(l.ip))\n  RETURN { requests, over_ipv6 }",
+   "bind": [],
+   "result": "[\n  {\"over_ipv6\": 2, \"requests\": 4}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_IP",
+   "href": "/docs/sdbql/functions/is_ip",
+   "summary": "Tells whether a value is text holding one IP address, IPv4 or IPv6, or one of the two when asked.",
+   "summary_html": "Tells whether a value is text holding one IP address, IPv4 or IPv6, or one of the two when asked."
+  },
+  {
+   "name": "IS_IPV4",
+   "href": "/docs/sdbql/functions/is_ipv4",
+   "summary": "Tells whether a value is text holding one IPv4 address in dotted form.",
+   "summary_html": "Tells whether a value is text holding one IPv4 address in dotted form."
+  },
+  {
+   "name": "CIDR_CONTAINS",
+   "href": "/docs/sdbql/functions/cidr_contains",
+   "summary": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several.",
+   "summary_html": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several."
+  }
+ ],
+ "prev": {
+  "name": "IS_IPV4",
+  "href": "/docs/sdbql/functions/is_ipv4"
+ },
+ "next": {
+  "name": "IS_ISBN",
+  "href": "/docs/sdbql/functions/is_isbn"
+ }
+}

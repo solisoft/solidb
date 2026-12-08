@@ -1,0 +1,133 @@
+name = "HAS"
+category = "object"
+signature = "HAS(object, path)"
+summary = "Tells whether an object has a key, even when the value of that key is `null`."
+see_also = ["EXISTS", "GET", "KEYS", "IS_NULL", "NOT_NULL"]
+
+description = '''
+Returns `true` when `object` has the key named by `path`, whatever its value: a field stored as `null` is there. That is what `doc.field != null` cannot tell you. A field that holds `null` and a field the document does not have both read as `null`, so the comparison is `false` for both; `HAS` is `true` for the first and `false` for the second.
+
+`path` takes three shapes:
+
+- a key name, `"email"`;
+- a dotted path, `"address.city"`, which goes through nested objects and array positions (`"items.0.sku"`) as [[GET]] does;
+- an array of segments, `["meta", "v1.2"]`, for keys that hold a dot themselves.
+
+[[EXISTS]] asks the same question with the field written as an expression, `EXISTS(doc.email)`. `HAS` takes the name as a value, so it can come from a bind variable or a column of a row.
+'''
+
+notes = '''
+- The answer is `false`, not an error, when `object` is `null`, a string or a number, and when a parent on the path is missing or is not an object.
+- An array position is there when it is inside the array: `HAS(order, "items.1")` is `true` for an order with two lines or more.
+- A top-level key that itself holds a dot is found before the path is split: `HAS({"a.b": 1}, "a.b")` is `true`. [[GET]] does not do that.
+- With a plain key and an array of objects, it is `true` when any of the objects has the key: `HAS([{a: 1}, {b: 2}], "b")`.
+- `path` must be a string or an array of strings and non-negative whole numbers. A number, a boolean or `null` fails with `HAS: second argument must be a key, a dotted path or an array of segments`; an empty array with `HAS: path is empty`.
+- Dotted paths and arrays of segments are accepted since 3.2.0. Before that, `path` was one top-level key.
+'''
+
+[[params]]
+name = "object"
+type = "object | array | null"
+desc = "The object to look into. Anything that is not an object or an array has no key: the answer is `false`."
+
+[[params]]
+name = "path"
+type = "string | array"
+desc = "A key name, a dotted path, or an array of segments (key names and array positions)."
+
+[returns]
+type = "boolean"
+desc = "`true` when the key is present, also with a `null` value. Never `null`."
+
+[[examples]]
+title = "A field that is null is there; a field that is absent is not"
+text = "Dmitri's `phone` is stored as `null`; no customer has a `fax` field. Compared with `null`, the two cases look the same. `HAS` tells them apart."
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["ada", "dmitri"]
+  SORT c._key
+  RETURN {
+    key: c._key,
+    has_phone: HAS(c, "phone"),
+    phone_not_null: c.phone != null,
+    has_fax: HAS(c, "fax"),
+    fax_not_null: c.fax != null
+  }
+'''
+result = '''
+[
+  {
+    "fax_not_null": false,
+    "has_fax": false,
+    "has_phone": true,
+    "key": "ada",
+    "phone_not_null": true
+  },
+  {
+    "fax_not_null": false,
+    "has_fax": false,
+    "has_phone": true,
+    "key": "dmitri",
+    "phone_not_null": false
+  }
+]
+'''
+
+[[examples]]
+title = "Documents that lack a field, named by a bind variable"
+query = '''
+FOR e IN events
+  FILTER NOT HAS(e, @field)
+  SORT e._key
+  RETURN { key: e._key, type: e.type }
+'''
+bind = '{"field": "sku"}'
+result = '''
+[
+  {"key": "e10", "type": "checkout"},
+  {"key": "e3", "type": "checkout"}
+]
+'''
+
+[[examples]]
+title = "A path through an array: orders with a second line"
+query = '''
+FOR o IN orders
+  FILTER HAS(o, "items.1")
+  SORT o._key
+  RETURN { order: o._key, lines: LENGTH(o.items) }
+'''
+result = '''
+[
+  {"lines": 4, "order": "o1"},
+  {"lines": 2, "order": "o3"}
+]
+'''
+
+[[examples]]
+title = "A key that holds a dot"
+text = "At the top level the dotted key is found as it is. Below, `\"meta.v1.2\"` is split into three segments and finds nothing; the array names the two real ones."
+query = '''
+LET doc = { "v1.2": true, meta: { "v1.2": "beta" } }
+RETURN [HAS(doc, "v1.2"), HAS(doc, "meta.v1.2"), HAS(doc, ["meta", "v1.2"])]
+'''
+result = '''
+[true, false, true]
+'''
+
+[[examples]]
+title = "Nothing to look into"
+text = "`null`, text, and a path that goes through a number: `false` each time, no error."
+query = '''
+RETURN [HAS(null, "a"), HAS("text", "a"), HAS({ a: 1 }, "a.b")]
+'''
+result = '''
+[false, false, false]
+'''
+
+[[examples]]
+title = "A path that is not a name"
+query = '''
+RETURN HAS({ a: 1 }, 5)
+'''
+error = "Query execution error: HAS: second argument must be a key, a dotted path or an array of segments"

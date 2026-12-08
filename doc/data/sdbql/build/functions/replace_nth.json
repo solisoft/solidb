@@ -1,0 +1,165 @@
+{
+ "name": "REPLACE_NTH",
+ "slug": "replace_nth",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns an array with the member at a given position replaced, extending the array when the position is past its end.",
+ "summary_html": "Returns an array with the member at a given position replaced, extending the array when the position is past its end.",
+ "signatures": [
+  {
+   "text": "REPLACE_NTH(array, position, value, padding?)",
+   "html": "<span class=\"sg-fn\">REPLACE_NTH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"position\">position</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"padding\">padding</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to change."
+  },
+  {
+   "name": "position",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The position to write at, from 0. Negative counts from the end. A whole number."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The new member."
+  },
+  {
+   "name": "padding",
+   "type": "any",
+   "optional": true,
+   "default": "null",
+   "desc_html": "What fills the gap when <code>position</code> is past the end of the array."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "A new array with <code>value</code> at <code>position</code>. <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns a new array in which the member at <code>position</code> is <code>value</code>. Positions start at 0, and a negative <code>position</code> counts from the end: <code>-1</code> replaces the last member.</p>\n<p>A position past the end does not fail: the array grows to reach it. <code>value</code> is placed at <code>position</code>, and the positions in between are filled with <code>padding</code>, or with <code>null</code> when no <code>padding</code> is given. A <code>position</code> equal to the length of the array appends, as <a class=\"ref\" href=\"/docs/sdbql/functions/push\"><code>PUSH</code></a> does.</p>\n<p>It is the way to change one member and keep the others: a line of an order, one slot of a fixed-size array. To take a member out instead, use <a class=\"ref\" href=\"/docs/sdbql/functions/remove_nth\"><code>REMOVE_NTH</code></a>.</p>",
+ "notes_html": "<ul><li>A negative <code>position</code> that reaches before the start replaces the first member: <code>REPLACE_NTH([\"a\", \"b\"], -9, \"z\")</code> is <code>[\"z\", \"b\"]</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/remove_nth\"><code>REMOVE_NTH</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/nth\"><code>NTH</code></a> treat such a position as outside the array.</li><li><code>null</code> for <code>array</code> gives <code>null</code>. A text or any other value fails with <code>REPLACE_NTH: first argument must be an array</code>.</li><li><code>position</code> must be a whole number: a fraction, a text or <code>null</code> fails with <code>REPLACE_NTH: position must be an integer</code>. A computed whole number is fine.</li><li>The array grows by at most 1,000,000 padding members. Further than that the query fails with <code>REPLACE_NTH: position is more than 1000000 past the end of the array</code>.</li><li><code>padding</code> is used only when the array has to grow by more than one member; otherwise it is ignored.</li><li>It takes three or four arguments: <code>REPLACE_NTH requires 3-4 arguments: array, position, value, [padding]</code>.</li><li><code>REPLACE_NTH</code> changes nothing that is stored: write the result back with <a href=\"/docs/sdbql/update\">UPDATE</a> to keep it.</li></ul>",
+ "examples": [
+  {
+   "title": "Replace the second member",
+   "text_html": "",
+   "query": "RETURN REPLACE_NTH([\"a\", \"b\", \"c\"], 1, \"z\")",
+   "bind": [],
+   "result": "[\"a\", \"z\", \"c\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "From the end, and before the start",
+   "text_html": "<p><code>-1</code> is the last member. A negative position that reaches before the start lands on the first member.</p>",
+   "query": "RETURN [REPLACE_NTH([\"a\", \"b\", \"c\"], -1, \"z\"), REPLACE_NTH([\"a\", \"b\", \"c\"], -9, \"z\")]",
+   "bind": [],
+   "result": "[[\"a\", \"b\", \"z\"], [\"z\", \"b\", \"c\"]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Past the end, the array grows",
+   "text_html": "<p>One position past the last member, the value is appended. Further out, the gap is filled with <code>null</code> or with the padding. The last call builds a week of counts from nothing, with a value on the fifth day.</p>",
+   "query": "RETURN [\n  REPLACE_NTH([\"a\"], 1, \"z\"),\n  REPLACE_NTH([\"a\"], 3, \"z\"),\n  REPLACE_NTH([\"a\"], 3, \"z\", \"-\"),\n  REPLACE_NTH([], 4, 12, 0)\n]",
+   "bind": [],
+   "result": "[[\"a\", \"z\"], [\"a\", null, null, \"z\"], [\"a\", \"-\", \"-\", \"z\"], [0, 0, 0, 0, 12]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Store the result: change the quantity of one order line",
+   "text_html": "<p><code>MERGE</code> copies the second line with a new <code>qty</code>; <code>REPLACE_NTH</code> puts it back in its place.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o3\"\n  UPDATE o WITH { items: REPLACE_NTH(o.items, 1, MERGE(o.items[1], { qty: 3 })) } IN orders\n  RETURN { skus: NEW.items[*].sku, before: OLD.items[*].qty, after: NEW.items[*].qty }",
+   "bind": [],
+   "result": "[\n  {\"after\": [1, 3], \"before\": [1, 1], \"skus\": [\"hobbit\", \"gene\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A null array stays null",
+   "text_html": "",
+   "query": "RETURN REPLACE_NTH(null, 0, \"z\")",
+   "bind": [],
+   "result": "null",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A position too far past the end",
+   "text_html": "",
+   "query": "RETURN REPLACE_NTH([\"a\"], 2000000, \"z\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REPLACE_NTH: position is more than 1000000 past the end of the array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REMOVE_NTH",
+   "href": "/docs/sdbql/functions/remove_nth",
+   "summary": "Returns an array without the member at a given position.",
+   "summary_html": "Returns an array without the member at a given position."
+  },
+  {
+   "name": "NTH",
+   "href": "/docs/sdbql/functions/nth",
+   "summary": "Returns the member of an array at a position counted from 0, or from the end when negative.",
+   "summary_html": "Returns the member of an array at a position counted from 0, or from the end when negative."
+  },
+  {
+   "name": "PUSH",
+   "href": "/docs/sdbql/functions/push",
+   "summary": "Adds one value at the end of an array, or gathers the values of a group into an array.",
+   "summary_html": "Adds one value at the end of an array, or gathers the values of a group into an array."
+  },
+  {
+   "name": "UNSHIFT",
+   "href": "/docs/sdbql/functions/unshift",
+   "summary": "Adds one or more values at the start of an array.",
+   "summary_html": "Adds one or more values at the start of an array."
+  },
+  {
+   "name": "INDEX_OF",
+   "href": "/docs/sdbql/functions/index_of",
+   "summary": "Returns the position of the first member of an array that equals a value, or -1 when there is none.",
+   "summary_html": "Returns the position of the first member of an array that equals a value, or -1 when there is none."
+  }
+ ],
+ "prev": {
+  "name": "REMOVE_VALUES",
+  "href": "/docs/sdbql/functions/remove_values"
+ },
+ "next": {
+  "name": "SHIFT",
+  "href": "/docs/sdbql/functions/shift"
+ }
+}

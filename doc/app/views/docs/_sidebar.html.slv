@@ -22,7 +22,7 @@ sections = docs_nav()
         <% if item["subitems"].present? and doc_group_active(item, current_page) %>
           <div class="sb-sub">
             <% for sub in item["subitems"] %>
-              <a href="/docs/<%= sub["slug"] %>" class="sb-sublink <%= current_page == sub["slug"] ? "active" : "" %>"><%= sub["label"] %></a>
+              <%- partial("docs/sidebar_sub", { "sub": sub, "current_page": current_page, "hidden": false }) %>
             <% end %>
           </div>
         <% elsif item["subitems"].present? %>
@@ -31,7 +31,7 @@ sections = docs_nav()
               would otherwise find them only from inside their group. %>
           <div class="sb-sub" hidden style="display:none">
             <% for sub in item["subitems"] %>
-              <a href="/docs/<%= sub["slug"] %>" class="sb-sublink" tabindex="-1"><%= sub["label"] %></a>
+              <%- partial("docs/sidebar_sub", { "sub": sub, "current_page": current_page, "hidden": true }) %>
             <% end %>
           </div>
         <% end %>

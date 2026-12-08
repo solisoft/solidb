@@ -1,0 +1,115 @@
+name = "DATE_DAYOFWEEK"
+category = "date"
+signature = "DATE_DAYOFWEEK(date, timezone?)"
+summary = "Returns the day of the week of a date, from 0 (Sunday) to 6 (Saturday)."
+see_also = ["DATE_DAY", "DATE_DAYOFYEAR", "DATE_ISOWEEK", "DATE_FORMAT", "DATE_BUSINESS_DAYS"]
+
+description = '''
+Returns the weekday on which `date` falls as a number: Sunday is `0`, Monday `1`, and so on to Saturday, `6`. The weekend is `[0, 6]`.
+
+The day is read in UTC unless you pass a `timezone`. Saturday at 23:30 UTC is already Sunday in Paris, so a count of orders per weekday needs the zone of the shop to be right at both ends of each day.
+
+ISO 8601 numbers the days from Monday, `1`, to Sunday, `7`. To get that, use `(DATE_DAYOFWEEK(date) + 6) % 7 + 1`. For the name of the day in English, use [[DATE_FORMAT]] with `"%A"`.
+'''
+
+notes = '''
+- `null` for `date` gives `null`. `null` for `timezone` means UTC.
+- A date that cannot be read fails the query: `Invalid date string '…'`. A boolean, an array or an object fails with `Date must be a timestamp or date string`.
+- A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.
+- Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: the weekday is the UTC one unless `timezone` is given.
+- `timezone` is an IANA name in its exact spelling: `"+02:00"`, `"Paris"` and `"europe/paris"` fail with `unknown timezone '…'`. [[DATE_TIMEZONES]] lists the names.
+- The numbers are those of AQL's `DATE_DAYOFWEEK`, PostgreSQL's `dow` and JavaScript's `getDay()`. MySQL's `DAYOFWEEK` counts from 1 for Sunday.
+- The `weekend` argument of [[DATE_BUSINESS_DAYS]] and [[DATE_ADD_BUSINESS_DAYS]] takes these numbers.
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = "An ISO 8601 date (`\"2024-03-10\"`, `\"2024-03-10T08:00:00Z\"`) or a Unix timestamp in milliseconds."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = "An IANA time zone name, such as `\"Europe/Paris\"`. The weekday is then the one on the calendar of that zone."
+
+[returns]
+type = "number | null"
+desc = "A whole number from 0 (Sunday) to 6 (Saturday). `null` when `date` is `null`."
+
+[[examples]]
+title = "The seven days, with their ISO numbers"
+text = "1 December 2024 is a Sunday. `number` is what the function returns; `iso` is the same day counted from Monday, 1, to Sunday, 7."
+query = '''
+FOR i IN 0..6
+  LET d = DATE_ADD("2024-12-01", i, "day")
+  LET number = DATE_DAYOFWEEK(d)
+  RETURN { day: DATE_FORMAT(d, "%A"), number, iso: (number + 6) % 7 + 1 }
+'''
+result = '''
+[
+  {"day": "Sunday", "iso": 7, "number": 0},
+  {"day": "Monday", "iso": 1, "number": 1},
+  {"day": "Tuesday", "iso": 2, "number": 2},
+  {"day": "Wednesday", "iso": 3, "number": 3},
+  {"day": "Thursday", "iso": 4, "number": 4},
+  {"day": "Friday", "iso": 5, "number": 5},
+  {"day": "Saturday", "iso": 6, "number": 6}
+]
+'''
+
+[[examples]]
+title = "Orders per weekday"
+text = "No order of the sample shop was placed on a Wednesday or a Saturday, so those days have no row."
+query = '''
+FOR o IN orders
+  COLLECT weekday = DATE_DAYOFWEEK(o.placed_at) WITH COUNT INTO orders
+  SORT weekday
+  RETURN {
+    weekday,
+    day: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekday],
+    orders
+  }
+'''
+result = '''
+[
+  {"day": "Sunday", "orders": 1, "weekday": 0},
+  {"day": "Monday", "orders": 3, "weekday": 1},
+  {"day": "Tuesday", "orders": 2, "weekday": 2},
+  {"day": "Thursday", "orders": 2, "weekday": 4},
+  {"day": "Friday", "orders": 2, "weekday": 5}
+]
+'''
+
+[[examples]]
+title = "Orders placed at the weekend"
+query = '''
+FOR o IN orders
+  FILTER DATE_DAYOFWEEK(o.placed_at) IN [0, 6]
+  RETURN { order: o._key, placed_at: o.placed_at }
+'''
+result = '''
+[
+  {"order": "o6", "placed_at": "2024-12-01T08:30:00Z"}
+]
+'''
+
+[[examples]]
+title = "Saturday night in UTC is Sunday in Paris"
+query = '''
+RETURN {
+  utc: DATE_DAYOFWEEK("2024-12-07T23:30:00Z"),
+  paris: DATE_DAYOFWEEK("2024-12-07T23:30:00Z", "Europe/Paris")
+}
+'''
+result = '''
+{"paris": 0, "utc": 6}
+'''
+
+[[examples]]
+title = "The name of a day is not a date"
+query = '''
+RETURN DATE_DAYOFWEEK("Sunday")
+'''
+error = "Query execution error: Invalid date string 'Sunday'"

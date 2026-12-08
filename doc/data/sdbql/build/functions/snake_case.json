@@ -1,0 +1,139 @@
+{
+ "name": "SNAKE_CASE",
+ "slug": "snake_case",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the words of a text in lower case, joined by underscores: firstName becomes first_name.",
+ "summary_html": "Returns the words of a text in lower case, joined by underscores: <code>firstName</code> becomes <code>first_name</code>.",
+ "signatures": [
+  {
+   "text": "SNAKE_CASE(text)",
+   "html": "<span class=\"sg-fn\">SNAKE_CASE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to convert: a name in another convention, a label, a phrase."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The words in lower case, joined by underscores. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Cuts <code>text</code> into words, puts them in lower case and joins them with <code>_</code>. It reads a name written in any style, <code>firstName</code>, <code>FirstName</code>, <code>first-name</code> or <code>First Name</code>, and returns <code>first_name</code>.</p>\n<p>A new word starts:</p>\n<ul><li>after any character that is neither a letter nor a digit, such as a space, a hyphen, an underscore, a dot or an apostrophe. These characters are dropped.</li><li>at a capital that follows a small letter or a digit: <code>fooBar</code> is <code>foo</code> and <code>bar</code>, <code>sha256Hash</code> is <code>sha256</code> and <code>hash</code>.</li><li>at the last capital of a run of capitals, when a small letter follows it. An acronym stays whole that way: <code>HTTPServer</code> is <code>http</code> and <code>server</code>.</li></ul>\n<p>A digit that follows a letter does not start a word: <code>address2</code> and <code>v2beta</code> are one word each. Letters with accents are letters, and they keep their accents.</p>\n<p>Use it to turn a label, or a name written in another convention, into a field name, a column name or a metric name. With <a class=\"ref\" href=\"/docs/sdbql/functions/map_keys\"><code>MAP_KEYS</code></a> it renames every key of an object. <a class=\"ref\" href=\"/docs/sdbql/functions/camel_case\"><code>CAMEL_CASE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/kebab_case\"><code>KEBAB_CASE</code></a> find the words the same way and join them differently.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. A text without any letter or digit, the empty text included, gives <code>\"\"</code>.</li><li>A value that is not text fails with <code>SNAKE_CASE: the argument must be text, not number</code>.</li><li>An acronym in the plural is cut before its last capital: <code>SNAKE_CASE(\"PDFs\")</code> is <code>\"pd_fs\"</code>. A capital after a digit starts a word too: <code>\"3D model\"</code> gives <code>\"3_d_model\"</code>.</li><li>An apostrophe separates like any other punctuation: <code>\"don't stop\"</code> gives <code>\"don_t_stop\"</code>.</li><li>Accents are kept: <code>\"Été à Paris\"</code> gives <code>\"été_à_paris\"</code>. For a name in ASCII, remove them first: <code>SNAKE_CASE(UNACCENT(\"Été à Paris\"))</code> is <code>\"ete_a_paris\"</code>.</li><li>For a constant name, put the result in upper case: <code>UPPER(SNAKE_CASE(\"maxRetryCount\"))</code> is <code>\"MAX_RETRY_COUNT\"</code>.</li><li>Different texts give the same name: <code>\"firstName\"</code>, <code>\"first name\"</code> and <code>\"FIRST_NAME\"</code> are all <code>\"first_name\"</code>. When <a class=\"ref\" href=\"/docs/sdbql/functions/map_keys\"><code>MAP_KEYS</code></a> gives two keys the same name, one value is lost; its page says which.</li><li>The conversion does not keep the original separators, so it cannot always be undone: <code>CAMEL_CASE(\"address_2\")</code> is <code>\"address2\"</code>, and <code>SNAKE_CASE(\"address2\")</code> is <code>\"address2\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A name in another convention",
+   "text_html": "",
+   "query": "RETURN SNAKE_CASE(\"HTTPServer errorCode\")",
+   "bind": [],
+   "result": "\"http_server_error_code\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Acronyms, digits, accents and punctuation",
+   "text_html": "<p>An acronym stays whole, a digit stays with the letters before it, accents are kept, and punctuation only separates.</p>",
+   "query": "RETURN [\n  SNAKE_CASE(\"XMLHttpRequest\"),\n  SNAKE_CASE(\"sha256Hash\"),\n  SNAKE_CASE(\"address2\"),\n  SNAKE_CASE(\"Été à Paris\"),\n  SNAKE_CASE(\"  don't stop.  \")\n]",
+   "bind": [],
+   "result": "[\"xml_http_request\", \"sha256_hash\", \"address2\", \"été_à_paris\", \"don_t_stop\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The keys of an imported row",
+   "text_html": "<p>A row that comes from a JSON API in camelCase, renamed to the convention of the collection.</p>",
+   "query": "RETURN MAP_KEYS(\n  { firstName: \"Ada\", lastLoginAt: \"2024-11-02\", HTTPStatus: 200 },\n  k -> SNAKE_CASE(k)\n)",
+   "bind": [],
+   "result": "{\"first_name\": \"Ada\", \"http_status\": 200, \"last_login_at\": \"2024-11-02\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A metric name for each store",
+   "text_html": "",
+   "query": "FOR s IN stores\n  SORT s._key\n  RETURN { store: s.name, metric: CONCAT(\"sales.\", SNAKE_CASE(s.name)) }",
+   "bind": [],
+   "result": "[\n  {\"metric\": \"sales.berlin_mitte\", \"store\": \"Berlin Mitte\"},\n  {\"metric\": \"sales.lyon_bellecour\", \"store\": \"Lyon Bellecour\"},\n  {\"metric\": \"sales.madrid_centro\", \"store\": \"Madrid Centro\"},\n  {\"metric\": \"sales.paris_marais\", \"store\": \"Paris Marais\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN SNAKE_CASE(42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SNAKE_CASE: the argument must be text, not number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CAMEL_CASE",
+   "href": "/docs/sdbql/functions/camel_case",
+   "summary": "Returns the words of a text joined with no separator, the first in lower case and the others capitalised: first_name becomes firstName.",
+   "summary_html": "Returns the words of a text joined with no separator, the first in lower case and the others capitalised: <code>first_name</code> becomes <code>firstName</code>."
+  },
+  {
+   "name": "KEBAB_CASE",
+   "href": "/docs/sdbql/functions/kebab_case",
+   "summary": "Returns the words of a text in lower case, joined by hyphens: firstName becomes first-name.",
+   "summary_html": "Returns the words of a text in lower case, joined by hyphens: <code>firstName</code> becomes <code>first-name</code>."
+  },
+  {
+   "name": "MAP_KEYS",
+   "href": "/docs/sdbql/functions/map_keys",
+   "summary": "Returns a copy of an object with each key renamed to the result of a function.",
+   "summary_html": "Returns a copy of an object with each key renamed to the result of a function."
+  },
+  {
+   "name": "TITLE_CASE",
+   "href": "/docs/sdbql/functions/title_case",
+   "summary": "Returns the text with the first letter of every word in upper case and the rest in lower case.",
+   "summary_html": "Returns the text with the first letter of every word in upper case and the rest in lower case."
+  },
+  {
+   "name": "SLUGIFY",
+   "href": "/docs/sdbql/functions/slugify",
+   "summary": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens.",
+   "summary_html": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": {
+  "name": "SLUGIFY",
+  "href": "/docs/sdbql/functions/slugify"
+ },
+ "next": {
+  "name": "SPLIT",
+  "href": "/docs/sdbql/functions/split"
+ }
+}

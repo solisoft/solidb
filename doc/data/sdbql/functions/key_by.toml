@@ -1,0 +1,111 @@
+name = "KEY_BY"
+category = "lambda"
+signature = "KEY_BY(array, key)"
+summary = "Turns an array into an object, each element stored under the key computed for it."
+since = "1.3.0"
+see_also = ["DISTINCT_BY", "GROUP_BY", "COUNT_BY", "ZIP_OBJECT", "FROM_ENTRIES"]
+
+description = '''
+Returns an object in which each element of `array` sits under its key. `key` is either a lambda, `x -> expression`, or the path of an attribute as text: `"_key"`, `"address.city"`. When several elements have the same key, the last one wins. See [[lambdas]] for the lambda form.
+
+Its main use is a lookup table. Build the object once in a [[let]], then read `table[id]` on each row: one read of the other collection instead of a subquery per row. [[joins]] shows the other ways to bring two collections together.
+
+For the first element of each key, in an array, use [[DISTINCT_BY]]. For all the elements of each key, [[GROUP_BY]]. For their number, [[COUNT_BY]].
+'''
+
+notes = '''
+- The attributes of an object are text, so every key is written as text: `1` and `"1"` are the same attribute `"1"`, `true` becomes `"true"`, an array or an object its JSON text.
+- An element whose key is `null`, or whose attribute is missing, is left out.
+- The object holds the whole elements. Project what you need before building it, so that it stays small: `KEY_BY((FOR c IN customers RETURN { _key: c._key, name: c.name }), "_key")`.
+- A `null` array gives `null` with a path. With a lambda the same call fails: `KEY_BY expects an array as first argument, got Null`.
+- `key` is required: `KEY_BY(arr)` fails with `KEY_BY requires 2 arguments`. A `key` that is neither text nor a lambda fails with `KEY_BY: second argument must be an attribute path or a lambda`.
+- In a path, a number between dots is a position in an array: `"items.0.sku"`.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The elements to store."
+
+[[params]]
+name = "key"
+type = "lambda | string"
+desc = "Where each element goes: a lambda `x -> expression`, or an attribute path as text."
+
+[returns]
+type = "object | null"
+desc = "The elements under their keys. Empty for an empty array; `null` when `array` is `null` (path form)."
+
+[[examples]]
+title = "An array of countries, by code"
+query = '''
+RETURN KEY_BY([{ code: "FR", name: "France" }, { code: "DE", name: "Germany" }], "code")
+'''
+result = '''
+{
+  "DE": {"code": "DE", "name": "Germany"},
+  "FR": {"code": "FR", "name": "France"}
+}
+'''
+
+[[examples]]
+title = "A lookup table instead of a subquery per row"
+text = "The customers are read once and kept by `_key`. Each order then finds its customer with `by_key[o.customer]`."
+query = '''
+LET by_key = KEY_BY(
+  (FOR c IN customers RETURN { _key: c._key, name: c.name, city: c.city }),
+  "_key"
+)
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 4
+  RETURN { order: o._key, customer: by_key[o.customer].name, city: by_key[o.customer].city }
+'''
+result = '''
+[
+  {"city": "Lyon", "customer": "Ada Morel", "order": "o1"},
+  {"city": "Berlin", "customer": "Ben Okafor", "order": "o3"},
+  {"city": "Paris", "customer": "Chloé Lefèvre", "order": "o4"},
+  {"city": "Lyon", "customer": "Ada Morel", "order": "o2"}
+]
+'''
+
+[[examples]]
+title = "The last element of a key wins"
+text = "Stores sorted by opening date, keyed by country in lower case. France has two stores: the one opened last stays."
+query = '''
+LET by_age = (
+  FOR s IN stores
+    SORT s.opened
+    RETURN { name: s.name, country: s.country, opened: s.opened }
+)
+RETURN KEY_BY(by_age, s -> LOWER(s.country))
+'''
+result = '''
+{
+  "de": {"country": "DE", "name": "Berlin Mitte", "opened": "2021-02-20"},
+  "es": {"country": "ES", "name": "Madrid Centro", "opened": "2023-06-10"},
+  "fr": {"country": "FR", "name": "Lyon Bellecour", "opened": "2019-04-01"}
+}
+'''
+
+[[examples]]
+title = "Keys become text, and null keys are left out"
+text = "The number `1` and the text `\"1\"` are one attribute, and the later element replaces the earlier. The two elements without a usable `id` are dropped."
+query = '''
+RETURN KEY_BY(
+  [{ id: 1, n: "a" }, { id: "1", n: "b" }, { id: null, n: "c" }, { n: "d" }],
+  "id"
+)
+'''
+result = '''
+{"1": {"id": "1", "n": "b"}}
+'''
+
+[[examples]]
+title = "A null array, with a lambda"
+text = "`KEY_BY(null, \"id\")` returns `null`. The lambda form does not."
+query = '''
+RETURN KEY_BY(null, x -> x.id)
+'''
+error = "Query execution error: KEY_BY expects an array as first argument, got Null"

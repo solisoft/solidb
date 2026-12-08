@@ -1,0 +1,119 @@
+name = "COVAR_SAMP"
+category = "statistics"
+signature = "COVAR_SAMP(ys, xs)"
+summary = "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group."
+forms = ["function", "aggregate"]
+see_also = ["COVAR_POP", "CORR", "VARIANCE_SAMPLE", "REGR_SLOPE", "REGR_INTERCEPT", "REGR_R2"]
+
+description = '''
+Estimates how two variables vary together in a larger population, from the sample of pairs you have. It adds up the same products as [[COVAR_POP]] (how far `y` lies from the mean of the `ys`, times how far `x` lies from the mean of the `xs`) and divides by `n - 1` rather than by the number of pairs `n`. That puts it a little further from zero than `COVAR_POP` on the same pairs; the difference fades as the count grows.
+
+Use it when the pairs are a sample: the orders of one week taken as typical of the year. When they are everything there is to describe, use `COVAR_POP`.
+
+A pair counts only when both of its values are numbers: a pair with `null`, text or a boolean on either side is skipped. It takes two pairs to estimate anything: one pair gives `null`, where `COVAR_POP` gives `0.0`, and so does no pair. The result is always a float.
+
+The sample covariance of a variable with itself is its [[VARIANCE_SAMPLE]]. For a measure of strength that has no unit, use [[CORR]].
+
+`COVAR_SAMP` comes in two forms:
+
+- **Function**: `COVAR_SAMP(ys, xs)`, on two arrays of the same length, paired by position. Each is a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE cov = COVAR_SAMP(d.y, d.x)`, two expressions evaluated on each row of the group. See [[collect]].
+'''
+
+notes = '''
+- `null` in place of either array gives `null`. Any other value that is not an array fails with `COVAR_SAMP: expects two arrays of numbers, y then x`.
+- Arrays of different lengths fail with `COVAR_SAMP: the two arrays must have the same length (2 and 1)`. The function pairs by position, so take both arrays from the same rows.
+- Both forms take two arguments. The function fails with `COVAR_SAMP requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length`; the aggregate is refused with `The aggregate COVAR_SAMP takes two arguments`.
+- In the aggregate form, a row where either expression is `null`, missing or not a number is skipped and does not fail. A group left with one pair gives `null`.
+- Swapping the two arguments does not change the covariance. The order is SQL's, `covar_samp(Y, X)`, and it matters for [[REGR_SLOPE]] and [[REGR_INTERCEPT]].
+- The result does not depend on the order of the pairs. The sums behind it are exact and rounded once, so the aggregate, a `ROLLUP` subtotal and the function give the same digits for the same pairs. The aggregate keeps running sums for each group, not its rows.
+- When the products of the values leave the range of a float (values around `1e200`), the result is `null`.
+- There is no window form: `COVAR_SAMP(a, b) OVER (…)` fails with `Unknown window function: COVAR_SAMP`.
+'''
+
+[[params]]
+name = "ys"
+type = "array"
+desc = "The dependent values, `y`. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[[params]]
+name = "xs"
+type = "array"
+desc = "The independent values, `x`: an array of the same length as `ys`, paired with it by position. In the aggregate form, an expression evaluated on each row."
+
+[returns]
+type = "number | null"
+desc = "The sample covariance, as a float. `null` when an array is `null` or when fewer than two pairs hold two numbers."
+
+[[examples]]
+title = "The sample covariance of four pairs"
+query = '''
+RETURN COVAR_SAMP([2, 4, 6, 9], [1, 2, 3, 4])
+'''
+result = '''
+3.8333333333333335
+'''
+
+[[examples]]
+title = "Sample and population, side by side"
+text = "With four pairs the sample covariance is the population one times 4/3."
+query = '''
+LET ys = [2, 4, 6, 9]
+LET xs = [1, 2, 3, 4]
+RETURN {
+  sample: COVAR_SAMP(ys, xs),
+  population: COVAR_POP(ys, xs),
+  rescaled: COVAR_POP(ys, xs) * 4 / 3
+}
+'''
+result = '''
+{
+  "population": 2.875,
+  "rescaled": 3.8333333333333335,
+  "sample": 3.8333333333333335
+}
+'''
+
+[[examples]]
+title = "Order totals against order sizes, per status"
+text = "As an aggregate. `units` is how many articles an order holds. A status with one order has no sample covariance. The two shipped orders hold one unit each: nothing varies with the total, and the covariance is `0.0`."
+query = '''
+FOR o IN orders
+  LET units = SUM(o.items[*].qty)
+  COLLECT status = o.status
+  AGGREGATE sample = COVAR_SAMP(o.total, units), population = COVAR_POP(o.total, units), orders = COUNT()
+  SORT status
+  RETURN { status, orders, sample, population }
+'''
+result = '''
+[
+  {"orders": 1, "population": 0.0, "sample": null, "status": "cancelled"},
+  {"orders": 6, "population": 16.0, "sample": 19.2, "status": "paid"},
+  {"orders": 1, "population": 0.0, "sample": null, "status": "pending"},
+  {"orders": 2, "population": 0.0, "sample": 0.0, "status": "shipped"}
+]
+'''
+
+[[examples]]
+title = "One pair, no pair, and what is skipped"
+text = "The third call keeps the pairs `(1, 1)` and `(4, 5)`."
+query = '''
+RETURN [
+  COVAR_SAMP([5], [5]),
+  COVAR_SAMP([], []),
+  COVAR_SAMP([1, 2, null, 4], [1, "x", 3, 5]),
+  COVAR_SAMP(null, [1])
+]
+'''
+result = '''
+[null, null, 6.0, null]
+'''
+
+[[examples]]
+title = "The aggregate with one expression"
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE cov = COVAR_SAMP(o.total)
+  RETURN cov
+'''
+error = "The aggregate COVAR_SAMP takes two arguments"

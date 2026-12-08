@@ -1,0 +1,132 @@
+{
+ "name": "CONCAT",
+ "slug": "concat",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Joins any number of values into one text, end to end.",
+ "summary_html": "Joins any number of values into one text, end to end.",
+ "signatures": [
+  {
+   "text": "CONCAT(value…)",
+   "html": "<span class=\"sg-fn\">CONCAT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A value to add to the text. Pass as many as needed; with none, the result is an empty string."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "The joined text. Never <code>null</code>: with nothing to write, an empty string."
+ },
+ "description_html": "<p>Writes each argument as text and puts the results one after the other, with nothing in between. Text is copied as it is, numbers and booleans are written as a query result shows them, and <code>null</code> adds nothing. An array adds each of its members in turn, as if they had been passed one by one.</p>\n<p>Use it to build a label, a message or a document id from several fields. When the parts need something between them, <a class=\"ref\" href=\"/docs/sdbql/functions/concat_separator\"><code>CONCAT_SEPARATOR</code></a> writes the separator and leaves out the missing parts; to join the members of one array, use <a class=\"ref\" href=\"/docs/sdbql/functions/join\"><code>JOIN</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> never makes the result <code>null</code>: <code>CONCAT(\"a\", null, \"b\")</code> is <code>\"ab\"</code>, and <code>CONCAT()</code> or <code>CONCAT(null)</code> is <code>\"\"</code>.</li><li>A float with no fractional part is written without one: <code>2.0</code> adds <code>2</code>.</li><li>An object, or an array inside an array, is written as JSON.</li><li>The <code>+</code> operator joins two texts, but with a number or <code>null</code> on one side it adds numbers: <code>\"a\" + 1</code> is <code>1</code>. <code>CONCAT</code> always builds text.</li></ul>",
+ "examples": [
+  {
+   "title": "Build a reference from text and numbers",
+   "text_html": "",
+   "query": "RETURN CONCAT(\"INV-\", 2024, \"-\", 7)",
+   "bind": [],
+   "result": "\"INV-2024-7\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A label for each customer",
+   "text_html": "",
+   "query": "FOR c IN customers\n  SORT c.name\n  LIMIT 3\n  RETURN CONCAT(c.name, \" (\", c.city, \", \", c.country, \")\")",
+   "bind": [],
+   "result": "[\n  \"Ada Morel (Lyon, FR)\",\n  \"Ben Okafor (Berlin, DE)\",\n  \"Chloé Lefèvre (Paris, FR)\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Build a document id to read another collection",
+   "text_html": "<p>An order holds the key of its customer. <code>CONCAT</code> turns it into the id that <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a> reads, and writes the total, a number, into the sentence.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 3\n  RETURN CONCAT(DOCUMENT(CONCAT(\"customers/\", o.customer)).name, \" paid \", o.total, \" EUR\")",
+   "bind": [],
+   "result": "[\n  \"Ada Morel paid 32.3 EUR\",\n  \"Ben Okafor paid 21.4 EUR\",\n  \"Chloé Lefèvre paid 16.5 EUR\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "A missing field adds nothing",
+   "text_html": "<p>Farid has no email. The brackets around it are still written: when a missing part should take its punctuation with it, use <a class=\"ref\" href=\"/docs/sdbql/functions/concat_separator\"><code>CONCAT_SEPARATOR</code></a>.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"ada\", \"farid\"]\n  SORT c._key\n  RETURN CONCAT(c.name, \" <\", c.email, \">\")",
+   "bind": [],
+   "result": "[\"Ada Morel <ada@example.com>\", \"Farid Haddad <>\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Arrays, numbers, booleans and objects",
+   "text_html": "",
+   "query": "RETURN CONCAT(\"tags: \", [\"vip\", \"newsletter\"], \" \", 2.0, \" \", true, \" \", {a: 1})",
+   "bind": [],
+   "result": "\"tags: vipnewsletter 2 true {\\\"a\\\":1}\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CONCAT_SEPARATOR",
+   "href": "/docs/sdbql/functions/concat_separator",
+   "summary": "Joins values into one text with a separator between them, leaving out null.",
+   "summary_html": "Joins values into one text with a separator between them, leaving out <code>null</code>."
+  },
+  {
+   "name": "JOIN",
+   "href": "/docs/sdbql/functions/join",
+   "summary": "Joins the members of an array into one text, with a separator between them.",
+   "summary_html": "Joins the members of an array into one text, with a separator between them."
+  },
+  {
+   "name": "TO_STRING",
+   "href": "/docs/sdbql/functions/to_string",
+   "summary": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON.",
+   "summary_html": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON."
+  },
+  {
+   "name": "REPEAT",
+   "href": "/docs/sdbql/functions/repeat",
+   "summary": "Returns a text written count times in a row, with an optional separator between the copies.",
+   "summary_html": "Returns a text written <code>count</code> times in a row, with an optional separator between the copies."
+  }
+ ],
+ "prev": {
+  "name": "CHAR_LENGTH",
+  "href": "/docs/sdbql/functions/char_length"
+ },
+ "next": {
+  "name": "CONCAT_SEPARATOR",
+  "href": "/docs/sdbql/functions/concat_separator"
+ }
+}

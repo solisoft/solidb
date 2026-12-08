@@ -1,0 +1,136 @@
+{
+ "name": "PAGERANK",
+ "slug": "pagerank",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one.",
+ "summary_html": "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one.",
+ "signatures": [
+  {
+   "text": "PAGERANK(edge_collection, options?)",
+   "html": "<span class=\"sg-fn\">PAGERANK</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"edge_collection\">edge_collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "edge_collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The edge collection whose <code>_from</code> → <code>_to</code> edges form the graph."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>damping</code> (0.85, in (0, 1]), <code>iterations</code> (20, from 1 to 1000), <code>limit</code> (100): how many vertices to return."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Objects <code>{node, score}</code>, <code>node</code> an id, highest score first, at most <code>limit</code> of them. <code>[]</code> for a collection without edges."
+ },
+ "description_html": "<p>Runs PageRank over the directed graph that <code>edge_collection</code> describes, every edge going from <code>_from</code> to <code>_to</code>, and returns <code>[{node, score}, …]</code>, highest score first. A vertex ranks high when vertices that rank high point to it; the scores of all vertices add up to 1. An edge with a numeric <code>weight</code> field passes on a share of its source's rank in proportion to that weight; an edge without one weighs 1.</p>\n<p><code>damping</code> (0.85) is the probability of following an edge rather than jumping to a random vertex. The computation stops after <code>iterations</code> rounds (20) or when the scores move by less than one millionth in total. A vertex with no outgoing edge spreads its rank over the whole graph.</p>\n<p>Use it to find the influential members of a network, the most cited documents, the hubs of a link graph. Only vertices that appear in an edge are ranked; <code>node</code> is an id, so read the document with <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a>. To rank by plain number of connections, <a class=\"ref\" href=\"/docs/sdbql/functions/degree_centrality\"><code>DEGREE_CENTRALITY</code></a> is cheaper; to explore around particular vertices, use <a class=\"ref\" href=\"/docs/sdbql/functions/neighbors\"><code>NEIGHBORS</code></a> or a traversal (<a href=\"/docs/sdbql/traversals\">Graph traversals</a>). <a href=\"/docs/graphs\">Graphs</a> covers the rest of the graph features.</p>",
+ "notes_html": "<ul><li>Vertices with equal scores come back in no fixed order, which can change from one call to the next: sort on <code>score</code> and then on <code>node</code> when the order matters, as the examples do, and do so before cutting with <code>limit</code>.</li><li><code>damping</code> must be in (0, 1]: <code>PAGERANK: damping must be in (0, 1]</code>. <code>iterations</code> must be between 1 and 1000.</li><li>Other option keys are ignored, and so is an <code>options</code> argument that is not an object.</li><li>The whole edge collection is read on every call, within the query's row ceiling. Inside a <a href=\"/docs/sdbql/for\">FOR</a> loop the call runs again for every row: compute it once with <a href=\"/docs/sdbql/let\">LET</a> before the loop.</li><li>A collection without <code>_from</code> and <code>_to</code> fields gives <code>[]</code>. An unknown collection fails with a not-found error whose message is the collection's name.</li><li>Unlike traversals, it ignores direction options: edges always count from <code>_from</code> to <code>_to</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The most influential customers",
+   "text_html": "<p>Ada is followed by Chloé and Emma, and Chloé is herself followed by Ada: she ranks first. Ben and Chloé, each followed by Ada alone, tie.</p>",
+   "query": "FOR p IN PAGERANK(\"follows\")\n  SORT p.score DESC, p.node\n  RETURN { node: p.node, score: ROUND(p.score, 4) }",
+   "bind": [],
+   "result": "[\n  {\"node\": \"customers/ada\", \"score\": 0.2614},\n  {\"node\": \"customers/emma\", \"score\": 0.1771},\n  {\"node\": \"customers/ben\", \"score\": 0.1558},\n  {\"node\": \"customers/chloe\", \"score\": 0.1558},\n  {\"node\": \"customers/dmitri\", \"score\": 0.1389},\n  {\"node\": \"customers/farid\", \"score\": 0.1109}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Names instead of ids, with a lower damping",
+   "text_html": "<p>Compute once before the loop, then read each customer.</p>",
+   "query": "LET ranks = PAGERANK(\"follows\", { damping: 0.5, limit: 2 })\nFOR p IN ranks\n  RETURN { name: DOCUMENT(p.node).name, score: ROUND(p.score, 4) }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"score\": 0.2218},\n  {\"name\": \"Emma Schmidt\", \"score\": 0.1733}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "Weighted edges",
+   "text_html": "<p>Give Ada's edge to Ben a weight of 4: she now passes four fifths of what she gives away to Ben rather than half. The next example ranks again: Ben and Emma, whom Ben follows, rise; Chloé falls.</p>",
+   "query": "FOR e IN follows FILTER e._key == \"f1\" UPDATE e WITH { weight: 4 } IN follows",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "The ranking with that weight",
+   "text_html": "",
+   "query": "FOR p IN PAGERANK(\"follows\")\n  SORT p.score DESC, p.node\n  RETURN { node: p.node, score: ROUND(p.score, 4) }",
+   "bind": [],
+   "result": "[\n  {\"node\": \"customers/ada\", \"score\": 0.2736},\n  {\"node\": \"customers/emma\", \"score\": 0.232},\n  {\"node\": \"customers/ben\", \"score\": 0.2263},\n  {\"node\": \"customers/dmitri\", \"score\": 0.105},\n  {\"node\": \"customers/chloe\", \"score\": 0.0865},\n  {\"node\": \"customers/farid\", \"score\": 0.0766}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "A damping outside the range",
+   "text_html": "",
+   "query": "RETURN PAGERANK(\"follows\", { damping: 0 })",
+   "bind": [],
+   "result": "",
+   "error": "PAGERANK: damping must be in (0, 1]",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEGREE_CENTRALITY",
+   "href": "/docs/sdbql/functions/degree_centrality",
+   "summary": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together.",
+   "summary_html": "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together."
+  },
+  {
+   "name": "NEIGHBORS",
+   "href": "/docs/sdbql/functions/neighbors",
+   "summary": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance.",
+   "summary_html": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "NEIGHBORS",
+  "href": "/docs/sdbql/functions/neighbors"
+ },
+ "next": {
+  "name": "RAG_PIPELINE",
+  "href": "/docs/sdbql/functions/rag_pipeline"
+ }
+}

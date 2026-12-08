@@ -1,0 +1,89 @@
+name = "RTRIM"
+category = "string"
+signature = "RTRIM(text, chars?)"
+summary = "Removes whitespace, or the characters you name, from the end of a text."
+see_also = ["LTRIM", "TRIM", "PAD_RIGHT", "ENDS_WITH"]
+
+description = '''
+Returns `text` without the whitespace at its end. The start of the text is left as it is. Whitespace is any Unicode white-space character: spaces, tabs, line breaks, the no-break space.
+
+With `chars`, it removes from the end every character that appears in `chars`, and stops at the first one that does not. Use it to drop a line break, trailing slashes or the padding of a fixed-width field.
+
+[[LTRIM]] does the same at the start of the text, [[TRIM]] at both ends.
+'''
+
+notes = '''
+- `null` for `text` or `chars` gives `null`.
+- `text` must be a string: a number fails with `RTRIM: argument 1 must be a string`.
+- `chars` is a set of characters, not a suffix. Removing `"0."` from the end of `"100.00"` leaves `"1"`: the zeros before the point are in the set too.
+- `chars` that is not text is written as text: `RTRIM("abc00", 0)` is `"abc"`.
+- An empty `chars` removes nothing, not even whitespace.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to trim."
+
+[[params]]
+name = "chars"
+type = "string"
+optional = true
+desc = "The characters to remove, as a set. Without it, whitespace is removed."
+
+[returns]
+type = "string | null"
+desc = "The text without the removed characters at its end. `null` when `text` or `chars` is `null`."
+
+[[examples]]
+title = "Remove the spaces at the end"
+text = "The two spaces in front stay."
+query = '''
+RETURN RTRIM("  hello  ")
+'''
+result = '''
+"  hello"
+'''
+
+[[examples]]
+title = "Drop the slashes at the end of a URL, or a line break"
+query = '''
+RETURN [RTRIM("https://example.com///", "/"), RTRIM("last line\r\n")]
+'''
+result = '''
+["https://example.com", "last line"]
+'''
+
+[[examples]]
+title = "Trailing zeros of an amount written as text"
+text = "The zeros go first, then the point if nothing is left after it."
+query = '''
+FOR o IN orders
+  FILTER o._key IN ["o2", "o5", "o9"]
+  SORT o._key
+  RETURN { amount: o.amount, short: RTRIM(RTRIM(o.amount, "0"), ".") }
+'''
+result = '''
+[
+  {"amount": "14.00", "short": "14"},
+  {"amount": "47.60", "short": "47.6"},
+  {"amount": "0.10", "short": "0.1"}
+]
+'''
+
+[[examples]]
+title = "A set of characters, not a suffix"
+text = "In one call with `\"0.\"`, the zeros of the hundred are removed as well. Two calls stop where they should."
+query = '''
+RETURN [RTRIM("100.00", "0."), RTRIM(RTRIM("100.00", "0"), ".")]
+'''
+result = '''
+["1", "100"]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN RTRIM(42)
+'''
+error = "Query execution error: RTRIM: argument 1 must be a string"

@@ -1,0 +1,150 @@
+{
+ "name": "H3_BOUNDARY",
+ "slug": "h3_boundary",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the outline of an H3 cell as GeoJSON: a Polygon, or a MultiPolygon for a cell cut by the antimeridian.",
+ "summary_html": "Returns the outline of an H3 cell as GeoJSON: a Polygon, or a MultiPolygon for a cell cut by the antimeridian.",
+ "signatures": [
+  {
+   "text": "H3_BOUNDARY(cell)",
+   "html": "<span class=\"sg-fn\">H3_BOUNDARY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"cell\">cell</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "cell",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An H3 cell, as <a class=\"ref\" href=\"/docs/sdbql/functions/h3_cell\"><code>H3_CELL</code></a> returns it."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "A GeoJSON Polygon with one closed ring, or a MultiPolygon of two when the cell crosses the antimeridian. <code>null</code> when <code>cell</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the hexagon (or pentagon) of <code>cell</code> as a GeoJSON Polygon: one ring of <code>[lon, lat]</code> corners, closed by its first corner. A hexagon has 7 positions, a pentagon 6. Draw it on a map, or pass it to the other <code>GEO_*</code> functions: <a class=\"ref\" href=\"/docs/sdbql/functions/geo_area\"><code>GEO_AREA</code></a> gives the cell's area, <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a> tells whether a point lies in it.</p>\n<p>A cell that crosses the antimeridian comes back as a MultiPolygon of its two sides, cut at longitude 180 and -180, as the GeoJSON standard (RFC 7946) recommends. <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/geo_area\"><code>GEO_AREA</code></a> read the two halves as one cell: a point on either side lies in it, and the area is that of the whole cell.</p>\n<p><code>cell</code> is written as <a class=\"ref\" href=\"/docs/sdbql/functions/h3_cell\"><code>H3_CELL</code></a> writes it. Upper case and surrounding spaces are accepted.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>Text that is not a cell fails the query with <code>H3_BOUNDARY: 'abc' is not an H3 cell (15 hexadecimal digits, as H3_CELL writes)</code>; a number or any other type with <code>H3_BOUNDARY: an H3 cell is text, as H3_CELL writes it</code>.</li><li>At odd resolutions, a cell that crosses an edge of the icosahedron H3 is built on has extra corners where its sides bend: around Europe at resolution 1, outlines have 7, 8, 9 or 11 positions.</li><li>A query that reads <code>coordinates[0]</code> as the ring must test <code>type</code> first: for a cell cut by the antimeridian, <code>coordinates[0]</code> is the first half, a list of rings. Around longitude 180 at resolution 2, 7 of the 37 cells within 3 steps of <code>H3_CELL([180, 0], 2)</code> are MultiPolygons.</li><li>The cut adds two sides along the antimeridian, which <a class=\"ref\" href=\"/docs/sdbql/functions/geo_length\"><code>GEO_LENGTH</code></a> counts: the perimeter of <code>H3_CELL([180, 0], 3)</code> comes out at 586 km, against 359 km for the cell at <code>[0, 0]</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/geo_centroid\"><code>GEO_CENTROID</code></a> averages the two halves in plain longitude and lands far from the cell, at longitude 27.7: use <a class=\"ref\" href=\"/docs/sdbql/functions/h3_center\"><code>H3_CENTER</code></a>.</li><li>The corners are those of the H3 library, to the last digit of a double: compare them with a tolerance, not with <code>==</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The outline of a cell in central Paris",
+   "text_html": "",
+   "query": "RETURN H3_BOUNDARY(\"871fb4662ffffff\")",
+   "bind": [],
+   "result": "{\n  \"coordinates\": [\n    [\n      [2.3566379878109185, 48.8723588530329],\n      [2.342678832036043, 48.865563138551636],\n      [2.3450152487186027, 48.85319382376231],\n      [2.3613039682833588, 48.84762155340605],\n      [2.3752584977853304, 48.85441646318687],\n      [2.372928933615162, 48.86678444763623],\n      [2.3566379878109185, 48.8723588530329]\n    ]\n  ],\n  \"type\": \"Polygon\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The area of a cell at each resolution",
+   "text_html": "<p>In square metres, for the cell that holds the centre of Paris.</p>",
+   "query": "FOR r IN [5, 7, 9, 11]\n  RETURN { resolution: r, m2: ROUND(GEO_AREA(H3_BOUNDARY(H3_CELL([2.3522, 48.8566], r)))) }",
+   "bind": [],
+   "result": "[\n  {\"m2\": 225337281.0, \"resolution\": 5},\n  {\"m2\": 4599587.0, \"resolution\": 7},\n  {\"m2\": 93880.0, \"resolution\": 9},\n  {\"m2\": 1916.0, \"resolution\": 11}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Each store lies in the outline of its cell",
+   "text_html": "",
+   "query": "FOR s IN stores\n  SORT s.city\n  RETURN { city: s.city, inside: GEO_CONTAINS(H3_BOUNDARY(H3_CELL(s.location, 7)), s.location) }",
+   "bind": [],
+   "result": "[\n  {\"city\": \"Berlin\", \"inside\": true},\n  {\"city\": \"Lyon\", \"inside\": true},\n  {\"city\": \"Madrid\", \"inside\": true},\n  {\"city\": \"Paris\", \"inside\": true}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Corners of a pentagon and of a bent cell",
+   "text_html": "<p><code>8009fffffffffff</code> is a pentagon. <code>81083ffffffffff</code>, at resolution 1, has ten corners.</p>",
+   "query": "RETURN [\n  LENGTH(H3_BOUNDARY(\"8009fffffffffff\").coordinates[0]),\n  LENGTH(H3_BOUNDARY(\"81083ffffffffff\").coordinates[0])\n]",
+   "bind": [],
+   "result": "[6, 11]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A cell cut by the antimeridian",
+   "text_html": "<p>Its two halves, then a point on each side, a point outside, and the area in km².</p>",
+   "query": "LET cell = H3_CELL([180, 0], 3)\nLET outline = H3_BOUNDARY(cell)\nRETURN {\n  type: outline.type,\n  east: GEO_CONTAINS(outline, [179.99, 0]),\n  west: GEO_CONTAINS(outline, [-179.8, 0]),\n  outside: GEO_CONTAINS(outline, [170, 0]),\n  km2: ROUND(GEO_AREA(outline) / 1e6)\n}",
+   "bind": [],
+   "result": "{\n  \"east\": true,\n  \"km2\": 9182.0,\n  \"outside\": false,\n  \"type\": \"MultiPolygon\",\n  \"west\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a cell",
+   "text_html": "",
+   "query": "RETURN H3_BOUNDARY(\"abc\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: H3_BOUNDARY: 'abc' is not an H3 cell (15 hexadecimal digits, as H3_CELL writes)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "H3_CENTER",
+   "href": "/docs/sdbql/functions/h3_center",
+   "summary": "Returns the centre of an H3 cell as a GeoJSON Point.",
+   "summary_html": "Returns the centre of an H3 cell as a GeoJSON Point."
+  },
+  {
+   "name": "H3_CELL",
+   "href": "/docs/sdbql/functions/h3_cell",
+   "summary": "Returns the H3 cell, a hexagon of Uber's global grid, that a point falls in at a given resolution.",
+   "summary_html": "Returns the H3 cell, a hexagon of Uber's global grid, that a point falls in at a given resolution."
+  },
+  {
+   "name": "H3_NEIGHBORS",
+   "href": "/docs/sdbql/functions/h3_neighbors",
+   "summary": "Returns an H3 cell and every cell at most k steps away from it, the nearest first.",
+   "summary_html": "Returns an H3 cell and every cell at most <code>k</code> steps away from it, the nearest first."
+  },
+  {
+   "name": "GEO_AREA",
+   "href": "/docs/sdbql/functions/geo_area",
+   "summary": "Returns the area of a polygon in square metres.",
+   "summary_html": "Returns the area of a polygon in square metres."
+  },
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  },
+  {
+   "name": "GEO_SIMPLIFY",
+   "href": "/docs/sdbql/functions/geo_simplify",
+   "summary": "Returns a line or polygon with fewer positions, none of those dropped farther than tolerance metres from the shape that remains.",
+   "summary_html": "Returns a line or polygon with fewer positions, none of those dropped farther than <code>tolerance</code> metres from the shape that remains."
+  }
+ ],
+ "prev": {
+  "name": "GEO_WITHIN",
+  "href": "/docs/sdbql/functions/geo_within"
+ },
+ "next": {
+  "name": "H3_CELL",
+  "href": "/docs/sdbql/functions/h3_cell"
+ }
+}

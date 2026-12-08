@@ -1,0 +1,76 @@
+name = "H3_CENTER"
+category = "geo"
+signature = "H3_CENTER(cell)"
+summary = "Returns the centre of an H3 cell as a GeoJSON Point."
+see_also = ["H3_BOUNDARY", "H3_CELL", "H3_NEIGHBORS", "GEO_DISTANCE", "GEO_CENTROID"]
+
+description = '''
+Returns the centre of `cell` as a GeoJSON Point, `{type: "Point", coordinates: [lon, lat]}`. Every `GEO_*` function takes it as a point, and so does [[H3_CELL]]: the centre of a cell lies in that cell, so `H3_CELL(H3_CENTER(c), r)` gives `c` back when `r` is the resolution of `c`.
+
+Use it to put one marker per cell on a map after counting by cell, or to measure from a cell rather than from each of its documents.
+
+`cell` is written as [[H3_CELL]] writes it. Upper case and surrounding spaces are accepted.
+'''
+
+notes = '''
+- `null` gives `null`.
+- Text that is not a cell fails the query with `H3_CENTER: 'abc' is not an H3 cell (15 hexadecimal digits, as H3_CELL writes)`; a number or any other type with `H3_CENTER: an H3 cell is text, as H3_CELL writes it`.
+- The centre is the one H3 defines, not the planar centre of mass that [[GEO_CENTROID]] computes from [[H3_BOUNDARY]]; the two differ by a small fraction of the cell: 0.1 m for the resolution 7 cell `871fb4662ffffff`, 20 km for the resolution 0 pentagon `8009fffffffffff`.
+- A point and the centre of its cell are up to about one side of the cell apart: 79 m for the centre of Paris at resolution 9, where sides are 181 m.
+'''
+
+[[params]]
+name = "cell"
+type = "string"
+desc = "An H3 cell, as [[H3_CELL]] returns it."
+
+[returns]
+type = "object | null"
+desc = "A GeoJSON Point. `null` when `cell` is `null`."
+
+[[examples]]
+title = "The centre of a cell in central Paris"
+query = '''
+RETURN H3_CENTER("871fb4662ffffff")
+'''
+result = '''
+{"coordinates": [2.358971483299521, 48.85999060453497], "type": "Point"}
+'''
+
+[[examples]]
+title = "The centre lies in its own cell"
+query = '''
+LET cell = H3_CELL([2.3522, 48.8566], 9)
+RETURN {
+  same_cell: H3_CELL(H3_CENTER(cell), 9) == cell,
+  metres_from_point: ROUND(GEO_DISTANCE(H3_CENTER(cell), [2.3522, 48.8566]))
+}
+'''
+result = '''
+{"metres_from_point": 79.0, "same_cell": true}
+'''
+
+[[examples]]
+title = "How far each store is from the centre of its cell"
+text = "At resolution 7, sides are about 1.3 km."
+query = '''
+FOR s IN stores
+  LET cell = H3_CELL(s.location, 7)
+  SORT s.city
+  RETURN { city: s.city, metres: ROUND(GEO_DISTANCE(H3_CENTER(cell), s.location)) }
+'''
+result = '''
+[
+  {"city": "Berlin", "metres": 308.0},
+  {"city": "Lyon", "metres": 691.0},
+  {"city": "Madrid", "metres": 453.0},
+  {"city": "Paris", "metres": 252.0}
+]
+'''
+
+[[examples]]
+title = "A number is not a cell"
+query = '''
+RETURN H3_CENTER(42)
+'''
+error = "Query execution error: H3_CENTER: an H3 cell is text, as H3_CELL writes it"

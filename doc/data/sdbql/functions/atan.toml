@@ -1,0 +1,61 @@
+name = "ATAN"
+category = "numeric"
+signature = "ATAN(number)"
+summary = "Returns the angle, in radians, whose tangent is the given number."
+see_also = ["ATAN2", "TAN", "ASIN", "ACOS", "DEGREES"]
+
+description = '''
+Returns the arc tangent of `number`: the angle between -π/2 and π/2 whose tangent is `number`. Any number is accepted, and the result is a float in radians. Since a tangent is a slope, `ATAN` turns a slope into the angle of the line.
+
+When the slope comes from a division, as in `ATAN(y / x)`, give the two values to [[ATAN2]] instead. A single number cannot say in which quadrant the point lies, and the division makes the call fail when `x` is `0`.
+'''
+
+notes = '''
+- `null`, text, booleans, arrays and objects fail with `ATAN: argument must be a number`.
+- A division by zero gives `null` in SDBQL, so `ATAN(y / 0)` fails with that same message. [[ATAN2]] handles a zero `x`.
+- Very large values approach a quarter turn: `ATAN(1e308)` is `1.5707963267948966`.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "A tangent, that is a slope. Any number."
+
+[returns]
+type = "number"
+desc = "The angle in radians, a float between -π/2 and π/2. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "From a tangent back to the angle"
+query = '''
+RETURN [ATAN(0), ATAN(1), ATAN(-1), ATAN(1e308)]
+'''
+result = '''
+[0.0, 0.7853981633974483, -0.7853981633974483, 1.5707963267948966]
+'''
+
+[[examples]]
+title = "A 5 % slope, in degrees"
+query = '''
+RETURN ROUND(DEGREES(ATAN(0.05)), 2)
+'''
+result = '''
+2.86
+'''
+
+[[examples]]
+title = "ATAN cannot tell opposite directions apart"
+text = "The point one step left and one step up is at 135 degrees. Its slope, -1, is also the slope of the opposite direction, and that is the one `ATAN` answers."
+query = '''
+RETURN [DEGREES(ATAN(1 / -1)), DEGREES(ATAN2(1, -1))]
+'''
+result = '''
+[-45.0, 135.0]
+'''
+
+[[examples]]
+title = "A vertical line: the division gives null, and ATAN refuses it"
+query = '''
+RETURN ATAN(1 / 0)
+'''
+error = "Query execution error: ATAN: argument must be a number"

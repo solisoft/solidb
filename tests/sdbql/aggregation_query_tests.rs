@@ -209,8 +209,8 @@ fn test_min_with_subquery() {
         &engine,
         "LET amounts = (FOR s IN sales RETURN s.amount) RETURN MIN(amounts)",
     );
-    // MIN returns float
-    assert_eq!(result, json!(50.0));
+    // The value as stored: an integer stays one.
+    assert_eq!(result, json!(50));
 }
 
 #[test]
@@ -221,8 +221,8 @@ fn test_max_with_subquery() {
         &engine,
         "LET amounts = (FOR s IN sales RETURN s.amount) RETURN MAX(amounts)",
     );
-    // MAX returns float
-    assert_eq!(result, json!(250.0));
+    // The value as stored: an integer stays one.
+    assert_eq!(result, json!(250));
 }
 
 // ============================================================================

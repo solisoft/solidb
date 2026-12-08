@@ -1,0 +1,127 @@
+{
+ "name": "FROM_ENTRIES",
+ "slug": "from_entries",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Builds an object from an array of [key, value] pairs.",
+ "summary_html": "Builds an object from an array of <code>[key, value]</code> pairs.",
+ "signatures": [
+  {
+   "text": "FROM_ENTRIES(pairs)",
+   "html": "<span class=\"sg-fn\">FROM_ENTRIES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"pairs\">pairs</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "pairs",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "An array of two-member arrays: a key, which must be a string, and its value."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "The object built from the pairs. <code>null</code> when <code>pairs</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns an object with one key per pair: the first member of the pair is the key, the second its value. It is the reverse of <a class=\"ref\" href=\"/docs/sdbql/functions/entries\"><code>ENTRIES</code></a>, and <code>FROM_ENTRIES(ENTRIES(object))</code> gives the object back.</p>\n<p>A subquery that returns <code>[key, value]</code> rows is an array of pairs, so <code>FROM_ENTRIES(FOR … RETURN [k, v])</code> turns rows into a lookup object. When the keys and the values are already in two separate arrays, use <a class=\"ref\" href=\"/docs/sdbql/functions/zip_object\"><code>ZIP_OBJECT</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>, and <code>[]</code> gives <code>{}</code>.</li><li>A key that appears in several pairs keeps the value of the last one.</li><li>A pair with no second member gives the key the value <code>null</code>. Members after the second are ignored.</li><li>Every key must be a string: <code>[1, \"one\"]</code> fails with <code>FROM_ENTRIES: key must be a string</code>. Convert with <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a>.</li><li>A member that is not an array fails with <code>FROM_ENTRIES: each item must be [key, value]</code>, and an argument that is not an array with <code>FROM_ENTRIES: argument must be an array of pairs</code>.</li><li>The keys of the result are in alphabetical order, not in the order of the pairs.</li></ul>",
+ "examples": [
+  {
+   "title": "Pairs into an object",
+   "text_html": "",
+   "query": "RETURN FROM_ENTRIES([[\"name\", \"Ada\"], [\"city\", \"Lyon\"], [\"age\", 34]])",
+   "bind": [],
+   "result": "{\"age\": 34, \"city\": \"Lyon\", \"name\": \"Ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A lookup object from the rows of a query",
+   "text_html": "<p>The price of each history book, by key.</p>",
+   "query": "RETURN FROM_ENTRIES(\n  FOR b IN books\n    FILTER b.genre == \"history\"\n    RETURN [b._key, b.price]\n)",
+   "bind": [],
+   "result": "{\"sapiens\": 14.0, \"spqr\": 16.5}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A repeated key, a missing value, a member too many",
+   "text_html": "<p>The last <code>a</code> wins, <code>b</code> has no value and gets <code>null</code>, and the third member of the last pair is ignored.</p>",
+   "query": "RETURN FROM_ENTRIES([[\"a\", 1], [\"b\"], [\"a\", 3, \"ignored\"]])",
+   "bind": [],
+   "result": "{\"a\": 3, \"b\": null}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "There and back",
+   "text_html": "",
+   "query": "LET o = { name: \"Ada\", tags: [\"vip\"], address: { city: \"Lyon\" } }\nRETURN FROM_ENTRIES(ENTRIES(o)) == o",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A key that is not a string",
+   "text_html": "",
+   "query": "RETURN FROM_ENTRIES([[1, \"one\"]])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FROM_ENTRIES: key must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ENTRIES",
+   "href": "/docs/sdbql/functions/entries",
+   "summary": "Turns an object into an array of [key, value] pairs.",
+   "summary_html": "Turns an object into an array of <code>[key, value]</code> pairs."
+  },
+  {
+   "name": "ZIP_OBJECT",
+   "href": "/docs/sdbql/functions/zip_object",
+   "summary": "Builds an object from an array of attribute names and an array of values.",
+   "summary_html": "Builds an object from an array of attribute names and an array of values."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  },
+  {
+   "name": "KEY_BY",
+   "href": "/docs/sdbql/functions/key_by",
+   "summary": "Turns an array into an object, each element stored under the key computed for it.",
+   "summary_html": "Turns an array into an object, each element stored under the key computed for it."
+  }
+ ],
+ "prev": {
+  "name": "FLATTEN_OBJECT",
+  "href": "/docs/sdbql/functions/flatten_object"
+ },
+ "next": {
+  "name": "GET",
+  "href": "/docs/sdbql/functions/get"
+ }
+}

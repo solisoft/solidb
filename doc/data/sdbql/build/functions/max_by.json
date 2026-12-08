@@ -1,0 +1,163 @@
+{
+ "name": "MAX_BY",
+ "slug": "max_by",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "1.2.2",
+ "summary": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key.",
+ "summary_html": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key.",
+ "signatures": [
+  {
+   "text": "MAX_BY(array, key)",
+   "html": "<span class=\"sg-fn\">MAX_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "MAX_BY(value, by)",
+   "html": "<span class=\"sg-fn\">MAX_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"by\">by</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "Function form: the array to search."
+  },
+  {
+   "name": "key",
+   "type": "lambda | string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Function form: what to compare, as a lambda <code>x -&gt; expression</code> or an attribute path as text."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Aggregate form: the expression to return, read on the row that wins."
+  },
+  {
+   "name": "by",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Aggregate form: the expression that is compared from row to row."
+  }
+ ],
+ "returns": {
+  "type": "any | null",
+  "desc_html": "Function: the whole element with the largest key. Aggregate: <code>value</code> from the row with the largest <code>by</code>. <code>null</code> when there is nothing to compare."
+ },
+ "description_html": "<p><code>MAX_BY</code> answers \"which one\", where <a class=\"ref\" href=\"/docs/sdbql/functions/max\"><code>MAX</code></a> answers \"how much\": it returns the order line with the highest price, not the price. It is two things under one name, and where the call is written decides which one runs.</p>\n<ul><li><strong>Function</strong>: <code>MAX_BY(array, key)</code> computes a key for each element of <code>array</code> and returns the element whose key is the largest. <code>key</code> is a lambda, <code>x -&gt; expression</code>, or the path of an attribute as text: <code>\"price\"</code>, <code>\"totals.amount\"</code>. See <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</li><li><strong>Aggregate</strong>: in <code>COLLECT … AGGREGATE top = MAX_BY(value, by)</code> it is <a class=\"ref\" href=\"/docs/sdbql/functions/arg_max\"><code>ARG_MAX</code></a>: for each group, <code>value</code> as it reads on the row where <code>by</code> is the largest. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>Written directly after <code>AGGREGATE name =</code>, the call is the aggregate, and both arguments are expressions evaluated on each row. Anywhere else it is the function, including inside the argument of an aggregate.</p>\n<p>In both forms a <code>null</code> key is skipped, and of two equal keys the earlier element or row wins. For the few largest instead of the single largest, use <a class=\"ref\" href=\"/docs/sdbql/functions/top_k\"><code>TOP_K</code></a>.</p>",
+ "notes_html": "<ul><li>An element whose key is <code>null</code>, or whose attribute is missing, is never returned. When every key is <code>null</code>, or the array is empty, the result is <code>null</code>.</li><li>Keys of different types are ordered by type before value: any text is larger than any number, any array larger than any text. Keep the keys of one type.</li><li>A <code>null</code> array gives <code>null</code> with a path. With a lambda the same call fails: <code>MAX_BY expects an array as first argument, got Null</code>.</li><li>A first argument that is neither <code>null</code> nor an array fails with <code>MAX_BY: the first argument must be an array</code>; a key that is neither text nor a lambda with <code>MAX_BY: second argument must be an attribute path or a lambda</code>.</li><li>After <code>AGGREGATE name =</code> a text second argument is not a path. In <code>AGGREGATE x = MAX_BY(o.items, \"price\")</code>, <code>\"price\"</code> is the same text on every row, so all rows tie and <code>x</code> is the <code>items</code> of the first row of the group. To use the function on each row of a group, put it inside an aggregate: <code>MAX(MAX_BY(o.items, \"price\").price)</code>.</li><li>The function arrived in 1.2.2, the aggregate in 3.2.0.</li></ul>",
+ "examples": [
+  {
+   "title": "The element with the largest value of a field",
+   "text_html": "<p><code>b</code> and <code>c</code> tie at 9: the first one is returned.</p>",
+   "query": "RETURN MAX_BY([{ n: \"a\", p: 3 }, { n: \"b\", p: 9 }, { n: \"c\", p: 9 }], \"p\")",
+   "bind": [],
+   "result": "{\"n\": \"b\", \"p\": 9}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The line that weighs most in each order",
+   "text_html": "<p>The key is computed: quantity times price.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 4\n  RETURN { order: o._key, top_line: MAX_BY(o.items, i -> i.qty * i.price).sku }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o1\", \"top_line\": \"dune\"},\n  {\"order\": \"o3\", \"top_line\": \"gene\"},\n  {\"order\": \"o4\", \"top_line\": \"spqr\"},\n  {\"order\": \"o2\", \"top_line\": \"sapiens\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The largest order of each store",
+   "text_html": "<p>The aggregate form: the <code>_key</code> of the order whose <code>total</code> is the largest in the group. <code>MAX</code> gives the amount itself.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE largest = MAX_BY(o._key, o.total), amount = MAX(o.total)\n  SORT store\n  RETURN { store, largest, amount }",
+   "bind": [],
+   "result": "[\n  {\"amount\": 25.8, \"largest\": \"o7\", \"store\": \"berlin\"},\n  {\"amount\": 32.3, \"largest\": \"o1\", \"store\": \"lyon\"},\n  {\"amount\": 8.9, \"largest\": \"o6\", \"store\": \"madrid\"},\n  {\"amount\": 47.6, \"largest\": \"o5\", \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The function inside an aggregate",
+   "text_html": "<p>The inner call finds the dearest line of each order; <code>MAX</code> keeps the highest of those prices per customer.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE dearest = MAX(MAX_BY(o.items, \"price\").price)\n  SORT customer\n  RETURN { customer, dearest }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"dearest\": 14.0},\n  {\"customer\": \"ben\", \"dearest\": 10.9},\n  {\"customer\": \"chloe\", \"dearest\": 16.5},\n  {\"customer\": \"dmitri\", \"dearest\": 8.9},\n  {\"customer\": \"emma\", \"dearest\": 12.9}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "null keys, and nothing to compare",
+   "text_html": "<p>Elements without a usable key are skipped. When none is left, or the array is empty, the result is <code>null</code>.</p>",
+   "query": "RETURN [\n  MAX_BY([{ n: \"a\", p: null }, { n: \"b\" }, { n: \"c\", p: 3 }], \"p\").n,\n  MAX_BY([{ n: \"a\", p: null }, { n: \"b\" }], \"p\"),\n  MAX_BY([], \"p\")\n]",
+   "bind": [],
+   "result": "[\"c\", null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MIN_BY",
+   "href": "/docs/sdbql/functions/min_by",
+   "summary": "Returns the element of an array with the smallest key, or in a COLLECT the value of the row with the smallest key.",
+   "summary_html": "Returns the element of an array with the smallest key, or in a COLLECT the value of the row with the smallest key."
+  },
+  {
+   "name": "ARG_MAX",
+   "href": "/docs/sdbql/functions/arg_max",
+   "summary": "Returns value from the row of the group where by is the largest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the largest."
+  },
+  {
+   "name": "MAX",
+   "href": "/docs/sdbql/functions/max",
+   "summary": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers."
+  },
+  {
+   "name": "TOP_K",
+   "href": "/docs/sdbql/functions/top_k",
+   "summary": "Returns the k largest items of an array, or the k smallest, in order.",
+   "summary_html": "Returns the <code>k</code> largest items of an array, or the <code>k</code> smallest, in order."
+  },
+  {
+   "name": "SORT_BY",
+   "href": "/docs/sdbql/functions/sort_by",
+   "summary": "Returns the elements of an array sorted by a key computed for each of them.",
+   "summary_html": "Returns the elements of an array sorted by a key computed for each of them."
+  }
+ ],
+ "prev": {
+  "name": "MAP_VALUES",
+  "href": "/docs/sdbql/functions/map_values"
+ },
+ "next": {
+  "name": "MIN_BY",
+  "href": "/docs/sdbql/functions/min_by"
+ }
+}

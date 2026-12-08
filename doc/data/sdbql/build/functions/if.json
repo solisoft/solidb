@@ -1,0 +1,149 @@
+{
+ "name": "IF",
+ "slug": "if",
+ "category": "logic",
+ "category_title": "Conditions and null handling",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns then when the condition is true and otherwise when it is not, evaluating only the branch it returns.",
+ "summary_html": "Returns <code>then</code> when the condition is true and <code>otherwise</code> when it is not, evaluating only the branch it returns.",
+ "signatures": [
+  {
+   "text": "IF(condition, then, otherwise)",
+   "html": "<span class=\"sg-fn\">IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"then\">then</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"otherwise\">otherwise</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Read as a boolean: <code>null</code>, <code>false</code>, <code>0</code> and <code>\"\"</code> are false."
+  },
+  {
+   "name": "then",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Returned, and evaluated, when <code>condition</code> is true."
+  },
+  {
+   "name": "otherwise",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Returned, and evaluated, when <code>condition</code> is false."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "<code>then</code> or <code>otherwise</code>, whichever the condition chose, as it is."
+ },
+ "description_html": "<p>Reads <code>condition</code> with the same rule as <a href=\"/docs/sdbql/filter\">FILTER</a>: <code>null</code>, <code>false</code>, <code>0</code> and <code>\"\"</code> are false, everything else is true, <code>[]</code>, <code>{}</code> and <code>\"0\"</code> included. See <a class=\"ref\" href=\"/docs/sdbql/functions/to_bool\"><code>TO_BOOL</code></a> for the whole table. When it is true, <code>IF</code> returns <code>then</code>; otherwise it returns <code>otherwise</code>.</p>\n<p>Only the branch that is returned is evaluated. The other one never runs, so it can hold a lookup that would be wasted, a division that would fail, or an <a class=\"ref\" href=\"/docs/sdbql/functions/assert\"><code>ASSERT</code></a> that would stop the query.</p>\n<p><code>IF(c, a, b)</code> and the operator <code>c ? a : b</code> (<a href=\"/docs/sdbql/operators\">Operators</a>) behave alike: same truthiness rule, same lazy branches. Pick whichever reads better; the operator nests without parentheses, <code>IF</code> stands out in a long expression. To fall back from <code>null</code> only, <a class=\"ref\" href=\"/docs/sdbql/functions/coalesce\"><code>COALESCE</code></a> or <code>??</code> say it more directly than <code>IF(x != null, x, d)</code>.</p>",
+ "notes_html": "<ul><li>Exactly three arguments: <code>IF(c, a)</code> fails with <code>IF requires 3 arguments: condition, true_value, false_value</code>. There is no default for <code>otherwise</code>; write <code>null</code>.</li><li>Called through <a class=\"ref\" href=\"/docs/sdbql/functions/call\"><code>CALL</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/apply\"><code>APPLY</code></a>, the condition is read differently: only <code>false</code> and <code>null</code> are false there, so <code>CALL(\"IF\", 0, \"a\", \"b\")</code> returns <code>\"a\"</code> where <code>IF(0, \"a\", \"b\")</code> returns <code>\"b\"</code>. Both branches are then evaluated, as for any argument of <code>CALL</code>.</li><li>MySQL's <code>IF</code> reads <code>0</code> as false too; SQL's <code>CASE WHEN</code> is the standard form of the same choice.</li></ul>",
+ "examples": [
+  {
+   "title": "Count only paid orders",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE paid = SUM(IF(o.status == \"paid\", o.total, 0)), all = SUM(o.total)\n  RETURN {paid, all}",
+   "bind": [],
+   "result": "[\n  {\"all\": 176.3, \"paid\": 127.39999999999999}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The condition is read like FILTER reads it",
+   "text_html": "<p><code>0</code> and <code>\"\"</code> are false; <code>[]</code>, <code>{}</code> and <code>\"0\"</code> are true.</p>",
+   "query": "FOR v IN [true, 1, 0, \"\", \"0\", [], {}, null]\n  RETURN IF(v, \"yes\", \"no\")",
+   "bind": [],
+   "result": "[\"yes\", \"yes\", \"no\", \"no\", \"yes\", \"yes\", \"yes\", \"no\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The first tag, or a placeholder",
+   "text_html": "<p><code>LENGTH</code> of an empty or missing list is <code>0</code>, which is false.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN {customer: c._key, first_tag: IF(LENGTH(c.tags), c.tags[0], \"none\")}",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"first_tag\": \"vip\"},\n  {\"customer\": \"ben\", \"first_tag\": \"newsletter\"},\n  {\"customer\": \"chloe\", \"first_tag\": \"vip\"},\n  {\"customer\": \"dmitri\", \"first_tag\": \"none\"},\n  {\"customer\": \"emma\", \"first_tag\": \"newsletter\"},\n  {\"customer\": \"farid\", \"first_tag\": \"none\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "The branch not taken never runs",
+   "text_html": "<p>The <code>ASSERT</code> would stop the query if it were evaluated.</p>",
+   "query": "RETURN IF(1 > 0, \"fine\", ASSERT(false, \"never evaluated\"))",
+   "bind": [],
+   "result": "\"fine\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Three arguments, always",
+   "text_html": "",
+   "query": "RETURN IF(true, \"yes\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: IF requires 3 arguments: condition, true_value, false_value",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  },
+  {
+   "name": "NULLIF",
+   "href": "/docs/sdbql/functions/nullif",
+   "summary": "Returns null when the value equals sentinel, and the value otherwise.",
+   "summary_html": "Returns null when the value equals <code>sentinel</code>, and the value otherwise."
+  },
+  {
+   "name": "TO_BOOL",
+   "href": "/docs/sdbql/functions/to_bool",
+   "summary": "Converts a value to true or false with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true.",
+   "summary_html": "Converts a value to <code>true</code> or <code>false</code> with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true."
+  },
+  {
+   "name": "ASSERT",
+   "href": "/docs/sdbql/functions/assert",
+   "summary": "Stops the query with an error when the condition is false or null, and returns true otherwise.",
+   "summary_html": "Stops the query with an error when the condition is false or null, and returns true otherwise."
+  },
+  {
+   "name": "TRY",
+   "href": "/docs/sdbql/functions/try",
+   "summary": "Evaluates an expression and returns fallback, or null, when it fails, instead of stopping the query.",
+   "summary_html": "Evaluates an expression and returns <code>fallback</code>, or null, when it fails, instead of stopping the query."
+  }
+ ],
+ "prev": {
+  "name": "COALESCE_EMPTY",
+  "href": "/docs/sdbql/functions/coalesce_empty"
+ },
+ "next": {
+  "name": "IS_BLANK",
+  "href": "/docs/sdbql/functions/is_blank"
+ }
+}

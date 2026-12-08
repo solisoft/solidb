@@ -1,0 +1,147 @@
+{
+ "name": "REDUCE",
+ "slug": "reduce",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Folds an array into one value by applying a function to an accumulator and each element in turn.",
+ "summary_html": "Folds an array into one value by applying a function to an accumulator and each element in turn.",
+ "signatures": [
+  {
+   "text": "REDUCE(array, function, initial?)",
+   "html": "<span class=\"sg-fn\">REDUCE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"function\">function</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"initial\">initial</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to fold, from its first element to its last."
+  },
+  {
+   "name": "function",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of the accumulator and one element that returns the next accumulator, written <code>(acc, x) -&gt; expression</code>."
+  },
+  {
+   "name": "initial",
+   "type": "any",
+   "optional": true,
+   "default": "null",
+   "desc_html": "The accumulator before the first element, and the result for an empty array."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The last value the function returned, or <code>initial</code> when <code>array</code> is empty."
+ },
+ "description_html": "<p>Starts with <code>initial</code> as the accumulator, calls <code>function</code> with the accumulator and each element of <code>array</code> in order, and takes what it returns as the next accumulator. The result is the accumulator after the last element. An empty array returns <code>initial</code> as it is. The function is a lambda of two parameters, <code>(acc, x) -&gt; expression</code>: see <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p><code>REDUCE</code> is the general tool: reach for it when no function does the fold you need, such as building an object from an array. The common folds have a function of their own, shorter and safer: <a class=\"ref\" href=\"/docs/sdbql/functions/sum\"><code>SUM</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/sum_by\"><code>SUM_BY</code></a> add exactly where a <code>REDUCE</code> with <code>+</code> keeps the rounding of every step, <a class=\"ref\" href=\"/docs/sdbql/functions/max_by\"><code>MAX_BY</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/min_by\"><code>MIN_BY</code></a> find an extreme element, <a class=\"ref\" href=\"/docs/sdbql/functions/count_by\"><code>COUNT_BY</code></a> counts per key. <a class=\"ref\" href=\"/docs/sdbql/functions/scan\"><code>SCAN</code></a> is a <code>REDUCE</code> that returns every intermediate value.</p>",
+ "notes_html": "<ul><li><code>initial</code> is <code>null</code> when left out. A sum still works, since <code>null + 1</code> is <code>1</code>, but a product does not: <code>null * 2</code> is <code>0</code>. Give <code>initial</code> every time.</li><li>A lambda of one parameter receives the element, not the accumulator: the result is then what it returns for the last element.</li><li>There is no index parameter. A third parameter is never bound, and reading it fails with <code>Variable 'i' not found</code>.</li><li><code>array</code> must be an array. <code>null</code> fails with <code>REDUCE expects an array as first argument, got Null</code>: write <code>REDUCE(doc.items ?? [], …)</code> for an attribute that may be missing.</li><li>The function computes with ordinary operators: <code>REDUCE([0.1, 0.2, 0.3], (acc, x) -&gt; acc + x, 0)</code> is <code>0.6000000000000001</code>, where <code>SUM([0.1, 0.2, 0.3])</code> is <code>0.6</code>.</li><li>The lambda and <code>initial</code> are recognised by what they are, not by their position: <code>REDUCE(array, 0, (acc, x) -&gt; acc + x)</code> is the same call.</li><li>An error raised by the function fails the call.</li></ul>",
+ "examples": [
+  {
+   "title": "Add up the numbers of an array",
+   "text_html": "",
+   "query": "RETURN REDUCE([1, 2, 3, 4], (acc, x) -> acc + x, 0)",
+   "bind": [],
+   "result": "10",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The total of an order, from its lines",
+   "text_html": "<p>Quantity times price, added line after line, next to the total the order stores.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 4\n  RETURN {\n    order: o._key,\n    computed: REDUCE(o.items, (sum, i) -> sum + i.qty * i.price, 0),\n    stored: o.total\n  }",
+   "bind": [],
+   "result": "[\n  {\"computed\": 32.3, \"order\": \"o1\", \"stored\": 32.3},\n  {\"computed\": 21.4, \"order\": \"o3\", \"stored\": 21.4},\n  {\"computed\": 16.5, \"order\": \"o4\", \"stored\": 16.5},\n  {\"computed\": 14.0, \"order\": \"o2\", \"stored\": 14.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Build an object: units per SKU",
+   "text_html": "<p>The accumulator is an object. Each line adds its quantity under its SKU, so the two <code>dune</code> lines end up in one key.</p>",
+   "query": "LET lines = [\n  { sku: \"dune\", qty: 1 },\n  { sku: \"bookmark\", qty: 2 },\n  { sku: \"dune\", qty: 3 }\n]\nRETURN REDUCE(lines, (acc, l) -> MERGE(acc, { [l.sku]: NOT_NULL(acc[l.sku], 0) + l.qty }), {})",
+   "bind": [],
+   "result": "{\"bookmark\": 2, \"dune\": 4}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Why the initial value matters",
+   "text_html": "<p>A product with and without <code>initial</code>, then an empty array with and without it.</p>",
+   "query": "RETURN [\n  REDUCE([2, 3, 4], (acc, x) -> acc * x, 1),\n  REDUCE([2, 3, 4], (acc, x) -> acc * x),\n  REDUCE([], (acc, x) -> acc + x, 0),\n  REDUCE([], (acc, x) -> acc + x)\n]",
+   "bind": [],
+   "result": "[24, 0, 0, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null is not an empty array",
+   "text_html": "",
+   "query": "RETURN REDUCE(null, (acc, x) -> acc + x, 0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REDUCE expects an array as first argument, got Null",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SCAN",
+   "href": "/docs/sdbql/functions/scan",
+   "summary": "Folds an array as REDUCE does and returns the accumulator after each element.",
+   "summary_html": "Folds an array as REDUCE does and returns the accumulator after each element."
+  },
+  {
+   "name": "SUM_BY",
+   "href": "/docs/sdbql/functions/sum_by",
+   "summary": "Adds up a number taken from each element of an array.",
+   "summary_html": "Adds up a number taken from each element of an array."
+  },
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "MAP",
+   "href": "/docs/sdbql/functions/map",
+   "summary": "Returns a new array holding the result of a function for each element of an array.",
+   "summary_html": "Returns a new array holding the result of a function for each element of an array."
+  },
+  {
+   "name": "MAX_BY",
+   "href": "/docs/sdbql/functions/max_by",
+   "summary": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key.",
+   "summary_html": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key."
+  }
+ ],
+ "prev": {
+  "name": "PARTITION",
+  "href": "/docs/sdbql/functions/partition"
+ },
+ "next": {
+  "name": "SCAN",
+  "href": "/docs/sdbql/functions/scan"
+ }
+}

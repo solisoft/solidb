@@ -1,0 +1,104 @@
+name = "GEO_DESTINATION"
+category = "geo"
+signature = "GEO_DESTINATION(start, distance, bearing)"
+summary = "Returns the point reached from a start after a distance in metres, setting out in a direction in degrees from north."
+see_also = ["GEO_BEARING", "GEO_DISTANCE", "GEO_POLYGON", "GEO_CONTAINS", "GEO_SIMPLIFY", "GEO_POINT"]
+
+description = '''
+Returns the point reached by going `distance` metres from `start` along the great circle that sets out at `bearing` degrees clockwise from north: `0` north, `90` east, `180` south, `270` west. The answer is a GeoJSON Point, `{type: "Point", coordinates: [lon, lat]}`, which every `GEO_*` function takes.
+
+It is the inverse of [[GEO_DISTANCE]] and [[GEO_BEARING]]: from `start`, the destination is `distance` metres away, in direction `bearing`. The Earth is a sphere of radius 6,371,000 m, the one [[GEO_DISTANCE]] uses, so one degree along the equator is 111,194.93 m.
+
+The start is one value, as the `GEO_*` functions take it: a `{lat, lon}` object, a GeoJSON Point, or a bare pair read `[lon, lat]`, **longitude first**. Call it once per bearing to draw a circle around a point as a polygon.
+'''
+
+notes = '''
+- `null` for any argument gives `null`. So does a start off the globe: a latitude outside -90..90 or a longitude outside -180..180.
+- A start that is not a point fails the query: `GEO_DESTINATION: the start must be a geo point`. A distance or a bearing that is not a number fails with `GEO_DESTINATION: the distance must be a number`, or `the bearing`.
+- The bearing is any number of degrees: `450` is `90`, `-90` is `270`. A negative distance goes the other way: `-1000` at `90` is `1000` at `270`.
+- The longitude is brought back into -180..180, so a path across the antimeridian comes out on the other side: 1 degree east of longitude 179.5 is -179.5. Longitude 180 comes out as `-180.0`.
+- A path over a pole comes down the other side: 1 degree north of `[0, 89.5]` is `[-180.0, 89.5]`.
+- The coordinates carry the noise of floating-point arithmetic, such as a latitude of `6.1e-17` for a point on the equator: round them with [[ROUND]] before comparing or printing.
+- Distances are along a sphere, as in [[GEO_DISTANCE]], not the WGS84 ellipsoid: software that works on the ellipsoid (PostGIS `ST_Project` on a geography, for one) lands a little elsewhere.
+'''
+
+[[params]]
+name = "start"
+type = "object | array"
+desc = "The point to start from: `{lat, lon}`, a GeoJSON Point, or `[lon, lat]`."
+
+[[params]]
+name = "distance"
+type = "number"
+desc = "How far to go, in metres."
+
+[[params]]
+name = "bearing"
+type = "number"
+desc = "The direction to set out in, in degrees clockwise from north."
+
+[returns]
+type = "object | null"
+desc = "A GeoJSON Point. `null` when an argument is `null` or `start` is off the globe."
+
+[[examples]]
+title = "One kilometre east of Paris"
+query = '''
+RETURN GEO_DESTINATION({lat: 48.8566, lon: 2.3522}, 1000, 90)
+'''
+result = '''
+{"coordinates": [2.365868626091583, 48.85659919217021], "type": "Point"}
+'''
+
+[[examples]]
+title = "Back the way it came"
+text = "400 km to the south-east, then measured with GEO_DISTANCE and GEO_BEARING."
+query = '''
+LET paris = {lat: 48.8566, lon: 2.3522}
+LET there = GEO_DESTINATION(paris, 400000, 135)
+RETURN {
+  lon: ROUND(there.coordinates[0], 4),
+  lat: ROUND(there.coordinates[1], 4),
+  metres: ROUND(GEO_DISTANCE(paris, there)),
+  bearing: ROUND(GEO_BEARING(paris, there), 6)
+}
+'''
+result = '''
+{"bearing": 135.0, "lat": 46.2522, "lon": 6.0309, "metres": 400000.0}
+'''
+
+[[examples]]
+title = "Across the antimeridian"
+text = "One degree east of longitude 179.5 on the equator."
+query = '''
+LET d = GEO_DESTINATION([179.5, 0], 111194.92664455873, 90)
+RETURN [ROUND(d.coordinates[0], 6), ROUND(d.coordinates[1], 6)]
+'''
+result = '''
+[-179.5, 0.0]
+'''
+
+[[examples]]
+title = "A 450 km zone around the Paris store"
+text = "A circle of 36 corners, one every 10 degrees, closed by its first, then the stores inside it."
+query = '''
+LET paris = DOCUMENT("stores", "paris").location
+LET ring = (FOR b IN 0..36 RETURN GEO_DESTINATION(paris, 450000, (b % 36) * 10).coordinates)
+FOR s IN stores
+  FILTER GEO_CONTAINS(GEO_POLYGON([ring]), s.location)
+  SORT s.city
+  RETURN { city: s.city, km: ROUND(GEO_DISTANCE(paris, s.location) / 1000) }
+'''
+result = '''
+[
+  {"city": "Lyon", "km": 392.0},
+  {"city": "Paris", "km": 0.0}
+]
+'''
+
+[[examples]]
+title = "A distance that is not a number"
+query = '''
+RETURN GEO_DESTINATION([0, 0], "far", 90)
+'''
+error = "Query execution error: GEO_DESTINATION: the distance must be a number"

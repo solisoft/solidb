@@ -1,0 +1,107 @@
+{
+ "name": "GEO_MULTIPOINT",
+ "slug": "geo_multipoint",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Builds a GeoJSON MultiPoint from an array of [lon, lat] positions.",
+ "summary_html": "Builds a GeoJSON MultiPoint from an array of <code>[lon, lat]</code> positions.",
+ "signatures": [
+  {
+   "text": "GEO_MULTIPOINT(positions)",
+   "html": "<span class=\"sg-fn\">GEO_MULTIPOINT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"positions\">positions</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "positions",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "One or more positions, each <code>[lon, lat]</code>."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "A GeoJSON MultiPoint."
+ },
+ "description_html": "<p>Returns <code>{type: \"MultiPoint\", coordinates: positions}</code>: a set of separate points, each written <strong><code>[lon, lat]</code></strong>, longitude first. Unlike <a class=\"ref\" href=\"/docs/sdbql/functions/geo_linestring\"><code>GEO_LINESTRING</code></a>, the points are not joined.</p>\n<p>Use it to test a group of locations at once: <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a> with a polygon first is true when every point is inside, <a class=\"ref\" href=\"/docs/sdbql/functions/geo_intersects\"><code>GEO_INTERSECTS</code></a> when at least one is.</p>",
+ "notes_html": "<ul><li>An empty array, <code>null</code>, or a bare pair (<code>[2.35, 48.85]</code>, which is one position, not a list) fails the query: <code>GEO_MULTIPOINT: invalid coordinates for a MultiPoint</code>.</li><li>Coordinates are not checked against their ranges.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> measures a MultiPoint from the average of its points.</li></ul>",
+ "examples": [
+  {
+   "title": "Every store as one geometry",
+   "text_html": "",
+   "query": "RETURN GEO_MULTIPOINT(FOR s IN stores SORT s._key RETURN [s.location.lon, s.location.lat])",
+   "bind": [],
+   "result": "{\n  \"coordinates\": [\n    [13.405, 52.5245],\n    [4.832, 45.7578],\n    [-3.7038, 40.4168],\n    [2.3622, 48.8592]\n  ],\n  \"type\": \"MultiPoint\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "All inside, or some inside",
+   "text_html": "<p>Of the four stores, two are in the box around France.</p>",
+   "query": "LET france = GEO_POLYGON([[[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1], [-5, 42.3]]])\nLET spots = GEO_MULTIPOINT(FOR s IN stores RETURN [s.location.lon, s.location.lat])\nRETURN { every: GEO_CONTAINS(france, spots), some: GEO_INTERSECTS(france, spots) }",
+   "bind": [],
+   "result": "{\"every\": false, \"some\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A single pair is not a list",
+   "text_html": "",
+   "query": "RETURN GEO_MULTIPOINT([2.3522, 48.8566])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_MULTIPOINT: invalid coordinates for a MultiPoint",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_POINT",
+   "href": "/docs/sdbql/functions/geo_point",
+   "summary": "Builds a GeoJSON Point from a latitude and a longitude.",
+   "summary_html": "Builds a GeoJSON Point from a latitude and a longitude."
+  },
+  {
+   "name": "GEO_LINESTRING",
+   "href": "/docs/sdbql/functions/geo_linestring",
+   "summary": "Builds a GeoJSON LineString from an array of [lon, lat] positions.",
+   "summary_html": "Builds a GeoJSON LineString from an array of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  },
+  {
+   "name": "GEO_INTERSECTS",
+   "href": "/docs/sdbql/functions/geo_intersects",
+   "summary": "Tells whether two geometries share at least one point.",
+   "summary_html": "Tells whether two geometries share at least one point."
+  }
+ ],
+ "prev": {
+  "name": "GEO_MULTILINESTRING",
+  "href": "/docs/sdbql/functions/geo_multilinestring"
+ },
+ "next": {
+  "name": "GEO_MULTIPOLYGON",
+  "href": "/docs/sdbql/functions/geo_multipolygon"
+ }
+}

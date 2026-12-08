@@ -1,0 +1,129 @@
+name = "BIT_AND"
+category = "numeric"
+signatures = ["BIT_AND(a, b)", "BIT_AND(value)"]
+summary = "Returns the bits set in both of two integers, or in every integer of a group."
+forms = ["function", "aggregate"]
+since = "1.0.0"
+see_also = ["BIT_OR", "BIT_XOR", "BIT_NOT", "BIT_SHIFT_RIGHT", "BOOL_AND"]
+
+description = '''
+Combines integers bit by bit: a bit of the result is 1 only where it is 1 in every operand. `BIT_AND(12, 10)` is `8`, because 1100 and 1010 share the bit worth 8 and nothing else.
+
+Integers are 64 bits wide and signed, so a negative number has its high bits set: `BIT_AND(-1, 255)` is `255`.
+
+`BIT_AND` comes in two forms:
+
+- **Function**: `BIT_AND(a, b)`, with exactly two integers.
+- **Aggregate**: `COLLECT … AGGREGATE shared = BIT_AND(s.perms)` combines the expression over the rows of each group, and so keeps the bits that every row has. See [[collect]].
+
+Its everyday use is flags packed into one number: `BIT_AND(perms, 4) != 0` tells whether the flag worth 4 is set, and a mask keeps some bits and drops the others.
+'''
+
+notes = '''
+- The function returns `null` when either argument is `null`.
+- The aggregate skips `null` rows. A group with no integer at all gives `null`.
+- The function fails on a fraction or on text: `BIT_AND: arguments must be integers`. The aggregate does not fail: one row holding a fraction, text or a boolean makes the result of its group `null`.
+- A float with no fractional part, such as `6.0`, is read as the integer in both forms.
+- The function takes two arguments, no more: `BIT_AND(a, b, c)` fails with `BIT_AND requires 2 arguments`. Nest the calls, or fold an array with `REDUCE(masks, (acc, m) -> BIT_AND(acc, m), -1)`.
+- The result of a flag test is the number, `0` or the mask, not a boolean. Compare it with `0`.
+- There is no window form: `BIT_AND(x) OVER (…)` fails with `Unknown window function: BIT_AND`.
+'''
+
+[[params]]
+name = "a"
+type = "number"
+desc = "An integer."
+
+[[params]]
+name = "b"
+type = "number"
+desc = "A second integer, often a mask."
+
+[[params]]
+name = "value"
+type = "number"
+desc = "In the aggregate form, an expression evaluated on each row of the group, such as `s.perms`."
+
+[returns]
+type = "number | null"
+desc = "An integer holding the bits common to all operands. `null` as described in the notes."
+
+[[examples]]
+title = "The bits two numbers share"
+text = "12 is 1100 in binary and 10 is 1010. Only the bit worth 8 is set in both."
+query = '''
+RETURN BIT_AND(12, 10)
+'''
+result = '''
+8
+'''
+
+[[examples]]
+title = "Test a permission flag"
+text = "Permissions kept as one number: 1 to read, 2 to write, 4 to administer. Chloé's `1` has no write bit."
+query = '''
+LET staff = [
+  { name: "Ada", perms: 7 },
+  { name: "Ben", perms: 3 },
+  { name: "Chloé", perms: 1 }
+]
+FOR s IN staff
+  RETURN { name: s.name, can_write: BIT_AND(s.perms, 2) != 0 }
+'''
+result = '''
+[
+  {"can_write": true, "name": "Ada"},
+  {"can_write": true, "name": "Ben"},
+  {"can_write": false, "name": "Chloé"}
+]
+'''
+
+[[examples]]
+title = "As an aggregate: the permissions a whole team shares"
+query = '''
+LET staff = [
+  { team: "sales", name: "Ada", perms: 7 },
+  { team: "sales", name: "Ben", perms: 3 },
+  { team: "support", name: "Chloé", perms: 1 },
+  { team: "support", name: "Dmitri", perms: 5 }
+]
+FOR s IN staff
+  COLLECT team = s.team AGGREGATE shared = BIT_AND(s.perms)
+  RETURN { team, shared }
+'''
+result = '''
+[
+  {"shared": 3, "team": "sales"},
+  {"shared": 1, "team": "support"}
+]
+'''
+
+[[examples]]
+title = "Null, a negative number, and a float that is whole"
+query = '''
+RETURN [BIT_AND(12, null), BIT_AND(-1, 255), BIT_AND(6.0, 3)]
+'''
+result = '''
+[null, 255, 2]
+'''
+
+[[examples]]
+title = "The aggregate skips null and gives up on anything else"
+text = "Group `a` holds a `null`, which is skipped. Group `b` holds text: its result is `null`, without an error. Group `c` has nothing to combine."
+query = '''
+LET rows = [
+  { g: "a", n: 6 }, { g: "a", n: null }, { g: "a", n: 3 },
+  { g: "b", n: 6 }, { g: "b", n: "x" },
+  { g: "c", n: null }
+]
+FOR r IN rows
+  COLLECT g = r.g AGGREGATE bits = BIT_AND(r.n)
+  RETURN { g, bits }
+'''
+result = '''
+[
+  {"bits": 2, "g": "a"},
+  {"bits": null, "g": "b"},
+  {"bits": null, "g": "c"}
+]
+'''

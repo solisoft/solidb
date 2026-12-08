@@ -1,0 +1,135 @@
+{
+ "name": "GEOHASH_DECODE",
+ "slug": "geohash_decode",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the cell a geohash stands for: its centre as lat and lon, and its bounding box.",
+ "summary_html": "Returns the cell a geohash stands for: its centre as <code>lat</code> and <code>lon</code>, and its bounding box.",
+ "signatures": [
+  {
+   "text": "GEOHASH_DECODE(hash)",
+   "html": "<span class=\"sg-fn\">GEOHASH_DECODE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"hash\">hash</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "hash",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A geohash of 1 to 20 characters, in either case."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "<code>{lat, lon, bbox}</code>: the centre of the cell and its bounds <code>[min_lon, min_lat, max_lon, max_lat]</code>. <code>null</code> when <code>hash</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns an object <code>{lat, lon, bbox}</code>. <code>lat</code> and <code>lon</code> are the centre of the cell that <code>hash</code> names; <code>bbox</code> holds its bounds, <code>[min_lon, min_lat, max_lon, max_lat]</code>, in the order <a class=\"ref\" href=\"/docs/sdbql/functions/geo_bbox\"><code>GEO_BBOX</code></a> uses.</p>\n<p>A geohash names a cell, not a point. The point that <a class=\"ref\" href=\"/docs/sdbql/functions/geohash_encode\"><code>GEOHASH_ENCODE</code></a> was given lies somewhere in <code>bbox</code>, and the centre is the best guess at it: the shorter the hash, the larger the cell and the further off the guess can be. The table on the <a class=\"ref\" href=\"/docs/sdbql/functions/geohash_encode\"><code>GEOHASH_ENCODE</code></a> page gives the size of a cell for each length.</p>\n<p>The result has a <code>lat</code> and a <code>lon</code>, so every <code>GEO_*</code> function reads it as the point at the centre: <code>GEO_DISTANCE(GEOHASH_DECODE(h), here)</code>. To work with the cell itself, read <code>bbox</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A value that is not text fails the query: <code>GEOHASH_DECODE: a geohash is text, like \"u09tvw\"</code>.</li><li>A text that is not a geohash fails too: <code>GEOHASH_DECODE: 'paris' is not a geohash (1 to 20 characters among 0123456789bcdefghjkmnpqrstuvwxyz)</code>. That is an empty text, one longer than 20 characters, or one with a character outside the alphabet, which has no <code>a</code>, <code>i</code>, <code>l</code> or <code>o</code>. Spaces around the hash are not trimmed.</li><li>Upper case reads as lower case: <code>\"U09TVW0\"</code> and <code>\"u09tvw0\"</code> give the same cell.</li><li>It reads up to 20 characters, although <a class=\"ref\" href=\"/docs/sdbql/functions/geohash_encode\"><code>GEOHASH_ENCODE</code></a> writes 12 at most.</li><li>Encoding the centre at the same length gives the hash back. At a greater length it gives the hash of the centre, not of the point first encoded.</li><li>A point on the west or south edge of <code>bbox</code> belongs to the cell; one on the east or north edge belongs to the next cell.</li><li><code>GEO_BBOX(GEOHASH_DECODE(h))</code> is the box of the centre, a point, not the cell's: use <code>GEOHASH_DECODE(h).bbox</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The cell of a geohash",
+   "text_html": "<p>Seven characters: a cell about 100 metres wide and 150 metres high, in the middle of Paris.</p>",
+   "query": "RETURN GEOHASH_DECODE(\"u09tvw0\")",
+   "bind": [],
+   "result": "{\n  \"bbox\": [\n    2.35107421875,\n    48.856201171875,\n    2.352447509765625,\n    48.857574462890625\n  ],\n  \"lat\": 48.85688781738281,\n  \"lon\": 2.3517608642578125\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "How large a cell is",
+   "text_html": "<p>The width and the height of a cell of 5 characters, measured across its middle with <a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a>.</p>",
+   "query": "LET cell = GEOHASH_DECODE(\"u09tv\")\nRETURN {\n  width_m: ROUND(DISTANCE(cell.lat, cell.bbox[0], cell.lat, cell.bbox[2])),\n  height_m: ROUND(DISTANCE(cell.bbox[1], cell.lon, cell.bbox[3], cell.lon))\n}",
+   "bind": [],
+   "result": "{\"height_m\": 4886.0, \"width_m\": 3216.0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What a hash of 5 characters loses",
+   "text_html": "<p>Each store, the hash of its location, and how far the decoded centre is from the store. The result of <code>GEOHASH_DECODE</code> goes into <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> as a point.</p>",
+   "query": "FOR s IN stores\n  SORT s.name\n  LET hash = GEOHASH_ENCODE(s.location, 5)\n  RETURN { store: s.name, hash, off_by_m: ROUND(GEO_DISTANCE(s.location, GEOHASH_DECODE(hash))) }",
+   "bind": [],
+   "result": "[\n  {\"hash\": \"u33dc\", \"off_by_m\": 1924.0, \"store\": \"Berlin Mitte\"},\n  {\"hash\": \"u05km\", \"off_by_m\": 1992.0, \"store\": \"Lyon Bellecour\"},\n  {\"hash\": \"ezjmg\", \"off_by_m\": 1295.0, \"store\": \"Madrid Centro\"},\n  {\"hash\": \"u09tv\", \"off_by_m\": 1755.0, \"store\": \"Paris Marais\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "One marker per cell",
+   "text_html": "<p>Stores counted per cell of 2 characters, with the centre of the cell to draw the marker at.</p>",
+   "query": "FOR s IN stores\n  COLLECT hash = GEOHASH_ENCODE(s.location, 2) WITH COUNT INTO n\n  LET cell = GEOHASH_DECODE(hash)\n  RETURN { hash, stores: n, lat: cell.lat, lon: cell.lon }",
+   "bind": [],
+   "result": "[\n  {\"hash\": \"ez\", \"lat\": 42.1875, \"lon\": -5.625, \"stores\": 1},\n  {\"hash\": \"u0\", \"lat\": 47.8125, \"lon\": 5.625, \"stores\": 2},\n  {\"hash\": \"u3\", \"lat\": 53.4375, \"lon\": 16.875, \"stores\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Not a geohash",
+   "text_html": "<p>The alphabet has no <code>a</code> and no <code>i</code>.</p>",
+   "query": "RETURN GEOHASH_DECODE(\"paris\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEOHASH_DECODE: 'paris' is not a geohash (1 to 20 characters among 0123456789bcdefghjkmnpqrstuvwxyz)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEOHASH_ENCODE",
+   "href": "/docs/sdbql/functions/geohash_encode",
+   "summary": "Returns the geohash of a point: a short text in which the points of one cell share a prefix.",
+   "summary_html": "Returns the geohash of a point: a short text in which the points of one cell share a prefix."
+  },
+  {
+   "name": "GEO_BBOX",
+   "href": "/docs/sdbql/functions/geo_bbox",
+   "summary": "Returns the bounding box of a geometry as [min_lon, min_lat, max_lon, max_lat].",
+   "summary_html": "Returns the bounding box of a geometry as <code>[min_lon, min_lat, max_lon, max_lat]</code>."
+  },
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  },
+  {
+   "name": "GEO_POLYGON",
+   "href": "/docs/sdbql/functions/geo_polygon",
+   "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
+   "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes."
+  },
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  }
+ ],
+ "prev": {
+  "name": "DISTANCE",
+  "href": "/docs/sdbql/functions/distance"
+ },
+ "next": {
+  "name": "GEOHASH_ENCODE",
+  "href": "/docs/sdbql/functions/geohash_encode"
+ }
+}

@@ -1,0 +1,156 @@
+name = "FORMAT"
+category = "string"
+signature = "FORMAT(template, value…)"
+summary = "Builds a text from a template, replacing each `%` conversion with one of the values that follow, as `printf` does."
+see_also = ["CONCAT", "NUMBER_FORMAT", "PAD_LEFT", "PAD_RIGHT", "DATE_FORMAT", "TO_STRING"]
+
+description = '''
+Returns `template` with each conversion replaced by a value. A conversion starts with `%` and ends with a letter that says how the value is written. The first conversion takes the first value after the template, the second takes the next one, and so on.
+
+| Conversion | Writes |
+|---|---|
+| `%s` | Any value as text: a string as it is, a number, `true` or `false`, an array or an object as compact JSON. |
+| `%d`, `%i` | A number as an integer. A fraction is cut, not rounded. |
+| `%f`, `%F` | A number with 6 decimals, or as many as the precision says: `%.2f`. |
+| `%e`, `%E` | A number in scientific notation: `1.234568e+03`. |
+| `%x`, `%X` | A number as an integer in hexadecimal, in lower or upper case. |
+| `%o`, `%b` | A number as an integer in octal, in binary. |
+| `%%` | A percent sign. It takes no value. |
+
+Between the `%` and the letter come, in this order and all optional:
+
+| Part | Effect |
+|---|---|
+| `n$` | Takes the value number `n`, counted from 1, in place of the next one: `%2$s`. |
+| `-` | Aligns the value on the left of its width. |
+| `0` | Fills the width of a number with zeros. |
+| `+` | Writes a `+` before a positive number. |
+| a space | Writes a space before a positive number. |
+| a width | The smallest number of characters to write: `%8d`, `%-10s`. Spaces fill the rest. |
+| `.` and a precision | The decimals of `%f` and `%e`; the smallest number of digits of `%d`, `%x`, `%o` and `%b`; the largest number of characters of `%s`. |
+
+Use it when the shape of the text matters: columns of a fixed width, a fixed number of decimals, a counter padded with zeros, a value in hexadecimal. To join values as they are, [[CONCAT]] is enough. [[NUMBER_FORMAT]] groups thousands and knows the separators of a locale, which `FORMAT` does not. [[PAD_LEFT]] and [[PAD_RIGHT]] pad with any character, and [[DATE_FORMAT]] writes dates.
+'''
+
+notes = '''
+- A `null` template gives `null`. A `null` value writes nothing, whatever the conversion, and its width is still filled: `FORMAT("[%5d]", null)` is `"[     ]"`.
+- A template that takes more values than it is given fails with `FORMAT: the template needs 2 values, 1 given`. Values the template does not use are ignored.
+- Every conversion but `%s` takes a number. Digits written as text are not converted: `FORMAT("%d", "42")` fails with `FORMAT: %d takes a number, not string`. Convert with [[TO_NUMBER]] first.
+- `%d` cuts the fraction: `3.7` gives `3` and `-3.7` gives `-3`. To round, use `%.0f`.
+- `%f` rounds the number as the float holds it, as `printf` does in C: `FORMAT("%.2f", 2.675)` is `"2.67"` and `FORMAT("%.0f", 2.5)` is `"2"`. [[NUMBER_FORMAT]] rounds half away from zero on the digits the number is written with and gives `"2.68"` and `"3"`.
+- A percent sign in the template always starts a conversion. `FORMAT("100%")` fails with `'%' is not a conversion (write %% for a percent sign)`, and `FORMAT("50% off", 1)` reads `% o` as a conversion to octal and gives `"50 1ff"`. A percent sign inside a value is copied as it is.
+- A width or a precision is 255 at most. There is no `*` width and no `#` flag, and `%c`, `%u`, `%g` and sizes such as `%ld` are not known: `FORMAT: unknown conversion %g (known: s d i f F e E x X o b, and %%)`.
+- In hexadecimal, octal and binary a negative number is a minus sign and the digits of its absolute value: `FORMAT("%x", -255)` is `"-ff"`.
+- A precision on an integer adds zeros in front and never cuts: `FORMAT("%.4x", 255)` is `"00ff"` and `FORMAT("%.2x", 4095)` is `"fff"`. As in C, it turns the `0` flag off, so `FORMAT("%08.4x", 255)` is `"    00ff"`, and `%.0d` writes nothing for 0.
+- The `0` flag fills numbers only: `%05s` fills with spaces. A width counts characters, not bytes.
+- A conversion with `n$` does not move the count of the others: `FORMAT("%2$s %s %s", "a", "b")` is `"b a b"`.
+- `%s` writes a float that has no fraction without one, as [[CONCAT]] does: `2.0` gives `2`.
+- This is `printf`, not the `FORMAT` of MySQL or SQL Server, which formats one number or one date: see [[NUMBER_FORMAT]] and [[DATE_FORMAT]] for that. The `format()` of PostgreSQL knows `%s`, `%I` and `%L` only.
+'''
+
+[[params]]
+name = "template"
+type = "string"
+desc = "The text to write, with a `%` conversion wherever a value goes."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "A value for a conversion. Pass as many as the template takes, in the order of its conversions."
+
+[returns]
+type = "string | null"
+desc = "The template with its conversions replaced. `null` when `template` is `null`."
+
+[[examples]]
+title = "A sentence from a text, an integer and an amount"
+query = '''
+RETURN FORMAT("%s ordered %d books for %.2f EUR", "Ada", 3, 32.3)
+'''
+result = '''
+"Ada ordered 3 books for 32.30 EUR"
+'''
+
+[[examples]]
+title = "Numbers: width, zeros, sign, decimals and other bases"
+text = "The `|` marks where a field ends. A width alone aligns on the right; `-` aligns on the left and `0` fills with zeros. A precision is the number of decimals of `%f` and `%e`, and the smallest number of digits of an integer."
+query = '''
+RETURN [
+  FORMAT("%5d|", 42),
+  FORMAT("%-5d|", 42),
+  FORMAT("%05d", 42),
+  FORMAT("%+d", 42),
+  FORMAT("%8.2f|", 3.14159),
+  FORMAT("#%06x", 16737843),
+  FORMAT("%.8b", 5),
+  FORMAT("%.2e", 123456)
+]
+'''
+result = '''
+[
+  "   42|",
+  "42   |",
+  "00042",
+  "+42",
+  "    3.14|",
+  "#ff6633",
+  "00000101",
+  "1.23e+05"
+]
+'''
+
+[[examples]]
+title = "Text: width, cutting, and values taken by position"
+text = "A precision cuts a text. `%2$s` takes the second value, so a template can put the values in an order of its own."
+query = '''
+RETURN [
+  FORMAT("%10s|", "right"),
+  FORMAT("%-10s|", "left"),
+  FORMAT("%.3s", "abcdef"),
+  FORMAT("%2$s, %1$s", "Ada", "Lovelace")
+]
+'''
+result = '''
+["     right|", "left      |", "abc", "Lovelace, Ada"]
+'''
+
+[[examples]]
+title = "A price list in columns"
+text = "`%-22s` puts the title on the left of a column of 22 characters. `%6.2f` puts the price on the right of a column of 6, with two decimals."
+query = '''
+FOR b IN books
+  SORT b.title
+  LIMIT 4
+  RETURN FORMAT("%-22s %4d %6.2f EUR", b.title, b.year, b.price)
+'''
+result = '''
+[
+  "A Wizard of Earthsea   1968   8.90 EUR",
+  "Cosmos                 1980  11.90 EUR",
+  "Dune                   1965  12.90 EUR",
+  "Foundation             1951   9.50 EUR"
+]
+'''
+
+[[examples]]
+title = "`null`, a fraction given to `%d`, and rounding"
+text = "A `null` writes nothing but keeps its width. `%d` cuts where `%.0f` rounds. The float nearest to 2.675 is a little below it, so `%.2f` writes `2.67` where [[NUMBER_FORMAT]] writes `2.68`."
+query = '''
+RETURN [
+  FORMAT("[%s] [%5d]", null, null),
+  FORMAT("%d", 3.7),
+  FORMAT("%.0f", 3.7),
+  FORMAT("%.2f", 2.675),
+  NUMBER_FORMAT(2.675, 2)
+]
+'''
+result = '''
+["[] [     ]", "3", "4", "2.67", "2.68"]
+'''
+
+[[examples]]
+title = "Digits written as text are not a number"
+query = '''
+RETURN FORMAT("%d", "42")
+'''
+error = "Query execution error: FORMAT: %d takes a number, not string"

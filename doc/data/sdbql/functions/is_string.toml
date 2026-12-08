@@ -1,0 +1,59 @@
+name = "IS_STRING"
+category = "type"
+signature = "IS_STRING(value)"
+summary = "Returns true when the value is text, empty text included."
+see_also = ["IS_BLANK", "TO_STRING", "TYPENAME", "IS_NUMBER"]
+
+description = '''
+Returns `true` for any text, whatever it holds: `""`, `"   "`, `"12"`, `"2024-11-04"`. Every other value gives `false`.
+
+Text functions such as [[PAD_LEFT]] or [[TRIM]] refuse a number, so `IS_STRING` is the guard to put before them when a field may hold either. To make text out of any value instead, use [[TO_STRING]].
+
+Empty text is still text. To ask whether text holds something, use [[IS_BLANK]].
+'''
+
+notes = '''
+- Exactly one argument: `IS_STRING()` fails with `IS_STRING requires 1 argument(s)`.
+- A date stored as ISO 8601 is text; [[IS_DATE]] tells whether the text reads as a date.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test."
+
+[returns]
+type = "bool"
+desc = "`true` when `value` is a string."
+
+[[examples]]
+title = "Empty text is text; a number is not"
+query = '''
+RETURN [IS_STRING("abc"), IS_STRING(""), IS_STRING("12"), IS_STRING(12), IS_STRING(null)]
+'''
+result = '''
+[true, true, true, false, false]
+'''
+
+[[examples]]
+title = "Guard a text function"
+text = "Values that are not text are converted first, so `PAD_LEFT` never sees a number. [[TO_STRING]] turns `null` into empty text, which pads to zeros: filter nulls out first if they mean \"no reference\"."
+query = '''
+FOR ref IN ["42", 7, null]
+  RETURN IS_STRING(ref) ? PAD_LEFT(ref, 5, "0") : PAD_LEFT(TO_STRING(ref), 5, "0")
+'''
+result = '''
+["00042", "00007", "00000"]
+'''
+
+[[examples]]
+title = "Customers with an email address"
+query = '''
+FOR c IN customers
+  FILTER IS_STRING(c.email)
+  SORT c._key
+  RETURN c._key
+'''
+result = '''
+["ada", "ben", "chloe", "dmitri", "emma"]
+'''

@@ -1,0 +1,137 @@
+{
+ "name": "VECTOR_AVG",
+ "slug": "vector_avg",
+ "category": "vector",
+ "category_title": "Vectors",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the mean of vectors, dimension by dimension: the centroid of an array of vectors or of the rows of a group.",
+ "summary_html": "Returns the mean of vectors, dimension by dimension: the centroid of an array of vectors or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "VECTOR_AVG(vectors)",
+   "html": "<span class=\"sg-fn\">VECTOR_AVG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"vectors\">vectors</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "vectors",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "An array of vectors, each an array of numbers of the same length; <code>null</code> members are skipped. In the aggregate form, an expression evaluated on each row instead, such as <code>b.embedding</code>."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The mean vector, an array of floats of the vectors' dimension. <code>null</code> when there is no vector to average."
+ },
+ "description_html": "<p>Adds the vectors member by member and divides by how many there are. The result is one vector of the same dimension, the centre of the others: their centroid. With embeddings it sums up a set in a single vector that you can search with or compare with: a customer's taste from the books they bought, a category from its products.</p>\n<p><code>null</code> values are skipped and do not enter the divisor. With no vector at all the result is <code>null</code>. The members of the result are always floats.</p>\n<p>Every vector must be an array of numbers, and all of the same dimension. Anything else fails the query; it is not skipped the way <a class=\"ref\" href=\"/docs/sdbql/functions/avg\"><code>AVG</code></a> skips what is not a number.</p>\n<p><code>VECTOR_AVG</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>VECTOR_AVG(vectors)</code>, on an array of vectors: a literal, an array attribute or a subquery (<code>VECTOR_AVG(FOR b IN books RETURN b.embedding)</code>).</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE centre = VECTOR_AVG(d.embedding)</code>, the mean of the vectors of the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>The mean of vectors of length 1 is shorter than 1: <code>VECTOR_AVG([[1, 0], [0, 1]])</code> is <code>[0.5, 0.5]</code>. Cosine similarity and a <code>cosine</code> index only read the direction, so this does not matter there. Before a dot product, pass the result through <a class=\"ref\" href=\"/docs/sdbql/functions/vector_normalize\"><code>VECTOR_NORMALIZE</code></a>.</p>",
+ "notes_html": "<ul><li>In the function form, <code>null</code> gives <code>null</code>, and so does an array that holds no vector. Any other value that is not an array fails with <code>VECTOR_AVG: expects an array of vectors, not number</code>.</li><li>A value that is neither <code>null</code> nor an array of numbers fails with <code>VECTOR_AVG: every value must be a vector (an array of numbers) or null</code>: text, a number, or an array that holds text, a boolean or another array.</li><li>Vectors of different dimensions fail with <code>VECTOR_AVG: vectors must have the same dimension (from 1 to 2 here)</code>. The message gives the smallest and the largest dimension met. Both forms fail with the same messages.</li><li>In the aggregate form, a row whose value is <code>null</code> or missing is skipped, and a group without any vector gives <code>null</code>. One value that is not a vector fails the whole query, not only its group. Each group is checked by itself: two groups may hold vectors of different dimensions.</li><li>The aggregate takes one argument: <code>VECTOR_AVG(b.embedding, 2)</code> is refused with <code>The aggregate VECTOR_AVG takes one argument</code>. Without any argument, <code>VECTOR_AVG()</code> gives <code>null</code>, as <code>AVG()</code> does. There is no window form: <code>VECTOR_AVG(x) OVER (…)</code> fails with <code>Unknown window function: VECTOR_AVG</code>.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/avg\"><code>AVG</code></a> does not average vectors. It skips arrays, so <code>AVG</code> of a group's embeddings is <code>null</code>.</li><li>The result does not depend on the order of the vectors: each dimension is added exactly and divided once, so the aggregate, a <code>ROLLUP</code> subtotal and the function give the same digits. The members are still binary floats: the mean of <code>0.1</code> and <code>0.05</code> is written <code>0.07500000000000001</code>.</li><li>A dimension whose sum leaves the range of a float is <code>null</code> in the result: <code>VECTOR_AVG([[1e308, 1], [1e308, 3]])</code> is <code>[null, 2.0]</code>.</li><li>Vectors of dimension 0 are accepted: <code>VECTOR_AVG([[], []])</code> is <code>[]</code>.</li><li>The aggregate keeps one running sum per dimension for each group, not the group's vectors.</li></ul>",
+ "examples": [
+  {
+   "title": "The centre of two vectors",
+   "text_html": "<p>Each member is the mean of the members at its position. The <code>null</code> is skipped.</p>",
+   "query": "RETURN VECTOR_AVG([[1, 2], [3, 6], null])",
+   "bind": [],
+   "result": "[2.0, 4.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The centre of each genre",
+   "text_html": "<p>As an aggregate, on the embeddings of the sample books: two books per genre.</p>",
+   "query": "FOR b IN books\n  COLLECT genre = b.genre\n  AGGREGATE centre = VECTOR_AVG(b.embedding), books = COUNT()\n  SORT genre\n  RETURN { genre, books, centre }",
+   "bind": [],
+   "result": "[\n  {\n    \"books\": 2,\n    \"centre\": [0.07500000000000001, 0.925, 0.15000000000000002, 0.025],\n    \"genre\": \"fantasy\"\n  },\n  {\n    \"books\": 2,\n    \"centre\": [0.15000000000000002, 0.07500000000000001, 0.925, 0.35],\n    \"genre\": \"history\"\n  },\n  {\"books\": 2, \"centre\": [0.35, 0.025, 0.35, 0.925], \"genre\": \"science\"},\n  {\n    \"books\": 2,\n    \"centre\": [0.925, 0.125, 0.2, 0.35],\n    \"genre\": \"science fiction\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A customer's taste, from the books they bought",
+   "text_html": "<p>Ada bought four books and a bookmark. The bookmark is not in <code>books</code>, so its embedding is <code>null</code> and is skipped. The search then asks for what is nearest to the centre of the four, less what she already has.</p>",
+   "query": "LET bought = (\n  FOR o IN orders\n    FILTER o.customer == \"ada\"\n    FOR line IN o.items\n      RETURN DISTINCT line.sku\n)\nLET taste = VECTOR_AVG(FOR sku IN bought RETURN DOCUMENT(\"books\", sku).embedding)\nFOR r IN VECTOR_SEARCH(\"books\", \"books_embedding\", taste, 8)\n  FILTER r.doc._key NOT IN bought\n  LIMIT 3\n  RETURN { book: r.doc.title, score: ROUND(r.score, 3) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"Cosmos\", \"score\": 0.807},\n  {\"book\": \"The Selfish Gene\", \"score\": 0.654},\n  {\"book\": \"SPQR\", \"score\": 0.628}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books",
+    "orders"
+   ]
+  },
+  {
+   "title": "Nothing to average, and a single vector",
+   "text_html": "",
+   "query": "RETURN [VECTOR_AVG([]), VECTOR_AVG([null]), VECTOR_AVG(null), VECTOR_AVG([[7, 8]])]",
+   "bind": [],
+   "result": "[null, null, null, [7.0, 8.0]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Vectors of different dimensions",
+   "text_html": "",
+   "query": "RETURN VECTOR_AVG([[1, 2], [3]])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: VECTOR_AVG: vectors must have the same dimension (from 1 to 2 here)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VECTOR_SIMILARITY",
+   "href": "/docs/sdbql/functions/vector_similarity",
+   "summary": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions.",
+   "summary_html": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions."
+  },
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  },
+  {
+   "name": "VECTOR_NORMALIZE",
+   "href": "/docs/sdbql/functions/vector_normalize",
+   "summary": "Scales a vector to length 1, keeping its direction.",
+   "summary_html": "Scales a vector to length 1, keeping its direction."
+  },
+  {
+   "name": "MMR",
+   "href": "/docs/sdbql/functions/mmr",
+   "summary": "Returns the k candidates that are closest to a query vector while unlike each other (maximal marginal relevance).",
+   "summary_html": "Returns the <code>k</code> candidates that are closest to a query vector while unlike each other (maximal marginal relevance)."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  }
+ ],
+ "prev": {
+  "name": "MMR",
+  "href": "/docs/sdbql/functions/mmr"
+ },
+ "next": {
+  "name": "VECTOR_DISTANCE",
+  "href": "/docs/sdbql/functions/vector_distance"
+ }
+}

@@ -1,0 +1,83 @@
+name = "ABS"
+category = "numeric"
+signature = "ABS(number)"
+summary = "Returns the absolute value of a number: an integer for an integer, a float for a float."
+see_also = ["SIGN", "ROUND", "CLAMP", "DEC_ABS"]
+
+description = '''
+Returns `number` without its sign: its distance from zero. An integer gives an integer and a float a float: `ABS(-5)` is `5`, `ABS(-5.0)` is `5.0`.
+
+The usual reason to call it is to measure a gap whatever its direction. `ABS(a - b)` says how far apart two values are, and `SORT ABS(doc.value - @target)` orders rows by how close they are to a target.
+'''
+
+notes = '''
+- `null` is not read as zero: `ABS(null)` fails with `ABS: argument must be a number`, and so does an attribute the document does not have. Filter those rows out, or give a default with `??`: `ABS(doc.delta ?? 0)`.
+- Text, booleans, arrays and objects fail the same way. A number written as text needs [[TO_NUMBER]] first.
+- An integer stays exact at any size: `ABS(-9007199254740993)` is `9007199254740993`.
+- Up to 3.4.0 the result was always a float (`ABS(-5)` was `5.0`). It compared equal to the integer, so only code that read the JSON text sees a difference.
+- For amounts kept as decimal text, [[DEC_ABS]] is exact and keeps the text form.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "The value, integer or float."
+
+[returns]
+type = "number"
+desc = "The value without its sign, of the same kind (integer or float). Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Drop the sign"
+query = '''
+RETURN [ABS(-5), ABS(3.2), ABS(0)]
+'''
+result = '''
+[5, 3.2, 0]
+'''
+
+[[examples]]
+title = "The three customers closest to 30"
+text = "Sorting by the absolute gap finds the nearest values on both sides of a target."
+query = '''
+FOR c IN customers
+  SORT ABS(c.age - 30)
+  LIMIT 3
+  RETURN { name: c.name, age: c.age, gap: ABS(c.age - 30) }
+'''
+result = '''
+[
+  {"age": 29, "gap": 1, "name": "Chloé Lefèvre"},
+  {"age": 34, "gap": 4, "name": "Ada Morel"},
+  {"age": 23, "gap": 7, "name": "Emma Schmidt"}
+]
+'''
+
+[[examples]]
+title = "A null inside a subtraction counts as zero"
+text = "Lyon's 11:00 reading is `null`. The `-` operator reads it as 0, so `ABS` receives `-20` and the row looks like a real gap of 20. Filter the nulls out when that is not what you mean."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "lyon"
+  SORT f.ts
+  RETURN { hour: DATE_HOUR(f.ts), visitors: f.visitors, off_target: ABS(f.visitors - 20) }
+'''
+result = '''
+[
+  {"hour": 9, "off_target": 8, "visitors": 12},
+  {"hour": 10, "off_target": 2, "visitors": 18},
+  {"hour": 11, "off_target": 20, "visitors": null},
+  {"hour": 12, "off_target": 11, "visitors": 31},
+  {"hour": 13, "off_target": 7, "visitors": 27},
+  {"hour": 14, "off_target": 2, "visitors": 22}
+]
+'''
+
+[[examples]]
+title = "A null on its own fails the query"
+query = '''
+FOR f IN footfall
+  FILTER f.store == "lyon"
+  RETURN ABS(f.visitors)
+'''
+error = "Query execution error: ABS: argument must be a number"

@@ -1,0 +1,110 @@
+name = "LLM"
+category = "graph"
+signature = "LLM(prompt, options?)"
+summary = "Sends a prompt to the configured LLM and returns its answer as text; null when no LLM answers."
+see_also = ["CLASSIFY", "EXTRACT", "EMBED", "RAG_PIPELINE", "CONCAT"]
+
+description = '''
+Sends `prompt` to the chat model of the configured provider and returns the answer as text, with the spaces around it trimmed. The model also receives a system instruction: `Answer briefly and precisely. No markdown.` unless `options.system` gives another one.
+
+The provider is `options.provider` when you pass it, else the `NL_DEFAULT_PROVIDER` setting, else `anthropic`. Its key and model come from the `_env` collection of the current database, then of `_system`, then from the server's environment: `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`, `OPENAI_API_KEY` and `OPENAI_MODEL`, `GEMINI_API_KEY` and `GEMINI_MODEL`, or `OLLAMA_URL` and `OLLAMA_MODEL`. The settings are those of [[EXTRACT]]; see [Graph RAG](/docs/graph-rag).
+
+`LLM` never fails for want of a model: with no provider configured or an unreachable one, it returns `null`. Test for `null` before using the answer. The arguments are checked all the same, and a wrong one fails the query.
+
+With a provider configured, a summary of each book reads:
+
+```sdbql
+FOR b IN books
+  SORT b.title
+  RETURN {
+    title: b.title,
+    summary: LLM(CONCAT("Summarize in ten words: ", b.description), { system: "You write catalogue blurbs. Plain text." })
+  }
+```
+
+The answers are the model's own words and change from one model, and one run, to another. The docs server has no provider, so this query is not recorded here: on it every `summary` is `null`.
+'''
+
+notes = '''
+- `null` for `prompt` gives `null` without calling the provider. `options` is checked first: a wrong one fails the query even then.
+- A `prompt` that is not text fails with `LLM: the prompt is text`. Build it with [[CONCAT]] when it holds numbers.
+- `options` is an object with the keys `provider` and `system`, both text or `null`. Another key fails with `LLM: unknown option 'model' (known: provider, system)`, a key that is not text with `LLM: option 'provider' is text`, and `options` that is not an object with `LLM: the options are an object, such as { provider: "openai" }`.
+- `provider` is one of `openai`, `anthropic`, `ollama`, `gemini`, case ignored. Any other name fails with `LLM: unknown provider 'nope' (known: openai, anthropic, ollama, gemini)`. A name it does not know in the `NL_DEFAULT_PROVIDER` setting is not reported: the call returns `null`.
+- One or two arguments: anything else fails with `LLM requires 1-2 arguments: prompt, [options {provider, system}]`.
+- Every call is a round trip to the provider. Inside a [[for]] loop that is one call per row, each with its cost and its latency, up to 120 seconds when the provider is slow. Filter and [[limit]] the rows before calling it.
+- `LLM` is never computed when the query is parsed, even with a constant prompt, and a query that calls it is never served from the query cache: running it twice asks the model twice.
+'''
+
+[[params]]
+name = "prompt"
+type = "string"
+desc = "What to ask the model."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+default = "none"
+desc = 'An object with `provider` (`"openai"`, `"anthropic"`, `"ollama"` or `"gemini"`) and `system`, the instruction the model follows.'
+
+[returns]
+type = "string | null"
+desc = "The answer of the model, trimmed. `null` when `prompt` is `null`, when no provider is configured, or when the call fails."
+
+[[examples]]
+title = "Without a provider configured"
+text = "The docs server has no LLM: the call returns `null` instead of failing."
+query = '''
+RETURN LLM("In one sentence, what is the spice of Arrakis?")
+'''
+result = '''
+null
+'''
+
+[[examples]]
+title = "Fall back when the model does not answer"
+text = "Every row keeps a text: the model's answer, or the start of the description when no model answers."
+query = '''
+FOR b IN books
+  SORT b.title
+  LIMIT 3
+  RETURN {
+    title: b.title,
+    blurb: LLM(CONCAT("Summarize in ten words: ", b.description)) ?? CONCAT(LEFT(b.description, 40), "…")
+  }
+'''
+result = '''
+[
+  {
+    "blurb": "A gifted boy from a remote island studie…",
+    "title": "A Wizard of Earthsea"
+  },
+  {"blurb": "A journey through space and time that ex…", "title": "Cosmos"},
+  {"blurb": "On the desert planet Arrakis, a young he…", "title": "Dune"}
+]
+'''
+
+[[examples]]
+title = "A null prompt"
+text = "No call is made; the options are checked all the same."
+query = '''
+RETURN LLM(null, { provider: "openai" })
+'''
+result = '''
+null
+'''
+
+[[examples]]
+title = "An option it does not know"
+text = "The model is chosen with `OPENAI_MODEL` and its neighbours in `_env`, not per call."
+query = '''
+RETURN LLM("Hello", { model: "gpt-4o" })
+'''
+error = "Query execution error: LLM: unknown option 'model' (known: provider, system)"
+
+[[examples]]
+title = "A provider it does not know"
+query = '''
+RETURN LLM("Hello", { provider: "mistral" })
+'''
+error = "Query execution error: LLM: unknown provider 'mistral' (known: openai, anthropic, ollama, gemini)"

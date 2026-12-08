@@ -1,0 +1,333 @@
+title: LIMIT
+summary: Keeps a given number of rows, after skipping some when asked to, and drops the rest.
+group: Reading
+order: 23
+syntax: LIMIT [offset,] count | LIMIT count OFFSET offset | OFFSET offset
+
+`LIMIT count` keeps the first `count` rows and drops the others. It comes
+after [[sort]], so "first" means first in the sorted order.
+
+```sdbql
+FOR c IN customers
+  SORT c.name
+  LIMIT 3
+  RETURN c.name
+```
+
+```result
+["Ada Morel", "Ben Okafor", "Chloé Lefèvre"]
+```
+
+A `count` larger than the number of rows returns them all. `LIMIT 0` returns
+none.
+
+## Skipping rows
+
+With two numbers, the first is the number of rows to skip and the second the
+number to keep. Skip two, keep three:
+
+```sdbql
+FOR c IN customers
+  SORT c.name
+  LIMIT 2, 3
+  RETURN c.name
+```
+
+```result
+["Chloé Lefèvre", "Dmitri Petrov", "Emma Schmidt"]
+```
+
+The offset is written first. In SQL's `LIMIT 3 OFFSET 2` it is written last:
+mind the order when porting a query.
+
+## OFFSET
+
+The SQL spelling works too, in either order: `LIMIT 3 OFFSET 2` and
+`OFFSET 2 LIMIT 3` are the query above. `OFFSET` alone skips rows and keeps
+all the others:
+
+```sdbql
+FOR c IN customers
+  SORT c.name
+  OFFSET 4
+  RETURN c.name
+```
+
+```result
+["Emma Schmidt", "Farid Haddad"]
+```
+
+A query has one `OFFSET`. Two of them fail with `Duplicate OFFSET clause`.
+Do not mix the two spellings: in `LIMIT 1, 2 OFFSET 3` the `OFFSET` replaces
+the `1` without a word.
+
+## Values from outside the query
+
+The count and the offset are expressions. They take
+[[bind-variables|bind variables]], arithmetic, and the variables set by a
+`LET` written before the first `FOR`. A page number turned into an offset:
+
+```sdbql
+FOR c IN customers
+  SORT c.name
+  LIMIT (@page - 1) * @size, @size
+  RETURN c.name
+```
+
+```bind
+{"page": 2, "size": 2}
+```
+
+```result
+["Chloé Lefèvre", "Dmitri Petrov"]
+```
+
+They are computed once, before the rows exist. A `LIMIT` cannot read the loop
+variable: `LIMIT c.age` counts as `LIMIT 0`.
+
+## A value that is not a whole number returns nothing
+
+The count and the offset must be whole numbers, zero or more. Anything else
+counts as 0 and the query succeeds with no rows: a negative number, a
+fraction, `2.0`, the text `"2"`, `null`. A bind variable that was not given
+does the same, where it fails the query in a `FILTER`, a `SORT` or a
+`RETURN`:
+
+```sdbql
+FOR c IN customers
+  SORT c.name
+  LIMIT @size
+  RETURN c.name
+```
+
+```result
+[]
+```
+
+An empty page where rows were expected is worth a look at what the program
+sent: a number read from a URL is often still a text.
+
+## Without SORT
+
+`LIMIT` without a `SORT` keeps the first rows the query read. For a
+collection read in full that is the order of `_key`, but nothing guarantees
+it ([[for]] says what can change it). Use it to look at a few documents, or
+when any `count` rows will do.
+
+```sdbql
+FOR b IN books
+  LIMIT 2
+  RETURN b.title
+```
+
+```result
+["Cosmos", "Dune"]
+```
+
+## Paging
+
+A page is a `SORT`, an offset and a count. The sort must put every row in one
+place only: end its keys with a unique one such as `_key`, or two rows with
+the same key can trade places between two requests and one of them shows up
+on both pages.
+
+An offset costs what it skips: the server reads the skipped rows, and sorts
+them when there is a `SORT`, before it drops them. The further the page, the
+slower. For a list that is read far down, ask for the rows after the last one
+seen instead of counting them. With an index on the sort key, every page
+then costs the same.
+
+```sdbql
+FOR c IN customers
+  FILTER c.name > @after
+  SORT c.name
+  LIMIT 2
+  RETURN c.name
+```
+
+```bind
+{"after": "Ben Okafor"}
+```
+
+```result
+["Chloé Lefèvre", "Dmitri Petrov"]
+```
+
+## LIMIT counts rows before DISTINCT
+
+`RETURN DISTINCT` removes duplicates after the `LIMIT` has cut the list. The
+limit keeps four customers here, and they live in three countries:
+
+```sdbql
+FOR c IN customers
+  SORT c.country
+  LIMIT 4
+  RETURN DISTINCT c.country
+```
+
+```result
+["DE", "ES", "FR"]
+```
+
+To limit the distinct values, make them rows first, with [[collect]] or in a
+subquery, and limit those. After a `COLLECT`, `LIMIT` counts groups:
+
+```sdbql
+FOR o IN orders
+  COLLECT status = o.status WITH COUNT INTO n
+  SORT n DESC
+  LIMIT 2
+  RETURN { status, orders: n }
+```
+
+```result
+[
+  {"orders": 6, "status": "paid"},
+  {"orders": 2, "status": "shipped"}
+]
+```
+
+## Each query has its own LIMIT
+
+A `LIMIT` belongs to the query it is written in. Inside a
+[[subqueries|subquery]] it limits the subquery, once per outer row: the
+largest order of each customer.
+
+```sdbql
+FOR c IN customers
+  LET largest = FIRST(
+    FOR o IN orders
+      FILTER o.customer == c._key
+      SORT o.total DESC
+      LIMIT 1
+      RETURN o.total
+  )
+  SORT c.name
+  LIMIT 3
+  RETURN { name: c.name, largest }
+```
+
+```result
+[
+  {"largest": 32.3, "name": "Ada Morel"},
+  {"largest": 21.4, "name": "Ben Okafor"},
+  {"largest": 47.6, "name": "Chloé Lefèvre"}
+]
+```
+
+## LET after LIMIT runs only for the rows that are left
+
+A [[let]] written before `SORT` is computed for every row the query reads,
+and most of that work is thrown away by the limit. Written after `LIMIT`, it
+is computed for the rows that remain. [[SORTED]] fails on Farid's `tags`, which
+is `null`. Before the limit, the `LET` meets his row and the query fails:
+
+```sdbql
+FOR c IN customers
+  LET tags = SORTED(c.tags)
+  SORT c.name
+  LIMIT 2
+  RETURN { name: c.name, tags }
+```
+
+```error
+Query execution error: SORTED: argument must be an array
+```
+
+After the limit, only Ada's and Ben's rows reach it:
+
+```sdbql
+FOR c IN customers
+  SORT c.name
+  LIMIT 2
+  LET tags = SORTED(c.tags)
+  RETURN { name: c.name, tags }
+```
+
+```result
+[
+  {"name": "Ada Morel", "tags": ["newsletter", "vip"]},
+  {"name": "Ben Okafor", "tags": ["newsletter"]}
+]
+```
+
+Move a costly `LET`, a subquery most of all, below the `LIMIT` whenever the
+`SORT` does not need it.
+
+## Where LIMIT can be written
+
+- Once per query, after the [[for]], [[filter]], [[let]] and [[collect]]
+  lines and after [[sort]].
+- Only `LET`, [[return]] or a [[writes|write]] can follow it. A write after
+  `LIMIT` acts on the rows that are left.
+- A `FILTER` or a `SORT` after `LIMIT` is a parse error. To filter or sort
+  the rows a limit kept, limit in a subquery and loop over its result.
+
+```sdbql
+FOR c IN customers
+  LIMIT 3
+  FILTER c.age > 30
+  RETURN c.name
+```
+
+```error
+Unexpected token: Filter. Expected FOR, LET, FILTER, QUALIFY, RETURN, INSERT, UPDATE, or REMOVE
+```
+
+## When LIMIT saves work
+
+`LIMIT` always shortens the answer. It shortens the work in these cases:
+
+- **One `FOR` over a collection, no `FILTER`, no `SORT`.** The scan stops
+  after `offset + count` documents. [[explain]] reports the read as
+  `limited_scan`.
+- **`SORT` on `_key` or on an indexed field.** The documents are read in the
+  order of the index and reading stops after `offset + count`.
+- **Any other `SORT`.** Every row is still read, but only the first
+  `offset + count` are kept and put in order.
+
+A `FILTER` that no index serves reads the whole collection, whatever the
+limit: the server cannot know where the matching rows are.
+
+`EXPLAIN ANALYZE` runs the query and counts. Two rows are returned, six
+documents were read: the four that were skipped, and the two that were kept.
+
+```sdbql
+EXPLAIN ANALYZE
+FOR c IN customers
+  LIMIT 4, 2
+  RETURN c.name
+```
+
+```volatile
+[
+  {
+    "collections": [
+      {
+        "access_type": "limited_scan",
+        "documents_count": 0,
+        "index_type": null,
+        "index_used": null,
+        "name": "customers",
+        "variable": "c"
+      }
+    ],
+    "documents_returned": 2,
+    "documents_scanned": 6,
+    "filters": [],
+    "let_bindings": [],
+    "limit": {"count": 2, "offset": 4},
+    "sort": null,
+    "timing": {
+      "collection_scan_us": 20,
+      "filter_us": 0,
+      "let_clauses_us": 0,
+      "limit_us": 1,
+      "return_projection_us": 0,
+      "sort_us": 0,
+      "total_us": 30
+    },
+    "warnings": []
+  }
+]
+```

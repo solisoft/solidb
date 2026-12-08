@@ -1,0 +1,129 @@
+{
+ "name": "GROUPING",
+ "slug": "grouping",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "function"
+ ],
+ "since": "3.1.0",
+ "summary": "Tells, on a row of COLLECT … ROLLUP or CUBE, whether a group variable was rolled up into a subtotal.",
+ "summary_html": "Tells, on a row of <code>COLLECT … ROLLUP</code> or <code>CUBE</code>, whether a group variable was rolled up into a subtotal.",
+ "signatures": [
+  {
+   "text": "GROUPING(variable)",
+   "html": "<span class=\"sg-fn\">GROUPING</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"variable\">variable</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "variable",
+   "type": "name",
+   "optional": false,
+   "default": null,
+   "desc_html": "A group variable of the <code>COLLECT</code>, by name."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "<code>1</code> when the variable was rolled up on this row, <code>0</code> when it is a real key."
+ },
+ "description_html": "<p>On the rows a <code>COLLECT</code> returns, <code>GROUPING(variable)</code> is <code>1</code> when <code>variable</code> was rolled up on that row, and <code>0</code> when it holds a real group key. Name the group variable itself: <code>GROUPING(country)</code>, not <code>GROUPING(c.country)</code>.</p>\n<p><code>COLLECT … ROLLUP</code> adds subtotal rows after the detail groups: one per prefix of the group variables, then a grand total. <code>CUBE</code> adds one for every combination. On those rows the rolled-up variables are <code>null</code>, which is also what a group gets when its documents really hold <code>null</code>. <code>GROUPING</code> tells the two apart. On an ordinary <code>COLLECT</code>, it is always <code>0</code>.</p>\n<p>It can be read by every clause after the <code>COLLECT</code>: <code>FILTER GROUPING(tier) == 1</code> keeps the subtotals, <code>SORT GROUPING(country), country</code> puts them where you want, and <code>RETURN</code> can label them. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>GROUPING</code> is read only on the rows of a <code>COLLECT</code>. Anywhere else it fails with <code>GROUPING() is only valid on the rows of a COLLECT</code>.</li><li>The argument is a name, not evaluated: an expression fails with <code>GROUPING() takes a group variable name, not an expression</code>, a name the <code>COLLECT</code> did not declare with <code>GROUPING(x) is not a group variable of this COLLECT</code>, and more than one argument with <code>GROUPING() takes one group variable, as in GROUPING(country)</code>.</li><li>It is not an aggregate: it cannot be written in <code>AGGREGATE</code>.</li><li>Unlike SQL, it takes one variable. SQL's <code>GROUPING(a, b)</code> bit mask is written <code>GROUPING(a) * 2 + GROUPING(b)</code>.</li><li><code>ROLLUP</code> and <code>CUBE</code> take at most 31 group variables.</li></ul>",
+ "examples": [
+  {
+   "title": "Customers per country and tier, with subtotals",
+   "text_html": "<p><code>ROLLUP</code> adds one row per country with <code>tier</code> rolled up, then the grand total with both rolled up.</p>",
+   "query": "FOR c IN customers\n  COLLECT country = c.country, tier = c.tier ROLLUP\n  AGGREGATE n = COUNT()\n  RETURN { country, tier, n, g_country: GROUPING(country), g_tier: GROUPING(tier) }",
+   "bind": [],
+   "result": "[\n  {\"country\": \"DE\", \"g_country\": 0, \"g_tier\": 0, \"n\": 2, \"tier\": \"silver\"},\n  {\"country\": \"ES\", \"g_country\": 0, \"g_tier\": 0, \"n\": 1, \"tier\": \"bronze\"},\n  {\"country\": \"FR\", \"g_country\": 0, \"g_tier\": 0, \"n\": 1, \"tier\": \"bronze\"},\n  {\"country\": \"FR\", \"g_country\": 0, \"g_tier\": 0, \"n\": 2, \"tier\": \"gold\"},\n  {\"country\": \"DE\", \"g_country\": 0, \"g_tier\": 1, \"n\": 2, \"tier\": null},\n  {\"country\": \"ES\", \"g_country\": 0, \"g_tier\": 1, \"n\": 1, \"tier\": null},\n  {\"country\": \"FR\", \"g_country\": 0, \"g_tier\": 1, \"n\": 3, \"tier\": null},\n  {\"country\": null, \"g_country\": 1, \"g_tier\": 1, \"n\": 6, \"tier\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Label the grand total",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT store = o.store ROLLUP\n  AGGREGATE total = SUM(o.total)\n  SORT GROUPING(store), store\n  RETURN { store: GROUPING(store) == 1 ? \"(all stores)\" : store, total }",
+   "bind": [],
+   "result": "[\n  {\"store\": \"berlin\", \"total\": 56.9},\n  {\"store\": \"lyon\", \"total\": 46.3},\n  {\"store\": \"madrid\", \"total\": 8.9},\n  {\"store\": \"paris\", \"total\": 64.2},\n  {\"store\": \"(all stores)\", \"total\": 176.3}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A null key and a subtotal",
+   "text_html": "<p>Farid's email is <code>null</code>, so his group's key is <code>null</code> too. Only <code>GROUPING</code> says which row is the total.</p>",
+   "query": "FOR c IN customers\n  COLLECT email = c.email ROLLUP\n  AGGREGATE n = COUNT()\n  FILTER email == null\n  RETURN { email, n, subtotal: GROUPING(email) }",
+   "bind": [],
+   "result": "[\n  {\"email\": null, \"n\": 1, \"subtotal\": 0},\n  {\"email\": null, \"n\": 6, \"subtotal\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Per tier across countries, with CUBE",
+   "text_html": "<p><code>CUBE</code> also rolls up <code>country</code> alone; the <code>FILTER</code> keeps those rows.</p>",
+   "query": "FOR c IN customers\n  COLLECT country = c.country, tier = c.tier CUBE\n  AGGREGATE n = COUNT()\n  FILTER GROUPING(country) == 1 AND GROUPING(tier) == 0\n  SORT tier\n  RETURN { tier, n }",
+   "bind": [],
+   "result": "[\n  {\"n\": 2, \"tier\": \"bronze\"},\n  {\"n\": 2, \"tier\": \"gold\"},\n  {\"n\": 2, \"tier\": \"silver\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A name, not an expression",
+   "text_html": "",
+   "query": "FOR c IN customers\n  COLLECT tier = c.tier ROLLUP\n  RETURN GROUPING(c.tier)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GROUPING() takes a group variable name, not an expression. Write GROUPING(country), naming a variable of the COLLECT.",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COUNT",
+   "href": "/docs/sdbql/functions/count",
+   "summary": "Counts the rows of a group or of a window, or the members of an array.",
+   "summary_html": "Counts the rows of a group or of a window, or the members of an array."
+  },
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  }
+ ],
+ "prev": {
+  "name": "DEC_SUM_IF",
+  "href": "/docs/sdbql/functions/dec_sum_if"
+ },
+ "next": {
+  "name": "MAX_IF",
+  "href": "/docs/sdbql/functions/max_if"
+ }
+}

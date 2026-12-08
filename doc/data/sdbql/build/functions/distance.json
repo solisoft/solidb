@@ -1,0 +1,147 @@
+{
+ "name": "DISTANCE",
+ "slug": "distance",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the distance in metres between two points given as four numbers, latitude first.",
+ "summary_html": "Returns the distance in metres between two points given as four numbers, latitude first.",
+ "signatures": [
+  {
+   "text": "DISTANCE(lat1, lon1, lat2, lon2)",
+   "html": "<span class=\"sg-fn\">DISTANCE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"lat1\">lat1</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"lon1\">lon1</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"lat2\">lat2</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"lon2\">lon2</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "lat1",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Latitude of the first point, in decimal degrees, -90 to 90."
+  },
+  {
+   "name": "lon1",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Longitude of the first point, in decimal degrees, -180 to 180."
+  },
+  {
+   "name": "lat2",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Latitude of the second point."
+  },
+  {
+   "name": "lon2",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Longitude of the second point."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The distance in metres, a float. <code>null</code> when an argument is <code>null</code> or a coordinate is out of range."
+ },
+ "description_html": "<p>Returns the great-circle distance in metres between (<code>lat1</code>, <code>lon1</code>) and (<code>lat2</code>, <code>lon2</code>). It uses the haversine formula on a sphere of radius 6,371 km, so the answer can differ from a distance measured on the WGS84 ellipsoid by up to about 0.5 %. Paris to Lyon comes out at 391.5 km.</p>\n<p>The order is <strong>latitude, then longitude</strong>, for each point: the opposite of GeoJSON and of the bare <code>[lon, lat]</code> pairs the <code>GEO_*</code> functions read. Swapped arguments are not an error as long as they stay in range: the query answers a distance between two other places. A latitude outside -90..90 or a longitude outside -180..180 gives <code>null</code>.</p>\n<p>Use <code>DISTANCE</code> when the coordinates are stored as two numbers (<code>s.location.lat</code>, <code>s.location.lon</code>). When they are stored as one value (a <code>{lat, lon}</code> object, a GeoJSON Point), <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> takes it whole. For a radius test, <a class=\"ref\" href=\"/docs/sdbql/functions/geo_in_range\"><code>GEO_IN_RANGE</code></a> returns a boolean that is never true for a missing point.</p>",
+ "notes_html": "<ul><li><code>null</code> for any argument gives <code>null</code>. In a <code>FILTER</code>, <code>DISTANCE(...) &lt;= r</code> is then <strong>true</strong>, because <code>null</code> sorts below every number: a document with no coordinates passes a radius filter. Guard it with <code>IS_NUMBER(s.location.lat) AND …</code>, or use <a class=\"ref\" href=\"/docs/sdbql/functions/geo_in_range\"><code>GEO_IN_RANGE</code></a>.</li><li>A string or any other non-number fails the query: <code>DISTANCE: lat1 must be a number</code>. A wrong number of arguments fails too.</li><li>On a collection with a geo index on the object that holds the two fields (<code>location</code> for <code>s.location.lat</code> / <code>s.location.lon</code>), two shapes read the index instead of every document: <code>FILTER IS_NUMBER(s.location.lat) AND DISTANCE(s.location.lat, s.location.lon, lat, lon) &lt;= r</code> (the guard is required: without it a document missing from the index would pass, so the planner scans), and <code>SORT DISTANCE(s.location.lat, s.location.lon, lat, lon) LIMIT n</code> (ascending, and only when every document of the collection is in the index). The <code>DISTANCE</code> call must be written in the <code>FILTER</code> or <code>SORT</code> itself: <code>LET d = DISTANCE(…) … SORT d</code> scans. <code>EXPLAIN ANALYZE</code> shows <code>index_lookup</code> or <code>geo_index_sort</code> with the index name. See <a href=\"/docs/indexes\">Indexes</a>.</li><li>The longest possible answer is half the circumference, 20,015 km.</li><li>AQL's <code>DISTANCE</code> takes the same arguments in the same order and also answers metres.</li></ul>",
+ "examples": [
+  {
+   "title": "Paris to Lyon, as the crow flies",
+   "text_html": "<p>Latitude first for each city. About 392 km.</p>",
+   "query": "RETURN ROUND(DISTANCE(48.8566, 2.3522, 45.7640, 4.8357) / 1000, 1)",
+   "bind": [],
+   "result": "391.5",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Stores sorted by distance from a customer",
+   "text_html": "<p>A customer in Strasbourg; the three nearest stores. <code>SORT DISTANCE(…) LIMIT</code> reads the geo index of <code>stores</code>.</p>",
+   "query": "FOR s IN stores\n  SORT DISTANCE(s.location.lat, s.location.lon, 48.5734, 7.7521)\n  LIMIT 3\n  RETURN { store: s.name, km: ROUND(DISTANCE(s.location.lat, s.location.lon, 48.5734, 7.7521) / 1000) }",
+   "bind": [],
+   "result": "[\n  {\"km\": 383.0, \"store\": \"Lyon Bellecour\"},\n  {\"km\": 397.0, \"store\": \"Paris Marais\"},\n  {\"km\": 593.0, \"store\": \"Berlin Mitte\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Stores within 500 km of Paris",
+   "text_html": "<p>The <code>IS_NUMBER</code> guard keeps documents without coordinates out, and lets the geo index serve the filter.</p>",
+   "query": "FOR s IN stores\n  FILTER IS_NUMBER(s.location.lat)\n     AND DISTANCE(s.location.lat, s.location.lon, 48.8566, 2.3522) <= 500000\n  SORT s.name\n  RETURN s.name",
+   "bind": [],
+   "result": "[\"Lyon Bellecour\", \"Paris Marais\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Longitude first gives a wrong distance, not an error",
+   "text_html": "<p>The same two cities with each pair swapped: the query measures between two points near the Horn of Africa and answers 440 km instead of 392.</p>",
+   "query": "RETURN ROUND(DISTANCE(2.3522, 48.8566, 4.8357, 45.7640) / 1000, 1)",
+   "bind": [],
+   "result": "440.5",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A missing coordinate passes a radius filter",
+   "text_html": "<p>The second row has no location: <code>DISTANCE</code> gives <code>null</code>, and <code>null &lt;= 50000</code> is true.</p>",
+   "query": "FOR p IN [{ n: \"Louvre\", loc: { lat: 48.8606, lon: 2.3376 } }, { n: \"no address\" }]\n  FILTER DISTANCE(p.loc.lat, p.loc.lon, 48.8566, 2.3522) <= 50000\n  RETURN p.n",
+   "bind": [],
+   "result": "[\"Louvre\", \"no address\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  },
+  {
+   "name": "GEO_IN_RANGE",
+   "href": "/docs/sdbql/functions/geo_in_range",
+   "summary": "Tells whether a point lies between low and high metres from an origin.",
+   "summary_html": "Tells whether a point lies between <code>low</code> and <code>high</code> metres from an origin."
+  },
+  {
+   "name": "NEAR",
+   "href": "/docs/sdbql/functions/near",
+   "summary": "Returns the documents of a collection whose geo-indexed field lies within radius metres of a point, nearest first.",
+   "summary_html": "Returns the documents of a collection whose geo-indexed field lies within <code>radius</code> metres of a point, nearest first."
+  },
+  {
+   "name": "GEO_POINT",
+   "href": "/docs/sdbql/functions/geo_point",
+   "summary": "Builds a GeoJSON Point from a latitude and a longitude.",
+   "summary_html": "Builds a GeoJSON Point from a latitude and a longitude."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "GEOHASH_DECODE",
+  "href": "/docs/sdbql/functions/geohash_decode"
+ }
+}

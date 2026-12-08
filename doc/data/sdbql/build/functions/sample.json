@@ -1,0 +1,142 @@
+{
+ "name": "SAMPLE",
+ "slug": "sample",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns count documents of a collection picked at random, each at most once, in random order.",
+ "summary_html": "Returns <code>count</code> documents of a collection picked at random, each at most once, in random order.",
+ "signatures": [
+  {
+   "text": "SAMPLE(collection, count)",
+   "html": "<span class=\"sg-fn\">SAMPLE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"count\">count</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the collection to draw from."
+  },
+  {
+   "name": "count",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many documents to draw: a whole number, <code>0</code> or more."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Up to <code>count</code> documents, in random order. All of them when the collection holds fewer."
+ },
+ "description_html": "<p>Draws <code>count</code> distinct documents from <code>collection</code>, every document having the same chance, and returns them as an array in random order. A collection with fewer documents than <code>count</code> comes back whole, shuffled. Every call draws again, so two calls in one query give two different samples.</p>\n<p>Use it to look at a few documents of a large collection, to spot-check data, or to take a random training or test set. Inside a loop, the <code>SAMPLE n</code> clause of <a href=\"/docs/sdbql/for\">FOR</a> does the same on any source, after a <a href=\"/docs/sdbql/filter\">FILTER</a>: see <a href=\"/docs/sdbql/sample\">SAMPLE</a>. To pick from an array you already have, use <a class=\"ref\" href=\"/docs/sdbql/functions/shuffle\"><code>SHUFFLE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/slice\"><code>SLICE</code></a>.</p>",
+ "notes_html": "<ul><li><code>count</code> must be a non-negative integer: a negative number, a fraction, text or <code>null</code> fail with <code>SAMPLE: count must be a number</code>. <code>0</code> gives <code>[]</code> without reading the collection.</li><li><code>collection</code> must be the name of a collection, as a string: a collection that does not exist fails the query.</li><li>The function reads every document of the collection to draw the sample: its cost is that of a full scan, however small <code>count</code> is.</li><li>Rows hidden from the caller by a row policy are never drawn.</li><li>Documents are returned whole: project the fields you need.</li></ul>",
+ "examples": [
+  {
+   "title": "Two books at random",
+   "text_html": "",
+   "query": "RETURN SAMPLE(\"books\", 2)[*].title",
+   "bind": [],
+   "result": "[\"The Selfish Gene\", \"SPQR\"]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "How many come back",
+   "text_html": "<p>Never more than the collection holds: the sample books are eight.</p>",
+   "query": "RETURN [LENGTH(SAMPLE(\"books\", 3)), LENGTH(SAMPLE(\"books\", 50)), LENGTH(SAMPLE(\"books\", 0))]",
+   "bind": [],
+   "result": "[3, 8, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "No document twice",
+   "text_html": "<p>Asking for as many documents as there are returns each of them once, in a random order.</p>",
+   "query": "LET picked = SAMPLE(\"books\", 8)\nRETURN { count: LENGTH(picked), distinct: COUNT_DISTINCT(picked[*]._key) }",
+   "bind": [],
+   "result": "{\"count\": 8, \"distinct\": 8}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Loop over a sample",
+   "text_html": "",
+   "query": "FOR c IN SAMPLE(\"customers\", 3)\n  RETURN { name: c.name, city: c.city }",
+   "bind": [],
+   "result": "[\n  {\"city\": \"Paris\", \"name\": \"Chloé Lefèvre\"},\n  {\"city\": \"Madrid\", \"name\": \"Dmitri Petrov\"},\n  {\"city\": \"Berlin\", \"name\": \"Ben Okafor\"}\n]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A negative count",
+   "text_html": "",
+   "query": "RETURN SAMPLE(\"books\", -1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SAMPLE: count must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SHUFFLE",
+   "href": "/docs/sdbql/functions/shuffle",
+   "summary": "Returns the members of an array in random order.",
+   "summary_html": "Returns the members of an array in random order."
+  },
+  {
+   "name": "COLLECTION_COUNT",
+   "href": "/docs/sdbql/functions/collection_count",
+   "summary": "Returns the number of documents in a collection, from its stored count, without reading them.",
+   "summary_html": "Returns the number of documents in a collection, from its stored count, without reading them."
+  },
+  {
+   "name": "RANDOM",
+   "href": "/docs/sdbql/functions/random",
+   "summary": "Returns a random float, at least 0 and less than 1.",
+   "summary_html": "Returns a random float, at least 0 and less than 1."
+  },
+  {
+   "name": "FIRST",
+   "href": "/docs/sdbql/functions/first",
+   "summary": "Returns the first member of an array, or the value on the first row of a group.",
+   "summary_html": "Returns the first member of an array, or the value on the first row of a group."
+  }
+ ],
+ "prev": {
+  "name": "ROW_POLICY",
+  "href": "/docs/sdbql/functions/row_policy"
+ },
+ "next": {
+  "name": "SNAPSHOT_DIFF",
+  "href": "/docs/sdbql/functions/snapshot_diff"
+ }
+}

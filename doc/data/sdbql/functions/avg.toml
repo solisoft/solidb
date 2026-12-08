@@ -1,0 +1,115 @@
+name = "AVG"
+category = "statistics"
+signature = "AVG(values)"
+summary = "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+aliases = ["AVERAGE"]
+forms = ["function", "aggregate", "window"]
+see_also = ["SUM", "MEDIAN", "AVG_IF", "DEC_AVG", "MOVING_AVG"]
+
+description = '''
+Adds the numbers in `values` and divides by how many there are. The result is always a float, also when it is a whole number: `AVG([2, 4])` is `3.0`.
+
+Only numbers count. `null`, text and booleans are skipped and do not enter the divisor, so the mean of `[10, null, 20]` is `15.0`, not `10.0`. With no number at all the result is `null`.
+
+`AVG` comes in three forms:
+
+- **Function**: `AVG(array)`, on a literal, an array attribute (`o.items[*].price`) or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE mean = AVG(o.total)`, the mean over the rows of each group. See [[collect]].
+- **Window**: `AVG(f.visitors) OVER (…)`. With `ORDER BY` it is the mean of the rows up to the current one; with a frame such as `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` it is a moving average. See [[window-functions]].
+
+The mean is pulled by extreme values. When a few large values would hide the typical one, use [[MEDIAN]].
+'''
+
+notes = '''
+- The function form takes an array and nothing else: `AVG(null)` and `AVG(5)` fail with `AVG: not applicable to (…)`.
+- A missing reading is skipped, not read as zero. To count it as `0`, say so: `AVG(f.visitors ?? 0)`.
+- `AVERAGE` is the same function and the same aggregate, but only `AVG` is accepted with `OVER (…)`: `AVERAGE(x) OVER ()` fails with `Unknown window function: AVERAGE`.
+- The numbers are added exactly and the sum is divided once, so the function and the aggregate give the same mean in whatever order the values come.
+- The result is a binary float: `AVG([0.1, 0.2, 0.3])` is `0.19999999999999998`. Round it for display with [[ROUND]]; for amounts kept as decimal text, use [[DEC_AVG]].
+- To average only some rows of a group, use [[AVG_IF]]. For a moving average over an array rather than over rows, use [[MOVING_AVG]].
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to average. In the aggregate and window forms, an expression evaluated on each row instead, such as `o.total`."
+
+[returns]
+type = "number | null"
+desc = "The mean, as a float. `null` when `values` holds no number."
+
+[[examples]]
+title = "The mean of an array"
+text = "The result is a float even when it is whole, and `null` when there is nothing to average."
+query = '''
+RETURN [AVG([1, 2, 3, 4]), AVG([2, 4]), AVG([10, null, 20]), AVG([])]
+'''
+result = '''
+[2.5, 3.0, 15.0, null]
+'''
+
+[[examples]]
+title = "Average order value per store"
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE mean = AVG(o.total), orders = COUNT()
+  SORT store
+  RETURN { store, orders, average: ROUND(mean, 2) }
+'''
+result = '''
+[
+  {"average": 14.23, "orders": 4, "store": "berlin"},
+  {"average": 23.15, "orders": 2, "store": "lyon"},
+  {"average": 8.9, "orders": 1, "store": "madrid"},
+  {"average": 21.4, "orders": 3, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "A missing value is not a zero"
+text = "Lyon has six hourly readings and one of them is `null`. `AVG` divides by five; the second column counts the missing hour as zero visitors."
+query = '''
+FOR f IN footfall
+  COLLECT store = f.store
+  AGGREGATE mean = AVG(f.visitors), as_zero = AVG(f.visitors ?? 0), readings = COUNT()
+  SORT store
+  RETURN { store, readings, mean: ROUND(mean, 2), as_zero: ROUND(as_zero, 2) }
+'''
+result = '''
+[
+  {"as_zero": 18.33, "mean": 22.0, "readings": 6, "store": "lyon"},
+  {"as_zero": 49.17, "mean": 49.17, "readings": 6, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "A moving average over three hours"
+text = "As a window function with a frame: each hour is averaged with the two before it."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "paris"
+  SORT f.ts
+  RETURN {
+    hour: DATE_HOUR(f.ts),
+    visitors: f.visitors,
+    last_3h: ROUND(AVG(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 1)
+  }
+'''
+result = '''
+[
+  {"hour": 9, "last_3h": 40.0, "visitors": 40},
+  {"hour": 10, "last_3h": 46.0, "visitors": 52},
+  {"hour": 11, "last_3h": 51.0, "visitors": 61},
+  {"hour": 12, "last_3h": 57.0, "visitors": 58},
+  {"hour": 13, "last_3h": 56.0, "visitors": 49},
+  {"hour": 14, "last_3h": 47.3, "visitors": 35}
+]
+'''
+
+[[examples]]
+title = "A number is not an array"
+query = '''
+RETURN AVG(5)
+'''
+error = "Query execution error: AVG: not applicable to (number)"

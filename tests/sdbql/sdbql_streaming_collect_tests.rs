@@ -2065,3 +2065,147 @@ fn approximate_percentiles_from_a_sketch_on_every_path() {
         assert!(e.contains(message), "{q}: {e}");
     }
 }
+
+/// CORR and its kin, and VECTOR_AVG: the aggregate of a group is the
+/// function of its rows, whichever way the COLLECT is run — their sums are
+/// exact, so the split of a parallel scan does not show in the last digit.
+#[test]
+fn bivariate_and_vector_aggregates_on_every_path() {
+    const GROUPS: [&str; 3] = ["a", "b", "c"];
+    let docs: Vec<Value> = (0..600)
+        .map(|i| {
+            let x = (i * 37 % 101) as f64 / 7.0;
+            let noise = ((i * 53) % 17) as f64 / 3.0;
+            let mut doc = json!({
+                "_key": format!("i{i:04}"),
+                "g": GROUPS[i % 3],
+                "x": x,
+                "y": 2.5 * x - 4.0 + noise,
+                "v": [x, noise, 1e15 - x, (i % 5) as f64 - 2.0],
+            });
+            // Pairs that do not count, and rows without a vector.
+            match i % 41 {
+                0 => doc["x"] = Value::Null,
+                1 => doc["y"] = json!("n/a"),
+                2 => doc["v"] = Value::Null,
+                3 => {
+                    doc.as_object_mut().unwrap().remove("v");
+                }
+                _ => {}
+            }
+            doc
+        })
+        .collect();
+    let (engine, _tmp) = engine_with(docs);
+    let binds = BindVars::new();
+    let folded = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT g = d.g AGGREGATE corr = CORR(d.y, d.x), cp = COVAR_POP(d.y, d.x), \
+         cs = COVAR_SAMP(d.y, d.x), slope = REGR_SLOPE(d.y, d.x), at0 = REGR_INTERCEPT(d.y, d.x), \
+         r2 = REGR_R2(d.y, d.x), centre = VECTOR_AVG(d.v), n = COUNT() \
+         RETURN {g, corr, cp, cs, slope, at0, r2, centre, n}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let from_rows = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT g = d.g INTO rows = d \
+         LET ys = rows[*].y LET xs = rows[*].x \
+         RETURN {g, corr: CORR(ys, xs), cp: COVAR_POP(ys, xs), cs: COVAR_SAMP(ys, xs), \
+         slope: REGR_SLOPE(ys, xs), at0: REGR_INTERCEPT(ys, xs), r2: REGR_R2(ys, xs), \
+         centre: VECTOR_AVG(rows[*].v), n: LENGTH(rows)}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(folded.len(), 3);
+    assert_eq!(folded, from_rows);
+    // The data is a line with a little noise: the fit finds its slope.
+    for row in &folded {
+        let slope = row["slope"].as_f64().unwrap();
+        assert!((slope - 2.5).abs() < 0.1, "{row}");
+        assert!(row["corr"].as_f64().unwrap() > 0.97, "{row}");
+        assert_eq!(row["centre"].as_array().unwrap().len(), 4, "{row}");
+    }
+
+    // A subtotal is the aggregate over its rows.
+    let rolled = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT g = d.g ROLLUP AGGREGATE corr = CORR(d.y, d.x), \
+         slope = REGR_SLOPE(d.y, d.x), centre = VECTOR_AVG(d.v) RETURN {g, corr, slope, centre}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let whole = same_everywhere(
+        &engine,
+        "FOR d IN c COLLECT AGGREGATE corr = CORR(d.y, d.x), slope = REGR_SLOPE(d.y, d.x), \
+         centre = VECTOR_AVG(d.v) RETURN {g: null, corr, slope, centre}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(rolled.len(), 4);
+    assert_eq!(rolled[3], whole[0]);
+
+    // Under a condition, as any aggregate: only the rows that pass count.
+    let filtered = same_everywhere(
+        &engine,
+        "FOR d IN c FILTER d.x > 5 COLLECT AGGREGATE corr = CORR(d.y, d.x), n = COUNT() \
+         RETURN {corr, n}",
+        &binds,
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(filtered[0]["corr"].as_f64().unwrap() > 0.9, "{filtered:?}");
+}
+
+/// What VECTOR_AVG refuses, it refuses the same on every path: the message
+/// says the smallest and the largest dimension, wherever the odd vector is.
+#[test]
+fn vector_avg_refuses_the_same_on_every_path() {
+    let docs = |odd: Value| -> Vec<Value> {
+        (0..300)
+            .map(|i| {
+                let v = if i == 211 { odd.clone() } else { json!([i, 1]) };
+                json!({"_key": format!("i{i:04}"), "g": i % 2, "v": v})
+            })
+            .collect()
+    };
+    let binds = BindVars::new();
+    for (odd, said) in [
+        (
+            json!([1, 2, 3]),
+            "vectors must have the same dimension (from 2 to 3 here)",
+        ),
+        (
+            json!([1]),
+            "vectors must have the same dimension (from 1 to 2 here)",
+        ),
+        (
+            json!("x"),
+            "every value must be a vector (an array of numbers) or null",
+        ),
+        (
+            json!([1, "x"]),
+            "every value must be a vector (an array of numbers) or null",
+        ),
+        (
+            json!(7),
+            "every value must be a vector (an array of numbers) or null",
+        ),
+    ] {
+        let (engine, _tmp) = engine_with(docs(odd.clone()));
+        for q in [
+            "FOR d IN c COLLECT AGGREGATE m = VECTOR_AVG(d.v) RETURN m",
+            "FOR d IN c COLLECT g = d.g AGGREGATE m = VECTOR_AVG(d.v) RETURN m",
+        ] {
+            let e = same_everywhere(&engine, q, &binds).expect_err(q);
+            assert!(e.contains(said), "{odd} in {q}: {e}");
+        }
+        // The group without the odd vector alone is fine.
+        let even = same_everywhere(
+            &engine,
+            "FOR d IN c FILTER d.g == 0 COLLECT AGGREGATE m = VECTOR_AVG(d.v) RETURN m",
+            &binds,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(even, vec![json!([149.0, 1.0])]);
+    }
+}

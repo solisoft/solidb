@@ -17,8 +17,10 @@ const SQL_TIMEOUT_SECS: u64 = 30;
 #[derive(Debug, Deserialize)]
 pub struct SqlRequest {
     pub query: String,
+    /// The parameters: an object (`@name`, `:name`, `$1` → key `"1"` or
+    /// `"p1"`) or an array (`?` and `$1`, in order).
     #[serde(default)]
-    pub bind_vars: HashMap<String, Value>,
+    pub bind_vars: Value,
     /// If true, return the translated SDBQL instead of executing
     #[serde(default)]
     pub dry_run: bool,
@@ -39,6 +41,39 @@ pub struct SqlTranslateResponse {
     pub sql: String,
 }
 
+/// The SDBQL bind variables of a SQL request's parameters: `?` and `$n`
+/// are `@pn`, so array items and digit keys are renamed.
+fn sql_bind_vars(raw: Value) -> Result<HashMap<String, Value>, String> {
+    match raw {
+        Value::Null => Ok(HashMap::new()),
+        Value::Array(items) => Ok(items
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| (format!("p{}", i + 1), v))
+            .collect()),
+        Value::Object(map) => Ok(map
+            .into_iter()
+            .map(|(k, v)| {
+                let k = k.trim_start_matches(['@', ':', '$']).to_string();
+                if !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()) {
+                    (format!("p{k}"), v)
+                } else {
+                    (k, v)
+                }
+            })
+            .collect()),
+        _ => Err("bind_vars must be an object or an array".to_string()),
+    }
+}
+
+/// What a translation error says, without the `Parse error:` of its type.
+fn sql_error(e: &crate::error::DbError) -> String {
+    match e {
+        crate::error::DbError::ParseError(message) => format!("SQL parse error: {message}"),
+        other => format!("SQL parse error: {other}"),
+    }
+}
+
 /// Execute a SQL query by translating to SDBQL and running it
 pub async fn execute_sql_handler(
     State(state): State<AppState>,
@@ -55,7 +90,7 @@ pub async fn execute_sql_handler(
                 Json(SqlResponse {
                     result: Value::Null,
                     sdbql: None,
-                    error: Some(format!("SQL parse error: {}", e)),
+                    error: Some(sql_error(&e)),
                 }),
             ));
         }
@@ -119,7 +154,19 @@ pub async fn execute_sql_handler(
     };
     let storage = state.storage.clone();
     let replication_log = state.replication_log.clone();
-    let bind_vars = request.bind_vars;
+    let bind_vars = match sql_bind_vars(request.bind_vars) {
+        Ok(b) => b,
+        Err(error) => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(SqlResponse {
+                    result: Value::Null,
+                    sdbql: Some(sdbql),
+                    error: Some(error),
+                }),
+            ))
+        }
+    };
     // `/sql` is a Read route: the principal is what stops a viewer from
     // reaching the write-side query paths (auto-index creation).
     let principal =
@@ -205,7 +252,7 @@ pub async fn translate_sql_handler(
             Json(SqlResponse {
                 result: Value::Null,
                 sdbql: None,
-                error: Some(format!("SQL parse error: {}", e)),
+                error: Some(sql_error(&e)),
             }),
         )),
     }
@@ -218,13 +265,26 @@ mod tests {
     #[test]
     fn test_sql_translate() {
         let result = translate_sql_to_sdbql("SELECT * FROM users").unwrap();
-        assert!(result.contains("FOR doc IN users"));
-        assert!(result.contains("RETURN doc"));
+        assert!(result.contains("FOR u IN users"));
+        assert!(result.contains("RETURN u"));
     }
 
     #[test]
     fn test_sql_with_where() {
         let result = translate_sql_to_sdbql("SELECT * FROM users WHERE age > 18").unwrap();
-        assert!(result.contains("FILTER doc.age > 18"));
+        assert!(result.contains("FILTER u.age > 18"));
+    }
+
+    #[test]
+    fn parameters_by_name_number_or_position() {
+        let named = sql_bind_vars(serde_json::json!({"min": 1, "$2": 2, ":x": 3})).unwrap();
+        assert_eq!(named["min"], 1);
+        assert_eq!(named["p2"], 2);
+        assert_eq!(named["x"], 3);
+        let positional = sql_bind_vars(serde_json::json!([5, "a"])).unwrap();
+        assert_eq!(positional["p1"], 5);
+        assert_eq!(positional["p2"], "a");
+        assert!(sql_bind_vars(Value::Null).unwrap().is_empty());
+        assert!(sql_bind_vars(serde_json::json!("x")).is_err());
     }
 }

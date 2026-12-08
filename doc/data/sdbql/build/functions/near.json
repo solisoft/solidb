@@ -1,0 +1,153 @@
+{
+ "name": "NEAR",
+ "slug": "near",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": "2.4.0",
+ "summary": "Returns the documents of a collection whose geo-indexed field lies within radius metres of a point, nearest first.",
+ "summary_html": "Returns the documents of a collection whose geo-indexed field lies within <code>radius</code> metres of a point, nearest first.",
+ "signatures": [
+  {
+   "text": "NEAR(collection, center, radius, field)",
+   "html": "<span class=\"sg-fn\">NEAR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"center\">center</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"radius\">radius</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"field\">field</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The collection's name, as a string."
+  },
+  {
+   "name": "center",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The point to search around: <code>{lat, lon}</code>, a GeoJSON Point, or <code>[lon, lat]</code>."
+  },
+  {
+   "name": "radius",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The radius in metres. Inclusive."
+  },
+  {
+   "name": "field",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The field the geo index is on, such as <code>\"location\"</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The documents within the radius, nearest first. Empty when none is."
+ },
+ "description_html": "<p>Reads the geo index on <code>field</code> of <code>collection</code> and returns the documents whose point is at most <code>radius</code> metres from <code>center</code>, as an array of whole documents. The nearest comes first; two at the same distance come in <code>_key</code> order. A point exactly at <code>radius</code> is included.</p>\n<p>It is meant as the source of a <code>FOR</code>: <code>FOR s IN NEAR(\"stores\", here, 50000, \"location\")</code>. A <code>FILTER</code> after it narrows the list, and a <code>LIMIT</code> with no <code>SORT</code> keeps the nearest ones. <code>EXPLAIN</code> reports the read as <code>geo_near</code> with the index name.</p>\n<p>The documents do not carry their distance: compute it with <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> in the <code>RETURN</code> when you need it. <code>NEAR</code> is the radius search that always uses the index; see <a href=\"/docs/indexes\">Indexes</a> for creating one.</p>",
+ "notes_html": "<ul><li>The collection needs a geo index on <code>field</code>; without one the query fails with <code>NEAR: no geo index on field 'location' of collection 'customers'</code>. An unknown collection fails with its name as the message.</li><li><code>center</code> is a <code>{lat, lon}</code> object (also <code>latitude</code>, <code>lng</code>, <code>longitude</code>), a GeoJSON Point, or a bare pair read <strong><code>[lon, lat]</code></strong>. A pair written latitude first is a valid point elsewhere on Earth: the answer is wrong or empty, with no error. A centre that is <code>null</code> or out of range fails the query.</li><li>The stored field is read the way the geo index reads it: a <code>{lat, lon}</code> object, a GeoJSON Point, or a bare array taken as <strong><code>[lat, lon]</code></strong>, the opposite of the centre. A stored value that is not a point is skipped.</li><li><code>radius</code> must be a number of metres, zero or more (<code>NEAR: radius must be a non-negative number of meters</code>). There is no limit argument: use <a href=\"/docs/sdbql/limit\">LIMIT</a>.</li><li>Row policies apply: documents the caller may not read are left out.</li><li>ArangoDB's old <code>NEAR(coll, lat, lon, limit, distanceName)</code> has a different shape: no radius, a result count, and the distance written into each document.</li></ul>",
+ "examples": [
+  {
+   "title": "Stores within 500 km of Paris",
+   "text_html": "",
+   "query": "FOR s IN NEAR(\"stores\", {lat: 48.8566, lon: 2.3522}, 500000, \"location\")\n  RETURN s.name",
+   "bind": [],
+   "result": "[\"Paris Marais\", \"Lyon Bellecour\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "The two nearest, with their distance",
+   "text_html": "<p>A <code>LIMIT</code> with no <code>SORT</code> keeps the nearest. The distance comes from <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a>.</p>",
+   "query": "LET here = {lat: 48.5734, lon: 7.7521}\nFOR s IN NEAR(\"stores\", here, 2000000, \"location\")\n  LIMIT 2\n  RETURN { store: s.name, km: ROUND(GEO_DISTANCE(s.location, here) / 1000) }",
+   "bind": [],
+   "result": "[\n  {\"km\": 383.0, \"store\": \"Lyon Bellecour\"},\n  {\"km\": 397.0, \"store\": \"Paris Marais\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A filter on the result",
+   "text_html": "<p>Stores within 2,000 km of Paris that are not in France.</p>",
+   "query": "FOR s IN NEAR(\"stores\", GEO_POINT(48.8566, 2.3522), 2000000, \"location\")\n  FILTER s.country != \"FR\"\n  RETURN s.name",
+   "bind": [],
+   "result": "[\"Berlin Mitte\", \"Madrid Centro\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A bare pair is longitude first",
+   "text_html": "<p><code>[48.8566, 2.3522]</code> is read as longitude 48.86, latitude 2.35: a point near the Horn of Africa, with no store within 900 km.</p>",
+   "query": "RETURN {\n  lon_lat: (FOR s IN NEAR(\"stores\", [2.3522, 48.8566], 900000, \"location\") RETURN s.name),\n  lat_lon: (FOR s IN NEAR(\"stores\", [48.8566, 2.3522], 900000, \"location\") RETURN s.name)\n}",
+   "bind": [],
+   "result": "{\n  \"lat_lon\": [],\n  \"lon_lat\": [\"Paris Marais\", \"Lyon Bellecour\", \"Berlin Mitte\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "No geo index on the field",
+   "text_html": "",
+   "query": "RETURN NEAR(\"customers\", {lat: 48.8566, lon: 2.3522}, 5000, \"location\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: NEAR: no geo index on field 'location' of collection 'customers'",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  },
+  {
+   "name": "DISTANCE",
+   "href": "/docs/sdbql/functions/distance",
+   "summary": "Returns the distance in metres between two points given as four numbers, latitude first.",
+   "summary_html": "Returns the distance in metres between two points given as four numbers, latitude first."
+  },
+  {
+   "name": "GEO_IN_RANGE",
+   "href": "/docs/sdbql/functions/geo_in_range",
+   "summary": "Tells whether a point lies between low and high metres from an origin.",
+   "summary_html": "Tells whether a point lies between <code>low</code> and <code>high</code> metres from an origin."
+  },
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  }
+ ],
+ "prev": {
+  "name": "H3_NEIGHBORS",
+  "href": "/docs/sdbql/functions/h3_neighbors"
+ },
+ "next": null
+}

@@ -1,0 +1,64 @@
+name = "IS_NULL"
+category = "type"
+signature = "IS_NULL(value)"
+summary = "Returns true when the value is null, which includes a field the document does not have."
+see_also = ["IS_EMPTY", "IS_BLANK", "COALESCE", "HAS", "TYPENAME"]
+
+description = '''
+Returns `true` for `null` and `false` for every other value. `false`, `0`, `""`, `[]` and `{}` are values, not `null`.
+
+Reading a field a document does not have gives `null`, so `IS_NULL(doc.field)` is also `true` for a missing field. When you need to know whether the field is there at all, ask [[HAS]].
+
+`IS_NULL(x)` and `x == null` answer the same thing; use whichever reads better. To treat empty text, empty arrays or blank text as missing too, use [[IS_EMPTY]] or [[IS_BLANK]].
+'''
+
+notes = '''
+- Exactly one argument: `IS_NULL()` fails with `IS_NULL requires 1 argument(s)`.
+- To replace a `null` with a value rather than test for it, use [[COALESCE]] or the `??` operator ([[operators]]).
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test."
+
+[returns]
+type = "bool"
+desc = "`true` when `value` is `null`, `false` otherwise."
+
+[[examples]]
+title = "Only null is null"
+query = '''
+RETURN [IS_NULL(null), IS_NULL(false), IS_NULL(0), IS_NULL(""), IS_NULL([])]
+'''
+result = '''
+[true, false, false, false, false]
+'''
+
+[[examples]]
+title = "Customers without a phone number"
+query = '''
+FOR c IN customers
+  FILTER IS_NULL(c.phone)
+  RETURN c.name
+'''
+result = '''
+["Dmitri Petrov"]
+'''
+
+[[examples]]
+title = "A stored null and a missing field"
+text = "Dmitri's document holds `phone: null`; no customer has a `fax` field. `IS_NULL` cannot tell them apart; [[HAS]] can."
+query = '''
+FOR c IN customers
+  FILTER c._key == "dmitri"
+  RETURN {
+    phone: IS_NULL(c.phone), has_phone: HAS(c, "phone"),
+    fax: IS_NULL(c.fax), has_fax: HAS(c, "fax")
+  }
+'''
+result = '''
+[
+  {"fax": true, "has_fax": false, "has_phone": true, "phone": true}
+]
+'''

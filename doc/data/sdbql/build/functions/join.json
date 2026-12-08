@@ -1,0 +1,136 @@
+{
+ "name": "JOIN",
+ "slug": "join",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Joins the members of an array into one text, with a separator between them.",
+ "summary_html": "Joins the members of an array into one text, with a separator between them.",
+ "signatures": [
+  {
+   "text": "JOIN(array, separator?)",
+   "html": "<span class=\"sg-fn\">JOIN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"separator\">separator</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The values to join, in order."
+  },
+  {
+   "name": "separator",
+   "type": "string",
+   "optional": true,
+   "default": "\",\"",
+   "desc_html": "What to write between two members."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The joined text. <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Writes each member of <code>array</code> as text and joins them with <code>separator</code> between one member and the next: a comma when <code>separator</code> is left out. An empty array gives an empty string.</p>\n<p>Every member keeps its place. A <code>null</code> member adds no text but its separators stay, so <code>JOIN([\"a\", null, \"c\"], \"-\")</code> is <code>\"a--c\"</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/concat_separator\"><code>CONCAT_SEPARATOR</code></a> leaves <code>null</code> members out instead, and also takes separate values. <code>JOIN</code> is the opposite of <a class=\"ref\" href=\"/docs/sdbql/functions/split\"><code>SPLIT</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> gives <code>null</code>. Any other value that is not an array fails the query.</li><li>A <code>separator</code> that is not text, such as a number or <code>null</code>, is ignored: the comma is used.</li><li>Numbers and booleans are written as a query result shows them, a float with no fractional part without one. An object, or an array inside the array, is written as JSON.</li><li>This function joins text. To combine the documents of two collections, see <a href=\"/docs/sdbql/joins\">Joins</a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Join words with a comma and a space",
+   "text_html": "",
+   "query": "RETURN JOIN([\"red\", \"green\", \"blue\"], \", \")",
+   "bind": [],
+   "result": "\"red, green, blue\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The tags of each book on one line",
+   "text_html": "",
+   "query": "FOR b IN books\n  SORT b.title\n  LIMIT 3\n  RETURN { title: b.title, tags: JOIN(b.tags, \", \") }",
+   "bind": [],
+   "result": "[\n  {\"tags\": \"classic, magic, coming of age\", \"title\": \"A Wizard of Earthsea\"},\n  {\"tags\": \"astronomy, classic\", \"title\": \"Cosmos\"},\n  {\"tags\": \"classic, desert, politics\", \"title\": \"Dune\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The default separator, and what a null member leaves",
+   "text_html": "<p>The third call is <a class=\"ref\" href=\"/docs/sdbql/functions/concat_separator\"><code>CONCAT_SEPARATOR</code></a> on the same array: it leaves the <code>null</code> out.</p>",
+   "query": "RETURN [\n  JOIN([\"a\", \"b\", \"c\"]),\n  JOIN([\"a\", null, \"c\"]),\n  CONCAT_SEPARATOR(\",\", [\"a\", null, \"c\"])\n]",
+   "bind": [],
+   "result": "[\"a,b,c\", \"a,,c\", \"a,c\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An empty array and a missing one",
+   "text_html": "<p>Dmitri's <code>tags</code> is an empty array, Farid's is <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"dmitri\", \"farid\"]\n  SORT c._key\n  RETURN { name: c.name, tags: JOIN(c.tags, \", \") }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Dmitri Petrov\", \"tags\": \"\"},\n  {\"name\": \"Farid Haddad\", \"tags\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Text is not an array",
+   "text_html": "",
+   "query": "RETURN JOIN(\"a,b,c\", \",\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: JOIN requires an array as first argument",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SPLIT",
+   "href": "/docs/sdbql/functions/split",
+   "summary": "Cuts text at every occurrence of a separator and returns the parts as an array.",
+   "summary_html": "Cuts text at every occurrence of a separator and returns the parts as an array."
+  },
+  {
+   "name": "CONCAT_SEPARATOR",
+   "href": "/docs/sdbql/functions/concat_separator",
+   "summary": "Joins values into one text with a separator between them, leaving out null.",
+   "summary_html": "Joins values into one text with a separator between them, leaving out <code>null</code>."
+  },
+  {
+   "name": "CONCAT",
+   "href": "/docs/sdbql/functions/concat",
+   "summary": "Joins any number of values into one text, end to end.",
+   "summary_html": "Joins any number of values into one text, end to end."
+  },
+  {
+   "name": "REVERSE",
+   "href": "/docs/sdbql/functions/reverse",
+   "summary": "Returns a text with its characters in reverse order, or an array with its members in reverse order.",
+   "summary_html": "Returns a text with its characters in reverse order, or an array with its members in reverse order."
+  }
+ ],
+ "prev": {
+  "name": "HUMAN_BYTES",
+  "href": "/docs/sdbql/functions/human_bytes"
+ },
+ "next": {
+  "name": "KEBAB_CASE",
+  "href": "/docs/sdbql/functions/kebab_case"
+ }
+}

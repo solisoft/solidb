@@ -1,0 +1,106 @@
+name = "IS_SAME_COLLECTION"
+category = "object"
+signature = "IS_SAME_COLLECTION(a, b)"
+summary = "Tells whether two document ids, or two documents, name the same collection."
+see_also = ["PARSE_COLLECTION", "PARSE_IDENTIFIER", "DOCUMENT", "IS_KEY"]
+
+description = '''
+Takes the text before the first `/` of each argument and returns `true` when the two are equal. An argument is an id such as `"customers/ada"`, or a document, whose `_id` is read. Text with no `/` is taken whole, so a collection name works too: `IS_SAME_COLLECTION("books", ref)` asks whether `ref` points into `books`.
+
+Nothing is looked up: the collections and the documents do not have to exist.
+
+Compare like with like. The `_id` stored on a document has the database in front, `"bookshop:customers/ada"`, and the prefix is part of what is compared. Two documents of one collection match, and so do two short ids, such as the `_from` and `_to` of an edge. A document against a short id never does: `"bookshop:customers"` is not `"customers"`.
+'''
+
+notes = '''
+- An argument that is neither text nor a document with a `_id` string (`null`, a number, an array, an object without `_id`) makes the answer `false`. It is never `null`, and there is no error.
+- The comparison is exact and case-sensitive: `"customers"` and `"Customers"` are two collections.
+- Two strings with no `/` are compared whole, so `IS_SAME_COLLECTION("ada", "ada")` is `true`.
+- To compare a document with a short id, compare the bare names: `LAST(SPLIT(PARSE_COLLECTION(doc), ":")) == PARSE_COLLECTION(id)`.
+'''
+
+[[params]]
+name = "a"
+type = "string | object"
+desc = "A document id, a collection name, or a document."
+
+[[params]]
+name = "b"
+type = "string | object"
+desc = "The id, name or document to compare with."
+
+[returns]
+type = "boolean"
+desc = "`true` when both name the same collection, `false` otherwise and when either is not an id or a document. Never `null`."
+
+[[examples]]
+title = "Two short ids"
+query = '''
+RETURN [
+  IS_SAME_COLLECTION("customers/ada", "customers/ben"),
+  IS_SAME_COLLECTION("customers/ada", "books/dune")
+]
+'''
+result = '''
+[true, false]
+'''
+
+[[examples]]
+title = "Does a reference point into a given collection"
+text = "A collection name on one side, the reference stored on each price on the other."
+query = '''
+FOR p IN prices
+  SORT p._key
+  RETURN { price: p._key, points_to_books: IS_SAME_COLLECTION("books", p.book) }
+'''
+result = '''
+[
+  {"points_to_books": true, "price": "dune"},
+  {"points_to_books": true, "price": "hobbit"},
+  {"points_to_books": true, "price": "sapiens"}
+]
+'''
+
+[[examples]]
+title = "Two documents"
+query = '''
+RETURN {
+  two_customers: IS_SAME_COLLECTION(DOCUMENT("customers/ada"), DOCUMENT("customers/ben")),
+  customer_and_book: IS_SAME_COLLECTION(DOCUMENT("customers/ada"), DOCUMENT("books/dune"))
+}
+'''
+result = '''
+{"customer_and_book": false, "two_customers": true}
+'''
+
+[[examples]]
+title = "A document against a short id never matches"
+text = "The document's `_id` starts with the database, the short id does not."
+query = '''
+LET ada = DOCUMENT("customers/ada")
+RETURN {
+  id: ada._id,
+  document_and_short_id: IS_SAME_COLLECTION(ada, "customers/ben"),
+  two_short_ids: IS_SAME_COLLECTION(CONCAT("customers/", ada._key), "customers/ben")
+}
+'''
+result = '''
+{
+  "document_and_short_id": false,
+  "id": "bookshop:customers/ada",
+  "two_short_ids": true
+}
+'''
+
+[[examples]]
+title = "Values that are not ids"
+query = '''
+RETURN [
+  IS_SAME_COLLECTION(null, "customers/ada"),
+  IS_SAME_COLLECTION(42, 42),
+  IS_SAME_COLLECTION({ name: "x" }, { name: "y" })
+]
+'''
+result = '''
+[false, false, false]
+'''

@@ -1,0 +1,116 @@
+{
+ "name": "DATE_NOW",
+ "slug": "date_now",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the current time as a Unix timestamp in milliseconds.",
+ "summary_html": "Returns the current time as a Unix timestamp in milliseconds.",
+ "signatures": [
+  {
+   "text": "DATE_NOW()",
+   "html": "<span class=\"sg-fn\">DATE_NOW</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "NOW"
+ ],
+ "params": [],
+ "returns": {
+  "type": "number",
+  "desc_html": "Milliseconds since 1 January 1970 UTC, as a whole number. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns the number of milliseconds since 1 January 1970 UTC, read from the server's clock when the function is called. It takes no argument and does not depend on any time zone.</p>\n<p>Every date function accepts this number as a date, so it goes straight into <a class=\"ref\" href=\"/docs/sdbql/functions/date_add\"><code>DATE_ADD</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/date_diff\"><code>DATE_DIFF</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a>. Use <a class=\"ref\" href=\"/docs/sdbql/functions/now_iso\"><code>NOW_ISO</code></a> instead when you want the current time as text, to store it next to dates written in ISO 8601 or to compare it with them.</p>",
+ "notes_html": "<ul><li>The clock is read at each call, not once per query: two calls in the same query can return different numbers, and a call inside a <code>FOR</code> runs once per row. Put the value in a variable with <a href=\"/docs/sdbql/let\">LET</a> when every row must see the same instant.</li><li>The result is a number. Compared with a date stored as text it is never equal, and <code>&lt;</code> or <code>&gt;</code> do not compare instants: convert the stored date with <a class=\"ref\" href=\"/docs/sdbql/functions/date_timestamp\"><code>DATE_TIMESTAMP</code></a>, or use <a class=\"ref\" href=\"/docs/sdbql/functions/now_iso\"><code>NOW_ISO</code></a>.</li><li>Arguments are ignored, not refused: <code>DATE_NOW(\"Europe/Paris\")</code> returns the same number.</li><li>Over the HTTP API, a read-only query sent again with the same text and bind variables is answered from the query cache, clock included: <code>RETURN DATE_NOW()</code> sent twice returns the same value, the second time with <code>\"cached\": true</code>. An answer stays in the cache for up to a minute. Send <code>\"cache\": false</code> with a query that must read the clock each time.</li><li>The time is that of the server's system clock, which can be adjusted: two calls are not guaranteed to increase.</li></ul>",
+ "examples": [
+  {
+   "title": "The current time",
+   "text_html": "",
+   "query": "RETURN DATE_NOW()",
+   "bind": [],
+   "result": "1796505356133",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders placed more than 30 days ago",
+   "text_html": "<p>The orders of the sample shop date from 2024, so all ten are counted whenever the query runs.</p>",
+   "query": "LET cutoff = DATE_NOW() - DURATION(\"30d\")\nFOR o IN orders\n  FILTER DATE_TIMESTAMP(o.placed_at) < cutoff\n  COLLECT WITH COUNT INTO n\n  RETURN n",
+   "bind": [],
+   "result": "[10]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "One instant for the whole query",
+   "text_html": "<p><code>now</code> is read once. The deadline is two days after it, as a date in ISO 8601.</p>",
+   "query": "LET now = DATE_NOW()\nRETURN { started: now, deadline: DATE_ADD(now, 2, \"days\") }",
+   "bind": [],
+   "result": "{\"deadline\": \"2026-12-07T21:15:56.134Z\", \"started\": 1796505356134}",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number, under both names",
+   "text_html": "",
+   "query": "RETURN [TYPENAME(DATE_NOW()), TYPENAME(NOW()), DATE_NOW() > DATE_TIMESTAMP(\"2024-12-06\")]",
+   "bind": [],
+   "result": "[\"number\", \"number\", true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "NOW_ISO",
+   "href": "/docs/sdbql/functions/now_iso",
+   "summary": "Returns the current time as ISO 8601 text, in UTC with milliseconds.",
+   "summary_html": "Returns the current time as ISO 8601 text, in UTC with milliseconds."
+  },
+  {
+   "name": "DATE_TIMESTAMP",
+   "href": "/docs/sdbql/functions/date_timestamp",
+   "summary": "Returns a date as a Unix timestamp: the number of milliseconds since 1 January 1970 UTC.",
+   "summary_html": "Returns a date as a Unix timestamp: the number of milliseconds since 1 January 1970 UTC."
+  },
+  {
+   "name": "DATE_ISO8601",
+   "href": "/docs/sdbql/functions/date_iso8601",
+   "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+   "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  },
+  {
+   "name": "HUMAN_TIME",
+   "href": "/docs/sdbql/functions/human_time",
+   "summary": "Returns how long ago a date was, or how far ahead it is, as a phrase such as 5 minutes ago or il y a 5 minutes.",
+   "summary_html": "Returns how long ago a date was, or how far ahead it is, as a phrase such as <code>5 minutes ago</code> or <code>il y a 5 minutes</code>."
+  }
+ ],
+ "prev": {
+  "name": "DATE_MONTH",
+  "href": "/docs/sdbql/functions/date_month"
+ },
+ "next": {
+  "name": "DATE_OVERLAPS",
+  "href": "/docs/sdbql/functions/date_overlaps"
+ }
+}

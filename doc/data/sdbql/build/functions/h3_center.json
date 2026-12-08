@@ -1,0 +1,122 @@
+{
+ "name": "H3_CENTER",
+ "slug": "h3_center",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the centre of an H3 cell as a GeoJSON Point.",
+ "summary_html": "Returns the centre of an H3 cell as a GeoJSON Point.",
+ "signatures": [
+  {
+   "text": "H3_CENTER(cell)",
+   "html": "<span class=\"sg-fn\">H3_CENTER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"cell\">cell</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "cell",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An H3 cell, as <a class=\"ref\" href=\"/docs/sdbql/functions/h3_cell\"><code>H3_CELL</code></a> returns it."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "A GeoJSON Point. <code>null</code> when <code>cell</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the centre of <code>cell</code> as a GeoJSON Point, <code>{type: \"Point\", coordinates: [lon, lat]}</code>. Every <code>GEO_*</code> function takes it as a point, and so does <a class=\"ref\" href=\"/docs/sdbql/functions/h3_cell\"><code>H3_CELL</code></a>: the centre of a cell lies in that cell, so <code>H3_CELL(H3_CENTER(c), r)</code> gives <code>c</code> back when <code>r</code> is the resolution of <code>c</code>.</p>\n<p>Use it to put one marker per cell on a map after counting by cell, or to measure from a cell rather than from each of its documents.</p>\n<p><code>cell</code> is written as <a class=\"ref\" href=\"/docs/sdbql/functions/h3_cell\"><code>H3_CELL</code></a> writes it. Upper case and surrounding spaces are accepted.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>Text that is not a cell fails the query with <code>H3_CENTER: 'abc' is not an H3 cell (15 hexadecimal digits, as H3_CELL writes)</code>; a number or any other type with <code>H3_CENTER: an H3 cell is text, as H3_CELL writes it</code>.</li><li>The centre is the one H3 defines, not the planar centre of mass that <a class=\"ref\" href=\"/docs/sdbql/functions/geo_centroid\"><code>GEO_CENTROID</code></a> computes from <a class=\"ref\" href=\"/docs/sdbql/functions/h3_boundary\"><code>H3_BOUNDARY</code></a>; the two differ by a small fraction of the cell: 0.1 m for the resolution 7 cell <code>871fb4662ffffff</code>, 20 km for the resolution 0 pentagon <code>8009fffffffffff</code>.</li><li>A point and the centre of its cell are up to about one side of the cell apart: 79 m for the centre of Paris at resolution 9, where sides are 181 m.</li></ul>",
+ "examples": [
+  {
+   "title": "The centre of a cell in central Paris",
+   "text_html": "",
+   "query": "RETURN H3_CENTER(\"871fb4662ffffff\")",
+   "bind": [],
+   "result": "{\"coordinates\": [2.358971483299521, 48.85999060453497], \"type\": \"Point\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The centre lies in its own cell",
+   "text_html": "",
+   "query": "LET cell = H3_CELL([2.3522, 48.8566], 9)\nRETURN {\n  same_cell: H3_CELL(H3_CENTER(cell), 9) == cell,\n  metres_from_point: ROUND(GEO_DISTANCE(H3_CENTER(cell), [2.3522, 48.8566]))\n}",
+   "bind": [],
+   "result": "{\"metres_from_point\": 79.0, \"same_cell\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "How far each store is from the centre of its cell",
+   "text_html": "<p>At resolution 7, sides are about 1.3 km.</p>",
+   "query": "FOR s IN stores\n  LET cell = H3_CELL(s.location, 7)\n  SORT s.city\n  RETURN { city: s.city, metres: ROUND(GEO_DISTANCE(H3_CENTER(cell), s.location)) }",
+   "bind": [],
+   "result": "[\n  {\"city\": \"Berlin\", \"metres\": 308.0},\n  {\"city\": \"Lyon\", \"metres\": 691.0},\n  {\"city\": \"Madrid\", \"metres\": 453.0},\n  {\"city\": \"Paris\", \"metres\": 252.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A number is not a cell",
+   "text_html": "",
+   "query": "RETURN H3_CENTER(42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: H3_CENTER: an H3 cell is text, as H3_CELL writes it",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "H3_BOUNDARY",
+   "href": "/docs/sdbql/functions/h3_boundary",
+   "summary": "Returns the outline of an H3 cell as GeoJSON: a Polygon, or a MultiPolygon for a cell cut by the antimeridian.",
+   "summary_html": "Returns the outline of an H3 cell as GeoJSON: a Polygon, or a MultiPolygon for a cell cut by the antimeridian."
+  },
+  {
+   "name": "H3_CELL",
+   "href": "/docs/sdbql/functions/h3_cell",
+   "summary": "Returns the H3 cell, a hexagon of Uber's global grid, that a point falls in at a given resolution.",
+   "summary_html": "Returns the H3 cell, a hexagon of Uber's global grid, that a point falls in at a given resolution."
+  },
+  {
+   "name": "H3_NEIGHBORS",
+   "href": "/docs/sdbql/functions/h3_neighbors",
+   "summary": "Returns an H3 cell and every cell at most k steps away from it, the nearest first.",
+   "summary_html": "Returns an H3 cell and every cell at most <code>k</code> steps away from it, the nearest first."
+  },
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  },
+  {
+   "name": "GEO_CENTROID",
+   "href": "/docs/sdbql/functions/geo_centroid",
+   "summary": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points.",
+   "summary_html": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points."
+  }
+ ],
+ "prev": {
+  "name": "H3_CELL",
+  "href": "/docs/sdbql/functions/h3_cell"
+ },
+ "next": {
+  "name": "H3_NEIGHBORS",
+  "href": "/docs/sdbql/functions/h3_neighbors"
+ }
+}

@@ -1,0 +1,90 @@
+name = "MERGE_PATCH"
+category = "json"
+signature = "MERGE_PATCH(document, patch)"
+summary = "Applies an RFC 7386 merge patch: objects merge key by key, and a `null` in the patch removes the key."
+since = "3.3.0"
+see_also = ["JSON_PATCH", "MERGE", "MERGE_RECURSIVE", "DEEP_MERGE", "UNSET"]
+
+description = '''
+Returns `document` with `patch` merged into it. For each key of `patch`: a `null` removes the key from the document, an object is merged into the object already there, level by level, and any other value (text, number, array) replaces what was there.
+
+The `null` rule is what sets it apart from [[MERGE]] and [[MERGE_RECURSIVE]], which keep a key whose new value is `null`: with `MERGE_PATCH`, a partial update sent by a client can delete fields as well as set them. Arrays are never merged: an array in the patch replaces the whole array.
+
+When `patch` is not an object (an array, a string, `null`), it replaces the whole document, as the RFC says. When `document` is not an object, it is treated as an empty one. For changes that need array positions or a `test`, use [[JSON_PATCH]].
+'''
+
+notes = '''
+- `MERGE_PATCH(doc, null)` is `null`: a `null` patch replaces the document.
+- A `null` in the patch for a key the document does not have does nothing, and the `null` is not written: `MERGE_PATCH(null, {a: 1, b: null})` is `{"a": 1}`.
+- An empty patch `{}` returns the document unchanged.
+- An object in the patch over a value that is not an object replaces it, with its `null` members dropped.
+- Nesting deeper than the executor's limit fails the query with a "too deep" error.
+'''
+
+[[params]]
+name = "document"
+type = "any"
+desc = "The value to patch, usually an object."
+
+[[params]]
+name = "patch"
+type = "any"
+desc = "The merge patch. An object merges; anything else replaces `document`."
+
+[returns]
+type = "any"
+desc = "The merged value."
+
+[[examples]]
+title = "Change one key, remove another"
+query = '''
+RETURN MERGE_PATCH({ a: "b", c: { d: "e", f: "g" } }, { a: "z", c: { f: null } })
+'''
+result = '''
+{"a": "z", "c": {"d": "e"}}
+'''
+
+[[examples]]
+title = "A partial update from a form"
+text = "Farid adds an e-mail, clears his phone and gets a tag. Applied to three fields of the stored document."
+query = '''
+FOR c IN customers
+  FILTER c._key == "farid"
+  RETURN MERGE_PATCH(KEEP(c, "name", "email", "phone", "tags"), @changes)
+'''
+bind = '{"changes": {"email": "farid@example.com", "phone": null, "tags": ["new"]}}'
+result = '''
+[
+  {"email": "farid@example.com", "name": "Farid Haddad", "tags": ["new"]}
+]
+'''
+
+[[examples]]
+title = "Arrays are replaced, not merged"
+query = '''
+RETURN MERGE_PATCH({ tags: ["vip", "newsletter"], tier: "gold" }, { tags: ["student"] })
+'''
+result = '''
+{"tags": ["student"], "tier": "gold"}
+'''
+
+[[examples]]
+title = "null removes, MERGE keeps it"
+query = '''
+RETURN {
+  merge_patch: MERGE_PATCH({ a: 1, b: 2 }, { b: null }),
+  merge: MERGE({ a: 1, b: 2 }, { b: null })
+}
+'''
+result = '''
+{"merge": {"a": 1, "b": null}, "merge_patch": {"a": 1}}
+'''
+
+[[examples]]
+title = "A patch that is not an object replaces the document"
+query = '''
+RETURN [MERGE_PATCH({ a: 1 }, [1, 2]), MERGE_PATCH({ a: 1 }, "x"), MERGE_PATCH({ a: 1 }, null)]
+'''
+result = '''
+[[1, 2], "x", null]
+'''

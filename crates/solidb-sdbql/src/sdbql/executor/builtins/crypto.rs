@@ -1,6 +1,6 @@
 //! Cryptographic and encoding functions for SDBQL.
 //!
-//! MD5, SHA1, SHA256, CRC32, FNV64, BASE64, ARGON2, HMAC, etc.
+//! MD5, SHA1, SHA256, CRC32, FNV64, BASE64, ARGON2, BCRYPT_VERIFY, HMAC, etc.
 //!
 //! As in AQL, a null input gives null and any other non-string input is
 //! hashed or encoded in its string form (numbers, booleans; arrays and
@@ -122,6 +122,24 @@ fn argon2_admit(name: &str) -> DbResult<Argon2Slot<'static>> {
     argon2_slot(name)
 }
 
+/// The highest cost `BCRYPT_VERIFY` accepts from a stored hash: each step
+/// doubles the work, 14 is about a second, and the hash is caller-supplied
+/// (cost 31 would never end).
+const BCRYPT_MAX_COST: u32 = 14;
+/// The lowest cost bcrypt has.
+const BCRYPT_MIN_COST: u32 = 4;
+
+/// Admission for one bcrypt call: Argon2's budget and slots, shared, with
+/// errors that do not name Argon2.
+fn bcrypt_admit(name: &str) -> DbResult<Argon2Slot<'static>> {
+    argon2_admit(name).map_err(|e| match e {
+        DbError::ExecutionError(text) => {
+            DbError::ExecutionError(text.replace("Argon2", "password hashing"))
+        }
+        other => other,
+    })
+}
+
 /// Uppercase hex without leading zeros, as AQL prints `CRC32` / `FNV64`.
 fn hex_upper(n: u64) -> String {
     format!("{:X}", n)
@@ -213,6 +231,7 @@ fn sha1(data: &[u8]) -> [u8; 20] {
 /// Evaluate crypto/encoding functions
 pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
     match name {
+        "UUIDV5" => uuid_v5(args).map(Some),
         "MD5" => {
             check_args(name, args, 1)?;
             let Some(input) = input_text(&args[0]) else {
@@ -391,6 +410,62 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             let result = mac.finalize();
             Ok(Some(Value::String(hex::encode(result.into_bytes()))))
         }
+        "HMAC_SHA512" => {
+            if args.len() != 2 {
+                return Err(DbError::ExecutionError(
+                    "HMAC_SHA512 requires 2 arguments: key, message".to_string(),
+                ));
+            }
+            let (Some(key), Some(message)) = (input_text(&args[0]), input_text(&args[1])) else {
+                return Ok(Some(Value::Null));
+            };
+            use hmac::{Hmac, Mac};
+            use sha2::Sha512;
+            let mut mac = Hmac::<Sha512>::new_from_slice(key.as_bytes())
+                .map_err(|_| DbError::ExecutionError("HMAC_SHA512: invalid key".to_string()))?;
+            mac.update(message.as_bytes());
+            Ok(Some(Value::String(hex::encode(
+                mac.finalize().into_bytes(),
+            ))))
+        }
+        // BCRYPT_VERIFY(hash, password): whether the password is the one a
+        // bcrypt hash (`$2a$`, `$2b$`, `$2x$`, `$2y$`) was made from — for
+        // accounts that come from a system that hashed with bcrypt. There
+        // is no BCRYPT_HASH: new hashes are ARGON2_HASH's.
+        "BCRYPT_VERIFY" => {
+            if args.len() != 2 {
+                return Err(DbError::ExecutionError(
+                    "BCRYPT_VERIFY requires 2 arguments: hash, password".to_string(),
+                ));
+            }
+            let (Some(hash), Some(password)) = (input_text(&args[0]), input_text(&args[1])) else {
+                return Ok(Some(Value::Null));
+            };
+            let invalid =
+                || DbError::ExecutionError("BCRYPT_VERIFY: invalid hash format".to_string());
+            // `$2b$12$` then 53 characters: 60 in all, the cost on two
+            // digits and 4 at least. A hash that is not one is said to be
+            // so; it is not a wrong password.
+            let written = hash.as_bytes();
+            if written.len() != 60 || written[6] != b'$' {
+                return Err(invalid());
+            }
+            let parts: bcrypt::HashParts = hash.parse().map_err(|_| invalid())?;
+            if parts.get_cost() < BCRYPT_MIN_COST {
+                return Err(invalid());
+            }
+            if parts.get_cost() > BCRYPT_MAX_COST {
+                return Err(DbError::ExecutionError(format!(
+                    "BCRYPT_VERIFY: the cost of the hash exceeds the policy (cost <= {})",
+                    BCRYPT_MAX_COST
+                )));
+            }
+            let _slot = bcrypt_admit(name)?;
+            // As bcrypt does everywhere: only the first 72 bytes of the
+            // password count.
+            let is_valid = bcrypt::verify(password.as_bytes(), &hash).map_err(|_| invalid())?;
+            Ok(Some(Value::Bool(is_valid)))
+        }
         _ => Ok(None),
     }
 }
@@ -412,6 +487,49 @@ fn check_args(name: &str, args: &[Value], expected: usize) -> DbResult<()> {
         )));
     }
     Ok(())
+}
+
+/// `UUIDV5(namespace, name)`: the name-based UUID of RFC 9562 (SHA-1),
+/// the same for the same namespace and name on every call and every
+/// server: a key that an import can compute again. The namespace is a UUID,
+/// or one of the four the RFC names: `"dns"`, `"url"`, `"oid"`, `"x500"`.
+fn uuid_v5(args: &[Value]) -> DbResult<Value> {
+    const NAME: &str = "UUIDV5";
+    if args.len() != 2 {
+        return Err(DbError::ExecutionError(format!(
+            "{NAME} requires 2 arguments: namespace (a UUID, or \"dns\", \"url\", \"oid\", \
+             \"x500\"), name"
+        )));
+    }
+    if args[0].is_null() || args[1].is_null() {
+        return Ok(Value::Null);
+    }
+    let namespace = match &args[0] {
+        Value::String(s) => match s.to_ascii_lowercase().as_str() {
+            "dns" => uuid::Uuid::NAMESPACE_DNS,
+            "url" => uuid::Uuid::NAMESPACE_URL,
+            "oid" => uuid::Uuid::NAMESPACE_OID,
+            "x500" => uuid::Uuid::NAMESPACE_X500,
+            text => uuid::Uuid::parse_str(text).map_err(|_| {
+                DbError::ExecutionError(format!(
+                    "{NAME}: the namespace '{s}' is neither a UUID nor dns, url, oid or x500"
+                ))
+            })?,
+        },
+        _ => {
+            return Err(DbError::ExecutionError(format!(
+                "{NAME}: the namespace is a UUID as text, or \"dns\", \"url\", \"oid\", \"x500\""
+            )))
+        }
+    };
+    // Text is hashed as it is; any other value as its JSON text.
+    let name = match &args[1] {
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    Ok(Value::String(
+        uuid::Uuid::new_v5(&namespace, name.as_bytes()).to_string(),
+    ))
 }
 
 #[cfg(test)]
@@ -477,6 +595,116 @@ mod tests {
     }
 
     #[test]
+    fn hmac_sha512_known_vectors() {
+        // RFC 4231, test case 2.
+        assert_eq!(
+            call(
+                "HMAC_SHA512",
+                &[json!("Jefe"), json!("what do ya want for nothing?")]
+            ),
+            json!(
+                "164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea250554\
+                 9758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737"
+            )
+        );
+        // An empty key and an empty message are a key and a message.
+        assert_eq!(
+            call("HMAC_SHA512", &[json!(""), json!("")]),
+            json!(
+                "b936cee86c9f87aa5d3c6f2e84cb5a4239a5fe50480a6ec66b70ab5b1f4ac673\
+                 0c6c515421b327ec1d69402e53dfb49ad7381eb067b338fd7b0cb22247225d47"
+            )
+        );
+        // Numbers as their text, as the other digests read them.
+        assert_eq!(
+            call("HMAC_SHA512", &[json!(12), json!(3.5)]),
+            call("HMAC_SHA512", &[json!("12"), json!("3.5")])
+        );
+        assert_eq!(call("HMAC_SHA512", &[Value::Null, json!("m")]), Value::Null);
+        assert_eq!(call("HMAC_SHA512", &[json!("k"), Value::Null]), Value::Null);
+        assert!(evaluate("HMAC_SHA512", &[json!("k")]).is_err());
+    }
+
+    #[test]
+    fn bcrypt_verify_known_hashes() {
+        reset_query_budget();
+        // Wikipedia's example, then two of the bcrypt crate's own vectors
+        // (`$2a$` and `$2b$`).
+        for (hash, password) in [
+            (
+                "$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW",
+                "abc123xyz",
+            ),
+            (
+                "$2a$04$UuTkLRZZ6QofpDOlMz32MuuxEHA43WOemOYHPz6.SjsVsyO1tDU96",
+                "password",
+            ),
+            (
+                "$2b$04$EGdrhbKUv8Oc9vGiXX0HQOxSg445d458Muh7DAHskb6QbtCvdxcie",
+                "correctbatteryhorsestapler",
+            ),
+        ] {
+            assert_eq!(
+                call("BCRYPT_VERIFY", &[json!(hash), json!(password)]),
+                json!(true),
+                "{hash}"
+            );
+            assert_eq!(
+                call("BCRYPT_VERIFY", &[json!(hash), json!("wrong")]),
+                json!(false),
+                "{hash}"
+            );
+        }
+        assert_eq!(
+            call("BCRYPT_VERIFY", &[Value::Null, json!("pw")]),
+            Value::Null
+        );
+        assert_eq!(
+            call("BCRYPT_VERIFY", &[json!("$2b$04$x"), Value::Null]),
+            Value::Null
+        );
+    }
+
+    #[test]
+    fn bcrypt_verify_refuses_what_it_cannot_afford_or_read() {
+        reset_query_budget();
+        // Cost 15 and above: refused before any hashing (cost 31 would run
+        // for days).
+        for cost in ["15", "31"] {
+            let hash = format!("$2b${cost}$EGdrhbKUv8Oc9vGiXX0HQOxSg445d458Muh7DAHskb6QbtCvdxcie");
+            let err = evaluate("BCRYPT_VERIFY", &[json!(hash), json!("pw")]).unwrap_err();
+            assert!(err.to_string().contains("policy (cost <= 14)"), "{err}");
+        }
+        for not_a_hash in [
+            "",
+            "secret",
+            "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQ$iWh06vD8Fy27wf9npn6FXWiCX4K6pW6Ue1Bnzz07Z8A",
+            "$2b$04$tooshort",
+            // A cost below bcrypt's lowest, and one written on one digit.
+            "$2a$03$UuTkLRZZ6QofpDOlMz32MuuxEHA43WOemOYHPz6.SjsVsyO1tDU96",
+            "$2a$4$UuTkLRZZ6QofpDOlMz32MuuxEHA43WOemOYHPz6.SjsVsyO1tDU96",
+            "$2b$ab$EGdrhbKUv8Oc9vGiXX0HQOxSg445d458Muh7DAHskb6QbtCvdxcie",
+        ] {
+            let err = evaluate("BCRYPT_VERIFY", &[json!(not_a_hash), json!("pw")]).unwrap_err();
+            assert!(err.to_string().contains("invalid hash format"), "{err}");
+        }
+        assert!(evaluate("BCRYPT_VERIFY", &[json!("h")]).is_err());
+        // The budget is the one Argon2 draws on, said without naming it.
+        reset_query_budget();
+        let hash = "$2a$04$UuTkLRZZ6QofpDOlMz32MuuxEHA43WOemOYHPz6.SjsVsyO1tDU96";
+        for _ in 0..ARGON2_MAX_CALLS_PER_QUERY {
+            call("BCRYPT_VERIFY", &[json!(hash), json!("password")]);
+        }
+        let err = evaluate("BCRYPT_VERIFY", &[json!(hash), json!("password")]).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("BCRYPT_VERIFY: at most 64 password hashing calls per query"),
+            "{err}"
+        );
+        reset_query_budget();
+    }
+
+    #[test]
     fn argon2_verify_rejects_expensive_params() {
         // m = 4 GiB, t = u32::MAX: rejected before any hashing happens.
         let hostile = "$argon2id$v=19$m=4194304,t=4294967295,p=1$c29tZXNhbHQ$\
@@ -513,5 +741,35 @@ mod tests {
         reset_query_budget();
         assert!(argon2_budget_take("ARGON2_HASH").is_ok());
         reset_query_budget();
+    }
+
+    #[test]
+    fn uuid_v5_known_values() {
+        let call = |args: &[Value]| evaluate("UUIDV5", args).unwrap().unwrap();
+        // RFC 9562, appendix A.4: www.example.com in the DNS namespace.
+        assert_eq!(
+            call(&[json!("dns"), json!("www.example.com")]),
+            json!("2ed6657d-e927-568b-95e1-2665a8aea6a2")
+        );
+        assert_eq!(
+            call(&[
+                json!("6ba7b810-9dad-11d1-80b4-00c04fd430c8"),
+                json!("www.example.com")
+            ]),
+            json!("2ed6657d-e927-568b-95e1-2665a8aea6a2")
+        );
+        // Same input, same UUID; another name, another one.
+        let a = call(&[json!("url"), json!("https://solidb.dev/a")]);
+        assert_eq!(a, call(&[json!("URL"), json!("https://solidb.dev/a")]));
+        assert_ne!(a, call(&[json!("url"), json!("https://solidb.dev/b")]));
+        // A number is hashed as its JSON text.
+        assert_eq!(
+            call(&[json!("dns"), json!(42)]),
+            call(&[json!("dns"), json!("42")])
+        );
+        assert_eq!(call(&[Value::Null, json!("x")]), Value::Null);
+        assert!(evaluate("UUIDV5", &[json!("nope"), json!("x")]).is_err());
+        assert!(evaluate("UUIDV5", &[json!(1), json!("x")]).is_err());
+        assert!(evaluate("UUIDV5", &[json!("dns")]).is_err());
     }
 }

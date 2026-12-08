@@ -1,0 +1,101 @@
+name = "GREATEST"
+category = "numeric"
+signature = "GREATEST(value, …)"
+summary = "Returns the largest of its arguments, skipping nulls."
+since = "3.2.0"
+see_also = ["LEAST", "MAX", "CLAMP", "COALESCE"]
+
+description = '''
+Returns the largest of the values it is given, as SQL's `GREATEST` does. The value comes back as it went in: an integer stays an integer, a date written as text stays that text.
+
+A `null` argument is skipped. The result is `null` only when every argument is `null`.
+
+Values of any type are accepted and compared in the order [[sort]] uses: `null`, then booleans, numbers, strings, arrays, objects. Any string is therefore greater than any number. Strings compare character by character, which puts ISO 8601 dates in chronological order as long as they share one format and one time zone.
+
+`GREATEST` compares its arguments. To find the largest member of an array, use [[MAX]], which looks inside the array.
+'''
+
+notes = '''
+- `GREATEST(x, 0)` is the usual way to stop a number from going below zero. Remember that a `null` is skipped: `GREATEST(null, 0)` is `0`, not `null`.
+- An array is one value: `GREATEST([3, 7, 5])` returns `[3, 7, 5]`.
+- Between two values that compare as equal, such as `2` and `2.0`, the first one written is returned.
+- Text is compared by character code: upper-case letters come before lower-case ones, and `"10"` is smaller than `"9"`.
+- `MAX(3, null, 7)` is `null` and `MAX(3, 7)` is `7`: the scalar form of [[MAX]] takes numbers only and does not skip nulls.
+- With no argument the query fails: `GREATEST needs at least one value`. One argument is returned as it is.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "A value to compare. Any number of further values may follow."
+
+[returns]
+type = "any"
+desc = "The largest argument that is not `null`, unchanged. `null` when all arguments are `null`."
+
+[[examples]]
+title = "The largest of three numbers"
+query = '''
+RETURN GREATEST(3, 7, 5)
+'''
+result = '''
+7
+'''
+
+[[examples]]
+title = "How many copies to reorder, never a negative number"
+text = "The shop wants ten copies of each book on the shelf. Where the stock is already above ten, the difference is negative and `GREATEST` replaces it with `0`."
+query = '''
+FOR b IN books
+  SORT b.title
+  LIMIT 4
+  RETURN { title: b.title, stock: b.stock, reorder: GREATEST(10 - b.stock, 0) }
+'''
+result = '''
+[
+  {"reorder": 3, "stock": 7, "title": "A Wizard of Earthsea"},
+  {"reorder": 5, "stock": 5, "title": "Cosmos"},
+  {"reorder": 0, "stock": 14, "title": "Dune"},
+  {"reorder": 10, "stock": 0, "title": "Foundation"}
+]
+'''
+
+[[examples]]
+title = "The latest of several dates, some of them missing"
+text = "When each customer was last seen: the day they joined or their most recent order. Farid has no order, so `last_order` is `null` and is skipped."
+query = '''
+FOR c IN customers
+  LET last_order = FIRST(
+    FOR o IN orders FILTER o.customer == c._key SORT o.placed_at DESC LIMIT 1 RETURN o.placed_at
+  )
+  SORT c._key
+  RETURN { customer: c._key, last_seen: GREATEST(c.joined_at, last_order) }
+'''
+result = '''
+[
+  {"customer": "ada", "last_seen": "2024-12-06T11:45:00Z"},
+  {"customer": "ben", "last_seen": "2024-12-06T13:20:00Z"},
+  {"customer": "chloe", "last_seen": "2024-11-21T12:00:00Z"},
+  {"customer": "dmitri", "last_seen": "2024-12-01T08:30:00Z"},
+  {"customer": "emma", "last_seen": "2024-12-03T17:10:00Z"},
+  {"customer": "farid", "last_seen": "2024-09-03T16:20:00Z"}
+]
+'''
+
+[[examples]]
+title = "Nulls, mixed types, and an array taken as one value"
+query = '''
+RETURN [GREATEST(3, null, 7), GREATEST(null, null), GREATEST(100, "a"), GREATEST(2, 2.0), GREATEST([3, 7, 5])]
+'''
+result = '''
+[7, null, "a", 2, [3, 7, 5]]
+'''
+
+[[examples]]
+title = "GREATEST and MAX do not treat null alike"
+query = '''
+RETURN { greatest: GREATEST(3, null, 7), max: MAX(3, null, 7), max_of_array: MAX([3, null, 7]) }
+'''
+result = '''
+{"greatest": 7, "max": null, "max_of_array": 7}
+'''

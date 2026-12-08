@@ -1,0 +1,135 @@
+name = "STRIP_HTML"
+category = "string"
+signature = "STRIP_HTML(html)"
+summary = "Returns the text of an HTML fragment as a browser would show it: tags removed, character references decoded, blocks on lines of their own."
+see_also = ["SANITIZE", "TEXT_CHUNK", "TRUNCATE_TEXT", "WORD_COUNT", "REGEX_REPLACE"]
+
+description = '''
+Returns the text of `html` without its markup. Character references are decoded: `&amp;` becomes `&`, `&eacute;` and `&#233;` become `é`, `&nbsp;` becomes a plain space. The layout of the page becomes line breaks:
+
+| In the HTML | In the text |
+|---|---|
+| `p`, `h1` to `h6`, `blockquote`, `pre`, `ul`, `ol`, `dl`, `table`, `section`, `article` | Lines of their own, with an empty line after them. |
+| `div`, `li`, `tr`, `dt`, `dd`, `hr`, `header`, `footer`, `nav`, `aside`, `main`, `figure`, `figcaption`, `form`, `fieldset`, `legend`, `address`, `details`, `summary`, `option`, `caption`, `thead`, `tbody`, `tfoot`, `title`, `head`, `body`, `html` | Lines of their own. |
+| `br` | A line break. |
+| `td`, `th` | A space before the next cell. |
+| `script`, `style`, a comment | Nothing. The content goes with the tag. |
+| Any other tag | Nothing. The tag goes and its content stays. |
+
+Whitespace in the source counts as it does in a browser: a line break is a space, and a run of spaces is one space. The result has no space at either end of a line, never two empty lines in a row, and no empty line at its start or end.
+
+Use it to get the text to search or count, to cut with [[TEXT_CHUNK]] before computing embeddings, or to show as a preview with [[TRUNCATE_TEXT]].
+
+> `STRIP_HTML` reads HTML; it does not make text safe to show. Its result is plain text in which `&lt;script&gt;` has become `<script>`. Text that goes into a page is escaped with `SANITIZE(text, "html")`: see [[SANITIZE]].
+'''
+
+notes = '''
+- `null` gives `null`. An empty text gives `""`.
+- A value that is not text fails with `STRIP_HTML: the argument must be text, not number`.
+- A tag that is never closed takes the rest of the text with it: `STRIP_HTML("Total: 5 <b")` is `"Total: 5"`. So does a comment or a `script` element left open.
+- A `<` opens a tag only when a letter, `/`, `!` or `?` follows it. `1 < 2` is kept as written; `a<b and c>d` loses `<b and c>`.
+- 118 named references are known: the accented Latin letters, quotes and dashes, currency signs, common symbols and arrows. Their names are case-sensitive. Any other name stays as written (`&hearts;`, `&AMP;`), and so does a reference without its semicolon (`&amp`). A numeric reference reaches every character: `&#9829;` gives `♥`.
+- References are decoded once: `&amp;lt;` gives `&lt;`.
+- Attributes go with their tag. The `alt` of an image and the `href` of a link leave nothing in the text.
+- Only `script`, `style` and comments lose their content. The text of `title`, `textarea`, `noscript` and `template` is kept, although a browser does not show all of them.
+- Line breaks inside `pre` become spaces, as anywhere else: `STRIP_HTML("<pre>line 1\n  line 2</pre>")` is `"line 1 line 2"`.
+- A tag that is not in the table leaves no space behind: `<p>Hello<span>World</span></p>` gives `"HelloWorld"`.
+- The `"strip_html"` option of [[SANITIZE]] removes the tags and does nothing else: it keeps the content of `script` and `style`, decodes no reference and adds no line break.
+'''
+
+[[params]]
+name = "html"
+type = "string"
+desc = "The HTML to read: a fragment or a whole document."
+
+[returns]
+type = "string | null"
+desc = "The text, its lines separated by `\\n`. `null` when `html` is `null`."
+
+[[examples]]
+title = "The text of a fragment"
+text = "The paragraph is followed by an empty line, each list item is a line, and the script leaves nothing."
+query = '''
+RETURN STRIP_HTML("<p>Hello <b>world</b> &amp; co.</p><script>alert(1)</script><ul><li>one</li><li>two</li></ul>")
+'''
+result = '''
+"Hello world & co.\n\none\ntwo"
+'''
+
+[[examples]]
+title = "From stored pages to pieces ready to embed"
+text = "The empty lines that `STRIP_HTML` leaves after headings and paragraphs are the paragraph breaks [[TEXT_CHUNK]] prefers to cut at."
+query = '''
+LET pages = [
+  { slug: "returns", html: "<h1>Returns</h1><p>Send it back within <b>30&nbsp;days</b>.</p><ul><li>Unread books</li><li>Original receipt</li></ul>" },
+  { slug: "contact", html: "<h1>Contact</h1><p>Write to us:<br>hello@example.com</p><script>track('contact')</script>" }
+]
+FOR p IN pages
+  LET text = STRIP_HTML(p.html)
+  RETURN { slug: p.slug, words: WORD_COUNT(text), pieces: TEXT_CHUNK(text, 40) }
+'''
+result = '''
+[
+  {
+    "pieces": [
+      "Returns\n\nSend it back within 30 days.",
+      "Unread books\nOriginal receipt"
+    ],
+    "slug": "returns",
+    "words": 11
+  },
+  {
+    "pieces": ["Contact\n\nWrite to us:\nhello@example.com"],
+    "slug": "contact",
+    "words": 5
+  }
+]
+'''
+
+[[examples]]
+title = "Character references, known and unknown"
+text = "Named, decimal and hexadecimal references are decoded. A reference without its semicolon and a name the function does not know stay as written."
+query = '''
+RETURN [
+  STRIP_HTML("caf&eacute; &#233; &#xE9;, &euro;5&nbsp;each"),
+  STRIP_HTML("R&amp;D, R&amp D, &hearts;")
+]
+'''
+result = '''
+["café é é, €5 each", "R&D, R&amp D, &hearts;"]
+'''
+
+[[examples]]
+title = "Markup that is not well formed"
+text = "A tag that is never closed drops the rest of the text. A `<` followed by a space is text; followed by a letter, it opens a tag that runs to the next `>`."
+query = '''
+RETURN [
+  STRIP_HTML("Total: 5 <b"),
+  STRIP_HTML("1 < 2 and 3 > 2"),
+  STRIP_HTML("if a<b and c>d")
+]
+'''
+result = '''
+["Total: 5", "1 < 2 and 3 > 2", "if ad"]
+'''
+
+[[examples]]
+title = "The result is text, not safe HTML"
+text = "The escaped tag of the source comes out as a real one. Escape the text again with [[SANITIZE]] before it goes into a page."
+query = '''
+LET text = STRIP_HTML("<p>Write &lt;b&gt;bold&lt;/b&gt; like this</p>")
+RETURN { text, escaped: SANITIZE(text, "html") }
+'''
+result = '''
+{
+  "escaped": "Write &lt;b&gt;bold&lt;/b&gt; like this",
+  "text": "Write <b>bold</b> like this"
+}
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN STRIP_HTML(12)
+'''
+error = "Query execution error: STRIP_HTML: the argument must be text, not number"

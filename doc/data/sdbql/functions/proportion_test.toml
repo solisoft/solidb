@@ -1,0 +1,133 @@
+name = "PROPORTION_TEST"
+category = "statistics"
+signature = "PROPORTION_TEST(successes_a, trials_a, successes_b, trials_b, options?)"
+summary = "Tests whether two conversion rates differ more than chance would make them, and returns the rates, their difference, the p-value and a confidence interval."
+see_also = ["T_TEST", "AVG", "STDDEV"]
+
+description = '''
+Compares a variant `b` with a control `a` in an A/B test where each trial succeeds or not: visitors who buy, emails that are opened. Group `a` had `successes_a` successes out of `trials_a` trials, group `b` `successes_b` out of `trials_b`. The function returns an object:
+
+| Field | Holds |
+|---|---|
+| `rate_a`, `rate_b` | The two rates, `successes / trials`. |
+| `difference` | `rate_b - rate_a`. |
+| `lift` | `rate_b / rate_a - 1`: `0.3` means `b` converts 30 % better. `null` when `rate_a` is 0. |
+| `z` | The z statistic of the two-proportion test. |
+| `p_value` | The two-sided p-value: how likely a difference at least this large would be if both groups had the same rate. |
+| `confidence_interval` | `[low, high]`, the interval of `difference` at the confidence level. |
+| `significant` | `true` when `p_value` is below `1 - confidence`. |
+
+The test is the two-proportion z-test. The p-value uses the pooled rate of both groups, as the hypothesis of no difference asks; the confidence interval uses each group's own rate (the Wald interval). The confidence level is 0.95 unless `options` says otherwise: `{ confidence: 0.99 }`. It changes the interval and the threshold of `significant`, not the p-value.
+
+When neither group has a success, or both succeed every time, nothing varies: `z` and `p_value` are `null`, the interval is `[0.0, 0.0]` and `significant` is `false`.
+'''
+
+notes = '''
+- Any of the four counts `null` gives `null`.
+- The counts are whole numbers of at least 0: `1.5`, `-1` or `"1"` fail with `PROPORTION_TEST: successes_a is a whole number >= 0` (with the name of the argument). `4.0` is accepted.
+- A group with no trial fails with `PROPORTION_TEST: each group needs at least one trial`; more successes than trials with `PROPORTION_TEST: a group cannot have more successes than trials`.
+- `options` is an object with one key, `confidence`, a number strictly between 0 and 1. Another key fails with `PROPORTION_TEST: unknown option 'level' (known: confidence)`; a level of 0 or 1 with `PROPORTION_TEST: option 'confidence' is a number between 0 and 1, such as 0.95`; options that are not an object with `PROPORTION_TEST: the options are an object, such as { confidence: 0.99 }`. A `null` level is 0.95.
+- The z-test assumes counts large enough for the normal law to hold, roughly five successes and five failures in each group. On small counts the Wald interval can reach past the possible differences: `PROPORTION_TEST(1, 4, 1, 2)` gives an interval from `-0.56` to `1.06`.
+- The p-value is two-sided: it does not care whether `b` beats `a` or the reverse. Read the sign of `difference` for the direction.
+- Checking the p-value again and again while an experiment runs, and stopping at the first `significant`, finds differences that are not there more often than the confidence level says. Fix the number of trials first.
+'''
+
+[[params]]
+name = "successes_a"
+type = "number"
+desc = "The successes of the control group: conversions, clicks, sign-ups."
+
+[[params]]
+name = "trials_a"
+type = "number"
+desc = "The trials of the control group: visitors, impressions. At least 1."
+
+[[params]]
+name = "successes_b"
+type = "number"
+desc = "The successes of the variant."
+
+[[params]]
+name = "trials_b"
+type = "number"
+desc = "The trials of the variant. At least 1."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+default = "{ confidence: 0.95 }"
+desc = "`confidence`: the level of the interval and of `significant`, between 0 and 1."
+
+[returns]
+type = "object | null"
+desc = "`rate_a`, `rate_b`, `difference`, `lift`, `z`, `p_value`, `confidence_interval` and `significant`. `null` when a count is `null`."
+
+[[examples]]
+title = "Did the new checkout convert better"
+text = "200 of 2000 visitors bought with the old checkout, 260 of 2000 with the new one: a 30 % lift, unlikely to be chance."
+query = '''
+RETURN PROPORTION_TEST(200, 2000, 260, 2000)
+'''
+result = '''
+{
+  "confidence_interval": [0.010249047029535788, 0.04975095297046421],
+  "difference": 0.03,
+  "lift": 0.30000000000000004,
+  "p_value": 0.0029420930704592823,
+  "rate_a": 0.1,
+  "rate_b": 0.13,
+  "significant": true,
+  "z": 2.973724282623409
+}
+'''
+
+[[examples]]
+title = "At 99 % confidence"
+text = "The interval widens; the p-value stays the same, still below 0.01."
+query = '''
+LET r = PROPORTION_TEST(200, 2000, 260, 2000, { confidence: 0.99 })
+RETURN { p_value: ROUND(r.p_value, 4), interval: [ROUND(r.confidence_interval[0], 4), ROUND(r.confidence_interval[1], 4)], significant: r.significant }
+'''
+result = '''
+{"interval": [0.004, 0.056], "p_value": 0.0029, "significant": true}
+'''
+
+[[examples]]
+title = "Counts taken from a collection"
+text = "A `COLLECT` counts the trials and the successes of each group, here the orders of two stores and those that are paid. Three orders against four are far too few to tell the two rates apart."
+query = '''
+LET stores = (
+  FOR o IN orders
+    FILTER o.store IN ["paris", "berlin"]
+    COLLECT store = o.store
+    AGGREGATE orders = COUNT(), paid = SUM(o.status == "paid" ? 1 : 0)
+    SORT store
+    RETURN { store, orders, paid }
+)
+LET paris = stores[1]
+LET berlin = stores[0]
+LET r = PROPORTION_TEST(paris.paid, paris.orders, berlin.paid, berlin.orders)
+RETURN { paris: ROUND(r.rate_a, 3), berlin: r.rate_b, p_value: ROUND(r.p_value, 3), significant: r.significant }
+'''
+result = '''
+{"berlin": 0.75, "p_value": 0.809, "paris": 0.667, "significant": false}
+'''
+
+[[examples]]
+title = "No success in either group"
+text = "Nothing varies, so there is no z and no p-value."
+query = '''
+LET r = PROPORTION_TEST(0, 50, 0, 50)
+RETURN { z: r.z, p_value: r.p_value, lift: r.lift, significant: r.significant }
+'''
+result = '''
+{"lift": null, "p_value": null, "significant": false, "z": null}
+'''
+
+[[examples]]
+title = "More successes than trials"
+query = '''
+RETURN PROPORTION_TEST(30, 20, 1, 2)
+'''
+error = "Query execution error: PROPORTION_TEST: a group cannot have more successes than trials"

@@ -1,0 +1,87 @@
+name = "LEFT"
+category = "string"
+signature = "LEFT(text, length)"
+summary = "Returns the first `length` characters of a text."
+see_also = ["RIGHT", "SUBSTRING", "TRUNCATE_TEXT", "STARTS_WITH", "SPLIT_PART"]
+
+description = '''
+Returns the start of `text`, `length` characters long. A text shorter than `length` comes back whole: nothing is added to it.
+
+Use it for a prefix of a known size: the date part of a timestamp, the first letter of a name, a code. It is the same as `SUBSTRING(text, 0, length)`. To shorten a text for display and mark the cut, use [[TRUNCATE_TEXT]].
+'''
+
+notes = '''
+- `null` for `text` or `length` gives `null`.
+- A `length` of `0` or less gives an empty string. A fraction is cut to its whole part.
+- A `length` that is not a number, such as `"2"`, reads as `0`: the result is an empty string.
+- `text` must be a string: a number fails with `LEFT: argument 1 must be a string`. Convert it first with [[TO_STRING]].
+- Characters are counted, not bytes: `LEFT("Lefèvre", 4)` is `"Lefè"`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to take the start of."
+
+[[params]]
+name = "length"
+type = "number"
+desc = "How many characters to keep."
+
+[returns]
+type = "string | null"
+desc = "The first `length` characters, or the whole text when it is shorter. `null` when `text` or `length` is `null`."
+
+[[examples]]
+title = "The first five characters"
+query = '''
+RETURN LEFT("hello world", 5)
+'''
+result = '''
+"hello"
+'''
+
+[[examples]]
+title = "Orders per month"
+text = "The first seven characters of an ISO 8601 date are its year and month."
+query = '''
+FOR o IN orders
+  COLLECT month = LEFT(o.placed_at, 7) WITH COUNT INTO orders
+  RETURN { month, orders }
+'''
+result = '''
+[
+  {"month": "2024-11", "orders": 5},
+  {"month": "2024-12", "orders": 5}
+]
+'''
+
+[[examples]]
+title = "An initial and a last name"
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 3
+  LET parts = SPLIT(c.name, " ")
+  RETURN CONCAT(LEFT(parts[0], 1), ". ", parts[1])
+'''
+result = '''
+["A. Morel", "B. Okafor", "C. Lefèvre"]
+'''
+
+[[examples]]
+title = "A short text, an accent, zero and null"
+text = "A text shorter than `length` comes back whole, and the `è` counts as one character."
+query = '''
+RETURN [LEFT("Chloé", 10), LEFT("Lefèvre", 4), LEFT("hello", 0), LEFT(null, 2)]
+'''
+result = '''
+["Chloé", "Lefè", "", null]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN LEFT(12345, 2)
+'''
+error = "Query execution error: LEFT: argument 1 must be a string"

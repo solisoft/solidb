@@ -1,0 +1,86 @@
+name = "TITLE_CASE"
+category = "string"
+signature = "TITLE_CASE(text)"
+summary = "Returns the text with the first letter of every word in upper case and the rest in lower case."
+aliases = ["INITCAP"]
+see_also = ["CAPITALIZE", "UPPER", "LOWER", "WORD_COUNT"]
+
+description = '''
+Puts the first character of each word in upper case and every other character in lower case. A word is a run of characters between spaces, tabs or line breaks. The whitespace itself is copied as it is: two spaces stay two spaces, a tab stays a tab.
+
+Use it to tidy names and labels typed in any case: `"aDA mOREL"` becomes `"Ada Morel"`. To capitalise the first word only and leave the rest alone, use [[CAPITALIZE]].
+'''
+
+notes = '''
+- `null` gives `null`. An empty string gives an empty string.
+- A number, a boolean, an array or an object fails with `TITLE_CASE requires a string argument`, under either name.
+- Only whitespace separates words. A hyphen or an apostrophe does not: `"jean-luc o'neill"` gives `"Jean-luc O'neill"`.
+- Every word is capitalised, small words included: `"a wizard of earthsea"` gives `"A Wizard Of Earthsea"`. The function knows no language rules.
+- Capitals inside a word are lowered: `"iPhone"` gives `"Iphone"` and `"NASA"` gives `"Nasa"`.
+- `INITCAP` is the name PostgreSQL and Oracle give this function. There, any character that is not a letter or a digit starts a new word, so `initcap('jean-luc')` is `Jean-Luc`; here it is `Jean-luc`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to convert."
+
+[returns]
+type = "string | null"
+desc = "The text in title case. `null` when `text` is `null`."
+
+[[examples]]
+title = "Capitalise every word"
+query = '''
+RETURN TITLE_CASE("the selfish gene")
+'''
+result = '''
+"The Selfish Gene"
+'''
+
+[[examples]]
+title = "Genres as headings"
+query = '''
+FOR b IN books
+  COLLECT genre = TITLE_CASE(b.genre) WITH COUNT INTO books
+  RETURN { genre, books }
+'''
+result = '''
+[
+  {"books": 2, "genre": "Fantasy"},
+  {"books": 2, "genre": "History"},
+  {"books": 2, "genre": "Science"},
+  {"books": 2, "genre": "Science Fiction"}
+]
+'''
+
+[[examples]]
+title = "Tidy a name typed in any case"
+text = "The two spaces between the words are kept."
+query = '''
+RETURN [TITLE_CASE("aDA mOREL"), TITLE_CASE("CHLOÉ  LEFÈVRE")]
+'''
+result = '''
+["Ada Morel", "Chloé  Lefèvre"]
+'''
+
+[[examples]]
+title = "Hyphens, apostrophes and small words"
+text = "Only whitespace starts a new word, and no word is too small to be capitalised."
+query = '''
+RETURN [
+  TITLE_CASE("jean-luc o'neill"),
+  TITLE_CASE("a wizard of earthsea"),
+  TITLE_CASE("iPhone and NASA")
+]
+'''
+result = '''
+["Jean-luc O'neill", "A Wizard Of Earthsea", "Iphone And Nasa"]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN INITCAP(42)
+'''
+error = "Query execution error: TITLE_CASE requires a string argument"

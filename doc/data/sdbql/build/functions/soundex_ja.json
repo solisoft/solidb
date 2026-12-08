@@ -1,0 +1,130 @@
+{
+ "name": "SOUNDEX_JA",
+ "slug": "soundex_ja",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a Soundex code for Japanese names, the same in hiragana, katakana and romaji.",
+ "summary_html": "Returns a Soundex code for Japanese names, the same in hiragana, katakana and romaji.",
+ "signatures": [
+  {
+   "text": "SOUNDEX_JA(text)",
+   "html": "<span class=\"sg-fn\">SOUNDEX_JA</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name to encode, in hiragana, katakana or Latin letters, read as a single word."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The code: a Latin letter and three digits. An empty string when <code>text</code> holds no kana and no Latin letter, <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns a code of four characters, a letter and three digits like <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a>. The text is first turned into romaji: each hiragana or katakana character becomes its syllable (<code>し</code> is <code>si</code>, <code>ち</code> is <code>ti</code>, <code>つ</code> is <code>tu</code>, <code>ふ</code> is <code>hu</code>, <code>じ</code> is <code>zi</code>), the small <code>っ</code> is dropped, and Latin letters are kept as they are. Common romaji spellings are then brought to the same form: <code>sh</code> becomes <code>s</code>, <code>ch</code> and <code>ts</code> become <code>t</code>, and long vowels (<code>aa</code>, <code>ii</code>, <code>uu</code>, <code>ee</code>, <code>oo</code>, <code>ou</code>) become short. The code is the first letter of that form and three digits.</p>\n<p>A name therefore gets one code in the three scripts: <code>たなか</code>, <code>タナカ</code> and <code>Tanaka</code> all give <code>T420</code>. Plain <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> reads the letters <code>a</code> to <code>z</code> only: it returns an empty string for kana, and uses other digits for romaji. <code>SOUNDEX(text, \"ja\")</code> is the same call.</p>\n<p>The digits are not those of English Soundex: <code>b p</code> are 1, <code>g k</code> are 2, <code>d t</code> are 3, <code>m n</code> are 4, <code>r</code> is 5, <code>s z</code> are 6, <code>h f v</code> are 7 and <code>w y</code> are 8.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string gives <code>null</code>, never an error.</li><li>Kanji are not read: they are skipped, and a name written only in kanji gives an empty string. Encode the field that holds the reading in kana.</li><li>Half-width katakana are skipped as well.</li><li>The Hepburn spellings <code>fu</code> and <code>ji</code> do not match their kana, which are read <code>hu</code> and <code>zi</code>: <code>ふじた</code> gives <code>H630</code> and <code>Fujita</code> gives <code>F300</code>. <code>shi</code>, <code>chi</code> and <code>tsu</code> do match.</li><li>A long vowel written with a macron or doubled matches the short one (<code>Satō</code>, <code>Satou</code>, <code>Sato</code>). Written with an <code>h</code> it does not: <code>Ohno</code> gives <code>O740</code>, <code>おおの</code> and <code>Ono</code> give <code>O400</code>.</li><li>The Latin letters <code>l</code>, <code>j</code>, <code>c</code>, <code>q</code> and <code>x</code> have no digit.</li><li>The whole text is one word and only its first four sounds count: encode the family name and the given name separately.</li></ul>",
+ "examples": [
+  {
+   "title": "One code in three scripts",
+   "text_html": "<p>English <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> has nothing to read in the kana, and codes the romaji with other digits.</p>",
+   "query": "RETURN {\n  soundex: [SOUNDEX(\"たなか\"), SOUNDEX(\"Tanaka\")],\n  soundex_ja: [SOUNDEX_JA(\"たなか\"), SOUNDEX_JA(\"タナカ\"), SOUNDEX_JA(\"Tanaka\")]\n}",
+   "bind": [],
+   "result": "{\"soundex\": [\"\", \"T520\"], \"soundex_ja\": [\"T420\", \"T420\", \"T420\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a person from a family name typed in romaji",
+   "text_html": "<p>The list stands for a collection where each person has a name in kanji and its reading in hiragana. The reading is what gets encoded.</p>",
+   "query": "LET people = [\n  { name: \"田中 太郎\", reading: \"たなか たろう\" },\n  { name: \"鈴木 花子\", reading: \"すずき はなこ\" },\n  { name: \"清水 健\", reading: \"しみず けん\" }\n]\nFOR p IN people\n  LET family_name = FIRST(SPLIT(p.reading, \" \"))\n  FILTER SOUNDEX_JA(family_name) == SOUNDEX_JA(@typed)\n  RETURN p.name",
+   "bind": [
+    {
+     "name": "typed",
+     "value": "\"Shimizu\""
+    }
+   ],
+   "result": "[\"清水 健\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Group names written in any of the three scripts",
+   "text_html": "",
+   "query": "LET names = [\"さとう\", \"サトウ\", \"Satou\", \"Sato\", \"すずき\", \"Suzuki\", \"つちや\", \"Tsuchiya\", \"こばやし\", \"Kobayashi\"]\nFOR name IN names\n  COLLECT code = SOUNDEX_JA(name) INTO spellings = name\n  RETURN { code, spellings }",
+   "bind": [],
+   "result": "[\n  {\"code\": \"K186\", \"spellings\": [\"こばやし\", \"Kobayashi\"]},\n  {\"code\": \"S300\", \"spellings\": [\"さとう\", \"サトウ\", \"Satou\", \"Sato\"]},\n  {\"code\": \"S620\", \"spellings\": [\"すずき\", \"Suzuki\"]},\n  {\"code\": \"T380\", \"spellings\": [\"つちや\", \"Tsuchiya\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Kanji, and romaji that does not match",
+   "text_html": "<p>Kanji give nothing to encode. <code>Fujita</code> in Hepburn romaji misses the kana, which the spelling <code>Huzita</code> matches. <code>Ohno</code> keeps its <code>h</code>.</p>",
+   "query": "RETURN {\n  kanji: SOUNDEX_JA(\"田中\"),\n  fu_and_ji: [SOUNDEX_JA(\"ふじた\"), SOUNDEX_JA(\"Huzita\"), SOUNDEX_JA(\"Fujita\")],\n  long_o: [SOUNDEX_JA(\"おおの\"), SOUNDEX_JA(\"Ono\"), SOUNDEX_JA(\"Ohno\")]\n}",
+   "bind": [],
+   "result": "{\n  \"fu_and_ji\": [\"H630\", \"H630\", \"F300\"],\n  \"kanji\": \"\",\n  \"long_o\": [\"O400\", \"O400\", \"O740\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is not text, and text without letters",
+   "text_html": "",
+   "query": "RETURN [SOUNDEX_JA(null), SOUNDEX_JA(42), SOUNDEX_JA(\"42\")]",
+   "bind": [],
+   "result": "[null, null, \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SOUNDEX",
+   "href": "/docs/sdbql/functions/soundex",
+   "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+   "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+  },
+  {
+   "name": "SOUNDEX_EL",
+   "href": "/docs/sdbql/functions/soundex_el",
+   "summary": "Returns a Soundex code for Greek names, the same whether they are written in Greek letters or in Latin ones.",
+   "summary_html": "Returns a Soundex code for Greek names, the same whether they are written in Greek letters or in Latin ones."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "LEVENSHTEIN",
+   "href": "/docs/sdbql/functions/levenshtein",
+   "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+   "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+  }
+ ],
+ "prev": {
+  "name": "SOUNDEX_IT",
+  "href": "/docs/sdbql/functions/soundex_it"
+ },
+ "next": {
+  "name": "SOUNDEX_NL",
+  "href": "/docs/sdbql/functions/soundex_nl"
+ }
+}

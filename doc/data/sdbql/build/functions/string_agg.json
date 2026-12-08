@@ -1,0 +1,152 @@
+{
+ "name": "STRING_AGG",
+ "slug": "string_agg",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Joins the values of a group into one text, with a separator, in row order or in the order of its own ORDER BY.",
+ "summary_html": "Joins the values of a group into one text, with a separator, in row order or in the order of its own ORDER BY.",
+ "signatures": [
+  {
+   "text": "STRING_AGG(expr, separator?, distinct? ORDER BY key? DESC?, … LIMIT n?)",
+   "html": "<span class=\"sg-fn\">STRING_AGG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"expr\">expr</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"separator\">separator</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"distinct\">distinct</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-p is-opt\" data-p=\"key\">key</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">DESC</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span> <span class=\"sg-kw\">LIMIT</span> <span class=\"sg-p is-opt\" data-p=\"n\">n</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "GROUP_CONCAT"
+ ],
+ "params": [
+  {
+   "name": "expr",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to write, read on each row. <code>null</code> is skipped."
+  },
+  {
+   "name": "separator",
+   "type": "string",
+   "optional": true,
+   "default": "\",\"",
+   "desc_html": "What goes between two texts. A constant or a bind variable."
+  },
+  {
+   "name": "distinct",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to keep each text once. A constant or a bind variable."
+  },
+  {
+   "name": "key",
+   "type": "any",
+   "optional": true,
+   "default": null,
+   "desc_html": "A sort key, read on the same row. Several keys are separated by commas, each followed by <code>ASC</code> (the default) or <code>DESC</code>."
+  },
+  {
+   "name": "n",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "How many rows to join, from the first in <code>ORDER BY</code> order. A whole number from 1, written in the query."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The joined text. <code>null</code> when every value of the group is <code>null</code>."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE names = STRING_AGG(expr, \", \")</code>, writes <code>expr</code> of every row of the group as text and joins the texts with <code>separator</code>, a comma by default. Rows where <code>expr</code> is <code>null</code> are skipped; a group where it is always <code>null</code> gives <code>null</code>, not <code>\"\"</code>.</p>\n<p>A value that is not text is written as it would be in a result: <code>34</code> as <code>\"34\"</code>, an array as <code>[\"vip\"]</code>. With <code>distinct</code> set to <code>true</code>, a text that already appeared is left out, so each text comes once, at its first place.</p>\n<p>Without <code>ORDER BY</code> the texts come in the order the rows reach <code>COLLECT</code>, which for a collection is the order of its keys. <code>ORDER BY key [DESC], …</code> inside the call, after the options, orders them by keys read on the same row, and <code>LIMIT n</code> keeps the first <code>n</code> rows in that order. The same clause on <a class=\"ref\" href=\"/docs/sdbql/functions/array_agg\"><code>ARRAY_AGG</code></a> gives an array instead of a text. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>STRING_AGG</code> exists only in <code>COLLECT … AGGREGATE</code>: <code>RETURN STRING_AGG([\"a\", \"b\"])</code> fails with <code>Unknown function: STRING_AGG</code>, and there is no window form. To join an array, use <a class=\"ref\" href=\"/docs/sdbql/functions/join\"><code>JOIN</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/concat_separator\"><code>CONCAT_SEPARATOR</code></a>.</li><li><code>GROUP_CONCAT</code> is the same aggregate, the name MySQL uses. Unlike MySQL, the default separator is <code>\",\"</code> with no space.</li><li><code>separator</code> and <code>distinct</code> are read once per query, not per row: a constant or a bind variable. An expression of the row is refused with <code>The aggregate STRING_AGG takes a constant or a bind variable after its first argument</code>, a fourth argument with <code>The aggregate STRING_AGG takes an expression, optionally a separator and whether to keep distinct values only</code>.</li><li>A <code>null</code> separator is the default comma. A separator that is not text is written as text: <code>5</code> joins with <code>\"5\"</code>.</li><li>With <code>LIMIT n</code> and <code>distinct</code>, the first <code>n</code> rows are taken, then the repeated texts removed: the text can hold fewer than <code>n</code> values.</li><li><code>distinct</code> compares the texts, so <code>1</code> and <code>\"1\"</code> are the same value.</li><li>Unlike SQL's <code>string_agg</code>, the separator is optional, and the values need not be text.</li></ul>",
+ "examples": [
+  {
+   "title": "The customers of each tier, in one line",
+   "text_html": "",
+   "query": "FOR c IN customers\n  COLLECT tier = c.tier\n  AGGREGATE names = STRING_AGG(c.name, \", \" ORDER BY c.name)\n  SORT tier\n  RETURN { tier, names }",
+   "bind": [],
+   "result": "[\n  {\"names\": \"Dmitri Petrov, Farid Haddad\", \"tier\": \"bronze\"},\n  {\"names\": \"Ada Morel, Chloé Lefèvre\", \"tier\": \"gold\"},\n  {\"names\": \"Ben Okafor, Emma Schmidt\", \"tier\": \"silver\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Where each customer bought, each store once",
+   "text_html": "<p>Ada ordered twice in Lyon and once in Paris. <code>distinct</code> keeps one <code>lyon</code>; <code>ORDER BY</code> puts the latest store first.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE all_orders = STRING_AGG(o.store, \" / \"),\n            stores = STRING_AGG(o.store, \" / \", true ORDER BY o.placed_at DESC)\n  SORT customer\n  LIMIT 3\n  RETURN { customer, all_orders, stores }",
+   "bind": [],
+   "result": "[\n  {\n    \"all_orders\": \"lyon / lyon / paris\",\n    \"customer\": \"ada\",\n    \"stores\": \"paris / lyon\"\n  },\n  {\"all_orders\": \"berlin / berlin\", \"customer\": \"ben\", \"stores\": \"berlin\"},\n  {\"all_orders\": \"paris / paris\", \"customer\": \"chloe\", \"stores\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Null is skipped, other values are written as text",
+   "text_html": "<p>Farid has no email, so the bronze tier lists one address. A group with no value at all would give <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  COLLECT tier = c.tier\n  AGGREGATE emails = STRING_AGG(c.email), ages = STRING_AGG(c.age, \"-\"), tags = STRING_AGG(c.tags, \" \")\n  SORT tier\n  RETURN { tier, emails, ages, tags }",
+   "bind": [],
+   "result": "[\n  {\n    \"ages\": \"52-38\",\n    \"emails\": \"dmitri@example.net\",\n    \"tags\": \"[]\",\n    \"tier\": \"bronze\"\n  },\n  {\n    \"ages\": \"34-29\",\n    \"emails\": \"ada@example.com,chloe@example.com\",\n    \"tags\": \"[\\\"vip\\\",\\\"newsletter\\\"] [\\\"vip\\\"]\",\n    \"tier\": \"gold\"\n  },\n  {\n    \"ages\": \"41-23\",\n    \"emails\": \"ben@example.org,emma@example.org\",\n    \"tags\": \"[\\\"newsletter\\\"] [\\\"newsletter\\\",\\\"student\\\"]\",\n    \"tier\": \"silver\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "The separator is a constant",
+   "text_html": "",
+   "query": "FOR c IN customers\n  COLLECT tier = c.tier\n  AGGREGATE names = STRING_AGG(c.name, c.city)\n  RETURN names",
+   "bind": [],
+   "result": "",
+   "error": "The aggregate STRING_AGG takes a constant or a bind variable after its first argument",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ARRAY_AGG",
+   "href": "/docs/sdbql/functions/array_agg",
+   "summary": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY.",
+   "summary_html": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY."
+  },
+  {
+   "name": "CONCAT_SEPARATOR",
+   "href": "/docs/sdbql/functions/concat_separator",
+   "summary": "Joins values into one text with a separator between them, leaving out null.",
+   "summary_html": "Joins values into one text with a separator between them, leaving out <code>null</code>."
+  },
+  {
+   "name": "JOIN",
+   "href": "/docs/sdbql/functions/join",
+   "summary": "Joins the members of an array into one text, with a separator between them.",
+   "summary_html": "Joins the members of an array into one text, with a separator between them."
+  },
+  {
+   "name": "OBJECT_AGG",
+   "href": "/docs/sdbql/functions/object_agg",
+   "summary": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another.",
+   "summary_html": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another."
+  }
+ ],
+ "prev": {
+  "name": "OBJECT_AGG",
+  "href": "/docs/sdbql/functions/object_agg"
+ },
+ "next": {
+  "name": "SUM_IF",
+  "href": "/docs/sdbql/functions/sum_if"
+ }
+}

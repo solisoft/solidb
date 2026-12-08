@@ -1,0 +1,142 @@
+{
+ "name": "JACCARD",
+ "slug": "jaccard",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": "1.2.1",
+ "summary": "Returns how much two arrays overlap as sets, from 0 to 1: the values in both, divided by the values in either.",
+ "summary_html": "Returns how much two arrays overlap as sets, from 0 to 1: the values in both, divided by the values in either.",
+ "signatures": [
+  {
+   "text": "JACCARD(array1, array2)",
+   "html": "<span class=\"sg-fn\">JACCARD</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array1\">array1</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"array2\">array2</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array1",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first set of values. Duplicates count once."
+  },
+  {
+   "name": "array2",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The set to compare it with."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The Jaccard index, from <code>0</code> to <code>1</code>. <code>null</code> when either argument is <code>null</code>."
+ },
+ "description_html": "<p>Reads both arrays as sets, so duplicates and order do not count, and returns the Jaccard index: the number of distinct values found in both arrays, divided by the number of distinct values found in at least one. <code>1</code> means the same values, <code>0</code> means none in common. Higher is closer.</p>\n<p>Use it on what is already a list: tags, the products of a basket, the members of a group. To compare two texts word by word, split them first with <a class=\"ref\" href=\"/docs/sdbql/functions/tokens\"><code>TOKENS</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/split\"><code>SPLIT</code></a>; <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a> does the same computation on the three-character sequences of two strings.</p>\n<p>The answer is exact and reads every value of both arrays. To compare many large sets with each other, <a class=\"ref\" href=\"/docs/sdbql/functions/minhash\"><code>MINHASH</code></a> gives each set a small signature from which the same index can be estimated.</p>",
+ "notes_html": "<ul><li><code>null</code> for either argument gives <code>null</code>. In a comparison such as <code>score &gt; 0</code>, that <code>null</code> is not greater than 0, so the row is filtered out.</li><li>An argument that is neither an array nor <code>null</code> fails: <code>JACCARD: first argument must be an array</code>.</li><li>Two empty arrays score <code>1</code>; an empty array against a non-empty one scores <code>0</code>.</li><li>Values are compared as values: <code>1</code> and <code>1.0</code> are the same, <code>1</code> and <code>\"1\"</code> are not, and <code>\"VIP\"</code> differs from <code>\"vip\"</code>. Objects are equal whatever the order of their keys; arrays must hold the same values in the same order.</li><li>Both arguments are required, and the order of the two does not change the answer.</li></ul>",
+ "examples": [
+  {
+   "title": "Two values shared out of four",
+   "text_html": "<p><code>2</code> and <code>3</code> are in both arrays; <code>1</code>, <code>2</code>, <code>3</code> and <code>4</code> are in at least one.</p>",
+   "query": "RETURN JACCARD([1, 2, 3], [2, 3, 4])",
+   "bind": [],
+   "result": "0.5",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "How close each customer's tags are to a profile",
+   "text_html": "<p>Dmitri has no tags and scores 0. Farid's <code>tags</code> field is <code>null</code>, and so is his score.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { customer: c._key, tags: c.tags, overlap: JACCARD(c.tags, [\"vip\", \"newsletter\"]) }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"overlap\": 1.0, \"tags\": [\"vip\", \"newsletter\"]},\n  {\"customer\": \"ben\", \"overlap\": 0.5, \"tags\": [\"newsletter\"]},\n  {\"customer\": \"chloe\", \"overlap\": 0.5, \"tags\": [\"vip\"]},\n  {\"customer\": \"dmitri\", \"overlap\": 0.0, \"tags\": []},\n  {\n    \"customer\": \"emma\",\n    \"overlap\": 0.3333333333333333,\n    \"tags\": [\"newsletter\", \"student\"]\n  },\n  {\"customer\": \"farid\", \"overlap\": null, \"tags\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Customers who bought the same books",
+   "text_html": "<p>Each customer's orders are gathered into one list of products, then every pair of customers is compared. Ada and Emma share two products out of the five they bought between them.</p>",
+   "query": "LET baskets = (\n  FOR o IN orders\n    COLLECT customer = o.customer INTO lines = o.items[*].sku\n    RETURN { customer, skus: FLATTEN(lines) }\n)\nFOR a IN baskets\n  FOR b IN baskets\n    FILTER a.customer < b.customer\n    LET score = JACCARD(a.skus, b.skus)\n    FILTER score > 0\n    SORT score DESC, a.customer, b.customer\n    RETURN { a: a.customer, b: b.customer, score: ROUND(score, 2) }",
+   "bind": [],
+   "result": "[\n  {\"a\": \"ada\", \"b\": \"emma\", \"score\": 0.4},\n  {\"a\": \"ada\", \"b\": \"dmitri\", \"score\": 0.2},\n  {\"a\": \"ada\", \"b\": \"ben\", \"score\": 0.14}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Duplicates, types and empty arrays",
+   "text_html": "<p>Repeated values count once. The number <code>1</code> and the text <code>\"1\"</code> are different values. Two empty arrays are identical; an empty one shares nothing with a non-empty one.</p>",
+   "query": "RETURN [\n  JACCARD([1, 1, 2], [2, 1]),\n  JACCARD([1, \"1\"], [1]),\n  JACCARD([], []),\n  JACCARD([], [1])\n]",
+   "bind": [],
+   "result": "[1.0, 0.5, 1.0, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A string is not an array",
+   "text_html": "<p>To compare the words of two texts, split them first, as in <code>JACCARD(TOKENS(a), TOKENS(b))</code>.</p>",
+   "query": "RETURN JACCARD(\"vip newsletter\", [\"vip\", \"newsletter\"])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: JACCARD: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "INTERSECTION",
+   "href": "/docs/sdbql/functions/intersection",
+   "summary": "Returns the values that every one of several arrays holds.",
+   "summary_html": "Returns the values that every one of several arrays holds."
+  },
+  {
+   "name": "UNION",
+   "href": "/docs/sdbql/functions/union",
+   "summary": "Returns every different value found in any of several arrays.",
+   "summary_html": "Returns every different value found in any of several arrays."
+  },
+  {
+   "name": "MINHASH",
+   "href": "/docs/sdbql/functions/minhash",
+   "summary": "Returns a MinHash signature of an array: a fixed number of hashes from which the overlap of two sets can be estimated.",
+   "summary_html": "Returns a MinHash signature of an array: a fixed number of hashes from which the overlap of two sets can be estimated."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "TOKENS",
+   "href": "/docs/sdbql/functions/tokens",
+   "summary": "Splits text into lowercase words and drops a few English stop words, as PHRASE compares them.",
+   "summary_html": "Splits text into lowercase words and drops a few English stop words, as PHRASE compares them."
+  }
+ ],
+ "prev": {
+  "name": "FUZZY_MATCH",
+  "href": "/docs/sdbql/functions/fuzzy_match"
+ },
+ "next": {
+  "name": "JARO_WINKLER",
+  "href": "/docs/sdbql/functions/jaro_winkler"
+ }
+}

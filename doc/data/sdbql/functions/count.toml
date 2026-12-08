@@ -1,0 +1,119 @@
+name = "COUNT"
+category = "aggregate"
+signatures = ["COUNT(value)", "COUNT()", "COUNT(expr) OVER (…)"]
+summary = "Counts the rows of a group or of a window, or the members of an array."
+forms = ["function", "aggregate", "window"]
+see_also = ["LENGTH", "COUNT_IF", "COUNT_DISTINCT", "COLLECTION_COUNT", "ROW_NUMBER"]
+
+description = '''
+`COUNT` has three forms, and what it counts depends on the form.
+
+- **Aggregate**: in `COLLECT … AGGREGATE`, `COUNT()` with nothing between the parentheses counts the rows of each group. `COUNT(expr)` counts only the rows where `expr` is not `null`: a missing attribute is not counted, an empty array or an empty text is. `WITH COUNT INTO n` gives the same number as `COUNT()`, and can be written next to an `AGGREGATE`. See [[collect]].
+- **Window**: `COUNT(expr) OVER (…)` puts next to each row the number of rows of its partition where `expr` is not `null`. With `ORDER BY` it is a running count, up to the current row; without one, the count of the whole partition. To count every row, give it a value that is never `null`: `COUNT(1) OVER (…)`. See [[window-functions]].
+- **Function**: `COUNT(value)` on a value is [[LENGTH]] under another name: the members of an array, the attributes of an object, the characters of a text, `0` for `null`. `COUNT(FOR … RETURN 1)` counts the rows of a subquery.
+
+For the number of documents of a whole collection, [[COLLECTION_COUNT]] reads it without a scan. To count the rows where a condition holds, use [[COUNT_IF]]; to count distinct values, [[COUNT_DISTINCT]].
+'''
+
+notes = '''
+- `COUNT(*)` does not parse: `Unexpected token in expression: Star`. Write `COUNT()` in an aggregate and `COUNT(1)` in a window.
+- `COUNT() OVER (…)`, with no argument, counts nothing and gives `0` on every row: the missing argument is read as `null` on each row. Pass `1`.
+- The aggregate takes at most one argument: `COUNT(c.email, 2)` is refused with `The aggregate COUNT takes one argument`, and an `ORDER BY` inside the call with `The aggregate COUNT takes no ORDER BY`.
+- `COUNT(expr)` in an aggregate does not look at what `expr` holds beyond `null`: `false`, `0`, `""` and `[]` are counted. [[LENGTH]] as an aggregate counts every row, `null` included.
+- A running count (`ORDER BY` and no frame) counts row by row: two rows with the same `ORDER BY` value get two different counts. SQL's default frame gives both rows the same count; write `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` for that.
+- The function takes exactly one argument: `COUNT()` outside `COLLECT` fails with `COUNT requires 1 argument(s)`. It never returns `null`: `COUNT(null)` is `0`, and a number or a boolean is measured as [[LENGTH]] measures it.
+- `COUNT(FOR d IN c FILTER d.f == x RETURN 1)` is counted from the [index](/docs/indexes) on `f` when there is one, without reading a document.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The function form: the array, object or text to measure."
+
+[[params]]
+name = "expr"
+type = "any"
+desc = "The aggregate and window forms: an expression read on each row. The rows where it is `null` are not counted. Leave it out (`COUNT()`) in an aggregate to count every row."
+
+[returns]
+type = "number"
+desc = "A whole number, `0` or more. Never `null`."
+
+[[examples]]
+title = "Customers per country, with and without an email"
+text = "`COUNT()` counts the rows of the group, as `WITH COUNT INTO` does. `COUNT(c.email)` skips Farid, whose `email` is `null`; Dmitri's `tags` is an empty array, which counts."
+query = '''
+FOR c IN customers
+  COLLECT country = c.country
+  AGGREGATE customers = COUNT(), with_email = COUNT(c.email), with_tags = COUNT(c.tags)
+  WITH COUNT INTO n
+  SORT country
+  RETURN { country, n, customers, with_email, with_tags }
+'''
+result = '''
+[
+  {"country": "DE", "customers": 2, "n": 2, "with_email": 2, "with_tags": 2},
+  {"country": "ES", "customers": 1, "n": 1, "with_email": 1, "with_tags": 1},
+  {"country": "FR", "customers": 3, "n": 3, "with_email": 2, "with_tags": 2}
+]
+'''
+
+[[examples]]
+title = "The members of an array"
+text = "As a function, `COUNT` is [[LENGTH]]: `null` members count, `null` itself is `0`."
+query = '''
+RETURN [COUNT([1, null, 3]), COUNT({ a: 1, b: 2 }), COUNT("héllo"), COUNT(null)]
+'''
+result = '''
+[3, 2, 5, 0]
+'''
+
+[[examples]]
+title = "Order 2 of 3: a running count and the partition's count"
+text = "As a window function. `COUNT(1)` counts every row; with `ORDER BY` it counts up to the current row."
+query = '''
+FOR o IN orders
+  FILTER o.customer IN ["ada", "ben"]
+  SORT o.customer, o.placed_at
+  RETURN {
+    customer: o.customer,
+    order: o._key,
+    nth: COUNT(1) OVER (PARTITION BY o.customer ORDER BY o.placed_at),
+    of: COUNT(1) OVER (PARTITION BY o.customer)
+  }
+'''
+result = '''
+[
+  {"customer": "ada", "nth": 1, "of": 3, "order": "o1"},
+  {"customer": "ada", "nth": 2, "of": 3, "order": "o2"},
+  {"customer": "ada", "nth": 3, "of": 3, "order": "o9"},
+  {"customer": "ben", "nth": 1, "of": 2, "order": "o3"},
+  {"customer": "ben", "nth": 2, "of": 2, "order": "o10"}
+]
+'''
+
+[[examples]]
+title = "A window COUNT without an argument counts nothing"
+text = "`COUNT()` counts rows in an aggregate, but in a window it counts the rows where its missing argument is not `null`: none. `COUNT(1)` gives `6`, not `3`: windows are computed before `LIMIT` cuts the rows."
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 3
+  RETURN { name: c.name, empty: COUNT() OVER (), rows: COUNT(1) OVER () }
+'''
+result = '''
+[
+  {"empty": 0, "name": "Ada Morel", "rows": 6},
+  {"empty": 0, "name": "Ben Okafor", "rows": 6},
+  {"empty": 0, "name": "Chloé Lefèvre", "rows": 6}
+]
+'''
+
+[[examples]]
+title = "COUNT(*) is SQL, not SDBQL"
+query = '''
+FOR c IN customers
+  COLLECT AGGREGATE n = COUNT(*)
+  RETURN n
+'''
+error = "Unexpected token in expression: Star"

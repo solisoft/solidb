@@ -1,0 +1,66 @@
+{
+ "slug": "filter",
+ "title": "FILTER",
+ "summary": "Keeps the rows for which a condition is true and drops the others.",
+ "summary_html": "Keeps the rows for which a condition is true and drops the others.",
+ "group": "Reading",
+ "order": 21,
+ "syntax": "FILTER condition",
+ "html": "<p><code>FILTER</code> evaluates <code>condition</code> for each row and keeps the row when the result is truthy. It can follow a <code>FOR</code>, a <code>LET</code> or a <code>COLLECT</code>, and a query can hold as many as it needs.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER c.tier == \"gold\"\n  SORT c.name\n  RETURN c.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"Ada Morel\", \"Chloé Lefèvre\"]</code></pre></div>\n<h2 id=\"combining-conditions\">Combining conditions</h2>\n<p>Join conditions with <code>AND</code>, <code>OR</code> and <code>NOT</code>, or write several <code>FILTER</code> lines: they are joined with <code>AND</code>. Two lines read better than one long condition, and return the same rows.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER c.age &gt;= 30\n  FILTER c.country == \"FR\"\n  SORT c.name\n  RETURN { name: c.name, age: c.age }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"age\": 34, \"name\": \"Ada Morel\"},\n  {\"age\": 38, \"name\": \"Farid Haddad\"}\n]</code></pre></div>\n<p><code>NOT</code> binds tighter than a comparison: <code>NOT c.tier == \"gold\"</code> is read as <code>(NOT c.tier) == \"gold\"</code>, which is never true. Write <code>c.tier != \"gold\"</code>, or put the comparison in parentheses. <a href=\"/docs/sdbql/operators\">Operators</a> lists every operator and its precedence.</p>\n<h2 id=\"values-from-outside-the-query\">Values from outside the query</h2>\n<p>A value that comes from a user or from your program belongs in a <a href=\"/docs/sdbql/bind-variables\">bind variable</a>, never in the query text. <code>@min</code> and <code>@countries</code> are replaced by the server, as values:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER c.age &gt; @min AND c.country IN @countries\n  SORT c.name\n  RETURN c.name</code></pre><div class=\"ex-bind\"><span class=\"ex-bind-label\">Bind variables</span><code>@min = 30</code><code>@countries = [\"FR\", \"DE\"]</code></div><pre class=\"ex-r\"><code class=\"language-json\">[\"Ada Morel\", \"Ben Okafor\", \"Farid Haddad\"]</code></pre></div>\n<h2 id=\"truthy-and-falsy\">Truthy and falsy</h2>\n<p>The condition does not have to be a comparison. <code>null</code>, <code>false</code>, <code>0</code> and <code>\"\"</code> drop the row; anything else keeps it. Dmitri has no phone number (<code>phone</code> is <code>null</code>), so a bare <code>FILTER c.phone</code> leaves him out:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER c.phone\n  SORT c.name\n  RETURN c.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"Ada Morel\", \"Ben Okafor\", \"Chloé Lefèvre\", \"Emma Schmidt\", \"Farid Haddad\"]</code></pre></div>\n<h2 id=\"null-and-missing-fields\">null and missing fields</h2>\n<p>A field that a document does not have reads as <code>null</code>. So <code>== null</code> matches both the documents where the field is <code>null</code> and those that have no such field at all. No customer has a <code>fax</code> field, and all six come back:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER c.fax == null\n  RETURN c.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  \"Ada Morel\",\n  \"Ben Okafor\",\n  \"Chloé Lefèvre\",\n  \"Dmitri Petrov\",\n  \"Emma Schmidt\",\n  \"Farid Haddad\"\n]</code></pre></div>\n<p>To tell the two apart, ask the document: <code>HAS(c, \"fax\")</code> is true only when the field is there. See <a class=\"ref\" href=\"/docs/sdbql/functions/has\"><code>HAS</code></a>.</p>\n<h2 id=\"membership\">Membership</h2>\n<p><code>IN</code> tests a value against an array, in either direction: a field against a list of accepted values, or a wanted value against an array field.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER \"vip\" IN c.tags\n  SORT c.name\n  RETURN c.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"Ada Morel\", \"Chloé Lefèvre\"]</code></pre></div>\n<p>Farid's <code>tags</code> is <code>null</code>. <code>\"vip\" IN null</code> is false, not an error: the row is dropped.</p>\n<h2 id=\"filtering-on-a-computed-value\">Filtering on a computed value</h2>\n<p>Compute the value with <a href=\"/docs/sdbql/let\">LET</a> first, then filter on its name. Here the value is a <a href=\"/docs/sdbql/subqueries\">subquery</a>: the number of orders of each customer.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  LET orders = LENGTH(FOR o IN orders FILTER o.customer == c._key RETURN 1)\n  FILTER orders &gt;= 2\n  SORT orders DESC, c.name\n  RETURN { name: c.name, orders }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"name\": \"Ada Morel\", \"orders\": 3},\n  {\"name\": \"Ben Okafor\", \"orders\": 2},\n  {\"name\": \"Chloé Lefèvre\", \"orders\": 2},\n  {\"name\": \"Emma Schmidt\", \"orders\": 2}\n]</code></pre></div>\n<h2 id=\"after-collect\">After COLLECT</h2>\n<p>A <code>FILTER</code> written after <a href=\"/docs/sdbql/collect\">COLLECT</a> sees the groups, not the rows: it is what SQL calls <code>HAVING</code>. Put the conditions on rows before the <code>COLLECT</code> and the conditions on totals after it.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR o IN orders\n  FILTER o.status != \"cancelled\"\n  COLLECT customer = o.customer AGGREGATE spent = SUM(o.total)\n  FILTER spent &gt; 40\n  SORT spent DESC\n  RETURN { customer, spent }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"customer\": \"chloe\", \"spent\": 47.6},\n  {\"customer\": \"ada\", \"spent\": 46.4}\n]</code></pre></div>\n<h2 id=\"a-row-that-fails-is-dropped-not-reported\">A row that fails is dropped, not reported</h2>\n<p>When evaluating the condition raises an error for one row, a function given a value of the wrong type for example, <code>FILTER</code> treats the row as not matching and carries on. The query succeeds with fewer rows. <code>UPPER</code> takes text; <code>c.age</code> is a number:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER UPPER(c.age) == \"34\"\n  RETURN c.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[]</code></pre></div>\n<p>The same expression in a <code>RETURN</code> fails the query, which is the quickest way to find out why a filter matches nothing. Mistakes that do not depend on the row still fail at once: an unknown function, a bind variable that was not given.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER UPER(c.name) == \"ADA MOREL\"\n  RETURN c.name</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Query execution error: Unknown function: UPER</code></pre></div>\n<h2 id=\"where-filter-can-be-written\">Where FILTER can be written</h2>\n<ul><li>After <a href=\"/docs/sdbql/for\">FOR</a> and <a href=\"/docs/sdbql/let\">LET</a>, any number of times, in any order with <code>LET</code>.</li><li>After <a href=\"/docs/sdbql/collect\">COLLECT</a>, on the group variables and the aggregates.</li><li>Not after <a href=\"/docs/sdbql/sort\">SORT</a> or <a href=\"/docs/sdbql/limit\">LIMIT</a>: there the query is a parse error. To filter the first rows of a sorted list, sort and limit in a subquery and filter its result.</li><li>A condition on a <a href=\"/docs/sdbql/window-functions\">window function</a> goes in <code>QUALIFY</code>, not in <code>FILTER</code>.</li></ul>\n<h2 id=\"indexes\">Indexes</h2>\n<p>A <code>FILTER</code> that compares an indexed field with a value (<code>==</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, <code>&gt;=</code>, <code>IN</code>) reads the index instead of every document. A condition wrapped in a function, <code>LOWER(c.email) == @e</code>, cannot: store the value in the form you search by, or index that form. <a href=\"/docs/sdbql/explain\">EXPLAIN</a> shows how each collection is read: <code>access_type</code> is <code>index_lookup</code> when a filter is served by an index (<code>index_used</code> names it), <code>full_scan</code> when every document is read. <a href=\"/docs/indexes\">Indexes</a> describes the index types.</p>",
+ "headings": [
+  {
+   "id": "combining-conditions",
+   "title": "Combining conditions",
+   "level": 2
+  },
+  {
+   "id": "values-from-outside-the-query",
+   "title": "Values from outside the query",
+   "level": 2
+  },
+  {
+   "id": "truthy-and-falsy",
+   "title": "Truthy and falsy",
+   "level": 2
+  },
+  {
+   "id": "null-and-missing-fields",
+   "title": "null and missing fields",
+   "level": 2
+  },
+  {
+   "id": "membership",
+   "title": "Membership",
+   "level": 2
+  },
+  {
+   "id": "filtering-on-a-computed-value",
+   "title": "Filtering on a computed value",
+   "level": 2
+  },
+  {
+   "id": "after-collect",
+   "title": "After COLLECT",
+   "level": 2
+  },
+  {
+   "id": "a-row-that-fails-is-dropped-not-reported",
+   "title": "A row that fails is dropped, not reported",
+   "level": 2
+  },
+  {
+   "id": "where-filter-can-be-written",
+   "title": "Where FILTER can be written",
+   "level": 2
+  },
+  {
+   "id": "indexes",
+   "title": "Indexes",
+   "level": 2
+  }
+ ],
+ "uses": [
+  "customers",
+  "orders"
+ ]
+}

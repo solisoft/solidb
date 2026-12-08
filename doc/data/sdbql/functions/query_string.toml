@@ -1,0 +1,99 @@
+name = "QUERY_STRING"
+category = "validation"
+signatures = ["QUERY_STRING(object)", "QUERY_STRING(text)"]
+summary = "Builds a URL query string from an object, or parses a query string into an object."
+since = "1.3.0"
+see_also = ["PARSE_URL", "ENCODE_URI_COMPONENT", "DECODE_URI_COMPONENT", "IS_URL", "MERGE"]
+
+description = '''
+The direction depends on the argument. Given an object, it returns the pairs as `key=value` joined by `&`, encoded the way an HTML form sends them: a space becomes `+`, and every other character that is not a letter, a digit or one of `* - . _` is percent-encoded as UTF-8. Given text, it does the reverse and returns an object.
+
+When building, the keys come out in alphabetical order. An array repeats its key once per member (`tag=new&tag=sale`), a `null` value is left out, numbers and booleans are written as they print, and a nested object is sent as its JSON text. The result has no leading `?`: add it when you join it to a path.
+
+When parsing, one leading `?` is dropped, `+` and `%XX` are decoded, and a key that appears several times holds an array of its values in order. Every value comes back as text. The text must be the query alone: for a whole URL, read `PARSE_URL(url).params`, which gives the same object.
+'''
+
+notes = '''
+- `null` gives `null`. A number, a boolean or an array fails the query with `QUERY_STRING: argument must be an object (to encode) or a string (to parse)`.
+- A round trip does not give the object back: numbers and booleans return as text, `null` values are gone, and an array of one member returns as a plain value.
+- An empty object gives `""`, and so does an object whose values are all `null` or empty arrays. An empty string or `"?"` gives `{}`.
+- When parsing, a key without `=` holds `""`. Only `&` separates pairs, not `;`. A `#fragment` is not removed and stays in the last value.
+- A `%` that is not followed by two hexadecimal digits is kept as written. Bytes that are not valid UTF-8 come back as the replacement character.
+- Passing a whole URL as text does not fail: everything up to the first `=` becomes one key.
+'''
+
+[[params]]
+name = "object"
+type = "object"
+desc = "The parameters to encode. Values may be text, numbers, booleans, `null`, arrays or objects."
+
+[[params]]
+name = "text"
+type = "string"
+desc = "A query string to parse, with or without its leading `?`."
+
+[returns]
+type = "string | object | null"
+desc = "The query string when given an object, the object when given text. `null` when the argument is `null`."
+
+[[examples]]
+title = "Build a query string"
+text = "Keys are written in alphabetical order, whatever their order in the object."
+query = '''
+RETURN QUERY_STRING({ q: "science fiction", page: 2, in_stock: true })
+'''
+result = '''
+"in_stock=true&page=2&q=science+fiction"
+'''
+
+[[examples]]
+title = "A personal link for each gold customer"
+text = "Accents and spaces in the stored names are encoded."
+query = '''
+FOR c IN customers
+  FILTER c.tier == "gold"
+  SORT c._key
+  RETURN CONCAT("https://shop.example/welcome?", QUERY_STRING({ name: c.name, city: c.city }))
+'''
+result = '''
+[
+  "https://shop.example/welcome?city=Lyon&name=Ada+Morel",
+  "https://shop.example/welcome?city=Paris&name=Chlo%C3%A9+Lef%C3%A8vre"
+]
+'''
+
+[[examples]]
+title = "Parse what a browser sent"
+text = "The repeated `tag` becomes an array. `page` is text, not a number."
+query = '''
+RETURN QUERY_STRING("?q=science+fiction&tag=classic&tag=desert&page=2")
+'''
+result = '''
+{"page": "2", "q": "science fiction", "tag": ["classic", "desert"]}
+'''
+
+[[examples]]
+title = "Arrays, null, nested objects, and the way back"
+text = "`ref` is left out and `filter` travels as JSON. Parsed again, the number is text and `filter` is the JSON text, which [[JSON_PARSE]] would read."
+query = '''
+LET sent = { tag: ["new", "sale"], ref: null, page: 2, filter: { max: 20 } }
+LET text = QUERY_STRING(sent)
+RETURN { text, parsed_again: QUERY_STRING(text) }
+'''
+result = '''
+{
+  "parsed_again": {
+    "filter": "{\"max\":20}",
+    "page": "2",
+    "tag": ["new", "sale"]
+  },
+  "text": "filter=%7B%22max%22%3A20%7D&page=2&tag=new&tag=sale"
+}
+'''
+
+[[examples]]
+title = "Neither an object nor text"
+query = '''
+RETURN QUERY_STRING(["page", 2])
+'''
+error = "Query execution error: QUERY_STRING: argument must be an object (to encode) or a string (to parse)"

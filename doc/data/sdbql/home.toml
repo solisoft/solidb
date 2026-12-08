@@ -1,0 +1,59 @@
+# The query the reference's front page reads clause by clause. Each line is
+# one line of the query, the page it links to (a language page's slug) and
+# what that line does. `record` runs the lines as one query and writes the
+# answer below.
+result = '''
+[
+  {"name": "Chloé Lefèvre", "orders": 1, "spent": 47.6},
+  {"name": "Ada Morel", "orders": 2, "spent": 32.4},
+  {"name": "Emma Schmidt", "orders": 1, "spent": 25.8}
+]
+'''
+
+[[lines]]
+code = "FOR o IN orders"
+title = "FOR"
+page = "for"
+note = "takes the orders one by one."
+
+[[lines]]
+code = "  FILTER o.status == \"paid\""
+title = "FILTER"
+page = "filter"
+note = "keeps those that were paid."
+
+[[lines]]
+code = "  COLLECT customer = o.customer"
+title = "COLLECT"
+page = "collect"
+note = "makes one group per customer,"
+
+[[lines]]
+code = "    AGGREGATE spent = SUM(o.total), n = COUNT()"
+title = "AGGREGATE"
+page = "collect"
+note = "and totals each group."
+
+[[lines]]
+code = "  SORT spent DESC"
+title = "SORT"
+page = "sort"
+note = "puts the biggest spender first."
+
+[[lines]]
+code = "  LIMIT 3"
+title = "LIMIT"
+page = "limit"
+note = "stops after three."
+
+[[lines]]
+code = "  LET c = DOCUMENT(\"customers\", customer)"
+title = "LET"
+page = "let"
+note = "fetches each one's document, by key."
+
+[[lines]]
+code = "  RETURN { name: c.name, orders: n, spent }"
+title = "RETURN"
+page = "return"
+note = "shapes the row that comes back."

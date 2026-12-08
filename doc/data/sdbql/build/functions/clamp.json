@@ -1,0 +1,148 @@
+{
+ "name": "CLAMP",
+ "slug": "clamp",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Limits a number to a range: below min it becomes min, above max it becomes max.",
+ "summary_html": "Limits a number to a range: below <code>min</code> it becomes <code>min</code>, above <code>max</code> it becomes <code>max</code>.",
+ "signatures": [
+  {
+   "text": "CLAMP(value, min, max)",
+   "html": "<span class=\"sg-fn\">CLAMP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"min\">min</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"max\">max</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The number to limit."
+  },
+  {
+   "name": "min",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The lowest result allowed."
+  },
+  {
+   "name": "max",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The highest result allowed. When it is smaller than <code>min</code>, the two are swapped."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "<code>value</code>, <code>min</code> or <code>max</code>, as a float. <code>null</code> when any argument is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>value</code> when it lies between <code>min</code> and <code>max</code>, and the nearest of the two bounds when it does not.</p>\n<p>The result is always a float, whatever was passed: <code>CLAMP(15, 0, 10)</code> is <code>10.0</code>, and a value that is already inside the range comes back as a float too.</p>\n<p>The two bounds may be written in either order: the smaller one is the floor, the larger one the ceiling. To limit a value on one side only, use <a class=\"ref\" href=\"/docs/sdbql/functions/greatest\"><code>GREATEST</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/least\"><code>LEAST</code></a>, which also keep an integer an integer.</p>",
+ "notes_html": "<ul><li><code>null</code> for any of the three arguments gives <code>null</code>. A <code>null</code> bound does not mean \"no limit on this side\".</li><li>Text is not converted: <code>CLAMP(\"15\", 0, 10)</code> fails with <code>CLAMP: argument must be a number</code>. Convert it first with <a class=\"ref\" href=\"/docs/sdbql/functions/to_number\"><code>TO_NUMBER</code></a>.</li><li>Because the result is a float, it cannot be the count of a <a href=\"/docs/sdbql/limit\">LIMIT</a>: <code>LIMIT CLAMP(@n, 1, 100)</code> returns no rows and no error. Write <code>LIMIT GREATEST(1, LEAST(@n, 100))</code> instead. Functions that take a length, such as <a class=\"ref\" href=\"/docs/sdbql/functions/slice\"><code>SLICE</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/range\"><code>RANGE</code></a>, accept it.</li><li>Integers past 9007199254740992 (2 to the power 53) lose their last digits on the way through: <code>CLAMP(9007199254740993, 0, 9223372036854775807)</code> is <code>9007199254740992.0</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Above, below and inside the range",
+   "text_html": "",
+   "query": "RETURN [CLAMP(15, 0, 10), CLAMP(-3, 0, 10), CLAMP(5, 0, 10)]",
+   "bind": [],
+   "result": "[10.0, 0.0, 5.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A discount that stays between 5 % and 20 %",
+   "text_html": "<p>Each paid order earns one point of discount per two euros spent, but never less than 5 % and never more than 20 %.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status == \"paid\"\n  SORT o.total DESC\n  LIMIT 5\n  RETURN { order: o._key, total: o.total, discount_pct: CLAMP(o.total / 2, 5, 20) }",
+   "bind": [],
+   "result": "[\n  {\"discount_pct\": 20.0, \"order\": \"o5\", \"total\": 47.6},\n  {\"discount_pct\": 16.15, \"order\": \"o1\", \"total\": 32.3},\n  {\"discount_pct\": 12.9, \"order\": \"o7\", \"total\": 25.8},\n  {\"discount_pct\": 10.7, \"order\": \"o3\", \"total\": 21.4},\n  {\"discount_pct\": 5.0, \"order\": \"o10\", \"total\": 0.2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Bounds in either order, and null",
+   "text_html": "",
+   "query": "RETURN [CLAMP(15, 10, 0), CLAMP(null, 0, 10), CLAMP(5, null, 10)]",
+   "bind": [],
+   "result": "[10.0, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The float result is not a LIMIT count",
+   "text_html": "<p>A page size sent by a client, kept between 1 and 3. <code>CLAMP</code> answers <code>3.0</code>, and <code>LIMIT 3.0</code> returns nothing. <code>GREATEST</code> and <code>LEAST</code> keep the integer.</p>",
+   "query": "LET clamped = (FOR c IN customers SORT c.name LIMIT CLAMP(@per_page, 1, 3) RETURN c.name)\nLET bounded = (FOR c IN customers SORT c.name LIMIT GREATEST(1, LEAST(@per_page, 3)) RETURN c.name)\nRETURN { clamped, bounded }",
+   "bind": [
+    {
+     "name": "per_page",
+     "value": "500"
+    }
+   ],
+   "result": "{\"bounded\": [\"Ada Morel\", \"Ben Okafor\", \"Chloé Lefèvre\"], \"clamped\": []}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Text is not a number",
+   "text_html": "",
+   "query": "RETURN CLAMP(\"15\", 0, 10)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CLAMP: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GREATEST",
+   "href": "/docs/sdbql/functions/greatest",
+   "summary": "Returns the largest of its arguments, skipping nulls.",
+   "summary_html": "Returns the largest of its arguments, skipping nulls."
+  },
+  {
+   "name": "LEAST",
+   "href": "/docs/sdbql/functions/least",
+   "summary": "Returns the smallest of its arguments, skipping nulls.",
+   "summary_html": "Returns the smallest of its arguments, skipping nulls."
+  },
+  {
+   "name": "IN_RANGE",
+   "href": "/docs/sdbql/functions/in_range",
+   "summary": "Tells whether a value lies between two bounds, each of which can be included or left out.",
+   "summary_html": "Tells whether a value lies between two bounds, each of which can be included or left out."
+  },
+  {
+   "name": "ROUND",
+   "href": "/docs/sdbql/functions/round",
+   "summary": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode.",
+   "summary_html": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode."
+  }
+ ],
+ "prev": {
+  "name": "CEIL",
+  "href": "/docs/sdbql/functions/ceil"
+ },
+ "next": {
+  "name": "COS",
+  "href": "/docs/sdbql/functions/cos"
+ }
+}

@@ -1,0 +1,134 @@
+{
+ "name": "LTRIM",
+ "slug": "ltrim",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Removes whitespace, or the characters you name, from the start of a text.",
+ "summary_html": "Removes whitespace, or the characters you name, from the start of a text.",
+ "signatures": [
+  {
+   "text": "LTRIM(text, chars?)",
+   "html": "<span class=\"sg-fn\">LTRIM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"chars\">chars</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to trim."
+  },
+  {
+   "name": "chars",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "The characters to remove, as a set. Without it, whitespace is removed."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text without the removed characters at its start. <code>null</code> when <code>text</code> or <code>chars</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>text</code> without the whitespace at its start. The end of the text is left as it is. Whitespace is any Unicode white-space character: spaces, tabs, line breaks, the no-break space.</p>\n<p>With <code>chars</code>, it removes from the start every character that appears in <code>chars</code>, and stops at the first one that does not. Use it to drop leading zeros, a sign or a one-letter prefix.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/rtrim\"><code>RTRIM</code></a> does the same at the end of the text, <a class=\"ref\" href=\"/docs/sdbql/functions/trim\"><code>TRIM</code></a> at both ends.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> or <code>chars</code> gives <code>null</code>.</li><li><code>text</code> must be a string: a number fails with <code>LTRIM: argument 1 must be a string</code>.</li><li><code>chars</code> is a set of characters, not a prefix: <code>LTRIM(\"banana\", \"ab\")</code> is <code>\"nana\"</code>. To remove one exact prefix, test it with <a class=\"ref\" href=\"/docs/sdbql/functions/starts_with\"><code>STARTS_WITH</code></a> and cut it with <a class=\"ref\" href=\"/docs/sdbql/functions/substring\"><code>SUBSTRING</code></a>.</li><li><code>chars</code> that is not text is written as text: <code>LTRIM(\"0042\", 0)</code> is <code>\"42\"</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/trim\"><code>TRIM</code></a> reads a number differently, as the end to trim.</li><li>An empty <code>chars</code> removes nothing, not even whitespace.</li><li>A text made only of characters to remove becomes an empty string: <code>LTRIM(\"000\", \"0\")</code> is <code>\"\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Remove the spaces in front",
+   "text_html": "<p>The two spaces at the end stay.</p>",
+   "query": "RETURN LTRIM(\"  hello  \")",
+   "bind": [],
+   "result": "\"hello  \"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Strip leading zeros",
+   "text_html": "",
+   "query": "RETURN [LTRIM(\"000420\", \"0\"), LTRIM(\"000\", \"0\")]",
+   "bind": [],
+   "result": "[\"420\", \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Sort keys by the number after their prefix",
+   "text_html": "<p>As text, <code>\"o9\"</code> sorts after <code>\"o10\"</code>. Without its prefix and read as a number, each key takes its numeric place.</p>",
+   "query": "FOR o IN orders\n  SORT TO_NUMBER(LTRIM(o._key, \"o\")) DESC\n  LIMIT 3\n  RETURN o._key",
+   "bind": [],
+   "result": "[\"o10\", \"o9\", \"o8\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A set of characters, not a prefix",
+   "text_html": "<p>Every leading <code>a</code>, <code>b</code> or <code>c</code> goes, however many times the three letters repeat.</p>",
+   "query": "RETURN [LTRIM(\"abcabcz\", \"abc\"), LTRIM(\"banana\", \"ab\")]",
+   "bind": [],
+   "result": "[\"z\", \"nana\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN LTRIM(42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: LTRIM: argument 1 must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RTRIM",
+   "href": "/docs/sdbql/functions/rtrim",
+   "summary": "Removes whitespace, or the characters you name, from the end of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from the end of a text."
+  },
+  {
+   "name": "TRIM",
+   "href": "/docs/sdbql/functions/trim",
+   "summary": "Removes whitespace, or the characters you name, from both ends of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from both ends of a text."
+  },
+  {
+   "name": "PAD_LEFT",
+   "href": "/docs/sdbql/functions/pad_left",
+   "summary": "Pads text on the left until it is length characters long.",
+   "summary_html": "Pads text on the left until it is <code>length</code> characters long."
+  },
+  {
+   "name": "STARTS_WITH",
+   "href": "/docs/sdbql/functions/starts_with",
+   "summary": "Tells whether a text begins with a given prefix.",
+   "summary_html": "Tells whether a text begins with a given prefix."
+  }
+ ],
+ "prev": {
+  "name": "LOWER",
+  "href": "/docs/sdbql/functions/lower"
+ },
+ "next": {
+  "name": "MASK",
+  "href": "/docs/sdbql/functions/mask"
+ }
+}

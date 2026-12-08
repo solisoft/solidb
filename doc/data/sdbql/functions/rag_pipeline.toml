@@ -1,0 +1,84 @@
+name = "RAG_PIPELINE"
+category = "graph"
+signature = "RAG_PIPELINE(name, query, options?)"
+summary = "Runs a stored retrieval pipeline by name: a GRAPH_RAG search with saved settings, then an optional rerank and a cut."
+see_also = ["GRAPH_RAG", "RERANK", "NEIGHBORS", "VECTOR_SEARCH"]
+
+description = '''
+Reads the pipeline `name` from the `_rag_pipelines` collection of the database, a document of this shape:
+
+```sdbql
+{
+  _key: "faq",
+  seed_collection: "docs", vector_index: "emb", edge_collection: "links",
+  retrieve_options: { hops: 1, seed_limit: 20 },
+  rerank: { mode: "lexical", field: "doc.content", limit: 5 }
+}
+```
+
+It then runs, in order:
+
+1. [[GRAPH_RAG]]`(seed_collection, vector_index, edge_collection, query, retrieve_options)`;
+2. when the definition has a `rerank` object **and** a text query is given (`options.text_query`, else `rerank.text_query`), a rerank of the hits by that text, as [[RERANK]] does: `"lexical"` (the default) orders by the number of query words found in each hit's text, `"llm"` asks the chat model of `rerank.provider` / `rerank.model`, falling back to lexical when the call fails;
+3. a cut at `options.limit`, else `rerank.limit`, else none.
+
+The rows are those of [[GRAPH_RAG]], `{doc, id, hops, score, seed, seed_score, via}`, in the reranked order; `score` is still the retrieval score. A pipeline keeps retrieval settings in one place, so that every caller searches the same way. [Graph RAG](/docs/graph-rag) describes the pipeline.
+'''
+
+notes = '''
+- In SoliDB 3.4.0 a client cannot write `_rag_pipelines`: it is one of the collections the server reads back, refused to [[insert]] and to the document API (`'_rag_pipelines' is managed by the server and is not writable through this API`), and no endpoint writes it. Without the collection the call fails with a not-found error whose message is `_rag_pipelines`; with it but without the pipeline, with `RAG_PIPELINE: pipeline 'faq' not found`.
+- A definition missing `seed_collection`, `vector_index` or `edge_collection` fails, naming the missing key. `retrieve_options` goes to [[GRAPH_RAG]] and is checked as strictly there.
+- `options` accepts `text_query` and `limit` only; any other key fails with `RAG_PIPELINE: unknown option`.
+- `query` must be a vector, as for [[GRAPH_RAG]]. Lexical reranking calls no provider; an `"llm"` rerank does, and silently falls back to lexical without one.
+- Without a text query, or without `rerank` in the definition, the hits keep the [[GRAPH_RAG]] order.
+'''
+
+[[params]]
+name = "name"
+type = "string"
+desc = "The `_key` of the pipeline's document in `_rag_pipelines`."
+
+[[params]]
+name = "query"
+type = "array"
+desc = "The query vector, passed to [[GRAPH_RAG]]."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`text_query`: the words to rerank by. `limit`: how many hits to keep, overriding the pipeline's `rerank.limit`."
+
+[returns]
+type = "array"
+desc = "The [[GRAPH_RAG]] hits, reranked when the pipeline says so, cut at the limit."
+
+[[examples]]
+title = "A database without pipelines"
+text = "The sample database, like a new one, has no `_rag_pipelines` collection."
+query = '''
+RETURN RAG_PIPELINE("faq", [0.9, 0.2, 0.1, 0.3])
+'''
+error = "_rag_pipelines"
+
+[[examples]]
+title = "Run a pipeline with a lexical rerank"
+text = "With a pipeline `books_rag` stored as `{seed_collection: \"books\", vector_index: \"books_embedding\", edge_collection: \"follows\", retrieve_options: {seed_limit: 4, hops: 1}, rerank: {mode: \"lexical\", field: \"doc.description\"}}`. The four nearest books are reordered by how many words of the text query their description holds, then cut to two."
+query = '''
+FOR h IN RAG_PIPELINE("books_rag", [0.9, 0.2, 0.1, 0.3], { text_query: "empire galactic scholars", limit: 2 })
+  RETURN { book: h.doc.title, score: ROUND(h.score, 4) }
+'''
+not_run = "needs a pipeline stored in _rag_pipelines, which no client can write in SoliDB 3.4.0"
+result = '''
+[
+  {"book": "Foundation", "score": 0.9845},
+  {"book": "Dune", "score": 1.0}
+]
+'''
+
+[[examples]]
+title = "An option it does not take"
+query = '''
+RETURN RAG_PIPELINE("faq", [0.9, 0.2, 0.1, 0.3], { seed_limit: 5 })
+'''
+error = "RAG_PIPELINE: unknown option 'seed_limit'"

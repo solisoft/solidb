@@ -1,0 +1,131 @@
+{
+ "name": "ARG_MIN",
+ "slug": "arg_min",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Returns value from the row of the group where by is the smallest.",
+ "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the smallest.",
+ "signatures": [
+  {
+   "text": "ARG_MIN(value, by)",
+   "html": "<span class=\"sg-fn\">ARG_MIN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"by\">by</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to return, read on each row."
+  },
+  {
+   "name": "by",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to compare, read on the same row. <code>null</code> skips the row."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "<code>value</code> from the row with the smallest <code>by</code>. <code>null</code> when every <code>by</code> of the group is <code>null</code>."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE x = ARG_MIN(value, by)</code>, finds the row of the group with the smallest <code>by</code> and returns its <code>value</code>: each customer's first order, the cheapest book of each genre, the youngest customer of each country, in one pass and without keeping the group's rows with <code>INTO</code>.</p>\n<p><code>by</code> is compared in the type order of <a href=\"/docs/sdbql/sort\">SORT</a>: ISO 8601 dates compare as dates, and a number is smaller than a text. Rows where <code>by</code> is <code>null</code> are skipped, so a missing date never wins as \"the smallest\"; when every row's is <code>null</code>, the result is <code>null</code>. Of two rows with the same smallest <code>by</code>, the earlier one's <code>value</code> wins.</p>\n<p>It is the mirror of <a class=\"ref\" href=\"/docs/sdbql/functions/arg_max\"><code>ARG_MAX</code></a>. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>ARG_MIN</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: ARG_MIN</code>, and there is no window form (<a class=\"ref\" href=\"/docs/sdbql/functions/first_value\"><code>FIRST_VALUE</code></a> with an <code>ORDER BY</code> covers that case).</li><li><code>MIN_BY(value, by)</code> is the same aggregate. As a function, <a class=\"ref\" href=\"/docs/sdbql/functions/min_by\"><code>MIN_BY</code></a> is something else: it takes an array and a lambda and returns the member with the smallest result.</li><li>It takes exactly two arguments, both read on every row: one alone is refused with <code>The aggregate ARG_MIN takes two arguments</code>.</li><li>In SQL, <code>MIN</code> skips <code>null</code> too, but <code>ORDER BY x LIMIT 1</code> puts <code>null</code> first in ascending order. <code>ARG_MIN</code> never picks a row whose <code>by</code> is <code>null</code>.</li><li>Unlike <a class=\"ref\" href=\"/docs/sdbql/functions/first\"><code>FIRST</code></a>, it does not depend on the order rows reach <code>COLLECT</code>, apart from ties.</li></ul>",
+ "examples": [
+  {
+   "title": "Each customer's first order, and the smallest",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE first = ARG_MIN(o._key, o.placed_at), smallest = ARG_MIN(o._key, o.total)\n  SORT customer\n  RETURN { customer, first, smallest }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"first\": \"o1\", \"smallest\": \"o9\"},\n  {\"customer\": \"ben\", \"first\": \"o3\", \"smallest\": \"o10\"},\n  {\"customer\": \"chloe\", \"first\": \"o4\", \"smallest\": \"o4\"},\n  {\"customer\": \"dmitri\", \"first\": \"o6\", \"smallest\": \"o6\"},\n  {\"customer\": \"emma\", \"first\": \"o7\", \"smallest\": \"o8\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The youngest customer of each country",
+   "text_html": "",
+   "query": "FOR c IN customers\n  COLLECT country = c.country\n  AGGREGATE youngest = ARG_MIN(c.name, c.age), age = MIN(c.age)\n  SORT country\n  RETURN { country, youngest, age }",
+   "bind": [],
+   "result": "[\n  {\"age\": 23, \"country\": \"DE\", \"youngest\": \"Emma Schmidt\"},\n  {\"age\": 52, \"country\": \"ES\", \"youngest\": \"Dmitri Petrov\"},\n  {\"age\": 29, \"country\": \"FR\", \"youngest\": \"Chloé Lefèvre\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A null is never the smallest",
+   "text_html": "<p><code>b</code> has no score; <code>a</code> and <code>c</code> share the smallest and the earlier row wins.</p>",
+   "query": "FOR r IN [{ n: \"a\", s: 3 }, { n: \"b\", s: null }, { n: \"c\", s: 3 }, { n: \"d\", s: 8 }]\n  COLLECT AGGREGATE lowest = ARG_MIN(r.n, r.s)\n  RETURN lowest",
+   "bind": [],
+   "result": "[\"a\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a function",
+   "text_html": "",
+   "query": "RETURN ARG_MIN([\"a\", \"b\"], [2, 1])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown function: ARG_MIN",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ARG_MAX",
+   "href": "/docs/sdbql/functions/arg_max",
+   "summary": "Returns value from the row of the group where by is the largest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the largest."
+  },
+  {
+   "name": "MIN_BY",
+   "href": "/docs/sdbql/functions/min_by",
+   "summary": "Returns the element of an array with the smallest key, or in a COLLECT the value of the row with the smallest key.",
+   "summary_html": "Returns the element of an array with the smallest key, or in a COLLECT the value of the row with the smallest key."
+  },
+  {
+   "name": "MIN",
+   "href": "/docs/sdbql/functions/min",
+   "summary": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers.",
+   "summary_html": "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers."
+  },
+  {
+   "name": "FIRST",
+   "href": "/docs/sdbql/functions/first",
+   "summary": "Returns the first member of an array, or the value on the first row of a group.",
+   "summary_html": "Returns the first member of an array, or the value on the first row of a group."
+  },
+  {
+   "name": "ARRAY_AGG",
+   "href": "/docs/sdbql/functions/array_agg",
+   "summary": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY.",
+   "summary_html": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY."
+  }
+ ],
+ "prev": {
+  "name": "ARG_MAX",
+  "href": "/docs/sdbql/functions/arg_max"
+ },
+ "next": {
+  "name": "ARRAY_AGG",
+  "href": "/docs/sdbql/functions/array_agg"
+ }
+}

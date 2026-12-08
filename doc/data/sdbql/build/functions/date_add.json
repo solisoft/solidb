@@ -1,0 +1,165 @@
+{
+ "name": "DATE_ADD",
+ "slug": "date_add",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Adds an amount of time to a date and returns the new date.",
+ "summary_html": "Adds an amount of time to a date and returns the new date.",
+ "signatures": [
+  {
+   "text": "DATE_ADD(date, amount, unit, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_ADD</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"amount\">amount</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"unit\">unit</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "DATE_ADD(date, duration, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_ADD</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"duration\">duration</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "amount",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many units to add. Negative to go back. A fraction is cut to its whole part."
+  },
+  {
+   "name": "unit",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "One of the units in the table above."
+  },
+  {
+   "name": "duration",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 duration: <code>\"P1M\"</code>, <code>\"PT36H\"</code>, <code>\"-P1W\"</code>."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. Calendar units are then counted in that zone."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The new date in ISO 8601, in UTC with milliseconds. <code>null</code> when <code>date</code> or <code>amount</code> is <code>null</code>."
+ },
+ "description_html": "<p>Moves a date forward by <code>amount</code> units, or backward when <code>amount</code> is negative. The second form takes the whole shift as one ISO 8601 duration, such as <code>\"P1DT2H\"</code> for a day and two hours.</p>\n<p>Years and months are calendar units: adding a month to 31 January gives the last day of February, not a date in March. Weeks, days and smaller units have a fixed length, unless you pass a <code>timezone</code>: a day is then a calendar day in that zone, and keeps the same local time across a daylight-saving change.</p>\n<table><thead><tr><th>Unit</th><th>Accepted spellings</th></tr></thead><tbody><tr><td>year</td><td><code>\"y\"</code>, <code>\"year\"</code>, <code>\"years\"</code></td></tr><tr><td>month</td><td><code>\"m\"</code>, <code>\"month\"</code>, <code>\"months\"</code></td></tr><tr><td>week</td><td><code>\"w\"</code>, <code>\"week\"</code>, <code>\"weeks\"</code></td></tr><tr><td>day</td><td><code>\"d\"</code>, <code>\"day\"</code>, <code>\"days\"</code></td></tr><tr><td>hour</td><td><code>\"h\"</code>, <code>\"hour\"</code>, <code>\"hours\"</code></td></tr><tr><td>minute</td><td><code>\"i\"</code>, <code>\"minute\"</code>, <code>\"minutes\"</code></td></tr><tr><td>second</td><td><code>\"s\"</code>, <code>\"second\"</code>, <code>\"seconds\"</code></td></tr><tr><td>millisecond</td><td><code>\"f\"</code>, <code>\"ms\"</code>, <code>\"millisecond\"</code>, <code>\"milliseconds\"</code></td></tr></tbody></table>\n<p>Units are not case-sensitive. <code>\"m\"</code> is a month; a minute is <code>\"i\"</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> or <code>amount</code> gives <code>null</code>.</li><li>A date that cannot be read fails the query: <code>Invalid date string 'yesterday'</code>.</li><li>There is no quarter unit: add three months.</li><li>A number below 10,000,000,000 is read as seconds, not milliseconds: <code>DATE_ADD(1609459200, 1, \"day\")</code> and <code>DATE_ADD(1609459200000, 1, \"day\")</code> give the same date. A small number such as <code>2024</code> is therefore a moment of January 1970, not a year.</li><li>To add working days and skip weekends and holidays, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_add_business_days\"><code>DATE_ADD_BUSINESS_DAYS</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "A month after 31 January",
+   "text_html": "<p>2024 is a leap year, so the month ends on the 29th.</p>",
+   "query": "RETURN DATE_ADD(\"2024-01-31T00:00:00Z\", 1, \"month\")",
+   "bind": [],
+   "result": "\"2024-02-29T00:00:00.000Z\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "When each order must ship",
+   "text_html": "<p>Paid orders of the sample shop, with a shipping deadline two days after they were placed.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status == \"paid\"\n  SORT o.placed_at\n  LIMIT 3\n  RETURN { order: o._key, ship_by: DATE_ADD(o.placed_at, 2, \"days\") }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o1\", \"ship_by\": \"2024-11-06T10:12:00.000Z\"},\n  {\"order\": \"o3\", \"ship_by\": \"2024-11-07T09:03:00.000Z\"},\n  {\"order\": \"o5\", \"ship_by\": \"2024-11-23T12:00:00.000Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A calendar day and 24 hours are not the same thing",
+   "text_html": "<p>Paris leaves summer time on 27 October 2024. One day later is the same hour on the clock there; 24 hours later is not.</p>",
+   "query": "RETURN {\n  one_day: DATE_ADD(\"2024-10-26T12:00:00Z\", 1, \"day\", \"Europe/Paris\"),\n  hours_24: DATE_ADD(\"2024-10-26T12:00:00Z\", 24, \"hour\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\n  \"hours_24\": \"2024-10-27T12:00:00.000Z\",\n  \"one_day\": \"2024-10-27T13:00:00.000Z\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An ISO 8601 duration, and a timestamp in milliseconds",
+   "text_html": "",
+   "query": "RETURN [DATE_ADD(\"2024-01-01T00:00:00Z\", \"P1DT2H\"), DATE_ADD(1700000000000, -2, \"days\")]",
+   "bind": [],
+   "result": "[\"2024-01-02T02:00:00.000Z\", \"2023-11-12T22:13:20.000Z\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A unit it does not know",
+   "text_html": "",
+   "query": "RETURN DATE_ADD(\"2024-01-01\", 1, \"quarter\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_ADD: unknown unit 'quarter' (y, m, w, d, h, i, s, f)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_SUBTRACT",
+   "href": "/docs/sdbql/functions/date_subtract",
+   "summary": "Subtracts an amount of time from a date and returns the new date.",
+   "summary_html": "Subtracts an amount of time from a date and returns the new date."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  },
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "DURATION",
+   "href": "/docs/sdbql/functions/duration",
+   "summary": "Returns the number of milliseconds in a duration written as text, such as 1h30m or P1DT2H.",
+   "summary_html": "Returns the number of milliseconds in a duration written as text, such as <code>1h30m</code> or <code>P1DT2H</code>."
+  },
+  {
+   "name": "DATE_ADD_BUSINESS_DAYS",
+   "href": "/docs/sdbql/functions/date_add_business_days",
+   "summary": "Returns the date a number of working days after a date, skipping weekends and the holidays you list.",
+   "summary_html": "Returns the date a number of working days after a date, skipping weekends and the holidays you list."
+  }
+ ],
+ "prev": {
+  "name": "CRON_NEXT",
+  "href": "/docs/sdbql/functions/cron_next"
+ },
+ "next": {
+  "name": "DATE_ADD_BUSINESS_DAYS",
+  "href": "/docs/sdbql/functions/date_add_business_days"
+ }
+}

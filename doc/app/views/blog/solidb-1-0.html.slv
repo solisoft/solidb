@@ -52,11 +52,11 @@
 )
 <span class="tok-kw">FOR</span> x <span class="tok-kw">IN</span> reports
   <span class="tok-kw">RETURN</span> x</pre><div class="post-result"><span class="post-arrow" aria-hidden="true">→</span><pre>["bob", "dan", "erin"]</pre></div></div>
-<p>Dan reports to Bob and Erin to Dan; Alice, Carol and Frank are outside that branch. Recursion is capped at 1,000 iterations and 1M rows, so cyclic data (a → b → a) ends in an iteration-limit error rather than a hung query — filter out visited rows in the step, or carry a depth and stop at it. The <a href="/docs/sdbql-cte">CTE page</a> has the full syntax.</p>
+<p>Dan reports to Bob and Erin to Dan; Alice, Carol and Frank are outside that branch. Recursion is capped at 1,000 iterations and 1M rows, so cyclic data (a → b → a) ends in an iteration-limit error rather than a hung query — filter out visited rows in the step, or carry a depth and stop at it. The <a href="/docs/sdbql/with">CTE page</a> has the full syntax.</p>
 <p><code>RETURN DISTINCT</code> deduplicates result rows, first occurrence wins. Five orders from three cities:</p>
 <div class="code-card post-code"><div class="cc-bar"><span class="dotk"></span> cities.sdbql</div><pre><span class="tok-kw">FOR</span> o <span class="tok-kw">IN</span> orders
   <span class="tok-kw">RETURN DISTINCT</span> o.city</pre><div class="post-result"><span class="post-arrow" aria-hidden="true">→</span><pre>["Lyon", "Nantes", "Paris"]</pre></div></div>
-<p>The same release adds <code>COLLECT … INTO g KEEP v1, v2</code>, which limits which variables are stored in the group arrays (an unknown name is an error); the <code>NONE</code> quantifier, as <code>NONE(x IN arr SATISFIES cond)</code> or <code>NONE(arr, x -&gt; cond)</code>; and <code>OFFSET</code>, alone or as <code>LIMIT n OFFSET m</code>. Functions the reference already listed now exist, and string <code>LENGTH</code> counts Unicode scalars. See <a href="/docs/sdbql-syntax">SDBQL syntax</a>.</p>
+<p>The same release adds <code>COLLECT … INTO g KEEP v1, v2</code>, which limits which variables are stored in the group arrays (an unknown name is an error); the <code>NONE</code> quantifier, as <code>NONE(x IN arr SATISFIES cond)</code> or <code>NONE(arr, x -&gt; cond)</code>; and <code>OFFSET</code>, alone or as <code>LIMIT n OFFSET m</code>. Functions the reference already listed now exist, and string <code>LENGTH</code> counts Unicode scalars. See <a href="/docs/sdbql/queries">SDBQL syntax</a>.</p>
 </section>
 
 <section id="auto-index"><h2>Indexes created by the queries that need them</h2>

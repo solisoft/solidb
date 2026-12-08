@@ -1,0 +1,171 @@
+{
+ "name": "HUMAN_TIME",
+ "slug": "human_time",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns how long ago a date was, or how far ahead it is, as a phrase such as 5 minutes ago or il y a 5 minutes.",
+ "summary_html": "Returns how long ago a date was, or how far ahead it is, as a phrase such as <code>5 minutes ago</code> or <code>il y a 5 minutes</code>.",
+ "signatures": [
+  {
+   "text": "HUMAN_TIME(date, now?, locale?)",
+   "html": "<span class=\"sg-fn\">HUMAN_TIME</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"now\">now</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"locale\">locale</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The date to describe. An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "now",
+   "type": "string | number",
+   "optional": true,
+   "default": "the current time",
+   "desc_html": "The date to measure from, in the same forms. <code>null</code> is the current time."
+  },
+  {
+   "name": "locale",
+   "type": "string",
+   "optional": true,
+   "default": "\"en\"",
+   "desc_html": "The language of the phrase: <code>\"en\"</code>, <code>\"fr\"</code>, <code>\"de\"</code>, <code>\"es\"</code>, <code>\"it\"</code>, <code>\"nl\"</code> or <code>\"pt\"</code>, with or without a region (<code>\"fr-FR\"</code>)."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The phrase. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Compares <code>date</code> with the current time, or with <code>now</code> when you pass one, and returns the gap as a short phrase: <code>\"5 minutes ago\"</code>, <code>\"3 days ago\"</code>, <code>\"in 2 hours\"</code>. It is meant for display, in a feed or an activity list.</p>\n<p>The phrase uses the largest unit that fits, and counts whole units, rounding down:</p>\n<table><thead><tr><th>Gap</th><th>Phrase</th></tr></thead><tbody><tr><td>under a minute, before or after</td><td><code>just now</code></td></tr><tr><td>under an hour</td><td><code>N minutes ago</code>, <code>in N minutes</code></td></tr><tr><td>under a day</td><td><code>N hours ago</code>, <code>in N hours</code></td></tr><tr><td>under 30 days</td><td><code>N days ago</code>, <code>in N days</code></td></tr><tr><td>under 365 days</td><td><code>N months ago</code>, <code>in N months</code></td></tr><tr><td>365 days or more</td><td><code>N years ago</code>, <code>in N years</code></td></tr></tbody></table>\n<p>A month is 30 days and a year 365 days, whatever the calendar says. The unit is singular for one: <code>\"1 hour ago\"</code>.</p>\n<p><code>locale</code> writes the phrase in another language: <code>\"en\"</code>, <code>\"fr\"</code>, <code>\"de\"</code>, <code>\"es\"</code>, <code>\"it\"</code>, <code>\"nl\"</code> or <code>\"pt\"</code>. Only the language of a tag counts, so <code>\"fr-FR\"</code> and <code>\"de-CH\"</code> give French and German. The units and the rounding are the same in every language.</p>\n<table><thead><tr><th>Locale</th><th>Past</th><th>Future</th><th>Under a minute</th></tr></thead><tbody><tr><td><code>\"en\"</code></td><td><code>5 minutes ago</code></td><td><code>in 2 days</code></td><td><code>just now</code></td></tr><tr><td><code>\"fr\"</code></td><td><code>il y a 5 minutes</code></td><td><code>dans 2 jours</code></td><td><code>à l'instant</code></td></tr><tr><td><code>\"de\"</code></td><td><code>vor 5 Minuten</code></td><td><code>in 2 Tagen</code></td><td><code>gerade eben</code></td></tr><tr><td><code>\"es\"</code></td><td><code>hace 5 minutos</code></td><td><code>dentro de 2 días</code></td><td><code>ahora mismo</code></td></tr><tr><td><code>\"it\"</code></td><td><code>5 minuti fa</code></td><td><code>tra 2 giorni</code></td><td><code>proprio ora</code></td></tr><tr><td><code>\"nl\"</code></td><td><code>5 minuten geleden</code></td><td><code>over 2 dagen</code></td><td><code>zojuist</code></td></tr><tr><td><code>\"pt\"</code></td><td><code>há 5 minutos</code></td><td><code>em 2 dias</code></td><td><code>agora mesmo</code></td></tr></tbody></table>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> for <code>now</code> is the current time.</li><li>Rounding is always down, so 1 hour 59 minutes is <code>\"1 hour ago\"</code>, and 364 days is <code>\"12 months ago\"</code>, not a year.</li><li>The same holds for the future: <code>HUMAN_TIME(DATE_ADD(DATE_NOW(), 2, \"hours\"))</code> reads the clock twice, and says <code>\"in 1 hour\"</code> whenever a millisecond passes between the two readings. Pass the same <code>now</code> to both when the phrase matters.</li><li>The phrases of each language are fixed. For a language outside the list, or another wording, compute the number with <a class=\"ref\" href=\"/docs/sdbql/functions/date_diff\"><code>DATE_DIFF</code></a> and build the text yourself.</li><li>A <code>locale</code> outside the list fails with <code>HUMAN_TIME: unknown locale 'ja' (known: en, fr, de, es, it, nl, pt)</code>, and one that is not text with <code>HUMAN_TIME: the locale is a language code as text, such as \"fr\"</code>. The <code>locale</code> is checked first: a wrong one fails even when <code>date</code> is <code>null</code>. A <code>null</code> <code>locale</code> is English.</li><li>To give a <code>locale</code> and measure from the current time, pass <code>null</code> as <code>now</code>.</li><li>Without <code>now</code> the answer depends on the clock. Over the HTTP API, an identical query sent again within a minute is answered from the query cache unless the request says <code>\"cache\": false</code>; the phrase can then be up to a minute late.</li><li>A date that cannot be read fails the query: <code>Invalid date string 'later'</code>, for <code>date</code> or for <code>now</code>. A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.</li><li>For an exact count in one unit, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_diff\"><code>DATE_DIFF</code></a>; for years, months and days on the calendar, <a class=\"ref\" href=\"/docs/sdbql/functions/date_age\"><code>DATE_AGE</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Five minutes before a given time",
+   "text_html": "",
+   "query": "RETURN HUMAN_TIME(\"2024-12-06T10:00:00Z\", \"2024-12-06T10:05:00Z\")",
+   "bind": [],
+   "result": "\"5 minutes ago\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The latest orders, as a shop dashboard would show them",
+   "text_html": "<p>The reference is fixed at 18:00 on 6 December 2024, so that the answer does not change.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at DESC\n  LIMIT 5\n  RETURN { order: o._key, placed: HUMAN_TIME(o.placed_at, \"2024-12-06T18:00:00Z\") }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o10\", \"placed\": \"4 hours ago\"},\n  {\"order\": \"o9\", \"placed\": \"6 hours ago\"},\n  {\"order\": \"o8\", \"placed\": \"3 days ago\"},\n  {\"order\": \"o7\", \"placed\": \"4 days ago\"},\n  {\"order\": \"o6\", \"placed\": \"5 days ago\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Where each unit starts",
+   "text_html": "<p>The gaps are 59 seconds, 59 minutes 59 seconds, a second under a day, 29 days, 364 days and 365 days.</p>",
+   "query": "FOR later IN [\"2024-12-06T10:00:59Z\", \"2024-12-06T10:59:59Z\", \"2024-12-07T09:59:59Z\", \"2025-01-04T10:00:00Z\", \"2025-12-05T10:00:00Z\", \"2025-12-06T10:00:00Z\"]\n  RETURN HUMAN_TIME(\"2024-12-06T10:00:00Z\", later)",
+   "bind": [],
+   "result": "[\n  \"just now\",\n  \"59 minutes ago\",\n  \"23 hours ago\",\n  \"29 days ago\",\n  \"12 months ago\",\n  \"1 year ago\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The latest orders, for a French reader",
+   "text_html": "<p>The same orders and the same reference time as above.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at DESC\n  LIMIT 3\n  RETURN { order: o._key, placed: HUMAN_TIME(o.placed_at, \"2024-12-06T18:00:00Z\", \"fr-FR\") }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o10\", \"placed\": \"il y a 4 heures\"},\n  {\"order\": \"o9\", \"placed\": \"il y a 6 heures\"},\n  {\"order\": \"o8\", \"placed\": \"il y a 3 jours\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "One gap in every language",
+   "text_html": "",
+   "query": "FOR lang IN [\"en\", \"fr\", \"de\", \"es\", \"it\", \"nl\", \"pt\"]\n  RETURN HUMAN_TIME(\"2024-12-04T10:00:00Z\", \"2024-12-06T10:00:00Z\", lang)",
+   "bind": [],
+   "result": "[\n  \"2 days ago\",\n  \"il y a 2 jours\",\n  \"vor 2 Tagen\",\n  \"hace 2 días\",\n  \"2 giorni fa\",\n  \"2 dagen geleden\",\n  \"há 2 dias\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A date in the future",
+   "text_html": "",
+   "query": "RETURN HUMAN_TIME(\"2024-12-08T10:00:00Z\", \"2024-12-06T10:00:00Z\")",
+   "bind": [],
+   "result": "\"in 2 days\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Measured from now",
+   "text_html": "<p>Without a second argument the phrase depends on when the query runs.</p>",
+   "query": "RETURN [HUMAN_TIME(\"2024-12-06T10:00:00Z\"), HUMAN_TIME(DATE_NOW())]",
+   "bind": [],
+   "result": "[\"1 year ago\", \"just now\"]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  },
+  {
+   "name": "DATE_AGE",
+   "href": "/docs/sdbql/functions/date_age",
+   "summary": "Returns the time between two dates as whole years, months and days, the way an age is counted.",
+   "summary_html": "Returns the time between two dates as whole years, months and days, the way an age is counted."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  },
+  {
+   "name": "DURATION",
+   "href": "/docs/sdbql/functions/duration",
+   "summary": "Returns the number of milliseconds in a duration written as text, such as 1h30m or P1DT2H.",
+   "summary_html": "Returns the number of milliseconds in a duration written as text, such as <code>1h30m</code> or <code>P1DT2H</code>."
+  },
+  {
+   "name": "DATE_NOW",
+   "href": "/docs/sdbql/functions/date_now",
+   "summary": "Returns the current time as a Unix timestamp in milliseconds.",
+   "summary_html": "Returns the current time as a Unix timestamp in milliseconds."
+  }
+ ],
+ "prev": {
+  "name": "HOLIDAYS",
+  "href": "/docs/sdbql/functions/holidays"
+ },
+ "next": {
+  "name": "IS_DATE",
+  "href": "/docs/sdbql/functions/is_date"
+ }
+}

@@ -1,0 +1,110 @@
+name = "REDUCE"
+category = "lambda"
+signature = "REDUCE(array, function, initial?)"
+summary = "Folds an array into one value by applying a function to an accumulator and each element in turn."
+see_also = ["SCAN", "SUM_BY", "SUM", "MAP", "MAX_BY"]
+
+description = '''
+Starts with `initial` as the accumulator, calls `function` with the accumulator and each element of `array` in order, and takes what it returns as the next accumulator. The result is the accumulator after the last element. An empty array returns `initial` as it is. The function is a lambda of two parameters, `(acc, x) -> expression`: see [[lambdas]].
+
+`REDUCE` is the general tool: reach for it when no function does the fold you need, such as building an object from an array. The common folds have a function of their own, shorter and safer: [[SUM]] and [[SUM_BY]] add exactly where a `REDUCE` with `+` keeps the rounding of every step, [[MAX_BY]] and [[MIN_BY]] find an extreme element, [[COUNT_BY]] counts per key. [[SCAN]] is a `REDUCE` that returns every intermediate value.
+'''
+
+notes = '''
+- `initial` is `null` when left out. A sum still works, since `null + 1` is `1`, but a product does not: `null * 2` is `0`. Give `initial` every time.
+- A lambda of one parameter receives the element, not the accumulator: the result is then what it returns for the last element.
+- There is no index parameter. A third parameter is never bound, and reading it fails with `Variable 'i' not found`.
+- `array` must be an array. `null` fails with `REDUCE expects an array as first argument, got Null`: write `REDUCE(doc.items ?? [], …)` for an attribute that may be missing.
+- The function computes with ordinary operators: `REDUCE([0.1, 0.2, 0.3], (acc, x) -> acc + x, 0)` is `0.6000000000000001`, where `SUM([0.1, 0.2, 0.3])` is `0.6`.
+- The lambda and `initial` are recognised by what they are, not by their position: `REDUCE(array, 0, (acc, x) -> acc + x)` is the same call.
+- An error raised by the function fails the call.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to fold, from its first element to its last."
+
+[[params]]
+name = "function"
+type = "lambda"
+desc = "A function of the accumulator and one element that returns the next accumulator, written `(acc, x) -> expression`."
+
+[[params]]
+name = "initial"
+type = "any"
+optional = true
+default = "null"
+desc = "The accumulator before the first element, and the result for an empty array."
+
+[returns]
+type = "any"
+desc = "The last value the function returned, or `initial` when `array` is empty."
+
+[[examples]]
+title = "Add up the numbers of an array"
+query = '''
+RETURN REDUCE([1, 2, 3, 4], (acc, x) -> acc + x, 0)
+'''
+result = '''
+10
+'''
+
+[[examples]]
+title = "The total of an order, from its lines"
+text = "Quantity times price, added line after line, next to the total the order stores."
+query = '''
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 4
+  RETURN {
+    order: o._key,
+    computed: REDUCE(o.items, (sum, i) -> sum + i.qty * i.price, 0),
+    stored: o.total
+  }
+'''
+result = '''
+[
+  {"computed": 32.3, "order": "o1", "stored": 32.3},
+  {"computed": 21.4, "order": "o3", "stored": 21.4},
+  {"computed": 16.5, "order": "o4", "stored": 16.5},
+  {"computed": 14.0, "order": "o2", "stored": 14.0}
+]
+'''
+
+[[examples]]
+title = "Build an object: units per SKU"
+text = "The accumulator is an object. Each line adds its quantity under its SKU, so the two `dune` lines end up in one key."
+query = '''
+LET lines = [
+  { sku: "dune", qty: 1 },
+  { sku: "bookmark", qty: 2 },
+  { sku: "dune", qty: 3 }
+]
+RETURN REDUCE(lines, (acc, l) -> MERGE(acc, { [l.sku]: NOT_NULL(acc[l.sku], 0) + l.qty }), {})
+'''
+result = '''
+{"bookmark": 2, "dune": 4}
+'''
+
+[[examples]]
+title = "Why the initial value matters"
+text = "A product with and without `initial`, then an empty array with and without it."
+query = '''
+RETURN [
+  REDUCE([2, 3, 4], (acc, x) -> acc * x, 1),
+  REDUCE([2, 3, 4], (acc, x) -> acc * x),
+  REDUCE([], (acc, x) -> acc + x, 0),
+  REDUCE([], (acc, x) -> acc + x)
+]
+'''
+result = '''
+[24, 0, 0, null]
+'''
+
+[[examples]]
+title = "null is not an empty array"
+query = '''
+RETURN REDUCE(null, (acc, x) -> acc + x, 0)
+'''
+error = "Query execution error: REDUCE expects an array as first argument, got Null"

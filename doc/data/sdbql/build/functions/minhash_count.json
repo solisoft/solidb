@@ -1,0 +1,108 @@
+{
+ "name": "MINHASH_COUNT",
+ "slug": "minhash_count",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns how many hashes a MinHash signature needs for its similarity estimate to stay within a given error.",
+ "summary_html": "Returns how many hashes a MinHash signature needs for its similarity estimate to stay within a given error.",
+ "signatures": [
+  {
+   "text": "MINHASH_COUNT(error?)",
+   "html": "<span class=\"sg-fn\">MINHASH_COUNT</span><span class=\"sg-pt\">(</span><span class=\"sg-p is-opt\" data-p=\"error\">error</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "error",
+   "type": "number",
+   "optional": true,
+   "default": "0.05",
+   "desc_html": "The expected error to stay within, between 0 and 1. <code>0.05</code> means the estimate is expected within 0.05 of the exact index."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The number of hashes, a whole number of 1 or more. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns the number of hashes to ask <a class=\"ref\" href=\"/docs/sdbql/functions/minhash\"><code>MINHASH</code></a> for, so that the <a class=\"ref\" href=\"/docs/sdbql/functions/jaccard\"><code>Jaccard index</code></a> estimated from two signatures is expected to fall within <code>error</code> of the exact one. The answer is 1 / <code>error</code>², rounded up: 400 hashes for an error of 0.05.</p>\n<p>It is the inverse of <a class=\"ref\" href=\"/docs/sdbql/functions/minhash_error\"><code>MINHASH_ERROR</code></a>. Halving the error takes four times as many hashes, so pick the largest error the use can live with: at 0.1, a pair estimated at 0.8 is still well apart from a pair estimated at 0.3.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/minhash\"><code>MINHASH</code></a> holds 1024 hashes at most, which is an error of 0.03125. For a smaller error this function still answers the number the formula gives, and <a class=\"ref\" href=\"/docs/sdbql/functions/minhash\"><code>MINHASH</code></a> cuts it down to 1024 without saying so.</p>",
+ "notes_html": "<ul><li>With no argument, <code>null</code> or a value that is not a number (the string <code>\"0.1\"</code> included), the error is taken as <code>0.05</code> and the answer is <code>400</code>.</li><li>An error of 0 or less gives <code>1</code>. So does an error of 1 or more.</li><li>The function is plain arithmetic: it reads no signature and no data.</li></ul>",
+ "examples": [
+  {
+   "title": "Hashes needed for an error of 0.05",
+   "text_html": "",
+   "query": "RETURN MINHASH_COUNT(0.05)",
+   "bind": [],
+   "result": "400",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What precision costs",
+   "text_html": "<p>The last row is more than <a class=\"ref\" href=\"/docs/sdbql/functions/minhash\"><code>MINHASH</code></a> can hold: its limit of 1024 hashes is the row above.</p>",
+   "query": "FOR error IN [0.25, 0.1, 0.05, 0.03125, 0.01]\n  RETURN { error, hashes: MINHASH_COUNT(error) }",
+   "bind": [],
+   "result": "[\n  {\"error\": 0.25, \"hashes\": 16},\n  {\"error\": 0.1, \"hashes\": 100},\n  {\"error\": 0.05, \"hashes\": 400},\n  {\"error\": 0.03125, \"hashes\": 1024},\n  {\"error\": 0.01, \"hashes\": 10000}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Size a signature from the error you accept",
+   "text_html": "<p>An error of 0.1 gives signatures of 100 hashes. Asking for 0.01 gives 1024, the most <a class=\"ref\" href=\"/docs/sdbql/functions/minhash\"><code>MINHASH</code></a> returns.</p>",
+   "query": "LET n = MINHASH_COUNT(0.1)\nRETURN {\n  hashes: n,\n  signature_length: LENGTH(MINHASH(1..50, n)),\n  capped: LENGTH(MINHASH(1..50, MINHASH_COUNT(0.01)))\n}",
+   "bind": [],
+   "result": "{\"capped\": 1024, \"hashes\": 100, \"signature_length\": 100}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "No argument, and arguments that are not an error",
+   "text_html": "<p>Nothing, <code>null</code> and a string fall back to 0.05. An error of 0, or above 1, gives one hash.</p>",
+   "query": "RETURN [MINHASH_COUNT(), MINHASH_COUNT(null), MINHASH_COUNT(\"0.1\"), MINHASH_COUNT(0), MINHASH_COUNT(2)]",
+   "bind": [],
+   "result": "[400, 400, 400, 1, 1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MINHASH",
+   "href": "/docs/sdbql/functions/minhash",
+   "summary": "Returns a MinHash signature of an array: a fixed number of hashes from which the overlap of two sets can be estimated.",
+   "summary_html": "Returns a MinHash signature of an array: a fixed number of hashes from which the overlap of two sets can be estimated."
+  },
+  {
+   "name": "MINHASH_ERROR",
+   "href": "/docs/sdbql/functions/minhash_error",
+   "summary": "Returns the expected error of a similarity estimated from MinHash signatures of a given length.",
+   "summary_html": "Returns the expected error of a similarity estimated from MinHash signatures of a given length."
+  },
+  {
+   "name": "JACCARD",
+   "href": "/docs/sdbql/functions/jaccard",
+   "summary": "Returns how much two arrays overlap as sets, from 0 to 1: the values in both, divided by the values in either.",
+   "summary_html": "Returns how much two arrays overlap as sets, from 0 to 1: the values in both, divided by the values in either."
+  }
+ ],
+ "prev": {
+  "name": "MINHASH",
+  "href": "/docs/sdbql/functions/minhash"
+ },
+ "next": {
+  "name": "MINHASH_ERROR",
+  "href": "/docs/sdbql/functions/minhash_error"
+ }
+}

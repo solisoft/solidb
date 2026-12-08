@@ -1,0 +1,113 @@
+name = "SKETCH_MERGE"
+category = "statistics"
+signature = "SKETCH_MERGE(a, b)"
+summary = "Merges two distinct-count sketches into the sketch of all the values that went into either."
+since = "1.0.0"
+see_also = ["APPROX_COUNT_DISTINCT", "COUNT_DISTINCT", "REDUCE", "UNION_DISTINCT"]
+
+description = '''
+Takes two sketches built by `APPROX_COUNT_DISTINCT(values, { sketch: true })` and returns a new sketch, as if every value of both arrays had gone into one. A value present on both sides is counted once.
+
+That is what distinct counts cannot do on their own: three customers on Monday and three on Tuesday are anything from three to six customers over the two days. Keep one sketch per day, per store or per shard, and merge them when the question comes, without reading the rows again.
+
+The result is a sketch object like its inputs. Read its `estimate` attribute, pass it to [[APPROX_COUNT_DISTINCT]], or merge it again. The merge itself loses nothing: the merged sketch is exactly the sketch of the combined values, so the estimate has the error of a single sketch, about 0.8 %.
+'''
+
+notes = '''
+- Only HyperLogLog sketches, the ones `APPROX_COUNT_DISTINCT` returns, can be merged. Anything else fails: `null`, a number or an array with `SKETCH_MERGE: unsupported sketch type`, an object marked `_type: "hll"` without valid registers with `SKETCH_MERGE: invalid HLL`.
+- When one argument is a sketch and the other is not, the message is `SKETCH_MERGE: sketches must have the same _type`. There is no empty value to start from: use the sketch of an empty array, `APPROX_COUNT_DISTINCT([], { sketch: true })`.
+- It takes exactly two sketches. Fold an array of them with [[REDUCE]], as in the example below.
+- A sketch is about 32 KB of text. Keep it in a `LET` or in a stored document; return only its `estimate`.
+- Sketches stored by earlier versions, whose registers are an array of numbers, are still read.
+'''
+
+[[params]]
+name = "a"
+type = "object"
+desc = "A sketch returned by `APPROX_COUNT_DISTINCT(values, { sketch: true })` or by `SKETCH_MERGE`."
+
+[[params]]
+name = "b"
+type = "object"
+desc = "The sketch to merge with it."
+
+[returns]
+type = "object"
+desc = "A sketch: `{ _type: \"hll\", p: 14, estimate, registers }`. `estimate` is the estimated number of different values on both sides together."
+
+[[examples]]
+title = "Two arrays that share a value"
+text = "Three values on each side, five in all: `3` is on both."
+query = '''
+LET a = APPROX_COUNT_DISTINCT([1, 2, 3], { sketch: true })
+LET b = APPROX_COUNT_DISTINCT([3, 4, 5], { sketch: true })
+RETURN SKETCH_MERGE(a, b).estimate
+'''
+result = '''
+5.0
+'''
+
+[[examples]]
+title = "Users who viewed or checked out"
+text = "Three users viewed a book and two of them checked out: three users in all, not five."
+query = '''
+LET viewers = APPROX_COUNT_DISTINCT((FOR e IN events FILTER e.type == "view" RETURN e.user), { sketch: true })
+LET buyers = APPROX_COUNT_DISTINCT((FOR e IN events FILTER e.type == "checkout" RETURN e.user), { sketch: true })
+RETURN {
+  viewers: viewers.estimate,
+  buyers: buyers.estimate,
+  either: SKETCH_MERGE(viewers, buyers).estimate
+}
+'''
+result = '''
+{"buyers": 2.0, "either": 3.0, "viewers": 3.0}
+'''
+
+[[examples]]
+title = "Merge one sketch per store"
+text = "`REDUCE` folds any number of sketches. The four stores count six customers between them, and five different ones: Ada ordered in two stores."
+query = '''
+LET sketches = (
+  FOR s IN stores
+    SORT s._key
+    RETURN APPROX_COUNT_DISTINCT((FOR o IN orders FILTER o.store == s._key RETURN o.customer), { sketch: true })
+)
+RETURN {
+  per_store: sketches[*].estimate,
+  all_stores: REDUCE(sketches, (acc, s) -> SKETCH_MERGE(acc, s), FIRST(sketches)).estimate
+}
+'''
+result = '''
+{"all_stores": 5.0, "per_store": [2.0, 1.0, 1.0, 2.0]}
+'''
+
+[[examples]]
+title = "What the merged sketch holds"
+query = '''
+LET a = APPROX_COUNT_DISTINCT([1, 2, 3], { sketch: true })
+LET b = APPROX_COUNT_DISTINCT([3, 4, 5], { sketch: true })
+LET merged = SKETCH_MERGE(a, b)
+RETURN {
+  type: merged._type,
+  p: merged.p,
+  estimate: merged.estimate,
+  registers: LENGTH(merged.registers),
+  read_back: APPROX_COUNT_DISTINCT(merged)
+}
+'''
+result = '''
+{
+  "estimate": 5.0,
+  "p": 14,
+  "read_back": 5.0,
+  "registers": 32768,
+  "type": "hll"
+}
+'''
+
+[[examples]]
+title = "Arrays are not sketches"
+query = '''
+RETURN SKETCH_MERGE([1, 2], [2, 3])
+'''
+error = "Query execution error: SKETCH_MERGE: unsupported sketch type"

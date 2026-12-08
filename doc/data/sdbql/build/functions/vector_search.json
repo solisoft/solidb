@@ -1,0 +1,169 @@
+{
+ "name": "VECTOR_SEARCH",
+ "slug": "vector_search",
+ "category": "vector",
+ "category_title": "Vectors",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+ "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter.",
+ "signatures": [
+  {
+   "text": "VECTOR_SEARCH(collection, index, query, k, options?)",
+   "html": "<span class=\"sg-fn\">VECTOR_SEARCH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"index\">index</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"query\">query</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"k\">k</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The collection that holds the vector index."
+  },
+  {
+   "name": "index",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the vector index."
+  },
+  {
+   "name": "query",
+   "type": "array | string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The query vector; a list of vectors for a multivector index; or a text, embedded with the index's provider when the index has an <code>embedding_source</code>."
+  },
+  {
+   "name": "k",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many rows to return at most. A non-negative integer, capped at 10,000."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>filter</code>: an object of field-to-value equalities. <code>overfetch</code>: a candidate multiplier, 1 to 100 (4 when a filter is set). <code>ef</code>: the HNSW search width, for indexes past 10,000 vectors."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Up to <code>k</code> objects <code>{doc, score}</code>, best first. <code>[]</code> when nothing matches or <code>k</code> is 0."
+ },
+ "description_html": "<p>Searches the vector index <code>index</code> of <code>collection</code> and returns at most <code>k</code> rows, best first. Each row is an object <code>{doc, score}</code>: <code>doc</code> is the whole document, <code>score</code> how close it is, measured with the index's metric:</p>\n<table><thead><tr><th>Index metric</th><th><code>score</code></th><th>Best first means</th></tr></thead><tbody><tr><td><code>cosine</code></td><td>The cosine similarity, -1 to 1 (as <a class=\"ref\" href=\"/docs/sdbql/functions/vector_similarity\"><code>VECTOR_SIMILARITY</code></a>)</td><td>highest first</td></tr><tr><td><code>euclidean</code></td><td>The Euclidean distance, 0 and up</td><td>lowest first</td></tr><tr><td><code>dot</code></td><td>The dot product</td><td>highest first</td></tr></tbody></table>\n<p>The search reads the index, not the collection: below 10,000 vectors it compares the query with every indexed vector (exact); from 10,000 on it walks the HNSW graph (approximate, tuned by <code>ef</code>). See <a href=\"/docs/vector-search\">Vector search</a> for creating and tuning the index.</p>\n<p><code>query</code> is usually an array of numbers, of the index's dimension. A text is accepted when the index was created with an <code>embedding_source</code>: it is then embedded with the index's own provider and model before the search. For a multivector index (ColBERT, ColPali), pass the list of query vectors.</p>\n<p><code>options.filter</code> keeps only the documents whose fields equal the given values (<code>{genre: \"history\"}</code>, dotted paths allowed). The filter is applied during the search, which widens until it has <code>k</code> matching rows or has looked at 10,000 candidates, so a selective filter still returns <code>k</code> rows when there are that many.</p>",
+ "notes_html": "<ul><li><code>k</code> must be a non-negative integer: <code>-1</code> or <code>2.5</code> fail with <code>VECTOR_SEARCH: k must be a non-negative integer</code>. <code>k = 0</code> returns <code>[]</code>; <code>k</code> and <code>ef</code> are capped at 10,000.</li><li>A query vector of the wrong length fails: <code>Query vector dimension mismatch: expected 4, got 3</code>.</li><li>A text query on an index without <code>embedding_source</code> fails: <code>vector index 'books_embedding' has no embedding source: search it with a vector, or create it with embedding_source so a text can be embedded</code>.</li><li>An unknown index fails with <code>Vector Index 'name' not found</code>; an unknown collection with a not-found error whose message is the collection's name.</li><li><code>filter</code> compares with equality only: an object such as <code>{year: {\"&gt;\": 1960}}</code> is compared as a value and matches nothing. For ranges, over-fetch and filter in the query, or use a <a href=\"/docs/sdbql/filter\">FILTER</a> on the rows.</li><li><code>options</code> that is not an object, and unknown keys in it, are ignored. <code>overfetch</code> (1 to 100) multiplies the candidates read per round; with a filter it defaults to 4.</li><li>Documents hidden from the caller by a row policy are dropped from the result, so a search may return fewer than <code>k</code> rows.</li><li>The rows carry whole documents, embedding included: project what you need (<code>r.doc.title</code>) rather than returning <code>r</code>.</li><li><a href=\"/docs/sdbql/explain\">EXPLAIN</a> does not show the index for a <code>VECTOR_SEARCH</code> source. Writing <code>FOR d IN books SORT VECTOR_SIMILARITY(d.embedding, @q) DESC LIMIT k</code> instead is a full scan of the collection.</li></ul>",
+ "examples": [
+  {
+   "title": "The three books nearest to a vector",
+   "text_html": "<p><code>books_embedding</code> is a cosine index, so <code>score</code> is the cosine similarity and the best row comes first. The query is Dune's own embedding.</p>",
+   "query": "FOR r IN VECTOR_SEARCH(\"books\", \"books_embedding\", [0.9, 0.2, 0.1, 0.3], 3)\n  RETURN { book: r.doc.title, score: r.score }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"Dune\", \"score\": 1.0},\n  {\"book\": \"Foundation\", \"score\": 0.9689764976501465},\n  {\"book\": \"Cosmos\", \"score\": 0.7023361325263977}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Nearest among the history books",
+   "text_html": "<p>The filter is applied inside the search: the two history books come back although neither is among the three nearest overall.</p>",
+   "query": "FOR r IN VECTOR_SEARCH(\"books\", \"books_embedding\", [0.9, 0.2, 0.1, 0.3], 3, { filter: { genre: \"history\" } })\n  RETURN { book: r.doc.title, genre: r.doc.genre, score: ROUND(r.score, 4) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"Sapiens\", \"genre\": \"history\", \"score\": 0.4202},\n  {\"book\": \"SPQR\", \"genre\": \"history\", \"score\": 0.2771}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Books like the one a customer is looking at",
+   "text_html": "<p>Search with a stored embedding, then drop the book itself and keep what is in stock.</p>",
+   "query": "LET seen = DOCUMENT(\"books/hobbit\")\nFOR r IN VECTOR_SEARCH(\"books\", \"books_embedding\", seen.embedding, 4)\n  FILTER r.doc._key != seen._key AND r.doc.stock > 0\n  RETURN { book: r.doc.title, stock: r.doc.stock, score: ROUND(r.score, 3) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"A Wizard of Earthsea\", \"score\": 0.991, \"stock\": 7},\n  {\"book\": \"SPQR\", \"score\": 0.315, \"stock\": 3},\n  {\"book\": \"Dune\", \"score\": 0.272, \"stock\": 14}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A query vector of the wrong length",
+   "text_html": "",
+   "query": "RETURN VECTOR_SEARCH(\"books\", \"books_embedding\", [0.9, 0.2, 0.1], 3)",
+   "bind": [],
+   "result": "",
+   "error": "Query vector dimension mismatch: expected 4, got 3",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A text, on an index that has no embedding source",
+   "text_html": "<p>The sample index stores vectors computed elsewhere, so it cannot embed a text query.</p>",
+   "query": "RETURN VECTOR_SEARCH(\"books\", \"books_embedding\", \"a desert planet\", 3)",
+   "bind": [],
+   "result": "",
+   "error": "vector index 'books_embedding' has no embedding source: search it with a vector, or create it with embedding_source so a text can be embedded",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VECTOR_SIMILARITY",
+   "href": "/docs/sdbql/functions/vector_similarity",
+   "summary": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions.",
+   "summary_html": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions."
+  },
+  {
+   "name": "VECTOR_INDEX_STATS",
+   "href": "/docs/sdbql/functions/vector_index_stats",
+   "summary": "Returns the settings of a vector index and the number of vectors it holds.",
+   "summary_html": "Returns the settings of a vector index and the number of vectors it holds."
+  },
+  {
+   "name": "HYBRID_SEARCH",
+   "href": "/docs/sdbql/functions/hybrid_search",
+   "summary": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one.",
+   "summary_html": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one."
+  },
+  {
+   "name": "GRAPH_RAG",
+   "href": "/docs/sdbql/functions/graph_rag",
+   "summary": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list.",
+   "summary_html": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list."
+  },
+  {
+   "name": "EMBED",
+   "href": "/docs/sdbql/functions/embed",
+   "summary": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider.",
+   "summary_html": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider."
+  }
+ ],
+ "prev": {
+  "name": "VECTOR_NORMALIZE",
+  "href": "/docs/sdbql/functions/vector_normalize"
+ },
+ "next": {
+  "name": "VECTOR_SIMILARITY",
+  "href": "/docs/sdbql/functions/vector_similarity"
+ }
+}

@@ -1,0 +1,118 @@
+{
+ "name": "BOOL_AND",
+ "slug": "bool_and",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Tells whether expr is truthy on every row of a group where it is not null.",
+ "summary_html": "Tells whether <code>expr</code> is truthy on every row of a group where it is not null.",
+ "signatures": [
+  {
+   "text": "BOOL_AND(expr)",
+   "html": "<span class=\"sg-fn\">BOOL_AND</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"expr\">expr</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "expr",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The condition, read on each row. Usually a comparison. <code>null</code> leaves the row out."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> when every value that is not <code>null</code> is truthy, <code>false</code> otherwise. <code>null</code> when the group has no such value."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE ok = BOOL_AND(expr)</code>, returns <code>true</code> when <code>expr</code> is truthy on every row of the group, and <code>false</code> as soon as one row's is not. Rows where <code>expr</code> is <code>null</code> are left out; a group where it is always <code>null</code> gives <code>null</code>, neither <code>true</code> nor <code>false</code>.</p>\n<p>Truthy follows the rules of <a href=\"/docs/sdbql/filter\">FILTER</a>: <code>false</code>, <code>0</code> and <code>\"\"</code> are false; any other number or text, and every array and object, <code>[]</code> and <code>{}</code> included, is true. A comparison such as <code>c.age &gt; 30</code> gives a boolean and is the usual argument.</p>\n<p>Use it to flag the groups where a condition always holds: the countries whose customers are all over 30, the orders whose lines are all in stock. <a class=\"ref\" href=\"/docs/sdbql/functions/bool_or\"><code>BOOL_OR</code></a> asks whether it holds at least once; <a class=\"ref\" href=\"/docs/sdbql/functions/count_if\"><code>COUNT_IF</code></a> says how many times. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>BOOL_AND</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: BOOL_AND</code>, and there is no window form. Over an array, use <a class=\"ref\" href=\"/docs/sdbql/functions/every\"><code>EVERY</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/all\"><code>ALL</code></a> with a lambda.</li><li><code>EVERY(expr)</code> is the same aggregate. As a function, <a class=\"ref\" href=\"/docs/sdbql/functions/every\"><code>EVERY</code></a> takes an array and a lambda.</li><li>A comparison with a missing attribute is not <code>null</code>: <code>c.score &gt; 30</code> is <code>false</code> when <code>score</code> is missing, so the row counts as false. Pass the attribute itself to skip such rows.</li><li>It takes one argument: <code>BOOL_AND(a, b)</code> is refused with <code>The aggregate BOOL_AND takes one argument</code>.</li><li>As in SQL, <code>null</code> values are ignored and a group of only <code>null</code> gives <code>null</code>. Unlike SQL, the values need not be booleans.</li></ul>",
+ "examples": [
+  {
+   "title": "Tiers whose customers are all over 30",
+   "text_html": "<p><code>EVERY</code> is the same aggregate under another name.</p>",
+   "query": "FOR c IN customers\n  COLLECT tier = c.tier\n  AGGREGATE all_over_30 = BOOL_AND(c.age > 30), same = EVERY(c.age > 30)\n  SORT tier\n  RETURN { tier, all_over_30, same }",
+   "bind": [],
+   "result": "[\n  {\"all_over_30\": true, \"same\": true, \"tier\": \"bronze\"},\n  {\"all_over_30\": false, \"same\": false, \"tier\": \"gold\"},\n  {\"all_over_30\": false, \"same\": false, \"tier\": \"silver\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Has every order of a customer been paid?",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE all_paid = BOOL_AND(o.status == \"paid\"), orders = COUNT()\n  SORT customer\n  RETURN { customer, orders, all_paid }",
+   "bind": [],
+   "result": "[\n  {\"all_paid\": false, \"customer\": \"ada\", \"orders\": 3},\n  {\"all_paid\": true, \"customer\": \"ben\", \"orders\": 2},\n  {\"all_paid\": false, \"customer\": \"chloe\", \"orders\": 2},\n  {\"all_paid\": false, \"customer\": \"dmitri\", \"orders\": 1},\n  {\"all_paid\": false, \"customer\": \"emma\", \"orders\": 2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "What counts as true, and a group of nulls",
+   "text_html": "",
+   "query": "FOR r IN [\n  { g: \"truthy\", x: 1 }, { g: \"truthy\", x: \"a\" }, { g: \"truthy\", x: [] },\n  { g: \"falsy\", x: 1 }, { g: \"falsy\", x: 0 },\n  { g: \"nulls\", x: null }, { g: \"nulls\" }\n]\n  COLLECT g = r.g\n  AGGREGATE all = BOOL_AND(r.x)\n  SORT g\n  RETURN { g, all }",
+   "bind": [],
+   "result": "[\n  {\"all\": false, \"g\": \"falsy\"},\n  {\"all\": null, \"g\": \"nulls\"},\n  {\"all\": true, \"g\": \"truthy\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a function",
+   "text_html": "",
+   "query": "RETURN BOOL_AND([true, false])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown function: BOOL_AND",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BOOL_OR",
+   "href": "/docs/sdbql/functions/bool_or",
+   "summary": "Tells whether expr is truthy on at least one row of a group.",
+   "summary_html": "Tells whether <code>expr</code> is truthy on at least one row of a group."
+  },
+  {
+   "name": "EVERY",
+   "href": "/docs/sdbql/functions/every",
+   "summary": "Tells whether every element of an array passes a test, or whether a condition holds on every row of a group.",
+   "summary_html": "Tells whether every element of an array passes a test, or whether a condition holds on every row of a group."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "ALL",
+   "href": "/docs/sdbql/functions/all",
+   "summary": "Tells whether a function answers true for every element of an array.",
+   "summary_html": "Tells whether a function answers true for every element of an array."
+  }
+ ],
+ "prev": {
+  "name": "AVG_IF",
+  "href": "/docs/sdbql/functions/avg_if"
+ },
+ "next": {
+  "name": "BOOL_OR",
+  "href": "/docs/sdbql/functions/bool_or"
+ }
+}

@@ -1,0 +1,114 @@
+{
+ "name": "IS_EAN",
+ "slug": "is_ean",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value is a barcode number (EAN-8, UPC-A, EAN-13 or GTIN-14) with a correct check digit.",
+ "summary_html": "Tells whether a value is a barcode number (EAN-8, UPC-A, EAN-13 or GTIN-14) with a correct check digit.",
+ "signatures": [
+  {
+   "text": "IS_EAN(value)",
+   "html": "<span class=\"sg-fn\">IS_EAN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be a barcode number."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is text holding 8, 12, 13 or 14 digits with a correct GS1 check digit; <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is a GS1 product number of 8, 12, 13 or 14 digits whose last digit is the right check digit:</p>\n<table><thead><tr><th>Digits</th><th>Name</th></tr></thead><tbody><tr><td>8</td><td>EAN-8, on small packages.</td></tr><tr><td>12</td><td>UPC-A, the North American barcode.</td></tr><tr><td>13</td><td>EAN-13, the barcode of most products; an ISBN-13 is one.</td></tr><tr><td>14</td><td>GTIN-14, on cartons and pallets.</td></tr></tbody></table>\n<p>The check digit is the GS1 one: from the right, the digits before it are weighted 3 and 1 in turn, and the check digit brings the sum to a multiple of 10. It catches a single wrong digit. Spaces and hyphens are ignored, so a number typed in groups validates as it is.</p>\n<p>It says the number is well formed, not that it was given to a product: no GS1 registry is consulted, and a number made of zeros passes. For books, <a class=\"ref\" href=\"/docs/sdbql/functions/is_isbn\"><code>IS_ISBN</code></a> also accepts the older 10-character form and refuses an EAN-13 that is not an ISBN.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object gives <code>false</code>, never an error. A barcode stored as a number is <code>false</code>, and has lost its leading zeros: keep barcodes as text.</li><li>Only spaces and hyphens are removed. Any other character, a letter included, gives <code>false</code>.</li><li>The length must be exactly 8, 12, 13 or 14 digits. A UPC-A is not padded to 13 digits; both forms pass.</li><li><code>\"00000000\"</code> passes: zeros have a correct check digit.</li><li>It takes exactly one argument; otherwise the query fails with <code>IS_EAN requires 1 argument</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one barcode",
+   "text_html": "",
+   "query": "RETURN IS_EAN(\"4006381333931\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Every length it accepts",
+   "text_html": "",
+   "query": "RETURN {\n  ean_8: IS_EAN(\"96385074\"),\n  upc_a: IS_EAN(\"036000291452\"),\n  ean_13: IS_EAN(\"4006381333931\"),\n  isbn_13: IS_EAN(\"978-0-441-17271-9\"),\n  gtin_14: IS_EAN(\"10614141000415\")\n}",
+   "bind": [],
+   "result": "{\n  \"ean_13\": true,\n  \"ean_8\": true,\n  \"gtin_14\": true,\n  \"isbn_13\": true,\n  \"upc_a\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Products whose barcode was mistyped",
+   "text_html": "<p>The rows are written in the query; a collection works the same way. The second has its last digit wrong, the third lost one digit, the fourth was stored as a number.</p>",
+   "query": "LET products = [\n  { name: \"Pencil case\", ean: \"4006 3813 3393 1\" },\n  { name: \"Notebook\", ean: \"4006381333932\" },\n  { name: \"Ruler\", ean: \"400638133393\" },\n  { name: \"Eraser\", ean: 4006381333931 }\n]\nFOR p IN products\n  RETURN { name: p.name, valid: IS_EAN(p.ean) }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Pencil case\", \"valid\": true},\n  {\"name\": \"Notebook\", \"valid\": false},\n  {\"name\": \"Ruler\", \"valid\": false},\n  {\"name\": \"Eraser\", \"valid\": false}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Well formed is not issued",
+   "text_html": "<p>A number of zeros has a correct check digit. A letter makes the value invalid.</p>",
+   "query": "RETURN [IS_EAN(\"00000000\"), IS_EAN(\"40063813339a1\"), IS_EAN(null)]",
+   "bind": [],
+   "result": "[true, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_ISBN",
+   "href": "/docs/sdbql/functions/is_isbn",
+   "summary": "Tells whether a value is a well-formed ISBN, of 10 or 13 digits, with a correct check digit.",
+   "summary_html": "Tells whether a value is a well-formed ISBN, of 10 or 13 digits, with a correct check digit."
+  },
+  {
+   "name": "LUHN",
+   "href": "/docs/sdbql/functions/luhn",
+   "summary": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers.",
+   "summary_html": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers."
+  },
+  {
+   "name": "IS_IBAN",
+   "href": "/docs/sdbql/functions/is_iban",
+   "summary": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum.",
+   "summary_html": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum."
+  },
+  {
+   "name": "SUBSTITUTE",
+   "href": "/docs/sdbql/functions/substitute",
+   "summary": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements.",
+   "summary_html": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements."
+  }
+ ],
+ "prev": {
+  "name": "IS_BIC",
+  "href": "/docs/sdbql/functions/is_bic"
+ },
+ "next": {
+  "name": "IS_EMAIL",
+  "href": "/docs/sdbql/functions/is_email"
+ }
+}

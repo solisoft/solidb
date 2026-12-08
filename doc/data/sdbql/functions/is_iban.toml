@@ -1,0 +1,106 @@
+name = "IS_IBAN"
+category = "validation"
+signature = "IS_IBAN(value)"
+summary = "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum."
+since = "1.3.0"
+see_also = ["LUHN", "IS_SIREN", "IS_SIRET", "SUBSTITUTE", "UPPER"]
+
+description = '''
+Returns `true` when `value` is an International Bank Account Number that passes three checks: its first two letters are a country of the IBAN registry, its length is the one that country uses (27 characters for France, 22 for Germany), and its check digits agree with the rest under the ISO 7064 mod-97 rule. Spaces are ignored and lower case is accepted, so an IBAN typed in groups of four validates as it is.
+
+The checksum catches typing mistakes: a wrong digit, or two neighbouring digits swapped, makes the result `false`. That is all it says. The layout each country gives to the account part is not checked, no bank is contacted, and nothing tells whether the account exists, is open, or belongs to the person who gave it.
+
+Use it to refuse a mistyped IBAN when it is entered and to find the bad ones in stored data. For card numbers and other identifiers with a Luhn check digit, see [[LUHN]].
+'''
+
+notes = '''
+- `null`, a number, a boolean, an array or an object gives `false`, never an error.
+- Only white space is removed. Hyphens, dots or a leading `IBAN` label give `false`.
+- The value is not changed. To store one spelling, remove the spaces and upper-case it: `UPPER(SUBSTITUTE(iban, " ", ""))`.
+- 89 countries are known, from the registry as of 2024. An account number from a country that does not use IBANs, such as the United States, is `false`.
+- The account part only has to be letters and digits of the right count: `GB91 0000 1234 5698 7654 32` passes although a British IBAN has four letters there.
+- It takes exactly one argument; otherwise the query fails with `IS_IBAN requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be an IBAN."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is text holding an IBAN with a known country, the right length and a correct checksum; `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Check one IBAN, typed in groups"
+query = '''
+RETURN IS_IBAN("FR76 3000 6000 0112 3456 7890 189")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Suppliers whose IBAN must be asked again"
+text = "The rows are written in the query; a collection works the same way. The Spanish one has its last digit wrong, and the missing one comes back too."
+query = '''
+LET suppliers = [
+  { name: "Éditions du Rhône", iban: "FR76 3000 6000 0112 3456 7890 189" },
+  { name: "Berlin Buch GmbH", iban: "DE89 3704 0044 0532 0130 00" },
+  { name: "Libros Sur", iban: "ES91 2100 0418 4502 0005 1333" },
+  { name: "Page & Co", iban: null }
+]
+FOR s IN suppliers
+  FILTER NOT IS_IBAN(s.iban)
+  RETURN s
+'''
+result = '''
+[
+  {"iban": "ES91 2100 0418 4502 0005 1333", "name": "Libros Sur"},
+  {"iban": null, "name": "Page & Co"}
+]
+'''
+
+[[examples]]
+title = "Why an IBAN is refused"
+query = '''
+RETURN {
+  two_digits_swapped: IS_IBAN("FR76 3000 6000 0112 3456 7890 198"),
+  one_digit_short: IS_IBAN("FR76 3000 6000 0112 3456 7890 18"),
+  no_iban_in_that_country: IS_IBAN("US64 SVBK US6S 3300 9588 79"),
+  hyphens: IS_IBAN("DE89-3704-0044-0532-0130-00"),
+  with_label: IS_IBAN("IBAN DE89 3704 0044 0532 0130 00")
+}
+'''
+result = '''
+{
+  "hyphens": false,
+  "no_iban_in_that_country": false,
+  "one_digit_short": false,
+  "two_digits_swapped": false,
+  "with_label": false
+}
+'''
+
+[[examples]]
+title = "Lower case passes; store one spelling"
+query = '''
+LET typed = "de89 3704 0044 0532 0130 00"
+RETURN { valid: IS_IBAN(typed), to_store: UPPER(SUBSTITUTE(typed, " ", "")) }
+'''
+result = '''
+{"to_store": "DE89370400440532013000", "valid": true}
+'''
+
+[[examples]]
+title = "A checksum, not a bank"
+text = "Both pass: the check digits are right. The first has digits where a British IBAN names the bank in four letters, the second is a French account made of zeros."
+query = '''
+RETURN [
+  IS_IBAN("GB91 0000 1234 5698 7654 32"),
+  IS_IBAN("FR76 0000 0000 0000 0000 0000 000")
+]
+'''
+result = '''
+[true, true]
+'''

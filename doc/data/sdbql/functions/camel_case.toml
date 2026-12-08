@@ -1,0 +1,100 @@
+name = "CAMEL_CASE"
+category = "string"
+signature = "CAMEL_CASE(text)"
+summary = "Returns the words of a text joined with no separator, the first in lower case and the others capitalised: `first_name` becomes `firstName`."
+see_also = ["SNAKE_CASE", "KEBAB_CASE", "MAP_KEYS", "CAPITALIZE", "TITLE_CASE", "RENAME_KEYS"]
+
+description = '''
+Cuts `text` into words and joins them with nothing in between. The first word is in lower case; each of the others has its first letter in upper case and the rest in lower case. It reads a name written in any style, `first_name`, `first-name`, `First Name` or `FirstName`, and returns `firstName`.
+
+A new word starts:
+
+- after any character that is neither a letter nor a digit, such as a space, a hyphen, an underscore, a dot or an apostrophe. These characters are dropped.
+- at a capital that follows a small letter or a digit: `fooBar` is `foo` and `bar`, `sha256Hash` is `sha256` and `hash`.
+- at the last capital of a run of capitals, when a small letter follows it: `HTTPServer` is `http` and `server`.
+
+An acronym is a word like any other, so it loses its capitals: `HTTPServer` gives `httpServer` and `user_ID` gives `userId`. Letters with accents are letters, and they keep their accents.
+
+Use it to give the fields of a document the names a JSON API or a JavaScript client expects. With [[MAP_KEYS]] it renames every key of an object; for a few keys with names of your choice, [[RENAME_KEYS]] takes a list. [[SNAKE_CASE]] and [[KEBAB_CASE]] find the words the same way and join them differently.
+'''
+
+notes = '''
+- `null` gives `null`. A text without any letter or digit, the empty text included, gives `""`.
+- A value that is not text fails with `CAMEL_CASE: the argument must be text, not number`.
+- The first letter of the result is always in lower case. For PascalCase, capitalise it: `CAPITALIZE(CAMEL_CASE("order_line_item"))` is `"OrderLineItem"`.
+- A word that starts with a digit has no letter to capitalise, so it runs into the word before it: `CAMEL_CASE("address_2")` is `"address2"` and `CAMEL_CASE("version 2 1")` is `"version21"`.
+- An apostrophe separates like any other punctuation: `"don't stop"` gives `"donTStop"`.
+- Accents are kept, on capitals too: `"prix élevé"` gives `"prixÉlevé"`. Remove them first with [[UNACCENT]] for a name in ASCII.
+- Different texts give the same name: `"first_name"`, `"First Name"` and `"FIRST-NAME"` are all `"firstName"`. When [[MAP_KEYS]] gives two keys the same name, one value is lost; its page says which.
+- Only the top level of an object is renamed by [[MAP_KEYS]]: the keys of a nested object keep their names.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to convert: a name in another convention, a label, a phrase."
+
+[returns]
+type = "string | null"
+desc = "The words joined in camel case. `null` when `text` is `null`."
+
+[[examples]]
+title = "A name in another convention"
+query = '''
+RETURN CAMEL_CASE("http_server error-code")
+'''
+result = '''
+"httpServerErrorCode"
+'''
+
+[[examples]]
+title = "Acronyms, digits, accents and punctuation"
+text = "Acronyms lose their capitals, a digit stays with the letters before it, accents are kept, and punctuation only separates."
+query = '''
+RETURN [
+  CAMEL_CASE("XMLHttpRequest"),
+  CAMEL_CASE("user_ID"),
+  CAMEL_CASE("sha256_hash"),
+  CAMEL_CASE("prix élevé"),
+  CAMEL_CASE("  don't stop.  ")
+]
+'''
+result = '''
+["xmlHttpRequest", "userId", "sha256Hash", "prixÉlevé", "donTStop"]
+'''
+
+[[examples]]
+title = "A payload with the key names a JavaScript client expects"
+text = "[[KEEP]] chooses the fields, [[MAP_KEYS]] renames each of them: `joined_at` becomes `joinedAt`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 2
+  RETURN MAP_KEYS(KEEP(c, "name", "joined_at", "tier"), k -> CAMEL_CASE(k))
+'''
+result = '''
+[
+  {"joinedAt": "2023-03-14T09:30:00Z", "name": "Ada Morel", "tier": "gold"},
+  {
+    "joinedAt": "2023-07-02T14:05:00Z",
+    "name": "Ben Okafor",
+    "tier": "silver"
+  }
+]
+'''
+
+[[examples]]
+title = "PascalCase, for a class or a type name"
+query = '''
+RETURN CAPITALIZE(CAMEL_CASE("order_line_item"))
+'''
+result = '''
+"OrderLineItem"
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN CAMEL_CASE(42)
+'''
+error = "Query execution error: CAMEL_CASE: the argument must be text, not number"

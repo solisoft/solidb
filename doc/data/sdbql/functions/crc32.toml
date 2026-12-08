@@ -1,0 +1,74 @@
+name = "CRC32"
+category = "crypto"
+signature = "CRC32(value)"
+summary = "Returns the CRC-32C checksum of a value as upper-case hexadecimal text without leading zeros."
+see_also = ["FNV64", "HASH", "MD5", "PAD_LEFT"]
+
+description = '''
+Computes the CRC-32C checksum (the Castagnoli polynomial, as AQL's `CRC32` does) of the UTF-8 bytes of `value` and returns it as text: upper-case hexadecimal, with no leading zeros, so from 1 to 8 characters.
+
+Text is checked as it is. Any other value is first turned into text: a number as [[TO_STRING]] writes it, a boolean as `"true"` or `"false"`, an array or object as compact JSON with sorted keys.
+
+A CRC is a cheap checksum for detecting accidental changes and for spreading values over partitions. It is easy to forge on purpose: never use it for security. For a number to compute with (`% n` buckets), [[HASH]] returns one directly.
+'''
+
+notes = '''
+- `null` gives `null`.
+- It is CRC-32C, not the CRC-32 of zlib, gzip and PNG: `CRC32("foobar")` is `D5F5C7F` here and `9EF61F95` there.
+- The result is text. Leading zeros are dropped (`CRC32("")` is `"0"`): pad with `PAD_LEFT(CRC32(x), 8, "0")` to compare with a tool that prints 8 digits, and use [[LOWER]] for lower case.
+- A wrong number of arguments fails with `CRC32 requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The text to checksum. Other values are turned into text first."
+
+[returns]
+type = "string | null"
+desc = "1 to 8 upper-case hexadecimal digits. `null` when `value` is `null`."
+
+[[examples]]
+title = "Checksum of a text"
+query = '''
+RETURN CRC32("foobar")
+'''
+result = '''
+"D5F5C7F"
+'''
+
+[[examples]]
+title = "Fixed width, as other tools print it"
+text = "The empty string gives `\"0\"`; padding to 8 digits gives the usual form."
+query = '''
+RETURN [CRC32(""), PAD_LEFT(CRC32(""), 8, "0"), LOWER(PAD_LEFT(CRC32("a"), 8, "0"))]
+'''
+result = '''
+["0", "00000000", "c1d04330"]
+'''
+
+[[examples]]
+title = "Checksums of customer keys"
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 4
+  RETURN { customer: c._key, crc: CRC32(c._key) }
+'''
+result = '''
+[
+  {"crc": "BEBF1E72", "customer": "ada"},
+  {"crc": "19207A52", "customer": "ben"},
+  {"crc": "18037825", "customer": "chloe"},
+  {"crc": "41528F47", "customer": "dmitri"}
+]
+'''
+
+[[examples]]
+title = "A number is checked as its text"
+query = '''
+RETURN [CRC32(123) == CRC32("123"), CRC32(null)]
+'''
+result = '''
+[true, null]
+'''

@@ -1,0 +1,76 @@
+name = "SUM_IF"
+category = "aggregate"
+signature = "SUM_IF(value, condition)"
+summary = "Adds up `value` over the rows of a group where a condition is truthy."
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["SUM", "COUNT_IF", "AVG_IF", "DEC_SUM_IF"]
+
+description = '''
+In `COLLECT … AGGREGATE total = SUM_IF(value, condition)`, adds `value` over the rows of the group whose `condition` is truthy, as [[SUM]] would over those rows alone. The other rows are not seen at all. When no row passes, the total is `0`, not `null`.
+
+It puts several totals side by side in one `COLLECT`: the paid revenue next to the whole revenue of each store, where a `FILTER` before the `COLLECT` could keep only one of them.
+
+The sum follows [[SUM]]: integers add up to an integer, one float makes a float, and anything that is not a number (`null`, text, booleans) is skipped. Truthy follows the rules of [[filter]]: `false`, `0`, `""` and `null` are false. See [[collect]].
+'''
+
+notes = '''
+- `SUM_IF` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: SUM_IF`, and there is no window form. Over an array, use `SUM(FILTER(arr, x -> …))` or [[SUM_BY]].
+- It takes exactly two arguments, both read on every row: `SUM_IF(o.total)` is refused with `The aggregate SUM_IF takes two arguments`.
+- The total is a binary float when the values are floats. For money kept as decimal text, use [[DEC_SUM_IF]].
+- `SUM(condition ? value : 0)` gives the same total. PostgreSQL writes it `SUM(value) FILTER (WHERE condition)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to add, read on each row. Only numbers count."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Read on the same row. The row is added when it is truthy."
+
+[returns]
+type = "number"
+desc = "The total of the rows that pass. `0` when none does."
+
+[[examples]]
+title = "Paid revenue next to the whole revenue, per store"
+text = "Madrid has no paid order: its paid total is `0`."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE revenue = SUM(o.total), paid = SUM_IF(o.total, o.status == "paid")
+  SORT store
+  RETURN { store, revenue, paid }
+'''
+result = '''
+[
+  {"paid": 47.4, "revenue": 56.9, "store": "berlin"},
+  {"paid": 32.3, "revenue": 46.3, "store": "lyon"},
+  {"paid": 0, "revenue": 8.9, "store": "madrid"},
+  {"paid": 47.7, "revenue": 64.2, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "Text is not a number"
+text = "`\"3\"` passes the condition but is not added, as in [[SUM]]."
+query = '''
+FOR r IN [{ x: 2, ok: true }, { x: 2.5, ok: true }, { x: "3", ok: true }, { x: 10, ok: false }]
+  COLLECT AGGREGATE total = SUM_IF(r.x, r.ok)
+  RETURN total
+'''
+result = '''
+[4.5]
+'''
+
+[[examples]]
+title = "Two arguments, always"
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE total = SUM_IF(o.total)
+  RETURN total
+'''
+error = "The aggregate SUM_IF takes two arguments"

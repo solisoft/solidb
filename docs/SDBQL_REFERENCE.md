@@ -1,5 +1,9 @@
 # SDBQL Reference Guide
 
+> The SDBQL reference users read is the docs site's, under `/docs/sdbql`, compiled from
+> `doc/data/sdbql/` (one page per function and per clause, every example run on a server;
+> see `doc/data/sdbql/README.md`). Where this file and those pages disagree, the pages are right.
+
 SoliDB Query Language (SDBQL) is a powerful, declarative query language designed for flexible document data. It combines SQL-like syntax with modern features for working with JSON, arrays, and graph structures.
 
 ## Table of Contents
@@ -48,7 +52,7 @@ SDBQL queries are composed of high-level clauses that can be chained together.
 | `SYSTEM_TIME AS OF` | Historical `FOR` scan | `FOR o IN orders SYSTEM_TIME AS OF @ts` |
 | `INSERT` | Inserts new documents | `INSERT {name: "Alice"} INTO users` |
 | `UPDATE` | Updates existing documents | `UPDATE user WITH {active: true} IN users` |
-| `DELETE` | Removes documents | `DELETE user IN users` |
+| `REMOVE` | Removes documents (there is no `DELETE`) | `REMOVE user IN users` |
 | `UPSERT` | Updates or Inserts. The search is a `_key` / `_id`, or the fields of a unique index (since 2.10.1) | `UPSERT {_key: "a"} INSERT {_key: "a", val: 0} UPDATE {val: OLD.val + 1} IN counts` |
 
 ### EXPLAIN
@@ -487,9 +491,9 @@ Special operators for checking conditions across array elements. Desugars to `AN
     FILTER ANY user IN group.users SATISFIES user.age > 18
     FILTER ANY tag IN doc.tags == "urgent" -- Implicit condition tag == "urgent"
     ```
-*   **`ALL`**: True if *all* elements match.
+*   **All elements**: `ALL … SATISFIES` does not parse (3.4.0); use the function form.
     ```sql
-    FILTER ALL score IN student.scores SATISFIES score >= 60
+    FILTER EVERY(student.scores, score -> score >= 60)
     ```
 *   **`NONE`**: True if *no* elements match.
     ```sql
@@ -565,6 +569,14 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `IS_PHONE(str, country?)` / `PHONE_COUNTRY(str, country?)` | Valid phone number; its ISO country | `PHONE_COUNTRY("+44 20 7946 0958")` → `"GB"` |
 | `SEMVER_COMPARE(a, b)` | -1/0/1 by SemVer 2.0 precedence, build ignored; null if not a full version | `SEMVER_COMPARE("1.10.0", "1.9.0")` → `1` |
 | `SEMVER_SATISFIES(version, range)` | npm range (`^`, `~`, comparators, `x`, hyphen, `\|\|`); bad range is an error | `SEMVER_SATISFIES("1.4.2", "^1.2.0")` → `true` |
+| `TEXT_CHUNK(text, size, overlap?)` | Pieces of at most `size` characters, ending at a paragraph, a line, a sentence or a word | `TEXT_CHUNK(doc.body, 800, 100)` |
+| `STRIP_HTML(html)` | The text a browser would show (not a sanitiser) | `STRIP_HTML("<p>a &amp; b</p>")` → `"a & b"` |
+| `JARO_WINKLER(a, b, prefix_weight?)` | Similarity from 0 to 1, for names | `JARO_WINKLER("MARTHA", "MARHTA")` → `0.9611…` |
+| `SNAKE_CASE(s)` / `CAMEL_CASE(s)` / `KEBAB_CASE(s)` | Identifier styles | `SNAKE_CASE("HTTPServer errorCode")` → `"http_server_error_code"` |
+| `FORMAT(template, values…)` | printf-style: `%s %d %f %e %x %X %o %b`, flags, width, precision, `%n$` | `FORMAT("%05d", 42)` → `"00042"` |
+| `REGEX_COUNT(text, pattern, case_insensitive?)` | Number of matches | `REGEX_COUNT("a1b22", "[0-9]+")` → `2` |
+| `NUMBER_TO_WORDS(n, locale?, currency?)` | In words: `en`, `fr`, `fr-BE`, `fr-CH`; EUR, USD, GBP, CHF, CAD | `NUMBER_TO_WORDS(80, "fr")` → `"quatre-vingts"` |
+| `IS_VAT(value, country?)` / `IS_BIC(value)` / `IS_NIR(value)` | VAT number (EU, GB, XI), BIC, French social security number | `IS_VAT("FR40303265045")` → `true` |
 
 ### Numeric Functions
 
@@ -613,6 +625,8 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `BIT_AND` / `BIT_OR` / `BIT_XOR` | Integer bitwise ops | `BIT_AND(12, 10)` → `8` |
 | `BIT_NEGATE(n)` | Bitwise not | |
 | `BIT_SHIFT_LEFT` / `BIT_SHIFT_RIGHT` | Shifts | `BIT_SHIFT_LEFT(1, 3)` → `8` |
+| `CORR(ys, xs)` / `COVAR_POP` / `COVAR_SAMP` | Correlation and covariance of pairs (also COLLECT aggregates: `CORR(d.y, d.x)`) | `CORR([2, 4, 6, 9], [1, 2, 3, 4])` → `0.9943…` |
+| `REGR_SLOPE(ys, xs)` / `REGR_INTERCEPT` / `REGR_R2` | Least-squares line of y on x (also COLLECT aggregates) | `REGR_SLOPE([2, 4, 6, 9], [1, 2, 3, 4])` → `2.3` |
 
 ### Date & Time Functions
 
@@ -660,6 +674,13 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `CUMULATIVE_SUM(series)` | Running total; decimals as text stay exact text | `CUMULATIVE_SUM([1, 2, 3])` → `[1, 3, 6]` |
 | `HISTOGRAM(values, count \| [edges], low?, high?)` | `[{min, max, count}]` per bucket; last bucket holds its max | `HISTOGRAM(xs, [0, 50, 250])` |
 | `SESSIONIZE(events, gap, time_path?)` | Sessions split by inactivity: `[{start, end, duration, count, events}]` | `SESSIONIZE(evs, "30m", "at")` |
+| `FUNNEL(events, steps, window?, options?)` | Actors reaching each step in order: `[{step, index, count, rate, step_rate}]` | `FUNNEL(evs, ["view", "cart", "buy"], "1d", {by: "user"})` |
+| `RETENTION(events, period, options)` | Cohorts by `"day"`, `"week"` or `"month"`: `[{cohort, size, retained, rates}]` | `RETENTION(evs, "week", {by: "user"})` |
+| `LTTB(series, n)` | Downsample to `n` points keeping the curve's shape | `LTTB(points, 500)` |
+| `TIME_WEIGHTED_AVG(series, method?, end?)` | Average over time (`"locf"` or `"linear"`) | `TIME_WEIGHTED_AVG([{t: 0, v: 10}, {t: 1000, v: 20}, {t: 4000, v: 0}])` → `17.5` |
+| `ZSCORE(series, window?)` | Distance from the mean in standard deviations; with a window, against the points before | `ZSCORE([2, 4, 4, 4, 5, 5, 7, 9])` |
+| `CRON_NEXT(expr, from?, timezone?)` / `CRON_MATCHES(expr, date?, timezone?)` | Next occurrence of a 5-field cron expression; whether a date is one | `CRON_NEXT("0 9 * * MON-FRI", "2026-12-05T10:07:00Z")` → `"2026-12-07T09:00:00.000Z"` |
+| `HOLIDAYS(country, year, options?)` | Public holidays of FR, BE, LU, DE as `"YYYY-MM-DD"`, for `DATE_BUSINESS_DAYS` | `HOLIDAYS("FR", 2026)` |
 
 ### Array Functions
 
@@ -674,6 +695,9 @@ Special operators for checking conditions across array elements. Desugars to `AN
 | `APPEND(arr1, arr2)` | Concatenate arrays | `APPEND([1], [2])` → `[1,2]` |
 | `UNION(arr1, arr2)` | Set union | `UNION([1,2],[2,3])` → `[1,2,3]` |
 | `INTERSECTION` | Set intersection | `INTERSECTION([1,2],[2,3])` → `[2]` |
+| `CONTAINS_ANY(arr \| text, values)` / `CONTAINS_ALL` | One, or each, of the values is in the array (or is part of the text) | `CONTAINS_ANY(doc.tags, ["sale", "new"])` |
+| `TAKE_WHILE(arr, x -> cond)` / `DROP_WHILE` | The leading elements the condition takes; the rest | `TAKE_WHILE([1, 2, 5, 1], x -> x < 3)` → `[1,2]` |
+| `FIND_INDEX(arr, x -> cond)` | Position of the first element the condition takes, `-1` when none | `FIND_INDEX([1, 2, 5], x -> x > 2)` → `2` |
 | `MINUS(arr1, arr2)` | Set difference | `MINUS([1,2],[2])` → `[1]` |
 | `UNIQUE(arr)` | Deduplicate | `UNIQUE([1,1,2])` → `[1,2]` |
 | `SORTED(arr)` | Sort values (stable, element-by-element) | `SORTED([2,1])` → `[1,2]` |
@@ -760,6 +784,10 @@ FOR u IN users RETURN {id: 1, [u._key]: u.age}
 | `GEO_INTERSECTS(a, b)` | Rings overlap or contain | `GEO_INTERSECTS(a, b)` |
 | `GEO_IN_RANGE(p, origin, lo, hi)` | Distance in meters | `GEO_IN_RANGE(p, o, 0, 1000)` |
 | `GEO_AREA(poly)` | Approx. area m² | `GEO_AREA(zone)` |
+| `GEO_LENGTH(geometry)` | Length of a line, perimeter of a polygon (m) | `GEO_LENGTH(route)` |
+| `GEO_CENTROID(geometry)` / `GEO_BBOX(geometry)` | Centre of mass as a Point; `[min_lon, min_lat, max_lon, max_lat]` | `GEO_BBOX(zone)` |
+| `GEO_BEARING(from, to)` | Initial bearing in degrees clockwise from north | `GEO_BEARING([0, 0], [10, 0])` → `90` |
+| `GEOHASH_ENCODE(point, precision?)` / `GEOHASH_DECODE(hash)` | Geohash of a point (1 to 12 characters); its cell `{lat, lon, bbox}` | `GEOHASH_ENCODE([2.3522, 48.8566], 7)` → `"u09tvw0"` |
 | `NEAR(coll, center, radius, field)` | Documents within `radius` meters of `center`, closest first, from the geo index on `field`. `center` is `{lat, lon}`, a GeoJSON Point, or `[lon, lat]`. No index on `field` is an error. The radius is inclusive; ties break by `_key`. | `FOR p IN NEAR("places", @here, 2000, "loc") FILTER p.open LIMIT 20 RETURN p` |
 
 ### Vector Functions
@@ -769,6 +797,8 @@ FOR u IN users RETURN {id: 1, [u._key]: u.age}
 | `VECTOR_SIMILARITY(v1, v2)` | Cosine similarity (-1 to 1) | `VECTOR_SIMILARITY(d.vec, @q)` |
 | `VECTOR_DISTANCE(v1, v2, metric)` | Distance (cosine/euclidean/dot) | `VECTOR_DISTANCE(v1, v2, "euclidean")` |
 | `VECTOR_NORMALIZE(v)` | Normalize vector | `VECTOR_NORMALIZE([1,2,3])` |
+| `VECTOR_AVG(vectors)` | Mean vector (also a COLLECT aggregate: `VECTOR_AVG(d.embedding)`) | `VECTOR_AVG([[1, 2], [3, 6]])` → `[2, 4]` |
+| `MMR(candidates, query, k, lambda?, field?)` | Maximal marginal relevance: `k` candidates close to the query and unlike each other | `MMR(hits, @q, 5, 0.7)` |
 | `VECTOR_INDEX_STATS(coll, idx)` | Get index stats | |
 | `TOKENS(text, analyzer?)` | Split text (`text_en` default, or `identity`) | `TOKENS("The Fox", "text_en")` |
 | `PHRASE(text, …parts)` | Consecutive `text_en` tokens | `PHRASE(doc.body, "quick", "brown")` |
@@ -818,6 +848,10 @@ Then simply `INSERT {title: "...", content: "hello world"} INTO docs` and `embed
 | :--- | :--- | :--- |
 | `PAGERANK(edge_collection, opts?)` | PageRank over an edge-defined graph. Returns `[{node, score}, ...]` sorted desc. | `PAGERANK("follows", { damping: 0.85, limit: 50 })` |
 | `DEGREE_CENTRALITY(edge_collection)` | Simple degree centrality per vertex. | `DEGREE_CENTRALITY("follows")` |
+| `CONNECTED_COMPONENTS(edge_collection, opts?)` | `[{node, component, size}]`, direction ignored, largest component first. | `CONNECTED_COMPONENTS("follows")` |
+| `BETWEENNESS(edge_collection, opts?)` | Betweenness centrality (Brandes): `[{node, score}]`. Options `directed`, `normalized`, `sample`, `limit`. | `BETWEENNESS("follows", { sample: 200 })` |
+| `CLOSENESS(edge_collection, opts?)` | Closeness centrality (Wasserman–Faust): `[{node, score}]`. | `CLOSENESS("follows", { directed: false })` |
+| `TRIANGLE_COUNT(edge_collection, opts?)` | `[{node, triangles, coefficient}]`, the local clustering coefficient. | `TRIANGLE_COUNT("follows")` |
 
 `GRAPH_RAG` options include all `NEIGHBORS` expansion options (`hops`, `direction`, `decay`, `combine`, `include_seeds`, `max_frontier`, `limit`) plus `seed_mode` (`vector` or `hybrid`), `seed_limit`, `ef`, `fulltext_field`, `text_query`, `vector_weight`, `text_weight`, and `fusion`. `seed_collection` is a `NEIGHBORS`-only option, used to qualify bare seed keys.
 
@@ -861,7 +895,7 @@ An instant is epoch milliseconds, an RFC3339 string, or `{"micros": n}` for an e
 - `GET|POST /_api/database/{db}/collection/{name}/version-tags` (`{"name", "as_of"?}`, now when absent) and `DELETE …/version-tags/{tag}`. A named instant keeps, past `SOLIDB_MAX_VERSIONS`, the version of each document in effect then. Names are replicated.
 - Truncating a versioned collection keeps its history: each document gets a delete tombstone, so `AS OF` an earlier instant still finds it and a restore brings it back.
 
-Scope: `AS OF` answers primary-key reads and history listing. Secondary indexes are current-version only, so a historical read is never index-accelerated.
+Scope: `AS OF` answers primary-key reads and history listing. Secondary indexes are current-version only. In 3.4.0 a `FOR … SYSTEM_TIME AS OF` (or `VALID_TIME AS OF`) whose `FILTER` an index serves (`_key ==`, `_key IN`, a persistent index, an index sort) returns the current documents: the clause is ignored on that path (Bonfire #1271).
 
 `SYSTEM_TIME AS OF` on a sharded collection reads the history its shards keep (they follow the collection's versioning on every node); `DOC_AS_OF`, `DOC_HISTORY` and `SNAPSHOT_DIFF` ask every shard too, so a document that moved between shards keeps its whole history. It is refused (`OperationNotSupported`) on a sharded collection that is not versioned and on a columnar collection, which keeps no history. `VALID_TIME` filters document fields and works on both. Restore and version tags are not available on sharded collections yet.
 
@@ -881,6 +915,8 @@ Opt-in via `SEMANTIC_CACHE_ENABLED=1`. The `/ai/generate` endpoint embeds each p
 | :--- | :--- | :--- |
 | `ARGON2_HASH(pwd)` | Secure password hash | `ARGON2_HASH("secret")` |
 | `ARGON2_VERIFY(hash, pwd)` | Verify password | `ARGON2_VERIFY(u.hash, @pwd)` |
+| `BCRYPT_VERIFY(hash, pwd)` | Verify a password against a bcrypt hash (imported accounts; cost 14 at most) | `BCRYPT_VERIFY(u.legacy_hash, @pwd)` |
+| `HMAC_SHA512(key, message)` | HMAC-SHA512, hex | `HMAC_SHA512(@secret, body)` |
 | `MD5(str)` | MD5 hash (checksums) | `MD5("data")` |
 | `SHA256(str)` | SHA256 hash | `SHA256("data")` |
 | `BASE64_ENCODE(str)` | Base64 encode | |

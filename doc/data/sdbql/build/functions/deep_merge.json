@@ -1,0 +1,137 @@
+{
+ "name": "DEEP_MERGE",
+ "slug": "deep_merge",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Merges objects into one, merging nested objects key by key instead of replacing them.",
+ "summary_html": "Merges objects into one, merging nested objects key by key instead of replacing them.",
+ "signatures": [
+  {
+   "text": "DEEP_MERGE(object, …)",
+   "html": "<span class=\"sg-fn\">DEEP_MERGE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "DEEP_MERGE(objects)",
+   "html": "<span class=\"sg-fn\">DEEP_MERGE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"objects\">objects</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "MERGE_RECURSIVE"
+ ],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "An object to merge. Later arguments override earlier ones, nested objects are merged. <code>null</code> is skipped."
+  },
+  {
+   "name": "objects",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "An array of objects, merged in order as if they had been passed one by one."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "The merged object. <code>{}</code> when every argument is <code>null</code> or the array is empty. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns one object built from every argument, like <a class=\"ref\" href=\"/docs/sdbql/functions/merge\"><code>MERGE</code></a>, with one difference: when a key holds an object on both sides, the two objects are merged in turn, at any depth. <code>DEEP_MERGE({a: {x: 1}}, {a: {y: 2}})</code> is <code>{a: {x: 1, y: 2}}</code>, where <code>MERGE</code> gives <code>{a: {y: 2}}</code>.</p>\n<p>Only objects are merged. Everywhere else the later value replaces the earlier one: an array replaces an array (the two are not concatenated), a number replaces an object, an object replaces a number, and <code>null</code> replaces anything.</p>\n<p>Called with one array, it merges the objects of that array. Reach for it to apply a partial settings object over defaults, or to add a field inside a nested object without writing the whole object again. <code>MERGE_RECURSIVE</code> is the same function under its AQL name.</p>",
+ "notes_html": "<ul><li>A <code>null</code> argument is skipped, and <code>DEEP_MERGE(null)</code> is <code>{}</code>.</li><li>Any other value that is not an object fails the query with <code>DEEP_MERGE: all arguments must be objects</code>.</li><li>A <code>null</code> inside a later object is kept as a value: <code>DEEP_MERGE({a: {x: 1}}, {a: null})</code> is <code>{a: null}</code>. To remove keys with a patch, use <a class=\"ref\" href=\"/docs/sdbql/functions/merge_patch\"><code>MERGE_PATCH</code></a>.</li><li>Arrays are never merged member by member. To change one member of an array, use <a class=\"ref\" href=\"/docs/sdbql/functions/set_path\"><code>SET_PATH</code></a>.</li><li>The arguments are not changed, and the keys of the result are in alphabetical order at every level.</li></ul>",
+ "examples": [
+  {
+   "title": "User settings over defaults",
+   "text_html": "<p>The user chose a colour only. <code>MERGE</code> loses the default font, <code>DEEP_MERGE</code> keeps it.</p>",
+   "query": "LET defaults = { lang: \"en\", theme: { color: \"blue\", font: \"serif\" } }\nLET chosen = { theme: { color: \"red\" } }\nRETURN { merge: MERGE(defaults, chosen), deep_merge: DEEP_MERGE(defaults, chosen) }",
+   "bind": [],
+   "result": "{\n  \"deep_merge\": {\"lang\": \"en\", \"theme\": {\"color\": \"red\", \"font\": \"serif\"}},\n  \"merge\": {\"lang\": \"en\", \"theme\": {\"color\": \"red\"}}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Add a field inside a nested object of a document",
+   "text_html": "<p>The store keeps its coordinates and gains a <code>floor</code>.</p>",
+   "query": "FOR s IN stores\n  FILTER s._key == \"lyon\"\n  RETURN DEEP_MERGE(KEEP(s, \"name\", \"location\"), { location: { floor: 2 } })",
+   "bind": [],
+   "result": "[\n  {\n    \"location\": {\"floor\": 2, \"lat\": 45.7578, \"lon\": 4.832},\n    \"name\": \"Lyon Bellecour\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Arrays are replaced, and null is a value",
+   "text_html": "<p><code>tags</code> is the second array, not the two joined, and <code>zip</code> is <code>null</code>, not removed.</p>",
+   "query": "RETURN DEEP_MERGE(\n  { tags: [\"a\", \"b\"], address: { city: \"Lyon\", zip: \"69002\" } },\n  { tags: [\"c\"], address: { zip: null } }\n)",
+   "bind": [],
+   "result": "{\"address\": {\"city\": \"Lyon\", \"zip\": null}, \"tags\": [\"c\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One array of objects, under the AQL name",
+   "text_html": "",
+   "query": "RETURN MERGE_RECURSIVE([{ a: { x: 1 } }, { a: { y: 2 } }, { a: { x: 3 } }])",
+   "bind": [],
+   "result": "{\"a\": {\"x\": 3, \"y\": 2}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A value that is not an object",
+   "text_html": "",
+   "query": "RETURN DEEP_MERGE({ a: 1 }, 5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEEP_MERGE: all arguments must be objects",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  },
+  {
+   "name": "MERGE_PATCH",
+   "href": "/docs/sdbql/functions/merge_patch",
+   "summary": "Applies an RFC 7386 merge patch: objects merge key by key, and a null in the patch removes the key.",
+   "summary_html": "Applies an RFC 7386 merge patch: objects merge key by key, and a <code>null</code> in the patch removes the key."
+  },
+  {
+   "name": "SET_PATH",
+   "href": "/docs/sdbql/functions/set_path",
+   "summary": "Returns a copy of an object with one nested value set, creating the levels that are missing.",
+   "summary_html": "Returns a copy of an object with one nested value set, creating the levels that are missing."
+  },
+  {
+   "name": "JSON_PATCH",
+   "href": "/docs/sdbql/functions/json_patch",
+   "summary": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value.",
+   "summary_html": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "DIFF",
+  "href": "/docs/sdbql/functions/diff"
+ }
+}

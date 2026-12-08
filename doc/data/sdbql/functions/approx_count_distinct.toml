@@ -1,0 +1,113 @@
+name = "APPROX_COUNT_DISTINCT"
+category = "statistics"
+signature = "APPROX_COUNT_DISTINCT(values, options?)"
+summary = "Estimates the number of different values of an array or of a group from a HyperLogLog sketch."
+forms = ["function", "aggregate"]
+since = "1.0.0"
+see_also = ["COUNT_DISTINCT", "SKETCH_MERGE", "APPROX_TOP_K", "APPROX_PERCENTILE"]
+
+description = '''
+Returns an estimate of how many different values `values` holds, as a float. What is approximated is the count itself: each value is hashed into a HyperLogLog sketch of 16 384 registers, and the sketch is read back as a number. The typical error of a sketch of that size is about 0.8 %; on 100 000 different values the sample server answers `99116.0`.
+
+The sketch has a fixed size, whatever the number of values. That is the reason to use it: an exact count has to remember every different value it has seen.
+
+`APPROX_COUNT_DISTINCT` comes in two forms:
+
+- **Function**: `APPROX_COUNT_DISTINCT(array)`. With `{ sketch: true }` as `options` it returns the sketch itself instead of the estimate, an object to store or to combine with [[SKETCH_MERGE]]. A sketch passed back as `values` gives its estimate.
+- **Aggregate**: `COLLECT … AGGREGATE users = APPROX_COUNT_DISTINCT(e.user)`, with at most 16 KB per group. See [[collect]].
+
+Use the exact [[COUNT_DISTINCT]] when the count must be right to the unit (billing, a uniqueness check), or when the different values are few: a sketch takes 16 KB, more than a few hundred values do. Use the estimate for unique visitors, devices or search terms over millions of rows, and when counts computed apart must be combined without counting a value twice.
+'''
+
+notes = '''
+- `null` is counted as a value, as in `COUNT_DISTINCT`. `1` and `1.0` are one value, `1` and `"1"` two.
+- Small counts are usually exact, but not always: the thousand values of `1..1000` are estimated at `995.0`.
+- The estimate is the same for the same values, in any order and on any server: the hash is not random.
+- The sketch object is `{ _type: "hll", p: 14, estimate, registers }`, where `registers` is 32 768 characters of hexadecimal text. Return or store it only when you mean to merge it.
+- The aggregate takes one argument and always returns the estimate: `APPROX_COUNT_DISTINCT(x, { sketch: true })` in `AGGREGATE` is refused with `The aggregate APPROX_COUNT_DISTINCT takes one argument`. A group without rows gives `0.0`.
+- The function form refuses anything that is not an array or a sketch, `null` included: `APPROX_COUNT_DISTINCT expects an array or HLL sketch`. Options that are neither an object nor `null` fail with `APPROX_COUNT_DISTINCT: options must be an object`.
+- There is no window form. The aggregate form exists since 2.14.0.
+'''
+
+[[params]]
+name = "values"
+type = "array | object"
+desc = "The array whose different values are counted, or a sketch returned by an earlier call. In the aggregate form, an expression evaluated on each row instead, such as `e.user`."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`{ sketch: true }` returns the sketch object instead of the estimate. Function form only."
+
+[returns]
+type = "number | object"
+desc = "The estimated count, as a float (`0.0` for no values). With `{ sketch: true }`, the sketch object."
+
+[[examples]]
+title = "Estimate the different values of an array"
+query = '''
+RETURN APPROX_COUNT_DISTINCT([1, 1, 2, 3, 3, 3])
+'''
+result = '''
+3.0
+'''
+
+[[examples]]
+title = "The estimate next to the exact count"
+text = "A hundred thousand different numbers. The estimate is off by 0.9 %."
+query = '''
+RETURN { exact: COUNT_DISTINCT(1..100000), estimate: APPROX_COUNT_DISTINCT(1..100000) }
+'''
+result = '''
+{"estimate": 99116.0, "exact": 100000}
+'''
+
+[[examples]]
+title = "Customers per store"
+text = "As an aggregate. On a handful of values the estimate is the exact count, written as a float."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE estimate = APPROX_COUNT_DISTINCT(o.customer), exact = COUNT_DISTINCT(o.customer)
+  SORT store
+  RETURN { store, estimate, exact }
+'''
+result = '''
+[
+  {"estimate": 2.0, "exact": 2, "store": "berlin"},
+  {"estimate": 1.0, "exact": 1, "store": "lyon"},
+  {"estimate": 1.0, "exact": 1, "store": "madrid"},
+  {"estimate": 2.0, "exact": 2, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "Ask for the sketch"
+text = "The registers are long, so the example shows their length. Passing the sketch back gives its estimate."
+query = '''
+LET sketch = APPROX_COUNT_DISTINCT((FOR o IN orders RETURN o.customer), { sketch: true })
+RETURN {
+  type: sketch._type,
+  p: sketch.p,
+  estimate: sketch.estimate,
+  registers: LENGTH(sketch.registers),
+  read_back: APPROX_COUNT_DISTINCT(sketch)
+}
+'''
+result = '''
+{
+  "estimate": 5.0,
+  "p": 14,
+  "read_back": 5.0,
+  "registers": 32768,
+  "type": "hll"
+}
+'''
+
+[[examples]]
+title = "null is not an array"
+query = '''
+RETURN APPROX_COUNT_DISTINCT(null)
+'''
+error = "Query execution error: APPROX_COUNT_DISTINCT expects an array or HLL sketch"

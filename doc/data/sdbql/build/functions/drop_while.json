@@ -1,0 +1,140 @@
+{
+ "name": "DROP_WHILE",
+ "slug": "drop_while",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns an array without its leading elements, starting at the first one for which a function answers false.",
+ "summary_html": "Returns an array without its leading elements, starting at the first one for which a function answers false.",
+ "signatures": [
+  {
+   "text": "DROP_WHILE(array, predicate)",
+   "html": "<span class=\"sg-fn\">DROP_WHILE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read from its start. <code>null</code> is refused."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of one element, written <code>x -&gt; condition</code>. Elements are left out while the result is truthy."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The first element that fails the test and all those after it, in the order of <code>array</code>. Empty when every element passes. Never <code>null</code>."
+ },
+ "description_html": "<p>Calls <code>predicate</code> on the elements of <code>array</code> in order and leaves them out as long as the result is truthy. The first element for which it is falsy is returned with everything after it, whatever the predicate would say of those later elements: it is not called on them. <code>null</code>, <code>false</code>, <code>0</code> and <code>\"\"</code> are falsy; anything else is truthy, an empty array or object included. The predicate is a lambda of one parameter, <code>x -&gt; condition</code>: see <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p>It is the other half of <a class=\"ref\" href=\"/docs/sdbql/functions/take_while\"><code>TAKE_WHILE</code></a>, which returns the elements <code>DROP_WHILE</code> leaves out: the two results, one after the other, are the array again. Like it, <code>DROP_WHILE</code> is for arrays whose order means something: the events of a visit from the first add to cart on, the lines of a file after its header, the readings of a sensor once it has warmed up.</p>\n<p>It is not <a class=\"ref\" href=\"/docs/sdbql/functions/filter\"><code>FILTER</code></a> with the condition reversed. <code>FILTER(array, x -&gt; NOT (x &lt; 3))</code> removes every element below 3; <code>DROP_WHILE(array, x -&gt; x &lt; 3)</code> removes the leading ones only and keeps those that come later. <a class=\"ref\" href=\"/docs/sdbql/functions/drop\"><code>DROP</code></a> leaves out a number of elements instead of deciding on a condition. In a pipeline it reads <code>array |&gt; DROP_WHILE(x -&gt; x &lt; 3)</code>.</p>",
+ "notes_html": "<ul><li><code>array</code> must be an array. <code>null</code> fails with <code>DROP_WHILE expects an array as first argument, got Null</code>, a text with <code>DROP_WHILE expects an array as first argument, got String(\"abc\")</code>. In a <a href=\"/docs/sdbql/filter\">FILTER</a> clause that error does not stop the query: the row is dropped. Give an attribute that may be missing a fallback: <code>DROP_WHILE(doc.tags ?? [], …)</code>.</li><li>Without a lambda the call fails with <code>DROP_WHILE takes an array and a lambda: DROP_WHILE(array, x -&gt; condition)</code>. To leave out the first <code>n</code> elements, use <a class=\"ref\" href=\"/docs/sdbql/functions/drop\"><code>DROP</code></a>.</li><li>An empty array gives <code>[]</code>. When every element passes the test the result is <code>[]</code>; when the first one fails it, the whole array comes back.</li><li>The predicate is not called after the first element that fails the test, so an error it would raise further on does not surface. An error raised before that point fails the call.</li><li>The predicate receives the element and nothing else: there is no parameter for the position.</li><li>The elements come back as they are, and <code>array</code> is not modified.</li></ul>",
+ "examples": [
+  {
+   "title": "Everything from the first number that is not below 3",
+   "text_html": "<p>The <code>1</code> and the <code>2</code> at the end stay: once an element has failed the test, nothing more is left out.</p>",
+   "query": "RETURN DROP_WHILE([1, 2, 5, 1, 2], x -> x < 3)",
+   "bind": [],
+   "result": "[5, 1, 2]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Skip the comment lines at the top of a file",
+   "text_html": "<p>The lines of a pasted export. The comment further down is data by then, and stays.</p>",
+   "query": "LET lines = [\"# exported 2024-12-06\", \"# shop: lyon\", \"sku,qty\", \"dune,1\", \"# returned\", \"hobbit,2\"]\nRETURN DROP_WHILE(lines, l -> STARTS_WITH(l, \"#\"))",
+   "bind": [],
+   "result": "[\"sku,qty\", \"dune,1\", \"# returned\", \"hobbit,2\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What each visitor did from the first add to cart on",
+   "text_html": "<p>The clickstream of the sample shop, one visitor at a time, in the order of the events.</p>",
+   "query": "FOR user IN [\"ada\", \"ben\", \"emma\"]\n  LET steps = (FOR e IN events FILTER e.user == user SORT e.ts RETURN e.type)\n  RETURN { user, steps, from_cart: DROP_WHILE(steps, t -> t != \"add_to_cart\") }",
+   "bind": [],
+   "result": "[\n  {\n    \"from_cart\": [\"add_to_cart\", \"checkout\"],\n    \"steps\": [\"view\", \"add_to_cart\", \"checkout\"],\n    \"user\": \"ada\"\n  },\n  {\n    \"from_cart\": [\"add_to_cart\"],\n    \"steps\": [\"view\", \"view\", \"add_to_cart\"],\n    \"user\": \"ben\"\n  },\n  {\n    \"from_cart\": [\"add_to_cart\", \"view\", \"checkout\"],\n    \"steps\": [\"view\", \"add_to_cart\", \"view\", \"checkout\"],\n    \"user\": \"emma\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "The two halves make the array again",
+   "text_html": "<p><code>TAKE_WHILE</code> returns the head and <code>DROP_WHILE</code> the tail, cut at the same element.</p>",
+   "query": "LET a = [1, 2, 5, 1, 2]\nLET head = TAKE_WHILE(a, x -> x < 3)\nLET tail = DROP_WHILE(a, x -> x < 3)\nRETURN { head, tail, whole_again: APPEND(head, tail) == a }",
+   "bind": [],
+   "result": "{\"head\": [1, 2], \"tail\": [5, 1, 2], \"whole_again\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not a condition",
+   "text_html": "<p>To leave out the first two elements, that is <code>DROP(array, 2)</code>.</p>",
+   "query": "RETURN DROP_WHILE([1, 2, 3], 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DROP_WHILE takes an array and a lambda: DROP_WHILE(array, x -> condition)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TAKE_WHILE",
+   "href": "/docs/sdbql/functions/take_while",
+   "summary": "Returns the leading elements of an array, up to the first one for which a function answers false.",
+   "summary_html": "Returns the leading elements of an array, up to the first one for which a function answers false."
+  },
+  {
+   "name": "FIND_INDEX",
+   "href": "/docs/sdbql/functions/find_index",
+   "summary": "Returns the position of the first element of an array for which a function answers true, or -1 when there is none.",
+   "summary_html": "Returns the position of the first element of an array for which a function answers true, or -1 when there is none."
+  },
+  {
+   "name": "DROP",
+   "href": "/docs/sdbql/functions/drop",
+   "summary": "Returns an array without its first n members.",
+   "summary_html": "Returns an array without its first <code>n</code> members."
+  },
+  {
+   "name": "FILTER",
+   "href": "/docs/sdbql/functions/filter",
+   "summary": "Returns the elements of an array for which a function answers true.",
+   "summary_html": "Returns the elements of an array for which a function answers true."
+  },
+  {
+   "name": "SLICE",
+   "href": "/docs/sdbql/functions/slice",
+   "summary": "Returns a run of consecutive members of an array, from a start position and for a given length.",
+   "summary_html": "Returns a run of consecutive members of an array, from a start position and for a given length."
+  }
+ ],
+ "prev": {
+  "name": "DISTINCT_BY",
+  "href": "/docs/sdbql/functions/distinct_by"
+ },
+ "next": {
+  "name": "EVERY",
+  "href": "/docs/sdbql/functions/every"
+ }
+}

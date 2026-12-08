@@ -1,0 +1,154 @@
+name = "TEXT_CHUNK"
+category = "string"
+signature = "TEXT_CHUNK(text, size, overlap?)"
+summary = "Cuts a text into pieces of at most `size` characters, each ending at a paragraph, a line, a sentence or a word where it can."
+see_also = ["EMBED", "STRIP_HTML", "VECTOR_SEARCH", "CHUNK", "SPLIT", "TRUNCATE_TEXT"]
+
+description = '''
+Returns `text` as an array of pieces, in order, each of `size` characters at most. A text that fits in `size` comes back as one piece. Pieces are trimmed: none starts or ends with whitespace.
+
+A piece ends at a natural break when one falls in its second half, the middle included. The function takes, in this order of preference, the last paragraph break (an empty line), the last line break, the last end of a sentence (`.`, `!`, `?` or `…` followed by whitespace) or the last space. The full-width marks `。`, `！` and `？` end a sentence with nothing after them. When the second half holds no space, the piece ends at the last space of its first half. It is cut inside a word only when it holds no space at all: a word longer than `size`, or a script written without spaces.
+
+With `overlap`, each piece starts with the last whole words of the piece before it, as many as fit in `overlap` characters, so that a sentence cut in two is whole in one of them. Fewer words are repeated, or none, when the word that comes next would not fit in the piece after them. Where there are no words to repeat, in a script written without spaces or inside a word longer than a piece, the next piece starts exactly `overlap` characters back.
+
+This is the step before computing embeddings for retrieval: cut each text, store one document per piece with the vector [[EMBED]] returns for it, and search the pieces with [[VECTOR_SEARCH]]. HTML goes through [[STRIP_HTML]] first. To cut an array, not a text, use [[CHUNK]].
+'''
+
+notes = '''
+- `null` for `text` gives `null`. An empty text, or one that holds only whitespace, gives `[]`.
+- A `text` that is not a string fails with `TEXT_CHUNK: the first argument must be text, not number`.
+- `size` is a whole number from 1 to 1,000,000. Anything else, `null` included, fails with `TEXT_CHUNK: the size is a number of characters from 1 to 1000000`.
+- `overlap` is a whole number from 0 to `size - 1`, and `null` means 0. Anything else fails with `TEXT_CHUNK: the overlap is a number of characters smaller than the size`.
+- A float without a fraction is a whole number: `4.0` and the result of [[ROUND]] are accepted. `4.5` is refused.
+- Characters are counted, not bytes, and not the tokens an embedding model counts.
+- A paragraph, a line or a sentence that ends in the first half of a piece does not end it when the second half holds a break of any kind. The piece goes on to that break and keeps its line breaks: `TEXT_CHUNK("Hi.\n\nA long paragraph that goes on and on.", 40)` is `["Hi.\n\nA long paragraph that goes on and", "on."]`.
+- A word is cut only when it is longer than `size`: `TEXT_CHUNK("ab abcdefghijkl xy", 8)` is `["ab", "abcdefgh", "ijkl xy"]`. A word of `size` characters or fewer is kept whole: `TEXT_CHUNK("ab abcdefgh xy", 8)` is `["ab", "abcdefgh", "xy"]`.
+- A piece can be much shorter than `size`: the last one holds what is left, and a piece stops early when the word that follows does not fit.
+- A sentence ends at a mark followed by whitespace, whatever stands before the mark: the dot of `Dr.` ends one, the dot of `3.14` does not.
+- Only whole words are repeated. When the last word of a piece is longer than `overlap`, the next piece repeats nothing: `TEXT_CHUNK("alpha beta gamma delta", 12, 2)` is `["alpha beta", "gamma delta"]`.
+- A word is left out of the overlap when the next word would not fit after it. `TEXT_CHUNK("alpha beta gamma delta epsilon zeta", 12, 6)` is `["alpha beta", "beta gamma", "gamma delta", "epsilon zeta"]`: `delta` is not repeated, because `delta epsilon` is 13 characters long.
+- Without `overlap`, the pieces put end to end are the text, less the whitespace at each cut.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to cut."
+
+[[params]]
+name = "size"
+type = "number"
+desc = "The largest number of characters a piece may hold: a whole number from 1 to 1,000,000."
+
+[[params]]
+name = "overlap"
+type = "number"
+optional = true
+default = "0"
+desc = "How many characters of the end of a piece the next piece may repeat: a whole number smaller than `size`."
+
+[returns]
+type = "array | null"
+desc = "The pieces in order, each a trimmed text of at most `size` characters. `[]` when `text` holds nothing but whitespace, `null` when it is `null`."
+
+[[examples]]
+title = "Cut at the spaces"
+text = "No piece is longer than 12 characters, and no word is cut."
+query = '''
+RETURN TEXT_CHUNK("alpha beta gamma delta epsilon zeta", 12)
+'''
+result = '''
+["alpha beta", "gamma delta", "epsilon zeta"]
+'''
+
+[[examples]]
+title = "Paragraphs first, then sentences"
+text = "A piece may hold 60 characters. The first stops after the last sentence that fits, the second at the empty line that ends the paragraph."
+query = '''
+RETURN TEXT_CHUNK("One sentence here. Another sentence follows it. A third one ends the paragraph.\n\nA new paragraph starts and goes on for a while.", 60)
+'''
+result = '''
+[
+  "One sentence here. Another sentence follows it.",
+  "A third one ends the paragraph.",
+  "A new paragraph starts and goes on for a while."
+]
+'''
+
+[[examples]]
+title = "Repeat the end of each piece at the start of the next"
+text = "With an overlap of 10 characters, each piece starts with the last word of the piece before. The first piece does not stop at `here.`, a sentence that ends in its first half; the second stops at `it.`, which falls at its middle."
+query = '''
+RETURN TEXT_CHUNK("One sentence here. Another sentence follows it. A third one ends the paragraph.", 40, 10)
+'''
+result = '''
+[
+  "One sentence here. Another sentence",
+  "sentence follows it.",
+  "it. A third one ends the paragraph."
+]
+'''
+
+[[examples]]
+title = "One row per piece of a book description"
+text = "Each row is a document to store with the embedding of its `text`. `seq` keeps the pieces of a book in order."
+query = '''
+FOR b IN books
+  FILTER b._key IN ["dune", "foundation"]
+  LET pieces = TEXT_CHUNK(b.description, 60, 15)
+  FOR i IN 0..LENGTH(pieces) - 1
+    SORT b._key, i
+    RETURN { book: b._key, seq: i, text: pieces[i] }
+'''
+result = '''
+[
+  {
+    "book": "dune",
+    "seq": 0,
+    "text": "On the desert planet Arrakis, a young heir is drawn into a"
+  },
+  {
+    "book": "dune",
+    "seq": 1,
+    "text": "drawn into a war over the spice that powers interstellar"
+  },
+  {"book": "dune", "seq": 2, "text": "interstellar travel."},
+  {
+    "book": "foundation",
+    "seq": 0,
+    "text": "A mathematician predicts the fall of a galactic empire and"
+  },
+  {
+    "book": "foundation",
+    "seq": 1,
+    "text": "empire and founds a colony of scholars to shorten the dark"
+  },
+  {"book": "foundation", "seq": 2, "text": "the dark age that follows."}
+]
+'''
+
+[[examples]]
+title = "Text without spaces"
+text = "A word longer than `size` is cut into pieces of `size` characters, and its overlap is counted in characters. Chinese text is cut after its full-width full stops, with or without an overlap."
+query = '''
+RETURN [
+  TEXT_CHUNK("abcdefghijklmnopqrstuvwxyz", 10, 3),
+  TEXT_CHUNK("一二三四五。六七八九十。甲乙丙丁。", 8),
+  TEXT_CHUNK("一二三四五。六七八九十。甲乙丙丁。", 8, 2)
+]
+'''
+result = '''
+[
+  ["abcdefghij", "hijklmnopq", "opqrstuvwx", "vwxyz"],
+  ["一二三四五。", "六七八九十。", "甲乙丙丁。"],
+  ["一二三四五。", "五。六七八九十。", "十。甲乙丙丁。"]
+]
+'''
+
+[[examples]]
+title = "An overlap as large as the size"
+text = "`overlap` must be smaller than `size`."
+query = '''
+RETURN TEXT_CHUNK("alpha beta gamma", 5, 5)
+'''
+error = "Query execution error: TEXT_CHUNK: the overlap is a number of characters smaller than the size"

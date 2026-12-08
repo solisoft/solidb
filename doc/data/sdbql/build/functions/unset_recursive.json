@@ -1,0 +1,134 @@
+{
+ "name": "UNSET_RECURSIVE",
+ "slug": "unset_recursive",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Removes the named keys wherever they appear in an object, at any depth.",
+ "summary_html": "Removes the named keys wherever they appear in an object, at any depth.",
+ "signatures": [
+  {
+   "text": "UNSET_RECURSIVE(value, key, …)",
+   "html": "<span class=\"sg-fn\">UNSET_RECURSIVE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "UNSET_RECURSIVE(value, keys)",
+   "html": "<span class=\"sg-fn\">UNSET_RECURSIVE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"keys\">keys</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "object | array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to copy, or an array of objects."
+  },
+  {
+   "name": "key",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A key name to remove at every depth. Repeat for more."
+  },
+  {
+   "name": "keys",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The names as an array of strings."
+  }
+ ],
+ "returns": {
+  "type": "object | array | null",
+  "desc_html": "The copy without those keys. <code>null</code> when <code>value</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns a copy of <code>value</code> without the named keys, at the top level, in nested objects and in the objects inside arrays. Everything else is kept as it is. The names are given one by one, as an array, or as any mix of both.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/unset\"><code>UNSET</code></a> removes top-level keys only, so a <code>password</code> inside a nested <code>profile</code> survives it. <code>UNSET_RECURSIVE</code> removes the name everywhere, which is what you want before a document leaves the server: a payload for an API, a log line, an export.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/redact\"><code>REDACT</code></a> removes the same keys. The difference is in the call: <code>REDACT</code> takes the names as its second argument, an array or one string, and nothing after it.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. Text, a number or a boolean comes back unchanged, and so does an array of them.</li><li><code>value</code> may be an array: the names are removed from every object in it. An object that loses all its keys stays, as <code>{}</code>.</li><li>A name that is not a string fails with <code>UNSET_RECURSIVE: attribute names must be strings or arrays of strings</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/redact\"><code>REDACT</code></a> skips such a member without a word.</li><li>The names are key names, not paths. To remove one value at one place, use <a class=\"ref\" href=\"/docs/sdbql/functions/unset_path\"><code>UNSET_PATH</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "UNSET stops at the top level, UNSET_RECURSIVE does not",
+   "text_html": "",
+   "query": "LET doc = {\n  user: \"ada\",\n  password: \"x\",\n  profile: { password: \"y\", city: \"Lyon\" },\n  sessions: [{ password: \"z\", ip: \"10.0.0.1\" }]\n}\nRETURN { unset: UNSET(doc, \"password\"), unset_recursive: UNSET_RECURSIVE(doc, \"password\") }",
+   "bind": [],
+   "result": "{\n  \"unset\": {\n    \"profile\": {\"city\": \"Lyon\", \"password\": \"y\"},\n    \"sessions\": [{\"ip\": \"10.0.0.1\", \"password\": \"z\"}],\n    \"user\": \"ada\"\n  },\n  \"unset_recursive\": {\n    \"profile\": {\"city\": \"Lyon\"},\n    \"sessions\": [{\"ip\": \"10.0.0.1\"}],\n    \"user\": \"ada\"\n  }\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An order without the prices and quantities of its lines",
+   "text_html": "<p><code>total</code> is a different name and stays.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o3\"\n  RETURN UNSET_RECURSIVE(KEEP(o, \"customer\", \"total\", \"items\"), \"price\", \"qty\")",
+   "bind": [],
+   "result": "[\n  {\n    \"customer\": \"ben\",\n    \"items\": [{\"sku\": \"hobbit\"}, {\"sku\": \"gene\"}],\n    \"total\": 21.4\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "An array of objects, the names as an array",
+   "text_html": "<p>The second object had only <code>a</code>: it stays, empty.</p>",
+   "query": "RETURN UNSET_RECURSIVE([{ a: 1, b: 2 }, { a: 3 }], [\"a\"])",
+   "bind": [],
+   "result": "[{\"b\": 2}, {}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A name that is not text",
+   "text_html": "",
+   "query": "RETURN UNSET_RECURSIVE({ a: 1 }, 1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UNSET_RECURSIVE: attribute names must be strings or arrays of strings",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UNSET",
+   "href": "/docs/sdbql/functions/unset",
+   "summary": "Returns a copy of an object without the keys you name.",
+   "summary_html": "Returns a copy of an object without the keys you name."
+  },
+  {
+   "name": "REDACT",
+   "href": "/docs/sdbql/functions/redact",
+   "summary": "Removes a list of sensitive keys from an object, at any depth.",
+   "summary_html": "Removes a list of sensitive keys from an object, at any depth."
+  },
+  {
+   "name": "KEEP_RECURSIVE",
+   "href": "/docs/sdbql/functions/keep_recursive",
+   "summary": "Keeps the named keys wherever they appear in an object, at any depth, and drops the rest.",
+   "summary_html": "Keeps the named keys wherever they appear in an object, at any depth, and drops the rest."
+  },
+  {
+   "name": "UNSET_PATH",
+   "href": "/docs/sdbql/functions/unset_path",
+   "summary": "Returns a copy of an object without the value at a nested path.",
+   "summary_html": "Returns a copy of an object without the value at a nested path."
+  }
+ ],
+ "prev": {
+  "name": "UNSET_PATH",
+  "href": "/docs/sdbql/functions/unset_path"
+ },
+ "next": {
+  "name": "VALUE",
+  "href": "/docs/sdbql/functions/value"
+ }
+}

@@ -1,0 +1,81 @@
+name = "VECTOR_INDEX_STATS"
+category = "vector"
+signature = "VECTOR_INDEX_STATS(collection, index)"
+summary = "Returns the settings of a vector index and the number of vectors it holds."
+see_also = ["VECTOR_SEARCH", "COLLECTION_COUNT", "VECTOR_SIMILARITY"]
+
+description = '''
+Reads one vector index of `collection` and returns an object with its definition and size:
+
+| Field | Meaning |
+|---|---|
+| `name`, `field` | The index and the document field it reads. |
+| `dimension` | The length every vector must have. |
+| `metric` | `"cosine"`, `"euclidean"` or `"dotproduct"`. |
+| `quantization` | `"none"` or `"scalar"`, as the index was configured. |
+| `vectors` | How many vectors the index holds. |
+| `m`, `ef_construction` | The HNSW graph's parameters. |
+| `memory_bytes`, `compression_ratio` | See the notes: always `0` and `1.0` here. |
+
+Use it to check a query vector's expected length and the metric before writing a [[VECTOR_SEARCH]], or to compare `vectors` with the number of documents and see which ones have no embedding. [Vector search](/docs/vector-search) explains the settings.
+'''
+
+notes = '''
+- `memory_bytes` is always `0` and `compression_ratio` always `1.0` in SoliDB 3.4.0, quantized index or not: this function reads the index's stored definition, not its memory.
+- `vectors` counts the vectors the index holds; it is lower than the number of documents when some documents have no vector in the indexed field.
+- `quantization` is the configured value; `metric` spells the dot-product metric `"dotproduct"`.
+- An index name the collection does not have fails: `VECTOR_INDEX_STATS: index 'nope' not found in collection 'books'`. Arguments that are not strings fail too. A full-text or persistent index is not a vector index and is not found.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The collection that holds the index."
+
+[[params]]
+name = "index"
+type = "string"
+desc = "The name of the vector index."
+
+[returns]
+type = "object"
+desc = "The fields in the table above. Never `null`: an unknown index is an error."
+
+[[examples]]
+title = "The sample shop's vector index"
+query = '''
+RETURN VECTOR_INDEX_STATS("books", "books_embedding")
+'''
+result = '''
+{
+  "compression_ratio": 1.0,
+  "dimension": 4,
+  "ef_construction": 200,
+  "field": "embedding",
+  "m": 16,
+  "memory_bytes": 0,
+  "metric": "cosine",
+  "name": "books_embedding",
+  "quantization": "none",
+  "vectors": 8
+}
+'''
+
+[[examples]]
+title = "Books without an indexed embedding"
+text = "Compare the index's count with the collection's. Every book of the sample has an embedding."
+query = '''
+LET stats = VECTOR_INDEX_STATS("books", "books_embedding")
+RETURN { indexed: stats.vectors, documents: COLLECTION_COUNT("books"), missing: COLLECTION_COUNT("books") - stats.vectors }
+'''
+result = '''
+{"documents": 8, "indexed": 8, "missing": 0}
+'''
+
+[[examples]]
+title = "An index the collection does not have"
+text = "`books_description` exists, but it is a full-text index."
+query = '''
+RETURN VECTOR_INDEX_STATS("books", "books_description")
+'''
+error = "Query execution error: VECTOR_INDEX_STATS: index 'books_description' not found in collection 'books'"

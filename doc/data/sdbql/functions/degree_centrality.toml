@@ -1,0 +1,79 @@
+name = "DEGREE_CENTRALITY"
+category = "graph"
+signature = "DEGREE_CENTRALITY(edge_collection)"
+summary = "Counts the edges that touch each vertex of an edge collection, incoming and outgoing together."
+see_also = ["PAGERANK", "NEIGHBORS", "DOCUMENT"]
+
+description = '''
+Reads every edge of `edge_collection` and counts, for each vertex, the edges that start or end at it. Returns `[{node, degree}, …]`, largest degree first, ties in the order of `node`. `degree` is a number with a decimal point (`4.0`), and `node` an id: read the document with [[DOCUMENT]].
+
+It is the simplest measure of how connected a vertex is, and it does not care where an edge points: a vertex that follows many others ranks as high as one that many follow. To weigh who points to whom, use [[PAGERANK]]; to count only incoming or only outgoing edges, group the edges yourself with [[collect]] (see the last example). For what is around a particular vertex, [[NEIGHBORS]] or a traversal ([[traversals]]) answer better.
+'''
+
+notes = '''
+- An edge counts once at each end; an edge from a vertex to itself counts twice for it. `weight` fields are ignored.
+- Only vertices that appear in an edge are listed: an isolated document has no row.
+- The whole edge collection is read on every call, within the query's row ceiling. Inside a [[for]] loop it runs again for every row: compute it once with [[let]].
+- A first argument that is not a string fails with `DEGREE_CENTRALITY: edge_collection must be string`; arguments after the first are ignored. A collection without `_from` and `_to` fields gives `[]`.
+'''
+
+[[params]]
+name = "edge_collection"
+type = "string"
+desc = "The edge collection to count."
+
+[returns]
+type = "array"
+desc = "Objects `{node, degree}`, highest degree first, then by `node`. `[]` for a collection without edges."
+
+[[examples]]
+title = "The best-connected customers"
+text = "Ada follows two customers and is followed by two: degree 4."
+query = '''
+RETURN DEGREE_CENTRALITY("follows")
+'''
+result = '''
+[
+  {"degree": 4.0, "node": "customers/ada"},
+  {"degree": 3.0, "node": "customers/chloe"},
+  {"degree": 2.0, "node": "customers/ben"},
+  {"degree": 2.0, "node": "customers/emma"},
+  {"degree": 2.0, "node": "customers/farid"},
+  {"degree": 1.0, "node": "customers/dmitri"}
+]
+'''
+
+[[examples]]
+title = "With names"
+query = '''
+FOR d IN DEGREE_CENTRALITY("follows")
+  LIMIT 3
+  RETURN { name: DOCUMENT(d.node).name, degree: d.degree }
+'''
+result = '''
+[
+  {"degree": 4.0, "name": "Ada Morel"},
+  {"degree": 3.0, "name": "Chloé Lefèvre"},
+  {"degree": 2.0, "name": "Ben Okafor"}
+]
+'''
+
+[[examples]]
+title = "Followers only: the in-degree"
+text = "The function does not separate directions. Counting the `_to` side of each edge does."
+query = '''
+FOR e IN follows
+  COLLECT node = e._to WITH COUNT INTO followers
+  SORT followers DESC, node
+  RETURN { node, followers }
+'''
+result = '''
+[
+  {"followers": 2, "node": "customers/ada"},
+  {"followers": 1, "node": "customers/ben"},
+  {"followers": 1, "node": "customers/chloe"},
+  {"followers": 1, "node": "customers/dmitri"},
+  {"followers": 1, "node": "customers/emma"},
+  {"followers": 1, "node": "customers/farid"}
+]
+'''

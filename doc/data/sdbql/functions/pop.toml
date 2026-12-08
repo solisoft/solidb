@@ -1,0 +1,90 @@
+name = "POP"
+category = "array"
+signature = "POP(array)"
+summary = "Returns an array without its last member."
+see_also = ["SHIFT", "LAST", "PUSH", "REMOVE_NTH", "SLICE"]
+
+description = '''
+Returns a new array holding every member of `array` but the last. An empty array stays empty.
+
+Unlike the `pop` of most programming languages, it does not give you the member it removed, and it does not change `array`: nothing in SDBQL changes a value in place. The member itself is [[LAST]]; `POP` is the rest.
+
+[[SHIFT]] is the same operation at the other end: it removes the first member. To remove several members from the end, use [[SLICE]] with a negative length, `SLICE(array, 0, -n)`; to remove a member in the middle, [[REMOVE_NTH]].
+'''
+
+notes = '''
+- `null` for `array` fails with `POP: argument must be an array`, as does a text. [[SHIFT]] does not behave the same: it returns `null` for a `null` array. On an attribute that may be `null`, write `POP(NOT_NULL(doc.tags, []))`.
+- Inside a [[filter]] the error does not stop the query: the row is dropped without a word. `FILTER POP(c.tags) == []` on the sample customers leaves out Farid, whose `tags` is `null`.
+- It takes one argument: `POP requires 1 argument(s)`.
+- `POP` changes nothing that is stored: write the result back with [[update]] to keep it.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to shorten. `null` is refused."
+
+[returns]
+type = "array"
+desc = "A new array without the last member. `[]` when `array` has one member or none. Never `null`."
+
+[[examples]]
+title = "Everything but the last member"
+query = '''
+RETURN POP([1, 2, 3])
+'''
+result = '''
+[1, 2]
+'''
+
+[[examples]]
+title = "The member and the rest"
+text = "`LAST` reads the member that `POP` leaves out."
+query = '''
+LET stack = ["cart", "address", "payment"]
+RETURN { top: LAST(stack), rest: POP(stack) }
+'''
+result = '''
+{"rest": ["cart", "address"], "top": "payment"}
+'''
+
+[[examples]]
+title = "The parent of a path"
+text = "Split the path, drop its last segment, join it again."
+query = '''
+RETURN JOIN(POP(SPLIT("shop/books/fiction/dune", "/")), "/")
+'''
+result = '''
+"shop/books/fiction"
+'''
+
+[[examples]]
+title = "Store the result: remove a customer's last tag"
+query = '''
+FOR c IN customers
+  FILTER c._key == "emma"
+  UPDATE c WITH { tags: POP(c.tags) } IN customers
+  RETURN { before: OLD.tags, after: NEW.tags }
+'''
+result = '''
+[
+  {"after": ["newsletter"], "before": ["newsletter", "student"]}
+]
+'''
+
+[[examples]]
+title = "One member, or none"
+query = '''
+RETURN [POP(["only"]), POP([])]
+'''
+result = '''
+[[], []]
+'''
+
+[[examples]]
+title = "A null array is refused"
+text = "`SHIFT(null)` is `null`; `POP(null)` is an error."
+query = '''
+RETURN POP(null)
+'''
+error = "Query execution error: POP: argument must be an array"

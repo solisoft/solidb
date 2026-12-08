@@ -1,0 +1,95 @@
+name = "INTERSECTION"
+category = "array"
+signature = "INTERSECTION(array, others…)"
+summary = "Returns the values that every one of several arrays holds."
+see_also = ["UNION", "MINUS", "OUTERSECTION", "JACCARD", "CONTAINS_ARRAY"]
+
+description = '''
+Returns the values of `array` that also occur in every one of the `others`, each once, in the order in which `array` holds them. A value missing from a single one of the arrays is left out.
+
+Values are compared as `==` compares them. `1` and `1.0` are one value, `1` and `"1"` are two, and text is case-sensitive. Arrays are compared member by member, and objects by their attributes, in whatever order these were written. `null` inside an array is a value like any other: when every array holds one, the result does too.
+
+Use it for what lists have in common: the books two customers both ordered, the tags a document shares with a reference list. When all you need is whether two arrays share anything, the operator `a ANY IN b` answers without building the array; see [[operators]].
+
+This page is about the function on arrays. Between the results of two whole queries the operator is `INTERSECT`; see [[set-operations]].
+'''
+
+notes = '''
+- It needs at least two arrays: `INTERSECTION([1, 2])` fails with `INTERSECTION requires at least 2 arguments`.
+- Every argument must be an array, and `null` is refused like any other value: `INTERSECTION: first argument must be an array` for the first, `INTERSECTION: all arguments must be arrays` for the others. Give an attribute that may be missing a fallback, `doc.tags ?? []`.
+- A value that `array` repeats comes out once.
+- An empty array among the arguments makes the result `[]`.
+- The values returned are those of `array`: `INTERSECTION([1.0], [1])` is `[1.0]`.
+- Each of the `others` is hashed once, so the cost grows in step with the total number of members.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The first array. The result keeps its order and its way of writing each value."
+
+[[params]]
+name = "others"
+type = "array"
+desc = "One or more arrays that must each hold a value for it to be kept."
+
+[returns]
+type = "array"
+desc = "The values common to all the arrays, each once. `[]` when they share nothing. Never `null`."
+
+[[examples]]
+title = "What two arrays share"
+query = '''
+RETURN INTERSECTION([1, 2, 3, 4], [2, 4, 6])
+'''
+result = '''
+[2, 4]
+'''
+
+[[examples]]
+title = "Books Ada and Emma both ordered"
+text = "Each customer's order lines, flattened to one list of skus, then compared."
+query = '''
+LET ada = FLATTEN(FOR o IN orders FILTER o.customer == "ada" SORT o.placed_at RETURN o.items[*].sku)
+LET emma = FLATTEN(FOR o IN orders FILTER o.customer == "emma" SORT o.placed_at RETURN o.items[*].sku)
+RETURN INTERSECTION(ada, emma)
+'''
+result = '''
+["dune", "foundation"]
+'''
+
+[[examples]]
+title = "Three arrays, the order of the first, each value once"
+text = "Only `3` is in all three arrays. In the second call the result follows the first array, and the `3` it repeats comes out once."
+query = '''
+RETURN {
+  three_arrays: INTERSECTION([1, 2, 3], [2, 3, 4], [3, 4, 5]),
+  order_of_the_first: INTERSECTION([3, 2, 1, 3], [1, 2, 3])
+}
+'''
+result = '''
+{"order_of_the_first": [3, 2, 1], "three_arrays": [3]}
+'''
+
+[[examples]]
+title = "What counts as the same value"
+text = "`1.0` and `1` match, and so do the two objects and the two `null`. `\"a\"` and `\"A\"` do not."
+query = '''
+RETURN INTERSECTION(
+  [1.0, "a", null, { a: 1, b: 2 }],
+  [1, "A", null, { b: 2, a: 1 }]
+)
+'''
+result = '''
+[1.0, null, {"a": 1, "b": 2}]
+'''
+
+[[examples]]
+title = "An attribute that is null on one document"
+text = "Farid's `tags` are `null`, and `null` is not an array. Write `INTERSECTION(c.tags ?? [], [\"vip\", \"student\"])`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, wanted: INTERSECTION(c.tags, ["vip", "student"]) }
+'''
+error = "Query execution error: INTERSECTION: first argument must be an array"

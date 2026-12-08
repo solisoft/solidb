@@ -1,0 +1,97 @@
+name = "SPLIT"
+category = "string"
+signature = "SPLIT(text, separator, limit?)"
+summary = "Cuts text at every occurrence of a separator and returns the parts as an array."
+see_also = ["SPLIT_PART", "REGEX_SPLIT", "JOIN", "SUBSTRING"]
+
+description = '''
+Returns the pieces of `text` found between occurrences of `separator`, in order. The separator itself is not kept. Text that does not hold the separator comes back as an array of one part. Two separators in a row, or one at either end, give an empty string for the part between them.
+
+`separator` can be an array of texts: the text is cut wherever any of them occurs, and where two of them match at the same place the longest wins. An empty separator cuts the text into its characters.
+
+`limit` keeps the first parts and drops the others. To take one part by its position, [[SPLIT_PART]] is shorter. To cut on a pattern, use [[REGEX_SPLIT]]. [[JOIN]] puts the parts back together.
+'''
+
+notes = '''
+- `null` for `text` or `separator` gives `null`.
+- `separator` is required: there is no default, and `SPLIT("a,b,c")` fails.
+- A `limit` of `0` gives `[]`. A negative or `null` `limit` means no limit.
+- Past `limit`, the rest of the text is dropped, not left in the last part: `SPLIT("a,b,c", ",", 2)` is `["a", "b"]`. The `limit` of [[REGEX_SPLIT]] keeps the remainder.
+- An empty text gives `[""]`, an array of one empty string, not an empty array.
+- The separator is matched exactly, case included.
+- `text` that is not a string is written as text first: `SPLIT(12345, "3")` is `["12", "45"]`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to cut."
+
+[[params]]
+name = "separator"
+type = "string | array"
+desc = "Where to cut: one text, or an array of texts to cut at any of them. An empty string cuts between every character."
+
+[[params]]
+name = "limit"
+type = "number"
+optional = true
+desc = "The largest number of parts to return. The parts after it are dropped. A fraction is cut to its whole part."
+
+[returns]
+type = "array | null"
+desc = "The parts, as an array of strings. `null` when `text` or `separator` is `null`."
+
+[[examples]]
+title = "Cut a date into its parts"
+query = '''
+RETURN SPLIT("2024-11-04", "-")
+'''
+result = '''
+["2024", "11", "04"]
+'''
+
+[[examples]]
+title = "First and last name of each customer"
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 3
+  LET parts = SPLIT(c.name, " ")
+  RETURN { first: parts[0], last: parts[1] }
+'''
+result = '''
+[
+  {"first": "Ada", "last": "Morel"},
+  {"first": "Ben", "last": "Okafor"},
+  {"first": "Chloé", "last": "Lefèvre"}
+]
+'''
+
+[[examples]]
+title = "Keep only the first two parts"
+text = "The third and fourth parts are dropped, not left in the last one."
+query = '''
+RETURN SPLIT("a,b,c,d", ",", 2)
+'''
+result = '''
+["a", "b"]
+'''
+
+[[examples]]
+title = "Several separators, and an empty one"
+query = '''
+RETURN [SPLIT("a, b;c", [", ", ";"]), SPLIT("Chloé", "")]
+'''
+result = '''
+[["a", "b", "c"], ["C", "h", "l", "o", "é"]]
+'''
+
+[[examples]]
+title = "A separator at the end, an empty text, null"
+query = '''
+RETURN [SPLIT("a,b,", ","), SPLIT("", ","), SPLIT(null, ",")]
+'''
+result = '''
+[["a", "b", ""], [""], null]
+'''

@@ -1,0 +1,97 @@
+name = "VALUES"
+category = "object"
+signature = "VALUES(object, removeInternal?)"
+summary = "Returns the top-level values of an object, as an array."
+see_also = ["KEYS", "ENTRIES", "TO_ARRAY", "ZIP_OBJECT"]
+
+description = '''
+Returns the values of `object`, one per top-level key, without the keys. A nested object or an array is one value: it is not opened.
+
+The values follow the alphabetical order of their keys, the order [[KEYS]] returns, not the order the object was written in. `VALUES({b: 1, a: 2})` is `[2, 1]`, so `KEYS(o)[i]` and `VALUES(o)[i]` always belong together.
+
+On a stored document the values of `_created_at`, `_id`, `_key`, `_rev` and `_updated_at` are included; pass `true` as `removeInternal` to leave them out. Given an array of objects, it returns the values of each object one after the other.
+'''
+
+notes = '''
+- `null` gives `null`. A string, a number or a boolean fails with `VALUES: argument must be an object or array of objects`.
+- `removeInternal` drops the value of every key that starts with `_`, not only the system fields.
+- A value that is `null` is kept: the array has as many members as the object has keys.
+- In an array, members that are not objects are skipped.
+- `removeInternal` must be a boolean or `null`: `VALUES(doc, 1)` fails with `VALUES: removeInternal must be a boolean`.
+- [[TO_ARRAY]] of an object gives the same array as `VALUES(object)`.
+'''
+
+[[params]]
+name = "object"
+type = "object | array | null"
+desc = "The object whose values to list, or an array of objects."
+
+[[params]]
+name = "removeInternal"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` leaves out the value of every key that starts with `_`, which includes the system fields of a stored document."
+
+[returns]
+type = "array | null"
+desc = "The values, in the alphabetical order of their keys. `[]` for an empty object, `null` when `object` is `null`."
+
+[[examples]]
+title = "The values follow the order of the keys, not the order written"
+text = "`a` sorts before `b` and `c`, so its value comes first."
+query = '''
+RETURN VALUES({ b: 1, a: 2, c: [3, 4] })
+'''
+result = '''
+[2, 1, [3, 4]]
+'''
+
+[[examples]]
+title = "Add up the counters of an object"
+query = '''
+RETURN SUM(VALUES({ q1: 10, q2: 20, q3: 5 }))
+'''
+result = '''
+35
+'''
+
+[[examples]]
+title = "Find a value whatever field holds it"
+text = "Customers that have `\"Paris\"` as the value of any top-level field."
+query = '''
+FOR c IN customers
+  FILTER "Paris" IN VALUES(c)
+  SORT c._key
+  RETURN c.name
+'''
+result = '''
+["Chloé Lefèvre", "Farid Haddad"]
+'''
+
+[[examples]]
+title = "A stored document without its system fields"
+text = "The values of `city`, `country`, `location`, `name` and `opened`, in that order."
+query = '''
+FOR s IN stores
+  FILTER s._key == "lyon"
+  RETURN VALUES(s, true)
+'''
+result = '''
+[
+  [
+    "Lyon",
+    "FR",
+    {"lat": 45.7578, "lon": 4.832},
+    "Lyon Bellecour",
+    "2019-04-01"
+  ]
+]
+'''
+
+[[examples]]
+title = "A number has no values"
+query = '''
+RETURN VALUES(42)
+'''
+error = "Query execution error: VALUES: argument must be an object or array of objects"

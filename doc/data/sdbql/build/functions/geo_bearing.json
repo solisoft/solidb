@@ -1,0 +1,140 @@
+{
+ "name": "GEO_BEARING",
+ "slug": "geo_bearing",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the direction from one point to another, in degrees clockwise from north.",
+ "summary_html": "Returns the direction from one point to another, in degrees clockwise from north.",
+ "signatures": [
+  {
+   "text": "GEO_BEARING(from, to)",
+   "html": "<span class=\"sg-fn\">GEO_BEARING</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"from\">from</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"to\">to</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "from",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The point to start from: <code>{lat, lon}</code>, a GeoJSON Point, or <code>[lon, lat]</code>."
+  },
+  {
+   "name": "to",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The point to head for, in any of the same forms."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The initial bearing in degrees, a float from <code>0</code> up to, but not including, <code>360</code>. <code>null</code> when a point is <code>null</code> or off the globe."
+ },
+ "description_html": "<p>Returns the direction to set out in from <code>from</code> to reach <code>to</code> by the shortest way, the great circle. The answer is an angle in degrees, clockwise from north: <code>0</code> is north, <code>90</code> east, <code>180</code> south, <code>270</code> west. It is a float from <code>0</code> up to, but not including, <code>360</code>.</p>\n<p>This is the bearing at the start. Along a great circle the heading changes on the way, so the bearing back is not the bearing out plus 180: Paris to New York is 291.8, New York to Paris 53.7.</p>\n<p>Each point is one value, as in <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a>: a <code>{lat, lon}</code> object, a GeoJSON Point, or a bare pair read <code>[lon, lat]</code>, <strong>longitude first</strong>. A stored location goes in whole: <code>GEO_BEARING(a.location, b.location)</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for either point gives <code>null</code>. So does a point off the globe: a latitude outside -90..90 or a longitude outside -180..180.</li><li>A value that is not a point fails the query: <code>GEO_BEARING: the first argument must be a geo point</code>, or <code>the second argument</code>. A line or a polygon is refused too, where <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> measures from the average of its vertices: pass <code>GEO_CENTROID(shape)</code>.</li><li>The same point twice gives <code>0.0</code>.</li><li>A pair written <code>[lat, lon]</code> is a valid point somewhere else: Paris to Lyon then answers 308.9 instead of 150.5, with no error.</li><li>The short way is taken across the antimeridian: from longitude 170 to -170 on the equator is <code>90.0</code>, east.</li><li>From a pole every direction is the same one, and the answer follows the longitudes given: <code>GEO_BEARING([0, 90], [10, 0])</code> is <code>170.0</code>.</li><li>The answer carries the noise of floating-point arithmetic, such as <code>90.00000000000001</code>: round it with <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> before comparing or printing.</li><li>PostGIS's <code>ST_Azimuth</code> answers in radians; <code>GEO_BEARING</code> answers in degrees.</li></ul>",
+ "examples": [
+  {
+   "title": "Paris to Lyon",
+   "text_html": "<p>South-south-east.</p>",
+   "query": "RETURN ROUND(GEO_BEARING({lat: 48.8566, lon: 2.3522}, {lat: 45.7640, lon: 4.8357}), 1)",
+   "bind": [],
+   "result": "150.5",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "North, east, south and west",
+   "text_html": "<p>From the point at longitude 0 on the equator. In a bare pair the longitude comes first, so <code>[0, 10]</code> is due north and <code>[10, 0]</code> due east.</p>",
+   "query": "RETURN [\n  GEO_BEARING([0, 0], [0, 10]),\n  GEO_BEARING([0, 0], [10, 0]),\n  GEO_BEARING([0, 0], [0, -10]),\n  GEO_BEARING([0, 0], [-10, 0])\n]",
+   "bind": [],
+   "result": "[0.0, 90.0, 180.0, 270.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Which way, and how far, from the Paris store to the others",
+   "text_html": "<p>The bearing picks one of eight compass points: each covers 45 degrees, centred on its direction.</p>",
+   "query": "LET compass = [\"N\", \"NE\", \"E\", \"SE\", \"S\", \"SW\", \"W\", \"NW\"]\nLET paris = DOCUMENT(\"stores/paris\")\nFOR s IN stores\n  FILTER s._key != paris._key\n  LET bearing = GEO_BEARING(paris.location, s.location)\n  SORT bearing\n  RETURN {\n    to: s.city,\n    bearing: ROUND(bearing),\n    heading: compass[FLOOR((bearing + 22.5) / 45) % 8],\n    km: ROUND(GEO_DISTANCE(paris.location, s.location) / 1000)\n  }",
+   "bind": [],
+   "result": "[\n  {\"bearing\": 58.0, \"heading\": \"NE\", \"km\": 877.0, \"to\": \"Berlin\"},\n  {\"bearing\": 151.0, \"heading\": \"SE\", \"km\": 392.0, \"to\": \"Lyon\"},\n  {\"bearing\": 209.0, \"heading\": \"SW\", \"km\": 1054.0, \"to\": \"Madrid\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "The way back is not the opposite direction",
+   "text_html": "<p>Paris to New York starts west-north-west. The opposite of that would be 111.8; the way back starts north-east.</p>",
+   "query": "LET paris = {lat: 48.8566, lon: 2.3522}\nLET new_york = {lat: 40.7128, lon: -74.0060}\nRETURN {\n  out: ROUND(GEO_BEARING(paris, new_york), 1),\n  back: ROUND(GEO_BEARING(new_york, paris), 1)\n}",
+   "bind": [],
+   "result": "{\"back\": 53.7, \"out\": 291.8}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A line is not a point",
+   "text_html": "",
+   "query": "RETURN GEO_BEARING([2.3522, 48.8566], GEO_LINESTRING([[4.8357, 45.7640], [5.3698, 43.2965]]))",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_BEARING: the second argument must be a geo point",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  },
+  {
+   "name": "DISTANCE",
+   "href": "/docs/sdbql/functions/distance",
+   "summary": "Returns the distance in metres between two points given as four numbers, latitude first.",
+   "summary_html": "Returns the distance in metres between two points given as four numbers, latitude first."
+  },
+  {
+   "name": "GEO_CENTROID",
+   "href": "/docs/sdbql/functions/geo_centroid",
+   "summary": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points.",
+   "summary_html": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points."
+  },
+  {
+   "name": "GEO_POINT",
+   "href": "/docs/sdbql/functions/geo_point",
+   "summary": "Builds a GeoJSON Point from a latitude and a longitude.",
+   "summary_html": "Builds a GeoJSON Point from a latitude and a longitude."
+  },
+  {
+   "name": "NEAR",
+   "href": "/docs/sdbql/functions/near",
+   "summary": "Returns the documents of a collection whose geo-indexed field lies within radius metres of a point, nearest first.",
+   "summary_html": "Returns the documents of a collection whose geo-indexed field lies within <code>radius</code> metres of a point, nearest first."
+  }
+ ],
+ "prev": {
+  "name": "GEO_BBOX",
+  "href": "/docs/sdbql/functions/geo_bbox"
+ },
+ "next": {
+  "name": "GEO_CENTROID",
+  "href": "/docs/sdbql/functions/geo_centroid"
+ }
+}

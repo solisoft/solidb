@@ -1,0 +1,113 @@
+{
+ "name": "GRAPH_INFO",
+ "slug": "graph_info",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the catalog entry of a named graph: its vertex and edge collections.",
+ "summary_html": "Returns the catalog entry of a named graph: its vertex and edge collections.",
+ "signatures": [
+  {
+   "text": "GRAPH_INFO(name)",
+   "html": "<span class=\"sg-fn\">GRAPH_INFO</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"name\">name</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "name",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name given to <a class=\"ref\" href=\"/docs/sdbql/functions/create_graph\"><code>CREATE_GRAPH</code></a>."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "The catalog document: <code>vertices</code>, <code>edges</code>, <code>type</code> and the system fields. Never <code>null</code>: an unknown name is an error."
+ },
+ "description_html": "<p>Reads the graph <code>name</code> from the database's graph catalog, the <code>_graphs</code> collection that <a class=\"ref\" href=\"/docs/sdbql/functions/create_graph\"><code>CREATE_GRAPH</code></a> writes, and returns the stored document: <code>vertices</code> and <code>edges</code> (arrays of collection names), <code>type</code> (<code>\"graph\"</code>), and the system fields <code>_key</code> (the name), <code>_id</code>, <code>_rev</code>, <code>_created_at</code> and <code>_updated_at</code>. Use <a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a> to keep only what you need.</p>\n<p>Use it to find which edge collection a <code>GRAPH \"name\"</code> traversal will walk (the first of <code>edges</code>), or to check that a graph exists before a query relies on it. See <a href=\"/docs/graphs\">Graphs</a>.</p>",
+ "notes_html": "<ul><li>A name that is not in the catalog fails with <code>unknown graph 'name'</code>, also when no graph was ever created. A traversal, by contrast, takes an unknown graph name as an edge collection's name.</li><li>A missing or non-string <code>name</code> fails with <code>GRAPH_INFO(name) required</code>.</li><li>The catalog is per database. Its documents can also be read with <code>FOR g IN _graphs RETURN g</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Create a graph, then read it back",
+   "text_html": "<p>Two edge collections are recorded; a traversal on <code>GRAPH \"shop\"</code> would use the first, <code>follows</code>.</p>",
+   "query": "RETURN CREATE_GRAPH(\"shop\", { vertices: [\"customers\", \"books\"], edges: [\"follows\", \"orders\"] })",
+   "bind": [],
+   "result": "{\n  \"edges\": [\"follows\", \"orders\"],\n  \"name\": \"shop\",\n  \"vertices\": [\"customers\", \"books\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "books",
+    "orders",
+    "follows"
+   ]
+  },
+  {
+   "title": "What the catalog holds",
+   "text_html": "",
+   "query": "RETURN KEEP(GRAPH_INFO(\"shop\"), \"_key\", \"type\", \"vertices\", \"edges\")",
+   "bind": [],
+   "result": "{\n  \"_key\": \"shop\",\n  \"edges\": [\"follows\", \"orders\"],\n  \"type\": \"graph\",\n  \"vertices\": [\"customers\", \"books\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Every graph of the database",
+   "text_html": "",
+   "query": "FOR g IN _graphs\n  RETURN { name: g._key, traverses: g.edges[0] }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"shop\", \"traverses\": \"follows\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "After DROP_GRAPH, the name is unknown",
+   "text_html": "",
+   "query": "LET dropped = DROP_GRAPH(\"shop\")\nRETURN GRAPH_INFO(\"shop\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: unknown graph 'shop'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CREATE_GRAPH",
+   "href": "/docs/sdbql/functions/create_graph",
+   "summary": "Registers a named graph: a name that traversals can use in place of an edge collection.",
+   "summary_html": "Registers a named graph: a name that traversals can use in place of an edge collection."
+  },
+  {
+   "name": "DROP_GRAPH",
+   "href": "/docs/sdbql/functions/drop_graph",
+   "summary": "Removes a named graph from the catalog, leaving its collections untouched.",
+   "summary_html": "Removes a named graph from the catalog, leaving its collections untouched."
+  },
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  }
+ ],
+ "prev": {
+  "name": "EXTRACT",
+  "href": "/docs/sdbql/functions/extract"
+ },
+ "next": {
+  "name": "GRAPH_RAG",
+  "href": "/docs/sdbql/functions/graph_rag"
+ }
+}

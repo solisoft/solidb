@@ -12,21 +12,36 @@
 //! - misc: UUID, TYPEOF, COALESCE, etc.
 //! - decimal: DEC_ADD, DEC_MUL, DEC_DIV, DEC_ROUND… on exact decimals
 //! - everyday: SAFE_DIV, COALESCE_EMPTY, COMPACT, FLATTEN_OBJECT, CIDR_CONTAINS…
+//! - stats: CORR, COVAR_POP, COVAR_SAMP, REGR_SLOPE, REGR_INTERCEPT, REGR_R2
+//! - events: FUNNEL, RETENTION
+//! - text: TEXT_CHUNK, STRIP_HTML, JARO_WINKLER, FORMAT, NUMBER_TO_WORDS…
+//! - validators: IS_VAT, IS_BIC, IS_NIR
+//! - calendar: CRON_NEXT, CRON_MATCHES, HOLIDAYS
+//! - vector: VECTOR_AVG, MMR
 
+pub mod abtest;
 pub mod approx;
 pub mod array;
+pub mod calendar;
 pub mod crypto;
 pub mod datetime;
 pub mod decimal;
+pub mod events;
 pub mod everyday;
 pub mod geo;
 pub mod json;
+pub mod locale;
 pub mod math;
 pub mod misc;
 pub mod semver;
+pub mod stats;
 pub mod string;
+pub mod text;
 pub mod timeseries;
 pub mod type_check;
+pub mod useragent;
+pub mod validators;
+pub mod vector;
 
 use crate::error::DbResult;
 use once_cell::sync::Lazy;
@@ -60,6 +75,12 @@ pub enum Route {
     Math,
     Decimal,
     Everyday,
+    Stats,
+    Events,
+    Text,
+    Validators,
+    Calendar,
+    Vector,
     Str,
     Array,
     Misc,
@@ -183,6 +204,10 @@ const TIMESERIES: &[&str] = &[
     "WIDTH_BUCKET",
     "HISTOGRAM",
     "SESSIONIZE",
+    "LTTB",
+    "TIME_WEIGHTED_AVG",
+    "ZSCORE",
+    "FORECAST_LINEAR",
 ];
 const APPROX: &[&str] = &[
     "APPROX_COUNT_DISTINCT",
@@ -208,6 +233,18 @@ const GEO: &[&str] = &[
     "GEO_INTERSECTS",
     "GEO_IN_RANGE",
     "GEO_AREA",
+    "GEO_CENTROID",
+    "GEO_BBOX",
+    "GEO_LENGTH",
+    "GEO_BEARING",
+    "GEOHASH_ENCODE",
+    "GEOHASH_DECODE",
+    "GEO_DESTINATION",
+    "GEO_SIMPLIFY",
+    "H3_CELL",
+    "H3_NEIGHBORS",
+    "H3_BOUNDARY",
+    "H3_CENTER",
 ];
 const JSON_FNS: &[&str] = &[
     "JSON_PARSE",
@@ -216,6 +253,8 @@ const JSON_FNS: &[&str] = &[
     "TO_JSON",
     "JSON_STRINGIFY_PRETTY",
     "JSON_POINTER",
+    "JSON_SCHEMA_VALID",
+    "JSON_SCHEMA_ERRORS",
 ];
 const CRYPTO: &[&str] = &[
     "MD5",
@@ -232,7 +271,49 @@ const CRYPTO: &[&str] = &[
     "ARGON2_HASH",
     "ARGON2_VERIFY",
     "HMAC_SHA256",
+    "HMAC_SHA512",
+    "BCRYPT_VERIFY",
+    "UUIDV5",
 ];
+// The lists of the modules below are here, not next to their functions: the
+// documentation's inventory (`doc/tools/sdbql_docs.py`) reads this file.
+const STATS: &[&str] = &[
+    "CORR",
+    "COVAR_POP",
+    "COVAR_SAMP",
+    "REGR_SLOPE",
+    "REGR_INTERCEPT",
+    "REGR_R2",
+    "WEIGHTED_AVG",
+    "MAD",
+    "SKEWNESS",
+    "KURTOSIS",
+    "PROPORTION_TEST",
+    "T_TEST",
+];
+const EVENTS: &[&str] = &["FUNNEL", "RETENTION"];
+const TEXT: &[&str] = &[
+    "TEXT_CHUNK",
+    "STRIP_HTML",
+    "JARO_WINKLER",
+    "SNAKE_CASE",
+    "CAMEL_CASE",
+    "KEBAB_CASE",
+    "FORMAT",
+    "NUMBER_TO_WORDS",
+    "REGEX_COUNT",
+    "PARSE_USER_AGENT",
+];
+const VALIDATORS: &[&str] = &[
+    "IS_VAT",
+    "IS_BIC",
+    "IS_NIR",
+    "IS_ISBN",
+    "IS_EAN",
+    "IS_POSTCODE",
+];
+const CALENDAR: &[&str] = &["CRON_NEXT", "CRON_MATCHES", "HOLIDAYS"];
+const VECTOR: &[&str] = &["VECTOR_AVG", "MMR"];
 const STRING: &[&str] = &[
     "NGRAM_SIMILARITY",
     "TOKENS",
@@ -344,6 +425,13 @@ const ARRAY: &[&str] = &[
     "SUM_BY",
     "PARTITION",
     "TOP_K",
+    "CONTAINS_ANY",
+    "CONTAINS_ALL",
+    // Lambda functions (`expression.rs`); here for the error that says so
+    // when one is called without its lambda.
+    "TAKE_WHILE",
+    "DROP_WHILE",
+    "FIND_INDEX",
 ];
 const MATH: &[&str] = &[
     "FLOOR",
@@ -501,11 +589,17 @@ pub const CONTEXT: &[&str] = &[
     "ROW_POLICY",
     "EMBED",
     "EXTRACT",
+    "LLM",
+    "CLASSIFY",
     "CITE",
     "GROUNDED",
     "SEARCH_SCORE",
     "APPLY",
     "CALL",
+    "CONNECTED_COMPONENTS",
+    "BETWEENNESS",
+    "CLOSENESS",
+    "TRIANGLE_COUNT",
 ];
 
 static ROUTES: Lazy<HashMap<&'static str, Route>> = Lazy::new(|| {
@@ -526,6 +620,12 @@ static ROUTES: Lazy<HashMap<&'static str, Route>> = Lazy::new(|| {
         (CRYPTO, Route::Crypto),
         (decimal::NAMES, Route::Decimal),
         (everyday::NAMES, Route::Everyday),
+        (STATS, Route::Stats),
+        (EVENTS, Route::Events),
+        (TEXT, Route::Text),
+        (VALIDATORS, Route::Validators),
+        (CALENDAR, Route::Calendar),
+        (VECTOR, Route::Vector),
         // builtins cascade
         (STRING, Route::Str),
         (ARRAY, Route::Array),
@@ -565,6 +665,12 @@ pub fn call_route(route: Route, name: &str, args: &[Value]) -> DbResult<Option<V
         Route::Math => math::evaluate(name, args),
         Route::Decimal => decimal::evaluate(name, args),
         Route::Everyday => everyday::evaluate(name, args),
+        Route::Stats => stats::evaluate(name, args),
+        Route::Events => events::evaluate(name, args),
+        Route::Text => text::evaluate(name, args),
+        Route::Validators => validators::evaluate(name, args),
+        Route::Calendar => calendar::evaluate(name, args),
+        Route::Vector => vector::evaluate(name, args),
         Route::Str => string::evaluate(name, args),
         Route::Array => array::evaluate(name, args),
         Route::Misc => misc::evaluate(name, args),

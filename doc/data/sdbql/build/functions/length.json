@@ -1,0 +1,165 @@
+{
+ "name": "LENGTH",
+ "slug": "length",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Counts the members of an array, the attributes of an object or the characters of a text.",
+ "summary_html": "Counts the members of an array, the attributes of an object or the characters of a text.",
+ "signatures": [
+  {
+   "text": "LENGTH(value)",
+   "html": "<span class=\"sg-fn\">LENGTH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to measure: an array, an object, a text or a subquery. In the aggregate form, any expression: it is not looked at, each row counts for one."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "A whole number, <code>0</code> or more. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns how many things <code>value</code> holds, as a whole number. What is counted depends on the kind of value:</p>\n<table><thead><tr><th><code>value</code></th><th><code>LENGTH</code> counts</th></tr></thead><tbody><tr><td>array</td><td>its members, <code>null</code> members included</td></tr><tr><td>object</td><td>its attributes</td></tr><tr><td>text</td><td>its characters, not its bytes</td></tr><tr><td><code>null</code>, a missing attribute</td><td>nothing: <code>0</code></td></tr><tr><td><code>true</code>, <code>false</code></td><td><code>1</code>, <code>0</code></td></tr><tr><td>number</td><td>the characters it takes to write it: <code>LENGTH(-12)</code> is <code>3</code></td></tr></tbody></table>\n<p>A subquery is an array, so <code>LENGTH(FOR … RETURN 1)</code> counts the rows it returns. A collection is not: <code>LENGTH(customers)</code> fails with <code>Variable 'customers' not found</code>. Count a whole collection with <a class=\"ref\" href=\"/docs/sdbql/functions/collection_count\"><code>COLLECTION_COUNT</code></a>.</p>\n<p>In <code>COLLECT … AGGREGATE</code>, <code>LENGTH</code> counts the rows of each group, whatever its argument holds: a row where the argument is <code>null</code> is counted too. That is the one place where it differs from <a class=\"ref\" href=\"/docs/sdbql/functions/count\"><code>COUNT</code></a>, which counts only the rows where its argument is not <code>null</code>. Called as plain functions, the two names run the same code. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>LENGTH</code> never returns <code>null</code> and never fails on a value: <code>null</code> and a missing attribute count as <code>0</code>. <code>FILTER LENGTH(doc.tags) &gt; 0</code> is therefore a safe test for \"has at least one tag\", where <code>FILTER doc.tags</code> alone also keeps the documents whose <code>tags</code> is <code>[]</code>: an empty array is truthy.</li><li>It takes exactly one argument. <code>LENGTH()</code> and <code>LENGTH(a, b)</code> fail with <code>LENGTH requires 1 argument(s)</code>. The aggregate also accepts no argument at all: <code>AGGREGATE n = LENGTH()</code>.</li><li>Text is counted in Unicode code points: <code>LENGTH(\"héllo\")</code> is <code>5</code> where <a class=\"ref\" href=\"/docs/sdbql/functions/byte_length\"><code>BYTE_LENGTH</code></a> gives <code>6</code>. An emoji followed by a skin-tone modifier counts as <code>2</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/char_length\"><code>CHAR_LENGTH</code></a> counts the same way but accepts only text, and returns <code>null</code> for <code>null</code>.</li><li>A stored document counts its system attributes as well (<code>_key</code>, <code>_id</code>, <code>_rev</code>, <code>_created_at</code>, <code>_updated_at</code>): a store of the sample data with five fields has a length of <code>10</code>.</li><li>A number is counted as written in a result: <code>LENGTH(3.14)</code> is <code>4</code>, and <code>LENGTH(1.0)</code> is <code>1</code> because the float is written <code>1</code>. This follows AQL and is rarely what a query wants; to count digits, convert with <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> first and decide what to do with the sign and the point.</li><li><code>LENGTH(FOR d IN c FILTER d.f == x RETURN 1)</code> is counted from the <a href=\"/docs/indexes\">index</a> on <code>f</code> when there is one, without reading a document.</li><li>There is no window form: <code>LENGTH(x) OVER (…)</code> fails with <code>Unknown window function: LENGTH</code>. Use <a class=\"ref\" href=\"/docs/sdbql/functions/count\"><code>COUNT</code></a> there.</li></ul>",
+ "examples": [
+  {
+   "title": "An array: how many tags each customer has",
+   "text_html": "<p>Dmitri's <code>tags</code> is an empty array and Farid's is <code>null</code>: both count as <code>0</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, tags: c.tags, count: LENGTH(c.tags) }",
+   "bind": [],
+   "result": "[\n  {\"count\": 2, \"name\": \"Ada Morel\", \"tags\": [\"vip\", \"newsletter\"]},\n  {\"count\": 1, \"name\": \"Ben Okafor\", \"tags\": [\"newsletter\"]},\n  {\"count\": 1, \"name\": \"Chloé Lefèvre\", \"tags\": [\"vip\"]},\n  {\"count\": 0, \"name\": \"Dmitri Petrov\", \"tags\": []},\n  {\"count\": 2, \"name\": \"Emma Schmidt\", \"tags\": [\"newsletter\", \"student\"]},\n  {\"count\": 0, \"name\": \"Farid Haddad\", \"tags\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A text: characters, not bytes",
+   "text_html": "<p>The two accented letters of Chloé's name take two bytes each in UTF-8.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"ada\", \"chloe\"]\n  SORT c._key\n  RETURN { name: c.name, characters: LENGTH(c.name), bytes: BYTE_LENGTH(c.name) }",
+   "bind": [],
+   "result": "[\n  {\"bytes\": 9, \"characters\": 9, \"name\": \"Ada Morel\"},\n  {\"bytes\": 15, \"characters\": 13, \"name\": \"Chloé Lefèvre\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "An object: its attributes",
+   "text_html": "<p>A literal object counts what is written in it. A stored document also counts its five system attributes.</p>",
+   "query": "FOR s IN stores\n  FILTER s._key == \"lyon\"\n  RETURN {\n    literal: LENGTH({ title: \"Dune\", year: 1965 }),\n    location: LENGTH(s.location),\n    whole_document: LENGTH(s)\n  }",
+   "bind": [],
+   "result": "[\n  {\"literal\": 2, \"location\": 2, \"whole_document\": 10}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "null, booleans and numbers",
+   "text_html": "<p>None of them fails. A number counts the characters of its written form, sign and decimal point included.</p>",
+   "query": "RETURN [LENGTH(null), LENGTH(true), LENGTH(false), LENGTH(12345), LENGTH(-12), LENGTH(3.14)]",
+   "bind": [],
+   "result": "[0, 1, 0, 5, 3, 4]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A subquery: count the rows it returns",
+   "text_html": "<p>Farid has no order: the subquery returns an empty array, whose length is <code>0</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, orders: LENGTH(FOR o IN orders FILTER o.customer == c._key RETURN 1) }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"orders\": 3},\n  {\"name\": \"Ben Okafor\", \"orders\": 2},\n  {\"name\": \"Chloé Lefèvre\", \"orders\": 2},\n  {\"name\": \"Dmitri Petrov\", \"orders\": 1},\n  {\"name\": \"Emma Schmidt\", \"orders\": 2},\n  {\"name\": \"Farid Haddad\", \"orders\": 0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "A collection name is not an array",
+   "text_html": "<p>A bare name is read as a variable. <code>COLLECTION_COUNT(\"customers\")</code> or <code>LENGTH(FOR c IN customers RETURN 1)</code> gives the count.</p>",
+   "query": "RETURN LENGTH(customers)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Variable 'customers' not found",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "As an aggregate: rows per group, next to COUNT",
+   "text_html": "<p>One of the two bronze customers has no email. <code>LENGTH</code> counts his row, <code>COUNT(c.email)</code> does not.</p>",
+   "query": "FOR c IN customers\n  COLLECT tier = c.tier\n  AGGREGATE rows = LENGTH(c.email), with_email = COUNT(c.email)\n  SORT tier\n  RETURN { tier, rows, with_email }",
+   "bind": [],
+   "result": "[\n  {\"rows\": 2, \"tier\": \"bronze\", \"with_email\": 1},\n  {\"rows\": 2, \"tier\": \"gold\", \"with_email\": 2},\n  {\"rows\": 2, \"tier\": \"silver\", \"with_email\": 2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COUNT",
+   "href": "/docs/sdbql/functions/count",
+   "summary": "Counts the rows of a group or of a window, or the members of an array.",
+   "summary_html": "Counts the rows of a group or of a window, or the members of an array."
+  },
+  {
+   "name": "CHAR_LENGTH",
+   "href": "/docs/sdbql/functions/char_length",
+   "summary": "Returns the number of characters in a text.",
+   "summary_html": "Returns the number of characters in a text."
+  },
+  {
+   "name": "BYTE_LENGTH",
+   "href": "/docs/sdbql/functions/byte_length",
+   "summary": "Returns the number of bytes a text takes when encoded in UTF-8.",
+   "summary_html": "Returns the number of bytes a text takes when encoded in UTF-8."
+  },
+  {
+   "name": "COLLECTION_COUNT",
+   "href": "/docs/sdbql/functions/collection_count",
+   "summary": "Returns the number of documents in a collection, from its stored count, without reading them.",
+   "summary_html": "Returns the number of documents in a collection, from its stored count, without reading them."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "LAST",
+  "href": "/docs/sdbql/functions/last"
+ },
+ "next": {
+  "name": "MINUS",
+  "href": "/docs/sdbql/functions/minus"
+ }
+}

@@ -1483,8 +1483,11 @@ fn locale_separators(tag: &str) -> Option<(&'static str, &'static str)> {
 /// `"2.67"` its binary value would.
 fn number_format(args: &[Value]) -> DbResult<Value> {
     const NAME: &str = "NUMBER_FORMAT";
-    if args.is_empty() || args.len() > 3 {
-        return Err(err_arity(NAME, "1-3: number, [decimals], [locale]"));
+    if args.is_empty() || args.len() > 4 {
+        return Err(err_arity(
+            NAME,
+            "1-4: number, [decimals], [locale], [currency]",
+        ));
     }
     // A decimal given as text ("12345.60") is formatted from its own
     // digits, never through a float.
@@ -1600,7 +1603,69 @@ fn number_format(args: &[Value]) -> DbResult<Value> {
         out.push_str(&decimal_sep);
         out.extend(frac_digits.iter().map(|d| (b'0' + d) as char));
     }
-    Ok(Value::String(out))
+    match args.get(3) {
+        None | Some(Value::Null) => Ok(Value::String(out)),
+        Some(Value::String(code)) if !code.trim().is_empty() => {
+            let lang = match args.get(2) {
+                Some(Value::String(tag)) => tag.to_ascii_lowercase().replace('_', "-"),
+                _ => "en".to_string(),
+            };
+            Ok(Value::String(with_currency(&out, code.trim(), &lang)))
+        }
+        Some(_) => Err(DbError::ExecutionError(format!(
+            "{NAME}: the currency is a code as text, such as \"EUR\" (or null for none)"
+        ))),
+    }
+}
+
+/// The symbol of a currency code (`EUR` gives `€`); a code without a symbol
+/// of its own (`CHF`, `SEK`) is written as it is.
+fn currency_symbol(code: &str) -> String {
+    match code.to_ascii_uppercase().as_str() {
+        "EUR" => "€".into(),
+        "USD" => "$".into(),
+        "GBP" => "£".into(),
+        "JPY" | "CNY" => "¥".into(),
+        "INR" => "₹".into(),
+        "KRW" => "₩".into(),
+        "BRL" => "R$".into(),
+        "ILS" => "₪".into(),
+        "PLN" => "zł".into(),
+        "TRY" => "₺".into(),
+        "UAH" => "₴".into(),
+        "VND" => "₫".into(),
+        _ if code.len() == 3 && code.bytes().all(|b| b.is_ascii_alphabetic()) => {
+            code.to_ascii_uppercase()
+        }
+        _ => code.to_string(),
+    }
+}
+
+/// A formatted amount with its currency where the language puts it: before
+/// the number in English (`€1,234.50`, `-€5.00`) and in Dutch and Swiss
+/// German (`€ 1.234,50`), after it with a no-break space in French, German,
+/// Spanish, Italian and Portuguese (`1 234,50 €`). A symbol of letters is
+/// set apart by a space wherever it goes (`CHF 1,234.50`). Brazilian
+/// Portuguese puts it before, set apart (`R$ 1.234,50`). Separators given
+/// as an object say nothing of the language: the currency goes before.
+fn with_currency(amount: &str, code: &str, lang: &str) -> String {
+    let symbol = currency_symbol(code);
+    let lettered = symbol.chars().all(|c| c.is_ascii_alphabetic());
+    let base = lang.split('-').next().unwrap_or("en");
+    let before_with_gap = base == "nl" || lang == "de-ch" || lang == "pt-br";
+    let after = matches!(base, "fr" | "de" | "es" | "it" | "pt") && !before_with_gap;
+    if after {
+        return format!("{amount}\u{a0}{symbol}");
+    }
+    let gap = if lettered || before_with_gap {
+        "\u{a0}"
+    } else {
+        ""
+    };
+    match amount.strip_prefix('-') {
+        Some(positive) => format!("-{symbol}{gap}{positive}"),
+        None => format!("{symbol}{gap}{amount}"),
+    }
 }
 
 fn err_arity(name: &str, expected: &str) -> DbError {

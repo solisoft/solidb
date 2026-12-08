@@ -1,0 +1,89 @@
+name = "ATAN2"
+category = "numeric"
+signature = "ATAN2(y, x)"
+summary = "Returns the angle, in radians, of the point (x, y) seen from the origin."
+see_also = ["ATAN", "DEGREES", "HYPOT", "TAN"]
+
+description = '''
+Returns the angle between the positive x axis and the line from the origin to the point (`x`, `y`), as a float in radians between -π and π. Counter-clockwise angles are positive. `y` comes first, as in most programming languages.
+
+Unlike `ATAN(y / x)`, it uses the signs of both arguments to pick the right quadrant, and it accepts an `x` of `0`. That makes it the function for directions: the heading of a movement from its two components, the bearing from one place to another.
+'''
+
+notes = '''
+- The order is `y`, then `x`. Spreadsheets take `x` first.
+- `ATAN2(0, 0)` is `0.0`, not an error.
+- `null`, text or a boolean in either position fails with `ATAN2: argument must be a number`.
+- The result is never above π or below -π. For a compass bearing from 0 to 360 degrees, convert with [[DEGREES]], add 360 and take the remainder, as in the third example.
+- [[HYPOT]] gives the distance of the same point from the origin: the two together turn (x, y) into polar coordinates.
+'''
+
+[[params]]
+name = "y"
+type = "number"
+desc = "The vertical coordinate, or the opposite side."
+
+[[params]]
+name = "x"
+type = "number"
+desc = "The horizontal coordinate, or the adjacent side. May be `0`."
+
+[returns]
+type = "number"
+desc = "The angle in radians, a float between -π and π. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "One angle per quadrant, in degrees"
+query = '''
+FOR p IN [[1, 1], [-1, 1], [-1, -1], [1, -1]]
+  RETURN { x: p[0], y: p[1], angle: DEGREES(ATAN2(p[1], p[0])) }
+'''
+result = '''
+[
+  {"angle": 45.0, "x": 1, "y": 1},
+  {"angle": 135.0, "x": -1, "y": 1},
+  {"angle": -135.0, "x": -1, "y": -1},
+  {"angle": -45.0, "x": 1, "y": -1}
+]
+'''
+
+[[examples]]
+title = "Straight up, where y / x cannot be computed"
+query = '''
+RETURN [ATAN2(1, 0), ATAN2(-1, 0), ATAN2(0, 0)]
+'''
+result = '''
+[1.5707963267948966, -1.5707963267948966, 0.0]
+'''
+
+[[examples]]
+title = "Compass bearing from the Paris store to the others"
+text = "The initial bearing along a great circle, in degrees clockwise from north: 90 is due east, 180 due south."
+query = '''
+LET paris = DOCUMENT("stores/paris").location
+FOR s IN stores
+  FILTER s._key != "paris"
+  LET lat1 = RADIANS(paris.lat)
+  LET lat2 = RADIANS(s.location.lat)
+  LET dlon = RADIANS(s.location.lon - paris.lon)
+  LET angle = ATAN2(
+    SIN(dlon) * COS(lat2),
+    COS(lat1) * SIN(lat2) - SIN(lat1) * COS(lat2) * COS(dlon)
+  )
+  SORT s._key
+  RETURN { to: s._key, bearing: ROUND(MOD(DEGREES(angle) + 360, 360), 1) }
+'''
+result = '''
+[
+  {"bearing": 58.1, "to": "berlin"},
+  {"bearing": 150.7, "to": "lyon"},
+  {"bearing": 209.3, "to": "madrid"}
+]
+'''
+
+[[examples]]
+title = "A null coordinate fails the query"
+query = '''
+RETURN ATAN2(null, 1)
+'''
+error = "Query execution error: ATAN2: argument must be a number"

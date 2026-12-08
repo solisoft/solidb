@@ -1,0 +1,113 @@
+{
+ "name": "JSON_PARSE",
+ "slug": "json_parse",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Reads a JSON text and returns the value it holds, or null when the text is not valid JSON.",
+ "summary_html": "Reads a JSON text and returns the value it holds, or <code>null</code> when the text is not valid JSON.",
+ "signatures": [
+  {
+   "text": "JSON_PARSE(text)",
+   "html": "<span class=\"sg-fn\">JSON_PARSE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "PARSE_JSON"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The JSON text to read."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The value the text holds. <code>null</code> when <code>text</code> is not a string, is not valid JSON, or is the text <code>null</code>."
+ },
+ "description_html": "<p>Returns the value written in <code>text</code>: an object, an array, a string, a number, a boolean or <code>null</code>. The text may be any JSON value, not only an object: <code>JSON_PARSE(\"42\")</code> is the number <code>42</code> and <code>JSON_PARSE(\"\\\"hi\\\"\")</code> the string <code>\"hi\"</code>. Spaces around the value are allowed.</p>\n<p>Text that is not valid JSON gives <code>null</code> instead of failing the query, so one malformed row does not stop the others. The parser is strict: single quotes, keys without quotes, a trailing comma and anything after the value are all refused.</p>\n<p>Reach for it when a field holds JSON written by another system (a webhook payload, a log line, a column imported as text). Its inverse is <a class=\"ref\" href=\"/docs/sdbql/functions/json_stringify\"><code>JSON_STRINGIFY</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object given as <code>text</code> gives <code>null</code>: only a string is parsed.</li><li><code>null</code> is the answer both for the text <code>\"null\"</code> and for invalid text. To tell them apart, test <code>text == \"null\"</code> first.</li><li>When a key appears twice, the last value wins: <code>JSON_PARSE(\"{\\\"a\\\":1,\\\"a\\\":2}\")</code> is <code>{\"a\": 2}</code>.</li><li>A number too large for a double (<code>\"1e400\"</code>) and nesting deeper than 128 levels make the text invalid: <code>null</code>.</li><li>The keys of a parsed object come back sorted by name, as in every SDBQL object.</li><li><code>PARSE_JSON</code> is the same function under another name.</li></ul>",
+ "examples": [
+  {
+   "title": "Read a JSON object",
+   "text_html": "",
+   "query": "RETURN JSON_PARSE(\"{\\\"sku\\\": \\\"dune\\\", \\\"qty\\\": 2, \\\"gift\\\": true}\")",
+   "bind": [],
+   "result": "{\"gift\": true, \"qty\": 2, \"sku\": \"dune\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Use a field of a JSON payload",
+   "text_html": "<p>The parsed value is an ordinary SDBQL value: follow it with <code>.</code> and <code>[ ]</code> as with any object.</p>",
+   "query": "LET payload = \"{\\\"order\\\": \\\"o1\\\", \\\"lines\\\": [{\\\"sku\\\": \\\"dune\\\", \\\"qty\\\": 2}]}\"\nLET p = JSON_PARSE(payload)\nRETURN { order: p.order, first_sku: p.lines[0].sku, qty: p.lines[0].qty * 10 }",
+   "bind": [],
+   "result": "{\"first_sku\": \"dune\", \"order\": \"o1\", \"qty\": 20}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Any JSON value, not only objects",
+   "text_html": "",
+   "query": "RETURN [JSON_PARSE(\"42\"), JSON_PARSE(\"\\\"hi\\\"\"), JSON_PARSE(\" [1, 2] \"), JSON_PARSE(\"true\")]",
+   "bind": [],
+   "result": "[42, \"hi\", [1, 2], true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Invalid JSON gives null",
+   "text_html": "<p>Single quotes, unquoted keys, a trailing comma, extra text after the value: each gives <code>null</code>, and so does a value that is not text.</p>",
+   "query": "RETURN [JSON_PARSE(\"{'a': 1}\"), JSON_PARSE(\"{a: 1}\"), JSON_PARSE(\"[1,]\"), JSON_PARSE(\"{\\\"a\\\":1} x\"), JSON_PARSE(42)]",
+   "bind": [],
+   "result": "[null, null, null, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "JSON_STRINGIFY",
+   "href": "/docs/sdbql/functions/json_stringify",
+   "summary": "Writes any value as compact JSON text.",
+   "summary_html": "Writes any value as compact JSON text."
+  },
+  {
+   "name": "JSON_POINTER",
+   "href": "/docs/sdbql/functions/json_pointer",
+   "summary": "Reads the part of a value that an RFC 6901 JSON Pointer such as /lines/0/sku designates.",
+   "summary_html": "Reads the part of a value that an RFC 6901 JSON Pointer such as <code>/lines/0/sku</code> designates."
+  },
+  {
+   "name": "TRY",
+   "href": "/docs/sdbql/functions/try",
+   "summary": "Evaluates an expression and returns fallback, or null, when it fails, instead of stopping the query.",
+   "summary_html": "Evaluates an expression and returns <code>fallback</code>, or null, when it fails, instead of stopping the query."
+  },
+  {
+   "name": "TO_NUMBER",
+   "href": "/docs/sdbql/functions/to_number",
+   "summary": "Converts a value to a number, and returns 0 for anything it cannot read as one.",
+   "summary_html": "Converts a value to a number, and returns 0 for anything it cannot read as one."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "JSON_PATCH",
+  "href": "/docs/sdbql/functions/json_patch"
+ }
+}

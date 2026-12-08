@@ -1,0 +1,134 @@
+name = "DATE_TIMESTAMP"
+category = "date"
+signatures = ["DATE_TIMESTAMP(date)", "DATE_TIMESTAMP(year, month, day, hour?, minute?, second?, millisecond?)"]
+summary = "Returns a date as a Unix timestamp: the number of milliseconds since 1 January 1970 UTC."
+see_also = ["DATE_ISO8601", "DATE_NOW", "DATE_DIFF", "DATE_COMPARE", "DURATION"]
+
+description = '''
+Returns the instant of `date` as a whole number of milliseconds. Dates before 1970 are negative.
+
+A number is the safe way to compare two dates. The comparison operators compare dates written as text character by character, which goes wrong as soon as two dates are not written the same way: with and without milliseconds, or with different offsets. `DATE_TIMESTAMP` on both sides compares the instants. It also lets you compare a date as text with a field that stores milliseconds.
+
+The second form builds the timestamp from numbers: year, month and day, then the time of day in UTC, each part `0` when left out.
+'''
+
+notes = '''
+- `null` gives `null` in the one-argument form.
+- Text without an offset is read as UTC; an offset is applied. See [[DATE_ISO8601]] for the forms a date accepts.
+- A date that cannot be read fails the query: `Invalid date string 'tomorrow'`. A value that is neither text nor a number fails with `Date must be a timestamp or date string`.
+- A number comes back as milliseconds: one of 10,000,000,000 or more is returned as it is, a smaller one is taken as seconds and multiplied by 1000. `DATE_TIMESTAMP(1733479200)` is `1733479200000`.
+- Digits past the milliseconds are dropped, not rounded: `.9999` seconds is 999 milliseconds.
+- Components must be whole numbers, and the date must exist: `DATE_TIMESTAMP(2024, 13, 1)` fails with `DATE_TIMESTAMP: invalid date components`. A `null` component counts as `0`.
+- Two arguments are refused: it takes one date, or three to seven components.
+- For seconds, as many other systems store them, `FLOOR(DATE_TIMESTAMP(d) / 1000)` gives a float, `1733479200.0`. `TO_NUMBER(DATE_FORMAT(d, "%s"))` gives a whole number.
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = 'An ISO 8601 date (`"2024-03-10"`, `"2024-03-10T08:00:00Z"`) or a Unix timestamp in milliseconds.'
+
+[[params]]
+name = "year"
+type = "number"
+desc = "The year, as a whole number."
+
+[[params]]
+name = "month"
+type = "number"
+desc = "The month, 1 to 12."
+
+[[params]]
+name = "day"
+type = "number"
+desc = "The day of the month, 1 to 31."
+
+[[params]]
+name = "hour"
+type = "number"
+optional = true
+default = "0"
+desc = "The hour, 0 to 23."
+
+[[params]]
+name = "minute"
+type = "number"
+optional = true
+default = "0"
+desc = "The minute, 0 to 59."
+
+[[params]]
+name = "second"
+type = "number"
+optional = true
+default = "0"
+desc = "The second, 0 to 59."
+
+[[params]]
+name = "millisecond"
+type = "number"
+optional = true
+default = "0"
+desc = "The millisecond, 0 to 999."
+
+[returns]
+type = "number | null"
+desc = "Milliseconds since 1 January 1970 UTC, as a whole number. `null` when `date` is `null`."
+
+[[examples]]
+title = "A date as milliseconds"
+query = '''
+RETURN DATE_TIMESTAMP("2024-12-06T10:00:00Z")
+'''
+result = '''
+1733479200000
+'''
+
+[[examples]]
+title = "Events after a given time"
+text = "`events.ts` stores milliseconds; the filter is written with a readable date."
+query = '''
+FOR e IN events
+  FILTER e.ts >= DATE_TIMESTAMP("2024-12-06T11:00:00Z")
+  SORT e.ts
+  RETURN { event: e._key, type: e.type, ts: e.ts }
+'''
+result = '''
+[
+  {"event": "e6", "ts": 1733483200000, "type": "add_to_cart"},
+  {"event": "e9", "ts": 1733486400000, "type": "view"},
+  {"event": "e10", "ts": 1733486460000, "type": "checkout"}
+]
+'''
+
+[[examples]]
+title = "The same instant written two ways"
+text = "As text the two dates differ, and the first even sorts after the second. As timestamps they are equal."
+query = '''
+LET a = "2024-12-06T10:00:00+02:00"
+LET b = "2024-12-06T08:00:00.000Z"
+RETURN {
+  as_text: a == b,
+  as_numbers: DATE_TIMESTAMP(a) == DATE_TIMESTAMP(b),
+  a_after_b_as_text: a > b
+}
+'''
+result = '''
+{"a_after_b_as_text": true, "as_numbers": true, "as_text": false}
+'''
+
+[[examples]]
+title = "From components, and before 1970"
+query = '''
+RETURN [DATE_TIMESTAMP(2024, 12, 6, 10), DATE_TIMESTAMP(1969, 12, 31)]
+'''
+result = '''
+[1733479200000, -86400000]
+'''
+
+[[examples]]
+title = "A date it cannot read"
+query = '''
+RETURN DATE_TIMESTAMP("tomorrow")
+'''
+error = "Query execution error: Invalid date string 'tomorrow'"

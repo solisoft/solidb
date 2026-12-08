@@ -1,0 +1,113 @@
+{
+ "name": "ACOS",
+ "slug": "acos",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the angle, in radians, whose cosine is the given number.",
+ "summary_html": "Returns the angle, in radians, whose cosine is the given number.",
+ "signatures": [
+  {
+   "text": "ACOS(number)",
+   "html": "<span class=\"sg-fn\">ACOS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A cosine, between -1 and 1."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The angle in radians, a float between 0 and π. Never <code>null</code>: <code>null</code> and values out of range are errors."
+ },
+ "description_html": "<p>Returns the arc cosine of <code>number</code>: the angle between 0 and π whose cosine is <code>number</code>. The result is a float in radians; wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/degrees\"><code>DEGREES</code></a> to read it in degrees.</p>\n<p><code>number</code> must lie between -1 and 1. A value outside that range fails the query; it does not give <code>null</code>. That matters most where <code>ACOS</code> is most used, turning a cosine similarity into an angle: a similarity computed from floats can come out a hair above 1, as the examples show.</p>",
+ "notes_html": "<ul><li>A value below -1 or above 1 fails with <code>ACOS: argument must be between -1 and 1</code>. Wrap a computed value in <code>CLAMP(x, -1, 1)</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>ACOS: argument must be a number</code>.</li><li><code>ACOS(-1)</code> is the same float as <code>PI()</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "From a cosine back to the angle",
+   "text_html": "",
+   "query": "RETURN [ACOS(1), ACOS(0), ACOS(-1), DEGREES(ACOS(0.5))]",
+   "bind": [],
+   "result": "[0.0, 1.5707963267948966, 3.141592653589793, 60.00000000000001]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The angle between two embeddings",
+   "text_html": "<p>The cosine similarity of each book with Cosmos, turned into degrees. The similarity of Cosmos with itself is slightly above 1, hence the <a class=\"ref\" href=\"/docs/sdbql/functions/clamp\"><code>CLAMP</code></a>.</p>",
+   "query": "LET cosmos = DOCUMENT(\"books/cosmos\").embedding\nFOR b IN books\n  SORT b._key\n  LIMIT 4\n  LET similarity = VECTOR_SIMILARITY(cosmos, b.embedding)\n  RETURN {\n    book: b._key,\n    similarity,\n    angle: ROUND(DEGREES(ACOS(CLAMP(similarity, -1, 1))), 1)\n  }",
+   "bind": [],
+   "result": "[\n  {\"angle\": 0.0, \"book\": \"cosmos\", \"similarity\": 1.0000001192092896},\n  {\"angle\": 45.4, \"book\": \"dune\", \"similarity\": 0.7023361325263977},\n  {\"angle\": 80.3, \"book\": \"earthsea\", \"similarity\": 0.16774053871631622},\n  {\"angle\": 37.5, \"book\": \"foundation\", \"similarity\": 0.7931637167930603}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Without the clamp, the same query fails",
+   "text_html": "",
+   "query": "LET cosmos = DOCUMENT(\"books/cosmos\").embedding\nRETURN ACOS(VECTOR_SIMILARITY(cosmos, cosmos))",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ACOS: argument must be between -1 and 1",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COS",
+   "href": "/docs/sdbql/functions/cos",
+   "summary": "Returns the cosine of an angle given in radians.",
+   "summary_html": "Returns the cosine of an angle given in radians."
+  },
+  {
+   "name": "ASIN",
+   "href": "/docs/sdbql/functions/asin",
+   "summary": "Returns the angle, in radians, whose sine is the given number.",
+   "summary_html": "Returns the angle, in radians, whose sine is the given number."
+  },
+  {
+   "name": "ATAN2",
+   "href": "/docs/sdbql/functions/atan2",
+   "summary": "Returns the angle, in radians, of the point (x, y) seen from the origin.",
+   "summary_html": "Returns the angle, in radians, of the point (x, y) seen from the origin."
+  },
+  {
+   "name": "DEGREES",
+   "href": "/docs/sdbql/functions/degrees",
+   "summary": "Converts an angle from radians to degrees.",
+   "summary_html": "Converts an angle from radians to degrees."
+  },
+  {
+   "name": "CLAMP",
+   "href": "/docs/sdbql/functions/clamp",
+   "summary": "Limits a number to a range: below min it becomes min, above max it becomes max.",
+   "summary_html": "Limits a number to a range: below <code>min</code> it becomes <code>min</code>, above <code>max</code> it becomes <code>max</code>."
+  }
+ ],
+ "prev": {
+  "name": "ABS",
+  "href": "/docs/sdbql/functions/abs"
+ },
+ "next": {
+  "name": "ASIN",
+  "href": "/docs/sdbql/functions/asin"
+ }
+}

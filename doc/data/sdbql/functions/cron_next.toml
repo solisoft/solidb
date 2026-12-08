@@ -1,0 +1,151 @@
+name = "CRON_NEXT"
+category = "date"
+signature = "CRON_NEXT(expression, from?, timezone?)"
+summary = "Returns the next date at which a cron expression fires after a given date."
+see_also = ["CRON_MATCHES", "DATE_ADD", "DATE_SERIES", "DATE_ADD_BUSINESS_DAYS", "DATE_FORMAT", "DATE_NOW"]
+
+description = '''
+Returns the start of the first minute after `from` that `expression` matches, as a date in UTC. The result is strictly after `from`: from a minute that matches, the answer is the match after it. Without `from` the search starts at the current time.
+
+`expression` is a crontab line of five fields separated by spaces: minute, hour, day of the month, month, day of the week.
+
+| Field | Values |
+|-------|--------|
+| minute | `0` to `59` |
+| hour | `0` to `23` |
+| day of the month | `1` to `31` |
+| month | `1` to `12`, or `JAN` to `DEC` |
+| day of the week | `0` to `7`, or `SUN` to `SAT`; `0` and `7` are both Sunday |
+
+A field is `*` for every value, one value, a range `a-b`, or a list of those separated by commas: `MON-FRI`, `0,15,30,45`, `1-5,15`. A range of days of the week may end on Sunday: `SAT-SUN`. A step keeps one value out of n: `*/15`, `8-18/2`, and `5/20`, which starts at 5 and runs to the end of the field. Names are three letters, in either case. `@yearly` (or `@annually`), `@monthly`, `@weekly`, `@daily` (or `@midnight`) and `@hourly` stand for a whole expression.
+
+When the day of the month and the day of the week are both restricted, a day that fits either one matches, as in cron: `0 0 13 * FRI` fires on the 13th and on every Friday. The fields are read on the clock of `timezone`, UTC by default; the result is in UTC whatever the zone.
+'''
+
+notes = '''
+- `null` for `expression` or `from` gives `null`, and `null` for `timezone` is UTC. Leaving `from` out is not passing `null`: only the call without it reads the clock. To start from now in a time zone, pass the clock yourself: `CRON_NEXT(expression, DATE_NOW(), "Europe/Paris")`.
+- The result is `null` when the expression never fires, as `0 0 31 2 *` does by asking for a 31 February. The search looks twelve years past `from`; `0 0 29 2 *` waits eight years at most. It is also `null` when the next run would fall after the year 9999.
+- The result is the start of a minute: the seconds of `from` only decide whether its own minute is already past. From `12:00:00` and from `12:00:30`, the next `0 12 * * *` is the day after.
+- With a `timezone`, a local time that does not exist the night the clocks go forward is skipped, and the run is lost for that day. A local time that comes twice the night the clocks go back is returned twice, an hour apart: a daily `30 2 * * *` fires twice that night, and an hourly schedule keeps one run every hour. The result is always a minute [[CRON_MATCHES]] accepts.
+- For the rule of the two day fields, a field is unrestricted when it starts with `*` (`*`, `*/2`) or is `?`. `1-31` is a restriction: `0 0 1-31 * FRI` fires every day, not every Friday.
+- A range must go up, with one exception: a range of days of the week may end on Sunday, so `SAT-SUN` and `5-0` are Saturday to Sunday and Friday to Sunday. Any other range that wraps fails: `22-2` in the hours with `CRON_NEXT: the hour range '22-2' runs backwards`, and `FRI-MON` likewise. Write `22-23,0-2` and `FRI-SUN,MON`.
+- Not accepted: a sixth field for seconds or years, `L`, `W`, `#`, full names such as `MONDAY`, and `@reboot`. The message names the part at fault: `CRON_NEXT: '61' is not a minute (0 to 59)`, `CRON_NEXT: in '*/0' the step after / is a number from 1`, `CRON_NEXT: unknown shorthand '@reboot' (known: @yearly, @annually, @monthly, @weekly, @daily, @midnight, @hourly)`.
+- An expression that is not text fails with `CRON_NEXT: the expression is text, like "0 9 * * MON-FRI"`, and one longer than 256 characters with `CRON_NEXT: the expression is longer than 256 characters`.
+- `timezone` is an IANA name, written exactly: `"europe/paris"`, `"Paris"` and an offset such as `"+01:00"` fail with `unknown timezone '+01:00'`.
+- A `from` that cannot be read fails the query: `Invalid date string 'not a date'`. A number below 10,000,000,000 is read as seconds, not milliseconds.
+- Without `from` the clock is read at each call, and a query that calls it that way is never answered from the query cache. One that passes `DATE_NOW()` as `from` can be, as [[DATE_NOW]] explains: send `"cache": false` with it.
+'''
+
+[[params]]
+name = "expression"
+type = "string"
+desc = 'A cron expression of five fields, such as `"0 9 * * MON-FRI"`, or a shortcut such as `"@daily"`.'
+
+[[params]]
+name = "from"
+type = "string | number"
+optional = true
+default = "the current time"
+desc = 'The date to start after. An ISO 8601 date (`"2024-03-10"`, `"2024-03-10T08:00:00Z"`) or a Unix timestamp in milliseconds.'
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = 'An IANA time zone name, such as `"Europe/Paris"`: the zone whose clock the fields are read on.'
+
+[returns]
+type = "string | null"
+desc = "The date of the next run in ISO 8601, in UTC with milliseconds. `null` when `expression` or `from` is `null`, or when the expression never fires."
+
+[[examples]]
+title = "The next quarter of an hour"
+query = '''
+RETURN CRON_NEXT("*/15 * * * *", "2026-12-05T10:07:00Z")
+'''
+result = '''
+"2026-12-05T10:15:00.000Z"
+'''
+
+[[examples]]
+title = "Lists, steps, names and shortcuts"
+text = "From Saturday 5 December 2026 at 10:07 UTC. `0 0 13 * FRI` restricts both day fields, so it fires on Friday the 11th before it does on the 13th. A 31 February never comes."
+query = '''
+FOR e IN ["0 9 * * MON-FRI", "30 8,18 * * *", "0 */6 * * *", "0 0 1 JAN,JUL *", "@weekly", "0 0 13 * FRI", "0 0 31 2 *"]
+  RETURN { expression: e, next: CRON_NEXT(e, "2026-12-05T10:07:00Z") }
+'''
+result = '''
+[
+  {"expression": "0 9 * * MON-FRI", "next": "2026-12-07T09:00:00.000Z"},
+  {"expression": "30 8,18 * * *", "next": "2026-12-05T18:30:00.000Z"},
+  {"expression": "0 */6 * * *", "next": "2026-12-05T12:00:00.000Z"},
+  {"expression": "0 0 1 JAN,JUL *", "next": "2027-01-01T00:00:00.000Z"},
+  {"expression": "@weekly", "next": "2026-12-06T00:00:00.000Z"},
+  {"expression": "0 0 13 * FRI", "next": "2026-12-11T00:00:00.000Z"},
+  {"expression": "0 0 31 2 *", "next": null}
+]
+'''
+
+[[examples]]
+title = "When the warehouse picks up each order"
+text = "Orders leave for the warehouse at 7:00 and 15:00 on weekdays, Paris time, which is 6:00 and 14:00 UTC in winter. Order `o6` was placed on a Sunday and waits for Monday morning."
+query = '''
+FOR o IN orders
+  FILTER o.status IN ["paid", "pending"]
+  SORT o.placed_at DESC
+  LIMIT 4
+  RETURN { order: o._key, placed_at: o.placed_at, pickup: CRON_NEXT("0 7,15 * * MON-FRI", o.placed_at, "Europe/Paris") }
+'''
+result = '''
+[
+  {
+    "order": "o10",
+    "pickup": "2024-12-06T14:00:00.000Z",
+    "placed_at": "2024-12-06T13:20:00Z"
+  },
+  {
+    "order": "o9",
+    "pickup": "2024-12-06T14:00:00.000Z",
+    "placed_at": "2024-12-06T11:45:00Z"
+  },
+  {
+    "order": "o7",
+    "pickup": "2024-12-03T06:00:00.000Z",
+    "placed_at": "2024-12-02T14:55:00Z"
+  },
+  {
+    "order": "o6",
+    "pickup": "2024-12-02T06:00:00.000Z",
+    "placed_at": "2024-12-01T08:30:00Z"
+  }
+]
+'''
+
+[[examples]]
+title = "The nights the clocks change"
+text = "In Paris the clocks jump from 2:00 to 3:00 on 29 March 2026: 2:30 does not exist that night, and the daily run waits for the 30th. On 25 October they go back from 3:00 to 2:00 and 2:30 comes twice: the run fires at 0:30 UTC, again at 1:30 UTC, then the day after."
+query = '''
+RETURN {
+  march_skipped: CRON_NEXT("30 2 * * *", "2026-03-28T12:00:00Z", "Europe/Paris"),
+  october_first: CRON_NEXT("30 2 * * *", "2026-10-24T12:00:00Z", "Europe/Paris"),
+  october_second: CRON_NEXT("30 2 * * *", "2026-10-25T00:30:00Z", "Europe/Paris"),
+  october_then: CRON_NEXT("30 2 * * *", "2026-10-25T01:30:00Z", "Europe/Paris")
+}
+'''
+result = '''
+{
+  "march_skipped": "2026-03-30T00:30:00.000Z",
+  "october_first": "2026-10-25T00:30:00.000Z",
+  "october_second": "2026-10-25T01:30:00.000Z",
+  "october_then": "2026-10-26T01:30:00.000Z"
+}
+'''
+
+[[examples]]
+title = "A field for seconds is refused"
+text = "Some schedulers put the seconds first. Here an expression has five fields, and the smallest step is the minute."
+query = '''
+RETURN CRON_NEXT("0 */5 * * * *", "2026-12-05T10:07:00Z")
+'''
+error = "Query execution error: CRON_NEXT: a cron expression has 5 fields (minute hour day-of-month month day-of-week), not 6"

@@ -1,0 +1,111 @@
+name = "APPROX_PERCENTILES"
+category = "statistics"
+signature = "APPROX_PERCENTILES(values, ranks)"
+summary = "Estimates several percentiles over the rows of a group from one bounded sketch, as an array."
+forms = ["aggregate"]
+since = "3.3.0"
+see_also = ["APPROX_PERCENTILE", "PERCENTILES", "PERCENTILE", "MEDIAN"]
+
+description = '''
+Returns one estimate per rank in `ranks`, in the order the ranks are written: `AGGREGATE p = APPROX_PERCENTILES(r.ms, [50, 95, 99])` makes `p` the array `[p50, p95, p99]`. Each estimate is what the aggregate [[APPROX_PERCENTILE]] returns for that rank, and all of them are read from the same sketch.
+
+`APPROX_PERCENTILES` exists only as a `COLLECT` aggregate. See [[collect]].
+
+What is approximated is the value at each rank. The numbers of a group are counted in buckets whose bounds grow by 2 % from one to the next, and an estimate is the middle of the bucket its rank falls in: within 1 % of the true value. A group keeps at most 2 × 2048 counters, however many rows it has, where [[PERCENTILES]] keeps every number until the group is complete.
+
+Take it for latency or size percentiles over millions of rows, or over very many groups. Take the exact `PERCENTILES` when the numbers fit in memory, when an answer must be one of the stored values, or when you want interpolated results.
+'''
+
+notes = '''
+- It is not a function: `RETURN APPROX_PERCENTILES([1, 2, 3], [50, 95])` fails with `Unknown function: APPROX_PERCENTILES`. On an array, use [[PERCENTILES]].
+- `ranks` is an array of constants, or a bind variable holding one. Anything else fails with `PERCENTILES: the ranks are an array of numbers from 0 to 100, like [50, 95, 99]`; the message names `PERCENTILES`.
+- A rank that is not a number, or lies outside 0 to 100, gives `null` in its place. The other ranks are still answered.
+- The rank read is `ROUND(p / 100 × (n - 1))`, as `APPROX_PERCENTILE` reads it, not the nearest rank of `PERCENTILES`. On a few rows the two can point at different values: at `p = 50` of the ten sample orders, one reads the sixth value and the other the fifth.
+- No estimate is a stored value as it is, not even at rank `0` or `100`. For the exact extremes use [[MIN]] and [[MAX]].
+- `null`, text and booleans are skipped. A group without a number gives `null` for every rank.
+- Sketches merge without loss, so the answer is the same on one thread, in parallel scans, in `ROLLUP` subtotals and across shards.
+- There is no window form.
+'''
+
+[[params]]
+name = "values"
+type = "any"
+desc = "An expression evaluated on each row of the group, such as `r.ms`. Only its numbers are counted."
+
+[[params]]
+name = "ranks"
+type = "array"
+desc = "The percentile ranks wanted, each from `0` to `100`: `[50, 95, 99]`. Constants or a bind variable."
+
+[returns]
+type = "array"
+desc = "One float per rank, in the order of `ranks`, each within 1 % of the value at that rank. `null` in the place of a rank that cannot be read, or of every rank when the group has no number."
+
+[[examples]]
+title = "p50, p95 and p99 of a hundred thousand numbers"
+text = "The sketch next to the exact percentiles. Each estimate is within 1 % of its exact value."
+query = '''
+FOR x IN 1..100000
+  COLLECT AGGREGATE sketch = APPROX_PERCENTILES(x, [50, 95, 99]), exact = PERCENTILES(x, [50, 95, 99])
+  RETURN { sketch, exact }
+'''
+result = '''
+[
+  {
+    "exact": [50000.0, 95000.0, 99000.0],
+    "sketch": [49528.837389632514, 95830.12327932869, 99741.15779741167]
+  }
+]
+'''
+
+[[examples]]
+title = "A typical hour and a busy hour in each store"
+text = "Visitors per hour, grouped by store, with the ranks as a bind variable. The estimates are rounded for display."
+query = '''
+FOR f IN footfall
+  COLLECT store = f.store
+  AGGREGATE p = APPROX_PERCENTILES(f.visitors, @ranks)
+  SORT store
+  RETURN { store, typical: ROUND(p[0], 1), busy: ROUND(p[1], 1) }
+'''
+bind = '{"ranks": [50, 90]}'
+result = '''
+[
+  {"busy": 30.9, "store": "lyon", "typical": 22.0},
+  {"busy": 61.0, "store": "paris", "typical": 51.9}
+]
+'''
+
+[[examples]]
+title = "On a few rows, the rank read differs from PERCENTILES"
+text = "Ten orders. At `p = 50` the sketch estimates the sixth value, 16.5, and `PERCENTILES` returns the fifth, 14.0. At `p = 90` both read the ninth."
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE sketch = APPROX_PERCENTILES(o.total, [50, 90]), exact = PERCENTILES(o.total, [50, 90])
+  RETURN { sketch, exact }
+'''
+result = '''
+[
+  {"exact": [14.0, 32.3], "sketch": [16.610643586213627, 32.13885296950341]}
+]
+'''
+
+[[examples]]
+title = "A rank that cannot be read"
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE p = APPROX_PERCENTILES(o.total, [50, 150, "x"])
+  RETURN p
+'''
+result = '''
+[
+  [16.610643586213627, null, null]
+]
+'''
+
+[[examples]]
+title = "Not a function"
+query = '''
+RETURN APPROX_PERCENTILES([1, 2, 3], [50, 95])
+'''
+error = "Query execution error: Unknown function: APPROX_PERCENTILES"

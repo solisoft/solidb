@@ -1,0 +1,111 @@
+{
+ "name": "IS_EMPTY",
+ "slug": "is_empty",
+ "category": "logic",
+ "category_title": "Conditions and null handling",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns true for null, empty text, an empty array and an empty object.",
+ "summary_html": "Returns true for null, empty text, an empty array and an empty object.",
+ "signatures": [
+  {
+   "text": "IS_EMPTY(value)",
+   "html": "<span class=\"sg-fn\">IS_EMPTY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  }
+ ],
+ "returns": {
+  "type": "bool",
+  "desc_html": "<code>true</code> for <code>null</code>, <code>\"\"</code>, <code>[]</code> and <code>{}</code>; <code>false</code> for anything else."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is <code>null</code>, <code>\"\"</code>, <code>[]</code> or <code>{}</code>. Every other value gives <code>false</code>: text made of spaces is not empty, and neither are <code>0</code> and <code>false</code>.</p>\n<p>It answers \"is there anything in it?\" for any type, which makes it the test for a list or an object that may be missing or empty. For text typed by people, where <code>\"  \"</code> counts as nothing, use <a class=\"ref\" href=\"/docs/sdbql/functions/is_blank\"><code>IS_BLANK</code></a>.</p>\n<p>How it compares with its neighbours:</p>\n<table><thead><tr><th><code>value</code></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/is_blank\"><code>IS_BLANK</code></a></th><th><code>IS_EMPTY</code></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/blank_to_null\"><code>BLANK_TO_NULL</code></a></th><th><a class=\"ref\" href=\"/docs/sdbql/functions/coalesce_empty\"><code>COALESCE_EMPTY</code></a><code>(value, \"-\")</code></th></tr></thead><tbody><tr><td><code>null</code></td><td><code>true</code></td><td><code>true</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>\"\"</code></td><td><code>true</code></td><td><code>true</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>\"   \"</code></td><td><code>true</code></td><td><code>false</code></td><td><code>null</code></td><td><code>\"-\"</code></td></tr><tr><td><code>[]</code>, <code>{}</code></td><td><code>false</code></td><td><code>true</code></td><td>unchanged</td><td><code>\"-\"</code></td></tr><tr><td><code>0</code>, <code>false</code></td><td><code>false</code></td><td><code>false</code></td><td>unchanged</td><td>unchanged</td></tr></tbody></table>",
+ "notes_html": "<ul><li>A missing field reads as <code>null</code>, so it is empty.</li><li>An array that holds only <code>null</code>, <code>[null]</code>, has one element and is not empty.</li><li><code>IS_EMPTY</code> is not the opposite of truthiness: <code>[]</code> and <code>{}</code> are empty but true for <a href=\"/docs/sdbql/filter\">FILTER</a> and <a class=\"ref\" href=\"/docs/sdbql/functions/to_bool\"><code>TO_BOOL</code></a>.</li><li>Exactly one argument: <code>IS_EMPTY()</code> fails with <code>IS_EMPTY requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The same inputs through the four functions",
+   "text_html": "<p>Each row is <code>[value, IS_BLANK, IS_EMPTY, BLANK_TO_NULL, COALESCE_EMPTY(value, \"-\")]</code>.</p>",
+   "query": "FOR v IN [null, \"\", \"   \", \"a\", 0, false, [], {}]\n  RETURN [v, IS_BLANK(v), IS_EMPTY(v), BLANK_TO_NULL(v), COALESCE_EMPTY(v, \"-\")]",
+   "bind": [],
+   "result": "[\n  [null, true, true, null, \"-\"],\n  [\"\", true, true, null, \"-\"],\n  [\"   \", true, false, null, \"-\"],\n  [\"a\", false, false, \"a\", \"a\"],\n  [0, false, false, 0, 0],\n  [false, false, false, false, false],\n  [[], false, true, [], \"-\"],\n  [{}, false, true, {}, \"-\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers with no tags",
+   "text_html": "<p>Dmitri's tags are <code>[]</code>, Farid's are <code>null</code>: both are empty.</p>",
+   "query": "FOR c IN customers\n  FILTER IS_EMPTY(c.tags)\n  SORT c._key\n  RETURN {customer: c._key, tags: c.tags}",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"dmitri\", \"tags\": []},\n  {\"customer\": \"farid\", \"tags\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Orders with no lines at all",
+   "text_html": "",
+   "query": "LET carts = [{id: 1, items: [{sku: \"dune\"}]}, {id: 2, items: []}, {id: 3}]\nFOR c IN carts\n  FILTER IS_EMPTY(c.items)\n  RETURN c.id",
+   "bind": [],
+   "result": "[2, 3]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_BLANK",
+   "href": "/docs/sdbql/functions/is_blank",
+   "summary": "Returns true for null and for text that is empty or holds only whitespace.",
+   "summary_html": "Returns true for null and for text that is empty or holds only whitespace."
+  },
+  {
+   "name": "IS_NULL",
+   "href": "/docs/sdbql/functions/is_null",
+   "summary": "Returns true when the value is null, which includes a field the document does not have.",
+   "summary_html": "Returns true when the value is null, which includes a field the document does not have."
+  },
+  {
+   "name": "COALESCE_EMPTY",
+   "href": "/docs/sdbql/functions/coalesce_empty",
+   "summary": "Returns the first argument that holds something: not null, not blank text, not an empty array or object.",
+   "summary_html": "Returns the first argument that holds something: not null, not blank text, not an empty array or object."
+  },
+  {
+   "name": "LENGTH",
+   "href": "/docs/sdbql/functions/length",
+   "summary": "Counts the members of an array, the attributes of an object or the characters of a text.",
+   "summary_html": "Counts the members of an array, the attributes of an object or the characters of a text."
+  },
+  {
+   "name": "TO_BOOL",
+   "href": "/docs/sdbql/functions/to_bool",
+   "summary": "Converts a value to true or false with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true.",
+   "summary_html": "Converts a value to <code>true</code> or <code>false</code> with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true."
+  }
+ ],
+ "prev": {
+  "name": "IS_BLANK",
+  "href": "/docs/sdbql/functions/is_blank"
+ },
+ "next": {
+  "name": "NULLIF",
+  "href": "/docs/sdbql/functions/nullif"
+ }
+}

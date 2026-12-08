@@ -1,0 +1,78 @@
+name = "EXP2"
+category = "numeric"
+signature = "EXP2(x)"
+summary = "Returns 2 raised to the power of a number."
+see_also = ["LOG2", "EXP", "POW", "BIT_SHIFT_LEFT"]
+
+description = '''
+Returns 2 to the power `x`, as a float: `EXP2(10)` is `1024.0`. The exponent can be negative or fractional: `EXP2(-1)` is `0.5`. It gives the same value as `POW(2, x)` and undoes [[LOG2]].
+
+Use it for anything that doubles at each step: retry delays, the bounds of buckets that grow by powers of two, sizes counted in binary units.
+'''
+
+notes = '''
+- The result overflows a float at `x = 1024` and is then `null`, not an error. Below about -1075 it is `0.0`.
+- `null`, text, booleans, arrays and objects fail with `EXP2: argument must be a number`.
+- The result is a float even for a whole power. When you need the integer, `BIT_SHIFT_LEFT(1, 10)` is `1024`.
+'''
+
+[[params]]
+name = "x"
+type = "number"
+desc = "The exponent."
+
+[returns]
+type = "number | null"
+desc = "2 to the power `x`, as a float. `null` when the result overflows."
+
+[[examples]]
+title = "Powers of two"
+query = '''
+RETURN [EXP2(10), EXP2(0.5), EXP2(-1)]
+'''
+result = '''
+[1024.0, 1.4142135623730951, 0.5]
+'''
+
+[[examples]]
+title = "Retry delays that double each time"
+query = '''
+FOR attempt IN 0..5
+  RETURN { attempt, wait_ms: 100 * EXP2(attempt) }
+'''
+result = '''
+[
+  {"attempt": 0, "wait_ms": 100.0},
+  {"attempt": 1, "wait_ms": 200.0},
+  {"attempt": 2, "wait_ms": 400.0},
+  {"attempt": 3, "wait_ms": 800.0},
+  {"attempt": 4, "wait_ms": 1600.0},
+  {"attempt": 5, "wait_ms": 3200.0}
+]
+'''
+
+[[examples]]
+title = "Books by page count, in buckets that double"
+text = "[[LOG2]] finds the bucket a page count falls in; `EXP2` turns the bucket number back into its bounds."
+query = '''
+FOR b IN books
+  COLLECT bucket = FLOOR(LOG2(b.pages)) WITH COUNT INTO n
+  SORT bucket
+  RETURN { from: EXP2(bucket), below: EXP2(bucket + 1), books: n }
+'''
+result = '''
+[
+  {"below": 256.0, "books": 2, "from": 128.0},
+  {"below": 512.0, "books": 4, "from": 256.0},
+  {"below": 1024.0, "books": 2, "from": 512.0}
+]
+'''
+
+[[examples]]
+title = "Overflow gives null"
+query = '''
+RETURN [EXP2(1023), EXP2(1024), EXP2(-1075)]
+'''
+result = '''
+[8.98846567431158e+307, null, 0.0]
+'''

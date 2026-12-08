@@ -1,0 +1,180 @@
+{
+ "name": "DATE_FORMAT",
+ "slug": "date_format",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+ "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>.",
+ "signatures": [
+  {
+   "text": "DATE_FORMAT(date, format, timezone?, locale?)",
+   "html": "<span class=\"sg-fn\">DATE_FORMAT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"format\">format</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"locale\">locale</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "format",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The pattern: specifiers from the tables above mixed with literal text, such as <code>\"%d/%m/%Y at %H:%M\"</code>."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. The date is shown as the local time in that zone. <code>null</code> is UTC."
+  },
+  {
+   "name": "locale",
+   "type": "string",
+   "optional": true,
+   "default": "\"en\"",
+   "desc_html": "The language of the month and day names: <code>\"en\"</code>, <code>\"fr\"</code>, <code>\"de\"</code>, <code>\"es\"</code>, <code>\"it\"</code>, <code>\"nl\"</code> or <code>\"pt\"</code>, with or without a region (<code>\"fr-FR\"</code>)."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The formatted text. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>date</code> written the way <code>format</code> says. The format is a <code>strftime</code> pattern: each <code>%</code> followed by a letter is replaced by a part of the date, and every other character is copied as it is. Month and day names are in English unless you pass a <code>locale</code>.</p>\n<p>The date is formatted in UTC unless you pass a <code>timezone</code>; it is then shown as the local time in that zone, and <code>%Z</code> and <code>%z</code> give the zone's name and offset at that date.</p>\n<p><code>locale</code> writes the names of <code>%A</code>, <code>%a</code>, <code>%B</code>, <code>%b</code> and <code>%h</code>, and those inside <code>%c</code> and <code>%v</code>, in another language: <code>\"en\"</code>, <code>\"fr\"</code>, <code>\"de\"</code>, <code>\"es\"</code>, <code>\"it\"</code>, <code>\"nl\"</code> or <code>\"pt\"</code>. Only the language of a tag counts, so <code>\"fr-FR\"</code> and <code>\"fr_CA\"</code> give French. Pass <code>null</code> as the <code>timezone</code> to keep UTC and give a <code>locale</code>.</p>\n<table><thead><tr><th>Locale</th><th><code>%A %-d %B</code></th><th><code>%a %-d %b</code></th></tr></thead><tbody><tr><td><code>\"en\"</code></td><td><code>Tuesday 5 March</code></td><td><code>Tue 5 Mar</code></td></tr><tr><td><code>\"fr\"</code></td><td><code>mardi 5 mars</code></td><td><code>mar. 5 mars</code></td></tr><tr><td><code>\"de\"</code></td><td><code>Dienstag 5 März</code></td><td><code>Di. 5 März</code></td></tr><tr><td><code>\"es\"</code></td><td><code>martes 5 marzo</code></td><td><code>mar 5 mar</code></td></tr><tr><td><code>\"it\"</code></td><td><code>martedì 5 marzo</code></td><td><code>mar 5 mar</code></td></tr><tr><td><code>\"nl\"</code></td><td><code>dinsdag 5 maart</code></td><td><code>di 5 mrt</code></td></tr><tr><td><code>\"pt\"</code></td><td><code>terça-feira 5 março</code></td><td><code>ter. 5 mar.</code></td></tr></tbody></table>\n<p>The words are written as the language writes them in the middle of a sentence: French, Spanish, Italian, Dutch and Portuguese names start with a lower-case letter. Nothing else changes with the locale: the order of the parts and the numbers are those of <code>format</code>.</p>\n<p>The tables below show what each specifier gives for <code>2024-03-05T07:08:09.123Z</code>, a Tuesday, in UTC.</p>\n<p><strong>Date</strong></p>\n<table><thead><tr><th>Specifier</th><th>Gives</th><th>Meaning</th></tr></thead><tbody><tr><td><code>%Y</code></td><td><code>2024</code></td><td>Year.</td></tr><tr><td><code>%C</code></td><td><code>20</code></td><td>Century: the year divided by 100.</td></tr><tr><td><code>%y</code></td><td><code>24</code></td><td>Year on two digits.</td></tr><tr><td><code>%q</code></td><td><code>1</code></td><td>Quarter, 1 to 4.</td></tr><tr><td><code>%m</code></td><td><code>03</code></td><td>Month, 01 to 12.</td></tr><tr><td><code>%B</code></td><td><code>March</code></td><td>Month name.</td></tr><tr><td><code>%b</code>, <code>%h</code></td><td><code>Mar</code></td><td>Month name on three letters.</td></tr><tr><td><code>%d</code></td><td><code>05</code></td><td>Day of the month, 01 to 31.</td></tr><tr><td><code>%e</code></td><td><code>\" 5\"</code></td><td>Day of the month, padded with a space instead of a zero.</td></tr><tr><td><code>%A</code></td><td><code>Tuesday</code></td><td>Weekday name.</td></tr><tr><td><code>%a</code></td><td><code>Tue</code></td><td>Weekday name on three letters.</td></tr><tr><td><code>%w</code></td><td><code>2</code></td><td>Weekday number, Sunday is 0.</td></tr><tr><td><code>%u</code></td><td><code>2</code></td><td>Weekday number, Monday is 1 and Sunday 7.</td></tr><tr><td><code>%j</code></td><td><code>065</code></td><td>Day of the year, 001 to 366.</td></tr><tr><td><code>%U</code></td><td><code>09</code></td><td>Week of the year, weeks starting on Sunday, 00 to 53.</td></tr><tr><td><code>%W</code></td><td><code>10</code></td><td>Week of the year, weeks starting on Monday, 00 to 53.</td></tr><tr><td><code>%V</code></td><td><code>10</code></td><td>ISO 8601 week, 01 to 53.</td></tr><tr><td><code>%G</code></td><td><code>2024</code></td><td>Year of the ISO 8601 week.</td></tr><tr><td><code>%g</code></td><td><code>24</code></td><td>Year of the ISO 8601 week on two digits.</td></tr><tr><td><code>%F</code></td><td><code>2024-03-05</code></td><td>Same as <code>%Y-%m-%d</code>.</td></tr><tr><td><code>%D</code>, <code>%x</code></td><td><code>03/05/24</code></td><td>Same as <code>%m/%d/%y</code>.</td></tr><tr><td><code>%v</code></td><td><code>\" 5-Mar-2024\"</code></td><td>Same as <code>%e-%b-%Y</code>.</td></tr></tbody></table>\n<p><strong>Time</strong></p>\n<table><thead><tr><th>Specifier</th><th>Gives</th><th>Meaning</th></tr></thead><tbody><tr><td><code>%H</code></td><td><code>07</code></td><td>Hour, 00 to 23.</td></tr><tr><td><code>%k</code></td><td><code>\" 7\"</code></td><td>Hour, 0 to 23, padded with a space instead of a zero.</td></tr><tr><td><code>%I</code></td><td><code>07</code></td><td>Hour on a 12-hour clock, 01 to 12.</td></tr><tr><td><code>%l</code></td><td><code>\" 7\"</code></td><td>Hour on a 12-hour clock, padded with a space instead of a zero.</td></tr><tr><td><code>%p</code></td><td><code>AM</code></td><td><code>AM</code> or <code>PM</code>.</td></tr><tr><td><code>%P</code></td><td><code>am</code></td><td><code>am</code> or <code>pm</code>.</td></tr><tr><td><code>%M</code></td><td><code>08</code></td><td>Minute, 00 to 59.</td></tr><tr><td><code>%S</code></td><td><code>09</code></td><td>Second, 00 to 59.</td></tr><tr><td><code>%f</code></td><td><code>123000000</code></td><td>Nanoseconds of the second, on nine digits.</td></tr><tr><td><code>%3f</code>, <code>%6f</code>, <code>%9f</code></td><td><code>123</code>, <code>123000</code>, <code>123000000</code></td><td>Fraction of the second on 3, 6 or 9 digits.</td></tr><tr><td><code>%.3f</code>, <code>%.6f</code>, <code>%.9f</code></td><td><code>.123</code>, <code>.123000</code>, <code>.123000000</code></td><td>The same with a leading dot.</td></tr><tr><td><code>%.f</code></td><td><code>.123</code></td><td>Fraction with a leading dot, as many digits as needed.</td></tr><tr><td><code>%R</code></td><td><code>07:08</code></td><td>Same as <code>%H:%M</code>.</td></tr><tr><td><code>%T</code>, <code>%X</code></td><td><code>07:08:09</code></td><td>Same as <code>%H:%M:%S</code>.</td></tr><tr><td><code>%r</code></td><td><code>07:08:09 AM</code></td><td>Same as <code>%I:%M:%S %p</code>.</td></tr></tbody></table>\n<p><strong>Time zone</strong></p>\n<table><thead><tr><th>Specifier</th><th>Gives</th><th>Meaning</th></tr></thead><tbody><tr><td><code>%Z</code></td><td><code>UTC</code></td><td>Zone abbreviation: <code>CET</code>, <code>CEST</code>, <code>EDT</code> with a <code>timezone</code>.</td></tr><tr><td><code>%z</code></td><td><code>+0000</code></td><td>Offset from UTC.</td></tr><tr><td><code>%:z</code></td><td><code>+00:00</code></td><td>Offset with a colon.</td></tr><tr><td><code>%::z</code></td><td><code>+00:00:00</code></td><td>Offset with seconds.</td></tr><tr><td><code>%:::z</code></td><td><code>+00</code></td><td>Offset, hours only.</td></tr></tbody></table>\n<p><strong>Whole dates and literals</strong></p>\n<table><thead><tr><th>Specifier</th><th>Gives</th><th>Meaning</th></tr></thead><tbody><tr><td><code>%c</code></td><td><code>Tue Mar  5 07:08:09 2024</code></td><td>Same as <code>%a %b %e %T %Y</code>; the day is padded with a space.</td></tr><tr><td><code>%+</code></td><td><code>2024-03-05T07:08:09.123+00:00</code></td><td>ISO 8601 with the offset.</td></tr><tr><td><code>%s</code></td><td><code>1709622489</code></td><td>Unix timestamp in seconds.</td></tr><tr><td><code>%%</code></td><td><code>%</code></td><td>A percent sign.</td></tr><tr><td><code>%t</code>, <code>%n</code></td><td></td><td>A tab, a line break.</td></tr></tbody></table>\n<p>A flag between the <code>%</code> and the letter changes the padding of a number: <code>%-d</code> gives <code>5</code> (no padding), <code>%_d</code> gives <code>\" 5\"</code> (a space), <code>%0e</code> gives <code>05</code> (a zero).</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> or a number for <code>format</code> fails with <code>DATE_FORMAT: format must be a string</code>.</li><li>A <code>%</code> followed by a letter outside the tables fails the query, and the message quotes the whole format, not the faulty specifier: <code>DATE_FORMAT: invalid format string '%d %Q %Y'</code>. So does a lone <code>%</code> at the end.</li><li>Patterns in the style of Java or Moment are not understood, and no error says so: <code>DATE_FORMAT(d, \"yyyy-MM-dd\")</code> returns <code>\"yyyy-MM-dd\"</code>.</li><li><code>locale</code> changes the names only. <code>%c</code> keeps its English layout with the words translated: <code>ven. déc.  6 23:30:00 2024</code> in French. <code>%x</code> stays <code>%m/%d/%y</code>, and <code>%p</code> stays <code>AM</code> or <code>PM</code>, whatever the <code>locale</code>.</li><li>The names follow the <code>timezone</code>: <code>2024-12-06T23:30:00Z</code> is a Friday in UTC and <code>Sa.</code> in <code>\"Europe/Paris\"</code> with <code>\"de\"</code>.</li><li>A <code>locale</code> outside the list fails with <code>DATE_FORMAT: unknown locale 'ja' (known: en, fr, de, es, it, nl, pt)</code>, and one that is not text with <code>DATE_FORMAT: the locale is a language code as text, such as \"fr\"</code>. A <code>null</code> <code>locale</code> is English. The <code>locale</code> is checked first: a wrong one fails even when <code>date</code> is <code>null</code>.</li><li>A flag before a name (<code>%-B</code>, <code>%^A</code>, <code>%#A</code>) fails the query with <code>invalid format string</code>, in every language: flags apply to numbers only.</li><li><code>timezone</code> is an IANA name and is case-sensitive: <code>\"Europe/Paris\"</code>, not <code>\"europe/paris\"</code>, <code>\"Paris\"</code> or <code>\"+02:00\"</code>, which fail with <code>unknown timezone '…'</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> lists the names.</li><li>An offset written in the date is used to read it, then dropped: <code>\"2024-07-04T10:12:00+02:00\"</code> formats as 08:12 unless a <code>timezone</code> is given.</li><li>Zones without an abbreviation show their offset for <code>%Z</code>: <code>-03</code> for <code>\"America/Sao_Paulo\"</code>.</li><li><code>%Y</code> and <code>%V</code> do not go together: on 30 December 2024, <code>%Y week %V</code> is <code>2024 week 01</code>. Write the ISO year, <code>%G</code>, next to the ISO week.</li><li>A date that cannot be read fails the query: <code>Invalid date string 'july'</code>. A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/date_parse\"><code>DATE_PARSE</code></a> reads text back with the same specifiers.</li></ul>",
+ "examples": [
+  {
+   "title": "Day, month and year the European way",
+   "text_html": "",
+   "query": "RETURN DATE_FORMAT(\"2024-11-04T10:12:00Z\", \"%d/%m/%Y %H:%M\")",
+   "bind": [],
+   "result": "\"04/11/2024 10:12\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "When each order was placed, in words",
+   "text_html": "<p><code>%-d</code> drops the leading zero of the day.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 3\n  RETURN { order: o._key, placed: DATE_FORMAT(o.placed_at, \"%A %-d %B %Y at %H:%M\") }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o1\", \"placed\": \"Monday 4 November 2024 at 10:12\"},\n  {\"order\": \"o3\", \"placed\": \"Tuesday 5 November 2024 at 09:03\"},\n  {\"order\": \"o4\", \"placed\": \"Thursday 7 November 2024 at 19:25\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The local time of a zone, with its name and offset",
+   "text_html": "<p>The same instant in July, shown in three zones.</p>",
+   "query": "FOR zone IN [\"Europe/Paris\", \"America/New_York\", \"Asia/Kolkata\"]\n  RETURN DATE_FORMAT(\"2024-07-04T10:12:00Z\", \"%H:%M %Z (%:z)\", zone)",
+   "bind": [],
+   "result": "[\"12:12 CEST (+02:00)\", \"06:12 EDT (-04:00)\", \"15:42 IST (+05:30)\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders per ISO week",
+   "text_html": "<p>A formatted date is text, so it can be a group key. <code>%G</code> is the year the ISO week belongs to.</p>",
+   "query": "FOR o IN orders\n  COLLECT week = DATE_FORMAT(o.placed_at, \"%G-W%V\") WITH COUNT INTO n\n  RETURN { week, orders: n }",
+   "bind": [],
+   "result": "[\n  {\"orders\": 3, \"week\": \"2024-W45\"},\n  {\"orders\": 2, \"week\": \"2024-W47\"},\n  {\"orders\": 1, \"week\": \"2024-W48\"},\n  {\"orders\": 4, \"week\": \"2024-W49\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A date in French",
+   "text_html": "<p><code>null</code> keeps the date in UTC. The region of <code>fr-FR</code> is not used: the language is. <code>%c</code> and <code>%v</code> translate their names too; <code>%x</code> is numeric and keeps its American order.</p>",
+   "query": "RETURN [\n  DATE_FORMAT(\"2024-12-06T10:12:00Z\", \"%A %-d %B %Y à %H:%M\", null, \"fr-FR\"),\n  DATE_FORMAT(\"2024-12-06T10:12:00Z\", \"%c\", null, \"fr-FR\"),\n  DATE_FORMAT(\"2024-12-06T10:12:00Z\", \"%v\", null, \"fr-FR\"),\n  DATE_FORMAT(\"2024-12-06T10:12:00Z\", \"%x\", null, \"fr-FR\")\n]",
+   "bind": [],
+   "result": "[\n  \"vendredi 6 décembre 2024 à 10:12\",\n  \"ven. déc.  6 10:12:00 2024\",\n  \" 6-déc.-2024\",\n  \"12/06/24\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Order dates for a German reader, in Berlin",
+   "text_html": "<p>The three latest orders, in Berlin time, with German day and month names.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at DESC\n  LIMIT 3\n  RETURN { order: o._key, placed: DATE_FORMAT(o.placed_at, \"%a %-d. %b %Y, %H:%M\", \"Europe/Berlin\", \"de\") }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o10\", \"placed\": \"Fr. 6. Dez. 2024, 14:20\"},\n  {\"order\": \"o9\", \"placed\": \"Fr. 6. Dez. 2024, 12:45\"},\n  {\"order\": \"o8\", \"placed\": \"Di. 3. Dez. 2024, 18:10\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A specifier that does not exist",
+   "text_html": "",
+   "query": "RETURN DATE_FORMAT(\"2024-11-04T10:12:00Z\", \"%d %Q %Y\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_FORMAT: invalid format string '%d %Q %Y'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_PARSE",
+   "href": "/docs/sdbql/functions/date_parse",
+   "summary": "Reads a date written in a given format, such as 24/09/2026, and returns it in ISO 8601.",
+   "summary_html": "Reads a date written in a given format, such as <code>24/09/2026</code>, and returns it in ISO 8601."
+  },
+  {
+   "name": "DATE_ISO8601",
+   "href": "/docs/sdbql/functions/date_iso8601",
+   "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+   "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+  },
+  {
+   "name": "DATE_UTCTOLOCAL",
+   "href": "/docs/sdbql/functions/date_utctolocal",
+   "summary": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset.",
+   "summary_html": "Returns the local time that a date has in a time zone, as ISO 8601 text without an offset."
+  },
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "HUMAN_TIME",
+   "href": "/docs/sdbql/functions/human_time",
+   "summary": "Returns how long ago a date was, or how far ahead it is, as a phrase such as 5 minutes ago or il y a 5 minutes.",
+   "summary_html": "Returns how long ago a date was, or how far ahead it is, as a phrase such as <code>5 minutes ago</code> or <code>il y a 5 minutes</code>."
+  }
+ ],
+ "prev": {
+  "name": "DATE_END_OF",
+  "href": "/docs/sdbql/functions/date_end_of"
+ },
+ "next": {
+  "name": "DATE_HOUR",
+  "href": "/docs/sdbql/functions/date_hour"
+ }
+}

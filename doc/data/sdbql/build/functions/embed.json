@@ -1,0 +1,107 @@
+{
+ "name": "EMBED",
+ "slug": "embed",
+ "category": "vector",
+ "category_title": "Vectors",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider.",
+ "summary_html": "Turns a text, or an array of texts, into an embedding vector by calling the configured embedding provider.",
+ "signatures": [
+  {
+   "text": "EMBED(text, options?)",
+   "html": "<span class=\"sg-fn\">EMBED</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to embed, or an array of texts."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>provider</code>: <code>\"openai\"</code>, <code>\"ollama\"</code>, <code>\"gemini\"</code> (or <code>\"anthropic\"</code>, which cannot embed). <code>model</code>: the embedding model, overriding the configured one."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The embedding, an array of numbers; or an array of embeddings for an array of texts."
+ },
+ "description_html": "<p>Sends <code>text</code> to an embedding provider and returns the vector it answers: an array of numbers whose length is set by the model (1,536 for OpenAI's <code>text-embedding-3-small</code>, 768 for Ollama's <code>nomic-embed-text</code>). Given an array of texts, it returns an array of vectors, in the same order.</p>\n<p>The provider is <code>options.provider</code> when given, else the <code>NL_DEFAULT_PROVIDER</code> setting, else <code>anthropic</code>, which has no embedding endpoint: in practice, name the provider. Its credentials and model are read from the <code>_env</code> collection of the current database, then of <code>_system</code>, then from the server's environment:</p>\n<table><thead><tr><th><code>provider</code></th><th>Needs</th><th>Embedding model (default)</th></tr></thead><tbody><tr><td><code>\"openai\"</code></td><td><code>OPENAI_API_KEY</code></td><td><code>OPENAI_EMBEDDING_MODEL</code> (<code>text-embedding-3-small</code>)</td></tr><tr><td><code>\"ollama\"</code></td><td><code>OLLAMA_URL</code> (<code>http://localhost:11434</code>)</td><td><code>OLLAMA_EMBEDDING_MODEL</code> (<code>nomic-embed-text</code>)</td></tr><tr><td><code>\"gemini\"</code></td><td><code>GEMINI_API_KEY</code></td><td><code>GEMINI_EMBEDDING_MODEL</code> (<code>text-embedding-004</code>)</td></tr></tbody></table>\n<p><code>options.model</code> overrides the model for one call. To compare the result with stored vectors, embed with the model that made them; a vector index created with <code>embedding_source</code> embeds its documents and text queries itself (see <a href=\"/docs/vector-search\">Vector search</a> and <a href=\"/docs/graph-rag\">Graph RAG</a>).</p>",
+ "notes_html": "<ul><li>Without a provider configured, the call fails with the provider's message, such as <code>ANTHROPIC_API_KEY not found in _env collection</code> or <code>OPENAI_API_KEY not found in _env collection</code>. An unknown provider fails with <code>Unknown LLM provider: foo. Supported: openai, anthropic, ollama, gemini</code>.</li><li><code>anthropic</code> cannot embed: with a key configured it fails with <code>Anthropic does not provide native embeddings in this client</code>.</li><li>Every call is a network round trip to the provider. Inside a <a href=\"/docs/sdbql/for\">FOR</a> loop it runs once per row; embed in bulk with the array form, or let an <code>embedding_source</code> index embed documents as they are written.</li><li>In the array form, members that are not strings are skipped, so the result can be shorter than the input. A <code>text</code> that is neither a string nor an array fails with <code>EMBED: text must be a string or array of strings</code> (once a provider is configured; before that, the provider error comes first).</li><li>Called with no argument it fails with <code>EMBED requires text or [text]</code>.</li><li>The query cache never keeps the result of a query that calls <code>EMBED</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Without a provider configured",
+   "text_html": "<p>The docs server has no provider. With no <code>provider</code> option, <code>EMBED</code> asks the default one, Anthropic, and stops at its missing key.</p>",
+   "query": "RETURN EMBED(\"a quiet hobbit and a dragon\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: ANTHROPIC_API_KEY not found in _env collection",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A provider it does not know",
+   "text_html": "",
+   "query": "RETURN EMBED(\"a quiet hobbit\", { provider: \"mistral\" })",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown LLM provider: mistral. Supported: openai, anthropic, ollama, gemini",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Embed a question with OpenAI",
+   "text_html": "<p>With <code>OPENAI_API_KEY</code> in <code>_env</code>. The vector can then be passed to <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a> on an index whose vectors come from the same model. Only the first three of its 1,536 numbers are shown.</p>",
+   "query": "LET q = EMBED(\"a war over a desert planet\", { provider: \"openai\" })\nRETURN { dimension: LENGTH(q), first: SLICE(q, 0, 3) }",
+   "bind": [],
+   "result": "{\"dimension\": 1536, \"first\": [-0.0123, 0.0281, -0.0047]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "needs an embedding provider, which the docs server does not have",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  },
+  {
+   "name": "VECTOR_SIMILARITY",
+   "href": "/docs/sdbql/functions/vector_similarity",
+   "summary": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions.",
+   "summary_html": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions."
+  },
+  {
+   "name": "EXTRACT",
+   "href": "/docs/sdbql/functions/extract",
+   "summary": "Asks the configured LLM to read a text and return the fields a schema describes, as an object; null when no LLM answers.",
+   "summary_html": "Asks the configured LLM to read a text and return the fields a schema describes, as an object; null when no LLM answers."
+  },
+  {
+   "name": "GRAPH_RAG",
+   "href": "/docs/sdbql/functions/graph_rag",
+   "summary": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list.",
+   "summary_html": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "MMR",
+  "href": "/docs/sdbql/functions/mmr"
+ }
+}

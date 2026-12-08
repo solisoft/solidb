@@ -1,0 +1,149 @@
+{
+ "name": "SNAPSHOT_DIFF",
+ "slug": "snapshot_diff",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Compares a versioned collection at two instants and returns the documents inserted, updated and deleted in between.",
+ "summary_html": "Compares a versioned collection at two instants and returns the documents inserted, updated and deleted in between.",
+ "signatures": [
+  {
+   "text": "SNAPSHOT_DIFF(collection, from, to)",
+   "html": "<span class=\"sg-fn\">SNAPSHOT_DIFF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"from\">from</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"to\">to</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of a versioned collection."
+  },
+  {
+   "name": "from",
+   "type": "number | string | object",
+   "optional": false,
+   "default": null,
+   "desc_html": "The earlier instant: milliseconds, an RFC 3339 date and time, or <code>{ micros: n }</code>."
+  },
+  {
+   "name": "to",
+   "type": "number | string | object",
+   "optional": false,
+   "default": null,
+   "desc_html": "The later instant, in the same forms."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "<code>{ inserted, updated, deleted }</code>, three arrays of documents."
+ },
+ "description_html": "<p>Reads the collection as it was at <code>from</code> and as it was at <code>to</code>, matches the documents by <code>_key</code>, and returns <code>{ inserted, updated, deleted }</code>:</p>\n<ul><li><code>inserted</code>: the documents present at <code>to</code> and not at <code>from</code>, as they are at <code>to</code>;</li><li><code>updated</code>: the documents present at both whose content differs, as they are at <code>to</code>;</li><li><code>deleted</code>: the documents present at <code>from</code> and not at <code>to</code>, as they were at <code>from</code>.</li></ul>\n<p>It compares two states, not the changes between them: a document inserted and removed again in between appears nowhere, and one changed back to its old content is not <code>updated</code>. To see each change, read <a class=\"ref\" href=\"/docs/sdbql/functions/doc_history\"><code>DOC_HISTORY</code></a>.</p>\n<p><code>from</code> and <code>to</code> take the forms of <a class=\"ref\" href=\"/docs/sdbql/functions/doc_as_of\"><code>DOC_AS_OF</code></a>: milliseconds, an RFC 3339 date and time, or <code>{ micros: n }</code>, which is also what <a class=\"ref\" href=\"/docs/sdbql/functions/version_tag\"><code>VERSION_TAG</code></a> returns. Use it for a changelog between two releases, to sync another system with what changed since its last run, or to check what a migration touched. Reading the collection at one instant is described in <a href=\"/docs/sdbql/time-travel\">Reading the past</a>.</p>",
+ "notes_html": "<ul><li>Each of the three lists comes in no particular order: sort the keys, as the examples do.</li><li>The documents are whole, with <code>_rev</code> and the <code>_created_at</code> / <code>_updated_at</code> stamps, and these take part in the comparison: any write that changed the stamp counts as an update, even one that set the same values.</li><li><code>from</code> later than <code>to</code> is accepted and swaps the meaning: what was inserted shows as deleted.</li><li>On a collection that is not versioned, both states are empty and so are the three lists.</li><li>Both states are read in full, scanning every stored version: the cost grows with the history of the collection, not with the number of changes.</li><li>A user bound by a <a class=\"ref\" href=\"/docs/sdbql/functions/row_policy\"><code>ROW_POLICY</code></a> compares only the rows the policy admits.</li><li>An instant in another form fails as in <a class=\"ref\" href=\"/docs/sdbql/functions/doc_as_of\"><code>DOC_AS_OF</code></a>: <code>DOC_AS_OF: string timestamp must be RFC3339 (e.g. 2026-07-13T12:00:00Z)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Change a price",
+   "text_html": "<p><code>prices</code> is versioned. The next examples compare the collection before and after these writes.</p>",
+   "query": "UPDATE \"dune\" WITH { price: 11.5 } IN prices\n  RETURN NEW.price",
+   "bind": [],
+   "result": "11.5",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "Remove another",
+   "text_html": "",
+   "query": "REMOVE \"hobbit\" IN prices\n  RETURN OLD._key",
+   "bind": [],
+   "result": "\"hobbit\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "What changed since just before the update",
+   "text_html": "",
+   "query": "LET start = { micros: FIRST(DOC_HISTORY(\"prices\", \"dune\")).ts_micros - 1 }\nLET d = SNAPSHOT_DIFF(\"prices\", start, DATE_NOW())\nRETURN {\n  inserted: SORTED(d.inserted[*]._key),\n  updated: d.updated[* RETURN { key: CURRENT._key, price: CURRENT.price }],\n  deleted: d.deleted[* RETURN { key: CURRENT._key, price: CURRENT.price }]\n}",
+   "bind": [],
+   "result": "{\n  \"deleted\": [{\"key\": \"hobbit\", \"price\": 8.5}],\n  \"inserted\": [],\n  \"updated\": [{\"key\": \"dune\", \"price\": 11.5}]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "Two states, not every change",
+   "text_html": "<p>From the epoch to now, <code>hobbit</code> was inserted and removed again: it is in none of the lists.</p>",
+   "query": "LET d = SNAPSHOT_DIFF(\"prices\", 0, DATE_NOW())\nRETURN { inserted: SORTED(d.inserted[*]._key), updated: LENGTH(d.updated), deleted: LENGTH(d.deleted) }",
+   "bind": [],
+   "result": "{\"deleted\": 0, \"inserted\": [\"dune\", \"sapiens\"], \"updated\": 0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "prices"
+   ]
+  },
+  {
+   "title": "A collection that keeps no versions",
+   "text_html": "",
+   "query": "RETURN SNAPSHOT_DIFF(\"customers\", 0, DATE_NOW())",
+   "bind": [],
+   "result": "{\"deleted\": [], \"inserted\": [], \"updated\": []}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DOC_HISTORY",
+   "href": "/docs/sdbql/functions/doc_history",
+   "summary": "Returns every stored version of a document of a versioned collection, newest first.",
+   "summary_html": "Returns every stored version of a document of a versioned collection, newest first."
+  },
+  {
+   "name": "DOC_AS_OF",
+   "href": "/docs/sdbql/functions/doc_as_of",
+   "summary": "Returns a document of a versioned collection as it was at an instant.",
+   "summary_html": "Returns a document of a versioned collection as it was at an instant."
+  },
+  {
+   "name": "VERSION_TAG",
+   "href": "/docs/sdbql/functions/version_tag",
+   "summary": "Returns the instant a versioned collection saved under a name, to read the collection or a document as they were then.",
+   "summary_html": "Returns the instant a versioned collection saved under a name, to read the collection or a document as they were then."
+  },
+  {
+   "name": "DIFF",
+   "href": "/docs/sdbql/functions/diff",
+   "summary": "Lists the fields that differ between two objects, each with its old and its new value.",
+   "summary_html": "Lists the fields that differ between two objects, each with its old and its new value."
+  }
+ ],
+ "prev": {
+  "name": "SAMPLE",
+  "href": "/docs/sdbql/functions/sample"
+ },
+ "next": {
+  "name": "VERSION_TAG",
+  "href": "/docs/sdbql/functions/version_tag"
+ }
+}

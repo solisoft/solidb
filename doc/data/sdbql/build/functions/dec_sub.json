@@ -1,0 +1,129 @@
+{
+ "name": "DEC_SUB",
+ "slug": "dec_sub",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function"
+ ],
+ "since": "3.2.0",
+ "summary": "Subtracts one decimal written as text from another, exactly, and returns the difference as text.",
+ "summary_html": "Subtracts one decimal written as text from another, exactly, and returns the difference as text.",
+ "signatures": [
+  {
+   "text": "DEC_SUB(a, b)",
+   "html": "<span class=\"sg-fn\">DEC_SUB</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to subtract from: text such as <code>\"19.90\"</code>, or an integer."
+  },
+  {
+   "name": "b",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to take away."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "<code>a</code> minus <code>b</code>, as text. <code>null</code> when either is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>a</code> minus <code>b</code>, as text. Both are decimals written as text (<code>\"19.90\"</code>) or integers, and the subtraction is exact: <code>DEC_SUB(\"0.3\", \"0.1\")</code> is <code>\"0.2\"</code> where <code>0.3 - 0.1</code> is <code>0.19999999999999998</code>.</p>\n<p>The difference has as many digits after the point as the operand that has the most: <code>\"10.00\"</code> minus <code>\"10\"</code> is <code>\"0.00\"</code>. It is negative when <code>b</code> is the larger one.</p>\n<p>Use it for a balance, a remainder to pay, a gap between two amounts. The operator <code>-</code> does the same on floats and brings their rounding with it. <code>DEC_SUB</code> takes two operands and no more; to take several amounts away from one, subtract their <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>a</code> or <code>b</code> gives <code>null</code>. The operator <code>-</code> reads <code>null</code> as <code>0</code> instead: <code>5 - null</code> is <code>5</code>.</li><li>A float is refused: <code>DEC_SUB(\"10\", 0.5)</code> fails with <code>0.5 is a float, which holds no exact decimal</code>. Write the decimal as text, or pass a stored float through <code>TO_STRING</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li>An operand equal to zero does not count for the number of digits: <code>DEC_SUB(\"5\", \"0.00\")</code> is <code>\"5\"</code>. Pass the difference to <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> when the number of decimals matters.</li><li>To know which of two decimals is the larger without subtracting them, use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_cmp\"><code>DEC_CMP</code></a>. For the size of a gap whatever its direction, wrap the difference in <a class=\"ref\" href=\"/docs/sdbql/functions/dec_abs\"><code>DEC_ABS</code></a>.</li><li>A decimal holds 28 significant digits. A difference whose whole part is too large for that fails with <code>the result needs more than 28 significant digits</code>; one that only has too many digits after the point loses the last ones, without an error.</li></ul>",
+ "examples": [
+  {
+   "title": "One cent less than ten",
+   "text_html": "<p>Followed by the same subtraction on floats and on decimals.</p>",
+   "query": "RETURN [DEC_SUB(\"10\", \"0.01\"), 0.3 - 0.1, DEC_SUB(\"0.3\", \"0.1\")]",
+   "bind": [],
+   "result": "[\"9.99\", 0.19999999999999998, \"0.2\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is missing to reach free delivery",
+   "text_html": "<p>Delivery is free from 35.00. A negative result means the order is already over the threshold.</p>",
+   "query": "FOR o IN orders\n  FILTER o.customer == \"chloe\"\n  SORT o.placed_at\n  RETURN { order: o._key, amount: o.amount, to_free_delivery: DEC_SUB(\"35.00\", o.amount) }",
+   "bind": [],
+   "result": "[\n  {\"amount\": \"16.50\", \"order\": \"o4\", \"to_free_delivery\": \"18.50\"},\n  {\"amount\": \"47.60\", \"order\": \"o5\", \"to_free_delivery\": \"-12.60\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The scale of the result, an integer operand, and null",
+   "text_html": "",
+   "query": "RETURN [DEC_SUB(\"10.00\", \"10\"), DEC_SUB(\"5\", 7), DEC_SUB(\"1.5\", \"1.50\"), DEC_SUB(null, \"2\")]",
+   "bind": [],
+   "result": "[\"0.00\", \"-2\", \"0.00\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Two operands, no more",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> takes any number of decimals; <code>DEC_SUB</code> does not.</p>",
+   "query": "RETURN DEC_SUB(\"10\", \"2\", \"3\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_SUB takes 2 decimals: a, b (a - b)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_ADD",
+   "href": "/docs/sdbql/functions/dec_add",
+   "summary": "Adds two or more decimals written as text, exactly, and returns the sum as text.",
+   "summary_html": "Adds two or more decimals written as text, exactly, and returns the sum as text."
+  },
+  {
+   "name": "DEC_NEG",
+   "href": "/docs/sdbql/functions/dec_neg",
+   "summary": "Returns the opposite of a decimal written as text, as text.",
+   "summary_html": "Returns the opposite of a decimal written as text, as text."
+  },
+  {
+   "name": "DEC_ABS",
+   "href": "/docs/sdbql/functions/dec_abs",
+   "summary": "Returns a decimal written as text without its sign, as text.",
+   "summary_html": "Returns a decimal written as text without its sign, as text."
+  },
+  {
+   "name": "DEC_CMP",
+   "href": "/docs/sdbql/functions/dec_cmp",
+   "summary": "Compares two decimals written as text by value and returns -1, 0 or 1.",
+   "summary_html": "Compares two decimals written as text by value and returns -1, 0 or 1."
+  },
+  {
+   "name": "DEC_ROUND",
+   "href": "/docs/sdbql/functions/dec_round",
+   "summary": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given.",
+   "summary_html": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given."
+  }
+ ],
+ "prev": {
+  "name": "DEC_SPLIT",
+  "href": "/docs/sdbql/functions/dec_split"
+ },
+ "next": {
+  "name": "DEC_SUM",
+  "href": "/docs/sdbql/functions/dec_sum"
+ }
+}

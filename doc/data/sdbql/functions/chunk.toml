@@ -1,0 +1,99 @@
+name = "CHUNK"
+category = "array"
+signature = "CHUNK(array, size)"
+summary = "Splits an array into consecutive pieces of at most `size` members."
+since = "1.0.0"
+see_also = ["SLIDING_WINDOW", "SLICE", "TAKE", "FLATTEN", "PARTITION"]
+
+description = '''
+Returns an array of arrays. The first holds the first `size` members of `array`, the second the next `size`, and so on to the end. Nothing is dropped and nothing is repeated: the last piece holds whatever is left, so it can be shorter than the others, and [[FLATTEN]] of the result gives the original array back.
+
+Use it to lay a list out in rows or pages (books three to a shelf, the lines of an invoice ten to a page) or to cut a long list of keys into batches. For one page only, [[SLICE]] reads it without building the others. For runs that overlap, or to leave out a last piece that is not complete, use [[SLIDING_WINDOW]].
+
+`CHUNK` cuts by position. To split an array by a condition instead, see [[PARTITION]]; by a key, [[GROUP_BY]].
+'''
+
+notes = '''
+- `CHUNK(null, size)` is `null`. Any other first argument that is not an array fails with `CHUNK: first argument must be an array`; text is not cut into pieces of characters.
+- `size` must be a whole number of at least 1. `0`, a negative number, a fraction, text or `null` fails with `CHUNK: size must be a positive integer`. A whole number that arithmetic produced as a float, such as `4 / 2`, is accepted.
+- A `size` at least as large as the array gives one piece that holds everything. An empty array gives `[]`, not `[[]]`.
+- A piece past the last one reads as `null`, like any index out of range: `CHUNK([1, 2, 3, 4, 5], 2)[5]`.
+- Every piece is a copy, so the result takes about as much memory as `array` again.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to split."
+
+[[params]]
+name = "size"
+type = "number"
+desc = "How many members each piece holds: a whole number, 1 or more."
+
+[returns]
+type = "array | null"
+desc = "An array of arrays, each of `size` members except possibly the last. `null` when `array` is `null`."
+
+[[examples]]
+title = "Pieces of two"
+text = "Five members make two full pieces and one of what is left."
+query = '''
+RETURN CHUNK([1, 2, 3, 4, 5], 2)
+'''
+result = '''
+[[1, 2], [3, 4], [5]]
+'''
+
+[[examples]]
+title = "The catalogue, three books to a row"
+query = '''
+RETURN CHUNK(FOR b IN books SORT b.title RETURN b.title, 3)
+'''
+result = '''
+[
+  ["A Wizard of Earthsea", "Cosmos", "Dune"],
+  ["Foundation", "SPQR", "Sapiens"],
+  ["The Hobbit", "The Selfish Gene"]
+]
+'''
+
+[[examples]]
+title = "The lines of an order, three to a page"
+text = "Order `o1` has four lines. The position of a piece, plus one, is its page number."
+query = '''
+LET lines = DOCUMENT("orders/o1").items
+LET pages = CHUNK(lines[*].sku, 3)
+FOR i IN 0..LENGTH(pages) - 1
+  RETURN { page: i + 1, skus: pages[i] }
+'''
+result = '''
+[
+  {"page": 1, "skus": ["dune", "foundation", "earthsea"]},
+  {"page": 2, "skus": ["bookmark"]}
+]
+'''
+
+[[examples]]
+title = "A size larger than the array, an empty array, null"
+query = '''
+RETURN {
+  larger_than_the_array: CHUNK([1, 2, 3], 10),
+  empty_array: CHUNK([], 2),
+  null_array: CHUNK(null, 2)
+}
+'''
+result = '''
+{
+  "empty_array": [],
+  "larger_than_the_array": [[1, 2, 3]],
+  "null_array": null
+}
+'''
+
+[[examples]]
+title = "A size of zero"
+query = '''
+RETURN CHUNK([1, 2, 3], 0)
+'''
+error = "Query execution error: CHUNK: size must be a positive integer"

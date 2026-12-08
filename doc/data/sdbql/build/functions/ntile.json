@@ -1,0 +1,127 @@
+{
+ "name": "NTILE",
+ "slug": "ntile",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": null,
+ "summary": "Splits each partition into buckets groups of nearly equal size, in window order, and returns the group number of each row.",
+ "summary_html": "Splits each partition into <code>buckets</code> groups of nearly equal size, in window order, and returns the group number of each row.",
+ "signatures": [
+  {
+   "text": "NTILE(buckets) OVER (PARTITION BY …? ORDER BY …)",
+   "html": "<span class=\"sg-fn\">NTILE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"buckets\">buckets</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-kw\">PARTITION</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "buckets",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many groups to make. A positive whole number, constant across the partition."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The row's group, from <code>1</code> to <code>buckets</code>."
+ },
+ "description_html": "<p><code>NTILE(4) OVER (ORDER BY …)</code> cuts the rows of each partition, taken in window order, into 4 runs and numbers them <code>1</code> to <code>4</code>: quartiles. <code>NTILE(10)</code> gives deciles, <code>NTILE(100)</code> percentiles of rank.</p>\n<p>The groups hold the same number of rows when the rows divide evenly. When they do not, the sizes differ by one at most and the first groups are the larger ones: 10 rows in 4 groups make groups of 3, 3, 2 and 2. With more groups than rows, each row gets its own group and the last numbers are not used.</p>\n<p><code>NTILE</code> counts rows, not values: two rows with the same <code>ORDER BY</code> value can fall into two groups. To bucket by value, use <a class=\"ref\" href=\"/docs/sdbql/functions/width_bucket\"><code>WIDTH_BUCKET</code></a> (equal ranges of the value) or <a class=\"ref\" href=\"/docs/sdbql/functions/cume_dist\"><code>CUME_DIST</code></a> (the share of rows at or below a value, ties together). See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li><code>buckets</code> is read once per partition, on its first row in window order, not on every row. A constant or a bind variable is what you want; an expression of the row gives a number that depends on which row comes first.</li><li><code>buckets</code> must be a positive whole number: <code>NTILE(0)</code>, <code>NTILE()</code> and <code>NTILE(null)</code> fail with <code>NTILE: bucket count must be a positive integer</code>, <code>NTILE(2.5)</code> and <code>NTILE(\"2\")</code> with <code>NTILE: argument 1 must be an integer</code>.</li><li><code>NTILE</code> exists only with <code>OVER</code>: <code>RETURN NTILE(4)</code> fails with <code>Unknown function: NTILE</code>. A frame is ignored.</li><li>Without <code>ORDER BY</code>, the rows are cut in the order they come.</li></ul>",
+ "examples": [
+  {
+   "title": "Orders in quartiles by total",
+   "text_html": "<p>Ten orders in four groups: 3, 3, 2 and 2 rows. In three groups: 4, 3 and 3.</p>",
+   "query": "FOR o IN orders\n  SORT o.total DESC\n  RETURN {\n    order: o._key,\n    total: o.total,\n    quartile: NTILE(4) OVER (ORDER BY o.total DESC),\n    third: NTILE(3) OVER (ORDER BY o.total DESC)\n  }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o5\", \"quartile\": 1, \"third\": 1, \"total\": 47.6},\n  {\"order\": \"o1\", \"quartile\": 1, \"third\": 1, \"total\": 32.3},\n  {\"order\": \"o7\", \"quartile\": 1, \"third\": 1, \"total\": 25.8},\n  {\"order\": \"o3\", \"quartile\": 2, \"third\": 1, \"total\": 21.4},\n  {\"order\": \"o4\", \"quartile\": 2, \"third\": 2, \"total\": 16.5},\n  {\"order\": \"o2\", \"quartile\": 2, \"third\": 2, \"total\": 14.0},\n  {\"order\": \"o8\", \"quartile\": 3, \"third\": 2, \"total\": 9.5},\n  {\"order\": \"o6\", \"quartile\": 3, \"third\": 3, \"total\": 8.9},\n  {\"order\": \"o10\", \"quartile\": 4, \"third\": 3, \"total\": 0.2},\n  {\"order\": \"o9\", \"quartile\": 4, \"third\": 3, \"total\": 0.1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "More groups than rows",
+   "text_html": "<p>Six customers in twenty groups: each customer gets a group of their own, 1 to 6.</p>",
+   "query": "FOR c IN customers\n  SORT c.age\n  RETURN { name: c.name, age: c.age, group: NTILE(20) OVER (ORDER BY c.age) }",
+   "bind": [],
+   "result": "[\n  {\"age\": 23, \"group\": 1, \"name\": \"Emma Schmidt\"},\n  {\"age\": 29, \"group\": 2, \"name\": \"Chloé Lefèvre\"},\n  {\"age\": 34, \"group\": 3, \"name\": \"Ada Morel\"},\n  {\"age\": 38, \"group\": 4, \"name\": \"Farid Haddad\"},\n  {\"age\": 41, \"group\": 5, \"name\": \"Ben Okafor\"},\n  {\"age\": 52, \"group\": 6, \"name\": \"Dmitri Petrov\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "The number of groups from a bind variable",
+   "text_html": "",
+   "query": "FOR c IN customers\n  SORT c.age\n  RETURN { name: c.name, half: NTILE(@halves) OVER (ORDER BY c.age) }",
+   "bind": [
+    {
+     "name": "halves",
+     "value": "2"
+    }
+   ],
+   "result": "[\n  {\"half\": 1, \"name\": \"Emma Schmidt\"},\n  {\"half\": 1, \"name\": \"Chloé Lefèvre\"},\n  {\"half\": 1, \"name\": \"Ada Morel\"},\n  {\"half\": 2, \"name\": \"Farid Haddad\"},\n  {\"half\": 2, \"name\": \"Ben Okafor\"},\n  {\"half\": 2, \"name\": \"Dmitri Petrov\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Zero groups",
+   "text_html": "",
+   "query": "FOR c IN customers\n  RETURN NTILE(0) OVER (ORDER BY c.age)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: NTILE: bucket count must be a positive integer",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CUME_DIST",
+   "href": "/docs/sdbql/functions/cume_dist",
+   "summary": "Returns the share of the partition's rows that come before or tie with each row.",
+   "summary_html": "Returns the share of the partition's rows that come before or tie with each row."
+  },
+  {
+   "name": "PERCENT_RANK",
+   "href": "/docs/sdbql/functions/percent_rank",
+   "summary": "Returns the relative rank of each row in its partition, from 0 for the first to 1 for the last.",
+   "summary_html": "Returns the relative rank of each row in its partition, from 0 for the first to 1 for the last."
+  },
+  {
+   "name": "ROW_NUMBER",
+   "href": "/docs/sdbql/functions/row_number",
+   "summary": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row.",
+   "summary_html": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row."
+  },
+  {
+   "name": "WIDTH_BUCKET",
+   "href": "/docs/sdbql/functions/width_bucket",
+   "summary": "Returns the number of the bucket a value falls in, among count equal buckets from low to high.",
+   "summary_html": "Returns the number of the bucket a value falls in, among <code>count</code> equal buckets from <code>low</code> to <code>high</code>."
+  }
+ ],
+ "prev": {
+  "name": "NTH_VALUE",
+  "href": "/docs/sdbql/functions/nth_value"
+ },
+ "next": {
+  "name": "PERCENT_RANK",
+  "href": "/docs/sdbql/functions/percent_rank"
+ }
+}

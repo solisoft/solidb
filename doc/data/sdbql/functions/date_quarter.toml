@@ -1,0 +1,110 @@
+name = "DATE_QUARTER"
+category = "date"
+signature = "DATE_QUARTER(date, timezone?)"
+summary = "Returns the quarter of the year of a date, from 1 to 4."
+see_also = ["DATE_MONTH", "DATE_YEAR", "DATE_TRUNC", "DATE_SUBTRACT", "DATE_FORMAT"]
+
+description = '''
+Returns the calendar quarter in which `date` falls: `1` for January to March, `2` for April to June, `3` for July to September, `4` for October to December.
+
+The quarter is read in UTC unless you pass a `timezone`, which changes the answer only in the hours around the start of a quarter.
+
+Quarters always start in January. For a fiscal year that starts in another month, shift the date back by that many months first: with a year that starts in April, `DATE_QUARTER(DATE_SUBTRACT(date, 3, "months"))`. The number carries no year, so group by [[DATE_YEAR]] and `DATE_QUARTER` together when the data spans several years.
+'''
+
+notes = '''
+- `null` for `date` gives `null`. `null` for `timezone` means UTC.
+- A date that cannot be read fails the query: `Invalid date string '…'`. A boolean, an array or an object fails with `Date must be a timestamp or date string`.
+- A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000. `DATE_QUARTER(2)` is not the second quarter; it is `1`, the quarter of 1 January 1970.
+- Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: the quarter is the UTC one unless `timezone` is given.
+- `timezone` is an IANA name in its exact spelling: `"+02:00"`, `"Paris"` and `"europe/paris"` fail with `unknown timezone '…'`. [[DATE_TIMEZONES]] lists the names.
+- The date functions have no quarter unit: `DATE_TRUNC(date, "quarter")` and `DATE_ADD(date, 1, "quarter")` fail. Add three months, and build the first day of a quarter from the year and `(DATE_QUARTER(date) - 1) * 3 + 1` as the month.
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = "An ISO 8601 date (`\"2024-03-10\"`, `\"2024-03-10T08:00:00Z\"`) or a Unix timestamp in milliseconds."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = "An IANA time zone name, such as `\"Europe/Paris\"`. The quarter is then the one on the calendar of that zone."
+
+[returns]
+type = "number | null"
+desc = "A whole number from 1 to 4. `null` when `date` is `null`."
+
+[[examples]]
+title = "The last day of a quarter and the first of the next"
+query = '''
+RETURN [DATE_QUARTER("2024-03-31"), DATE_QUARTER("2024-04-01"), DATE_QUARTER("2024-12-31")]
+'''
+result = '''
+[1, 2, 4]
+'''
+
+[[examples]]
+title = "Signups per quarter"
+text = "Customers of the sample shop by the quarter in which they joined."
+query = '''
+FOR c IN customers
+  COLLECT year = DATE_YEAR(c.joined_at), quarter = DATE_QUARTER(c.joined_at) WITH COUNT INTO signups
+  SORT year, quarter
+  RETURN { quarter: CONCAT(year, "-Q", quarter), signups }
+'''
+result = '''
+[
+  {"quarter": "2022-Q4", "signups": 1},
+  {"quarter": "2023-Q1", "signups": 1},
+  {"quarter": "2023-Q3", "signups": 1},
+  {"quarter": "2024-Q1", "signups": 1},
+  {"quarter": "2024-Q2", "signups": 1},
+  {"quarter": "2024-Q3", "signups": 1}
+]
+'''
+
+[[examples]]
+title = "Orders and revenue per quarter"
+text = "Every order of the sample shop was placed in November or December 2024, so there is one row."
+query = '''
+FOR o IN orders
+  FILTER o.status != "cancelled"
+  COLLECT year = DATE_YEAR(o.placed_at), quarter = DATE_QUARTER(o.placed_at)
+    AGGREGATE orders = COUNT(1), revenue = SUM(o.total)
+  RETURN { year, quarter, orders, revenue: ROUND(revenue, 2) }
+'''
+result = '''
+[
+  {"orders": 9, "quarter": 4, "revenue": 159.8, "year": 2024}
+]
+'''
+
+[[examples]]
+title = "A fiscal year that starts in April"
+text = "Moving the date back three months makes April the first month."
+query = '''
+FOR d IN ["2024-02-15", "2024-04-15", "2024-12-31"]
+  RETURN { date: d, calendar: DATE_QUARTER(d), fiscal: DATE_QUARTER(DATE_SUBTRACT(d, 3, "months")) }
+'''
+result = '''
+[
+  {"calendar": 1, "date": "2024-02-15", "fiscal": 4},
+  {"calendar": 2, "date": "2024-04-15", "fiscal": 1},
+  {"calendar": 4, "date": "2024-12-31", "fiscal": 3}
+]
+'''
+
+[[examples]]
+title = "The last evening of March, in UTC and in Paris"
+query = '''
+RETURN {
+  utc: DATE_QUARTER("2024-03-31T23:30:00Z"),
+  paris: DATE_QUARTER("2024-03-31T23:30:00Z", "Europe/Paris")
+}
+'''
+result = '''
+{"paris": 2, "utc": 1}
+'''

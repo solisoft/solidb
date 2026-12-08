@@ -1,0 +1,113 @@
+name = "TRIANGLE_COUNT"
+category = "graph"
+signature = "TRIANGLE_COUNT(edge_collection, options?)"
+summary = "Counts the triangles each vertex of an edge collection is a corner of and gives its local clustering coefficient, the direction of edges ignored."
+see_also = ["CONNECTED_COMPONENTS", "DEGREE_CENTRALITY", "BETWEENNESS", "CLOSENESS", "DOCUMENT"]
+
+description = '''
+Reads every edge of `edge_collection` as a link between two vertices, whichever way it points, and returns one row per vertex, `{node, triangles, coefficient}`, most triangles first, equal counts in the order of `node`.
+
+`triangles` is the number of triangles the vertex is a corner of: the pairs of its neighbours that are linked to each other. A triangle counts once at each of its three corners, so the sum of `triangles` over all the rows is three times the number of triangles in the graph.
+
+`coefficient` is the local clustering coefficient: the share of the pairs of the vertex's neighbours that are linked, `2 * triangles / (k * (k - 1))` for a vertex with `k` neighbours. At 1 all its neighbours are linked to each other; at 0 no two of them are. A vertex with fewer than two neighbours has no pair to test and gets 0.
+
+Use it to measure how tightly knit the surroundings of a vertex are: a high coefficient is a vertex inside a close group, many neighbours with a low coefficient a vertex that links groups otherwise apart. The average of `coefficient` over the rows is the average clustering coefficient of the graph. [[DEGREE_CENTRALITY]] counts edges without looking at what they close, and [[CONNECTED_COMPONENTS]] gives the groups that edges join at any distance. `node` is an id as the edges hold it: read the document with [[DOCUMENT]]. [Graphs](/docs/graphs) covers the rest of the graph features.
+'''
+
+notes = '''
+- The graph is read as simple and undirected. Two opposite edges between the same vertices, such as Ada following Chloé and Chloé following Ada, make one link; a repeated edge counts once; an edge from a vertex to itself is ignored. This is why `k` can be smaller than the `degree` [[DEGREE_CENTRALITY]] gives: Ada has a degree of 4 and three neighbours.
+- No option makes direction count. `limit` is the only option; any other key fails with `TRIANGLE_COUNT: unknown option 'directed'`, a `limit` that is not a non-negative integer with `TRIANGLE_COUNT: option 'limit' must be a non-negative integer`, and an `options` argument that is not an object with `TRIANGLE_COUNT: options must be an object`. `null`, as `options` or as the value of `limit`, means the default.
+- Rows are ordered on `triangles` alone. To rank by `coefficient`, sort the rows yourself with [[sort]].
+- A `coefficient` of 0 does not tell a vertex whose neighbours are not linked from a vertex with a single neighbour.
+- `limit` shortens the result, not the work: every vertex is counted first. Without `limit` every vertex is returned, where [[PAGERANK]] stops at 100 by default.
+- Unlike [[BETWEENNESS]] and [[CLOSENESS]], it has no limit of its own on the size of the graph: the query's row ceiling on the edges read is the only one.
+- Only ids that appear in an edge are listed, whether or not a document has them.
+- `node` is the id as the edge holds it. When edges hold the short form, as the sample data does, it differs from a document's stored `_id`, which has the database in front (`bookshop:customers/ada`): `FILTER c._id == row.node` matches nothing. [[DOCUMENT]] accepts both forms.
+- The whole edge collection is read on every call. Inside a [[for]] loop the call runs again for every row: compute it once with [[let]] before the loop.
+- A first argument that is not a string, `null` included, fails as the last example shows. A collection that does not exist fails with a not-found error (HTTP 404) whose message is the collection's name. A collection whose documents have no `_from` and `_to` gives `[]`.
+'''
+
+[[params]]
+name = "edge_collection"
+type = "string"
+desc = "The name of the edge collection whose edges form the graph."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`limit`: how many vertices to return. All of them by default."
+
+[returns]
+type = "array"
+desc = "Objects `{node, triangles, coefficient}`, one per vertex, `coefficient` from 0 to 1, most triangles first, then by `node`, at most `limit` of them. `[]` for a collection without edges."
+
+[[examples]]
+title = "Triangles among the customers"
+text = "Ada follows Ben, Ben follows Emma and Emma follows Ada: one triangle, with those three at its corners. Ben's two neighbours, Ada and Emma, are linked: 1. Ada has three neighbours, and one of their three pairs is linked: a third."
+query = '''
+RETURN TRIANGLE_COUNT("follows")
+'''
+result = '''
+[
+  {
+    "coefficient": 0.3333333333333333,
+    "node": "customers/ada",
+    "triangles": 1
+  },
+  {"coefficient": 1.0, "node": "customers/ben", "triangles": 1},
+  {"coefficient": 1.0, "node": "customers/emma", "triangles": 1},
+  {"coefficient": 0.0, "node": "customers/chloe", "triangles": 0},
+  {"coefficient": 0.0, "node": "customers/dmitri", "triangles": 0},
+  {"coefficient": 0.0, "node": "customers/farid", "triangles": 0}
+]
+'''
+
+[[examples]]
+title = "The first three, with names"
+text = "Compute once before the loop, then read each customer."
+query = '''
+LET counts = TRIANGLE_COUNT("follows", { limit: 3 })
+FOR t IN counts
+  RETURN { name: DOCUMENT(t.node).name, triangles: t.triangles, coefficient: ROUND(t.coefficient, 2) }
+'''
+result = '''
+[
+  {"coefficient": 0.33, "name": "Ada Morel", "triangles": 1},
+  {"coefficient": 1.0, "name": "Ben Okafor", "triangles": 1},
+  {"coefficient": 1.0, "name": "Emma Schmidt", "triangles": 1}
+]
+'''
+
+[[examples]]
+title = "Triangles in the whole graph, and its average clustering"
+text = "Each triangle is counted at its three corners: divide the sum by 3."
+query = '''
+LET counts = TRIANGLE_COUNT("follows")
+RETURN {
+  triangles: SUM(counts[*].triangles) / 3,
+  average_coefficient: ROUND(AVG(counts[*].coefficient), 4)
+}
+'''
+result = '''
+{"average_coefficient": 0.3889, "triangles": 1}
+'''
+
+[[examples]]
+title = "Customers whose contacts all know each other"
+query = '''
+FOR t IN TRIANGLE_COUNT("follows")
+  FILTER t.coefficient == 1
+  RETURN DOCUMENT(t.node).name
+'''
+result = '''
+["Ben Okafor", "Emma Schmidt"]
+'''
+
+[[examples]]
+title = "A list of edges is not a collection"
+text = "The first argument is the name of a stored edge collection. Edges written in the query are refused."
+query = '''
+RETURN TRIANGLE_COUNT([{ _from: "customers/ada", _to: "customers/ben" }])
+'''
+error = "TRIANGLE_COUNT: edge_collection must be string"

@@ -1,0 +1,163 @@
+{
+ "name": "MMR",
+ "slug": "mmr",
+ "category": "vector",
+ "category_title": "Vectors",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the k candidates that are closest to a query vector while unlike each other (maximal marginal relevance).",
+ "summary_html": "Returns the <code>k</code> candidates that are closest to a query vector while unlike each other (maximal marginal relevance).",
+ "signatures": [
+  {
+   "text": "MMR(candidates, query, k, lambda?, field?)",
+   "html": "<span class=\"sg-fn\">MMR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"candidates\">candidates</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"query\">query</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"k\">k</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"lambda\">lambda</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"field\">field</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "candidates",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to choose among: vectors, or objects that hold a vector at <code>field</code>. At most 10,000."
+  },
+  {
+   "name": "query",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The query vector: an array of numbers of the same length as the candidates' vectors."
+  },
+  {
+   "name": "k",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many candidates to return at most. A whole number, 0 or more."
+  },
+  {
+   "name": "lambda",
+   "type": "number",
+   "optional": true,
+   "default": "0.5",
+   "desc_html": "The weight of relevance against variety, from 0 to 1: 1 is similarity to the query alone, 0 is variety alone."
+  },
+  {
+   "name": "field",
+   "type": "string",
+   "optional": true,
+   "default": "\"embedding\"",
+   "desc_html": "Where an object holds its vector: a field name, or a dotted path such as <code>doc.embedding</code>."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "Up to <code>k</code> candidates, as they were given, in the order picked. <code>null</code> when <code>candidates</code> is <code>null</code>."
+ },
+ "description_html": "<p>Reorders <code>candidates</code> so that the first <code>k</code> are both relevant and varied. A ranking by similarity alone puts near-duplicates side by side: three chunks of the same page, two editions of the same book. <code>MMR</code> picks one candidate at a time, each time the one with the highest</p>\n<p><code>lambda * (similarity to the query) - (1 - lambda) * (similarity to the closest candidate already picked)</code></p>\n<p>and returns the picks in the order it made them. The similarities are cosine similarities. Nothing is picked yet at the first turn, so the first pick is the candidate closest to <code>query</code>.</p>\n<p><code>lambda</code> sets the trade: <code>1</code> ranks by similarity to the query alone, <code>0</code> looks only for variety, and the default <code>0.5</code> weighs the two equally. At <code>0.5</code> a candidate far from the query can come before a close one that resembles a pick. Raise <code>lambda</code> to stay nearer to the plain ranking.</p>\n<p>A candidate is a vector, or an object that holds its vector at <code>field</code>: <code>embedding</code> by default, or a dotted path such as <code>doc.embedding</code> for the rows of <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a>. The picks are the candidates themselves, unchanged: an object comes back whole, with its other fields.</p>\n<p><code>MMR</code> does not search. Give it more candidates than you want back, the best few dozen of a <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a> for instance, and let it keep <code>k</code> of them.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>candidates</code> gives <code>null</code>; an empty array gives <code>[]</code>. A <code>k</code> larger than the number of candidates returns them all, each once; <code>k = 0</code> returns <code>[]</code>.</li><li><code>k</code> is a whole number, 0 or more; a float without decimals such as <code>2.0</code> counts as one. <code>-1</code>, <code>2.5</code>, <code>\"2\"</code> and <code>null</code> fail with <code>MMR: k is a whole number of results, 0 or more</code>.</li><li><code>lambda</code> outside 0 to 1, or not a number, fails with <code>MMR: lambda is a number from 0 to 1</code>. <code>null</code> stands for the default, for <code>lambda</code> and for <code>field</code>: <code>MMR(hits, q, 3, null, \"doc.embedding\")</code>.</li><li><code>query</code> must be an array of numbers; text is not embedded for you. Otherwise the call fails with <code>MMR: the query must be a vector (an array of numbers), not string</code>.</li><li>Every candidate needs a vector of the query's dimension. An object without one fails with <code>MMR: candidate 2 has no vector at 'embedding'</code> (candidates are counted from 1), a <code>null</code> candidate with <code>MMR: candidate 1 must be a vector (an array of numbers), not null</code>, and another dimension with <code>MMR: candidate 1 has 2 dimensions and the query 3</code>. Nothing is skipped: filter out the documents that have no embedding before the call.</li><li>On a tie the candidate closest to the query is picked and, when that ties too, the one given first. With <code>lambda</code> at 0 every candidate ties at the first turn, so the first pick is still the closest to the query.</li><li>When <code>query</code> is the vector of one of the candidates (a search for documents like one that is itself among the hits), that candidate is picked first, and at the default <code>lambda</code> no other can then score above 0: what a candidate gains by being close to the query, it loses by being as close to the first pick. The tie goes to the closest, so the second pick is the candidate most like the first: <code>MMR([[1, 0], [0.99, 0.05], [0.6, 0.8]], [1, 0], 2)</code> is <code>[[1, 0], [0.99, 0.05]]</code>. Take the document out of the candidates before the call, or lower <code>lambda</code>.</li><li>Similarities are cosine whatever the metric of the index the candidates came from. A vector of zeros has a similarity of 0 with everything.</li><li>At most 10,000 candidates: beyond, the call fails with <code>MMR: chooses among 10000 candidates at most (10001 given): keep the best of the search first</code>. Each pick compares every candidate left with the pick before it, so the work grows with <code>k</code> times the number of candidates.</li><li>The picks carry whole candidates, embedding included. Project what you need: <code>MMR(…)[*].title</code>, or a <code>FOR</code> over the result.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/rerank\"><code>RERANK</code></a> reorders documents by their text. <code>MMR</code> reads only vectors.</li></ul>",
+ "examples": [
+  {
+   "title": "Two picks that are not two copies",
+   "text_html": "<p><code>returns</code> and <code>returns-faq</code> say almost the same thing, and both are closer to the query than <code>refunds</code>. The second pick is <code>refunds</code> all the same.</p>",
+   "query": "LET chunks = [\n  { id: \"returns\", embedding: [1, 0] },\n  { id: \"returns-faq\", embedding: [0.99, 0.05] },\n  { id: \"refunds\", embedding: [0.6, 0.8] },\n  { id: \"careers\", embedding: [-1, 0] }\n]\nRETURN MMR(chunks, [1, 0.1], 2)[*].id",
+   "bind": [],
+   "result": "[\"returns-faq\", \"refunds\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What lambda changes",
+   "text_html": "<p>At 1 the order is that of the similarity to the query, the two copies first. At 0.5 the copy waits. At 0 only variety counts after the first pick: the second is the candidate most unlike it.</p>",
+   "query": "LET chunks = [\n  { id: \"returns\", embedding: [1, 0] },\n  { id: \"returns-faq\", embedding: [0.99, 0.05] },\n  { id: \"refunds\", embedding: [0.6, 0.8] },\n  { id: \"careers\", embedding: [-1, 0] }\n]\nFOR lambda IN [1, 0.5, 0]\n  RETURN { lambda, picks: MMR(chunks, [1, 0.1], 3, lambda)[*].id }",
+   "bind": [],
+   "result": "[\n  {\"lambda\": 1, \"picks\": [\"returns-faq\", \"returns\", \"refunds\"]},\n  {\"lambda\": 0.5, \"picks\": [\"returns-faq\", \"refunds\", \"returns\"]},\n  {\"lambda\": 0, \"picks\": [\"returns-faq\", \"careers\", \"refunds\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Three books from a vector search, not three of one shelf",
+   "text_html": "<p>The search returns six rows <code>{doc, score}</code>, so the vector is at <code>doc.embedding</code>. By score alone the three would be Foundation, Dune and Cosmos; here a science book comes before the second science fiction one.</p>",
+   "query": "LET q = [0.8, 0.1, 0.2, 0.6]\nLET hits = VECTOR_SEARCH(\"books\", \"books_embedding\", q, 6)\nFOR r IN MMR(hits, q, 3, 0.5, \"doc.embedding\")\n  RETURN { book: r.doc.title, genre: r.doc.genre, score: ROUND(r.score, 3) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"Foundation\", \"genre\": \"science fiction\", \"score\": 0.967},\n  {\"book\": \"The Selfish Gene\", \"genre\": \"science\", \"score\": 0.765},\n  {\"book\": \"Dune\", \"genre\": \"science fiction\", \"score\": 0.941}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Bare vectors, a k past the end, nothing to choose from",
+   "text_html": "",
+   "query": "RETURN [\n  MMR([[0, 1], [1, 0], [1, 0.1]], [1, 0.2], 2),\n  MMR([[1, 0], [0, 1]], [1, 0], 10),\n  MMR([], [1, 0], 3),\n  MMR(null, [1, 0], 3)\n]",
+   "bind": [],
+   "result": "[[[1, 0.1], [0, 1]], [[1, 0], [0, 1]], [], null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Search rows without their field",
+   "text_html": "<p>The rows of <code>VECTOR_SEARCH</code> have no <code>embedding</code> of their own: name the path, <code>doc.embedding</code>, as fifth argument.</p>",
+   "query": "LET q = [0.8, 0.1, 0.2, 0.6]\nRETURN MMR(VECTOR_SEARCH(\"books\", \"books_embedding\", q, 6), q, 3)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MMR: candidate 1 has no vector at 'embedding'",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  },
+  {
+   "name": "VECTOR_SIMILARITY",
+   "href": "/docs/sdbql/functions/vector_similarity",
+   "summary": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions.",
+   "summary_html": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions."
+  },
+  {
+   "name": "HYBRID_SEARCH",
+   "href": "/docs/sdbql/functions/hybrid_search",
+   "summary": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one.",
+   "summary_html": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one."
+  },
+  {
+   "name": "RERANK",
+   "href": "/docs/sdbql/functions/rerank",
+   "summary": "Reorders an array of documents by how many words of a query their text holds, or by an LLM's judgement.",
+   "summary_html": "Reorders an array of documents by how many words of a query their text holds, or by an LLM's judgement."
+  },
+  {
+   "name": "VECTOR_AVG",
+   "href": "/docs/sdbql/functions/vector_avg",
+   "summary": "Returns the mean of vectors, dimension by dimension: the centroid of an array of vectors or of the rows of a group.",
+   "summary_html": "Returns the mean of vectors, dimension by dimension: the centroid of an array of vectors or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "EMBED",
+  "href": "/docs/sdbql/functions/embed"
+ },
+ "next": {
+  "name": "VECTOR_AVG",
+  "href": "/docs/sdbql/functions/vector_avg"
+ }
+}

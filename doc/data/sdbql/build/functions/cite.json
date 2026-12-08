@@ -1,0 +1,112 @@
+{
+ "name": "CITE",
+ "slug": "cite",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Finds which sources share words with an answer, with the share of the answer's words each one contains.",
+ "summary_html": "Finds which sources share words with an answer, with the share of the answer's words each one contains.",
+ "signatures": [
+  {
+   "text": "CITE(answer, sources)",
+   "html": "<span class=\"sg-fn\">CITE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"answer\">answer</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"sources\">sources</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "answer",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The generated answer to check."
+  },
+  {
+   "name": "sources",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The candidate sources: strings, or objects with a <code>content</code>, <code>text</code> or <code>body</code> field."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "<code>{citations: [{doc, score}, …]}</code>, the sources that share at least one word with the answer. Never <code>null</code>."
+ },
+ "description_html": "<p>Splits <code>answer</code> on whitespace, keeps the words longer than three bytes, and for each source counts how many of those words appear in its text, ignoring case. Returns <code>{citations: [{doc, score}, …]}</code>: one entry per source that contains at least one word, in the order of <code>sources</code>, <code>doc</code> being the source as given and <code>score</code> the share of the answer's words found in it, from 0 to 1.</p>\n<p>A source is a string, or an object whose text is read from <code>content</code>, else <code>text</code>, else <code>body</code>. Use it after generating an answer from retrieved documents, to show which ones support it. <a class=\"ref\" href=\"/docs/sdbql/functions/grounded\"><code>GROUNDED</code></a> turns the same count into one score for the whole answer.</p>\n<p><code>CITE</code> calls no model: it is plain word matching, and it is crude. A word is matched as a substring, so <code>heir</code> is found in \"their\"; punctuation stays attached, so <code>Arrakis.</code> at the end of a sentence is not found in \"Arrakis,\"; and words of three letters or fewer (<code>war</code>, <code>sea</code>) are never counted. Strip punctuation from the answer first when it matters.</p>",
+ "notes_html": "<ul><li>An object source without <code>content</code>, <code>text</code> or <code>body</code> is read as empty and never cited: map other fields first, as <code>{text: b.description}</code>. Numbers and other values are read as empty too.</li><li>A <code>null</code> or non-string <code>answer</code>, or a <code>sources</code> that is not an array, gives <code>{citations: []}</code>; no argument is checked, and none fails.</li><li>The length limit counts bytes, not letters: <code>été</code> (5 bytes) is kept.</li><li>A word repeated in the answer counts each time, in the numerator and in the denominator.</li><li>The result keeps <code>sources</code> in their order, not by score: sort with <code>SORT</code> or <a class=\"ref\" href=\"/docs/sdbql/functions/sorted\"><code>SORTED</code></a> if you need the best first.</li></ul>",
+ "examples": [
+  {
+   "title": "Which source backs the answer",
+   "text_html": "<p>Four of the seven words of the answer are found in the first source. <code>Arrakis.</code> keeps its period and is not found; the second source shares nothing.</p>",
+   "query": "RETURN CITE(\n  \"Dune follows a young heir on the desert planet Arrakis.\",\n  [\"On the desert planet Arrakis, a young heir is drawn into a war.\", \"A quiet hobbit joins a company of dwarves.\"]\n)",
+   "bind": [],
+   "result": "{\n  \"citations\": [\n    {\n      \"doc\": \"On the desert planet Arrakis, a young heir is drawn into a war.\",\n      \"score\": 0.5714285714285714\n    }\n  ]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Score the books' descriptions against an answer",
+   "text_html": "<p>The descriptions are passed as <code>{text: …}</code>: a book document's <code>description</code> field is not read. The Hobbit is cited because <code>heir</code> is found inside \"their\".</p>",
+   "query": "LET answer = \"A young heir fights over the spice on a desert planet.\"\nFOR b IN books\n  LET found = CITE(answer, [{ text: b.description }]).citations\n  FILTER LENGTH(found) > 0\n  SORT found[0].score DESC\n  RETURN { book: b.title, score: ROUND(found[0].score, 3) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"Dune\", \"score\": 0.714},\n  {\"book\": \"The Hobbit\", \"score\": 0.143}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Fields it does not read",
+   "text_html": "<p><code>the</code> is too short to count, leaving two words. The <code>description</code> object is read as empty; <code>planet</code> is found inside \"planets\".</p>",
+   "query": "RETURN CITE(\"the desert planet\", [{ description: \"a desert planet\" }, { content: \"a desert planet\" }, \"planets and moons\"])",
+   "bind": [],
+   "result": "{\n  \"citations\": [\n    {\"doc\": {\"content\": \"a desert planet\"}, \"score\": 1.0},\n    {\"doc\": \"planets and moons\", \"score\": 0.5}\n  ]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GROUNDED",
+   "href": "/docs/sdbql/functions/grounded",
+   "summary": "Scores how many sources share words with an answer, from 0 to 1, with the supporting sources.",
+   "summary_html": "Scores how many sources share words with an answer, from 0 to 1, with the supporting sources."
+  },
+  {
+   "name": "EXTRACT",
+   "href": "/docs/sdbql/functions/extract",
+   "summary": "Asks the configured LLM to read a text and return the fields a schema describes, as an object; null when no LLM answers.",
+   "summary_html": "Asks the configured LLM to read a text and return the fields a schema describes, as an object; null when no LLM answers."
+  },
+  {
+   "name": "GRAPH_RAG",
+   "href": "/docs/sdbql/functions/graph_rag",
+   "summary": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list.",
+   "summary_html": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list."
+  },
+  {
+   "name": "RERANK",
+   "href": "/docs/sdbql/functions/rerank",
+   "summary": "Reorders an array of documents by how many words of a query their text holds, or by an LLM's judgement.",
+   "summary_html": "Reorders an array of documents by how many words of a query their text holds, or by an LLM's judgement."
+  }
+ ],
+ "prev": {
+  "name": "BETWEENNESS",
+  "href": "/docs/sdbql/functions/betweenness"
+ },
+ "next": {
+  "name": "CLASSIFY",
+  "href": "/docs/sdbql/functions/classify"
+ }
+}

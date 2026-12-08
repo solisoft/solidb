@@ -1,0 +1,102 @@
+{
+ "name": "DEC_ABS",
+ "slug": "dec_abs",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns a decimal written as text without its sign, as text.",
+ "summary_html": "Returns a decimal written as text without its sign, as text.",
+ "signatures": [
+  {
+   "text": "DEC_ABS(a)",
+   "html": "<span class=\"sg-fn\">DEC_ABS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A decimal: text such as <code>\"-12.30\"</code>, or an integer."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The decimal without its sign, as text. <code>null</code> when <code>a</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the absolute value of <code>a</code>, as text: a negative decimal loses its minus sign, any other comes back unchanged. <code>a</code> is a decimal written as text (<code>\"-12.30\"</code>) or an integer. The digits after the point are kept as they are: <code>DEC_ABS(\"-12.30\")</code> is <code>\"12.30\"</code>.</p>\n<p>Use it for the size of a gap whatever its direction: the difference between an invoice and its payment, between a counted till and the expected one. <code>DEC_ABS(DEC_SUB(a, b))</code> is how far apart two amounts are.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/abs\"><code>ABS</code></a> is for numbers: it refuses text, and it returns a float.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A float is refused: <code>DEC_ABS(-12.3)</code> fails with <code>-12.3 is a float, which holds no exact decimal</code>. Write the decimal as text, or use <a class=\"ref\" href=\"/docs/sdbql/functions/abs\"><code>ABS</code></a> on the number. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li>The result is text even when <code>a</code> is an integer: <code>DEC_ABS(-5)</code> is <code>\"5\"</code>.</li><li>The text is rewritten in its plain form: <code>\"+7.10\"</code> gives <code>\"7.10\"</code>, <code>\"1.5e3\"</code> gives <code>\"1500\"</code>. Zeros after the point are kept.</li><li>Negative zero becomes zero: <code>DEC_ABS(\"-0.00\")</code> is <code>\"0.00\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Drop the sign",
+   "text_html": "<p>An integer comes back as text too, and <code>null</code> stays <code>null</code>.</p>",
+   "query": "RETURN [DEC_ABS(\"-12.30\"), DEC_ABS(\"12.30\"), DEC_ABS(-5), DEC_ABS(null)]",
+   "bind": [],
+   "result": "[\"12.30\", \"12.30\", \"5\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The three orders closest to 20.00",
+   "text_html": "<p>The gap is the difference without its sign. It is text, so it is sorted through <a class=\"ref\" href=\"/docs/sdbql/functions/dec_key\"><code>DEC_KEY</code></a>.</p>",
+   "query": "FOR o IN orders\n  LET difference = DEC_SUB(o.amount, \"20.00\")\n  SORT DEC_KEY(DEC_ABS(difference))\n  LIMIT 3\n  RETURN { order: o._key, amount: o.amount, difference, gap: DEC_ABS(difference) }",
+   "bind": [],
+   "result": "[\n  {\"amount\": \"21.40\", \"difference\": \"1.40\", \"gap\": \"1.40\", \"order\": \"o3\"},\n  {\"amount\": \"16.50\", \"difference\": \"-3.50\", \"gap\": \"3.50\", \"order\": \"o4\"},\n  {\"amount\": \"25.80\", \"difference\": \"5.80\", \"gap\": \"5.80\", \"order\": \"o7\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A float is refused",
+   "text_html": "",
+   "query": "RETURN DEC_ABS(-12.3)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_ABS: -12.3 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(-12.3) to take the float's shortest form",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_NEG",
+   "href": "/docs/sdbql/functions/dec_neg",
+   "summary": "Returns the opposite of a decimal written as text, as text.",
+   "summary_html": "Returns the opposite of a decimal written as text, as text."
+  },
+  {
+   "name": "DEC_SUB",
+   "href": "/docs/sdbql/functions/dec_sub",
+   "summary": "Subtracts one decimal written as text from another, exactly, and returns the difference as text.",
+   "summary_html": "Subtracts one decimal written as text from another, exactly, and returns the difference as text."
+  },
+  {
+   "name": "DEC_CMP",
+   "href": "/docs/sdbql/functions/dec_cmp",
+   "summary": "Compares two decimals written as text by value and returns -1, 0 or 1.",
+   "summary_html": "Compares two decimals written as text by value and returns -1, 0 or 1."
+  },
+  {
+   "name": "ABS",
+   "href": "/docs/sdbql/functions/abs",
+   "summary": "Returns the absolute value of a number: an integer for an integer, a float for a float.",
+   "summary_html": "Returns the absolute value of a number: an integer for an integer, a float for a float."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "DEC_ADD",
+  "href": "/docs/sdbql/functions/dec_add"
+ }
+}

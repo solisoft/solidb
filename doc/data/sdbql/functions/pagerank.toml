@@ -1,0 +1,107 @@
+name = "PAGERANK"
+category = "graph"
+signature = "PAGERANK(edge_collection, options?)"
+summary = "Ranks the vertices of an edge collection by PageRank: how much of the graph's links flow into each one."
+see_also = ["DEGREE_CENTRALITY", "NEIGHBORS", "DOCUMENT"]
+
+description = '''
+Runs PageRank over the directed graph that `edge_collection` describes, every edge going from `_from` to `_to`, and returns `[{node, score}, …]`, highest score first. A vertex ranks high when vertices that rank high point to it; the scores of all vertices add up to 1. An edge with a numeric `weight` field passes on a share of its source's rank in proportion to that weight; an edge without one weighs 1.
+
+`damping` (0.85) is the probability of following an edge rather than jumping to a random vertex. The computation stops after `iterations` rounds (20) or when the scores move by less than one millionth in total. A vertex with no outgoing edge spreads its rank over the whole graph.
+
+Use it to find the influential members of a network, the most cited documents, the hubs of a link graph. Only vertices that appear in an edge are ranked; `node` is an id, so read the document with [[DOCUMENT]]. To rank by plain number of connections, [[DEGREE_CENTRALITY]] is cheaper; to explore around particular vertices, use [[NEIGHBORS]] or a traversal ([[traversals]]). [Graphs](/docs/graphs) covers the rest of the graph features.
+'''
+
+notes = '''
+- Vertices with equal scores come back in no fixed order, which can change from one call to the next: sort on `score` and then on `node` when the order matters, as the examples do, and do so before cutting with `limit`.
+- `damping` must be in (0, 1]: `PAGERANK: damping must be in (0, 1]`. `iterations` must be between 1 and 1000.
+- Other option keys are ignored, and so is an `options` argument that is not an object.
+- The whole edge collection is read on every call, within the query's row ceiling. Inside a [[for]] loop the call runs again for every row: compute it once with [[let]] before the loop.
+- A collection without `_from` and `_to` fields gives `[]`. An unknown collection fails with a not-found error whose message is the collection's name.
+- Unlike traversals, it ignores direction options: edges always count from `_from` to `_to`.
+'''
+
+[[params]]
+name = "edge_collection"
+type = "string"
+desc = "The edge collection whose `_from` → `_to` edges form the graph."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`damping` (0.85, in (0, 1]), `iterations` (20, from 1 to 1000), `limit` (100): how many vertices to return."
+
+[returns]
+type = "array"
+desc = "Objects `{node, score}`, `node` an id, highest score first, at most `limit` of them. `[]` for a collection without edges."
+
+[[examples]]
+title = "The most influential customers"
+text = "Ada is followed by Chloé and Emma, and Chloé is herself followed by Ada: she ranks first. Ben and Chloé, each followed by Ada alone, tie."
+query = '''
+FOR p IN PAGERANK("follows")
+  SORT p.score DESC, p.node
+  RETURN { node: p.node, score: ROUND(p.score, 4) }
+'''
+result = '''
+[
+  {"node": "customers/ada", "score": 0.2614},
+  {"node": "customers/emma", "score": 0.1771},
+  {"node": "customers/ben", "score": 0.1558},
+  {"node": "customers/chloe", "score": 0.1558},
+  {"node": "customers/dmitri", "score": 0.1389},
+  {"node": "customers/farid", "score": 0.1109}
+]
+'''
+
+[[examples]]
+title = "Names instead of ids, with a lower damping"
+text = "Compute once before the loop, then read each customer."
+query = '''
+LET ranks = PAGERANK("follows", { damping: 0.5, limit: 2 })
+FOR p IN ranks
+  RETURN { name: DOCUMENT(p.node).name, score: ROUND(p.score, 4) }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "score": 0.2218},
+  {"name": "Emma Schmidt", "score": 0.1733}
+]
+'''
+
+[[examples]]
+title = "Weighted edges"
+text = "Give Ada's edge to Ben a weight of 4: she now passes four fifths of what she gives away to Ben rather than half. The next example ranks again: Ben and Emma, whom Ben follows, rise; Chloé falls."
+query = '''
+FOR e IN follows FILTER e._key == "f1" UPDATE e WITH { weight: 4 } IN follows
+'''
+keep = true
+result = '''
+[]
+'''
+
+[[examples]]
+title = "The ranking with that weight"
+query = '''
+FOR p IN PAGERANK("follows")
+  SORT p.score DESC, p.node
+  RETURN { node: p.node, score: ROUND(p.score, 4) }
+'''
+result = '''
+[
+  {"node": "customers/ada", "score": 0.2736},
+  {"node": "customers/emma", "score": 0.232},
+  {"node": "customers/ben", "score": 0.2263},
+  {"node": "customers/dmitri", "score": 0.105},
+  {"node": "customers/chloe", "score": 0.0865},
+  {"node": "customers/farid", "score": 0.0766}
+]
+'''
+
+[[examples]]
+title = "A damping outside the range"
+query = '''
+RETURN PAGERANK("follows", { damping: 0 })
+'''
+error = "PAGERANK: damping must be in (0, 1]"

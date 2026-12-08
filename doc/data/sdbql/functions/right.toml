@@ -1,0 +1,88 @@
+name = "RIGHT"
+category = "string"
+signature = "RIGHT(text, length)"
+summary = "Returns the last `length` characters of a text."
+see_also = ["LEFT", "SUBSTRING", "ENDS_WITH", "SPLIT_PART", "MASK"]
+
+description = '''
+Returns the end of `text`, `length` characters long. A text shorter than `length` comes back whole: nothing is added to it.
+
+Use it for a suffix of a known size: the last digits of a card number, a three-letter extension, a top-level domain. For a positive `length` it is the same as `SUBSTRING(text, -length)`. When the size of the suffix varies, cut on a separator with [[SPLIT_PART]] and a negative position.
+'''
+
+notes = '''
+- `null` for `text` or `length` gives `null`.
+- A `length` of `0` returns the whole text, not an empty string, and so does a negative `length`. [[LEFT]] returns `""` in both cases. Test a computed length before passing it when it can reach zero.
+- A `length` that is not a number, such as `"2"`, reads as `0` and also returns the whole text.
+- A fraction is cut to its whole part.
+- `text` must be a string: a number fails with `RIGHT: argument 1 must be a string`. Convert it first with [[TO_STRING]].
+- Characters are counted, not bytes: `RIGHT("Lefèvre", 4)` is `"èvre"`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to take the end of."
+
+[[params]]
+name = "length"
+type = "number"
+desc = "How many characters to keep. Give at least 1: zero keeps everything."
+
+[returns]
+type = "string | null"
+desc = "The last `length` characters, or the whole text when it is shorter. `null` when `text` or `length` is `null`."
+
+[[examples]]
+title = "The last five characters"
+query = '''
+RETURN RIGHT("hello world", 5)
+'''
+result = '''
+"world"
+'''
+
+[[examples]]
+title = "Show only the last four digits of a card number"
+query = '''
+RETURN CONCAT("**** ", RIGHT("4539578763621486", 4))
+'''
+result = '''
+"**** 1486"
+'''
+
+[[examples]]
+title = "Customers per top-level domain"
+text = "The addresses of the sample shop all end in three letters. Farid has no email and is filtered out first."
+query = '''
+FOR c IN customers
+  FILTER c.email != null
+  COLLECT tld = RIGHT(c.email, 3) WITH COUNT INTO customers
+  RETURN { tld, customers }
+'''
+result = '''
+[
+  {"customers": 2, "tld": "com"},
+  {"customers": 1, "tld": "net"},
+  {"customers": 2, "tld": "org"}
+]
+'''
+
+[[examples]]
+title = "A short text, an accent, null"
+query = '''
+RETURN [RIGHT("Chloé", 10), RIGHT("Lefèvre", 4), RIGHT(null, 2)]
+'''
+result = '''
+["Chloé", "èvre", null]
+'''
+
+[[examples]]
+title = "A length of zero keeps everything"
+text = "Zero and negative lengths return the whole text. [[LEFT]], last in the list, returns an empty string."
+query = '''
+RETURN [RIGHT("hello", 0), RIGHT("hello", -2), LEFT("hello", 0)]
+'''
+result = '''
+["hello", "hello", ""]
+'''

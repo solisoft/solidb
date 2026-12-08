@@ -1,0 +1,124 @@
+name = "WIDTH_BUCKET"
+category = "numeric"
+signature = "WIDTH_BUCKET(value, low, high, count)"
+summary = "Returns the number of the bucket a value falls in, among `count` equal buckets from `low` to `high`."
+since = "3.3.0"
+see_also = ["HISTOGRAM", "FLOOR", "TIME_BUCKET", "RANGE", "IN_RANGE"]
+
+description = '''
+Cuts the range from `low` to `high` into `count` buckets of the same width and returns the number of the one `value` belongs to, from `1` to `count`. A bucket holds its lower edge and not its upper one: with `WIDTH_BUCKET(x, 0, 100, 10)`, the value `10` is in bucket 2.
+
+Values outside the range are not refused and not dropped. Below `low` the answer is `0`; at `high` or above it is `count + 1`. `high` itself is therefore already outside.
+
+It is the function of the same name in SQL, and its main use is the same: group rows into bands with [[collect]], as in `COLLECT band = WIDTH_BUCKET(c.age, 20, 60, 4) WITH COUNT INTO n`. Bucket `b` starts at `low + (b - 1) × (high - low) / count`. To count the members of an array per bucket in one call, with the bounds of each bucket in the answer, use [[HISTOGRAM]].
+'''
+
+notes = '''
+- `null` for any of the four arguments gives `null`.
+- `count` must be written as an integer from 1 to 1000000. A float is refused even when it is whole: `10.0`, or the result of [[FLOOR]], [[CEIL]] or [[ROUND]], fails with `WIDTH_BUCKET: count must be an integer from 1 to 1000000`. Integer arithmetic such as `2 * 5` and counts such as `LENGTH(arr)` are accepted.
+- `value`, `low` and `high` must be numbers: text fails with `WIDTH_BUCKET: value, low and high must be numbers`.
+- `low` and `high` must differ: `WIDTH_BUCKET: low and high must be different finite numbers`.
+- When `low` is greater than `high`, the buckets are numbered downward from `low`: bucket 1 holds `low` and the values just under it, a value above `low` gives `0`, and a value at `high` or below gives `count + 1`.
+- Grouping on the result only returns the buckets that hold a row. To list the empty ones too, loop over `RANGE(1, count)` and count the rows of each.
+- The result is an integer.
+'''
+
+[[params]]
+name = "value"
+type = "number"
+desc = "The number to place."
+
+[[params]]
+name = "low"
+type = "number"
+desc = "Where bucket 1 starts. Included in bucket 1."
+
+[[params]]
+name = "high"
+type = "number"
+desc = "Where the last bucket ends. Not included: `high` falls in bucket `count + 1`."
+
+[[params]]
+name = "count"
+type = "number"
+desc = "How many buckets to cut the range into: an integer from 1 to 1000000."
+
+[returns]
+type = "number | null"
+desc = "An integer from `0` (before the range) to `count + 1` (past it). `null` when any argument is `null`."
+
+[[examples]]
+title = "Ten buckets from 0 to 100"
+text = "Each bucket is 10 wide. 42 is in the fifth, which runs from 40 to 50."
+query = '''
+RETURN WIDTH_BUCKET(42, 0, 100, 10)
+'''
+result = '''
+5
+'''
+
+[[examples]]
+title = "The age band of each customer"
+text = "Four bands of ten years from 20 to 60: band 1 is 20 to 29, band 4 is 50 to 59."
+query = '''
+FOR c IN customers
+  SORT c.age
+  RETURN { name: c.name, age: c.age, band: WIDTH_BUCKET(c.age, 20, 60, 4) }
+'''
+result = '''
+[
+  {"age": 23, "band": 1, "name": "Emma Schmidt"},
+  {"age": 29, "band": 1, "name": "Chloé Lefèvre"},
+  {"age": 34, "band": 2, "name": "Ada Morel"},
+  {"age": 38, "band": 2, "name": "Farid Haddad"},
+  {"age": 41, "band": 3, "name": "Ben Okafor"},
+  {"age": 52, "band": 4, "name": "Dmitri Petrov"}
+]
+'''
+
+[[examples]]
+title = "A histogram of book lengths"
+text = "Books per band of 100 pages, from 200 to 600. No book has 500 to 599 pages, so band 4 is absent. Band 5 is the overflow: the two books of 600 pages and more."
+query = '''
+FOR b IN books
+  COLLECT band = WIDTH_BUCKET(b.pages, 200, 600, 4) WITH COUNT INTO n
+  RETURN { band, from_pages: 200 + (band - 1) * 100, books: n }
+'''
+result = '''
+[
+  {"band": 1, "books": 2, "from_pages": 200},
+  {"band": 2, "books": 3, "from_pages": 300},
+  {"band": 3, "books": 1, "from_pages": 400},
+  {"band": 5, "books": 2, "from_pages": 600}
+]
+'''
+
+[[examples]]
+title = "Edges, values outside the range, a reversed range, and null"
+text = "A lower edge belongs to the bucket it opens. In the reversed range from 100 down to 0, bucket 1 is the top one."
+query = '''
+RETURN {
+  lower_edge: WIDTH_BUCKET(10, 0, 100, 10),
+  below: WIDTH_BUCKET(-1, 0, 100, 10),
+  at_high: WIDTH_BUCKET(100, 0, 100, 10),
+  reversed: WIDTH_BUCKET(95, 100, 0, 5),
+  null_value: WIDTH_BUCKET(null, 0, 100, 10)
+}
+'''
+result = '''
+{
+  "at_high": 11,
+  "below": 0,
+  "lower_edge": 2,
+  "null_value": null,
+  "reversed": 1
+}
+'''
+
+[[examples]]
+title = "A count that is a float"
+text = "`FLOOR` returns `10.0`, which is not accepted as a number of buckets."
+query = '''
+RETURN WIDTH_BUCKET(42, 0, 100, FLOOR(10.5))
+'''
+error = "Query execution error: WIDTH_BUCKET: count must be an integer from 1 to 1000000"

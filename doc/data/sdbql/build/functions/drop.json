@@ -1,0 +1,173 @@
+{
+ "name": "DROP",
+ "slug": "drop",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns an array without its first n members.",
+ "summary_html": "Returns an array without its first <code>n</code> members.",
+ "signatures": [
+  {
+   "text": "DROP(array, n)",
+   "html": "<span class=\"sg-fn\">DROP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"n\">n</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "SKIP"
+ ],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read."
+  },
+  {
+   "name": "n",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many members to leave out, counted from the start. A whole number; zero or less leaves nothing out."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The members after the first <code>n</code>. <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns a new array with everything in <code>array</code> after its first <code>n</code> members. When <code>n</code> is zero or negative the whole array comes back; when <code>n</code> is the length of the array or more, the result is <code>[]</code>.</p>\n<p><code>DROP(array, n)</code> is the short form of <code>SLICE(array, n)</code>, and the counterpart of <a class=\"ref\" href=\"/docs/sdbql/functions/take\"><code>TAKE</code></a>, which returns the members <code>DROP</code> leaves out. The two together cut a page out of an array: <code>TAKE(DROP(array, offset), size)</code>.</p>\n<p>Unlike <a class=\"ref\" href=\"/docs/sdbql/functions/slice\"><code>SLICE</code></a>, <code>DROP</code> accepts <code>null</code> in place of the array and returns <code>null</code>. To drop from the end instead, use <a class=\"ref\" href=\"/docs/sdbql/functions/slice\"><code>SLICE</code></a> with a negative length: <code>SLICE(array, 0, -n)</code>. To drop one member, <a class=\"ref\" href=\"/docs/sdbql/functions/shift\"><code>SHIFT</code></a> removes the first and <a class=\"ref\" href=\"/docs/sdbql/functions/pop\"><code>POP</code></a> the last.</p>\n<p><code>SKIP</code> is another name for the same function.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> gives <code>null</code>. A text or any other value fails with <code>DROP: first argument must be an array</code>; the message names <code>SKIP</code> when the function was called by that name.</li><li><code>n</code> must be a whole number. Anything else is read as <code>0</code> without an error, so <code>DROP(a, 1.5)</code>, <code>DROP(a, \"2\")</code> and <code>DROP(a, null)</code> all return the whole array. A computed whole number is fine: <code>DROP(a, (@page - 1) * @size)</code> works although the arithmetic gives a float.</li><li>It takes exactly two arguments: <code>DROP requires 2 arguments: array, n</code>.</li><li>In a query, <code>LIMIT offset, count</code> skips rows the same way, see <a href=\"/docs/sdbql/limit\">LIMIT</a>. <code>DROP</code> works on an array that already exists: an attribute, a variable, the rows of a group.</li></ul>",
+ "examples": [
+  {
+   "title": "Everything after the first two members",
+   "text_html": "",
+   "query": "RETURN DROP([1, 2, 3, 4, 5], 2)",
+   "bind": [],
+   "result": "[3, 4, 5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A page out of an array",
+   "text_html": "<p>The book titles in alphabetical order, three to a page. <code>DROP</code> skips the pages before the one asked for and <code>TAKE</code> keeps one page.</p>",
+   "query": "LET titles = (FOR b IN books SORT b.title RETURN b.title)\nRETURN TAKE(DROP(titles, (@page - 1) * @size), @size)",
+   "bind": [
+    {
+     "name": "page",
+     "value": "2"
+    },
+    {
+     "name": "size",
+     "value": "3"
+    }
+   ],
+   "result": "[\"Foundation\", \"SPQR\", \"Sapiens\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Skip a header line",
+   "text_html": "<p>The lines of a pasted CSV, without the line that names the columns.</p>",
+   "query": "LET lines = SPLIT(\"sku,qty\\ndune,1\\nhobbit,2\", \"\\n\")\nRETURN DROP(lines, 1)",
+   "bind": [],
+   "result": "[\"dune,1\", \"hobbit,2\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "More than there is, nothing, and null",
+   "text_html": "<p>Dropping more members than the array holds leaves <code>[]</code>. Zero and negative counts drop nothing. A <code>null</code> array stays <code>null</code>.</p>",
+   "query": "RETURN [DROP([1, 2, 3], 9), DROP([1, 2, 3], 0), DROP([1, 2, 3], -1), DROP([], 2), DROP(null, 2)]",
+   "bind": [],
+   "result": "[[], [1, 2, 3], [1, 2, 3], [], null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A count that is not a whole number drops nothing",
+   "text_html": "<p>No error is raised: a fraction, a text and <code>null</code> are read as <code>0</code>.</p>",
+   "query": "RETURN [DROP([1, 2, 3], 1.5), DROP([1, 2, 3], \"2\"), DROP([1, 2, 3], null)]",
+   "bind": [],
+   "result": "[[1, 2, 3], [1, 2, 3], [1, 2, 3]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "SKIP is the same function",
+   "text_html": "",
+   "query": "RETURN SKIP([1, 2, 3, 4, 5], 2)",
+   "bind": [],
+   "result": "[3, 4, 5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A text is not an array",
+   "text_html": "<p>The message names the function as it was called, here <code>SKIP</code>.</p>",
+   "query": "RETURN SKIP(\"hello\", 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SKIP: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TAKE",
+   "href": "/docs/sdbql/functions/take",
+   "summary": "Returns the first n members of an array.",
+   "summary_html": "Returns the first <code>n</code> members of an array."
+  },
+  {
+   "name": "SLICE",
+   "href": "/docs/sdbql/functions/slice",
+   "summary": "Returns a run of consecutive members of an array, from a start position and for a given length.",
+   "summary_html": "Returns a run of consecutive members of an array, from a start position and for a given length."
+  },
+  {
+   "name": "SHIFT",
+   "href": "/docs/sdbql/functions/shift",
+   "summary": "Returns an array without its first member.",
+   "summary_html": "Returns an array without its first member."
+  },
+  {
+   "name": "POP",
+   "href": "/docs/sdbql/functions/pop",
+   "summary": "Returns an array without its last member.",
+   "summary_html": "Returns an array without its last member."
+  },
+  {
+   "name": "REMOVE_NTH",
+   "href": "/docs/sdbql/functions/remove_nth",
+   "summary": "Returns an array without the member at a given position.",
+   "summary_html": "Returns an array without the member at a given position."
+  }
+ ],
+ "prev": {
+  "name": "CONTAINS_ARRAY",
+  "href": "/docs/sdbql/functions/contains_array"
+ },
+ "next": {
+  "name": "FIRST",
+  "href": "/docs/sdbql/functions/first"
+ }
+}

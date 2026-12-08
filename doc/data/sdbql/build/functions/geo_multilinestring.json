@@ -1,0 +1,103 @@
+{
+ "name": "GEO_MULTILINESTRING",
+ "slug": "geo_multilinestring",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Builds a GeoJSON MultiLineString from an array of lines, each an array of [lon, lat] positions.",
+ "summary_html": "Builds a GeoJSON MultiLineString from an array of lines, each an array of <code>[lon, lat]</code> positions.",
+ "signatures": [
+  {
+   "text": "GEO_MULTILINESTRING(lines)",
+   "html": "<span class=\"sg-fn\">GEO_MULTILINESTRING</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"lines\">lines</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "lines",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "One or more lines, each an array of two or more <code>[lon, lat]</code> positions."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "A GeoJSON MultiLineString."
+ },
+ "description_html": "<p>Returns <code>{type: \"MultiLineString\", coordinates: lines}</code>: several separate paths as one geometry. Each line is two or more positions, written <strong><code>[lon, lat]</code></strong>, longitude first.</p>\n<p>Use it for a network that is not one continuous path: the lines of a delivery area, the segments of a border. The geo predicates treat it as the union of its lines.</p>",
+ "notes_html": "<ul><li>An empty array, <code>null</code>, a line with fewer than two positions, or a single line without the outer brackets fails the query: <code>GEO_MULTILINESTRING: invalid coordinates for a MultiLineString</code>.</li><li>Coordinates are not checked against their ranges.</li></ul>",
+ "examples": [
+  {
+   "title": "Two routes out of Paris",
+   "text_html": "",
+   "query": "RETURN GEO_MULTILINESTRING([\n  [[2.3522, 48.8566], [4.8357, 45.7640]],\n  [[2.3522, 48.8566], [13.4050, 52.5200]]\n])",
+   "bind": [],
+   "result": "{\n  \"coordinates\": [\n    [[2.3522, 48.8566], [4.8357, 45.764]],\n    [[2.3522, 48.8566], [13.405, 52.52]]\n  ],\n  \"type\": \"MultiLineString\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Does either route pass through a zone?",
+   "text_html": "<p>A box around Lyon: only the first route reaches it, which is enough.</p>",
+   "query": "LET routes = GEO_MULTILINESTRING([\n  [[2.3522, 48.8566], [4.8357, 45.7640]],\n  [[2.3522, 48.8566], [13.4050, 52.5200]]\n])\nLET lyon = GEO_POLYGON([[[4.7, 45.7], [5.0, 45.7], [5.0, 45.85], [4.7, 45.85], [4.7, 45.7]]])\nRETURN GEO_INTERSECTS(lyon, routes)",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One line needs its own brackets",
+   "text_html": "",
+   "query": "RETURN GEO_MULTILINESTRING([[2.3522, 48.8566], [4.8357, 45.7640]])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_MULTILINESTRING: invalid coordinates for a MultiLineString",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_LINESTRING",
+   "href": "/docs/sdbql/functions/geo_linestring",
+   "summary": "Builds a GeoJSON LineString from an array of [lon, lat] positions.",
+   "summary_html": "Builds a GeoJSON LineString from an array of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "GEO_INTERSECTS",
+   "href": "/docs/sdbql/functions/geo_intersects",
+   "summary": "Tells whether two geometries share at least one point.",
+   "summary_html": "Tells whether two geometries share at least one point."
+  },
+  {
+   "name": "GEO_MULTIPOINT",
+   "href": "/docs/sdbql/functions/geo_multipoint",
+   "summary": "Builds a GeoJSON MultiPoint from an array of [lon, lat] positions.",
+   "summary_html": "Builds a GeoJSON MultiPoint from an array of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "GEO_LENGTH",
+   "href": "/docs/sdbql/functions/geo_length",
+   "summary": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, 0 for a point.",
+   "summary_html": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, <code>0</code> for a point."
+  }
+ ],
+ "prev": {
+  "name": "GEO_LINESTRING",
+  "href": "/docs/sdbql/functions/geo_linestring"
+ },
+ "next": {
+  "name": "GEO_MULTIPOINT",
+  "href": "/docs/sdbql/functions/geo_multipoint"
+ }
+}

@@ -1,0 +1,129 @@
+{
+ "name": "UUIDV7",
+ "slug": "uuidv7",
+ "category": "id",
+ "category_title": "Identifiers",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits.",
+ "summary_html": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits.",
+ "signatures": [
+  {
+   "text": "UUIDV7()",
+   "html": "<span class=\"sg-fn\">UUIDV7</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "UUID_V7"
+ ],
+ "params": [],
+ "returns": {
+  "type": "string",
+  "desc_html": "A version 7 UUID, 36 characters, lower case."
+ },
+ "description_html": "<p>Returns a new version 7 UUID (RFC 9562), in the same 36-character lower-case form as <a class=\"ref\" href=\"/docs/sdbql/functions/uuid\"><code>UUID</code></a>. Its first 48 bits are the current time in milliseconds since the Unix epoch, so the first 12 hexadecimal digits grow with time; the 13th digit is <code>7</code>; the rest is random, with a counter that keeps ids made in the same millisecond in order.</p>\n<p>So UUIDs made later sort after UUIDs made earlier, as text and as keys. Made by one server, they come out in the order they were made: 2,000 made in one query on the docs server sorted in that order. Inserted as <code>_key</code>, they keep new documents together at the end of the index, and <a class=\"ref\" href=\"/docs/sdbql/functions/uuidv7_timestamp\"><code>UUIDV7_TIMESTAMP</code></a> reads back when each one was made.</p>\n<p>It is what the server itself uses: a document inserted without <code>_key</code> gets a version 7 UUID as its key. Reach for <a class=\"ref\" href=\"/docs/sdbql/functions/uuid\"><code>UUID</code></a> instead when the identifier must not reveal when it was made, and for <a class=\"ref\" href=\"/docs/sdbql/functions/ulid\"><code>ULID</code></a> when you want 26 characters instead of 36.</p>",
+ "notes_html": "<ul><li>It takes no argument: <code>UUIDV7(1)</code> fails with <code>UUID_V7 takes no arguments</code>, a message that names the other spelling.</li><li>The query cache does not know the result changes. Over the HTTP API, <code>RETURN UUIDV7()</code> sent twice with the default settings answers the same UUID twice, the second time with <code>\"cached\": true</code>. Send <code>\"cache\": false</code> with a query that relies on a fresh identifier.</li><li>The time comes from the server's clock. Ids made on different nodes of a cluster sort by each node's clock, and within the same millisecond in no particular order between nodes.</li><li>Anyone who sees the id knows when it was made, to the millisecond.</li><li><code>UUID_V7()</code> is the same function.</li></ul>",
+ "examples": [
+  {
+   "title": "A new time-ordered UUID",
+   "text_html": "",
+   "query": "RETURN UUIDV7()",
+   "bind": [],
+   "result": "\"01a24810-1589-7135-9198-34190d779e5e\"",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Made later, sorts later",
+   "text_html": "<p>Two ids made one after the other in one query: the second is greater, as text.</p>",
+   "query": "LET a = UUIDV7()\nLET b = UUIDV7()\nRETURN { ordered: a < b, version: SUBSTRING(a, 14, 1), is_uuid: IS_UUID(a), length: LENGTH(a) }",
+   "bind": [],
+   "result": "{\"is_uuid\": true, \"length\": 36, \"ordered\": true, \"version\": \"7\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "When it was made",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/uuidv7_timestamp\"><code>UUIDV7_TIMESTAMP</code></a> reads the milliseconds back; they are within a second of now.</p>",
+   "query": "LET id = UUIDV7()\nRETURN ABS(UUIDV7_TIMESTAMP(id) - DATE_NOW()) < 1000",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Keys for new documents",
+   "text_html": "<p>Three books inserted with a UUIDv7 key each. The keys come back in the order the rows were written.</p>",
+   "query": "FOR title IN [\"Draft A\", \"Draft B\", \"Draft C\"]\n  INSERT { _key: UUIDV7(), title } INTO books\n  RETURN NEW._key",
+   "bind": [],
+   "result": "[\n  \"01a24810-158a-77eb-91fc-c486e837f301\",\n  \"01a24810-158a-77eb-91fc-c48765bb121c\",\n  \"01a24810-158a-77eb-91fc-c4882ff2c0ab\"\n]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The key the server makes",
+   "text_html": "<p>Inserted without <code>_key</code>, a document gets a version 7 UUID.</p>",
+   "query": "INSERT { title: \"Untitled\" } INTO books\nRETURN { is_uuid: IS_UUID(NEW._key), version: SUBSTRING(NEW._key, 14, 1) }",
+   "bind": [],
+   "result": "{\"is_uuid\": true, \"version\": \"7\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UUIDV7_TIMESTAMP",
+   "href": "/docs/sdbql/functions/uuidv7_timestamp",
+   "summary": "Returns when a version 7 UUID was made, in milliseconds since the Unix epoch, or null for anything else.",
+   "summary_html": "Returns when a version 7 UUID was made, in milliseconds since the Unix epoch, or <code>null</code> for anything else."
+  },
+  {
+   "name": "UUID",
+   "href": "/docs/sdbql/functions/uuid",
+   "summary": "Returns a new random UUID, version 4, in its 36-character lower-case form.",
+   "summary_html": "Returns a new random UUID, version 4, in its 36-character lower-case form."
+  },
+  {
+   "name": "ULID",
+   "href": "/docs/sdbql/functions/ulid",
+   "summary": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits.",
+   "summary_html": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits."
+  },
+  {
+   "name": "IS_UUID",
+   "href": "/docs/sdbql/functions/is_uuid",
+   "summary": "Tells whether a value is text written as a UUID: 32 hexadecimal digits in five hyphenated groups.",
+   "summary_html": "Tells whether a value is text written as a UUID: 32 hexadecimal digits in five hyphenated groups."
+  },
+  {
+   "name": "NANOID",
+   "href": "/docs/sdbql/functions/nanoid",
+   "summary": "Returns a new random id of URL-safe characters, 21 long unless you give another size.",
+   "summary_html": "Returns a new random id of URL-safe characters, 21 long unless you give another size."
+  }
+ ],
+ "prev": {
+  "name": "UUIDV5",
+  "href": "/docs/sdbql/functions/uuidv5"
+ },
+ "next": {
+  "name": "UUIDV7_TIMESTAMP",
+  "href": "/docs/sdbql/functions/uuidv7_timestamp"
+ }
+}

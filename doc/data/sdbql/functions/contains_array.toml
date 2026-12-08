@@ -1,0 +1,100 @@
+name = "CONTAINS_ARRAY"
+category = "array"
+signature = "CONTAINS_ARRAY(array, value)"
+summary = "Tells whether one member of an array equals a value."
+see_also = ["CONTAINS", "POSITION", "INDEX_OF", "INTERSECTION"]
+
+description = '''
+Returns `true` when one member of `array` equals `value`, and `false` when none does. A `null` array gives `null`.
+
+The name reads "`CONTAINS`, for an array", not "contains an array". [[CONTAINS]] does the same when its first argument is an array, but searches for a piece of text when its first argument is a text. `CONTAINS_ARRAY` never searches text: given a text, it fails. Use it when the first argument must be an array and anything else is a mistake you want to hear about.
+
+Among its neighbours, [[POSITION]] gives the same `true` or `false` but fails on a `null` array, and can return the position instead; [[INDEX_OF]] returns the position only. The `IN` operator, `value IN array`, is the shortest spelling and answers `false` for a `null` array; see [[operators]].
+'''
+
+notes = '''
+- The comparison is on whole members, with their type: `CONTAINS_ARRAY(["ab"], "a")` is `false`, and `2` does not equal `"2"`. `1` equals `1.0`. Objects and arrays are equal when their contents are, and `null` can be looked for.
+- It does not test whether the members of one array are all in another: `CONTAINS_ARRAY([1, 2], [1])` looks for a member that is the array `[1]` and answers `false`. For that, write `[1] ALL IN [1, 2]`, or compare with [[INTERSECTION]].
+- `null` for `array` gives `null`, not `false`. A [[filter]] drops a `null` row, but `NOT CONTAINS_ARRAY(…)` keeps it: `NOT null` is `true`. `FILTER CONTAINS_ARRAY(doc.tags, "vip") == false` drops it again, since `null == false` is `false`.
+- A text, a number or an object as first argument fails with `CONTAINS: first argument must be an array`. The message names `CONTAINS`, whichever name was called.
+- Arguments after the second are ignored: there is no `returnIndex` here.
+- The array is read from the start, one member at a time.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to look in."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to look for. Compared as a whole with each member."
+
+[returns]
+type = "boolean | null"
+desc = "`true` or `false`. `null` when `array` is `null`."
+
+[[examples]]
+title = "Is the value a member"
+query = '''
+RETURN [CONTAINS_ARRAY([1, 2, 3], 2), CONTAINS_ARRAY([1, 2, 3], 9), CONTAINS_ARRAY([], 1)]
+'''
+result = '''
+[true, false, false]
+'''
+
+[[examples]]
+title = "Who is tagged vip, next to the IN operator"
+text = "Farid's `tags` is `null`: the function answers `null`, the operator `false`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, vip: CONTAINS_ARRAY(c.tags, "vip"), in_operator: "vip" IN c.tags }
+'''
+result = '''
+[
+  {"in_operator": true, "name": "Ada Morel", "vip": true},
+  {"in_operator": false, "name": "Ben Okafor", "vip": false},
+  {"in_operator": true, "name": "Chloé Lefèvre", "vip": true},
+  {"in_operator": false, "name": "Dmitri Petrov", "vip": false},
+  {"in_operator": false, "name": "Emma Schmidt", "vip": false},
+  {"in_operator": false, "name": "Farid Haddad", "vip": null}
+]
+'''
+
+[[examples]]
+title = "Customers without the vip tag"
+text = "Farid is listed: `NOT null` is `true`. Written as `CONTAINS_ARRAY(c.tags, \"vip\") == false`, the filter would leave him out."
+query = '''
+FOR c IN customers
+  FILTER NOT CONTAINS_ARRAY(c.tags, "vip")
+  SORT c._key
+  RETURN c.name
+'''
+result = '''
+["Ben Okafor", "Dmitri Petrov", "Emma Schmidt", "Farid Haddad"]
+'''
+
+[[examples]]
+title = "Whole members, not parts of them"
+text = "Part of a text is not a member, a text is not a number, and the last call looks for a member that is itself the array `[1]`."
+query = '''
+RETURN [
+  CONTAINS_ARRAY(["ab", "cd"], "a"),
+  CONTAINS_ARRAY([1, 2], "2"),
+  CONTAINS_ARRAY([[1, 2], [3]], [1, 2]),
+  CONTAINS_ARRAY([1, 2], [1])
+]
+'''
+result = '''
+[false, false, true, false]
+'''
+
+[[examples]]
+title = "A text is refused"
+text = "`CONTAINS(\"hello\", \"ell\")` would search the text and answer `true`."
+query = '''
+RETURN CONTAINS_ARRAY("hello", "ell")
+'''
+error = "Query execution error: CONTAINS: first argument must be an array"

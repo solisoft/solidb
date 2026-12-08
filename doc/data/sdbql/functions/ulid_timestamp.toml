@@ -1,0 +1,79 @@
+name = "ULID_TIMESTAMP"
+category = "id"
+signature = "ULID_TIMESTAMP(id)"
+summary = "Returns when a ULID was made, in milliseconds since the Unix epoch, or `null` for text that is not a ULID."
+since = "3.3.0"
+see_also = ["ULID", "UUIDV7_TIMESTAMP", "DATE_ISO8601"]
+
+description = '''
+Reads the first 10 characters of a ULID, the time it was made, and returns it as a number of milliseconds since 1 January 1970 UTC. [[DATE_ISO8601]] turns that into a date.
+
+Use it on ids made by [[ULID]], or by any other ULID library, to know when a row was created without a field of its own, or to filter ids by period.
+
+Text that is not 26 characters of Crockford's Base32 gives `null`: a UUID, a short string, or a string with `I`, `L`, `O` or `U` in it.
+'''
+
+notes = '''
+- `null`, a number or any other value that is not text gives `null`.
+- Lower case is read as well as upper case; spaces around the id are ignored.
+- The specification forbids a first character above `7`, which would overflow 48 bits. This function does not refuse it: `ULID_TIMESTAMP("8ZZZZZZZZZZZZZZZZZZZZZZZZZ")` returns `35184372088831` instead of `null`.
+- The time is what the clock of the machine that made the id said. Nothing checks it.
+- A wrong number of arguments fails with `ULID_TIMESTAMP requires 1 argument`.
+'''
+
+[[params]]
+name = "id"
+type = "string"
+desc = "A ULID, 26 characters."
+
+[returns]
+type = "number | null"
+desc = "Milliseconds since the Unix epoch. `null` when `id` is not a ULID."
+
+[[examples]]
+title = "When a ULID was made"
+query = '''
+LET id = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+RETURN { ms: ULID_TIMESTAMP(id), date: DATE_ISO8601(ULID_TIMESTAMP(id)) }
+'''
+result = '''
+{"date": "2016-07-30T23:54:10.259Z", "ms": 1469922850259}
+'''
+
+[[examples]]
+title = "Keep the ids of one period"
+query = '''
+FOR id IN ["01ARZ3NDEKTSV4RRFFQ69G5FAV", "01HZX3W1GQ2C8T5JY2S9V8K4ZD", "01J4ZT4F6M0WQGQ8T6R7E2N3BC"]
+  FILTER ULID_TIMESTAMP(id) >= DATE_TIMESTAMP("2024-01-01T00:00:00Z")
+  RETURN { id, made: DATE_ISO8601(ULID_TIMESTAMP(id)) }
+'''
+result = '''
+[
+  {"id": "01HZX3W1GQ2C8T5JY2S9V8K4ZD", "made": "2024-06-08T23:45:19.895Z"},
+  {"id": "01J4ZT4F6M0WQGQ8T6R7E2N3BC", "made": "2024-08-11T04:11:22.708Z"}
+]
+'''
+
+[[examples]]
+title = "Case does not matter"
+query = '''
+RETURN ULID_TIMESTAMP("01arz3ndektsv4rrffq69g5fav") == ULID_TIMESTAMP("01ARZ3NDEKTSV4RRFFQ69G5FAV")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Anything else gives null"
+text = "A UUID, a character outside the alphabet (`U`), a string one character short, and `null`."
+query = '''
+RETURN [
+  ULID_TIMESTAMP("0190163d-8694-739b-aea5-966c26f8ad91"),
+  ULID_TIMESTAMP("01ARZ3NDEKTSV4RRFFQ69G5FAU"),
+  ULID_TIMESTAMP("01ARZ3NDEKTSV4RRFFQ69G5FA"),
+  ULID_TIMESTAMP(null)
+]
+'''
+result = '''
+[null, null, null, null]
+'''

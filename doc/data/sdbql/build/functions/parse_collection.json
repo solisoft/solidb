@@ -1,0 +1,120 @@
+{
+ "name": "PARSE_COLLECTION",
+ "slug": "parse_collection",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the collection part of a document id.",
+ "summary_html": "Returns the collection part of a document id.",
+ "signatures": [
+  {
+   "text": "PARSE_COLLECTION(id)",
+   "html": "<span class=\"sg-fn\">PARSE_COLLECTION</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"id\">id</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "id",
+   "type": "string | object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "A document id, short or with the database in front, or a document, whose <code>_id</code> is used."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text before the first <code>/</code>. <code>null</code> when there is no <code>/</code> or <code>id</code> is not text or a document with a <code>_id</code>."
+ },
+ "description_html": "<p>Returns what stands before the first <code>/</code> of an id: <code>\"customers\"</code> for <code>\"customers/ada\"</code>. Given a document instead of text, it reads the document's <code>_id</code>. Nothing is looked up, so the collection does not have to exist.</p>\n<p>Use it on references that may point to several collections, such as the <code>_from</code> and <code>_to</code> of an edge, to group or filter by the collection they name.</p>\n<p>The <code>_id</code> stored on a document has the database in front, <code>\"bookshop:customers/ada\"</code>, and the prefix is not removed: the result is <code>\"bookshop:customers\"</code>. The short ids that edges hold have no prefix.</p>",
+ "notes_html": "<ul><li>Text with no <code>/</code> has no collection part: the result is <code>null</code>.</li><li><code>null</code>, a number, a boolean, an array, and an object without a <code>_id</code> string give <code>null</code>. There is no error for a value that is not an id.</li><li>To get the bare collection name from a stored <code>_id</code>, cut the prefix: <code>LAST(SPLIT(PARSE_COLLECTION(doc._id), \":\"))</code>.</li><li>It is the <code>collection</code> of <a class=\"ref\" href=\"/docs/sdbql/functions/parse_identifier\"><code>PARSE_IDENTIFIER</code></a>'s result.</li></ul>",
+ "examples": [
+  {
+   "title": "The collection of a short id",
+   "text_html": "",
+   "query": "RETURN PARSE_COLLECTION(\"customers/ada\")",
+   "bind": [],
+   "result": "\"customers\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Which collections do the edges point to",
+   "text_html": "",
+   "query": "FOR f IN follows\n  COLLECT target = PARSE_COLLECTION(f._to) WITH COUNT INTO n\n  RETURN { target, n }",
+   "bind": [],
+   "result": "[\n  {\"n\": 7, \"target\": \"customers\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "A stored _id keeps its database prefix",
+   "text_html": "<p>Cutting at the <code>:</code> leaves the bare name.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key == \"ada\"\n  RETURN {\n    raw: PARSE_COLLECTION(c._id),\n    collection: LAST(SPLIT(PARSE_COLLECTION(c._id), \":\"))\n  }",
+   "bind": [],
+   "result": "[\n  {\"collection\": \"customers\", \"raw\": \"bookshop:customers\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "No slash, or not an id",
+   "text_html": "",
+   "query": "RETURN [PARSE_COLLECTION(\"ada\"), PARSE_COLLECTION(42), PARSE_COLLECTION(null)]",
+   "bind": [],
+   "result": "[null, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_KEY",
+   "href": "/docs/sdbql/functions/parse_key",
+   "summary": "Returns the key part of a document id.",
+   "summary_html": "Returns the key part of a document id."
+  },
+  {
+   "name": "PARSE_IDENTIFIER",
+   "href": "/docs/sdbql/functions/parse_identifier",
+   "summary": "Splits a document id into its collection and its key.",
+   "summary_html": "Splits a document id into its collection and its key."
+  },
+  {
+   "name": "IS_SAME_COLLECTION",
+   "href": "/docs/sdbql/functions/is_same_collection",
+   "summary": "Tells whether two document ids, or two documents, name the same collection.",
+   "summary_html": "Tells whether two document ids, or two documents, name the same collection."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "MERGE",
+  "href": "/docs/sdbql/functions/merge"
+ },
+ "next": {
+  "name": "PARSE_IDENTIFIER",
+  "href": "/docs/sdbql/functions/parse_identifier"
+ }
+}

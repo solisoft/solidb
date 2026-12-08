@@ -1,0 +1,133 @@
+{
+ "name": "SORTED",
+ "slug": "sorted",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the members of an array in ascending order.",
+ "summary_html": "Returns the members of an array in ascending order.",
+ "signatures": [
+  {
+   "text": "SORTED(array)",
+   "html": "<span class=\"sg-fn\">SORTED</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to sort. Its members can be of any type, and of several types at once."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "A new array with the same members, smallest first. Never <code>null</code>: an argument that is not an array fails the query."
+ },
+ "description_html": "<p>Returns a copy of <code>array</code> with its members from smallest to largest. The array may mix types: every value has a place in one order, the same one the <a href=\"/docs/sdbql/sort\">SORT</a> clause and the comparison operators use.</p>\n<table><thead><tr><th>Rank</th><th>Type</th><th>Within the type</th></tr></thead><tbody><tr><td>1</td><td><code>null</code></td><td></td></tr><tr><td>2</td><td>boolean</td><td><code>false</code>, then <code>true</code></td></tr><tr><td>3</td><td>number</td><td>by value, integers and floats together</td></tr><tr><td>4</td><td>string</td><td>by Unicode code point</td></tr><tr><td>5</td><td>array</td><td>member by member; an array that is the start of a longer one comes first</td></tr><tr><td>6</td><td>object</td><td>by the sorted list of attribute names, then by the values in that order</td></tr></tbody></table>\n<p>Text is compared code point by code point, with no collation. Every upper-case letter comes before every lower-case one (<code>\"Zoé\"</code> before <code>\"alice\"</code>), accented letters come after the whole unaccented alphabet (<code>\"eve\"</code> before <code>\"élan\"</code>), and digits inside text are characters (<code>\"10\"</code> before <code>\"9\"</code>). ISO 8601 dates written in the same shape sort in chronological order for the same reason.</p>\n<p><code>SORTED</code> orders the values themselves, so it suits an array that is already a value: an array attribute of a document, a list built with <code>LET</code>. To order objects by one of their attributes, or text without regard to case, use <a class=\"ref\" href=\"/docs/sdbql/functions/sort_by\"><code>SORT_BY</code></a> with a lambda that computes the key. To order the rows of a query, use the <a href=\"/docs/sdbql/sort\">SORT</a> clause, which takes several keys, each with its own direction, and can read an index.</p>",
+ "notes_html": "<ul><li><code>array</code> must be an array: <code>SORTED(null)</code> fails with <code>SORTED: argument must be an array</code>. An attribute that may be <code>null</code> needs a fallback: <code>SORTED(doc.tags ?? [])</code>.</li><li>The sort is not stable: values that compare as equal come out in no promised order. That shows only for values that are equal and yet written differently, such as <code>1</code> and <code>1.0</code>.</li><li>Whole objects are compared by their attribute names first, so <code>{a: 2}</code> comes before <code>{b: 1}</code>. For documents that is rarely the order wanted: use <a class=\"ref\" href=\"/docs/sdbql/functions/sort_by\"><code>SORT_BY</code></a>.</li><li><code>SORTED</code> keeps repeated values. <a class=\"ref\" href=\"/docs/sdbql/functions/sorted_unique\"><code>SORTED_UNIQUE</code></a> sorts and keeps each value once.</li><li>In a pipeline, <code>array |&gt; SORT()</code> runs this function. Written as a call, <code>SORT(array)</code> is a syntax error, because <code>SORT</code> is read as the clause.</li><li>There is no aggregate form: <code>COLLECT AGGREGATE s = SORTED(x)</code> fails with <code>Unknown aggregate function: SORTED</code>. The aggregate that returns a sorted list is <a class=\"ref\" href=\"/docs/sdbql/functions/sorted_unique\"><code>SORTED_UNIQUE</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Numbers in ascending order",
+   "text_html": "<p>Integers and floats are compared by value.</p>",
+   "query": "RETURN SORTED([10, 9, 2.5, -1])",
+   "bind": [],
+   "result": "[-1, 2.5, 9, 10]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The tags of each book in alphabetical order",
+   "text_html": "",
+   "query": "FOR b IN books\n  SORT b.year\n  LIMIT 3\n  RETURN { title: b.title, tags: SORTED(b.tags) }",
+   "bind": [],
+   "result": "[\n  {\"tags\": [\"adventure\", \"classic\", \"dragon\"], \"title\": \"The Hobbit\"},\n  {\"tags\": [\"classic\", \"empire\"], \"title\": \"Foundation\"},\n  {\"tags\": [\"classic\", \"desert\", \"politics\"], \"title\": \"Dune\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Values of several types",
+   "text_html": "<p><code>null</code> first, then booleans, numbers, text, arrays and objects.</p>",
+   "query": "RETURN SORTED([{ a: 1 }, \"b\", [2], 3, null, true, [1, 5], false, 1.5, \"B\", {}])",
+   "bind": [],
+   "result": "[null, false, true, 1.5, 3, \"B\", \"b\", [1, 5], [2], {}, {\"a\": 1}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text is compared by code point",
+   "text_html": "<p>Upper case before lower case, accents after <code>z</code>, and <code>\"10\"</code> before <code>\"9\"</code>. <code>SORT_BY</code> with <code>LOWER</code> ignores case; the accented names still come last.</p>",
+   "query": "LET names = [\"Zoé\", \"alice\", \"Bob\", \"élan\", \"eve\", \"Émile\"]\nRETURN {\n  by_code_point: SORTED(names),\n  ignoring_case: SORT_BY(names, n -> LOWER(n)),\n  numbers_as_text: SORTED([\"10\", \"9\", \"2\"])\n}",
+   "bind": [],
+   "result": "{\n  \"by_code_point\": [\"Bob\", \"Zoé\", \"alice\", \"eve\", \"Émile\", \"élan\"],\n  \"ignoring_case\": [\"alice\", \"Bob\", \"eve\", \"Zoé\", \"élan\", \"Émile\"],\n  \"numbers_as_text\": [\"10\", \"2\", \"9\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null is not an empty array",
+   "text_html": "",
+   "query": "RETURN SORTED(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SORTED: argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SORTED_DESC",
+   "href": "/docs/sdbql/functions/sorted_desc",
+   "summary": "Returns the members of an array in descending order.",
+   "summary_html": "Returns the members of an array in descending order."
+  },
+  {
+   "name": "SORTED_UNIQUE",
+   "href": "/docs/sdbql/functions/sorted_unique",
+   "summary": "Returns the different values of an array, or of a group, in ascending order.",
+   "summary_html": "Returns the different values of an array, or of a group, in ascending order."
+  },
+  {
+   "name": "SORT_BY",
+   "href": "/docs/sdbql/functions/sort_by",
+   "summary": "Returns the elements of an array sorted by a key computed for each of them.",
+   "summary_html": "Returns the elements of an array sorted by a key computed for each of them."
+  },
+  {
+   "name": "REVERSE",
+   "href": "/docs/sdbql/functions/reverse",
+   "summary": "Returns a text with its characters in reverse order, or an array with its members in reverse order.",
+   "summary_html": "Returns a text with its characters in reverse order, or an array with its members in reverse order."
+  },
+  {
+   "name": "TOP_K",
+   "href": "/docs/sdbql/functions/top_k",
+   "summary": "Returns the k largest items of an array, or the k smallest, in order.",
+   "summary_html": "Returns the <code>k</code> largest items of an array, or the <code>k</code> smallest, in order."
+  }
+ ],
+ "prev": {
+  "name": "SLIDING_WINDOW",
+  "href": "/docs/sdbql/functions/sliding_window"
+ },
+ "next": {
+  "name": "SORTED_DESC",
+  "href": "/docs/sdbql/functions/sorted_desc"
+ }
+}

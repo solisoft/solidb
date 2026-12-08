@@ -1,0 +1,113 @@
+{
+ "name": "NANOID",
+ "slug": "nanoid",
+ "category": "id",
+ "category_title": "Identifiers",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a new random id of URL-safe characters, 21 long unless you give another size.",
+ "summary_html": "Returns a new random id of URL-safe characters, 21 long unless you give another size.",
+ "signatures": [
+  {
+   "text": "NANOID(size?)",
+   "html": "<span class=\"sg-fn\">NANOID</span><span class=\"sg-pt\">(</span><span class=\"sg-p is-opt\" data-p=\"size\">size</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "size",
+   "type": "number",
+   "optional": true,
+   "default": "21",
+   "desc_html": "How many characters, from 1 to 256."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "A random id of <code>size</code> URL-safe characters."
+ },
+ "description_html": "<p>Returns a new Nano ID at every call: <code>size</code> characters drawn at random from the 64-character URL-safe alphabet <code>A–Z a–z 0–9 _ -</code>. Each character carries 6 random bits, so the default 21 characters give 126 bits, about as many as a <a class=\"ref\" href=\"/docs/sdbql/functions/uuid\"><code>UUID</code></a>, in 21 characters instead of 36.</p>\n<p>It holds no time and no order: use it for public ids, share links, short codes, anywhere the id goes into a URL as it is. A shorter <code>size</code> makes the id easier to type and easier to guess: at 8 characters there are 2^48 possible ids, enough for a short link checked against existing ones, not for a secret.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/random_token\"><code>RANDOM_TOKEN</code></a> draws from letters and digits only, with no <code>_</code> or <code>-</code>, which is safer where those characters are cut or doubled-clicked apart.</p>",
+ "notes_html": "<ul><li><code>size</code> must be a whole number from 1 to 256. <code>0</code> or more than 256 fails with <code>NANOID: size must be between 1 and 256</code>; a fraction, a negative number, text or <code>null</code> fails with <code>NANOID: size must be a positive integer</code>.</li><li>More than one argument fails with <code>NANOID takes 0 or 1 argument (size)</code>.</li><li>The query cache does not know the result is random. Over the HTTP API, <code>RETURN NANOID()</code> sent twice with the default settings answers the same id twice, the second time with <code>\"cached\": true</code>. Send <code>\"cache\": false</code> with a query that relies on a fresh id.</li><li>The id may start with <code>-</code> or <code>_</code>, which some tools read as an option or treat as a word boundary.</li></ul>",
+ "examples": [
+  {
+   "title": "A new id",
+   "text_html": "",
+   "query": "RETURN NANOID()",
+   "bind": [],
+   "result": "\"agYxssc_QfJKzekxK9iHm\"",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Its shape, at the default size and at 8",
+   "text_html": "",
+   "query": "RETURN {\n  default_size: LENGTH(NANOID()),\n  url_safe: REGEX_TEST(NANOID(), \"^[A-Za-z0-9_-]{21}$\"),\n  short: LENGTH(NANOID(8))\n}",
+   "bind": [],
+   "result": "{\"default_size\": 21, \"short\": 8, \"url_safe\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A share code for each book",
+   "text_html": "",
+   "query": "FOR b IN books\n  SORT b._key\n  LIMIT 3\n  RETURN { book: b._key, share: CONCAT(\"https://shop.example/s/\", NANOID(10)) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"cosmos\", \"share\": \"https://shop.example/s/bYoKwhOAM0\"},\n  {\"book\": \"dune\", \"share\": \"https://shop.example/s/ElMf3KKETA\"},\n  {\"book\": \"earthsea\", \"share\": \"https://shop.example/s/jjCxmbVndj\"}\n]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A size out of range",
+   "text_html": "",
+   "query": "RETURN NANOID(0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: NANOID: size must be between 1 and 256",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RANDOM_TOKEN",
+   "href": "/docs/sdbql/functions/random_token",
+   "summary": "Returns a random string of length letters and digits, for codes, tokens and temporary passwords.",
+   "summary_html": "Returns a random string of <code>length</code> letters and digits, for codes, tokens and temporary passwords."
+  },
+  {
+   "name": "UUID",
+   "href": "/docs/sdbql/functions/uuid",
+   "summary": "Returns a new random UUID, version 4, in its 36-character lower-case form.",
+   "summary_html": "Returns a new random UUID, version 4, in its 36-character lower-case form."
+  },
+  {
+   "name": "ULID",
+   "href": "/docs/sdbql/functions/ulid",
+   "summary": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits.",
+   "summary_html": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits."
+  },
+  {
+   "name": "UUIDV7",
+   "href": "/docs/sdbql/functions/uuidv7",
+   "summary": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits.",
+   "summary_html": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "RANDOM_TOKEN",
+  "href": "/docs/sdbql/functions/random_token"
+ }
+}

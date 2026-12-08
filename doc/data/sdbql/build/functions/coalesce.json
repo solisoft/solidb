@@ -1,0 +1,126 @@
+{
+ "name": "COALESCE",
+ "slug": "coalesce",
+ "category": "logic",
+ "category_title": "Conditions and null handling",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the first argument that is not null, or null when they all are.",
+ "summary_html": "Returns the first argument that is not null, or null when they all are.",
+ "signatures": [
+  {
+   "text": "COALESCE(value, …)",
+   "html": "<span class=\"sg-fn\">COALESCE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "NOT_NULL"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The candidates, in order of preference. Any number of them."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The first argument that is not <code>null</code>; <code>null</code> when there is none."
+ },
+ "description_html": "<p>Looks at its arguments from left to right and returns the first one that is not <code>null</code>. Only <code>null</code> is skipped, and a field the document does not have reads as <code>null</code>: <code>false</code>, <code>0</code>, <code>\"\"</code>, <code>[]</code> and <code>{}</code> are values and are returned.</p>\n<p>The arguments are evaluated one at a time and the search stops at the first value found, so the ones after it never run. Put the cheap, usual value first and an expensive lookup last.</p>\n<p><code>COALESCE(a, b)</code> returns what <code>a ?? b</code> returns (<a href=\"/docs/sdbql/operators\">Operators</a>), and both stop as soon as they have a value: <code>a ?? b ?? c</code> is <code>COALESCE(a, b, c)</code>. To skip blank text and empty arrays as well as <code>null</code>, use <a class=\"ref\" href=\"/docs/sdbql/functions/coalesce_empty\"><code>COALESCE_EMPTY</code></a>.</p>",
+ "notes_html": "<ul><li>With no arguments, or only <code>null</code> ones, it returns <code>null</code>.</li><li><code>\"\"</code> is not <code>null</code>: a form field sent empty wins over the fallback. Wrap it in <a class=\"ref\" href=\"/docs/sdbql/functions/blank_to_null\"><code>BLANK_TO_NULL</code></a>, or use <a class=\"ref\" href=\"/docs/sdbql/functions/coalesce_empty\"><code>COALESCE_EMPTY</code></a>.</li><li>It is not a <a href=\"/docs/sdbql/collect\">COLLECT</a> aggregate: <code>COLLECT AGGREGATE x = COALESCE(…)</code> fails with <code>Unknown aggregate function: COALESCE</code>. Use it inside one, as in <code>MAX(COALESCE(c.score, 0))</code>.</li><li>Same as SQL's <code>COALESCE</code> and AQL's <code>NOT_NULL</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Only null is skipped",
+   "text_html": "",
+   "query": "RETURN [COALESCE(null, \"x\"), COALESCE(false, \"x\"), COALESCE(0, \"x\"), COALESCE(\"\", \"x\"), COALESCE(null, null)]",
+   "bind": [],
+   "result": "[\"x\", false, 0, \"\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A way to reach each customer",
+   "text_html": "<p>Dmitri has no phone number, so his email is used.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN {customer: c._key, contact: COALESCE(c.phone, c.email, \"no contact\")}",
+   "bind": [],
+   "result": "[\n  {\"contact\": \"+33 6 12 34 56 78\", \"customer\": \"ada\"},\n  {\"contact\": \"+49 30 901820\", \"customer\": \"ben\"},\n  {\"contact\": \"01 42 68 53 00\", \"customer\": \"chloe\"},\n  {\"contact\": \"dmitri@example.net\", \"customer\": \"dmitri\"},\n  {\"contact\": \"+49 30 123456\", \"customer\": \"emma\"},\n  {\"contact\": \"+33 1 44 55 66 77\", \"customer\": \"farid\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Arguments after the first value never run",
+   "text_html": "<p>The <code>ASSERT</code> would stop the query if it were evaluated.</p>",
+   "query": "RETURN NOT_NULL(\"found\", ASSERT(false, \"never evaluated\"))",
+   "bind": [],
+   "result": "\"found\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "COALESCE and ??",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"dmitri\", \"farid\"]\n  SORT c._key\n  RETURN {customer: c._key, phone: COALESCE(c.phone, \"-\"), tags: c.tags ?? []}",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"dmitri\", \"phone\": \"-\", \"tags\": []},\n  {\"customer\": \"farid\", \"phone\": \"+33 1 44 55 66 77\", \"tags\": []}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COALESCE_EMPTY",
+   "href": "/docs/sdbql/functions/coalesce_empty",
+   "summary": "Returns the first argument that holds something: not null, not blank text, not an empty array or object.",
+   "summary_html": "Returns the first argument that holds something: not null, not blank text, not an empty array or object."
+  },
+  {
+   "name": "NULLIF",
+   "href": "/docs/sdbql/functions/nullif",
+   "summary": "Returns null when the value equals sentinel, and the value otherwise.",
+   "summary_html": "Returns null when the value equals <code>sentinel</code>, and the value otherwise."
+  },
+  {
+   "name": "IF",
+   "href": "/docs/sdbql/functions/if",
+   "summary": "Returns then when the condition is true and otherwise when it is not, evaluating only the branch it returns.",
+   "summary_html": "Returns <code>then</code> when the condition is true and <code>otherwise</code> when it is not, evaluating only the branch it returns."
+  },
+  {
+   "name": "BLANK_TO_NULL",
+   "href": "/docs/sdbql/functions/blank_to_null",
+   "summary": "Returns null for text that is empty or holds only whitespace, and any other value unchanged.",
+   "summary_html": "Returns null for text that is empty or holds only whitespace, and any other value unchanged."
+  },
+  {
+   "name": "IS_NULL",
+   "href": "/docs/sdbql/functions/is_null",
+   "summary": "Returns true when the value is null, which includes a field the document does not have.",
+   "summary_html": "Returns true when the value is null, which includes a field the document does not have."
+  }
+ ],
+ "prev": {
+  "name": "BLANK_TO_NULL",
+  "href": "/docs/sdbql/functions/blank_to_null"
+ },
+ "next": {
+  "name": "COALESCE_EMPTY",
+  "href": "/docs/sdbql/functions/coalesce_empty"
+ }
+}

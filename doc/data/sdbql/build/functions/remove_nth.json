@@ -1,0 +1,151 @@
+{
+ "name": "REMOVE_NTH",
+ "slug": "remove_nth",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns an array without the member at a given position.",
+ "summary_html": "Returns an array without the member at a given position.",
+ "signatures": [
+  {
+   "text": "REMOVE_NTH(array, position)",
+   "html": "<span class=\"sg-fn\">REMOVE_NTH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"position\">position</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to remove from."
+  },
+  {
+   "name": "position",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The position of the member to remove, from 0. Negative counts from the end. A whole number."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "A new array without that member, or the same members when <code>position</code> is outside the array. <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns a new array holding every member of <code>array</code> but the one at <code>position</code>. Positions start at 0, and a negative <code>position</code> counts from the end: <code>-1</code> removes the last member.</p>\n<p>A position outside the array, on either side, removes nothing: the array comes back whole, without an error.</p>\n<p>Use it when you know where the member is. When you know what it is, <a class=\"ref\" href=\"/docs/sdbql/functions/remove_value\"><code>REMOVE_VALUE</code></a> removes it by value; when you want to put something else in its place, use <a class=\"ref\" href=\"/docs/sdbql/functions/replace_nth\"><code>REPLACE_NTH</code></a>. For the two ends, <a class=\"ref\" href=\"/docs/sdbql/functions/shift\"><code>SHIFT</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/pop\"><code>POP</code></a> say it shorter.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> gives <code>null</code>. A text or any other value fails with <code>REMOVE_NTH: first argument must be an array</code>.</li><li><code>position</code> must be a whole number: a fraction, a text or <code>null</code> fails with <code>REMOVE_NTH: position must be an integer</code>. A computed whole number is fine: <code>REMOVE_NTH(a, n - 1)</code> works although the subtraction gives a float.</li><li>Do not feed it the result of <a class=\"ref\" href=\"/docs/sdbql/functions/index_of\"><code>INDEX_OF</code></a> without a check. <code>INDEX_OF</code> answers <code>-1</code> when the value is absent, and <code>-1</code> is the last member: the wrong member is removed. To remove a value that may not be there, use <a class=\"ref\" href=\"/docs/sdbql/functions/remove_value\"><code>REMOVE_VALUE</code></a>.</li><li>It takes exactly two arguments: <code>REMOVE_NTH requires 2 argument(s)</code>.</li><li><code>REMOVE_NTH</code> changes nothing that is stored: write the result back with <a href=\"/docs/sdbql/update\">UPDATE</a> to keep it.</li></ul>",
+ "examples": [
+  {
+   "title": "Remove the second member",
+   "text_html": "",
+   "query": "RETURN REMOVE_NTH([\"a\", \"b\", \"c\"], 1)",
+   "bind": [],
+   "result": "[\"a\", \"c\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "From the end, and outside the array",
+   "text_html": "<p><code>-1</code> removes the last member. Positions that do not exist leave the array as it is.</p>",
+   "query": "RETURN [REMOVE_NTH([\"a\", \"b\", \"c\"], -1), REMOVE_NTH([\"a\", \"b\", \"c\"], 9), REMOVE_NTH([\"a\", \"b\", \"c\"], -9)]",
+   "bind": [],
+   "result": "[[\"a\", \"b\"], [\"a\", \"b\", \"c\"], [\"a\", \"b\", \"c\"]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Store the result: delete the second line of an order",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o1\"\n  UPDATE o WITH { items: REMOVE_NTH(o.items, 1) } IN orders\n  RETURN { before: OLD.items[*].sku, after: NEW.items[*].sku }",
+   "bind": [],
+   "result": "[\n  {\n    \"after\": [\"dune\", \"earthsea\", \"bookmark\"],\n    \"before\": [\"dune\", \"foundation\", \"earthsea\", \"bookmark\"]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A position from INDEX_OF needs a check",
+   "text_html": "<p><code>\"cosmos\"</code> is not in the list. <code>INDEX_OF</code> answers <code>-1</code>, and <code>REMOVE_NTH</code> removes the last member, <code>\"sapiens\"</code>.</p>",
+   "query": "LET skus = [\"dune\", \"hobbit\", \"sapiens\"]\nRETURN [REMOVE_NTH(skus, INDEX_OF(skus, \"hobbit\")), REMOVE_NTH(skus, INDEX_OF(skus, \"cosmos\"))]",
+   "bind": [],
+   "result": "[[\"dune\", \"sapiens\"], [\"dune\", \"hobbit\"]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null and an empty array",
+   "text_html": "",
+   "query": "RETURN [REMOVE_NTH(null, 0), REMOVE_NTH([], 0)]",
+   "bind": [],
+   "result": "[null, []]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The position must be a whole number",
+   "text_html": "",
+   "query": "RETURN REMOVE_NTH([\"a\", \"b\"], 0.5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REMOVE_NTH: position must be an integer",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REMOVE_VALUE",
+   "href": "/docs/sdbql/functions/remove_value",
+   "summary": "Returns an array without the members equal to a value: all of them, or only the first few.",
+   "summary_html": "Returns an array without the members equal to a value: all of them, or only the first few."
+  },
+  {
+   "name": "REPLACE_NTH",
+   "href": "/docs/sdbql/functions/replace_nth",
+   "summary": "Returns an array with the member at a given position replaced, extending the array when the position is past its end.",
+   "summary_html": "Returns an array with the member at a given position replaced, extending the array when the position is past its end."
+  },
+  {
+   "name": "NTH",
+   "href": "/docs/sdbql/functions/nth",
+   "summary": "Returns the member of an array at a position counted from 0, or from the end when negative.",
+   "summary_html": "Returns the member of an array at a position counted from 0, or from the end when negative."
+  },
+  {
+   "name": "POP",
+   "href": "/docs/sdbql/functions/pop",
+   "summary": "Returns an array without its last member.",
+   "summary_html": "Returns an array without its last member."
+  },
+  {
+   "name": "SHIFT",
+   "href": "/docs/sdbql/functions/shift",
+   "summary": "Returns an array without its first member.",
+   "summary_html": "Returns an array without its first member."
+  }
+ ],
+ "prev": {
+  "name": "RANGE",
+  "href": "/docs/sdbql/functions/range"
+ },
+ "next": {
+  "name": "REMOVE_VALUE",
+  "href": "/docs/sdbql/functions/remove_value"
+ }
+}

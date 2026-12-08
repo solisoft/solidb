@@ -1,0 +1,110 @@
+{
+ "name": "LOG2",
+ "slug": "log2",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the base-2 logarithm of a positive number.",
+ "summary_html": "Returns the base-2 logarithm of a positive number.",
+ "signatures": [
+  {
+   "text": "LOG2(number)",
+   "html": "<span class=\"sg-fn\">LOG2</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A number above zero."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The base-2 logarithm, as a float. Never <code>null</code>: <code>null</code>, zero and negative arguments are errors."
+ },
+ "description_html": "<p>Returns the power 2 must be raised to in order to give <code>number</code>, as a float: <code>LOG2(8)</code> is <code>3.0</code>. It answers \"how many times does this double\": the number of halvings in a binary search, the bits needed to number a set of things, the bucket a value falls in when buckets double in size. <a class=\"ref\" href=\"/docs/sdbql/functions/exp2\"><code>EXP2</code></a> undoes it.</p>\n<p>On an exact power of two the result is exact, which <code>LOG(x) / LOG(2)</code> does not always manage.</p>",
+ "notes_html": "<ul><li>Zero and negative numbers fail with <code>LOG2: argument must be positive</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>LOG2: argument must be a number</code>.</li><li><code>CEIL(LOG2(n))</code> is the number of bits that tell <code>n</code> things apart; <code>FLOOR(LOG2(x))</code> is the power-of-two bucket of <code>x</code>, used on the <a class=\"ref\" href=\"/docs/sdbql/functions/exp2\"><code>EXP2</code></a> page.</li><li>Entropy and other information measures are sums of <code>p * LOG2(p)</code>: the result is then in bits.</li></ul>",
+ "examples": [
+  {
+   "title": "Powers of two, and what lies between them",
+   "text_html": "",
+   "query": "RETURN [LOG2(8), LOG2(1), LOG2(10), LOG2(0.5)]",
+   "bind": [],
+   "result": "[3.0, 0.0, 3.321928094887362, -1.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Bits to number a thousand things; doublings from 100 to 6400",
+   "text_html": "",
+   "query": "RETURN [CEIL(LOG2(1000)), LOG2(6400 / 100)]",
+   "bind": [],
+   "result": "[10.0, 6.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "How evenly orders are spread over the stores",
+   "text_html": "<p>The entropy of the split, in bits. Four stores with the same number of orders would give 2; one store taking everything would give 0.</p>",
+   "query": "LET counts = (FOR o IN orders COLLECT store = o.store WITH COUNT INTO n RETURN n)\nLET total = SUM(counts)\nRETURN {\n  stores: LENGTH(counts),\n  bits: ROUND(-SUM(FOR n IN counts RETURN n / total * LOG2(n / total)), 3),\n  even_split: LOG2(LENGTH(counts))\n}",
+   "bind": [],
+   "result": "{\"bits\": 1.846, \"even_split\": 2.0, \"stores\": 4}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Zero has no logarithm",
+   "text_html": "",
+   "query": "RETURN LOG2(0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: LOG2: argument must be positive",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "EXP2",
+   "href": "/docs/sdbql/functions/exp2",
+   "summary": "Returns 2 raised to the power of a number.",
+   "summary_html": "Returns 2 raised to the power of a number."
+  },
+  {
+   "name": "LOG",
+   "href": "/docs/sdbql/functions/log",
+   "summary": "Returns the natural logarithm of a positive number.",
+   "summary_html": "Returns the natural logarithm of a positive number."
+  },
+  {
+   "name": "LOG10",
+   "href": "/docs/sdbql/functions/log10",
+   "summary": "Returns the base-10 logarithm of a positive number.",
+   "summary_html": "Returns the base-10 logarithm of a positive number."
+  }
+ ],
+ "prev": {
+  "name": "LOG10",
+  "href": "/docs/sdbql/functions/log10"
+ },
+ "next": {
+  "name": "MOD",
+  "href": "/docs/sdbql/functions/mod"
+ }
+}

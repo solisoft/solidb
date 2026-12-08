@@ -1,0 +1,133 @@
+{
+ "name": "SHUFFLE",
+ "slug": "shuffle",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Returns the members of an array in random order.",
+ "summary_html": "Returns the members of an array in random order.",
+ "signatures": [
+  {
+   "text": "SHUFFLE(array)",
+   "html": "<span class=\"sg-fn\">SHUFFLE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to shuffle. It is not modified."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "A new array with the same members in random order. <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns a copy of <code>array</code> with the same members in a random order. Every call draws a new order: in a <code>FOR</code> loop each row gets its own, two calls in one query draw separately, and running the query again gives another answer.</p>\n<p>There is no seed. A query that must return the same order twice has to sort by something stored instead.</p>\n<p>Use it to pick at random from a list the query already holds: <code>FIRST(SHUFFLE(candidates))</code> for one member, <code>TAKE(SHUFFLE(candidates), 3)</code> for three different ones. To pick random documents from a collection, the <a href=\"/docs/sdbql/sample\">SAMPLE</a> clause does it without building an array of the whole collection first.</p>",
+ "notes_html": "<ul><li><code>SHUFFLE(null)</code> is <code>null</code>. Any other value that is not an array fails with <code>SHUFFLE: the argument must be an array</code>.</li><li>It takes one argument. A second one, such as a seed, is refused with <code>SHUFFLE requires 1 argument(s)</code>.</li><li>An empty array comes back empty, and an array of one member as it is.</li><li>Only positions change: repeated values stay repeated, and <code>null</code> members stay.</li></ul>",
+ "examples": [
+  {
+   "title": "A random order",
+   "text_html": "<p>The answer changes on every run.</p>",
+   "query": "RETURN SHUFFLE([1, 2, 3, 4, 5])",
+   "bind": [],
+   "result": "[4, 1, 3, 2, 5]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What a shuffle never changes",
+   "text_html": "<p>The length and the members are those of the input, whatever the order drawn.</p>",
+   "query": "LET cards = [\"A\", \"K\", \"Q\", \"J\", \"10\"]\nLET mixed = SHUFFLE(cards)\nRETURN { length: LENGTH(mixed), same_members: SORTED(mixed) == SORTED(cards) }",
+   "bind": [],
+   "result": "{\"length\": 5, \"same_members\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Three books picked at random",
+   "text_html": "<p><code>TAKE</code> after <code>SHUFFLE</code> never returns the same member twice. On a large collection, <code>FOR b IN books SAMPLE 3 RETURN b.title</code> does not build the array of every title.</p>",
+   "query": "RETURN TAKE(SHUFFLE(FOR b IN books RETURN b.title), 3)",
+   "bind": [],
+   "result": "[\"Sapiens\", \"The Hobbit\", \"Foundation\"]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Each row draws its own order",
+   "text_html": "",
+   "query": "FOR i IN 1..3\n  RETURN SHUFFLE([\"a\", \"b\", \"c\"])",
+   "bind": [],
+   "result": "[\n  [\"c\", \"b\", \"a\"],\n  [\"b\", \"c\", \"a\"],\n  [\"b\", \"a\", \"c\"]\n]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "There is no seed",
+   "text_html": "",
+   "query": "RETURN SHUFFLE([1, 2, 3], 42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SHUFFLE requires 1 argument(s)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RANDOM",
+   "href": "/docs/sdbql/functions/random",
+   "summary": "Returns a random float, at least 0 and less than 1.",
+   "summary_html": "Returns a random float, at least 0 and less than 1."
+  },
+  {
+   "name": "RANDOM_INT",
+   "href": "/docs/sdbql/functions/random_int",
+   "summary": "Returns a random integer between two bounds, both included.",
+   "summary_html": "Returns a random integer between two bounds, both included."
+  },
+  {
+   "name": "TAKE",
+   "href": "/docs/sdbql/functions/take",
+   "summary": "Returns the first n members of an array.",
+   "summary_html": "Returns the first <code>n</code> members of an array."
+  },
+  {
+   "name": "FIRST",
+   "href": "/docs/sdbql/functions/first",
+   "summary": "Returns the first member of an array, or the value on the first row of a group.",
+   "summary_html": "Returns the first member of an array, or the value on the first row of a group."
+  },
+  {
+   "name": "SORTED",
+   "href": "/docs/sdbql/functions/sorted",
+   "summary": "Returns the members of an array in ascending order.",
+   "summary_html": "Returns the members of an array in ascending order."
+  }
+ ],
+ "prev": {
+  "name": "SHIFT",
+  "href": "/docs/sdbql/functions/shift"
+ },
+ "next": {
+  "name": "SLICE",
+  "href": "/docs/sdbql/functions/slice"
+ }
+}

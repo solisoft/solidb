@@ -1,0 +1,132 @@
+name = "MAX_BY"
+category = "lambda"
+signatures = ["MAX_BY(array, key)", "MAX_BY(value, by)"]
+summary = "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key."
+forms = ["function", "aggregate"]
+since = "1.2.2"
+see_also = ["MIN_BY", "ARG_MAX", "MAX", "TOP_K", "SORT_BY"]
+
+description = '''
+`MAX_BY` answers "which one", where [[MAX]] answers "how much": it returns the order line with the highest price, not the price. It is two things under one name, and where the call is written decides which one runs.
+
+- **Function**: `MAX_BY(array, key)` computes a key for each element of `array` and returns the element whose key is the largest. `key` is a lambda, `x -> expression`, or the path of an attribute as text: `"price"`, `"totals.amount"`. See [[lambdas]].
+- **Aggregate**: in `COLLECT … AGGREGATE top = MAX_BY(value, by)` it is [[ARG_MAX]]: for each group, `value` as it reads on the row where `by` is the largest. See [[collect]].
+
+Written directly after `AGGREGATE name =`, the call is the aggregate, and both arguments are expressions evaluated on each row. Anywhere else it is the function, including inside the argument of an aggregate.
+
+In both forms a `null` key is skipped, and of two equal keys the earlier element or row wins. For the few largest instead of the single largest, use [[TOP_K]].
+'''
+
+notes = '''
+- An element whose key is `null`, or whose attribute is missing, is never returned. When every key is `null`, or the array is empty, the result is `null`.
+- Keys of different types are ordered by type before value: any text is larger than any number, any array larger than any text. Keep the keys of one type.
+- A `null` array gives `null` with a path. With a lambda the same call fails: `MAX_BY expects an array as first argument, got Null`.
+- A first argument that is neither `null` nor an array fails with `MAX_BY: the first argument must be an array`; a key that is neither text nor a lambda with `MAX_BY: second argument must be an attribute path or a lambda`.
+- After `AGGREGATE name =` a text second argument is not a path. In `AGGREGATE x = MAX_BY(o.items, "price")`, `"price"` is the same text on every row, so all rows tie and `x` is the `items` of the first row of the group. To use the function on each row of a group, put it inside an aggregate: `MAX(MAX_BY(o.items, "price").price)`.
+- The function arrived in 1.2.2, the aggregate in 3.2.0.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "Function form: the array to search."
+
+[[params]]
+name = "key"
+type = "lambda | string"
+desc = "Function form: what to compare, as a lambda `x -> expression` or an attribute path as text."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Aggregate form: the expression to return, read on the row that wins."
+
+[[params]]
+name = "by"
+type = "any"
+desc = "Aggregate form: the expression that is compared from row to row."
+
+[returns]
+type = "any | null"
+desc = "Function: the whole element with the largest key. Aggregate: `value` from the row with the largest `by`. `null` when there is nothing to compare."
+
+[[examples]]
+title = "The element with the largest value of a field"
+text = "`b` and `c` tie at 9: the first one is returned."
+query = '''
+RETURN MAX_BY([{ n: "a", p: 3 }, { n: "b", p: 9 }, { n: "c", p: 9 }], "p")
+'''
+result = '''
+{"n": "b", "p": 9}
+'''
+
+[[examples]]
+title = "The line that weighs most in each order"
+text = "The key is computed: quantity times price."
+query = '''
+FOR o IN orders
+  SORT o.placed_at
+  LIMIT 4
+  RETURN { order: o._key, top_line: MAX_BY(o.items, i -> i.qty * i.price).sku }
+'''
+result = '''
+[
+  {"order": "o1", "top_line": "dune"},
+  {"order": "o3", "top_line": "gene"},
+  {"order": "o4", "top_line": "spqr"},
+  {"order": "o2", "top_line": "sapiens"}
+]
+'''
+
+[[examples]]
+title = "The largest order of each store"
+text = "The aggregate form: the `_key` of the order whose `total` is the largest in the group. `MAX` gives the amount itself."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE largest = MAX_BY(o._key, o.total), amount = MAX(o.total)
+  SORT store
+  RETURN { store, largest, amount }
+'''
+result = '''
+[
+  {"amount": 25.8, "largest": "o7", "store": "berlin"},
+  {"amount": 32.3, "largest": "o1", "store": "lyon"},
+  {"amount": 8.9, "largest": "o6", "store": "madrid"},
+  {"amount": 47.6, "largest": "o5", "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "The function inside an aggregate"
+text = "The inner call finds the dearest line of each order; `MAX` keeps the highest of those prices per customer."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE dearest = MAX(MAX_BY(o.items, "price").price)
+  SORT customer
+  RETURN { customer, dearest }
+'''
+result = '''
+[
+  {"customer": "ada", "dearest": 14.0},
+  {"customer": "ben", "dearest": 10.9},
+  {"customer": "chloe", "dearest": 16.5},
+  {"customer": "dmitri", "dearest": 8.9},
+  {"customer": "emma", "dearest": 12.9}
+]
+'''
+
+[[examples]]
+title = "null keys, and nothing to compare"
+text = "Elements without a usable key are skipped. When none is left, or the array is empty, the result is `null`."
+query = '''
+RETURN [
+  MAX_BY([{ n: "a", p: null }, { n: "b" }, { n: "c", p: 3 }], "p").n,
+  MAX_BY([{ n: "a", p: null }, { n: "b" }], "p"),
+  MAX_BY([], "p")
+]
+'''
+result = '''
+["c", null, null]
+'''

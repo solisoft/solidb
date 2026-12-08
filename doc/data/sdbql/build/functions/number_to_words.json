@@ -1,0 +1,158 @@
+{
+ "name": "NUMBER_TO_WORDS",
+ "slug": "number_to_words",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Writes a number in words, in English or French, as a plain number or as an amount of money with its currency.",
+ "summary_html": "Writes a number in words, in English or French, as a plain number or as an amount of money with its currency.",
+ "signatures": [
+  {
+   "text": "NUMBER_TO_WORDS(number, locale?, currency?)",
+   "html": "<span class=\"sg-fn\">NUMBER_TO_WORDS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"locale\">locale</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"currency\">currency</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number | string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The number to write, or a decimal written as text such as <code>\"1250.50\"</code>."
+  },
+  {
+   "name": "locale",
+   "type": "string",
+   "optional": true,
+   "default": "\"en\"",
+   "desc_html": "The language: <code>\"en\"</code>, <code>\"fr\"</code>, <code>\"fr-BE\"</code> or <code>\"fr-CH\"</code>."
+  },
+  {
+   "name": "currency",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>\"EUR\"</code>, <code>\"USD\"</code>, <code>\"GBP\"</code>, <code>\"CHF\"</code> or <code>\"CAD\"</code>. The number is then written as an amount, rounded to two decimals."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The number in words. <code>null</code> when <code>number</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>number</code> written out in letters: <code>1234</code> gives <code>\"one thousand two hundred thirty-four\"</code>. It is what an invoice, a cheque or a contract writes next to the figures.</p>\n<p><code>locale</code> chooses the language:</p>\n<table><thead><tr><th>Locale</th><th>Language</th></tr></thead><tbody><tr><td><code>\"en\"</code></td><td>English. The default.</td></tr><tr><td><code>\"fr\"</code></td><td>French, as France counts: <code>soixante-dix</code>, <code>quatre-vingts</code>, <code>quatre-vingt-dix</code>.</td></tr><tr><td><code>\"fr-BE\"</code></td><td>French, as Belgium counts: <code>septante</code> and <code>nonante</code>.</td></tr><tr><td><code>\"fr-CH\"</code></td><td>French, as Switzerland counts: <code>septante</code>, <code>huitante</code> and <code>nonante</code>.</td></tr></tbody></table>\n<p>Tags are not case-sensitive, and <code>_</code> is read as <code>-</code>. Any other tag that starts with <code>en-</code> or <code>fr-</code> is read as <code>\"en\"</code> or <code>\"fr\"</code>.</p>\n<p>With a <code>currency</code>, the number is an amount of money. It is rounded to two decimals and written with the name of the unit and the name of its hundredth, each in the singular or the plural:</p>\n<table><thead><tr><th>Currency</th><th>In English</th><th>In French</th></tr></thead><tbody><tr><td><code>\"EUR\"</code></td><td>euro, cent</td><td>euro, centime</td></tr><tr><td><code>\"USD\"</code></td><td>dollar, cent</td><td>dollar, cent</td></tr><tr><td><code>\"GBP\"</code></td><td>pound, penny (pence)</td><td>livre sterling, penny (pence)</td></tr><tr><td><code>\"CHF\"</code></td><td>Swiss franc, centime</td><td>franc suisse, centime</td></tr><tr><td><code>\"CAD\"</code></td><td>Canadian dollar, cent</td><td>dollar canadien, cent</td></tr></tbody></table>\n<p>Without a currency, the decimals are read after <code>point</code> in English, one digit at a time, and after <code>virgule</code> in French, where up to three digits are read as one number.</p>\n<p><code>number</code> can also be a decimal written as text, such as <code>\"1250.50\"</code>. It is then read from its own digits, with no float in between.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>number</code> gives <code>null</code>. A <code>null</code> <code>locale</code> means English, a <code>null</code> <code>currency</code> means none.</li><li>The whole part goes up to 999,999,999,999,999,999. Past that the query fails with <code>NUMBER_TO_WORDS: writes numbers below a billion billions, not 1000000000000000000</code>.</li><li>A negative number starts with <code>minus</code>, or <code>moins</code> in French. A negative amount that rounds to zero has no sign: <code>-0.004</code> in euros is <code>\"zero euros\"</code>.</li><li>A float is read with every digit it is written with: <code>NUMBER_TO_WORDS(0.1 + 0.2)</code> reads the seventeen decimals of <code>0.30000000000000004</code>. Round it first, pass a currency, or pass a decimal as text. Past 30 decimals the query fails with <code>NUMBER_TO_WORDS: reads 30 decimals at most</code>.</li><li>Zeros at the end of the decimals are not read: <code>2.0</code> is <code>\"two\"</code> and <code>\"1234.50\"</code> ends with <code>point five</code>.</li><li>An amount is rounded half away from zero, on the digits the number is written with: <code>1.005</code> in dollars is <code>\"one dollar and one cent\"</code>.</li><li>English is written without <code>and</code>: <code>101</code> is <code>\"one hundred one\"</code>. A year is read as any other number: <code>1999</code> is <code>\"one thousand nine hundred ninety-nine\"</code>.</li><li>English uses the short scale and French the long one: <code>1000000000000</code> is <code>\"one trillion\"</code> and <code>\"un billion\"</code>; 1,000,000,000 is <code>\"one billion\"</code> and <code>\"un milliard\"</code>.</li><li>French follows the traditional spelling: hyphens below one hundred only (<code>deux cent trente-quatre</code>), <code>et</code> in <code>vingt et un</code> and <code>soixante et onze</code>, and an <code>s</code> on <code>cents</code> and <code>quatre-vingts</code> only where they end the number or stand before <code>millions</code>, <code>milliards</code> or the currency (<code>deux cents</code>, <code>deux cent un</code>, <code>quatre-vingt mille</code>, <code>quatre-vingts millions</code>).</li><li>In French an amount below 2 is in the singular (<code>zéro euro</code>, <code>un euro et cinquante centimes</code>), the pound is feminine (<code>une livre sterling</code>, <code>vingt et une livres sterling</code>), and a round number of millions takes <code>de</code> (<code>un million d'euros</code>, <code>deux millions de dollars</code>). In English only exactly 1 is singular: <code>zero euros</code>, <code>one euro</code>.</li><li>The currency code is not case-sensitive. The language of the unit names comes from <code>locale</code>, not from the currency: <code>NUMBER_TO_WORDS(2.5, \"en\", \"CHF\")</code> is <code>\"two Swiss francs and fifty centimes\"</code>.</li><li>A locale or a currency it does not know fails: <code>NUMBER_TO_WORDS: unknown locale 'de' (known: en, fr, fr-BE, fr-CH)</code>, <code>NUMBER_TO_WORDS: unknown currency 'JPY' (known: EUR, USD, GBP, CHF, CAD)</code>.</li><li>Text that is not a decimal fails with <code>NUMBER_TO_WORDS: 'abc' is neither a number nor a decimal (like \"19.90\")</code>. So does an empty text, a number with a thousands separator (<code>\"1,234\"</code>) and a decimal of more than 28 significant digits. An exponent (<code>\"1e3\"</code>) and spaces around the number are accepted.</li><li>A boolean, an array or an object fails with <code>NUMBER_TO_WORDS: the first argument must be a number or a decimal as text, not bool</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A number in words",
+   "text_html": "",
+   "query": "RETURN NUMBER_TO_WORDS(1234)",
+   "bind": [],
+   "result": "\"one thousand two hundred thirty-four\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "French, as France, Belgium and Switzerland count",
+   "text_html": "",
+   "query": "FOR n IN [71, 80, 91]\n  RETURN {\n    n,\n    fr: NUMBER_TO_WORDS(n, \"fr\"),\n    be: NUMBER_TO_WORDS(n, \"fr-BE\"),\n    ch: NUMBER_TO_WORDS(n, \"fr-CH\")\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"be\": \"septante et un\",\n    \"ch\": \"septante et un\",\n    \"fr\": \"soixante et onze\",\n    \"n\": 71\n  },\n  {\"be\": \"quatre-vingts\", \"ch\": \"huitante\", \"fr\": \"quatre-vingts\", \"n\": 80},\n  {\n    \"be\": \"nonante et un\",\n    \"ch\": \"nonante et un\",\n    \"fr\": \"quatre-vingt-onze\",\n    \"n\": 91\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An amount with its currency",
+   "text_html": "<p>The second amount is a decimal written as text. French writes one pound in the feminine, and puts <code>d'</code> between a round number of millions and the unit.</p>",
+   "query": "RETURN [\n  NUMBER_TO_WORDS(1250.5, \"fr\", \"EUR\"),\n  NUMBER_TO_WORDS(\"1250.50\", \"en\", \"USD\"),\n  NUMBER_TO_WORDS(1, \"fr\", \"GBP\"),\n  NUMBER_TO_WORDS(2000000, \"fr\", \"EUR\")\n]",
+   "bind": [],
+   "result": "[\n  \"mille deux cent cinquante euros et cinquante centimes\",\n  \"one thousand two hundred fifty dollars and fifty cents\",\n  \"une livre sterling\",\n  \"deux millions d'euros\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The total of an order, as an invoice writes it",
+   "text_html": "<p><code>amount</code> holds the total as a decimal in text, so no float comes between the stored digits and the words.</p>",
+   "query": "FOR o IN orders\n  SORT o.total DESC\n  LIMIT 3\n  RETURN { order: o._key, amount: o.amount, in_words: NUMBER_TO_WORDS(o.amount, \"en\", \"EUR\") }",
+   "bind": [],
+   "result": "[\n  {\n    \"amount\": \"47.60\",\n    \"in_words\": \"forty-seven euros and sixty cents\",\n    \"order\": \"o5\"\n  },\n  {\n    \"amount\": \"32.30\",\n    \"in_words\": \"thirty-two euros and thirty cents\",\n    \"order\": \"o1\"\n  },\n  {\n    \"amount\": \"25.80\",\n    \"in_words\": \"twenty-five euros and eighty cents\",\n    \"order\": \"o7\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Decimals, a negative number, and a float that needs rounding",
+   "text_html": "<p>English reads the decimals one digit at a time; French reads up to three of them as a number. The sum <code>0.1 + 0.2</code> is the float <code>0.30000000000000004</code>, and every one of its digits is read until it is rounded.</p>",
+   "query": "RETURN [\n  NUMBER_TO_WORDS(3.14),\n  NUMBER_TO_WORDS(3.14, \"fr\"),\n  NUMBER_TO_WORDS(-12.5),\n  NUMBER_TO_WORDS(0.1 + 0.2),\n  NUMBER_TO_WORDS(ROUND(0.1 + 0.2, 2))\n]",
+   "bind": [],
+   "result": "[\n  \"three point one four\",\n  \"trois virgule quatorze\",\n  \"minus twelve point five\",\n  \"zero point three zero zero zero zero zero zero zero zero zero zero zero zero zero zero zero four\",\n  \"zero point three\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A locale it does not know",
+   "text_html": "",
+   "query": "RETURN NUMBER_TO_WORDS(1250, \"de\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: NUMBER_TO_WORDS: unknown locale 'de' (known: en, fr, fr-BE, fr-CH)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "NUMBER_FORMAT",
+   "href": "/docs/sdbql/functions/number_format",
+   "summary": "Writes a number as display text, with thousands grouped and a fixed number of decimals.",
+   "summary_html": "Writes a number as display text, with thousands grouped and a fixed number of decimals."
+  },
+  {
+   "name": "DEC_FORMAT",
+   "href": "/docs/sdbql/functions/dec_format",
+   "summary": "Writes a decimal kept as text for display: rounded to a number of decimals, with thousands grouped.",
+   "summary_html": "Writes a decimal kept as text for display: rounded to a number of decimals, with thousands grouped."
+  },
+  {
+   "name": "FORMAT",
+   "href": "/docs/sdbql/functions/format",
+   "summary": "Builds a text from a template, replacing each % conversion with one of the values that follow, as printf does.",
+   "summary_html": "Builds a text from a template, replacing each <code>%</code> conversion with one of the values that follow, as <code>printf</code> does."
+  },
+  {
+   "name": "ROUND",
+   "href": "/docs/sdbql/functions/round",
+   "summary": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode.",
+   "summary_html": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode."
+  },
+  {
+   "name": "DEC_ROUND",
+   "href": "/docs/sdbql/functions/dec_round",
+   "summary": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given.",
+   "summary_html": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given."
+  }
+ ],
+ "prev": {
+  "name": "NUMBER_FORMAT",
+  "href": "/docs/sdbql/functions/number_format"
+ },
+ "next": {
+  "name": "PAD_LEFT",
+  "href": "/docs/sdbql/functions/pad_left"
+ }
+}

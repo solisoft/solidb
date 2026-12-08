@@ -1,0 +1,117 @@
+name = "JACCARD"
+category = "matching"
+signature = "JACCARD(array1, array2)"
+summary = "Returns how much two arrays overlap as sets, from 0 to 1: the values in both, divided by the values in either."
+since = "1.2.1"
+see_also = ["INTERSECTION", "UNION_DISTINCT", "MINHASH", "SIMILARITY", "TOKENS"]
+
+description = '''
+Reads both arrays as sets, so duplicates and order do not count, and returns the Jaccard index: the number of distinct values found in both arrays, divided by the number of distinct values found in at least one. `1` means the same values, `0` means none in common. Higher is closer.
+
+Use it on what is already a list: tags, the products of a basket, the members of a group. To compare two texts word by word, split them first with [[TOKENS]] or [[SPLIT]]; [[SIMILARITY]] does the same computation on the three-character sequences of two strings.
+
+The answer is exact and reads every value of both arrays. To compare many large sets with each other, [[MINHASH]] gives each set a small signature from which the same index can be estimated.
+'''
+
+notes = '''
+- `null` for either argument gives `null`. In a comparison such as `score > 0`, that `null` is not greater than 0, so the row is filtered out.
+- An argument that is neither an array nor `null` fails: `JACCARD: first argument must be an array`.
+- Two empty arrays score `1`; an empty array against a non-empty one scores `0`.
+- Values are compared as values: `1` and `1.0` are the same, `1` and `"1"` are not, and `"VIP"` differs from `"vip"`. Objects are equal whatever the order of their keys; arrays must hold the same values in the same order.
+- Both arguments are required, and the order of the two does not change the answer.
+'''
+
+[[params]]
+name = "array1"
+type = "array"
+desc = "The first set of values. Duplicates count once."
+
+[[params]]
+name = "array2"
+type = "array"
+desc = "The set to compare it with."
+
+[returns]
+type = "number | null"
+desc = "The Jaccard index, from `0` to `1`. `null` when either argument is `null`."
+
+[[examples]]
+title = "Two values shared out of four"
+text = "`2` and `3` are in both arrays; `1`, `2`, `3` and `4` are in at least one."
+query = '''
+RETURN JACCARD([1, 2, 3], [2, 3, 4])
+'''
+result = '''
+0.5
+'''
+
+[[examples]]
+title = "How close each customer's tags are to a profile"
+text = "Dmitri has no tags and scores 0. Farid's `tags` field is `null`, and so is his score."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { customer: c._key, tags: c.tags, overlap: JACCARD(c.tags, ["vip", "newsletter"]) }
+'''
+result = '''
+[
+  {"customer": "ada", "overlap": 1.0, "tags": ["vip", "newsletter"]},
+  {"customer": "ben", "overlap": 0.5, "tags": ["newsletter"]},
+  {"customer": "chloe", "overlap": 0.5, "tags": ["vip"]},
+  {"customer": "dmitri", "overlap": 0.0, "tags": []},
+  {
+    "customer": "emma",
+    "overlap": 0.3333333333333333,
+    "tags": ["newsletter", "student"]
+  },
+  {"customer": "farid", "overlap": null, "tags": null}
+]
+'''
+
+[[examples]]
+title = "Customers who bought the same books"
+text = "Each customer's orders are gathered into one list of products, then every pair of customers is compared. Ada and Emma share two products out of the five they bought between them."
+query = '''
+LET baskets = (
+  FOR o IN orders
+    COLLECT customer = o.customer INTO lines = o.items[*].sku
+    RETURN { customer, skus: FLATTEN(lines) }
+)
+FOR a IN baskets
+  FOR b IN baskets
+    FILTER a.customer < b.customer
+    LET score = JACCARD(a.skus, b.skus)
+    FILTER score > 0
+    SORT score DESC, a.customer, b.customer
+    RETURN { a: a.customer, b: b.customer, score: ROUND(score, 2) }
+'''
+result = '''
+[
+  {"a": "ada", "b": "emma", "score": 0.4},
+  {"a": "ada", "b": "dmitri", "score": 0.2},
+  {"a": "ada", "b": "ben", "score": 0.14}
+]
+'''
+
+[[examples]]
+title = "Duplicates, types and empty arrays"
+text = "Repeated values count once. The number `1` and the text `\"1\"` are different values. Two empty arrays are identical; an empty one shares nothing with a non-empty one."
+query = '''
+RETURN [
+  JACCARD([1, 1, 2], [2, 1]),
+  JACCARD([1, "1"], [1]),
+  JACCARD([], []),
+  JACCARD([], [1])
+]
+'''
+result = '''
+[1.0, 0.5, 1.0, 0.0]
+'''
+
+[[examples]]
+title = "A string is not an array"
+text = "To compare the words of two texts, split them first, as in `JACCARD(TOKENS(a), TOKENS(b))`."
+query = '''
+RETURN JACCARD("vip newsletter", ["vip", "newsletter"])
+'''
+error = "Query execution error: JACCARD: first argument must be an array"

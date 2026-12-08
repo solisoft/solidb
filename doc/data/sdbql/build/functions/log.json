@@ -1,0 +1,131 @@
+{
+ "name": "LOG",
+ "slug": "log",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the natural logarithm of a positive number.",
+ "summary_html": "Returns the natural logarithm of a positive number.",
+ "signatures": [
+  {
+   "text": "LOG(number)",
+   "html": "<span class=\"sg-fn\">LOG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "LN"
+ ],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A number above zero."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The natural logarithm, as a float. Never <code>null</code>: <code>null</code>, zero and negative arguments are errors."
+ },
+ "description_html": "<p>Returns the logarithm of <code>number</code> in base e, as a float: the power e must be raised to in order to give <code>number</code>. <code>LOG(1)</code> is <code>0.0</code>, values below 1 give a negative result, and <a class=\"ref\" href=\"/docs/sdbql/functions/exp\"><code>EXP</code></a> undoes it.</p>\n<p><code>LOG</code> takes one argument and has no base parameter. For base 2 and base 10 use <a class=\"ref\" href=\"/docs/sdbql/functions/log2\"><code>LOG2</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/log10\"><code>LOG10</code></a>, which are exact on powers of their base. For any other base, divide two logarithms: <code>LOG(x) / LOG(base)</code>.</p>\n<p>In a query the logarithm compresses values that span several orders of magnitude, such as counts, prices or sizes, so that the largest ones do not drown the others in a score.</p>",
+ "notes_html": "<ul><li>Zero and negative numbers fail with <code>LOG: argument must be positive</code>. The message says <code>LOG</code> also when the function was called as <code>LN</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>LOG: argument must be a number</code>.</li><li>A count that can be zero needs <code>LOG(1 + n)</code>, as in the fourth example.</li><li>As in AQL and MySQL, <code>LOG(x)</code> is the natural logarithm. PostgreSQL's <code>LOG(x)</code> is base 10: that one is <a class=\"ref\" href=\"/docs/sdbql/functions/log10\"><code>LOG10</code></a> here.</li></ul>",
+ "examples": [
+  {
+   "title": "The natural logarithm",
+   "text_html": "",
+   "query": "RETURN [LOG(1), LOG(E()), LOG(10), LOG(0.5)]",
+   "bind": [],
+   "result": "[0.0, 1.0, 2.302585092994046, -0.6931471805599453]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "There is no base argument",
+   "text_html": "",
+   "query": "RETURN LOG(8, 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: LOG requires 1 argument(s)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another base: divide by the logarithm of the base",
+   "text_html": "<p>The division can miss a whole result by one digit. Round it, or use <a class=\"ref\" href=\"/docs/sdbql/functions/log2\"><code>LOG2</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/log10\"><code>LOG10</code></a> where they apply.</p>",
+   "query": "RETURN [LOG(125) / LOG(5), ROUND(LOG(125) / LOG(5), 9), LOG2(8), LOG10(1000)]",
+   "bind": [],
+   "result": "[3.0000000000000004, 3.0, 3.0, 3.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Dampen a stock count in a score",
+   "text_html": "<p>From 7 copies to 21 the weight grows by half, not threefold. Adding 1 keeps a stock of zero inside the domain.</p>",
+   "query": "FOR b IN books\n  SORT b.stock DESC\n  LIMIT 4\n  RETURN { title: b.title, stock: b.stock, weight: ROUND(LOG(1 + b.stock), 3) }",
+   "bind": [],
+   "result": "[\n  {\"stock\": 21, \"title\": \"The Hobbit\", \"weight\": 3.091},\n  {\"stock\": 14, \"title\": \"Dune\", \"weight\": 2.708},\n  {\"stock\": 9, \"title\": \"Sapiens\", \"weight\": 2.303},\n  {\"stock\": 7, \"title\": \"A Wizard of Earthsea\", \"weight\": 2.079}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A zero in the data fails the query",
+   "text_html": "<p>Two books of the sample are out of stock.</p>",
+   "query": "FOR b IN books\n  RETURN LOG(b.stock)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: LOG: argument must be positive",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LOG2",
+   "href": "/docs/sdbql/functions/log2",
+   "summary": "Returns the base-2 logarithm of a positive number.",
+   "summary_html": "Returns the base-2 logarithm of a positive number."
+  },
+  {
+   "name": "LOG10",
+   "href": "/docs/sdbql/functions/log10",
+   "summary": "Returns the base-10 logarithm of a positive number.",
+   "summary_html": "Returns the base-10 logarithm of a positive number."
+  },
+  {
+   "name": "EXP",
+   "href": "/docs/sdbql/functions/exp",
+   "summary": "Returns e raised to the power of a number.",
+   "summary_html": "Returns e raised to the power of a number."
+  },
+  {
+   "name": "E",
+   "href": "/docs/sdbql/functions/e",
+   "summary": "Returns Euler's number e, 2.718281828459045, the base of natural logarithms.",
+   "summary_html": "Returns Euler's number e, 2.718281828459045, the base of natural logarithms."
+  }
+ ],
+ "prev": {
+  "name": "LEAST",
+  "href": "/docs/sdbql/functions/least"
+ },
+ "next": {
+  "name": "LOG10",
+  "href": "/docs/sdbql/functions/log10"
+ }
+}

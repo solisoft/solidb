@@ -1,5 +1,66 @@
 # Changelog
 
+## [3.5.0](https://github.com/solisoft/solidb/compare/v3.4.0...v3.5.0) (2026-12-08)
+
+### Upgrading from 3.4
+
+- **Triggers need Admin**: a user or API key that creates, changes, deletes or toggles triggers over HTTP needs Admin on the database (Write was enough).
+- **SQL results that change because they were wrong**: the SQL layer is rewritten; comparisons leave nulls out, `LEFT JOIN` keeps rows without a match, `COUNT(col)` skips nulls, `SUM` of no row is `null`, and what cannot be translated faithfully is refused with its reason.
+- **SDBQL results that change**: `MIN`, `MAX`, `ABS` and `POW` as functions keep integers (`2`, not `2.0`); `COLLECT … ROLLUP` / `CUBE` over no row returns the grand total instead of no row.
+
+### Added
+
+- **45 SDBQL functions**, each with its page in the reference (`/docs/sdbql/functions`):
+  - **Statistics of two variables**: `CORR`, `COVAR_POP`, `COVAR_SAMP`, `REGR_SLOPE`, `REGR_INTERCEPT`, `REGR_R2`, as functions of two arrays (`CORR(ys, xs)`) and as `COLLECT AGGREGATE` functions of two expressions (`CORR(o.total, o.items)`), the dependent variable first as in SQL. A pair counts when both values are numbers; sums are exact, so a parallel scan gives the answer of one pass to the last digit.
+  - **Product analytics**: `FUNNEL(events, steps, window?, options?)` (how many actors reach each step, in order and in time) and `RETENTION(events, period, options)` (cohorts by day, week or month and how many come back).
+  - **Series**: `LTTB(series, n)` (downsampling that keeps the shape of a curve), `TIME_WEIGHTED_AVG(series, method?, end?)`, `ZSCORE(series, window?)`; their points' times may be milliseconds or dates written as text.
+  - **Geography**: `GEOHASH_ENCODE`, `GEOHASH_DECODE`, `GEO_CENTROID`, `GEO_BBOX`, `GEO_LENGTH`, `GEO_BEARING`.
+  - **Vectors and retrieval**: `TEXT_CHUNK(text, size, overlap?)` (pieces that end at a paragraph, a sentence or a word), `VECTOR_AVG` (a function and an aggregate), `MMR(candidates, query, k, lambda?, field?)` (relevant and varied results).
+  - **Graphs**: `CONNECTED_COMPONENTS`, `BETWEENNESS` (exact, or estimated from a `sample`), `CLOSENESS`, `TRIANGLE_COUNT` over an edge collection.
+  - **Calendar**: `CRON_NEXT(expression, from?, timezone?)`, `CRON_MATCHES(expression, date?, timezone?)` (in a timezone, `CRON_NEXT` is the next minute `CRON_MATCHES` accepts, across clock changes), and `HOLIDAYS(country, year, options?)` for FR (with Alsace-Moselle), BE, LU and DE, in the form `DATE_BUSINESS_DAYS` takes.
+  - **Text**: `JARO_WINKLER`, `SNAKE_CASE`, `CAMEL_CASE`, `KEBAB_CASE`, `STRIP_HTML`, `FORMAT` (printf-style), `REGEX_COUNT`, `NUMBER_TO_WORDS(number, locale?, currency?)` in English and French (`fr`, `fr-BE`, `fr-CH`), amounts included (`"mille deux cent cinquante euros et cinquante centimes"`).
+  - **Validators**: `IS_VAT(value, country?)` (EU, GB and XI formats, with the check digits of 22 countries), `IS_BIC`, `IS_NIR` (French social security number).
+  - **Arrays**: `CONTAINS_ANY`, `CONTAINS_ALL`, and the lambdas `TAKE_WHILE`, `DROP_WHILE`, `FIND_INDEX`.
+  - **Hashing**: `HMAC_SHA512(key, message)` and `BCRYPT_VERIFY(hash, password)`, to check passwords of accounts imported from a system that hashed with bcrypt (cost 14 at most; it shares the per-query budget and the concurrency cap of the Argon2 functions). New dependency: `bcrypt` 0.15, verification only.
+- **22 more SDBQL functions**, with their pages:
+  - **Shape of a distribution**: `MAD` (median absolute deviation), `SKEWNESS` and `KURTOSIS` (excess, as Excel's `SKEW` and `KURT`), functions of an array and `COLLECT AGGREGATE` functions; `WEIGHTED_AVG(values, weights)`, a function of two arrays and an aggregate of a pair (`WEIGHTED_AVG(o.price, o.qty)`), with exact sums.
+  - **A/B tests**: `PROPORTION_TEST(successes_a, trials_a, successes_b, trials_b, options?)` (two-proportion z-test) and `T_TEST(a, b, options?)` (Welch), each with its p-value, confidence interval of the difference and lift.
+  - **Forecast**: `FORECAST_LINEAR(series, at)`, the least-squares line of a series at a time or an array of times.
+  - **H3 cells** (`h3o` 0.11, new dependency): `H3_CELL(point, resolution)`, `H3_NEIGHBORS(cell, k?)`, `H3_BOUNDARY(cell)`, `H3_CENTER(cell)`.
+  - **Geometry**: `GEO_DESTINATION(start, distance, bearing)` and `GEO_SIMPLIFY(geometry, tolerance)` (Douglas-Peucker, in metres).
+  - **JSON Schema**: `JSON_SCHEMA_VALID(value, schema)` and `JSON_SCHEMA_ERRORS(value, schema)` (`[{path, message}]`, 100 at most), with `jsonschema` 0.45. A `$ref` may only point inside the schema: an outside URL or file is refused, never fetched; `pattern` runs on the linear-time regex engine; `format` (`email`, `date`, `uri`…) is checked.
+  - **Codes**: `IS_ISBN`, `IS_EAN` (EAN-8, UPC-A, EAN-13, GTIN-14), `IS_POSTCODE(text, country)` for 25 countries; `PARSE_USER_AGENT(text)` (browser, system, device, robot); `UUIDV5(namespace, name)`.
+  - **LLM**: `LLM(prompt, options?)` and `CLASSIFY(text, labels, options?)` call the provider `EXTRACT` uses (null when none answers); they are never folded at parse time nor served from the query cache, and neither is `EXTRACT` now.
+- **Dates and amounts in a language**: `DATE_FORMAT(date, format, timezone?, locale?)` writes `%A`, `%a`, `%B` and `%b` in French, German, Spanish, Italian, Dutch or Portuguese (`"vendredi 6 décembre 2024"`), `HUMAN_TIME(date, now?, locale?)` says `"il y a 5 minutes"`, and `NUMBER_FORMAT(number, decimals?, locale?, currency?)` places a currency as the locale does (`"1 234,50 €"`, `"€1,234.50"`).
+- **A Recipes page** in the SDBQL reference (`/docs/sdbql/recipes`): spikes in a series, a funnel, retrieval for RAG, the nearest stores, delivery zones, validation of imported rows, correlation and a gauge, each a recorded query on the sample data.
+
+### Changed
+
+- **Triggers need Admin** (card #1286). Creating, changing, deleting and toggling a trigger over HTTP (`POST/PUT/DELETE /_api/database/{db}/triggers…`, `…/toggle`) needs Admin on the database, as the driver's trigger commands already did. The queue runs a trigger's script as `_system` with the admin role and the changed document as its body: at Write, an editor who may not install a script could still have an installed one run as admin on a body of their choosing. Listing and reading triggers still need Read.
+- **The SQL layer (`POST /_api/database/{db}/sql`, `/_api/sql/translate`) is rewritten** on the `sqlparser` crate (0.64, new dependency), with a translator that follows SQL's meaning instead of its words:
+  - **Queries**: expressions and functions anywhere (`CASE`, `CAST`, `||`, `EXTRACT`, `SUBSTRING`, `COALESCE`, `->>`, `INTERVAL` arithmetic; any SDBQL function by its name), `DISTINCT`, subqueries (`IN`, `EXISTS`, scalar, in `FROM`), `WITH` (and `WITH RECURSIVE` at the top), `UNION` / `INTERSECT` / `EXCEPT`, `CROSS JOIN`, `JOIN … USING`, `RIGHT JOIN` and `FULL JOIN` anywhere in `FROM`, `DISTINCT ON`, `GROUP BY ROLLUP` / `CUBE` / `GROUPING SETS` (and MySQL's `WITH ROLLUP`) with `GROUPING()`, `VALUES`, `SELECT` without `FROM`, window functions, `ORDER BY` a position, an alias or an expression with `NULLS FIRST` / `LAST`, `OFFSET` alone, `FETCH FIRST`, aggregates with `DISTINCT`, `FILTER (WHERE …)` and `ORDER BY` (`STRING_AGG`, `ARRAY_AGG`), `GROUP BY` a position or an alias, `HAVING` an alias.
+  - **Writes**: `RETURNING`, `INSERT … SELECT`, `ON CONFLICT (cols) DO UPDATE SET … EXCLUDED.col` (an `UPSERT`) and `DO NOTHING`, `UPDATE … FROM`, `DELETE … USING`, nested columns (`address.city`), merged into their object.
+  - **Parameters**: `?`, `$1`, `:name` and `@name`; `bind_vars` is an object, or an array for `?` and `$n`.
+  - **Refused with a reason** instead of translated wrongly: a column of several tables written without its table, a column neither grouped nor aggregated, `NATURAL JOIN`, a `RIGHT` or `FULL JOIN` in the `FROM` of an `UPDATE` or a `DELETE`, several statements, DDL.
+- **`COLLECT … ROLLUP` and `CUBE` over no row return the grand total**, as SQL does: one row, every group variable `null` and its `GROUPING` bit 1, `COUNT()` and `WITH COUNT INTO` 0, the other aggregates their empty value (`SUM` 0, `ARRAY_AGG` and `INTO` `[]`). Through 3.4.0 they returned no row. SQL's `GROUP BY ROLLUP` / `CUBE` over no row now gives PostgreSQL's row (`COUNT(*)` 0, `SUM` null).
+
+### Fixed
+
+- **A sharded collection read whole, or inside a transaction, answered `[]`** (#1249). `FOR d IN <sharded> [LIMIT n] RETURN d` read the local, logical collection; a `/cursor` with `X-Transaction-ID` never read a sharded collection's shards. Both go through the shards now.
+- **Changefeeds and live queries see a remote shard's writes** (#1249): the node owning a shard sent a peer's cluster subscription a form the peer dropped. `SOLIDB_CORS_ALLOWED_ORIGINS=*:*` is the wildcard for WebSocket origins too (every browser socket was `403`).
+- **A changefeed opens with an API key's live-query token** (#1249): the key's subject was compared with its name and every such socket was refused (`401`).
+- **A circuit-broken node no longer drops the rest of an upsert batch** (#1252): the batch loop stopped at the skipped node, and every later shard of the batch, this node's own included, was dropped without a word.
+- **Shard copies and blob downloads between nodes** (#1252): a node's `_copy_shard` and the coordinator's blob download read their source without the internal-call header (`401`), so a commanded shard copy stayed empty; the "already in step" check of a copy read a route that does not exist, so every copy was a full one. A delete on a collection sharded by another field than `_key` was routed by `_key` ("not found").
+- **Driver commands** (#1252): `RevokeRole` revoked nothing, `ListColumnar` always answered `[]`, `GeoNear` with a radius and a limit could drop the nearest hit. The Rust `HttpClient` used routes that do not exist for most calls.
+- **A collection dropped before a shutdown no longer comes back at restart** (#1250); a time-series block's `MIN` / `MAX` of integers above 2^53 could answer a neighbour.
+- **A sliding stream window keeps what arrived at its start**: the buffer was cut at `now - size` after the window's end, so a sliding stream fed right after its creation emitted nothing.
+- **Lua scripts**: `time.year`, `time.month` and the rest of the `time` table were nil in every script (#1251); a REPL error carries its line again.
+- **SDBQL**: `a[*].order` read the field `sort` (#1248); `DEGREE_CENTRALITY` orders nodes of equal degree by node order.
+- **SQL results that were wrong**: parentheses in `WHERE` were dropped (`a AND (b OR c)` ran as `(a AND b) OR c`); `LEFT JOIN` dropped the rows without a match; a join on tables without an alias (`orders.user_id = users._key`) returned nothing; `COUNT(col)` counted nulls; `age < 18` matched documents without an age; `SELECT COUNT(*) FROM t` did not run; `INSERT INTO t VALUES (…), (…)` without columns inserted `{row: i}`. Comparisons now leave nulls out as SQL does, and `SUM` of no row is `null`.
+- **`MIN` and `MAX` as functions** (`MIN([5, 2, 8])`, `MIN(3, 7)`) return the value as given: `2`, not `2.0`, like the aggregates.
+- **`ABS` and `POW` keep integers**: `ABS(-5)` is `5` and `POW(2, 10)` is `1024`, no longer `5.0` and `1024.0`. A float stays a float (`ABS(-5.0)` is `5.0`), and an integer power past 2^53 is still the nearest float. `ABS` of an integer is now exact at any size.
+- **A window function in `SORT`** (`SORT ROW_NUMBER() OVER (ORDER BY u.name DESC)`) was ignored without an error and the rows kept their order. It is now computed as in a `LET` after the loops, and the rows are sorted by its value.
+
 ## [3.4.0](https://github.com/solisoft/solidb/compare/v3.3.0...v3.4.0) (2026-12-04)
 
 ### Upgrading from 3.3

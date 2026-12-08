@@ -1,0 +1,114 @@
+name = "NGRAM_SIMILARITY"
+category = "matching"
+signature = "NGRAM_SIMILARITY(input, target, ngramSize)"
+summary = "Returns the share of the n-grams of `target` that are found, in the same order, in `input`."
+see_also = ["NGRAM_POSITIONAL_SIMILARITY", "NGRAM_MATCH", "SIMILARITY", "LEVENSHTEIN", "LOWER"]
+
+description = '''
+Cuts both strings into n-grams, the runs of `ngramSize` characters in a row, finds the longest series of n-grams that appears in both in the same order, and divides its length by the number of n-grams of `target`. The score goes from `0` to `1`. Higher is closer.
+
+The two arguments do not play the same part. `1` means every n-gram of `target` is in `input`, in order, even when `input` is much longer: the function answers "does this text hold something like that term". Put the stored text first and the search term second; swapped, the score is another number.
+
+Nothing is normalised: case, accents, punctuation and spaces all count, so apply [[LOWER]] and [[UNACCENT]] yourself. A larger `ngramSize` is stricter, because one wrong letter spoils that many n-grams: 2 suits words and names, 3 suits sentences. [[NGRAM_POSITIONAL_SIMILARITY]] forgives a wrong letter inside an n-gram and treats both strings alike; [[SIMILARITY]] ignores order, case and punctuation and always uses trigrams. This is the score of AQL's function of the same name.
+'''
+
+notes = '''
+- `null` for any of the three arguments gives `null`.
+- `input` or `target` that is not a string is an error: `NGRAM_SIMILARITY: argument 1 must be a string`.
+- `ngramSize` is required and must be a number of 1 or more. A fraction is cut to its whole part. `0`, a negative number or a string fails with `ngramSize must be a positive integer`.
+- A string shorter than `ngramSize` is taken as one n-gram: `NGRAM_SIMILARITY("abc", "abc", 5)` is `1`.
+- Two empty strings score `1`; an empty string against a non-empty one scores `0`.
+- Inputs longer than 4096 characters are not compared: the answer is `1` when the two strings are identical and `0` otherwise.
+- The work grows with the product of the two lengths, and no index serves it.
+- Written directly in a [[filter]], an error is not reported: the row is dropped.
+'''
+
+[[params]]
+name = "input"
+type = "string"
+desc = "The text to look in, usually a field of the document."
+
+[[params]]
+name = "target"
+type = "string"
+desc = "The text to look for. The score is a share of its n-grams."
+
+[[params]]
+name = "ngramSize"
+type = "number"
+desc = "How many characters an n-gram has: `2` for bigrams, `3` for trigrams. At least 1."
+
+[returns]
+type = "number | null"
+desc = "A score from `0` to `1`. `null` when any argument is `null`."
+
+[[examples]]
+title = "One letter too many"
+text = "`quick foxx` has nine bigrams, and eight of them are in `quick fox`."
+query = '''
+RETURN NGRAM_SIMILARITY("quick fox", "quick foxx", 2)
+'''
+result = '''
+0.8888888888888888
+'''
+
+[[examples]]
+title = "Find a book from a misspelled word of its title"
+text = "The title is lower-cased first: without [[LOWER]], the capital `F` of `Foundation` would cost a bigram."
+query = '''
+FOR b IN books
+  LET score = NGRAM_SIMILARITY(LOWER(b.title), "fundation", 2)
+  FILTER score >= 0.5
+  SORT score DESC
+  RETURN { title: b.title, score }
+'''
+result = '''
+[
+  {"score": 0.875, "title": "Foundation"}
+]
+'''
+
+[[examples]]
+title = "The order of the arguments matters"
+text = "All four trigrams of `wizard` are in the title, so the first score is 1. Only four of the title's eighteen trigrams are in `wizard`."
+query = '''
+RETURN [
+  NGRAM_SIMILARITY("a wizard of earthsea", "wizard", 3),
+  NGRAM_SIMILARITY("wizard", "a wizard of earthsea", 3)
+]
+'''
+result = '''
+[1.0, 0.2222222222222222]
+'''
+
+[[examples]]
+title = "A larger n-gram is stricter"
+text = "The stored name against the same name typed without its two accents. Each wrong letter spoils as many n-grams as their size."
+query = '''
+FOR n IN 1..4
+  RETURN { n, score: ROUND(NGRAM_SIMILARITY("Chloé Lefèvre", "Chloe Lefevre", n), 2) }
+'''
+result = '''
+[
+  {"n": 1, "score": 0.85},
+  {"n": 2, "score": 0.67},
+  {"n": 3, "score": 0.45},
+  {"n": 4, "score": 0.2}
+]
+'''
+
+[[examples]]
+title = "A null field gives null"
+text = "The two customers of Paris: one address holds `example.com` whole, and Farid has no email."
+query = '''
+FOR c IN customers
+  FILTER c.city == "Paris"
+  SORT c._key
+  RETURN { customer: c._key, score: NGRAM_SIMILARITY(c.email, "example.com", 3) }
+'''
+result = '''
+[
+  {"customer": "chloe", "score": 1.0},
+  {"customer": "farid", "score": null}
+]
+'''

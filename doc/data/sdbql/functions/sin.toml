@@ -1,0 +1,82 @@
+name = "SIN"
+category = "numeric"
+signature = "SIN(angle)"
+summary = "Returns the sine of an angle given in radians."
+see_also = ["COS", "TAN", "ASIN", "RADIANS", "PI"]
+
+description = '''
+Returns the sine of `angle`, a float between -1 and 1. The angle is in radians: a quarter turn is `PI() / 2`, not `90`. Wrap an angle in degrees in [[RADIANS]].
+
+Outside geometry, the sine and the cosine of `2 * PI() * position / period` turn a value that wraps around, such as an hour of the day or a month, into two numbers on which the end of a cycle sits next to its start.
+'''
+
+notes = '''
+- An angle in degrees passed as is gives a valid but wrong answer, not an error: `SIN(90)` is `0.8939966636005579`.
+- π has no exact float, so results that should be zero come out as tiny numbers: `SIN(PI())` is `1.2246467991473532e-16`. Round before comparing with `0`.
+- `null`, text, booleans, arrays and objects fail with `SIN: argument must be a number`.
+- Any finite angle is accepted, however large.
+'''
+
+[[params]]
+name = "angle"
+type = "number"
+desc = "The angle, in radians."
+
+[returns]
+type = "number"
+desc = "The sine, a float between -1 and 1. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Sines of zero, a quarter turn and 30 degrees"
+query = '''
+RETURN [SIN(0), SIN(PI() / 2), SIN(PI() / 6)]
+'''
+result = '''
+[0.0, 1.0, 0.49999999999999994]
+'''
+
+[[examples]]
+title = "Degrees must be converted first"
+query = '''
+RETURN [SIN(90), SIN(RADIANS(90))]
+'''
+result = '''
+[0.8939966636005579, 1.0]
+'''
+
+[[examples]]
+title = "The hour of the day as a point on a circle"
+text = "With the sine and the cosine of the hour, 23:00 and 00:00 are neighbours, which the plain numbers 23 and 0 are not. Here for the hours of the Paris footfall readings."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "paris"
+  SORT f.ts
+  LET hour = DATE_HOUR(f.ts)
+  RETURN { hour, sin: ROUND(SIN(2 * PI() * hour / 24), 3), cos: ROUND(COS(2 * PI() * hour / 24), 3) }
+'''
+result = '''
+[
+  {"cos": -0.707, "hour": 9, "sin": 0.707},
+  {"cos": -0.866, "hour": 10, "sin": 0.5},
+  {"cos": -0.966, "hour": 11, "sin": 0.259},
+  {"cos": -1.0, "hour": 12, "sin": 0.0},
+  {"cos": -0.966, "hour": 13, "sin": -0.259},
+  {"cos": -0.866, "hour": 14, "sin": -0.5}
+]
+'''
+
+[[examples]]
+title = "The sine of π is not exactly zero"
+query = '''
+RETURN [SIN(PI()), ROUND(SIN(PI()), 12)]
+'''
+result = '''
+[1.2246467991473532e-16, 0.0]
+'''
+
+[[examples]]
+title = "A null fails the query"
+query = '''
+RETURN SIN(null)
+'''
+error = "Query execution error: SIN: argument must be a number"

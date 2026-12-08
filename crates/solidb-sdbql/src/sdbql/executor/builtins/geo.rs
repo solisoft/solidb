@@ -19,6 +19,9 @@ use crate::error::{DbError, DbResult};
 use crate::storage::{distance_meters, GeoPoint};
 use serde_json::Value;
 
+mod h3;
+mod more;
+
 /// `(lon, lat)`
 type Pt = (f64, f64);
 /// A ring without its closing duplicate vertex.
@@ -226,7 +229,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             let g = geometry_arg("GEO_AREA", &args[0])?;
             Ok(Some(meters(geo_area(&g, radius))))
         }
-        _ => Ok(None),
+        _ => more::evaluate(name, args),
     }
 }
 

@@ -1,0 +1,82 @@
+<%# Every SDBQL function, by category. `reference` is data/sdbql/build/index.json. %>
+<article class="ref ref-index">
+  <nav class="ref-crumb" aria-label="Breadcrumb">
+    <a href="/docs/sdbql">SDBQL</a><span class="sep" aria-hidden="true">/</span><span>Functions</span>
+  </nav>
+
+  <header class="ref-head">
+    <h1>Functions</h1>
+    <p class="ref-lede"><%= reference["functions"] %> functions, each on a page of its own with its parameters,
+      what it returns, and examples whose results were recorded from a running server.</p>
+  </header>
+
+  <div class="ref-filter">
+    <label for="ref-filter-input">Find a function</label>
+    <input id="ref-filter-input" type="search" autocomplete="off" spellcheck="false"
+           placeholder="A name, or what it does: pad, percentile, distance…">
+    <p class="ref-filter-count" id="ref-filter-count" aria-live="polite"></p>
+  </div>
+
+  <nav class="ref-jump" aria-label="Categories">
+    <% for group in reference["categories"] %>
+      <% if group["count"] > 0 %>
+        <a href="#<%= group["slug"] %>"><%= group["title"] %> <span><%= group["count"] %></span></a>
+      <% end %>
+    <% end %>
+  </nav>
+
+  <% for group in reference["categories"] %>
+    <% if group["count"] > 0 %>
+      <section class="ref-cat" data-ref-cat>
+        <h2 id="<%= group["slug"] %>"><a href="<%= group["href"] %>"><%= group["title"] %></a></h2>
+        <p class="ref-cat-sum"><%- group["summary_html"] %></p>
+        <ul class="ref-list">
+          <% for entry in group["functions"] %>
+            <li id="fn-<%= entry["name"] %>" data-ref-row data-terms="<%= sdbql_terms(entry) %>">
+              <a href="<%= entry["href"] %>"><span class="rn"><%= entry["name"] %></span><span class="rs"><%- entry["summary_html"] %></span></a>
+            </li>
+          <% end %>
+        </ul>
+      </section>
+    <% end %>
+  <% end %>
+
+  <p class="ref-empty" id="ref-empty" hidden>No function matches. Try another word, or search every page with the palette above.</p>
+</article>
+
+<script>
+  // Narrow the list as you type: a row stays when its name, its aliases or
+  // its summary holds every word typed. A category with no row left is hidden.
+  (function () {
+    var input = document.getElementById("ref-filter-input");
+    if (!input) return;
+    var rows = Array.prototype.slice.call(document.querySelectorAll("[data-ref-row]"));
+    var groups = Array.prototype.slice.call(document.querySelectorAll("[data-ref-cat]"));
+    var count = document.getElementById("ref-filter-count");
+    var empty = document.getElementById("ref-empty");
+    var jump = document.querySelector(".ref-jump");
+    function apply() {
+      var words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+      var shown = 0;
+      rows.forEach(function (row) {
+        var terms = row.getAttribute("data-terms");
+        var keep = words.every(function (word) { return terms.indexOf(word) !== -1; });
+        row.hidden = !keep;
+        if (keep) shown++;
+      });
+      groups.forEach(function (group) {
+        group.hidden = !group.querySelector("[data-ref-row]:not([hidden])");
+      });
+      if (jump) jump.hidden = words.length > 0;
+      empty.hidden = shown > 0;
+      count.textContent = words.length ? shown + (shown === 1 ? " function" : " functions") : "";
+    }
+    input.addEventListener("input", apply);
+    if (location.hash.indexOf("#q=") === 0) {
+      input.value = decodeURIComponent(location.hash.slice(3));
+    }
+    apply();
+  })();
+</script>
+
+<%- partial("sdbql/moved_anchors", { "old_anchors": old_anchors, "functions": true }) %>

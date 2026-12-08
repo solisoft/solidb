@@ -1,0 +1,150 @@
+{
+ "name": "BIT_AND",
+ "slug": "bit_and",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns the bits set in both of two integers, or in every integer of a group.",
+ "summary_html": "Returns the bits set in both of two integers, or in every integer of a group.",
+ "signatures": [
+  {
+   "text": "BIT_AND(a, b)",
+   "html": "<span class=\"sg-fn\">BIT_AND</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "BIT_AND(value)",
+   "html": "<span class=\"sg-fn\">BIT_AND</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An integer."
+  },
+  {
+   "name": "b",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A second integer, often a mask."
+  },
+  {
+   "name": "value",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "In the aggregate form, an expression evaluated on each row of the group, such as <code>s.perms</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "An integer holding the bits common to all operands. <code>null</code> as described in the notes."
+ },
+ "description_html": "<p>Combines integers bit by bit: a bit of the result is 1 only where it is 1 in every operand. <code>BIT_AND(12, 10)</code> is <code>8</code>, because 1100 and 1010 share the bit worth 8 and nothing else.</p>\n<p>Integers are 64 bits wide and signed, so a negative number has its high bits set: <code>BIT_AND(-1, 255)</code> is <code>255</code>.</p>\n<p><code>BIT_AND</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>BIT_AND(a, b)</code>, with exactly two integers.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE shared = BIT_AND(s.perms)</code> combines the expression over the rows of each group, and so keeps the bits that every row has. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>\n<p>Its everyday use is flags packed into one number: <code>BIT_AND(perms, 4) != 0</code> tells whether the flag worth 4 is set, and a mask keeps some bits and drops the others.</p>",
+ "notes_html": "<ul><li>The function returns <code>null</code> when either argument is <code>null</code>.</li><li>The aggregate skips <code>null</code> rows. A group with no integer at all gives <code>null</code>.</li><li>The function fails on a fraction or on text: <code>BIT_AND: arguments must be integers</code>. The aggregate does not fail: one row holding a fraction, text or a boolean makes the result of its group <code>null</code>.</li><li>A float with no fractional part, such as <code>6.0</code>, is read as the integer in both forms.</li><li>The function takes two arguments, no more: <code>BIT_AND(a, b, c)</code> fails with <code>BIT_AND requires 2 arguments</code>. Nest the calls, or fold an array with <code>REDUCE(masks, (acc, m) -&gt; BIT_AND(acc, m), -1)</code>.</li><li>The result of a flag test is the number, <code>0</code> or the mask, not a boolean. Compare it with <code>0</code>.</li><li>There is no window form: <code>BIT_AND(x) OVER (…)</code> fails with <code>Unknown window function: BIT_AND</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The bits two numbers share",
+   "text_html": "<p>12 is 1100 in binary and 10 is 1010. Only the bit worth 8 is set in both.</p>",
+   "query": "RETURN BIT_AND(12, 10)",
+   "bind": [],
+   "result": "8",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Test a permission flag",
+   "text_html": "<p>Permissions kept as one number: 1 to read, 2 to write, 4 to administer. Chloé's <code>1</code> has no write bit.</p>",
+   "query": "LET staff = [\n  { name: \"Ada\", perms: 7 },\n  { name: \"Ben\", perms: 3 },\n  { name: \"Chloé\", perms: 1 }\n]\nFOR s IN staff\n  RETURN { name: s.name, can_write: BIT_AND(s.perms, 2) != 0 }",
+   "bind": [],
+   "result": "[\n  {\"can_write\": true, \"name\": \"Ada\"},\n  {\"can_write\": true, \"name\": \"Ben\"},\n  {\"can_write\": false, \"name\": \"Chloé\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "As an aggregate: the permissions a whole team shares",
+   "text_html": "",
+   "query": "LET staff = [\n  { team: \"sales\", name: \"Ada\", perms: 7 },\n  { team: \"sales\", name: \"Ben\", perms: 3 },\n  { team: \"support\", name: \"Chloé\", perms: 1 },\n  { team: \"support\", name: \"Dmitri\", perms: 5 }\n]\nFOR s IN staff\n  COLLECT team = s.team AGGREGATE shared = BIT_AND(s.perms)\n  RETURN { team, shared }",
+   "bind": [],
+   "result": "[\n  {\"shared\": 3, \"team\": \"sales\"},\n  {\"shared\": 1, \"team\": \"support\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Null, a negative number, and a float that is whole",
+   "text_html": "",
+   "query": "RETURN [BIT_AND(12, null), BIT_AND(-1, 255), BIT_AND(6.0, 3)]",
+   "bind": [],
+   "result": "[null, 255, 2]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The aggregate skips null and gives up on anything else",
+   "text_html": "<p>Group <code>a</code> holds a <code>null</code>, which is skipped. Group <code>b</code> holds text: its result is <code>null</code>, without an error. Group <code>c</code> has nothing to combine.</p>",
+   "query": "LET rows = [\n  { g: \"a\", n: 6 }, { g: \"a\", n: null }, { g: \"a\", n: 3 },\n  { g: \"b\", n: 6 }, { g: \"b\", n: \"x\" },\n  { g: \"c\", n: null }\n]\nFOR r IN rows\n  COLLECT g = r.g AGGREGATE bits = BIT_AND(r.n)\n  RETURN { g, bits }",
+   "bind": [],
+   "result": "[\n  {\"bits\": 2, \"g\": \"a\"},\n  {\"bits\": null, \"g\": \"b\"},\n  {\"bits\": null, \"g\": \"c\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BIT_OR",
+   "href": "/docs/sdbql/functions/bit_or",
+   "summary": "Returns the bits set in either of two integers, or in any integer of a group.",
+   "summary_html": "Returns the bits set in either of two integers, or in any integer of a group."
+  },
+  {
+   "name": "BIT_XOR",
+   "href": "/docs/sdbql/functions/bit_xor",
+   "summary": "Returns the bits set in exactly one of two integers, or in an odd number of the integers of a group.",
+   "summary_html": "Returns the bits set in exactly one of two integers, or in an odd number of the integers of a group."
+  },
+  {
+   "name": "BIT_NOT",
+   "href": "/docs/sdbql/functions/bit_not",
+   "summary": "Flips every bit of an integer.",
+   "summary_html": "Flips every bit of an integer."
+  },
+  {
+   "name": "BIT_SHIFT_RIGHT",
+   "href": "/docs/sdbql/functions/bit_shift_right",
+   "summary": "Moves the bits of an integer to the right, which divides it by a power of two and rounds down.",
+   "summary_html": "Moves the bits of an integer to the right, which divides it by a power of two and rounds down."
+  },
+  {
+   "name": "BOOL_AND",
+   "href": "/docs/sdbql/functions/bool_and",
+   "summary": "Tells whether expr is truthy on every row of a group where it is not null.",
+   "summary_html": "Tells whether <code>expr</code> is truthy on every row of a group where it is not null."
+  }
+ ],
+ "prev": {
+  "name": "ATAN2",
+  "href": "/docs/sdbql/functions/atan2"
+ },
+ "next": {
+  "name": "BIT_NOT",
+  "href": "/docs/sdbql/functions/bit_not"
+ }
+}

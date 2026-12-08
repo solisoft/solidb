@@ -1,0 +1,135 @@
+{
+ "name": "FLOOR",
+ "slug": "floor",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Rounds a number down to the previous whole number, returned as a float.",
+ "summary_html": "Rounds a number down to the previous whole number, returned as a float.",
+ "signatures": [
+  {
+   "text": "FLOOR(number)",
+   "html": "<span class=\"sg-fn\">FLOOR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to round down."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "A whole number, as a float. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns the largest whole number that is not above <code>number</code>. Down means towards negative infinity: <code>FLOOR(4.8)</code> is <code>4.0</code> and <code>FLOOR(-4.8)</code> is <code>-5.0</code>, where <a class=\"ref\" href=\"/docs/sdbql/functions/trunc\"><code>TRUNC</code></a> gives <code>-4.0</code>. The result is a float, also when the input is already a whole number.</p>\n<p>Its main use in a query is bucketing: <code>FLOOR(x / size) * size</code> gives the start of the bucket a value falls in, which is what a <a href=\"/docs/sdbql/collect\">COLLECT</a> needs to group ages by decade, amounts by band or timestamps by hour.</p>",
+ "notes_html": "<ul><li>There is no argument for decimals. To round down at a given decimal, use <code>ROUND(x, 2, \"floor\")</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>FLOOR: argument must be a number</code>. A missing attribute is <code>null</code>, so it fails too.</li><li>The float result works where an integer is expected: <code>[10, 20, 30][FLOOR(1.5)]</code> is <code>20</code>, <code>FLOOR(2.9) == 2</code> is true, and <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> writes <code>\"2\"</code>.</li><li>A float carries its rounding error into the result: <code>4.35 * 100</code> is <code>434.99999999999994</code>, so its floor is <code>434.0</code>. Use <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> when you mean the nearest whole number.</li><li>The value goes through a 64-bit float: an integer past 2^53 comes back rounded to the nearest float.</li><li>For dates, <a class=\"ref\" href=\"/docs/sdbql/functions/time_bucket\"><code>TIME_BUCKET</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/date_trunc\"><code>DATE_TRUNC</code></a> bucket by calendar units, which <code>FLOOR</code> on a timestamp cannot do.</li></ul>",
+ "examples": [
+  {
+   "title": "Round down, which below zero is not cutting the decimals",
+   "text_html": "",
+   "query": "RETURN [FLOOR(4.8), FLOOR(-4.8), TRUNC(-4.8)]",
+   "bind": [],
+   "result": "[4.0, -5.0, -4.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers per decade of age",
+   "text_html": "<p>Dividing, flooring and multiplying back gives the lower bound of each band, used here as the group key.</p>",
+   "query": "FOR c IN customers\n  COLLECT decade = FLOOR(c.age / 10) * 10 WITH COUNT INTO customers_count\n  SORT decade\n  RETURN { decade, customers: customers_count }",
+   "bind": [],
+   "result": "[\n  {\"customers\": 2, \"decade\": 20.0},\n  {\"customers\": 2, \"decade\": 30.0},\n  {\"customers\": 1, \"decade\": 40.0},\n  {\"customers\": 1, \"decade\": 50.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Events per hour, from a timestamp in milliseconds",
+   "text_html": "",
+   "query": "FOR e IN events\n  COLLECT hour = FLOOR(e.ts / 3600000) * 3600000 WITH COUNT INTO n\n  SORT hour\n  RETURN { from: DATE_ISO8601(hour), events: n }",
+   "bind": [],
+   "result": "[\n  {\"events\": 7, \"from\": \"2024-12-06T10:00:00.000Z\"},\n  {\"events\": 1, \"from\": \"2024-12-06T11:00:00.000Z\"},\n  {\"events\": 2, \"from\": \"2024-12-06T12:00:00.000Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "Cents from a price: the float trap",
+   "text_html": "<p>4.35 has no exact binary form, and the product lands a hair under 435.</p>",
+   "query": "RETURN [4.35 * 100, FLOOR(4.35 * 100), ROUND(4.35 * 100)]",
+   "bind": [],
+   "result": "[434.99999999999994, 434.0, 435.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null fails the query",
+   "text_html": "",
+   "query": "RETURN FLOOR(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FLOOR: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CEIL",
+   "href": "/docs/sdbql/functions/ceil",
+   "summary": "Rounds a number up to the next whole number, returned as a float.",
+   "summary_html": "Rounds a number up to the next whole number, returned as a float."
+  },
+  {
+   "name": "ROUND",
+   "href": "/docs/sdbql/functions/round",
+   "summary": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode.",
+   "summary_html": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode."
+  },
+  {
+   "name": "TRUNC",
+   "href": "/docs/sdbql/functions/trunc",
+   "summary": "Drops the fractional part of a number, rounding towards zero, and returns a float.",
+   "summary_html": "Drops the fractional part of a number, rounding towards zero, and returns a float."
+  },
+  {
+   "name": "MOD",
+   "href": "/docs/sdbql/functions/mod",
+   "summary": "Returns the remainder of dividing one number by another, as a float.",
+   "summary_html": "Returns the remainder of dividing one number by another, as a float."
+  },
+  {
+   "name": "WIDTH_BUCKET",
+   "href": "/docs/sdbql/functions/width_bucket",
+   "summary": "Returns the number of the bucket a value falls in, among count equal buckets from low to high.",
+   "summary_html": "Returns the number of the bucket a value falls in, among <code>count</code> equal buckets from <code>low</code> to <code>high</code>."
+  }
+ ],
+ "prev": {
+  "name": "EXP2",
+  "href": "/docs/sdbql/functions/exp2"
+ },
+ "next": {
+  "name": "GCD",
+  "href": "/docs/sdbql/functions/gcd"
+ }
+}

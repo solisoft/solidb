@@ -664,6 +664,15 @@ const DB_EXCEPTIONS: &[(&str, &str, Level)] = &[
         Level::Admin,
     ),
     ("POST", "/_api/database/{db}/services", Level::Admin),
+    // A trigger runs its script as `_system`/admin (card #1286).
+    ("POST", "/_api/database/{db}/triggers", Level::Admin),
+    ("PUT", "/_api/database/{db}/triggers/{id}", Level::Admin),
+    ("DELETE", "/_api/database/{db}/triggers/{id}", Level::Admin),
+    (
+        "POST",
+        "/_api/database/{db}/triggers/{id}/toggle",
+        Level::Admin,
+    ),
     ("DELETE", "/_api/database/{db}/services/{key}", Level::Admin),
     ("PUT", "/_api/database/{db}/services/{key}", Level::Admin),
     ("POST", "/_api/database/{db}/sql", Level::Read),

@@ -1,0 +1,129 @@
+name = "DATE_TRUNC"
+category = "date"
+signature = "DATE_TRUNC(date, unit, timezone?)"
+summary = "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+see_also = ["DATE_END_OF", "DATE_ROUND", "TIME_BUCKET", "DATE_SERIES", "DATE_FORMAT"]
+
+description = '''
+Returns the first instant of the `unit` that holds `date`: the 1st of the month at midnight for `"month"`, the top of the hour for `"hour"`. Every date of the same month then gives the same value, which makes it the usual key to group rows per day, per week or per month in [[collect]].
+
+A week starts on Monday. With a `timezone`, the period is the local one: the start of the day is midnight in that zone, returned as a UTC instant like every other date.
+
+| Unit | Accepted spellings | Start of |
+|------|--------------------|----------|
+| year | `"y"`, `"year"`, `"years"` | 1 January, 00:00 |
+| month | `"m"`, `"month"`, `"months"` | the 1st of the month, 00:00 |
+| week | `"w"`, `"week"`, `"weeks"` | Monday, 00:00 |
+| day | `"d"`, `"day"`, `"days"` | 00:00 |
+| hour | `"h"`, `"hour"`, `"hours"` | minute 0 of the hour |
+| minute | `"i"`, `"minute"`, `"minutes"` | second 0 of the minute |
+| second | `"s"`, `"second"`, `"seconds"` | millisecond 0 of the second |
+| millisecond | `"f"`, `"ms"`, `"millisecond"`, `"milliseconds"` | the date itself |
+
+Units are not case-sensitive. `"m"` is a month; a minute is `"i"`.
+
+For the other end of the period use [[DATE_END_OF]]. For buckets of several units, such as 15 minutes, use [[DATE_ROUND]] or [[TIME_BUCKET]].
+'''
+
+notes = '''
+- `null` for `date` gives `null`. `null` for `unit` fails with `DATE_TRUNC: unit must be a string`; `null` for `timezone` is UTC.
+- A date that cannot be read fails the query: `Invalid date string 'nope'`.
+- There is no quarter unit, although [[DATE_END_OF]] has one. `TIME_BUCKET(date, "3mo")` gives the start of the quarter.
+- The result is always written in UTC with milliseconds, `"2024-11-01T00:00:00.000Z"`, whatever the form of the input. To group by it and show a short label, cut the text: `LEFT(month, 7)` is `"2024-11"`.
+- `<`, `>` and `==` compare dates as text. Stored dates written without milliseconds (`"2024-11-01T00:00:00Z"`) are not equal to the result as text: compare `DATE_TRUNC` with `DATE_TRUNC`, or both sides with [[DATE_TIMESTAMP]].
+- An hour is cut on the local clock: in a zone with a half-hour offset such as `"Asia/Kolkata"`, the start of the hour falls on minute 30 in UTC.
+- A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.
+- `DATE_ROUND(date, unit, timezone?)`, with a unit in second place, does the same thing.
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = 'An ISO 8601 date (`"2024-03-10"`, `"2024-03-10T08:00:00Z"`) or a Unix timestamp in milliseconds.'
+
+[[params]]
+name = "unit"
+type = "string"
+desc = "One of the units in the table above."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = 'An IANA time zone name, such as `"Europe/Paris"`. The period is then the local one in that zone.'
+
+[returns]
+type = "string | null"
+desc = "The start of the period in ISO 8601, in UTC with milliseconds. `null` when `date` is `null`."
+
+[[examples]]
+title = "The start of the month, of the week and of the hour"
+text = "21 November 2024 is a Thursday; its week starts on Monday the 18th."
+query = '''
+LET d = "2024-11-21T12:34:56.789Z"
+RETURN {
+  month: DATE_TRUNC(d, "month"),
+  week: DATE_TRUNC(d, "week"),
+  hour: DATE_TRUNC(d, "hour")
+}
+'''
+result = '''
+{
+  "hour": "2024-11-21T12:00:00.000Z",
+  "month": "2024-11-01T00:00:00.000Z",
+  "week": "2024-11-18T00:00:00.000Z"
+}
+'''
+
+[[examples]]
+title = "Orders and revenue per month"
+text = "Every order of a month has the same truncated date, so it serves as the group key."
+query = '''
+FOR o IN orders
+  COLLECT month = DATE_TRUNC(o.placed_at, "month")
+  AGGREGATE n = COUNT(1), revenue = SUM(o.total)
+  RETURN { month: LEFT(month, 7), orders: n, revenue }
+'''
+result = '''
+[
+  {"month": "2024-11", "orders": 5, "revenue": 131.8},
+  {"month": "2024-12", "orders": 5, "revenue": 44.5}
+]
+'''
+
+[[examples]]
+title = "The day in another time zone"
+text = "At 23:30 UTC it is already 00:30 the next day in Paris. The start of that local day is 23:00 UTC."
+query = '''
+RETURN {
+  utc: DATE_TRUNC("2024-11-21T23:30:00Z", "day"),
+  paris: DATE_TRUNC("2024-11-21T23:30:00Z", "day", "Europe/Paris")
+}
+'''
+result = '''
+{"paris": "2024-11-21T23:00:00.000Z", "utc": "2024-11-21T00:00:00.000Z"}
+'''
+
+[[examples]]
+title = "Events per hour, from timestamps in milliseconds"
+text = "`events.ts` is a number of milliseconds. The result is a date as text all the same."
+query = '''
+FOR e IN events
+  COLLECT hour = DATE_TRUNC(e.ts, "hour") WITH COUNT INTO n
+  RETURN { hour, events: n }
+'''
+result = '''
+[
+  {"events": 7, "hour": "2024-12-06T10:00:00.000Z"},
+  {"events": 1, "hour": "2024-12-06T11:00:00.000Z"},
+  {"events": 2, "hour": "2024-12-06T12:00:00.000Z"}
+]
+'''
+
+[[examples]]
+title = "There is no quarter"
+query = '''
+RETURN DATE_TRUNC("2024-11-21", "quarter")
+'''
+error = "Query execution error: DATE_TRUNC: unknown unit 'quarter' (y, m, w, d, h, i, s, f)"

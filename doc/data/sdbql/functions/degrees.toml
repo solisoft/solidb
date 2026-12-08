@@ -1,0 +1,62 @@
+name = "DEGREES"
+category = "numeric"
+signature = "DEGREES(radians)"
+summary = "Converts an angle from radians to degrees."
+aliases = ["DEG"]
+see_also = ["RADIANS", "PI", "ATAN2", "ASIN", "ACOS"]
+
+description = '''
+Returns `radians` multiplied by 180 / π, as a float: `DEGREES(PI())` is `180.0`. One radian is about 57.3 degrees.
+
+The inverse trigonometric functions ([[ASIN]], [[ACOS]], [[ATAN]], [[ATAN2]]) answer in radians. `DEGREES` is the last step that turns their answer into an angle people read.
+'''
+
+notes = '''
+- The result is not brought back into a turn: `DEGREES(3 * PI())` is `540.0`. Use `MOD(angle, 360)` for that.
+- A conversion can leave float noise in the last digit: `DEGREES(PI() / 6)` is `29.999999999999996`. Round the result for display.
+- `null`, text, booleans, arrays and objects fail with `DEGREES: argument must be a number`.
+'''
+
+[[params]]
+name = "radians"
+type = "number"
+desc = "An angle in radians."
+
+[returns]
+type = "number"
+desc = "The angle in degrees, as a float. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Half a turn, a quarter turn, one radian"
+query = '''
+RETURN [DEGREES(PI()), DEGREES(PI() / 2), DEGREES(1)]
+'''
+result = '''
+[180.0, 90.0, 57.29577951308232]
+'''
+
+[[examples]]
+title = "Read the answer of an inverse function"
+text = "The angle whose sine is 0.5 is 30 degrees, give or take the last digit of a float."
+query = '''
+RETURN [DEGREES(ATAN2(1, 1)), DEGREES(ASIN(0.5)), ROUND(DEGREES(ASIN(0.5)), 9)]
+'''
+result = '''
+[45.0, 30.000000000000004, 30.0]
+'''
+
+[[examples]]
+title = "More than a turn stays more than 360"
+query = '''
+RETURN [DEGREES(3 * PI()), MOD(DEGREES(3 * PI()), 360), DEGREES(-PI())]
+'''
+result = '''
+[540.0, 180.0, -180.0]
+'''
+
+[[examples]]
+title = "Text is refused"
+query = '''
+RETURN DEGREES("3.14")
+'''
+error = "Query execution error: DEGREES: argument must be a number"

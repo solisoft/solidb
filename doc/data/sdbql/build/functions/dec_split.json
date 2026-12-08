@@ -1,0 +1,143 @@
+{
+ "name": "DEC_SPLIT",
+ "slug": "dec_split",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function"
+ ],
+ "since": "3.2.0",
+ "summary": "Cuts an amount into parts that add up to it exactly, equal or in proportion to weights.",
+ "summary_html": "Cuts an amount into parts that add up to it exactly, equal or in proportion to weights.",
+ "signatures": [
+  {
+   "text": "DEC_SPLIT(amount, parts, scale?)",
+   "html": "<span class=\"sg-fn\">DEC_SPLIT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"amount\">amount</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"parts\">parts</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"scale\">scale</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "amount",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to cut: text such as <code>\"100.00\"</code>, or an integer. No more digits after the point than <code>scale</code>."
+  },
+  {
+   "name": "parts",
+   "type": "number | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A count of equal parts, from 1 to 10000, or an array of weights (decimals as text, or integers), one per part."
+  },
+  {
+   "name": "scale",
+   "type": "number",
+   "optional": true,
+   "default": "2",
+   "desc_html": "How many digits each part has after the point, an integer from 0 to 28."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The parts, each a decimal as text with <code>scale</code> digits after the point. They add up to <code>amount</code>. <code>null</code> when <code>amount</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns an array of decimals, as text, whose sum is <code>amount</code> to the last cent. <code>amount</code> is a decimal written as text (<code>\"10.00\"</code>) or an integer. <code>parts</code> says how to cut it:</p>\n<ul><li>a count, such as <code>3</code>, for that many equal parts;</li><li>an array of weights, such as <code>[50, 30, 20]</code>, for one part per weight, in proportion to it. The weights are decimals or integers and need not add up to 100 or to 1.</li></ul>\n<p>Each part has <code>scale</code> digits after the point, two when you give none. A division rarely falls on a whole cent, so each part is first rounded down, then the cents left over are handed out one by one: to the parts that were cut the most, and among equals to the later ones. Ten split in three is <code>[\"3.33\", \"3.33\", \"3.34\"]</code>.</p>\n<p>Use it for instalments, for a bill shared between people, for a discount or a shipping fee spread over the lines of an order, for a payment allocated across invoices. Dividing with <a class=\"ref\" href=\"/docs/sdbql/functions/dec_div\"><code>DEC_DIV</code></a> and multiplying back does not work: a third of 10 is 3.33, and three times 3.33 is 9.99. <code>DEC_SPLIT</code> is the function that does not lose the cent.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>amount</code> gives <code>null</code>.</li><li>The parts come back in the order of the weights, and a weight of zero gets <code>\"0.00\"</code>. A negative <code>amount</code> gives negative parts, cut the same way: <code>DEC_SPLIT(\"-10\", 3)</code> is <code>[\"-3.33\", \"-3.33\", \"-3.34\"]</code>.</li><li><code>amount</code> cannot be finer than <code>scale</code>: <code>DEC_SPLIT(\"10.005\", 3)</code> fails with <code>10.005 has more digits than the scale 2; round it first</code>. Round it with <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a>, or pass a larger <code>scale</code>. Zeros at the end do not count: <code>\"10.500\"</code> is accepted.</li><li>A count is a whole number from 1 to 10000. <code>0</code>, a negative number or a float such as <code>3.0</code> fails with <code>the number of parts must be from 1 to 10000</code>.</li><li>An array of weights holds 1 to 10000 members. A negative weight, or weights that are all zero, fail with <code>the weights must be zero or more, and not all zero</code>; a <code>null</code> among them fails with <code>a weight is null</code>. A float weight is refused: write <code>\"0.5\"</code>, not <code>0.5</code>.</li><li>Anything else for <code>parts</code>, <code>null</code> and text included, fails with <code>parts must be a count (3) or an array of weights ([50, 30, 20])</code>.</li><li><code>scale</code> is an integer from 0 to 28; <code>null</code> means 2. With <code>0</code> the parts are whole numbers.</li><li>An amount that is smaller than one cent per part leaves some parts at zero: <code>DEC_SPLIT(\"0.01\", 4)</code> is <code>[\"0.00\", \"0.00\", \"0.00\", \"0.01\"]</code>.</li><li>Keep <code>amount</code> well under the 28 digits a decimal holds: counted in units of <code>scale</code>, it must still fit them. Past that the query fails with <code>the result needs more than 28 significant digits</code>, and at the very limit the request is dropped without an answer.</li></ul>",
+ "examples": [
+  {
+   "title": "Ten in three",
+   "text_html": "<p>The cent left over goes to the last part.</p>",
+   "query": "RETURN DEC_SPLIT(\"10\", 3)",
+   "bind": [],
+   "result": "[\"3.33\", \"3.33\", \"3.34\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Three instalments for each order",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum\"><code>DEC_SUM</code></a> on the parts gives the amount back.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status == \"paid\"\n  SORT o.placed_at\n  LIMIT 3\n  LET parts = DEC_SPLIT(o.amount, 3)\n  RETURN { order: o._key, amount: o.amount, parts, check: DEC_SUM(parts) }",
+   "bind": [],
+   "result": "[\n  {\n    \"amount\": \"32.30\",\n    \"check\": \"32.30\",\n    \"order\": \"o1\",\n    \"parts\": [\"10.76\", \"10.77\", \"10.77\"]\n  },\n  {\n    \"amount\": \"21.40\",\n    \"check\": \"21.40\",\n    \"order\": \"o3\",\n    \"parts\": [\"7.13\", \"7.13\", \"7.14\"]\n  },\n  {\n    \"amount\": \"47.60\",\n    \"check\": \"47.60\",\n    \"order\": \"o5\",\n    \"parts\": [\"15.86\", \"15.87\", \"15.87\"]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Spread a 5.00 voucher over the lines of an order",
+   "text_html": "<p>Each line of order <code>o1</code> takes a share of the voucher in proportion to its total. The line totals are the weights; the shares add up to 5.00.</p>",
+   "query": "LET o = DOCUMENT(\"orders/o1\")\nLET lines = (FOR i IN o.items RETURN DEC_MUL(TO_STRING(i.price), i.qty))\nLET shares = DEC_SPLIT(\"5.00\", lines)\nRETURN { lines, shares, check: DEC_SUM(shares) }",
+   "bind": [],
+   "result": "{\n  \"check\": \"5.00\",\n  \"lines\": [\"12.9\", \"9.5\", \"8.9\", \"1\"],\n  \"shares\": [\"2.00\", \"1.47\", \"1.38\", \"0.15\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Weights, whole units, a negative amount, less than a cent each",
+   "text_html": "<p>Percentages as weights. Three equal small weights and a large one: the two cents left go to the later of the equal parts. A scale of <code>0</code>. A refund. One cent in four.</p>",
+   "query": "RETURN [\n  DEC_SPLIT(\"100\", [50, 30, 20]),\n  DEC_SPLIT(\"100\", [1, 1, 1, 3]),\n  DEC_SPLIT(\"10\", 3, 0),\n  DEC_SPLIT(\"-10\", 3),\n  DEC_SPLIT(\"0.01\", 4)\n]",
+   "bind": [],
+   "result": "[\n  [\"50.00\", \"30.00\", \"20.00\"],\n  [\"16.66\", \"16.67\", \"16.67\", \"50.00\"],\n  [\"3\", \"3\", \"4\"],\n  [\"-3.33\", \"-3.33\", \"-3.34\"],\n  [\"0.00\", \"0.00\", \"0.00\", \"0.01\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An amount finer than the scale",
+   "text_html": "",
+   "query": "RETURN DEC_SPLIT(\"10.005\", 3)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_SPLIT: 10.005 has more digits than the scale 2; round it first",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_DIV",
+   "href": "/docs/sdbql/functions/dec_div",
+   "summary": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals.",
+   "summary_html": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals."
+  },
+  {
+   "name": "DEC_SUM",
+   "href": "/docs/sdbql/functions/dec_sum",
+   "summary": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+   "summary_html": "Adds up decimals written as text, exactly: the members of an array or the rows of a group."
+  },
+  {
+   "name": "DEC_ROUND",
+   "href": "/docs/sdbql/functions/dec_round",
+   "summary": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given.",
+   "summary_html": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given."
+  },
+  {
+   "name": "DEC_MUL",
+   "href": "/docs/sdbql/functions/dec_mul",
+   "summary": "Multiplies two or more decimals written as text, exactly, and returns the product as text.",
+   "summary_html": "Multiplies two or more decimals written as text, exactly, and returns the product as text."
+  }
+ ],
+ "prev": {
+  "name": "DEC_ROUND",
+  "href": "/docs/sdbql/functions/dec_round"
+ },
+ "next": {
+  "name": "DEC_SUB",
+  "href": "/docs/sdbql/functions/dec_sub"
+ }
+}

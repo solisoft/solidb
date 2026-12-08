@@ -1,0 +1,113 @@
+{
+ "name": "IS_NULL",
+ "slug": "is_null",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns true when the value is null, which includes a field the document does not have.",
+ "summary_html": "Returns true when the value is null, which includes a field the document does not have.",
+ "signatures": [
+  {
+   "text": "IS_NULL(value)",
+   "html": "<span class=\"sg-fn\">IS_NULL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  }
+ ],
+ "returns": {
+  "type": "bool",
+  "desc_html": "<code>true</code> when <code>value</code> is <code>null</code>, <code>false</code> otherwise."
+ },
+ "description_html": "<p>Returns <code>true</code> for <code>null</code> and <code>false</code> for every other value. <code>false</code>, <code>0</code>, <code>\"\"</code>, <code>[]</code> and <code>{}</code> are values, not <code>null</code>.</p>\n<p>Reading a field a document does not have gives <code>null</code>, so <code>IS_NULL(doc.field)</code> is also <code>true</code> for a missing field. When you need to know whether the field is there at all, ask <a class=\"ref\" href=\"/docs/sdbql/functions/has\"><code>HAS</code></a>.</p>\n<p><code>IS_NULL(x)</code> and <code>x == null</code> answer the same thing; use whichever reads better. To treat empty text, empty arrays or blank text as missing too, use <a class=\"ref\" href=\"/docs/sdbql/functions/is_empty\"><code>IS_EMPTY</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/is_blank\"><code>IS_BLANK</code></a>.</p>",
+ "notes_html": "<ul><li>Exactly one argument: <code>IS_NULL()</code> fails with <code>IS_NULL requires 1 argument(s)</code>.</li><li>To replace a <code>null</code> with a value rather than test for it, use <a class=\"ref\" href=\"/docs/sdbql/functions/coalesce\"><code>COALESCE</code></a> or the <code>??</code> operator (<a href=\"/docs/sdbql/operators\">Operators</a>).</li></ul>",
+ "examples": [
+  {
+   "title": "Only null is null",
+   "text_html": "",
+   "query": "RETURN [IS_NULL(null), IS_NULL(false), IS_NULL(0), IS_NULL(\"\"), IS_NULL([])]",
+   "bind": [],
+   "result": "[true, false, false, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers without a phone number",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER IS_NULL(c.phone)\n  RETURN c.name",
+   "bind": [],
+   "result": "[\"Dmitri Petrov\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A stored null and a missing field",
+   "text_html": "<p>Dmitri's document holds <code>phone: null</code>; no customer has a <code>fax</code> field. <code>IS_NULL</code> cannot tell them apart; <a class=\"ref\" href=\"/docs/sdbql/functions/has\"><code>HAS</code></a> can.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key == \"dmitri\"\n  RETURN {\n    phone: IS_NULL(c.phone), has_phone: HAS(c, \"phone\"),\n    fax: IS_NULL(c.fax), has_fax: HAS(c, \"fax\")\n  }",
+   "bind": [],
+   "result": "[\n  {\"fax\": true, \"has_fax\": false, \"has_phone\": true, \"phone\": true}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_EMPTY",
+   "href": "/docs/sdbql/functions/is_empty",
+   "summary": "Returns true for null, empty text, an empty array and an empty object.",
+   "summary_html": "Returns true for null, empty text, an empty array and an empty object."
+  },
+  {
+   "name": "IS_BLANK",
+   "href": "/docs/sdbql/functions/is_blank",
+   "summary": "Returns true for null and for text that is empty or holds only whitespace.",
+   "summary_html": "Returns true for null and for text that is empty or holds only whitespace."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  },
+  {
+   "name": "HAS",
+   "href": "/docs/sdbql/functions/has",
+   "summary": "Tells whether an object has a key, even when the value of that key is null.",
+   "summary_html": "Tells whether an object has a key, even when the value of that key is <code>null</code>."
+  },
+  {
+   "name": "TYPENAME",
+   "href": "/docs/sdbql/functions/typename",
+   "summary": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+   "summary_html": "Returns the JSON type of a value as text: null, bool, number, string, array or object."
+  }
+ ],
+ "prev": {
+  "name": "IS_INTEGER",
+  "href": "/docs/sdbql/functions/is_integer"
+ },
+ "next": {
+  "name": "IS_NUMBER",
+  "href": "/docs/sdbql/functions/is_number"
+ }
+}

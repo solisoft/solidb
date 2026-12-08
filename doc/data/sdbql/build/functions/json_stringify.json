@@ -1,0 +1,124 @@
+{
+ "name": "JSON_STRINGIFY",
+ "slug": "json_stringify",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Writes any value as compact JSON text.",
+ "summary_html": "Writes any value as compact JSON text.",
+ "signatures": [
+  {
+   "text": "JSON_STRINGIFY(value)",
+   "html": "<span class=\"sg-fn\">JSON_STRINGIFY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "TO_JSON"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to write."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "The JSON text. Never <code>null</code>: the value <code>null</code> gives the text <code>\"null\"</code>."
+ },
+ "description_html": "<p>Returns <code>value</code> written as JSON, on one line with no spaces. Strings are quoted and escaped, <code>null</code> becomes the text <code>null</code>, objects and arrays are written in full.</p>\n<p>The keys of every object come out sorted by name, whatever the order they were written or stored in. Two objects with the same content therefore always give the same text, which makes the result fit for comparing documents, for a cache key, or as the input of a hash such as <a class=\"ref\" href=\"/docs/sdbql/functions/sha256\"><code>SHA256</code></a>.</p>\n<p>Use it to store a value in a text field, to send it to a system that expects JSON text, or to log it. <a class=\"ref\" href=\"/docs/sdbql/functions/json_stringify_pretty\"><code>JSON_STRINGIFY_PRETTY</code></a> writes the same thing over several indented lines; <a class=\"ref\" href=\"/docs/sdbql/functions/json_parse\"><code>JSON_PARSE</code></a> reads it back.</p>",
+ "notes_html": "<ul><li><code>null</code> gives the text <code>\"null\"</code>, not <code>null</code>.</li><li>A number keeps the form it has: <code>2.0</code> is written <code>2.0</code>, <code>2</code> is written <code>2</code>, and a large float uses an exponent (<code>1e+21</code>). <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> writes <code>2.0</code> as <code>2</code>.</li><li>Only <code>\"</code>, <code>\\</code> and control characters are escaped. Accents and other non-ASCII characters are written as they are, not as <code>\\u</code> sequences, and <code>/</code> is not escaped.</li><li>It never fails on a value: every SDBQL value has a JSON form. A wrong number of arguments fails with <code>JSON_STRINGIFY requires 1 argument(s)</code>.</li><li><code>TO_JSON</code> is the same function under another name.</li></ul>",
+ "examples": [
+  {
+   "title": "An object as JSON text",
+   "text_html": "<p>The keys come out sorted, here and in nested objects.</p>",
+   "query": "RETURN JSON_STRINGIFY({ title: \"Dune\", year: 1965, tags: [\"classic\"], meta: { z: 1, a: 2 } })",
+   "bind": [],
+   "result": "\"{\\\"meta\\\":{\\\"a\\\":2,\\\"z\\\":1},\\\"tags\\\":[\\\"classic\\\"],\\\"title\\\":\\\"Dune\\\",\\\"year\\\":1965}\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Fields of a stored document as JSON",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c._key == \"ada\"\n  RETURN JSON_STRINGIFY(KEEP(c, \"name\", \"age\", \"tags\"))",
+   "bind": [],
+   "result": "[\"{\\\"age\\\":34,\\\"name\\\":\\\"Ada Morel\\\",\\\"tags\\\":[\\\"vip\\\",\\\"newsletter\\\"]}\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Numbers, text and null",
+   "text_html": "<p><code>2.0</code> keeps its decimal point; quotes and line breaks in text are escaped, accents are not.</p>",
+   "query": "RETURN [JSON_STRINGIFY(2.0), JSON_STRINGIFY(2), JSON_STRINGIFY(\"Chloé said \\\"hi\\\"\\n\"), JSON_STRINGIFY(null)]",
+   "bind": [],
+   "result": "[\"2.0\", \"2\", \"\\\"Chloé said \\\\\\\"hi\\\\\\\"\\\\n\\\"\", \"null\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Key order does not change the text",
+   "text_html": "<p>The same content written in two orders gives the same JSON, so the hashes match.</p>",
+   "query": "RETURN JSON_STRINGIFY({ b: 1, a: 2 }) == JSON_STRINGIFY({ a: 2, b: 1 })",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "JSON_STRINGIFY_PRETTY",
+   "href": "/docs/sdbql/functions/json_stringify_pretty",
+   "summary": "Writes any value as JSON text over several lines, indented by two spaces.",
+   "summary_html": "Writes any value as JSON text over several lines, indented by two spaces."
+  },
+  {
+   "name": "JSON_PARSE",
+   "href": "/docs/sdbql/functions/json_parse",
+   "summary": "Reads a JSON text and returns the value it holds, or null when the text is not valid JSON.",
+   "summary_html": "Reads a JSON text and returns the value it holds, or <code>null</code> when the text is not valid JSON."
+  },
+  {
+   "name": "TO_STRING",
+   "href": "/docs/sdbql/functions/to_string",
+   "summary": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON.",
+   "summary_html": "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON."
+  },
+  {
+   "name": "MD5",
+   "href": "/docs/sdbql/functions/md5",
+   "summary": "Returns the MD5 digest of a value as 32 lower-case hexadecimal characters.",
+   "summary_html": "Returns the MD5 digest of a value as 32 lower-case hexadecimal characters."
+  },
+  {
+   "name": "BASE64_ENCODE",
+   "href": "/docs/sdbql/functions/base64_encode",
+   "summary": "Encodes the UTF-8 bytes of a text in standard Base64, with padding.",
+   "summary_html": "Encodes the UTF-8 bytes of a text in standard Base64, with padding."
+  }
+ ],
+ "prev": {
+  "name": "JSON_SCHEMA_VALID",
+  "href": "/docs/sdbql/functions/json_schema_valid"
+ },
+ "next": {
+  "name": "JSON_STRINGIFY_PRETTY",
+  "href": "/docs/sdbql/functions/json_stringify_pretty"
+ }
+}

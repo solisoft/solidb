@@ -1,0 +1,118 @@
+{
+ "name": "NULLIF",
+ "slug": "nullif",
+ "category": "logic",
+ "category_title": "Conditions and null handling",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns null when the value equals sentinel, and the value otherwise.",
+ "summary_html": "Returns null when the value equals <code>sentinel</code>, and the value otherwise.",
+ "signatures": [
+  {
+   "text": "NULLIF(value, sentinel)",
+   "html": "<span class=\"sg-fn\">NULLIF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"sentinel\">sentinel</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to return."
+  },
+  {
+   "name": "sentinel",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value that means \"nothing\"."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "<code>null</code> when <code>value == sentinel</code>, <code>value</code> otherwise."
+ },
+ "description_html": "<p>Compares <code>value</code> with <code>sentinel</code> as <code>==</code> does and returns <code>null</code> when they are equal. Otherwise it returns <code>value</code> unchanged.</p>\n<p>Use it to turn a placeholder back into the absence it stands for: a <code>0</code> that means \"not measured\", a <code>\"n/a\"</code>, a <code>-1</code>. Aggregates such as <a class=\"ref\" href=\"/docs/sdbql/functions/avg\"><code>AVG</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/min\"><code>MIN</code></a> skip <code>null</code>, so <code>AVG(NULLIF(x, 0))</code> averages the real values only. It is also the SQL way to avoid a division by zero, <code>a / NULLIF(b, 0)</code>; <a class=\"ref\" href=\"/docs/sdbql/functions/safe_div\"><code>SAFE_DIV</code></a> says the same thing with a fallback.</p>",
+ "notes_html": "<ul><li>Equality is the one of <code>==</code>: <code>1</code> equals <code>1.0</code>, <code>\"1\"</code> does not equal <code>1</code>, text is compared case-sensitively, arrays and objects are compared by content.</li><li><code>NULLIF(null, null)</code> is <code>null</code>, and <code>NULLIF(0, null)</code> is <code>0</code>.</li><li>Exactly two arguments: <code>NULLIF(x)</code> fails with <code>NULLIF requires 2 arguments</code>.</li><li>Same as SQL's <code>NULLIF</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Equal as == compares",
+   "text_html": "",
+   "query": "RETURN [NULLIF(1, 1.0), NULLIF(\"1\", 1), NULLIF(\"a\", \"A\"), NULLIF([1, 2], [1, 2]), NULLIF(5, 0)]",
+   "bind": [],
+   "result": "[null, \"1\", \"a\", null, 5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Average stock of the books in stock",
+   "text_html": "<p>Two books of the sample data have <code>stock: 0</code>. As <code>null</code>, they leave the average.</p>",
+   "query": "FOR b IN books\n  COLLECT AGGREGATE all_books = AVG(b.stock), in_stock = AVG(NULLIF(b.stock, 0))\n  RETURN {all_books, in_stock}",
+   "bind": [],
+   "result": "[\n  {\"all_books\": 7.375, \"in_stock\": 9.833333333333334}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A sentinel text",
+   "text_html": "",
+   "query": "FOR v IN [\"Lyon\", \"n/a\", \"Paris\"]\n  RETURN COALESCE(NULLIF(v, \"n/a\"), \"unknown\")",
+   "bind": [],
+   "result": "[\"Lyon\", \"unknown\", \"Paris\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  },
+  {
+   "name": "SAFE_DIV",
+   "href": "/docs/sdbql/functions/safe_div",
+   "summary": "Divides a by b, and returns fallback when b is zero or either side is not a number.",
+   "summary_html": "Divides <code>a</code> by <code>b</code>, and returns <code>fallback</code> when <code>b</code> is zero or either side is not a number."
+  },
+  {
+   "name": "BLANK_TO_NULL",
+   "href": "/docs/sdbql/functions/blank_to_null",
+   "summary": "Returns null for text that is empty or holds only whitespace, and any other value unchanged.",
+   "summary_html": "Returns null for text that is empty or holds only whitespace, and any other value unchanged."
+  },
+  {
+   "name": "IF",
+   "href": "/docs/sdbql/functions/if",
+   "summary": "Returns then when the condition is true and otherwise when it is not, evaluating only the branch it returns.",
+   "summary_html": "Returns <code>then</code> when the condition is true and <code>otherwise</code> when it is not, evaluating only the branch it returns."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  }
+ ],
+ "prev": {
+  "name": "IS_EMPTY",
+  "href": "/docs/sdbql/functions/is_empty"
+ },
+ "next": {
+  "name": "TRY",
+  "href": "/docs/sdbql/functions/try"
+ }
+}

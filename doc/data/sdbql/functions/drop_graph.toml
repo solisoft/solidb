@@ -1,0 +1,70 @@
+name = "DROP_GRAPH"
+category = "graph"
+signature = "DROP_GRAPH(name)"
+summary = "Removes a named graph from the catalog, leaving its collections untouched."
+since = "1.0.0"
+see_also = ["CREATE_GRAPH", "GRAPH_INFO"]
+
+description = '''
+Deletes the entry `name` from the database's graph catalog (`_graphs`) and returns `true`. The vertex and edge collections the graph named are not touched: no document, edge or collection is removed.
+
+After it, `GRAPH "name"` in a traversal no longer resolves through the catalog; it is taken as the name of an edge collection, and fails when there is none by that name. See [[traversals]] and [Graphs](/docs/graphs).
+'''
+
+notes = '''
+- A name that is not in the catalog fails with a not-found error whose message is the name alone (`social`). There is no "if exists" form: check with [[GRAPH_INFO]] or `FOR g IN _graphs` first.
+- A missing or non-string `name` fails with `DROP_GRAPH(name) required`.
+- It writes to the catalog, so it needs write permission on the database, and it cannot be called through [[CALL]] or [[APPLY]].
+- In a database that has no `_graphs` collection yet, the call creates it before failing on the unknown name.
+'''
+
+[[params]]
+name = "name"
+type = "string"
+desc = "The graph's name."
+
+[returns]
+type = "boolean"
+desc = "`true`. A name that does not exist is an error, not `false`."
+
+[[examples]]
+title = "Create a graph to drop"
+query = '''
+RETURN CREATE_GRAPH("social", { vertices: ["customers"], edges: ["follows"] })
+'''
+keep = true
+result = '''
+{"edges": ["follows"], "name": "social", "vertices": ["customers"]}
+'''
+
+[[examples]]
+title = "Drop it"
+query = '''
+RETURN DROP_GRAPH("social")
+'''
+keep = true
+result = '''
+true
+'''
+
+[[examples]]
+title = "The edges are still there"
+text = "Only the catalog entry went: `follows` keeps its seven edges, and a traversal can still name it directly."
+query = '''
+RETURN {
+  graphs: LENGTH(FOR g IN _graphs RETURN g),
+  edges: COLLECTION_COUNT("follows"),
+  ada_follows: (FOR v IN 1..1 OUTBOUND "customers/ada" follows SORT v._key RETURN v._key)
+}
+'''
+keep = true
+result = '''
+{"ada_follows": ["ben", "chloe"], "edges": 7, "graphs": 0}
+'''
+
+[[examples]]
+title = "Dropping it twice"
+query = '''
+RETURN DROP_GRAPH("social")
+'''
+error = "social"

@@ -1,0 +1,86 @@
+name = "KURTOSIS"
+category = "statistics"
+signature = "KURTOSIS(values)"
+summary = "Returns the sample excess kurtosis of the numbers of an array or of the rows of a group: how heavy their tails are next to a normal law."
+forms = ["function", "aggregate"]
+see_also = ["SKEWNESS", "STDDEV", "MAD", "MEDIAN", "VARIANCE"]
+
+description = '''
+Measures how much of the spread of `values` comes from a few values far from the mean. It is the excess kurtosis: `0` for values drawn from a normal law. A positive value means heavier tails than that, with outliers more frequent; a negative one means lighter tails, values bunched within a range with none far out.
+
+This is the sample formula that Excel's `KURT` and pandas' `kurt()` compute: the fourth moment about the mean divided by the variance squared, minus 3, corrected for the size of the sample. It needs at least four values.
+
+Only numbers count: `null`, text and booleans are skipped. The result is `null` when fewer than four numbers are left, or when they are all equal. It is always a float.
+
+`KURTOSIS` comes in two forms:
+
+- **Function**: `KURTOSIS(array)`, on a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE k = KURTOSIS(o.total)`, over the rows of each group. See [[collect]].
+'''
+
+notes = '''
+- `KURTOSIS(null)` is `null`. Any other value that is not an array fails with `KURTOSIS: expects an array of numbers`.
+- The result is the excess over a normal law, not the raw kurtosis: add 3 for the latter (for large samples). SciPy's `kurtosis()` with its defaults is also an excess kurtosis, but without the sample correction, so it differs on small samples.
+- Fewer than four values, or values that never vary, give `null`.
+- The values are sorted before they are summed, so the result does not depend on their order: the function and the aggregate give the same digits for the same values.
+- The aggregate keeps every number of the group until the end, as `MEDIAN` does: its memory grows with the size of the group.
+- There is no window form: `KURTOSIS(x) OVER (…)` fails with `Unknown window function: KURTOSIS`.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The numbers to read; `null`, text and booleans are skipped. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[returns]
+type = "number | null"
+desc = "The sample excess kurtosis, as a float. `null` when `values` is `null`, holds fewer than four numbers, or never varies."
+
+[[examples]]
+title = "One value far out"
+text = "Four close values and one outlier: heavy tails, a large kurtosis. Evenly spread values have light tails, below zero."
+query = '''
+RETURN [KURTOSIS([1, 2, 3, 4, 100]), KURTOSIS([1, 2, 3, 4, 5])]
+'''
+result = '''
+[4.986865957200655, -1.2000000000000004]
+'''
+
+[[examples]]
+title = "The value Excel's KURT gives"
+query = '''
+RETURN KURTOSIS([3, 4, 5, 2, 3, 4, 5, 6, 4, 7])
+'''
+result = '''
+-0.15179963720841477
+'''
+
+[[examples]]
+title = "The shape of all the order totals"
+text = "As an aggregate, with no group: one row for all the orders."
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE k = KURTOSIS(o.total), s = SKEWNESS(o.total), orders = COUNT()
+  RETURN { orders, kurtosis: ROUND(k, 3), skewness: ROUND(s, 3) }
+'''
+result = '''
+[
+  {"kurtosis": 0.504, "orders": 10, "skewness": 0.809}
+]
+'''
+
+[[examples]]
+title = "Too few values, values that do not vary, and what is skipped"
+query = '''
+RETURN [KURTOSIS([1, 2, 3]), KURTOSIS([4, 4, 4, 4]), KURTOSIS([true, 1, 2, 3]), KURTOSIS(null)]
+'''
+result = '''
+[null, null, null, null]
+'''
+
+[[examples]]
+title = "Something that is not an array"
+query = '''
+RETURN KURTOSIS(5)
+'''
+error = "Query execution error: KURTOSIS: expects an array of numbers"

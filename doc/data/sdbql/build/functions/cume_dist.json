@@ -1,0 +1,98 @@
+{
+ "name": "CUME_DIST",
+ "slug": "cume_dist",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": null,
+ "summary": "Returns the share of the partition's rows that come before or tie with each row.",
+ "summary_html": "Returns the share of the partition's rows that come before or tie with each row.",
+ "signatures": [
+  {
+   "text": "CUME_DIST() OVER (PARTITION BY …? ORDER BY …)",
+   "html": "<span class=\"sg-fn\">CUME_DIST</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-kw\">PARTITION</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "number",
+  "desc_html": "A float greater than <code>0.0</code>, at most <code>1.0</code>."
+ },
+ "description_html": "<p><code>CUME_DIST() OVER (ORDER BY …)</code> is the number of rows up to and including the current row's last peer, divided by the number of rows of the partition. Peers are the rows with the same <code>ORDER BY</code> value: they share one value, the share up to the last of them.</p>\n<p>Read it as \"this row is at or below the top X of the partition\": a customer of 34 with <code>CUME_DIST() OVER (ORDER BY c.age)</code> of <code>0.5</code> is as old as or younger than half of the customers. The last row always gets <code>1.0</code>, and the result is never <code>0</code>.</p>\n<p>Without <code>ORDER BY</code>, every row is a peer of every other and gets <code>1.0</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/percent_rank\"><code>PERCENT_RANK</code></a> counts only the rows strictly before, from <code>0</code> to <code>1</code>. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li><code>CUME_DIST</code> exists only with <code>OVER</code>: <code>RETURN CUME_DIST()</code> fails with <code>Unknown function: CUME_DIST</code>. Arguments and a frame are ignored.</li><li>The result is a binary float: round it for display with <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a>.</li><li><code>CUME_DIST() &lt;= 0.25</code> keeps the first quarter of the rows, ties included. <a class=\"ref\" href=\"/docs/sdbql/functions/ntile\"><code>NTILE</code></a> cuts into groups of equal size and splits ties.</li></ul>",
+ "examples": [
+  {
+   "title": "The share of customers at or below each age",
+   "text_html": "",
+   "query": "FOR c IN customers\n  SORT c.age\n  RETURN { name: c.name, age: c.age, share: ROUND(CUME_DIST() OVER (ORDER BY c.age), 3) }",
+   "bind": [],
+   "result": "[\n  {\"age\": 23, \"name\": \"Emma Schmidt\", \"share\": 0.167},\n  {\"age\": 29, \"name\": \"Chloé Lefèvre\", \"share\": 0.333},\n  {\"age\": 34, \"name\": \"Ada Morel\", \"share\": 0.5},\n  {\"age\": 38, \"name\": \"Farid Haddad\", \"share\": 0.667},\n  {\"age\": 41, \"name\": \"Ben Okafor\", \"share\": 0.833},\n  {\"age\": 52, \"name\": \"Dmitri Petrov\", \"share\": 1.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Ties count up to the last peer",
+   "text_html": "<p>Three customers tied at two orders: all three get 4 / 5, where <code>PERCENT_RANK</code> gives them the place of the first.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer WITH COUNT INTO orders\n  SORT orders DESC, customer\n  RETURN {\n    customer,\n    orders,\n    cume: CUME_DIST() OVER (ORDER BY orders DESC),\n    pct: PERCENT_RANK() OVER (ORDER BY orders DESC)\n  }",
+   "bind": [],
+   "result": "[\n  {\"cume\": 0.2, \"customer\": \"ada\", \"orders\": 3, \"pct\": 0.0},\n  {\"cume\": 0.8, \"customer\": \"ben\", \"orders\": 2, \"pct\": 0.25},\n  {\"cume\": 0.8, \"customer\": \"chloe\", \"orders\": 2, \"pct\": 0.25},\n  {\"cume\": 0.8, \"customer\": \"emma\", \"orders\": 2, \"pct\": 0.25},\n  {\"cume\": 1.0, \"customer\": \"dmitri\", \"orders\": 1, \"pct\": 1.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Per partition, and without ORDER BY",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o.store IN [\"paris\", \"lyon\"]\n  SORT o.store, o.total\n  RETURN {\n    store: o.store,\n    total: o.total,\n    cume: ROUND(CUME_DIST() OVER (PARTITION BY o.store ORDER BY o.total), 3),\n    unordered: CUME_DIST() OVER (PARTITION BY o.store)\n  }",
+   "bind": [],
+   "result": "[\n  {\"cume\": 0.5, \"store\": \"lyon\", \"total\": 14.0, \"unordered\": 1.0},\n  {\"cume\": 1.0, \"store\": \"lyon\", \"total\": 32.3, \"unordered\": 1.0},\n  {\"cume\": 0.333, \"store\": \"paris\", \"total\": 0.1, \"unordered\": 1.0},\n  {\"cume\": 0.667, \"store\": \"paris\", \"total\": 16.5, \"unordered\": 1.0},\n  {\"cume\": 1.0, \"store\": \"paris\", \"total\": 47.6, \"unordered\": 1.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PERCENT_RANK",
+   "href": "/docs/sdbql/functions/percent_rank",
+   "summary": "Returns the relative rank of each row in its partition, from 0 for the first to 1 for the last.",
+   "summary_html": "Returns the relative rank of each row in its partition, from 0 for the first to 1 for the last."
+  },
+  {
+   "name": "RANK",
+   "href": "/docs/sdbql/functions/rank",
+   "summary": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving gaps after them.",
+   "summary_html": "Ranks the rows of each partition by the window's ORDER BY, giving tied rows the same rank and leaving gaps after them."
+  },
+  {
+   "name": "NTILE",
+   "href": "/docs/sdbql/functions/ntile",
+   "summary": "Splits each partition into buckets groups of nearly equal size, in window order, and returns the group number of each row.",
+   "summary_html": "Splits each partition into <code>buckets</code> groups of nearly equal size, in window order, and returns the group number of each row."
+  },
+  {
+   "name": "PERCENTILE",
+   "href": "/docs/sdbql/functions/percentile",
+   "summary": "Returns the value that p percent of the numbers of an array or of a group do not exceed.",
+   "summary_html": "Returns the value that <code>p</code> percent of the numbers of an array or of a group do not exceed."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "DENSE_RANK",
+  "href": "/docs/sdbql/functions/dense_rank"
+ }
+}

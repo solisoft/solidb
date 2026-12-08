@@ -1,0 +1,143 @@
+{
+ "name": "SEMANTIC",
+ "slug": "semantic",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Scores how alike a text and a query are by their three-character sequences, and says whether they match.",
+ "summary_html": "Scores how alike a text and a query are by their three-character sequences, and says whether they match.",
+ "signatures": [
+  {
+   "text": "SEMANTIC(doc, query, options?)",
+   "html": "<span class=\"sg-fn\">SEMANTIC</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"doc\">doc</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"query\">query</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "doc",
+   "type": "string | object",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to compare, or a document whose field holds it."
+  },
+  {
+   "name": "query",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to compare it with."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>field</code>: the field of <code>doc</code> that holds the text. Default <code>\"body\"</code>."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "<code>{score, match, field}</code>: the similarity from 0 to 1, whether it reaches 0.45, and the field read."
+ },
+ "description_html": "<p>Despite its name, <code>SEMANTIC</code> does not read meaning and calls no embedding model: it compares spelling. It returns an object <code>{score, match, field}</code>: <code>score</code> is the share of three-character sequences that the text and <code>query</code> have in common (their Jaccard index, from 0 to 1), <code>match</code> is <code>true</code> when the score is 0.45 or more, and <code>field</code> is the field that was read.</p>\n<p><code>doc</code> is either the text itself or a document; for a document, the text is its <code>body</code> field, or the field named in <code>options.field</code>. The comparison is case-sensitive: <code>\"Database\"</code> and <code>\"database\"</code> score 0.5, not 1.</p>\n<p>It is the function form of the <code>~</code> operator (<a href=\"/docs/sdbql/operators\">Operators</a>): <code>a ~ b</code> is <code>SEMANTIC(a, b).match</code> for two texts. Use it to tolerate a typo in a short value, such as a title or a name. For meaning, search a vector index with <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a>; for a case-insensitive trigram score, <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a>.</p>",
+ "notes_html": "<ul><li>A <code>doc</code> that is neither text nor an object, a field that is missing or not text, or a <code>query</code> that is not text counts as empty: the score is <code>0.0</code> and <code>match</code> is <code>false</code>, unless both sides are empty, which scores <code>1.0</code>.</li><li>Two equal texts score <code>1.0</code>.</li><li>A third argument that is not an object is ignored, and <code>field</code> is then <code>\"body\"</code>.</li><li>Fewer than two arguments fail with <code>SEMANTIC requires doc, query, [options]</code>.</li><li>The 0.45 threshold is fixed.</li></ul>",
+ "examples": [
+  {
+   "title": "A typo still matches",
+   "text_html": "",
+   "query": "RETURN SEMANTIC(\"database\", \"databse\")",
+   "bind": [],
+   "result": "{\"field\": \"body\", \"match\": true, \"score\": 0.5454545454545454}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a book by a misspelt title",
+   "text_html": "",
+   "query": "FOR b IN books\n  LET s = SEMANTIC(b, \"Foundaton\", { field: \"title\" })\n  FILTER s.match\n  RETURN { title: b.title, score: ROUND(s.score, 3) }",
+   "bind": [],
+   "result": "[\n  {\"score\": 0.615, \"title\": \"Foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Case counts",
+   "text_html": "<p>The capital letter changes three of the nine sequences of each word. With the <code>~</code> operator, the same comparison is a boolean.</p>",
+   "query": "RETURN [SEMANTIC(\"Database\", \"database\").score, \"Foundation\" ~ \"Foundaton\", \"Foundation\" ~ \"fondation\"]",
+   "bind": [],
+   "result": "[0.5, true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A document without the field",
+   "text_html": "<p>The sample books have no <code>body</code> field, the default: every score is 0.</p>",
+   "query": "FOR b IN books\n  FILTER b._key == \"dune\"\n  RETURN SEMANTIC(b, \"Dune\")",
+   "bind": [],
+   "result": "[\n  {\"field\": \"body\", \"match\": false, \"score\": 0.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "No query",
+   "text_html": "",
+   "query": "RETURN SEMANTIC(\"database\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SEMANTIC requires doc, query, [options]",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "NGRAM_SIMILARITY",
+   "href": "/docs/sdbql/functions/ngram_similarity",
+   "summary": "Returns the share of the n-grams of target that are found, in the same order, in input.",
+   "summary_html": "Returns the share of the n-grams of <code>target</code> that are found, in the same order, in <code>input</code>."
+  },
+  {
+   "name": "FUZZY_MATCH",
+   "href": "/docs/sdbql/functions/fuzzy_match",
+   "summary": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise.",
+   "summary_html": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise."
+  },
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  }
+ ],
+ "prev": {
+  "name": "NYSIIS",
+  "href": "/docs/sdbql/functions/nysiis"
+ },
+ "next": {
+  "name": "SIMILARITY",
+  "href": "/docs/sdbql/functions/similarity"
+ }
+}

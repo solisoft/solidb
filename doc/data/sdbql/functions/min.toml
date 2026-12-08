@@ -1,0 +1,129 @@
+name = "MIN"
+category = "statistics"
+signatures = ["MIN(values)", "MIN(number, number, …)"]
+summary = "Returns the smallest value of an array, of the rows of a group, of a window, or of several numbers."
+aliases = ["MINIMUM"]
+forms = ["function", "aggregate", "window"]
+see_also = ["MAX", "LEAST", "MIN_BY", "ARG_MIN", "DEC_MIN"]
+
+description = '''
+Returns the smallest value in `values`. `null` is skipped; an array that is empty or holds only `null` gives `null`.
+
+The values do not have to be numbers. They are compared in the order [[sort]] uses: booleans, then numbers, then text, then arrays, then objects. Text is compared character by character, upper case before lower case, which puts ISO 8601 dates in the right order and numbers written as text in the wrong one: `"10"` is smaller than `"9"`.
+
+`MIN` comes in four forms:
+
+- **Function on an array**: `MIN(array)`. The value comes back as it is in the array: an integer stays an integer (`MIN([5, 2, 8])` is `2`).
+- **Function on several numbers**: `MIN(3, 7, 5)`, with two numbers or more, returned as given. One `null` among them makes the result `null`.
+- **Aggregate**: `COLLECT … AGGREGATE first = MIN(o.placed_at)`, the smallest value over the rows of each group, returned as it is stored: an integer stays an integer. See [[collect]].
+- **Window**: `MIN(f.visitors) OVER (…)`. With `ORDER BY` it is the smallest value up to the current row, with a frame the smallest of the frame. See [[window-functions]].
+'''
+
+notes = '''
+- The array form takes an array and nothing else: `MIN(null)` and `MIN(5)` fail with `MIN: not applicable to (…)`.
+- The several-arguments form accepts numbers and `null` only: `MIN("a", "b")` fails with `MIN: not applicable to (string, string)`. To compare values of any type, or to skip `null` instead of returning it, use [[LEAST]].
+- With mixed types the smallest value may not be a number: `MIN([3, "a", true])` is `true`.
+- For decimals kept as text, `MIN` compares the characters. Use [[DEC_MIN]], which compares them as decimals.
+- `MIN` returns the value, not the row it came from. For "the order with the smallest total", use the aggregate [[ARG_MIN]] or, on an array, [[MIN_BY]].
+- `MINIMUM` is the same function on an array and the same aggregate. It has no several-arguments form and is not accepted with `OVER (…)`.
+- Of equal values such as `1` and `1.0`, the aggregate and the window return the first one met.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to search. In the aggregate and window forms, an expression evaluated on each row instead, such as `o.total`."
+
+[[params]]
+name = "number"
+type = "number | null"
+desc = "In the second form, two or more numbers given as separate arguments."
+
+[returns]
+type = "any | null"
+desc = "The smallest value. `null` when there is no value other than `null`, or when one of several number arguments is `null`."
+
+[[examples]]
+title = "The smallest number of an array"
+text = "An integer stays an integer, as in the aggregate."
+query = '''
+RETURN MIN([5, 2, 8])
+'''
+result = '''
+2
+'''
+
+[[examples]]
+title = "Each customer's first order and smallest basket"
+text = "As an aggregate, on a date and on a number. ISO 8601 dates are text that sorts in time order."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE first_order = MIN(o.placed_at), smallest = MIN(o.total)
+  SORT customer
+  LIMIT 3
+  RETURN { customer, first_order, smallest }
+'''
+result = '''
+[
+  {
+    "customer": "ada",
+    "first_order": "2024-11-04T10:12:00Z",
+    "smallest": 0.1
+  },
+  {
+    "customer": "ben",
+    "first_order": "2024-11-05T09:03:00Z",
+    "smallest": 0.2
+  },
+  {
+    "customer": "chloe",
+    "first_order": "2024-11-07T19:25:00Z",
+    "smallest": 16.5
+  }
+]
+'''
+
+[[examples]]
+title = "Text, mixed types and nothing at all"
+text = "Upper case sorts before lower case, a boolean before any number, and `\"10\"` before `\"9\"` because text is compared character by character."
+query = '''
+RETURN [MIN(["b", "a", "B"]), MIN([3, "a", true, null]), MIN(["10", "9"]), MIN([])]
+'''
+result = '''
+["B", true, "10", null]
+'''
+
+[[examples]]
+title = "The smaller of two numbers"
+text = "A `null` argument makes the result `null`. `LEAST` skips it."
+query = '''
+RETURN [MIN(3, 7), MIN(3, null), LEAST(3, null)]
+'''
+result = '''
+[3, null, 3]
+'''
+
+[[examples]]
+title = "The quietest hour so far"
+text = "As a window function: the smallest count from the first hour up to the current one."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "paris"
+  SORT f.ts
+  RETURN {
+    hour: DATE_HOUR(f.ts),
+    visitors: f.visitors,
+    lowest_so_far: MIN(f.visitors) OVER (ORDER BY f.ts)
+  }
+'''
+result = '''
+[
+  {"hour": 9, "lowest_so_far": 40, "visitors": 40},
+  {"hour": 10, "lowest_so_far": 40, "visitors": 52},
+  {"hour": 11, "lowest_so_far": 40, "visitors": 61},
+  {"hour": 12, "lowest_so_far": 40, "visitors": 58},
+  {"hour": 13, "lowest_so_far": 40, "visitors": 49},
+  {"hour": 14, "lowest_so_far": 35, "visitors": 35}
+]
+'''

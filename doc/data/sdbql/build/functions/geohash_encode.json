@@ -1,0 +1,164 @@
+{
+ "name": "GEOHASH_ENCODE",
+ "slug": "geohash_encode",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the geohash of a point: a short text in which the points of one cell share a prefix.",
+ "summary_html": "Returns the geohash of a point: a short text in which the points of one cell share a prefix.",
+ "signatures": [
+  {
+   "text": "GEOHASH_ENCODE(point, precision?)",
+   "html": "<span class=\"sg-fn\">GEOHASH_ENCODE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"point\">point</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"precision\">precision</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "GEOHASH_ENCODE(lat, lon, precision?)",
+   "html": "<span class=\"sg-fn\">GEOHASH_ENCODE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"lat\">lat</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"lon\">lon</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"precision\">precision</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "point",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The point as one value: a <code>{lat, lon}</code> object (also <code>latitude</code>, <code>lng</code>, <code>longitude</code>), a GeoJSON Point, or a bare pair <code>[lon, lat]</code>."
+  },
+  {
+   "name": "lat",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Latitude in decimal degrees, -90 to 90, when the point is given as two numbers."
+  },
+  {
+   "name": "lon",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Longitude in decimal degrees, -180 to 180."
+  },
+  {
+   "name": "precision",
+   "type": "number",
+   "optional": true,
+   "default": "12",
+   "desc_html": "The number of characters of the hash, an integer from 1 to 12. More characters, smaller cell."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The geohash, <code>precision</code> characters long. <code>null</code> when the point is <code>null</code> or off the globe."
+ },
+ "description_html": "<p>Returns the geohash of a point, a text of <code>precision</code> characters. A geohash names a cell of a grid laid over the globe, and each added character divides the cell again. A hash therefore starts with the hash of every larger cell around it: <code>\"u09tvw0\"</code> lies in <code>\"u09tv\"</code>, which lies in <code>\"u0\"</code>. Group points by the first characters of their hash, with <a href=\"/docs/sdbql/collect\">COLLECT</a>, and the points of one cell come out together.</p>\n<p>The point is given in one of two shapes:</p>\n<ul><li>one value, as the <code>GEO_*</code> functions take it: a <code>{lat, lon}</code> object, a GeoJSON Point, or a bare pair read <code>[lon, lat]</code>, <strong>longitude first</strong>. A stored location goes in whole: <code>GEOHASH_ENCODE(s.location, 6)</code>.</li><li>two numbers, <strong>latitude then longitude</strong>, as in <a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/geo_point\"><code>GEO_POINT</code></a>.</li></ul>\n<p>The two orders are opposite: <code>[2.3522, 48.8566]</code> and <code>48.8566, 2.3522</code> are the same point. Coordinates that are swapped but stay in range are not an error: the hash is that of another place.</p>\n<p><code>precision</code> sets the size of the cell. The table gives the width and the height of a cell at the equator. The height is the same everywhere; the width shrinks away from the equator, and at the latitude of Paris a cell of 5 characters is 3.2 km wide.</p>\n<table><thead><tr><th><code>precision</code></th><th>Cell at the equator</th></tr></thead><tbody><tr><td>1</td><td>5,004 km × 5,004 km</td></tr><tr><td>2</td><td>1,251 km × 625 km</td></tr><tr><td>3</td><td>156 km × 156 km</td></tr><tr><td>4</td><td>39.1 km × 19.5 km</td></tr><tr><td>5</td><td>4.9 km × 4.9 km</td></tr><tr><td>6</td><td>1.2 km × 611 m</td></tr><tr><td>7</td><td>153 m × 153 m</td></tr><tr><td>8</td><td>38 m × 19 m</td></tr><tr><td>9</td><td>4.8 m × 4.8 m</td></tr><tr><td>10</td><td>1.2 m × 0.6 m</td></tr><tr><td>11</td><td>15 cm × 15 cm</td></tr><tr><td>12</td><td>3.7 cm × 1.9 cm</td></tr></tbody></table>",
+ "notes_html": "<ul><li><code>null</code> for the point, for <code>lat</code> or for <code>lon</code> gives <code>null</code>. So does a point off the globe: a latitude outside -90..90 or a longitude outside -180..180. A <code>null</code> <code>precision</code> is the default, 12.</li><li>Grouped with <a href=\"/docs/sdbql/collect\">COLLECT</a>, the documents that have no location form one group, under <code>null</code>.</li><li>A first argument that is neither a number nor a point (a string, a line, a polygon) fails the query: <code>GEOHASH_ENCODE: the first argument must be a geo point</code>. With two numbers, a <code>lon</code> that is not a number fails with <code>GEOHASH_ENCODE: lon must be a number</code>.</li><li><code>precision</code> is a whole number from 1 to 12. A float with no fraction counts as one, so <code>5.0</code>, which is what <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/floor\"><code>FLOOR</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/trunc\"><code>TRUNC</code></a> return, is accepted. Anything else, such as <code>5.5</code>, <code>0</code>, <code>13</code> or a string, fails with <code>GEOHASH_ENCODE: the precision is an integer from 1 to 12</code>.</li><li>Two points with the same prefix are in the same cell, so they are close. The reverse does not hold: two points a few metres apart on either side of a cell edge have different hashes, and across an edge of the largest cells, such as the Greenwich meridian or the equator, they share no character at all. A prefix groups points; it does not find every point within a distance. For that, use <a class=\"ref\" href=\"/docs/sdbql/functions/geo_in_range\"><code>GEO_IN_RANGE</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/near\"><code>NEAR</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a>.</li><li>Longitudes 180 and -180 are the same meridian and give different hashes: the antimeridian is a cell edge too.</li><li>A hash cut short is the hash at that precision: <code>LEFT(GEOHASH_ENCODE(p), 5)</code> equals <code>GEOHASH_ENCODE(p, 5)</code>. Store the hash once at full length and group by <a class=\"ref\" href=\"/docs/sdbql/functions/left\"><code>LEFT</code></a> at the size each query needs.</li><li>The alphabet is <code>0123456789bcdefghjkmnpqrstuvwxyz</code>, in lower case: the digits and the letters without <code>a</code>, <code>i</code>, <code>l</code> and <code>o</code>. These are standard geohashes: <code>GEOHASH_ENCODE(57.64911, 10.40744, 11)</code> gives <code>\"u4pruydqqvj\"</code>, the textbook example of the format.</li></ul>",
+ "examples": [
+  {
+   "title": "The geohash of a point in Paris",
+   "text_html": "<p>Twelve characters when no precision is given. The pair is longitude first.</p>",
+   "query": "RETURN GEOHASH_ENCODE([2.3522, 48.8566])",
+   "bind": [],
+   "result": "\"u09tvw0f64r7\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Two numbers are latitude, then longitude",
+   "text_html": "<p>The same point written three ways, at 5 characters, then the two numbers swapped: no error, and the hash of a point near the Horn of Africa.</p>",
+   "query": "RETURN {\n  numbers: GEOHASH_ENCODE(48.8566, 2.3522, 5),\n  pair: GEOHASH_ENCODE([2.3522, 48.8566], 5),\n  object: GEOHASH_ENCODE({lat: 48.8566, lon: 2.3522}, 5),\n  swapped: GEOHASH_ENCODE(2.3522, 48.8566, 5)\n}",
+   "bind": [],
+   "result": "{\"numbers\": \"u09tv\", \"object\": \"u09tv\", \"pair\": \"u09tv\", \"swapped\": \"t06tr\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Stores grouped by cell",
+   "text_html": "<p>A cell of 2 characters is several hundred kilometres across. Lyon and Paris fall in the same one.</p>",
+   "query": "FOR s IN stores\n  COLLECT cell = GEOHASH_ENCODE(s.location, 2) INTO cities = s.city\n  RETURN { cell, cities: SORTED(cities) }",
+   "bind": [],
+   "result": "[\n  {\"cell\": \"ez\", \"cities\": [\"Madrid\"]},\n  {\"cell\": \"u0\", \"cities\": [\"Lyon\", \"Paris\"]},\n  {\"cell\": \"u3\", \"cities\": [\"Berlin\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Close, but on either side of a cell edge",
+   "text_html": "<p>Two points 14 metres apart, one on each side of the Greenwich meridian. Their hashes have no character in common.</p>",
+   "query": "RETURN {\n  west: GEOHASH_ENCODE(51.4779, -0.0001, 7),\n  east: GEOHASH_ENCODE(51.4779, 0.0001, 7),\n  metres_apart: ROUND(DISTANCE(51.4779, -0.0001, 51.4779, 0.0001))\n}",
+   "bind": [],
+   "result": "{\"east\": \"u10hb52\", \"metres_apart\": 14.0, \"west\": \"gcpuzgr\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A precision out of range",
+   "text_html": "",
+   "query": "RETURN GEOHASH_ENCODE([2.3522, 48.8566], 13)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEOHASH_ENCODE: the precision is an integer from 1 to 12",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEOHASH_DECODE",
+   "href": "/docs/sdbql/functions/geohash_decode",
+   "summary": "Returns the cell a geohash stands for: its centre as lat and lon, and its bounding box.",
+   "summary_html": "Returns the cell a geohash stands for: its centre as <code>lat</code> and <code>lon</code>, and its bounding box."
+  },
+  {
+   "name": "GEO_IN_RANGE",
+   "href": "/docs/sdbql/functions/geo_in_range",
+   "summary": "Tells whether a point lies between low and high metres from an origin.",
+   "summary_html": "Tells whether a point lies between <code>low</code> and <code>high</code> metres from an origin."
+  },
+  {
+   "name": "NEAR",
+   "href": "/docs/sdbql/functions/near",
+   "summary": "Returns the documents of a collection whose geo-indexed field lies within radius metres of a point, nearest first.",
+   "summary_html": "Returns the documents of a collection whose geo-indexed field lies within <code>radius</code> metres of a point, nearest first."
+  },
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  },
+  {
+   "name": "GEO_POINT",
+   "href": "/docs/sdbql/functions/geo_point",
+   "summary": "Builds a GeoJSON Point from a latitude and a longitude.",
+   "summary_html": "Builds a GeoJSON Point from a latitude and a longitude."
+  },
+  {
+   "name": "LEFT",
+   "href": "/docs/sdbql/functions/left",
+   "summary": "Returns the first length characters of a text.",
+   "summary_html": "Returns the first <code>length</code> characters of a text."
+  }
+ ],
+ "prev": {
+  "name": "GEOHASH_DECODE",
+  "href": "/docs/sdbql/functions/geohash_decode"
+ },
+ "next": {
+  "name": "GEO_AREA",
+  "href": "/docs/sdbql/functions/geo_area"
+ }
+}

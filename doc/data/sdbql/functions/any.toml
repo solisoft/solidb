@@ -1,0 +1,122 @@
+name = "ANY"
+category = "lambda"
+signatures = ["ANY element IN array SATISFIES condition", "array |> ANY(predicate)"]
+summary = "Tells whether at least one element of an array satisfies a condition."
+see_also = ["SOME", "NONE", "ALL", "FIND_FIRST"]
+
+description = '''
+`ANY` is a keyword, not a function called with parentheses. It tells whether at least one element of `array` satisfies a condition, and is written in one of two ways:
+
+- as a quantifier, `ANY element IN array SATISFIES condition`, where `element` names each element in turn inside `condition`;
+- as a step of a pipeline, `array |> ANY(x -> condition)`, with a [[lambdas|lambda]].
+
+Both run the same test as [[SOME]]: `true` as soon as the condition is truthy for an element, `false` when it is truthy for none, and `false` for an empty array.
+
+The call `ANY(array, x -> …)` does not parse. The parser reads `ANY` as the start of a quantifier and answers `Expected variable name after quantifier`. Where a call is wanted, write `SOME(array, x -> …)`.
+
+[[operators]] documents the quantifiers, and the shorter ways to look for one given value: `value IN array` and `array ANY == value`.
+'''
+
+notes = '''
+- `SATISFIES` takes everything to its right. `ANY t IN c.tags SATISFIES t == "vip" OR c.age > 50` tests each tag against the whole `OR`. Put the quantifier in parentheses to end it sooner: `(ANY t IN c.tags SATISFIES t == "vip") OR c.age > 50`.
+- Without `SATISFIES`, `ANY x IN array` is `true` when the array has at least one element.
+- `array` must be an array. `null` fails with `ANY expects an array as first argument, got Null`. In a [[filter]] clause that error does not stop the query: the row is dropped. Write `ANY t IN c.tags ?? [] SATISFIES …` to treat a missing array as empty.
+- The parenthesised quantifier that [[NONE]] accepts, `NONE(x IN array SATISFIES …)`, is refused for `ANY`.
+- There is no `ALL x IN array SATISFIES …`: see [[ALL]].
+- In a graph traversal `ANY` is a direction (`FOR v IN 1..2 ANY start edges`), unrelated to this test: see [[traversals]].
+'''
+
+[[params]]
+name = "element"
+type = "name"
+desc = "A variable name of your choice. It holds the current element inside `condition`."
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to test."
+
+[[params]]
+name = "condition"
+type = "expression"
+desc = "What an element must satisfy. It can read `element` and every variable of the query."
+
+[[params]]
+name = "predicate"
+type = "lambda"
+desc = "In the pipeline form, a function of one element, written `x -> condition`."
+
+[returns]
+type = "boolean"
+desc = "`true` when at least one element satisfies the condition, `false` when none does or `array` is empty."
+
+[[examples]]
+title = "Is there a number above a threshold"
+text = "One match, no match, and an empty array."
+query = '''
+RETURN [
+  (ANY x IN [1, 2, 3] SATISFIES x > 2),
+  (ANY x IN [1, 2, 3] SATISFIES x > 5),
+  (ANY x IN [] SATISFIES true)
+]
+'''
+result = '''
+[true, false, false]
+'''
+
+[[examples]]
+title = "Customers tagged vip"
+text = "Farid's `tags` is `null`. In a `FILTER` that is not an error: his row is dropped."
+query = '''
+FOR c IN customers
+  FILTER ANY t IN c.tags SATISFIES t == "vip"
+  SORT c.name
+  RETURN c.name
+'''
+result = '''
+["Ada Morel", "Chloé Lefèvre"]
+'''
+
+[[examples]]
+title = "A flag per customer, on a field that may be null"
+text = "Outside a `FILTER` a `null` array fails the query, so the array gets a fallback."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { customer: c._key, vip: (ANY t IN c.tags ?? [] SATISFIES t == "vip") }
+'''
+result = '''
+[
+  {"customer": "ada", "vip": true},
+  {"customer": "ben", "vip": false},
+  {"customer": "chloe", "vip": true},
+  {"customer": "dmitri", "vip": false},
+  {"customer": "emma", "vip": false},
+  {"customer": "farid", "vip": false}
+]
+'''
+
+[[examples]]
+title = "As a step of a pipeline"
+text = "Orders with a line of several units."
+query = '''
+FOR o IN orders
+  FILTER o.items |> ANY(i -> i.qty > 1)
+  SORT o._key
+  RETURN { order: o._key, quantities: o.items[*].qty }
+'''
+result = '''
+[
+  {"order": "o10", "quantities": [2]},
+  {"order": "o5", "quantities": [4]},
+  {"order": "o7", "quantities": [2]}
+]
+'''
+
+[[examples]]
+title = "ANY cannot be called like a function"
+text = "The same test as a call is `SOME([1, 2, 3], x -> x > 2)`."
+query = '''
+RETURN ANY([1, 2, 3], x -> x > 2)
+'''
+error = "Expected variable name after quantifier"

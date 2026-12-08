@@ -1,0 +1,130 @@
+name = "SUBSTITUTE"
+category = "string"
+signatures = ["SUBSTITUTE(text, search, replace?, limit?)", "SUBSTITUTE(text, mapping, limit?)"]
+summary = "Replaces one or several texts in a single pass, with an optional limit on the number of replacements."
+see_also = ["REPLACE", "REGEX_REPLACE", "TRANSLATE", "SPLIT", "CONCAT"]
+
+description = '''
+Returns `text` with the occurrences of `search` replaced by `replace`, or removed when `replace` is left out. `search` may be an array of texts: `replace` is then either one text used for all of them, or an array matched to `search` by position. The second form takes the pairs as an object, `{ search: replacement, … }`.
+
+Whatever the number of searches, the text is read once from left to right. At each position the longest search that matches wins, and what has been put in is never searched again. That is what makes a swap possible: `SUBSTITUTE("ab", { a: "b", b: "c" })` is `"bc"`, where two nested [[REPLACE]] calls give `"cc"`.
+
+`limit` caps the total number of replacements, counted from the left across all searches.
+'''
+
+notes = '''
+- `null` for `text` gives `null`. So does a `null` `search` in the first form.
+- Values that are not text are turned into text, on every side: `SUBSTITUTE(12345, 3, 0)` is `"12045"`.
+- `null` for `replace`, a missing entry in a `replace` array, or a `null` value in `mapping` removes the match.
+- An empty search text matches nothing: the text comes back unchanged.
+- A `limit` of 0, or a negative one, replaces nothing. `null` means no limit.
+- The search is literal and case-sensitive. For a pattern, use [[REGEX_REPLACE]].
+- The result may be at most 1 MiB longer than `text`. Past that the query fails with `SUBSTITUTE: result would grow the input by more than 1048576 bytes`.
+- Same arguments as AQL's `SUBSTITUTE`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to change. A number or a boolean is read as its text."
+
+[[params]]
+name = "search"
+type = "string | array"
+desc = "The text to look for, or an array of texts."
+
+[[params]]
+name = "replace"
+type = "string | array"
+optional = true
+default = '""'
+desc = "The replacement. One text serves every search; an array is matched to `search` by position. Left out, the matches are removed."
+
+[[params]]
+name = "mapping"
+type = "object"
+desc = "Pairs of search and replacement: each key is replaced by its value."
+
+[[params]]
+name = "limit"
+type = "number"
+optional = true
+desc = "The most replacements to make, counted from the left. Left out, every occurrence is replaced."
+
+[returns]
+type = "string | null"
+desc = "The text after replacement. `null` when `text` is `null`."
+
+[[examples]]
+title = "Replace, remove, and stop after two"
+query = '''
+RETURN [
+  SUBSTITUTE("2024-11-04", "-", "/"),
+  SUBSTITUTE("banana", "a"),
+  SUBSTITUTE("banana", "a", "o", 2)
+]
+'''
+result = '''
+["2024/11/04", "bnn", "bonona"]
+'''
+
+[[examples]]
+title = "Phone numbers reduced to their digits"
+text = "Two searches, no replacement: spaces and the plus sign are removed in one call."
+query = '''
+FOR c IN customers
+  FILTER c.phone != null
+  SORT c._key
+  RETURN { name: c.name, digits: SUBSTITUTE(c.phone, [" ", "+"]) }
+'''
+result = '''
+[
+  {"digits": "33612345678", "name": "Ada Morel"},
+  {"digits": "4930901820", "name": "Ben Okafor"},
+  {"digits": "0142685300", "name": "Chloé Lefèvre"},
+  {"digits": "4930123456", "name": "Emma Schmidt"},
+  {"digits": "33144556677", "name": "Farid Haddad"}
+]
+'''
+
+[[examples]]
+title = "Replacements matched by position"
+text = "With a shorter `replace` array, the searches left without a partner are removed."
+query = '''
+RETURN [
+  SUBSTITUTE("a-b_c", ["-", "_"], ["+", "="]),
+  SUBSTITUTE("a-b_c", ["-", "_"], ["+"]),
+  SUBSTITUTE("a-b_c", ["-", "_"], " ")
+]
+'''
+result = '''
+["a+b=c", "a+bc", "a b c"]
+'''
+
+[[examples]]
+title = "Filling a message template"
+text = "A mapping replaces every placeholder in one pass. The values come from the order and its customer."
+query = '''
+FOR o IN orders
+  FILTER o.status == "shipped"
+  FOR c IN customers
+    FILTER c._key == o.customer
+    SORT o._key
+    RETURN SUBSTITUTE("Hello {name}, your order {id} is on its way.", { "{name}": c.name, "{id}": o._key })
+'''
+result = '''
+[
+  "Hello Ada Morel, your order o2 is on its way.",
+  "Hello Emma Schmidt, your order o8 is on its way."
+]
+'''
+
+[[examples]]
+title = "One pass: replaced text is not replaced again"
+text = "Escaping HTML needs `&` handled together with `<` and `>`. Done one after the other, the `&` of `&lt;` would be escaped a second time."
+query = '''
+RETURN SUBSTITUTE("<b>Tom & Jerry</b>", { "&": "&amp;", "<": "&lt;", ">": "&gt;" })
+'''
+result = '''
+"&lt;b&gt;Tom &amp; Jerry&lt;/b&gt;"
+'''

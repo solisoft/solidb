@@ -1,0 +1,135 @@
+{
+ "name": "TRANSPOSE",
+ "slug": "transpose",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Swaps the rows and columns of an array of arrays.",
+ "summary_html": "Swaps the rows and columns of an array of arrays.",
+ "signatures": [
+  {
+   "text": "TRANSPOSE(rows)",
+   "html": "<span class=\"sg-fn\">TRANSPOSE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"rows\">rows</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "rows",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "An array of arrays: the table to turn, one inner array per row."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "An array of arrays, one per column of <code>rows</code>. <code>null</code> when <code>rows</code> is <code>null</code>."
+ },
+ "description_html": "<p>Reads <code>rows</code> as a table, one inner array per row, and returns the table turned on its side. The first array of the result holds the first member of every row, the second holds the second members, and so on: a table of 2 rows of 3 becomes 3 rows of 2.</p>\n<p>The rows do not need the same length. The result is as wide as the longest row, and the shorter ones are filled with <code>null</code>. Transposing twice gives the original table back, with its short rows padded.</p>\n<p>It has two common uses. One is turning rows into columns: a list of <code>[label, value]</code> pairs becomes an array of labels and an array of values, the shape a chart wants. The other is pairing arrays by position: <code>TRANSPOSE([a, b])</code> is the pairing <a class=\"ref\" href=\"/docs/sdbql/functions/zip\"><code>ZIP</code></a> does, except that it never returns an object, whatever <code>a</code> holds, and that it pads to the longest array where <code>ZIP</code> cuts to the shortest.</p>",
+ "notes_html": "<ul><li><code>TRANSPOSE(null)</code> is <code>null</code>. An argument that is not an array fails with <code>TRANSPOSE: the argument must be an array</code>.</li><li>Every member of <code>rows</code> must be an array. One that is not, <code>null</code> included, fails the query with <code>TRANSPOSE: argument must be an array of arrays</code>.</li><li>An empty array gives <code>[]</code>, and so does an array of empty rows.</li><li>The padding cannot be told apart from a <code>null</code> that a row already held.</li><li>The result may hold at most 10,000,000 cells, counted as the number of rows times the length of the longest one. Past that the query fails with <code>TRANSPOSE: result would exceed 10000000 cells</code>. One long row among many short ones counts at its full length for every row.</li></ul>",
+ "examples": [
+  {
+   "title": "Two rows of three become three rows of two",
+   "text_html": "",
+   "query": "RETURN TRANSPOSE([[1, 2, 3], [4, 5, 6]])",
+   "bind": [],
+   "result": "[[1, 4], [2, 5], [3, 6]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Rows into columns, for a chart",
+   "text_html": "<p>The query returns one <code>[time, visitors]</code> row per hour. <code>TRANSPOSE</code> gives the labels and the values as two arrays.</p>",
+   "query": "LET rows = (\n  FOR f IN footfall\n    FILTER f.store == \"paris\"\n    SORT f.ts\n    RETURN [SUBSTRING(f.ts, 11, 5), f.visitors]\n)\nRETURN TRANSPOSE(rows)",
+   "bind": [],
+   "result": "[\n  [\"09:00\", \"10:00\", \"11:00\", \"12:00\", \"13:00\", \"14:00\"],\n  [40, 52, 61, 58, 49, 35]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Rows of unequal length",
+   "text_html": "<p>The short row is filled with <code>null</code>, and transposing back keeps the padding.</p>",
+   "query": "LET table = [[1, 2, 3], [4, 5]]\nRETURN { once: TRANSPOSE(table), twice: TRANSPOSE(TRANSPOSE(table)) }",
+   "bind": [],
+   "result": "{\"once\": [[1, 4], [2, 5], [3, null]], \"twice\": [[1, 2, 3], [4, 5, null]]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Pairs from two arrays, whatever the first one holds",
+   "text_html": "<p><code>ZIP</code> on the same arrays returns an object, because the titles are text.</p>",
+   "query": "LET oldest = (FOR b IN books SORT b.year LIMIT 3 RETURN b)\nRETURN TRANSPOSE([oldest[*].title, oldest[*].year])",
+   "bind": [],
+   "result": "[[\"The Hobbit\", 1937], [\"Foundation\", 1951], [\"Dune\", 1965]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A member that is not a row",
+   "text_html": "",
+   "query": "RETURN TRANSPOSE([[1, 2], 3])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: TRANSPOSE: argument must be an array of arrays",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ZIP",
+   "href": "/docs/sdbql/functions/zip",
+   "summary": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values.",
+   "summary_html": "Pairs the members of several arrays by position, or builds an object from an array of keys and an array of values."
+  },
+  {
+   "name": "FLATTEN",
+   "href": "/docs/sdbql/functions/flatten",
+   "summary": "Replaces the arrays inside an array by their members, down to a given depth.",
+   "summary_html": "Replaces the arrays inside an array by their members, down to a given depth."
+  },
+  {
+   "name": "INTERLEAVE",
+   "href": "/docs/sdbql/functions/interleave",
+   "summary": "Merges arrays into one by taking a member from each in turn.",
+   "summary_html": "Merges arrays into one by taking a member from each in turn."
+  },
+  {
+   "name": "CHUNK",
+   "href": "/docs/sdbql/functions/chunk",
+   "summary": "Splits an array into consecutive pieces of at most size members.",
+   "summary_html": "Splits an array into consecutive pieces of at most <code>size</code> members."
+  },
+  {
+   "name": "ZIP_OBJECT",
+   "href": "/docs/sdbql/functions/zip_object",
+   "summary": "Builds an object from an array of attribute names and an array of values.",
+   "summary_html": "Builds an object from an array of attribute names and an array of values."
+  }
+ ],
+ "prev": {
+  "name": "TOP_K",
+  "href": "/docs/sdbql/functions/top_k"
+ },
+ "next": {
+  "name": "UNION",
+  "href": "/docs/sdbql/functions/union"
+ }
+}

@@ -1,0 +1,106 @@
+name = "COUNT_DISTINCT"
+category = "statistics"
+signature = "COUNT_DISTINCT(values)"
+summary = "Counts the different values of an array or of the rows of a group."
+aliases = ["COUNT_UNIQUE", "UNIQUE_COUNT"]
+forms = ["function", "aggregate"]
+see_also = ["UNIQUE", "APPROX_COUNT_DISTINCT", "COUNT_DISTINCT_IF", "COUNT", "COUNT_BY"]
+
+description = '''
+Returns how many different values `values` holds, as an integer. A value that appears ten times counts once.
+
+Values of any type are counted, and they are compared as `==` compares them: `1` and `1.0` are one value, `1` and `"1"` are two, `"a"` and `"A"` are two. Arrays and objects are compared by content. `null` is a value like any other and counts for one.
+
+`COUNT_DISTINCT` comes in two forms:
+
+- **Function**: `COUNT_DISTINCT(array)`, the same number as `LENGTH(UNIQUE(array))`.
+- **Aggregate**: `COLLECT … AGGREGATE customers = COUNT_DISTINCT(o.customer)`, the different values over the rows of each group. See [[collect]].
+
+The count is exact, which means every different value is kept until the count is known. On millions of different values, [[APPROX_COUNT_DISTINCT]] answers within about 1 % from a sketch of fixed size.
+'''
+
+notes = '''
+- The function form takes an array and nothing else: `COUNT_DISTINCT(null)` fails with `COUNT_DISTINCT: not applicable to (null)`. An attribute that may be `null` needs a fallback: `COUNT_DISTINCT(doc.tags ?? [])`.
+- In SQL, `COUNT(DISTINCT x)` ignores `NULL`. Here a `null` among the values adds one to the count, in both forms. To leave it out of a group's count, use `COUNT_DISTINCT_IF(x, x != null)`.
+- An empty array, or a group without rows, gives `0`.
+- `COUNT_UNIQUE` is the same function and the same aggregate. `UNIQUE_COUNT` is the same function, but not an aggregate: `AGGREGATE n = UNIQUE_COUNT(x)` fails with `Unknown aggregate function: UNIQUE_COUNT`.
+- There is no window form: `COUNT_DISTINCT(x) OVER (…)` fails with `Unknown window function: COUNT_DISTINCT`.
+- For the values themselves rather than their number, use [[UNIQUE]]. For how many times each one occurs, use [[COUNT_BY]].
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.customer`."
+
+[returns]
+type = "number"
+desc = "The number of different values, an integer. `0` for an empty array or a group without rows."
+
+[[examples]]
+title = "Three different values among six"
+query = '''
+RETURN COUNT_DISTINCT([1, 2, 2, 3, 3, 3])
+'''
+result = '''
+3
+'''
+
+[[examples]]
+title = "How many customers ordered in each store"
+text = "As an aggregate, next to the number of orders."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE customers = COUNT_DISTINCT(o.customer), orders = COUNT()
+  SORT store
+  RETURN { store, orders, customers }
+'''
+result = '''
+[
+  {"customers": 2, "orders": 4, "store": "berlin"},
+  {"customers": 1, "orders": 2, "store": "lyon"},
+  {"customers": 1, "orders": 1, "store": "madrid"},
+  {"customers": 2, "orders": 3, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "null counts as a value"
+text = "Five customers have an email and Farid has `null`: six different values. `COUNT_DISTINCT_IF` leaves the `null` out."
+query = '''
+FOR c IN customers
+  COLLECT AGGREGATE with_null = COUNT_DISTINCT(c.email), without_null = COUNT_DISTINCT_IF(c.email, c.email != null)
+  RETURN { with_null, without_null }
+'''
+result = '''
+[
+  {"with_null": 6, "without_null": 5}
+]
+'''
+
+[[examples]]
+title = "What counts as the same value"
+text = "`1` and `1.0` are equal, `1` and `\"1\"` are not; text is case-sensitive; arrays are compared by content; two `null` are one value."
+query = '''
+RETURN [
+  COUNT_DISTINCT([1, 1.0, "1"]),
+  COUNT_DISTINCT(["a", "A"]),
+  COUNT_DISTINCT([[1, 2], [1, 2]]),
+  COUNT_DISTINCT([null, null]),
+  COUNT_DISTINCT([])
+]
+'''
+result = '''
+[2, 2, 1, 1, 0]
+'''
+
+[[examples]]
+title = "An attribute that is null on one document"
+text = "Farid's `tags` are `null`, and `null` is not an array. Write `COUNT_DISTINCT(c.tags ?? [])` to count it as no tags."
+query = '''
+FOR c IN customers
+  SORT c.name
+  RETURN { name: c.name, tags: COUNT_DISTINCT(c.tags) }
+'''
+error = "Query execution error: COUNT_DISTINCT: not applicable to (null)"

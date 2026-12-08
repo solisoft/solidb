@@ -1,0 +1,133 @@
+{
+ "name": "STDDEV",
+ "slug": "stddev",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the population standard deviation of the numbers of an array or of the rows of a group.",
+ "summary_html": "Returns the population standard deviation of the numbers of an array or of the rows of a group.",
+ "signatures": [
+  {
+   "text": "STDDEV(values)",
+   "html": "<span class=\"sg-fn\">STDDEV</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "STDDEV_POP",
+  "STDDEV_POPULATION"
+ ],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The population standard deviation, as a float. <code>null</code> when <code>values</code> holds no number."
+ },
+ "description_html": "<p>Measures how far the numbers in <code>values</code> lie from their mean, in the unit of the values themselves: the square root of <a class=\"ref\" href=\"/docs/sdbql/functions/variance\"><code>VARIANCE</code></a>. A small deviation means the values sit close to the mean; <code>0.0</code> means they are all equal.</p>\n<p>This is the population formula, which divides by the count <code>n</code>. It is the right one when <code>values</code> holds every value you want to describe: all the orders of a store, all the readings of a day. When the values are a sample from which you estimate the spread of something larger, use <a class=\"ref\" href=\"/docs/sdbql/functions/stddev_sample\"><code>STDDEV_SAMPLE</code></a>, which divides by <code>n - 1</code>.</p>\n<p>Only numbers count: <code>null</code>, text and booleans are skipped. One number gives <code>0.0</code>; no number gives <code>null</code>. The result is always a float.</p>\n<p><code>STDDEV</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>STDDEV(array)</code>, on a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE spread = STDDEV(o.total)</code>, over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li>The function form takes an array and nothing else: <code>STDDEV(null)</code> and <code>STDDEV(5)</code> fail with <code>STDDEV: not applicable to (…)</code>.</li><li><code>STDDEV</code> is the population deviation, as in AQL and MySQL. In PostgreSQL the function of that name is the sample deviation: when porting a query from there, use <a class=\"ref\" href=\"/docs/sdbql/functions/stddev_sample\"><code>STDDEV_SAMPLE</code></a>.</li><li>There is no window form: <code>STDDEV(x) OVER (…)</code> fails with <code>Unknown window function: STDDEV</code>.</li><li>The result does not depend on the order of the values: it is computed from their exact sum and the exact sum of their squares, and rounded once.</li><li>When the squares of the values leave the range of a float (values around <code>1e200</code>), the result is <code>null</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The deviation of eight values",
+   "text_html": "<p>The mean of these values is 5, and their deviation from it is 2.</p>",
+   "query": "RETURN STDDEV([2, 4, 4, 4, 5, 5, 7, 9])",
+   "bind": [],
+   "result": "2.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "How much order values vary in each store",
+   "text_html": "<p>As an aggregate. Madrid has one order, so nothing varies there.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE mean = AVG(o.total), spread = STDDEV(o.total), orders = COUNT()\n  SORT store\n  RETURN { store, orders, mean: ROUND(mean, 2), spread: ROUND(spread, 2) }",
+   "bind": [],
+   "result": "[\n  {\"mean\": 14.23, \"orders\": 4, \"spread\": 10.06, \"store\": \"berlin\"},\n  {\"mean\": 23.15, \"orders\": 2, \"spread\": 9.15, \"store\": \"lyon\"},\n  {\"mean\": 8.9, \"orders\": 1, \"spread\": 0.0, \"store\": \"madrid\"},\n  {\"mean\": 21.4, \"orders\": 3, \"spread\": 19.7, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Orders that stand out",
+   "text_html": "<p>A z-score says how many deviations an order lies from the mean. The function form reads the totals from a subquery.</p>",
+   "query": "LET totals = (FOR o IN orders RETURN o.total)\nLET mean = AVG(totals)\nLET spread = STDDEV(totals)\nFOR o IN orders\n  SORT o.total DESC\n  LIMIT 3\n  RETURN { order: o._key, total: o.total, z: ROUND((o.total - mean) / spread, 2) }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o5\", \"total\": 47.6, \"z\": 2.14},\n  {\"order\": \"o1\", \"total\": 32.3, \"z\": 1.05},\n  {\"order\": \"o7\", \"total\": 25.8, \"z\": 0.58}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "One value, no value, and what is skipped",
+   "text_html": "",
+   "query": "RETURN [STDDEV([7]), STDDEV([]), STDDEV([1, null, \"x\", 3])]",
+   "bind": [],
+   "result": "[0.0, null, 1.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Something that is not an array",
+   "text_html": "",
+   "query": "RETURN STDDEV(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: STDDEV: not applicable to (null)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "STDDEV_SAMPLE",
+   "href": "/docs/sdbql/functions/stddev_sample",
+   "summary": "Returns the sample standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the sample standard deviation of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "VARIANCE",
+   "href": "/docs/sdbql/functions/variance",
+   "summary": "Returns the population variance of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population variance of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "SKEWNESS",
+  "href": "/docs/sdbql/functions/skewness"
+ },
+ "next": {
+  "name": "STDDEV_SAMPLE",
+  "href": "/docs/sdbql/functions/stddev_sample"
+ }
+}

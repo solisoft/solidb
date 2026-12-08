@@ -1,0 +1,90 @@
+name = "COMMUNITY_SEARCH"
+category = "graph"
+signature = "COMMUNITY_SEARCH(text, options?)"
+summary = "Searches the community summaries of a graph, built beforehand, for the ones that best match a text."
+see_also = ["GRAPH_RAG", "NEIGHBORS", "PAGERANK", "FULLTEXT"]
+
+description = '''
+Answers the questions no single document answers, "what are the main themes of this graph?", from summaries computed in advance. A community build (`POST /_api/database/{db}/graph/community/build` with `{"edge_collection": "links", "summarize": true}`) splits the graph into densely linked groups with the Louvain method and writes a summary of each into `_community_summaries`. `COMMUNITY_SEARCH` searches those summaries and returns the best `limit` (5) of them, highest `score` first:
+
+| Field | Meaning |
+|---|---|
+| `community_id` | The community's number within its build. |
+| `title` | The id of its most central member, or a title written by the LLM. |
+| `summary` | `A community of 12 connected entities. Key topics: …`, or the LLM's summary. |
+| `keywords` | Up to 8 frequent words of its members. |
+| `size` | How many vertices it has. |
+| `run_id` | The build it comes from. |
+| `score` | How well it matches `text`. |
+
+The search uses the full-text index the build creates on `summary` and `title`; when that finds nothing, it falls back to the share of the words of `text` (three letters or more) found in the summary, title and keywords. `options.run_id` keeps one build; `options.edge_collection` keeps the latest build of that edge collection; with neither, summaries of every build are searched.
+
+The search itself calls no provider. The build writes its summaries with an LLM when the provider it is given (or `NL_DEFAULT_PROVIDER`, else `anthropic`) has its key in `_env`, and from keywords otherwise. For questions about particular documents, use [[GRAPH_RAG]] or [[NEIGHBORS]]. [Graph RAG](/docs/graph-rag) describes the build and its options.
+'''
+
+notes = '''
+- Before any build the database has no summaries, and the result is `[]`, not an error.
+- `text` must be a string: `COMMUNITY_SEARCH: query_text must be a string`.
+- Options are checked strictly: only `run_id`, `edge_collection` and `limit`; anything else fails with `COMMUNITY_SEARCH: unknown option`.
+- An `edge_collection` that was never built finds no run to filter on, and the search then covers every build.
+- The summaries are a snapshot taken at build time: run the build again after the graph changes.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "What to look for in the summaries."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+desc = "`run_id`: one build. `edge_collection`: the latest build of that edge collection. `limit` (5): how many summaries to return."
+
+[returns]
+type = "array"
+desc = "Objects `{community_id, title, summary, keywords, size, run_id, score}`, best first. `[]` when there are no summaries or none matches."
+
+[[examples]]
+title = "Before any community build"
+text = "The sample database has never been through a build: there is nothing to search."
+query = '''
+RETURN COMMUNITY_SEARCH("rome empire", { edge_collection: "follows", limit: 3 })
+'''
+result = '''
+[]
+'''
+
+[[examples]]
+title = "After a build of a links graph"
+text = "After `POST …/graph/community/build {\"edge_collection\": \"links\", \"summarize\": true}` on a graph of articles, without an LLM, so the summaries are made of keywords."
+query = '''
+FOR c IN COMMUNITY_SEARCH("vector database", { edge_collection: "links", limit: 2 })
+  RETURN { id: c.community_id, title: c.title, summary: c.summary, size: c.size, score: c.score }
+'''
+not_run = "needs a community build, an HTTP call the docs examples cannot make"
+result = '''
+[
+  {
+    "id": 0,
+    "score": 1.0,
+    "size": 3,
+    "summary": "A community of 3 connected entities. Key topics: database, vector, embedding, search.",
+    "title": "articles/hnsw"
+  },
+  {
+    "id": 2,
+    "score": 0.5,
+    "size": 4,
+    "summary": "A community of 4 connected entities. Key topics: database, replication, cluster, sharding.",
+    "title": "articles/raft"
+  }
+]
+'''
+
+[[examples]]
+title = "An option it does not take"
+query = '''
+RETURN COMMUNITY_SEARCH("rome", { top: 3 })
+'''
+error = "COMMUNITY_SEARCH: unknown option 'top'"

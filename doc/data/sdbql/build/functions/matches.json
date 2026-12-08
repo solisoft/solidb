@@ -1,0 +1,159 @@
+{
+ "name": "MATCHES",
+ "slug": "matches",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a document has all the fields of an example, with the same values.",
+ "summary_html": "Tells whether a document has all the fields of an example, with the same values.",
+ "signatures": [
+  {
+   "text": "MATCHES(document, examples, returnIndex?)",
+   "html": "<span class=\"sg-fn\">MATCHES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"document\">document</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"examples\">examples</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"returnIndex\">returnIndex</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "document",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The document to test."
+  },
+  {
+   "name": "examples",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The keys and values to look for, or an array of such objects, any of which may match."
+  },
+  {
+   "name": "returnIndex",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> returns the position of the first matching example, from 0, or <code>-1</code>."
+  }
+ ],
+ "returns": {
+  "type": "boolean | number",
+  "desc_html": "<code>true</code> or <code>false</code>. With <code>returnIndex</code>, a whole number: the position of the first example that matches, or <code>-1</code>. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when every key of the example is in <code>document</code> with an equal value. Keys the document has and the example does not are ignored: <code>{tier: \"gold\"}</code> matches every gold customer, whatever else they hold.</p>\n<p><code>examples</code> is one object, or an array of them. With an array, the document matches when any one example does. Pass <code>true</code> as <code>returnIndex</code> to get the position of the first example that matches instead of a boolean, or <code>-1</code> when none does: a way to classify documents by a list of rules.</p>\n<p>Use it for a query by example, where the conditions arrive as one object in a bind variable: <code>FILTER MATCHES(doc, @example)</code> stands for a chain of <code>doc.a == … AND doc.b == …</code> that you do not have to build.</p>",
+ "notes_html": "<ul><li>Values are compared in depth and as wholes. A nested object in the example must equal the document's nested object key for key: <code>{address: {city: \"Lyon\"}}</code> does not match a document whose <code>address</code> also has a <code>zip</code>. Arrays must have the same members in the same order.</li><li>Numbers are compared by value: <code>1</code> matches <code>1.0</code>.</li><li>A key with <code>null</code> in the example matches only a document that has the key, with the value <code>null</code>. A document without the key does not match, where <code>doc.key == null</code> would be <code>true</code>.</li><li>An empty example <code>{}</code> matches every object. An empty array of examples matches none.</li><li>A <code>document</code> that is not an object (<code>null</code>, text, an array) matches nothing: <code>false</code>, or <code>-1</code> with <code>returnIndex</code>. No error.</li><li><code>examples</code> must be an object or an array: text or <code>null</code> fails with <code>MATCHES: examples must be an object or an array of objects</code>. In an array, a member that is not an object never matches.</li><li><code>returnIndex</code> must be a boolean or <code>null</code>: <code>MATCHES: returnIndex must be a boolean</code>.</li><li>There are no operators in an example: equality only. For ranges or patterns, write the conditions in a <a href=\"/docs/sdbql/filter\">FILTER</a>.</li></ul>",
+ "examples": [
+  {
+   "title": "The fields of the example, and nothing said about the others",
+   "text_html": "",
+   "query": "RETURN MATCHES({ name: \"Ada\", tier: \"gold\", city: \"Lyon\" }, { tier: \"gold\", city: \"Lyon\" })",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Query by example, the example in a bind variable",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER MATCHES(c, @example)\n  SORT c._key\n  RETURN c.name",
+   "bind": [
+    {
+     "name": "example",
+     "value": "{\"country\": \"FR\", \"tier\": \"gold\"}"
+    }
+   ],
+   "result": "[\"Ada Morel\", \"Chloé Lefèvre\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Which rule applies to each customer",
+   "text_html": "<p>Rule 0 is gold customers, rule 1 customers in Germany. The first that matches wins; <code>-1</code> is none.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, rule: MATCHES(c, [{ tier: \"gold\" }, { country: \"DE\" }], true) }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"rule\": 0},\n  {\"name\": \"Ben Okafor\", \"rule\": 1},\n  {\"name\": \"Chloé Lefèvre\", \"rule\": 0},\n  {\"name\": \"Dmitri Petrov\", \"rule\": -1},\n  {\"name\": \"Emma Schmidt\", \"rule\": 1},\n  {\"name\": \"Farid Haddad\", \"rule\": -1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Nested values must be equal as wholes",
+   "text_html": "<p>A number matches whether written <code>1</code> or <code>1.0</code>. Part of a nested object does not match; the whole of it does, in any key order. An array in another order does not.</p>",
+   "query": "LET doc = { n: 1, address: { city: \"Lyon\", zip: \"69002\" }, tags: [\"a\", \"b\"] }\nRETURN {\n  number: MATCHES(doc, { n: 1.0 }),\n  part_of_nested: MATCHES(doc, { address: { city: \"Lyon\" } }),\n  whole_nested: MATCHES(doc, { address: { zip: \"69002\", city: \"Lyon\" } }),\n  array_order: MATCHES(doc, { tags: [\"b\", \"a\"] })\n}",
+   "bind": [],
+   "result": "{\n  \"array_order\": false,\n  \"number\": true,\n  \"part_of_nested\": false,\n  \"whole_nested\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null in an example, an empty example, nothing to test",
+   "text_html": "<p>A stored <code>null</code> matches <code>null</code>; a missing key does not. <code>{}</code> asks for nothing and matches any object; <code>null</code> is not an object.</p>",
+   "query": "RETURN [\n  MATCHES({ phone: null }, { phone: null }),\n  MATCHES({}, { phone: null }),\n  MATCHES({ a: 1 }, {}),\n  MATCHES(null, { a: 1 })\n]",
+   "bind": [],
+   "result": "[true, false, true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An example that is not an object",
+   "text_html": "",
+   "query": "RETURN MATCHES({ a: 1 }, \"a\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MATCHES: examples must be an object or an array of objects",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "HAS",
+   "href": "/docs/sdbql/functions/has",
+   "summary": "Tells whether an object has a key, even when the value of that key is null.",
+   "summary_html": "Tells whether an object has a key, even when the value of that key is <code>null</code>."
+  },
+  {
+   "name": "EXISTS",
+   "href": "/docs/sdbql/functions/exists",
+   "summary": "Tells whether a field is present on a document, even with the value null, and optionally of a given type.",
+   "summary_html": "Tells whether a field is present on a document, even with the value <code>null</code>, and optionally of a given type."
+  },
+  {
+   "name": "DIFF",
+   "href": "/docs/sdbql/functions/diff",
+   "summary": "Lists the fields that differ between two objects, each with its old and its new value.",
+   "summary_html": "Lists the fields that differ between two objects, each with its old and its new value."
+  },
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  }
+ ],
+ "prev": {
+  "name": "KEYS",
+  "href": "/docs/sdbql/functions/keys"
+ },
+ "next": {
+  "name": "MERGE",
+  "href": "/docs/sdbql/functions/merge"
+ }
+}

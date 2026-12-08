@@ -1,0 +1,77 @@
+name = "UPPER"
+category = "string"
+signature = "UPPER(text)"
+summary = "Returns the text with every letter in upper case."
+aliases = ["TOUPPER", "TO_UPPER"]
+see_also = ["LOWER", "CAPITALIZE", "TITLE_CASE", "UNACCENT"]
+
+description = '''
+Turns every lower-case letter of `text` into its upper-case form and leaves everything else as it is: digits, punctuation, spaces, letters already in upper case. Accented letters and letters of other alphabets are converted too, by the Unicode rules.
+
+Use it for codes and labels that are written in capitals, or to compare two texts whatever their case. For a comparison, [[LOWER]] on both sides does the same job and is the usual choice.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A number, a boolean, an array or an object fails with `UPPER: argument 1 must be a string`.
+- The result can be longer than the input: the German `ß` becomes `SS`.
+- Accents stay: `UPPER("é")` is `"É"`. To drop them, use [[UNACCENT]].
+- To put only the first letter in upper case, use [[CAPITALIZE]]; for the first letter of every word, [[TITLE_CASE]].
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to convert."
+
+[returns]
+type = "string | null"
+desc = "The text in upper case. `null` when `text` is `null`."
+
+[[examples]]
+title = "Put a text in upper case"
+query = '''
+RETURN UPPER("Hello World")
+'''
+result = '''
+"HELLO WORLD"
+'''
+
+[[examples]]
+title = "A short code for each customer"
+text = "The first three letters of the name in capitals, then the country."
+query = '''
+FOR c IN customers
+  SORT c._key
+  LIMIT 3
+  RETURN CONCAT(UPPER(LEFT(c.name, 3)), "-", c.country)
+'''
+result = '''
+["ADA-FR", "BEN-DE", "CHL-FR"]
+'''
+
+[[examples]]
+title = "The result can be longer than the text"
+text = "`ß` has no single upper-case letter: it becomes `SS`, and six characters become seven."
+query = '''
+RETURN [UPPER("straße"), CHAR_LENGTH("straße"), CHAR_LENGTH(UPPER("straße"))]
+'''
+result = '''
+["STRASSE", 6, 7]
+'''
+
+[[examples]]
+title = "Accents are kept, null stays null"
+query = '''
+RETURN [UPPER("Chloé Lefèvre"), UPPER("room 12-b"), UPPER(null)]
+'''
+result = '''
+["CHLOÉ LEFÈVRE", "ROOM 12-B", null]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN UPPER(42)
+'''
+error = "Query execution error: UPPER: argument 1 must be a string"

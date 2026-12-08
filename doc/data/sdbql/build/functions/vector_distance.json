@@ -1,0 +1,119 @@
+{
+ "name": "VECTOR_DISTANCE",
+ "slug": "vector_distance",
+ "category": "vector",
+ "category_title": "Vectors",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the Euclidean distance, the cosine distance or the dot product of two vectors.",
+ "summary_html": "Returns the Euclidean distance, the cosine distance or the dot product of two vectors.",
+ "signatures": [
+  {
+   "text": "VECTOR_DISTANCE(a, b, metric?)",
+   "html": "<span class=\"sg-fn\">VECTOR_DISTANCE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"metric\">metric</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A vector: an array of numbers."
+  },
+  {
+   "name": "b",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A vector of the same length as <code>a</code>."
+  },
+  {
+   "name": "metric",
+   "type": "string",
+   "optional": true,
+   "default": "\"euclidean\"",
+   "desc_html": "<code>\"euclidean\"</code>, <code>\"cosine\"</code> or <code>\"dot\"</code>, or one of their other spellings in the table above."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The distance, or the dot product for <code>\"dot\"</code>. Never <code>null</code>."
+ },
+ "description_html": "<p>Compares two vectors with the <code>metric</code> you name. The three metrics do not read the same way:</p>\n<table><thead><tr><th><code>metric</code></th><th>Returns</th><th>Range</th><th>Closer means</th></tr></thead><tbody><tr><td><code>\"euclidean\"</code> (default), <code>\"l2\"</code></td><td>The straight-line distance, <code>sqrt(sum((a[i] - b[i])^2))</code></td><td>0 and up</td><td>smaller</td></tr><tr><td><code>\"cosine\"</code>, <code>\"cosine_distance\"</code>, <code>\"cosineSimilarity\"</code></td><td><code>1 - VECTOR_SIMILARITY(a, b)</code></td><td>0 to 2</td><td>smaller</td></tr><tr><td><code>\"dot\"</code>, <code>\"dot_product\"</code>, <code>\"inner_product\"</code></td><td>The dot product <code>sum(a[i] * b[i])</code></td><td>any number</td><td><strong>larger</strong></td></tr></tbody></table>\n<p><code>\"dot\"</code> is a similarity, not a distance: sort it <code>DESC</code>. The metric name is not case-sensitive.</p>\n<p>Use the metric your vector index was created with, so that what you compute in a query agrees with the scores <a class=\"ref\" href=\"/docs/sdbql/functions/vector_search\"><code>VECTOR_SEARCH</code></a> returns. For unit-length vectors (see <a class=\"ref\" href=\"/docs/sdbql/functions/vector_normalize\"><code>VECTOR_NORMALIZE</code></a>) all three rank in the same order. The arithmetic is in single precision, so results carry float noise past the seventh digit.</p>",
+ "notes_html": "<ul><li>An unknown metric fails: <code>VECTOR_DISTANCE: unknown metric 'manhattan' (expected euclidean, cosine or dot)</code>. A metric that is not a string fails too; <code>null</code> means the default, Euclidean.</li><li><code>null</code> or a non-array for <code>a</code> or <code>b</code> fails with <code>VECTOR_DISTANCE must be an array</code>; vectors of different lengths fail with <code>VECTOR_DISTANCE: vectors must have the same dimension (2 vs 3)</code>.</li><li>With <code>\"cosine\"</code>, a zero vector gives <code>0</code>, the distance of two identical vectors, not an error.</li><li>An array of arrays is read as one vector, its members end to end.</li><li>The <code>&lt;=&gt;</code> operator is the cosine distance: <code>a &lt;=&gt; b</code> equals <code>VECTOR_DISTANCE(a, b, \"cosine\")</code>. See <a href=\"/docs/sdbql/operators\">Operators</a>.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a> is something else: the distance in metres between two points on Earth.</li></ul>",
+ "examples": [
+  {
+   "title": "One pair of vectors, three metrics",
+   "text_html": "<p>A 3-4-5 triangle, two vectors at right angles, two pointing in opposite directions.</p>",
+   "query": "RETURN {\n  euclidean: VECTOR_DISTANCE([0, 0], [3, 4]),\n  cosine_right_angle: VECTOR_DISTANCE([1, 0], [0, 1], \"cosine\"),\n  cosine_opposite: VECTOR_DISTANCE([1, 0], [-1, 0], \"cosine\"),\n  dot: VECTOR_DISTANCE([0.6, 0.8], [1, 0], \"dot\"),\n  dot_negative: VECTOR_DISTANCE([1, 0], [-2, 0], \"dot\")\n}",
+   "bind": [],
+   "result": "{\n  \"cosine_opposite\": 2.0,\n  \"cosine_right_angle\": 1.0,\n  \"dot\": 0.6000000238418579,\n  \"dot_negative\": -2.0,\n  \"euclidean\": 5.0\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The books nearest to Dune, by cosine distance",
+   "text_html": "<p>Smaller is closer, so the sort is ascending. Dune itself comes first, at distance 0.</p>",
+   "query": "LET dune = DOCUMENT(\"books/dune\").embedding\nFOR b IN books\n  LET d = VECTOR_DISTANCE(dune, b.embedding, \"cosine\")\n  SORT d\n  LIMIT 4\n  RETURN { book: b._key, cosine: ROUND(d, 4), euclidean: ROUND(VECTOR_DISTANCE(dune, b.embedding), 4) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"dune\", \"cosine\": 0.0, \"euclidean\": 0.0},\n  {\"book\": \"foundation\", \"cosine\": 0.031, \"euclidean\": 0.2739},\n  {\"book\": \"cosmos\", \"cosine\": 0.2977, \"euclidean\": 0.8337},\n  {\"book\": \"gene\", \"cosine\": 0.4921, \"euclidean\": 0.9644}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A metric it does not know",
+   "text_html": "",
+   "query": "RETURN VECTOR_DISTANCE([1, 2], [3, 4], \"manhattan\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: VECTOR_DISTANCE: unknown metric 'manhattan' (expected euclidean, cosine or dot)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VECTOR_SIMILARITY",
+   "href": "/docs/sdbql/functions/vector_similarity",
+   "summary": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions.",
+   "summary_html": "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions."
+  },
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  },
+  {
+   "name": "VECTOR_NORMALIZE",
+   "href": "/docs/sdbql/functions/vector_normalize",
+   "summary": "Scales a vector to length 1, keeping its direction.",
+   "summary_html": "Scales a vector to length 1, keeping its direction."
+  },
+  {
+   "name": "DISTANCE",
+   "href": "/docs/sdbql/functions/distance",
+   "summary": "Returns the distance in metres between two points given as four numbers, latitude first.",
+   "summary_html": "Returns the distance in metres between two points given as four numbers, latitude first."
+  }
+ ],
+ "prev": {
+  "name": "VECTOR_AVG",
+  "href": "/docs/sdbql/functions/vector_avg"
+ },
+ "next": {
+  "name": "VECTOR_INDEX_STATS",
+  "href": "/docs/sdbql/functions/vector_index_stats"
+ }
+}

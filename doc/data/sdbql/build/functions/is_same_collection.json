@@ -1,0 +1,145 @@
+{
+ "name": "IS_SAME_COLLECTION",
+ "slug": "is_same_collection",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether two document ids, or two documents, name the same collection.",
+ "summary_html": "Tells whether two document ids, or two documents, name the same collection.",
+ "signatures": [
+  {
+   "text": "IS_SAME_COLLECTION(a, b)",
+   "html": "<span class=\"sg-fn\">IS_SAME_COLLECTION</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "string | object",
+   "optional": false,
+   "default": null,
+   "desc_html": "A document id, a collection name, or a document."
+  },
+  {
+   "name": "b",
+   "type": "string | object",
+   "optional": false,
+   "default": null,
+   "desc_html": "The id, name or document to compare with."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when both name the same collection, <code>false</code> otherwise and when either is not an id or a document. Never <code>null</code>."
+ },
+ "description_html": "<p>Takes the text before the first <code>/</code> of each argument and returns <code>true</code> when the two are equal. An argument is an id such as <code>\"customers/ada\"</code>, or a document, whose <code>_id</code> is read. Text with no <code>/</code> is taken whole, so a collection name works too: <code>IS_SAME_COLLECTION(\"books\", ref)</code> asks whether <code>ref</code> points into <code>books</code>.</p>\n<p>Nothing is looked up: the collections and the documents do not have to exist.</p>\n<p>Compare like with like. The <code>_id</code> stored on a document has the database in front, <code>\"bookshop:customers/ada\"</code>, and the prefix is part of what is compared. Two documents of one collection match, and so do two short ids, such as the <code>_from</code> and <code>_to</code> of an edge. A document against a short id never does: <code>\"bookshop:customers\"</code> is not <code>\"customers\"</code>.</p>",
+ "notes_html": "<ul><li>An argument that is neither text nor a document with a <code>_id</code> string (<code>null</code>, a number, an array, an object without <code>_id</code>) makes the answer <code>false</code>. It is never <code>null</code>, and there is no error.</li><li>The comparison is exact and case-sensitive: <code>\"customers\"</code> and <code>\"Customers\"</code> are two collections.</li><li>Two strings with no <code>/</code> are compared whole, so <code>IS_SAME_COLLECTION(\"ada\", \"ada\")</code> is <code>true</code>.</li><li>To compare a document with a short id, compare the bare names: <code>LAST(SPLIT(PARSE_COLLECTION(doc), \":\")) == PARSE_COLLECTION(id)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Two short ids",
+   "text_html": "",
+   "query": "RETURN [\n  IS_SAME_COLLECTION(\"customers/ada\", \"customers/ben\"),\n  IS_SAME_COLLECTION(\"customers/ada\", \"books/dune\")\n]",
+   "bind": [],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "books"
+   ]
+  },
+  {
+   "title": "Does a reference point into a given collection",
+   "text_html": "<p>A collection name on one side, the reference stored on each price on the other.</p>",
+   "query": "FOR p IN prices\n  SORT p._key\n  RETURN { price: p._key, points_to_books: IS_SAME_COLLECTION(\"books\", p.book) }",
+   "bind": [],
+   "result": "[\n  {\"points_to_books\": true, \"price\": \"dune\"},\n  {\"points_to_books\": true, \"price\": \"hobbit\"},\n  {\"points_to_books\": true, \"price\": \"sapiens\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books",
+    "prices"
+   ]
+  },
+  {
+   "title": "Two documents",
+   "text_html": "",
+   "query": "RETURN {\n  two_customers: IS_SAME_COLLECTION(DOCUMENT(\"customers/ada\"), DOCUMENT(\"customers/ben\")),\n  customer_and_book: IS_SAME_COLLECTION(DOCUMENT(\"customers/ada\"), DOCUMENT(\"books/dune\"))\n}",
+   "bind": [],
+   "result": "{\"customer_and_book\": false, \"two_customers\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "books"
+   ]
+  },
+  {
+   "title": "A document against a short id never matches",
+   "text_html": "<p>The document's <code>_id</code> starts with the database, the short id does not.</p>",
+   "query": "LET ada = DOCUMENT(\"customers/ada\")\nRETURN {\n  id: ada._id,\n  document_and_short_id: IS_SAME_COLLECTION(ada, \"customers/ben\"),\n  two_short_ids: IS_SAME_COLLECTION(CONCAT(\"customers/\", ada._key), \"customers/ben\")\n}",
+   "bind": [],
+   "result": "{\n  \"document_and_short_id\": false,\n  \"id\": \"bookshop:customers/ada\",\n  \"two_short_ids\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Values that are not ids",
+   "text_html": "",
+   "query": "RETURN [\n  IS_SAME_COLLECTION(null, \"customers/ada\"),\n  IS_SAME_COLLECTION(42, 42),\n  IS_SAME_COLLECTION({ name: \"x\" }, { name: \"y\" })\n]",
+   "bind": [],
+   "result": "[false, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_COLLECTION",
+   "href": "/docs/sdbql/functions/parse_collection",
+   "summary": "Returns the collection part of a document id.",
+   "summary_html": "Returns the collection part of a document id."
+  },
+  {
+   "name": "PARSE_IDENTIFIER",
+   "href": "/docs/sdbql/functions/parse_identifier",
+   "summary": "Splits a document id into its collection and its key.",
+   "summary_html": "Splits a document id into its collection and its key."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  },
+  {
+   "name": "IS_KEY",
+   "href": "/docs/sdbql/functions/is_key",
+   "summary": "Tells whether a value is text that is safe to use as a document key.",
+   "summary_html": "Tells whether a value is text that is safe to use as a document key."
+  }
+ ],
+ "prev": {
+  "name": "IS_KEY",
+  "href": "/docs/sdbql/functions/is_key"
+ },
+ "next": {
+  "name": "KEEP",
+  "href": "/docs/sdbql/functions/keep"
+ }
+}

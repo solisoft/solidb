@@ -1,0 +1,101 @@
+name = "SOME"
+category = "lambda"
+signature = "SOME(array, predicate)"
+summary = "Tells whether a function answers true for at least one element of an array."
+see_also = ["ANY", "ALL", "NONE", "FIND_FIRST", "FILTER"]
+
+description = '''
+Returns `true` as soon as `predicate` is truthy for an element of `array`, and `false` when it is truthy for none. An empty array gives `false`. `null`, `false`, `0` and `""` are falsy; anything else is truthy. The predicate is a lambda of one parameter, `x -> condition`: see [[lambdas]].
+
+`SOME` is the name to call. [[ANY]] runs the same test, but `ANY` is a keyword: `ANY(array, x -> …)` does not parse, and the test is then written `ANY x IN array SATISFIES …`.
+
+To test for one given value, `value IN array` is shorter. For the matching element instead of a yes or no, use [[FIND_FIRST]]; for all the matching elements, [[FILTER]]. [[ALL]] and [[NONE]] are the two other tests of the family.
+'''
+
+notes = '''
+- The search stops at the first match. Later elements are not evaluated, so an error they would raise does not surface.
+- `array` must be an array. `null` fails with `SOME expects an array as first argument, got Null`. In a [[filter]] clause that error does not stop the query: the row is dropped. Write `SOME(doc.tags ?? [], …)` to treat a missing array as empty.
+- Without a lambda the call fails with `Unknown function: SOME`.
+- `SOME` is not a [[collect]] aggregate: `AGGREGATE x = SOME(…)` fails with `Unknown aggregate function: SOME`. Over the rows of a group, use [[BOOL_OR]].
+- In a pipeline it reads `array |> SOME(x -> x > 2)`.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to test."
+
+[[params]]
+name = "predicate"
+type = "lambda"
+desc = "A function of one element, written `x -> condition`."
+
+[returns]
+type = "boolean"
+desc = "`true` when at least one element passes, `false` when none does or `array` is empty."
+
+[[examples]]
+title = "Is there a number above a threshold"
+text = "One match, no match, and an empty array."
+query = '''
+RETURN [
+  SOME([1, 2, 3], x -> x > 2),
+  SOME([1, 2, 3], x -> x > 5),
+  SOME([], x -> true)
+]
+'''
+result = '''
+[true, false, false]
+'''
+
+[[examples]]
+title = "Orders with a line of several units"
+query = '''
+FOR o IN orders
+  FILTER SOME(o.items, i -> i.qty > 1)
+  SORT o._key
+  RETURN { order: o._key, quantities: o.items[*].qty }
+'''
+result = '''
+[
+  {"order": "o10", "quantities": [2]},
+  {"order": "o5", "quantities": [4]},
+  {"order": "o7", "quantities": [2]}
+]
+'''
+
+[[examples]]
+title = "A flag per customer, on a field that may be null"
+text = "Farid's `tags` is `null`; `?? []` reads it as an empty array, for which the answer is `false`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { customer: c._key, vip: SOME(c.tags ?? [], t -> t == "vip") }
+'''
+result = '''
+[
+  {"customer": "ada", "vip": true},
+  {"customer": "ben", "vip": false},
+  {"customer": "chloe", "vip": true},
+  {"customer": "dmitri", "vip": false},
+  {"customer": "emma", "vip": false},
+  {"customer": "farid", "vip": false}
+]
+'''
+
+[[examples]]
+title = "The search stops at the first match"
+text = "`UPPER(1)` would fail, but the first element already answers the question."
+query = '''
+RETURN SOME(["a", 1], x -> UPPER(x) == "A")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "null is not an empty array"
+query = '''
+RETURN SOME(null, x -> x > 1)
+'''
+error = "Query execution error: SOME expects an array as first argument, got Null"

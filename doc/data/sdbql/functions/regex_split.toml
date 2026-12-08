@@ -1,0 +1,102 @@
+name = "REGEX_SPLIT"
+category = "string"
+signature = "REGEX_SPLIT(text, pattern, limit?)"
+summary = "Cuts text wherever a regular expression matches and returns the parts as an array."
+since = "1.0.0"
+see_also = ["SPLIT", "SPLIT_PART", "REGEX_MATCHES", "REGEX_REPLACE", "REGEX_TEST"]
+
+description = '''
+Returns the pieces of `text` found between matches of `pattern`, in order. What the pattern matched is not kept. Use it when the separator varies: any run of spaces, a comma or a semicolon, a group of digits. For a fixed separator, [[SPLIT]] is simpler.
+
+`limit` is the largest number of parts to return. The last part then holds the rest of the text, uncut. The `limit` of [[SPLIT]] drops the rest instead.
+
+The pattern follows the syntax of Rust's `regex` crate: character classes, groups, alternation, `(?i)` in front for a match that ignores case. Look-around and back-references are not supported. Inside a query string, write each backslash twice: `"\\s+"`.
+'''
+
+notes = '''
+- `null` for `text` or `pattern` gives `null`.
+- `text` and `pattern` must be strings: a number is refused, where [[SPLIT]] would write it as text.
+- A match at the very start or end of the text gives an empty string at that end of the array: `REGEX_SPLIT(",a,b,", ",")` is `["", "a", "b", ""]`. An empty text gives `[""]`.
+- A `limit` of `0`, a negative one or `null` means no limit.
+- A single backslash in a query string is taken by the string, not by the pattern: `"\."` reaches the function as `.`, which matches every character. Write `"\\."`, or pass the pattern as a [[bind-variables|bind variable]], which is not read twice.
+- Matching is case-sensitive unless the pattern starts with `(?i)`.
+- A pattern that does not compile fails the query with `Invalid regex pattern` and the reason. A pattern longer than 1024 bytes is refused.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to cut."
+
+[[params]]
+name = "pattern"
+type = "string"
+desc = "A regular expression. The text is cut at each of its matches."
+
+[[params]]
+name = "limit"
+type = "number"
+optional = true
+desc = "The largest number of parts to return. The last one holds the rest of the text."
+
+[returns]
+type = "array | null"
+desc = "The parts, as an array of strings. `null` when `text` or `pattern` is `null`."
+
+[[examples]]
+title = "Cut on commas, semicolons or spaces"
+query = '''
+RETURN REGEX_SPLIT("one, two;three  four", "[,;\\s]+")
+'''
+result = '''
+["one", "two", "three", "four"]
+'''
+
+[[examples]]
+title = "The words of an author's name, without the dots"
+text = "The pattern is an optional dot followed by spaces, so the dot of an initial goes away with the space after it."
+query = '''
+FOR b IN books
+  FILTER b._key IN ["earthsea", "hobbit"]
+  SORT b._key
+  RETURN REGEX_SPLIT(b.author, "\\.?\\s+")
+'''
+result = '''
+[
+  ["Ursula", "K", "Le", "Guin"],
+  ["J", "R", "R", "Tolkien"]
+]
+'''
+
+[[examples]]
+title = "A limit keeps the rest of the text"
+text = "With a limit of 3, the third part is everything that is left. [[SPLIT]] with the same limit drops what follows the third part."
+query = '''
+RETURN [
+  REGEX_SPLIT("2024-11-04 10:12:00 order paid", "\\s+", 3),
+  SPLIT("2024-11-04 10:12:00 order paid", " ", 3)
+]
+'''
+result = '''
+[
+  ["2024-11-04", "10:12:00", "order paid"],
+  ["2024-11-04", "10:12:00", "order"]
+]
+'''
+
+[[examples]]
+title = "One backslash is not enough"
+text = "Written with one backslash, the pattern arrives as `.` and every character is a separator: six empty strings come back."
+query = '''
+RETURN [REGEX_SPLIT("a.b.c", "\\."), REGEX_SPLIT("a.b.c", "\.")]
+'''
+result = '''
+[["a", "b", "c"], ["", "", "", "", "", ""]]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN REGEX_SPLIT(12345, "3")
+'''
+error = "Query execution error: REGEX_SPLIT: argument 1 must be a string"

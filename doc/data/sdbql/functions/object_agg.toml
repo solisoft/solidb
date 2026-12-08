@@ -1,0 +1,94 @@
+name = "OBJECT_AGG"
+category = "aggregate"
+signature = "OBJECT_AGG(key, value)"
+summary = "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another."
+forms = ["aggregate"]
+since = "3.3.0"
+see_also = ["ARRAY_AGG", "ZIP", "MERGE", "STRING_AGG"]
+
+description = '''
+In `COLLECT … AGGREGATE m = OBJECT_AGG(key, value)`, reads `key` and `value` on each row of the group and returns the object `{ [key]: value, … }`. It saves the detour through an array of pairs and a conversion: a lookup table per group in one step.
+
+A key is written as text: `2` becomes `"2"`, `true` becomes `"true"`, an array becomes its JSON text. A row whose key is `null` is skipped. When two rows have the same key, the later row's value wins, in the order the rows reach `COLLECT`. The value is taken as it is, `null` included.
+
+A group with no key that is not `null` gives `{}`. See [[collect]].
+'''
+
+notes = '''
+- `OBJECT_AGG` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: OBJECT_AGG`, and there is no window form. To build an object from two arrays, use [[ZIP]].
+- It takes exactly two arguments: `OBJECT_AGG(o.status)` is refused with `The aggregate OBJECT_AGG takes two arguments`. Both are read on every row.
+- It takes no `ORDER BY`. Which row wins a repeated key follows the order rows reach `COLLECT`; to choose it, loop over a sorted subquery.
+- The attributes of the result are listed in key order, as in every object SoliDB returns, not in row order.
+- Unlike PostgreSQL's `json_object_agg`, a `null` key is skipped rather than an error.
+'''
+
+[[params]]
+name = "key"
+type = "any"
+desc = "The attribute name, read on each row. Written as text; `null` skips the row."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The attribute value, read on the same row."
+
+[returns]
+type = "object"
+desc = "One attribute per distinct key of the group. `{}` when every key is `null`."
+
+[[examples]]
+title = "Each customer's orders, by order key"
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE totals = OBJECT_AGG(o._key, o.total)
+  SORT customer
+  LIMIT 3
+  RETURN { customer, totals }
+'''
+result = '''
+[
+  {"customer": "ada", "totals": {"o1": 32.3, "o2": 14.0, "o9": 0.1}},
+  {"customer": "ben", "totals": {"o10": 0.2, "o3": 21.4}},
+  {"customer": "chloe", "totals": {"o4": 16.5, "o5": 47.6}}
+]
+'''
+
+[[examples]]
+title = "A lookup table of countries"
+text = "With no group key, one object for the whole collection. Two French customers share the key `FR`: the later row's city stays."
+query = '''
+FOR c IN customers
+  COLLECT AGGREGATE cities = OBJECT_AGG(c.country, c.city)
+  RETURN cities
+'''
+result = '''
+[
+  {"DE": "Berlin", "ES": "Madrid", "FR": "Paris"}
+]
+'''
+
+[[examples]]
+title = "Keys that are not text, a null key, a repeated key"
+query = '''
+FOR r IN [
+  { k: "a", v: 1 }, { k: "b", v: 2 }, { k: "a", v: 3 },
+  { k: null, v: 4 }, { k: 2, v: 5 }, { k: true, v: 6 }
+]
+  COLLECT AGGREGATE m = OBJECT_AGG(r.k, r.v)
+  RETURN m
+'''
+result = '''
+[
+  {"2": 5, "a": 3, "b": 2, "true": 6}
+]
+'''
+
+[[examples]]
+title = "Two arguments, always"
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE m = OBJECT_AGG(o._key)
+  RETURN m
+'''
+error = "The aggregate OBJECT_AGG takes two arguments"

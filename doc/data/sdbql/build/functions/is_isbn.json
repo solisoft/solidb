@@ -1,0 +1,114 @@
+{
+ "name": "IS_ISBN",
+ "slug": "is_isbn",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value is a well-formed ISBN, of 10 or 13 digits, with a correct check digit.",
+ "summary_html": "Tells whether a value is a well-formed ISBN, of 10 or 13 digits, with a correct check digit.",
+ "signatures": [
+  {
+   "text": "IS_ISBN(value)",
+   "html": "<span class=\"sg-fn\">IS_ISBN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be an ISBN."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is text holding an ISBN-10 or ISBN-13 with a correct check digit; <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is an International Standard Book Number in one of its two forms:</p>\n<table><thead><tr><th>Form</th><th>Rule</th></tr></thead><tbody><tr><td>ISBN-13</td><td>13 digits starting with <code>978</code> or <code>979</code>, the last a GS1 check digit, as on a barcode.</td></tr><tr><td>ISBN-10</td><td>10 characters: 9 digits and a check character, <code>0</code> to <code>9</code> or <code>X</code> for 10. Each digit is weighted 10 down to 1 and the sum must divide by 11.</td></tr></tbody></table>\n<p>Hyphens and spaces are ignored, so an ISBN copied from a back cover (<code>978-0-441-17271-9</code>) validates as it is; a lower-case <code>x</code> is accepted. The check catches a wrong digit and, for an ISBN-10, two neighbouring digits swapped. It says nothing about whether the number was ever given to a book.</p>\n<p>An ISBN-13 is also an EAN-13: <a class=\"ref\" href=\"/docs/sdbql/functions/is_ean\"><code>IS_EAN</code></a> accepts it too, along with every other barcode number. <code>IS_ISBN</code> refuses an EAN-13 that does not start with <code>978</code> or <code>979</code>.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object gives <code>false</code>, never an error. An ISBN stored as a number is <code>false</code>: convert it with <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> first, knowing that an ISBN-10 that starts with <code>0</code> has lost that digit.</li><li>Only hyphens and spaces are removed. Dots, other dashes or a leading <code>ISBN</code> label give <code>false</code>.</li><li><code>X</code> is accepted only as the last character of an ISBN-10.</li><li>The value is not changed. To store one spelling, remove the separators: <code>SUBSTITUTE(isbn, [\"-\", \" \"], \"\")</code>.</li><li>It takes exactly one argument; otherwise the query fails with <code>IS_ISBN requires 1 argument</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The same book, in its two forms",
+   "text_html": "",
+   "query": "RETURN [IS_ISBN(\"978-0-441-17271-9\"), IS_ISBN(\"0-441-17271-7\")]",
+   "bind": [],
+   "result": "[true, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An ISBN-10 that ends in X",
+   "text_html": "",
+   "query": "RETURN [IS_ISBN(\"080442957X\"), IS_ISBN(\"0 8044 2957 x\")]",
+   "bind": [],
+   "result": "[true, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Imported lines whose ISBN must be checked",
+   "text_html": "<p>The rows are written in the query; a collection works the same way. One has its last digit wrong, one is the barcode of something else than a book, one was stored as a number.</p>",
+   "query": "LET imported = [\n  { title: \"Dune\", isbn: \"978-0-441-17271-9\" },\n  { title: \"Dune (wrong digit)\", isbn: \"978-0-441-17271-8\" },\n  { title: \"Pencil case\", isbn: \"4006381333931\" },\n  { title: \"Dune (as a number)\", isbn: 9780441172719 },\n  { title: \"Untitled\", isbn: null }\n]\nFOR line IN imported\n  FILTER NOT IS_ISBN(line.isbn)\n  RETURN line.title",
+   "bind": [],
+   "result": "[\"Dune (wrong digit)\", \"Pencil case\", \"Dune (as a number)\", \"Untitled\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is refused",
+   "text_html": "",
+   "query": "RETURN {\n  dots: IS_ISBN(\"978.0.441.17271.9\"),\n  with_label: IS_ISBN(\"ISBN 978-0-441-17271-9\"),\n  x_first: IS_ISBN(\"X804429570\"),\n  empty: IS_ISBN(\"\")\n}",
+   "bind": [],
+   "result": "{\"dots\": false, \"empty\": false, \"with_label\": false, \"x_first\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_EAN",
+   "href": "/docs/sdbql/functions/is_ean",
+   "summary": "Tells whether a value is a barcode number (EAN-8, UPC-A, EAN-13 or GTIN-14) with a correct check digit.",
+   "summary_html": "Tells whether a value is a barcode number (EAN-8, UPC-A, EAN-13 or GTIN-14) with a correct check digit."
+  },
+  {
+   "name": "LUHN",
+   "href": "/docs/sdbql/functions/luhn",
+   "summary": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers.",
+   "summary_html": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers."
+  },
+  {
+   "name": "IS_IBAN",
+   "href": "/docs/sdbql/functions/is_iban",
+   "summary": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum.",
+   "summary_html": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum."
+  },
+  {
+   "name": "SUBSTITUTE",
+   "href": "/docs/sdbql/functions/substitute",
+   "summary": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements.",
+   "summary_html": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements."
+  }
+ ],
+ "prev": {
+  "name": "IS_IPV6",
+  "href": "/docs/sdbql/functions/is_ipv6"
+ },
+ "next": {
+  "name": "IS_NIR",
+  "href": "/docs/sdbql/functions/is_nir"
+ }
+}

@@ -1,0 +1,102 @@
+name = "FIND_INDEX"
+category = "lambda"
+signature = "FIND_INDEX(array, predicate)"
+summary = "Returns the position of the first element of an array for which a function answers true, or -1 when there is none."
+see_also = ["FIND_FIRST", "INDEX_OF", "POSITION", "TAKE_WHILE", "DROP_WHILE"]
+
+description = '''
+Calls `predicate` on the elements of `array` in order and returns the position of the first one for which the result is truthy. Positions are counted from 0. When no element passes, or the array is empty, the answer is `-1`. `null`, `false`, `0` and `""` are falsy; anything else is truthy, an empty array or object included. The predicate is a lambda of one parameter, `x -> condition`: see [[lambdas]].
+
+[[INDEX_OF]] and [[POSITION]] look for a value: a member that equals what you give. `FIND_INDEX` looks for a condition, so it can test a field of an object, a range, or anything else an expression can say: the first order line under a price, the first reading above a threshold. [[FIND_FIRST]] runs the same search and returns the element itself instead of where it is.
+
+The position is where [[TAKE_WHILE]] and [[DROP_WHILE]] cut an array when given the opposite condition: `TAKE(array, FIND_INDEX(array, x -> x > 2))` is `TAKE_WHILE(array, x -> NOT (x > 2))` whenever an element passes. In a pipeline it reads `array |> FIND_INDEX(x -> x > 2)`.
+'''
+
+notes = '''
+- `-1` means that no element passed. It is a position for other functions: `NTH(array, -1)` and `array[-1]` read the last member. Test the result before using it as a position.
+- `array` must be an array. `null` fails with `FIND_INDEX expects an array as first argument, got Null`, a text with `FIND_INDEX expects an array as first argument, got String("abc")`. In a [[filter]] clause that error does not stop the query: the row is dropped. Give an attribute that may be missing a fallback: `FIND_INDEX(doc.tags ?? [], …)`.
+- Without a lambda the call fails with `FIND_INDEX takes an array and a lambda: FIND_INDEX(array, x -> condition)`. For the position of a value, use [[INDEX_OF]].
+- The search stops at the first match. The predicate is not called on the elements after it, so an error it would raise there does not surface. An error raised before the match fails the call.
+- Only the first match is reported.
+- The predicate receives the element and nothing else: there is no parameter for the position.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to search from its start. `null` is refused."
+
+[[params]]
+name = "predicate"
+type = "lambda"
+desc = "A function of one element, written `x -> condition`."
+
+[returns]
+type = "number"
+desc = "The position of the first element that passes, from 0, or `-1` when none does. Never `null`."
+
+[[examples]]
+title = "The first number above 2, or -1"
+text = "A match at the third place, no match, and an empty array."
+query = '''
+RETURN [
+  FIND_INDEX([1, 2, 5, 1, 2], x -> x > 2),
+  FIND_INDEX([1, 2, 5, 1, 2], x -> x > 9),
+  FIND_INDEX([], x -> true)
+]
+'''
+result = '''
+[2, -1, -1]
+'''
+
+[[examples]]
+title = "Where the first cancelled order falls"
+text = "The orders of the sample shop by date. The position gives the order itself, and with `TAKE` the orders placed before it."
+query = '''
+LET by_date = (FOR o IN orders SORT o.placed_at RETURN o)
+LET at = FIND_INDEX(by_date, o -> o.status == "cancelled")
+RETURN { at, cancelled: by_date[at]._key, before_it: TAKE(by_date, at)[*]._key }
+'''
+result = '''
+{"at": 2, "before_it": ["o1", "o3"], "cancelled": "o4"}
+'''
+
+[[examples]]
+title = "The first line of an order priced under 10"
+text = "The condition reads a field of each line. Order `o3` has no such line."
+query = '''
+FOR o IN orders
+  FILTER o._key IN ["o1", "o3", "o6"]
+  SORT o._key
+  RETURN { order: o._key, prices: o.items[*].price, first_under_10: FIND_INDEX(o.items, i -> i.price < 10) }
+'''
+result = '''
+[
+  {"first_under_10": 1, "order": "o1", "prices": [12.9, 9.5, 8.9, 1.0]},
+  {"first_under_10": -1, "order": "o3", "prices": [10.5, 10.9]},
+  {"first_under_10": 0, "order": "o6", "prices": [8.9]}
+]
+'''
+
+[[examples]]
+title = "A condition, where INDEX_OF takes a value"
+text = "On plain values the two agree. On objects, `INDEX_OF` looks for a member equal to the text `\"hobbit\"` and finds none; `FIND_INDEX` reads the `sku` of each one."
+query = '''
+RETURN [
+  FIND_INDEX(["gold", "silver", "bronze"], t -> t == "silver"),
+  INDEX_OF(["gold", "silver", "bronze"], "silver"),
+  FIND_INDEX([{ sku: "dune" }, { sku: "hobbit" }], i -> i.sku == "hobbit"),
+  INDEX_OF([{ sku: "dune" }, { sku: "hobbit" }], "hobbit")
+]
+'''
+result = '''
+[1, 1, 1, -1]
+'''
+
+[[examples]]
+title = "A value is not a condition"
+text = "For the position of the value `20`, that is `INDEX_OF([10, 20, 30], 20)`."
+query = '''
+RETURN FIND_INDEX([10, 20, 30], 20)
+'''
+error = "Query execution error: FIND_INDEX takes an array and a lambda: FIND_INDEX(array, x -> condition)"

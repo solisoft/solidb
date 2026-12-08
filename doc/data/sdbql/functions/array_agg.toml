@@ -1,0 +1,141 @@
+name = "ARRAY_AGG"
+category = "aggregate"
+signature = "ARRAY_AGG(expr ORDER BY key? DESC?, … LIMIT n?)"
+summary = "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY."
+aliases = ["COLLECT_LIST"]
+forms = ["aggregate"]
+see_also = ["STRING_AGG", "OBJECT_AGG", "UNIQUE", "PUSH", "ARG_MAX"]
+
+description = '''
+In `COLLECT … AGGREGATE list = ARRAY_AGG(expr)`, returns the array of `expr` read on every row of the group, `null` included. A group always has at least one row, so the array is never empty, except in a `COLLECT AGGREGATE` with no group key over no rows, which gives `[]`.
+
+Without `ORDER BY`, the values come in the order the rows reach `COLLECT`: reading a collection, that is the order of the document keys, so `"o10"` comes before `"o3"`. A `SORT` cannot be written before `COLLECT` in the same loop; there are two ways to choose the order:
+
+- `ARRAY_AGG(expr ORDER BY key [DESC], …)` inside the call sorts each group's values by the keys, read on the same row as `expr`. Rows with equal keys keep their order; `null` keys come first in ascending order, as in [[sort]].
+- `LIMIT n` after the `ORDER BY` keeps the first `n` values in that order: "the three latest orders of each customer". The group then holds about `2n` values however many rows it has, where `INTO` keeps every row.
+
+The other way is to loop over a sorted subquery, `FOR o IN (FOR x IN orders SORT x.placed_at RETURN x) COLLECT …`, which also orders [[STRING_AGG]], [[FIRST]] and [[LAST]]. See [[collect]].
+'''
+
+notes = '''
+- `ARRAY_AGG` exists only in `COLLECT … AGGREGATE`. `RETURN ARRAY_AGG([1, 2])` fails with `Unknown function: ARRAY_AGG`, and `ARRAY_AGG(x) OVER ()` with `Unknown window function: ARRAY_AGG`. Over an array, the values are already an array: use [[SORTED]] or [[SLICE]].
+- `COLLECT_LIST` is the same aggregate. `PUSH(expr)` is too, in an aggregate, but [[PUSH]] as a function appends a value to an array. `COLLECT(expr)` is not accepted: `COLLECT` is the keyword, and the query fails with `Expected aggregate function name`.
+- It takes one argument. A second one is refused with `The aggregate ARRAY_AGG takes one argument`; a separator belongs to [[STRING_AGG]].
+- `LIMIT` needs an `ORDER BY` before it (`The LIMIT of the aggregate ARRAY_AGG needs an ORDER BY before it`) and a whole number from 1 written in the query: `LIMIT 0` and `LIMIT @n` are refused with `The LIMIT of the aggregate ARRAY_AGG is a whole number from 1`.
+- The values are kept, not reduced: memory grows with the size of the groups. With `ORDER BY … LIMIT n` it does not.
+- For the distinct values, use [[UNIQUE]] or [[SORTED_UNIQUE]] as aggregates. For the value of the one row with the largest key, [[ARG_MAX]] keeps one value instead of a list.
+- The name `ARRAY_AGG` and the `ORDER BY … LIMIT` inside the call arrived in 3.2.0; `COLLECT_LIST` is older.
+'''
+
+[[params]]
+name = "expr"
+type = "any"
+desc = "The value to gather, read on each row. Often a field, or an object built from several: `{ key: o._key, total: o.total }`."
+
+[[params]]
+name = "key"
+type = "any"
+optional = true
+desc = "A sort key, read on the same row. Several keys are separated by commas, each followed by `ASC` (the default) or `DESC`."
+
+[[params]]
+name = "n"
+type = "number"
+optional = true
+desc = "How many values to keep, from the first in `ORDER BY` order. A whole number from 1, written in the query."
+
+[returns]
+type = "array"
+desc = "The values of the group, `null` included. `[]` only for a `COLLECT AGGREGATE` with no key over no rows."
+
+[[examples]]
+title = "The orders of each status"
+text = "Without `ORDER BY` the keys come in the collection's key order: `\"o10\"` sorts before `\"o3\"` as text."
+query = '''
+FOR o IN orders
+  COLLECT status = o.status
+  AGGREGATE orders = ARRAY_AGG(o._key)
+  SORT status
+  RETURN { status, orders }
+'''
+result = '''
+[
+  {"orders": ["o4"], "status": "cancelled"},
+  {"orders": ["o1", "o10", "o3", "o5", "o7", "o9"], "status": "paid"},
+  {"orders": ["o6"], "status": "pending"},
+  {"orders": ["o2", "o8"], "status": "shipped"}
+]
+'''
+
+[[examples]]
+title = "The two largest orders of each customer"
+text = "`ORDER BY … LIMIT` inside the call: each group keeps only what it returns."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE top2 = ARRAY_AGG({ order: o._key, total: o.total } ORDER BY o.total DESC LIMIT 2)
+  SORT customer
+  LIMIT 3
+  RETURN { customer, top2 }
+'''
+result = '''
+[
+  {
+    "customer": "ada",
+    "top2": [{"order": "o1", "total": 32.3}, {"order": "o2", "total": 14.0}]
+  },
+  {
+    "customer": "ben",
+    "top2": [{"order": "o3", "total": 21.4}, {"order": "o10", "total": 0.2}]
+  },
+  {
+    "customer": "chloe",
+    "top2": [{"order": "o5", "total": 47.6}, {"order": "o4", "total": 16.5}]
+  }
+]
+'''
+
+[[examples]]
+title = "Null values are kept, and sort first"
+text = "Farid has no email. `ARRAY_AGG` keeps the `null`; [[STRING_AGG]] would skip it."
+query = '''
+FOR c IN customers
+  COLLECT tier = c.tier
+  AGGREGATE emails = ARRAY_AGG(c.email ORDER BY c.email)
+  SORT tier
+  RETURN { tier, emails }
+'''
+result = '''
+[
+  {"emails": [null, "dmitri@example.net"], "tier": "bronze"},
+  {"emails": ["ada@example.com", "chloe@example.com"], "tier": "gold"},
+  {"emails": ["ben@example.org", "emma@example.org"], "tier": "silver"}
+]
+'''
+
+[[examples]]
+title = "Ordered by the placing date, through a sorted subquery"
+text = "The rows reach `COLLECT` in date order, so the plain aggregate follows it."
+query = '''
+FOR o IN (FOR x IN orders SORT x.placed_at RETURN x)
+  COLLECT customer = o.customer
+  AGGREGATE orders = ARRAY_AGG(o._key)
+  SORT customer
+  RETURN { customer, orders }
+'''
+result = '''
+[
+  {"customer": "ada", "orders": ["o1", "o2", "o9"]},
+  {"customer": "ben", "orders": ["o3", "o10"]},
+  {"customer": "chloe", "orders": ["o4", "o5"]},
+  {"customer": "dmitri", "orders": ["o6"]},
+  {"customer": "emma", "orders": ["o7", "o8"]}
+]
+'''
+
+[[examples]]
+title = "Not a function"
+query = '''
+RETURN ARRAY_AGG([1, 2, 3])
+'''
+error = "Query execution error: Unknown function: ARRAY_AGG"

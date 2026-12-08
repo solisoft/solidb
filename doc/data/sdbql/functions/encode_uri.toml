@@ -1,0 +1,82 @@
+name = "ENCODE_URI"
+category = "string"
+signature = "ENCODE_URI(text)"
+summary = "Percent-encodes a text so that it can be placed inside a URL."
+aliases = ["ENCODE_URI_COMPONENT", "URL_ENCODE"]
+see_also = ["DECODE_URI", "URL_DECODE", "QUERY_STRING", "PARSE_URL", "SLUGIFY"]
+
+description = '''
+Returns `text` with every character that is not safe in a URL written as `%` and two hexadecimal digits. Only the ASCII letters, the digits and `-`, `_`, `.`, `~` pass through unchanged. Everything else is encoded byte by byte from its UTF-8 form: a space becomes `%20`, and `é` becomes `%C3%A9`.
+
+The characters that give a URL its structure are encoded too: `/`, `?`, `&`, `=`, `:` and `#`. So the function is for one piece of a URL at a time, a path segment or the value of a parameter, and not for a whole address. The three names run the same code; whichever you call, you get what JavaScript calls `encodeURIComponent`, not its `encodeURI`.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A value that is not text fails with `ENCODE_URI requires a string argument`, under any of the three names. Convert a number first with [[TO_STRING]].
+- A space is always `%20`, never `+`. [[DECODE_URI]] and [[URL_DECODE]] both read it back.
+- It is a little stricter than JavaScript's `encodeURIComponent`, which leaves `!`, `*`, `'`, `(` and `)` as they are. Here they become `%21`, `%2A`, `%27`, `%28` and `%29`.
+- Encoding a text twice encodes the `%` of the first pass: `"a b"` becomes `a%20b`, then `a%2520b`.
+- To write a whole query string from an object, use [[QUERY_STRING]].
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The piece of URL to encode: a path segment, a parameter name or a parameter value."
+
+[returns]
+type = "string | null"
+desc = "The encoded text, with hexadecimal digits in upper case. `null` when `text` is `null`."
+
+[[examples]]
+title = "A space, accents, and the signs of a query string"
+query = '''
+RETURN [ENCODE_URI("hello world"), ENCODE_URI("été"), ENCODE_URI("a+b=c&d")]
+'''
+result = '''
+["hello%20world", "%C3%A9t%C3%A9", "a%2Bb%3Dc%26d"]
+'''
+
+[[examples]]
+title = "A search link for each book"
+text = "Each value is encoded by itself; the `?`, `=` and `&` that hold the link together are written around them."
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 3
+  RETURN CONCAT("/search?genre=", ENCODE_URI(b.genre), "&author=", ENCODE_URI(b.author))
+'''
+result = '''
+[
+  "/search?genre=science&author=Carl%20Sagan",
+  "/search?genre=science%20fiction&author=Frank%20Herbert",
+  "/search?genre=fantasy&author=Ursula%20K.%20Le%20Guin"
+]
+'''
+
+[[examples]]
+title = "A whole address does not survive"
+text = "The colon and the slashes are encoded like the rest. Encode the parts, not the address."
+query = '''
+RETURN ENCODE_URI("https://example.com/a b?q=1")
+'''
+result = '''
+"https%3A%2F%2Fexample.com%2Fa%20b%3Fq%3D1"
+'''
+
+[[examples]]
+title = "What passes through unchanged"
+query = '''
+RETURN ENCODE_URI("AZ az 09 -_.~ !*'()")
+'''
+result = '''
+"AZ%20az%2009%20-_.~%20%21%2A%27%28%29"
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN URL_ENCODE(42)
+'''
+error = "Query execution error: ENCODE_URI requires a string argument"

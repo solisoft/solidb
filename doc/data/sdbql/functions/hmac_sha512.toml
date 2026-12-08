@@ -1,0 +1,108 @@
+name = "HMAC_SHA512"
+category = "crypto"
+signature = "HMAC_SHA512(key, message)"
+summary = "Returns the HMAC-SHA512 signature of a message under a secret key, as 128 lower-case hexadecimal characters."
+see_also = ["HMAC_SHA256", "SHA512", "JSON_STRINGIFY", "LOWER"]
+
+description = '''
+Computes the HMAC of `message` with SHA-512 and the secret `key` (RFC 2104), and returns it as 128 hexadecimal digits in lower case.
+
+The key comes first and the message second, as in [[HMAC_SHA256]]. The two functions differ by the digest, and so by the length of the result: 128 characters here, 64 there. Which one to call is decided by the other side of the exchange: an API or a webhook provider says which HMAC it signs with, and a signature of one kind never equals a signature of the other. When the choice is yours, both are sound, and [[HMAC_SHA256]] gives the shorter value to send and store.
+
+Only someone who holds `key` can compute the same signature, so it proves that a message came from a holder of the key and was not changed on the way. A plain [[SHA512]] proves nothing about the sender: anyone can compute it.
+
+Both arguments are read as UTF-8 text. A `key` given as hexadecimal or Base64 is used as those characters, not decoded into bytes; a `message` that is not text is turned into text first, an object as compact JSON with sorted keys. Pass the key as a bind variable rather than writing it in the query text.
+'''
+
+notes = '''
+- `null` for `key` or `message` gives `null`.
+- An empty `key` is accepted and gives a signature, which protects nothing.
+- A `key` that is not text is turned into text as well: `HMAC_SHA512(12, 3.5)` is `HMAC_SHA512("12", "3.5")`.
+- The result is in lower case. A signature received in upper case does not equal it: pass it through [[LOWER]] before comparing.
+- The result is hexadecimal text, not bytes. An API that wants the signature in Base64 wants the 64 bytes encoded: `BASE64_ENCODE(HMAC_SHA512(…))` encodes the 128 characters instead, and `BASE64_ENCODE(HEX_DECODE(…))` fails with `HEX_DECODE: result is not valid utf8`. Convert on the application side.
+- To match a signature computed elsewhere, both sides must sign the very same bytes. Serialize objects with [[JSON_STRINGIFY]] on both sides, or sign the raw text you received.
+- A wrong number of arguments fails with `HMAC_SHA512 requires 2 arguments: key, message`.
+'''
+
+[[params]]
+name = "key"
+type = "string"
+desc = "The secret key, as text."
+
+[[params]]
+name = "message"
+type = "any"
+desc = "The message to sign. Values that are not text are turned into text first."
+
+[returns]
+type = "string | null"
+desc = "128 lower-case hexadecimal digits. `null` when `key` or `message` is `null`."
+
+[[examples]]
+title = "A value to compare with another library"
+text = "The digits `openssl dgst -sha512 -hmac key` and Python's `hmac` module give for the same key and message."
+query = '''
+RETURN HMAC_SHA512("key", "The quick brown fox jumps over the lazy dog")
+'''
+result = '''
+"b42af09057bac1e2d41708e48a902e09b5ff7f12ab428a4fe86653c73dd248fb82f948a549f7b791a5b41915ee4d1ec3935357e4e2317250d0372afa2ebeeb3a"
+'''
+
+[[examples]]
+title = "Sign the payload of a webhook"
+text = "The key comes from a bind variable. The receiver computes the HMAC of the body it got with the same key and compares."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o1"
+  LET body = JSON_STRINGIFY(KEEP(o, "_key", "status", "total"))
+  RETURN { body, signature: HMAC_SHA512(@secret, body) }
+'''
+bind = '{"secret": "whsec_test_123"}'
+result = '''
+[
+  {
+    "body": "{\"_key\":\"o1\",\"status\":\"paid\",\"total\":32.3}",
+    "signature": "bd802ceece96680dc23c1d42fa0de3c3739c604b504f68c89623162d51c4ad9f27046d64a5c0b7dca1d57fb15ad29fabb26243745c332883f2f5fbd33043cbb4"
+  }
+]
+'''
+
+[[examples]]
+title = "Check an incoming signature"
+text = "The signature arrived with the body. The same body gives it back; a body changed by one character does not."
+query = '''
+LET body = "{\"event\":\"paid\",\"order\":\"o1\"}"
+RETURN {
+  genuine: HMAC_SHA512(@secret, body) == @signature,
+  tampered: HMAC_SHA512(@secret, "{\"event\":\"paid\",\"order\":\"o2\"}") == @signature
+}
+'''
+bind = '{"secret": "whsec_test_123", "signature": "55cc451e9bb289b92ab7a0b7b9393ed2a63be17b307fdc734f734ad4e50e79ce2f5fa9522bcd1611f0c88045240842d464ee71d120ebce74994691d4b33f16a1"}'
+result = '''
+{"genuine": true, "tampered": false}
+'''
+
+[[examples]]
+title = "Next to HMAC_SHA256"
+text = "The same key and message: two unrelated values, one twice as long as the other."
+query = '''
+RETURN {
+  sha256: { length: LENGTH(HMAC_SHA256("key", "abc")), start: LEFT(HMAC_SHA256("key", "abc"), 16) },
+  sha512: { length: LENGTH(HMAC_SHA512("key", "abc")), start: LEFT(HMAC_SHA512("key", "abc"), 16) }
+}
+'''
+result = '''
+{
+  "sha256": {"length": 64, "start": "9c196e32dc0175f8"},
+  "sha512": {"length": 128, "start": "3926a207c8c42b0c"}
+}
+'''
+
+[[examples]]
+title = "null key or message"
+query = '''
+RETURN [HMAC_SHA512(null, "m"), HMAC_SHA512("k", null)]
+'''
+result = '''
+[null, null]
+'''

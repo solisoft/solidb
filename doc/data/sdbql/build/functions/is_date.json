@@ -1,0 +1,132 @@
+{
+ "name": "IS_DATE",
+ "slug": "is_date",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Tells whether a value is text that the date functions can read as a date.",
+ "summary_html": "Tells whether a value is text that the date functions can read as a date.",
+ "signatures": [
+  {
+   "text": "IS_DATE(value)",
+   "html": "<span class=\"sg-fn\">IS_DATE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "IS_DATESTRING",
+  "IS_DATETIME"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be a date."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> for a string the date functions can read, <code>false</code> for everything else. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> is a string in the form the <code>DATE_</code> functions accept, and <code>false</code> for anything else. It never fails and never returns <code>null</code>, which makes it the guard to put in front of a date function: those stop the query on text they cannot read.</p>\n<p>The form is ISO 8601: a date <code>YYYY-MM-DD</code>; then, optionally, <code>T</code> or a space and a time <code>HH:MM</code> or <code>HH:MM:SS</code>, with any number of decimals; then, optionally, <code>Z</code> or an offset such as <code>+02:00</code>, <code>+0200</code> or <code>+02</code>. The date must exist on the calendar: <code>\"2024-02-30\"</code> is <code>false</code>. Spaces around the text are ignored.</p>\n<p>A number is never a date here, although the date functions read numbers as timestamps: every number would pass. <code>IS_DATE(1718447400000)</code> is <code>false</code> while <code>DATE_YEAR(1718447400000)</code> is <code>2024</code>.</p>\n<p><code>IS_DATESTRING</code> and <code>IS_DATETIME</code> are two more names for the same function, and neither adds a rule of its own. <code>IS_DATETIME(\"2024-06-15\")</code> is <code>true</code> although the text has no time, and <code>IS_DATE(\"2024-06-15T10:30:00Z\")</code> is <code>true</code> although it has one. To require a time, also test the length: a date alone is ten characters long.</p>",
+ "notes_html": "<ul><li><code>null</code>, booleans, numbers, arrays and objects give <code>false</code>. So does an empty string.</li><li>A partial date is not a date: <code>\"2024\"</code>, <code>\"2024-06\"</code> and <code>\"2024-06-15T10\"</code> give <code>false</code>. So do months and days written with one digit, <code>\"2024-6-5\"</code>, and a time alone, <code>\"10:30:00\"</code>.</li><li>Years go from <code>0000</code> to <code>9999</code>. Hours stop at 23: <code>\"2024-06-15T24:00:00\"</code> is <code>false</code>. Seconds may be <code>60</code>, a leap second.</li><li>A named zone after the time is not accepted: <code>\"2024-06-15T10:30:00 Europe/Paris\"</code> is <code>false</code>. The zone is an argument of the date functions, not part of the text.</li><li>For dates written in another form, such as <code>\"15/06/2024\"</code>, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_parse\"><code>DATE_PARSE</code></a> with a format.</li><li>It takes exactly one argument: <code>IS_DATE requires 1 argument(s)</code> otherwise.</li><li><code>IS_DATESTRING</code> is the name AQL gives this test. The answer here follows SoliDB's own date functions: they read every string that gives <code>true</code> and fail on every string that gives <code>false</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A date, a date with a time, and a date in another form",
+   "text_html": "",
+   "query": "RETURN [IS_DATE(\"2024-06-15\"), IS_DATE(\"2024-06-15T10:30:00Z\"), IS_DATE(\"15/06/2024\")]",
+   "bind": [],
+   "result": "[true, true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What each of the three names accepts",
+   "text_html": "<p>Each row is a value, then the answers of <code>IS_DATE</code>, <code>IS_DATESTRING</code> and <code>IS_DATETIME</code>. The three columns never differ.</p>",
+   "query": "FOR v IN [\n  \"2024-06-15\", \"2024-06-15T10:30:00Z\", \"2024-06-15 10:30\", \"2024-06-15T10:30:00.5+02:00\",\n  \"2024-02-30\", \"2024-6-5\", \"15/06/2024\", \"2024-06\", \"10:30:00\", 1718447400000, null\n]\n  RETURN [v, IS_DATE(v), IS_DATESTRING(v), IS_DATETIME(v)]",
+   "bind": [],
+   "result": "[\n  [\"2024-06-15\", true, true, true],\n  [\"2024-06-15T10:30:00Z\", true, true, true],\n  [\"2024-06-15 10:30\", true, true, true],\n  [\"2024-06-15T10:30:00.5+02:00\", true, true, true],\n  [\"2024-02-30\", false, false, false],\n  [\"2024-6-5\", false, false, false],\n  [\"15/06/2024\", false, false, false],\n  [\"2024-06\", false, false, false],\n  [\"10:30:00\", false, false, false],\n  [1718447400000, false, false, false],\n  [null, false, false, false]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Which fields of the sample shop hold dates as text",
+   "text_html": "<p><code>joined_at</code> and <code>opened</code> are ISO 8601 text. The events store <code>ts</code> as a number of milliseconds: the date functions read it, but it is not a date string.</p>",
+   "query": "RETURN {\n  customers_joined_at: COUNT(FOR c IN customers FILTER IS_DATE(c.joined_at) RETURN 1),\n  stores_opened: COUNT(FOR s IN stores FILTER IS_DATE(s.opened) RETURN 1),\n  events_ts: COUNT(FOR e IN events FILTER IS_DATE(e.ts) RETURN 1)\n}",
+   "bind": [],
+   "result": "{\"customers_joined_at\": 6, \"events_ts\": 0, \"stores_opened\": 4}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "stores",
+    "events"
+   ]
+  },
+  {
+   "title": "Guard a date function against values it cannot read",
+   "text_html": "<p>Without the test, <code>DATE_YEAR</code> stops the query at the second value with <code>Invalid date string '14/03/2024'</code>.</p>",
+   "query": "FOR raw IN [\"2024-03-14\", \"14/03/2024\", \"\", null]\n  RETURN { raw, year: IS_DATE(raw) ? DATE_YEAR(raw) : null }",
+   "bind": [],
+   "result": "[\n  {\"raw\": \"2024-03-14\", \"year\": 2024},\n  {\"raw\": \"14/03/2024\", \"year\": null},\n  {\"raw\": \"\", \"year\": null},\n  {\"raw\": null, \"year\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Bring mixed input to one form",
+   "text_html": "<p>Values that are already ISO 8601 are rewritten as they are; the others are read with the format they were typed in.</p>",
+   "query": "FOR raw IN [\"2024-03-14\", \"14/03/2024\", \"2024-03-14T09:30:00+01:00\"]\n  RETURN IS_DATE(raw) ? DATE_ISO8601(raw) : DATE_PARSE(raw, \"%d/%m/%Y\")",
+   "bind": [],
+   "result": "[\n  \"2024-03-14T00:00:00.000Z\",\n  \"2024-03-14T00:00:00.000Z\",\n  \"2024-03-14T08:30:00.000Z\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_PARSE",
+   "href": "/docs/sdbql/functions/date_parse",
+   "summary": "Reads a date written in a given format, such as 24/09/2026, and returns it in ISO 8601.",
+   "summary_html": "Reads a date written in a given format, such as <code>24/09/2026</code>, and returns it in ISO 8601."
+  },
+  {
+   "name": "DATE_ISO8601",
+   "href": "/docs/sdbql/functions/date_iso8601",
+   "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+   "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+  },
+  {
+   "name": "IS_STRING",
+   "href": "/docs/sdbql/functions/is_string",
+   "summary": "Returns true when the value is text, empty text included.",
+   "summary_html": "Returns true when the value is text, empty text included."
+  },
+  {
+   "name": "TYPENAME",
+   "href": "/docs/sdbql/functions/typename",
+   "summary": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+   "summary_html": "Returns the JSON type of a value as text: null, bool, number, string, array or object."
+  }
+ ],
+ "prev": {
+  "name": "HUMAN_TIME",
+  "href": "/docs/sdbql/functions/human_time"
+ },
+ "next": {
+  "name": "NOW_ISO",
+  "href": "/docs/sdbql/functions/now_iso"
+ }
+}

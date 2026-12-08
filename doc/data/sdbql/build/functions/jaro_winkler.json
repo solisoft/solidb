@@ -1,0 +1,158 @@
+{
+ "name": "JARO_WINKLER",
+ "slug": "jaro_winkler",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns how alike two short texts are, from 0 to 1, by the Jaro-Winkler measure: a typo costs little and a shared beginning counts for more.",
+ "summary_html": "Returns how alike two short texts are, from 0 to 1, by the Jaro-Winkler measure: a typo costs little and a shared beginning counts for more.",
+ "signatures": [
+  {
+   "text": "JARO_WINKLER(text1, text2, prefix_weight?)",
+   "html": "<span class=\"sg-fn\">JARO_WINKLER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text1\">text1</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"text2\">text2</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"prefix_weight\">prefix_weight</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text1",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first text."
+  },
+  {
+   "name": "text2",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to compare it with."
+  },
+  {
+   "name": "prefix_weight",
+   "type": "number",
+   "optional": true,
+   "default": "0.1",
+   "desc_html": "What each character of the common beginning adds, from 0 (none: the plain Jaro score) to 0.25."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "A score from <code>0</code> (nothing in common) to <code>1</code> (equal). <code>null</code> when <code>text1</code> or <code>text2</code> is <code>null</code>."
+ },
+ "description_html": "<p>Compares two texts character by character and returns a score from <code>0</code>, nothing in common, to <code>1</code>, equal. Higher is closer. The measure was made for names: a wrong letter, or two letters swapped, costs little, and two texts that start alike score higher than two that end alike.</p>\n<p>The score is built in two steps. The Jaro part counts the characters the two texts share at about the same place, and how many of them are in another order. Then, when that part is above <code>0.7</code>, each character of the common beginning, four at most, moves the score towards <code>1</code> by <code>prefix_weight</code> of what was missing. With the default of <code>0.1</code>, <code>MARTHA</code> and <code>MARHTA</code> go from <code>0.944</code> to <code>0.961</code>. A <code>prefix_weight</code> of <code>0</code> gives the plain Jaro score.</p>\n<p>Case and accents count: <code>Chloé</code> and <code>chloe</code> differ by two characters out of five. To compare what a person typed with what is stored, apply <a class=\"ref\" href=\"/docs/sdbql/functions/lower\"><code>LOWER</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> to both sides first.</p>\n<p>Use it to rank candidates with <a href=\"/docs/sdbql/sort\">SORT</a>, or to match two lists of names; look at the scores your own data gives before choosing a threshold. <a class=\"ref\" href=\"/docs/sdbql/functions/levenshtein\"><code>LEVENSHTEIN</code></a> counts edits and gives a distance, not a score. <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a> compares trigrams and still recognises words in another order, which this measure does not. <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> and the other phonetic codes match names that sound alike.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text1</code> or <code>text2</code> gives <code>null</code>.</li><li>A <code>text1</code> or <code>text2</code> that is not a string fails with <code>JARO_WINKLER: the two arguments must be text</code>. Written directly in a <a href=\"/docs/sdbql/filter\">FILTER</a>, the error is not reported: the row is dropped.</li><li><code>prefix_weight</code> is a number from 0 to 0.25, and <code>null</code> means 0.1. Anything else fails with <code>JARO_WINKLER: the prefix weight is a number from 0 to 0.25</code>.</li><li>At 0.25, four characters in common at the start fill the whole gap: <code>JARO_WINKLER(\"MARTHA\", \"MARTXX\", 0.25)</code> is <code>1</code> although the texts differ.</li><li>Two empty texts score <code>1</code>. An empty text against any other scores <code>0</code>.</li><li>The order of the two texts does not change the score.</li><li>Two characters match only when they stand no further apart than half the length of the longer text, less one. For texts of two or three characters that is no distance at all: <code>JARO_WINKLER(\"ab\", \"ba\")</code> is <code>0</code>.</li><li>Words in another order score low: <code>\"Ada Morel\"</code> against <code>\"Morel Ada\"</code> is about <code>0.41</code>. Compare first names and last names separately, or use <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a>.</li><li>Characters are compared, not bytes: <code>é</code> is one character.</li><li>A text longer than 4096 characters fails with <code>JARO_WINKLER: compares texts of 4096 characters at most</code>. The time taken grows with the product of the two lengths.</li><li>No index serves it: it is computed for every row that reaches it.</li><li>The score is a float, with the noise floats have: <code>JARO_WINKLER(\"DWAYNE\", \"DUANE\")</code> is <code>0.8400000000000001</code>. Round it with <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a> before showing it.</li></ul>",
+ "examples": [
+  {
+   "title": "Two letters swapped",
+   "text_html": "",
+   "query": "RETURN JARO_WINKLER(\"MARTHA\", \"MARHTA\")",
+   "bind": [],
+   "result": "0.9611111111111111",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What the common beginning is worth",
+   "text_html": "<p>A wrong letter at the end of a name costs less than one at the start. The last two scores are those of <code>MARTHA</code> and <code>MARHTA</code> with no weight on the beginning, then with the largest one.</p>",
+   "query": "RETURN [\n  JARO_WINKLER(\"Morel\", \"Morell\"),\n  JARO_WINKLER(\"Morel\", \"Sorel\"),\n  JARO_WINKLER(\"MARTHA\", \"MARHTA\", 0),\n  JARO_WINKLER(\"MARTHA\", \"MARHTA\", 0.25)\n]",
+   "bind": [],
+   "result": "[\n  0.9666666666666667,\n  0.8666666666666667,\n  0.9444444444444445,\n  0.9861111111111112\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The customers closest to a name as it was typed",
+   "text_html": "<p>Someone typed the name of Chloé Lefèvre without the <code>h</code>, without the accents and with a <code>b</code> too many. Both sides are lower-cased and stripped of accents before they are compared.</p>",
+   "query": "FOR c IN customers\n  LET score = JARO_WINKLER(LOWER(UNACCENT(c.name)), LOWER(UNACCENT(@typed)))\n  SORT score DESC, c.name\n  LIMIT 3\n  RETURN { name: c.name, score: ROUND(score, 3) }",
+   "bind": [
+    {
+     "name": "typed",
+     "value": "\"Cloe Lefebvre\""
+    }
+   ],
+   "result": "[\n  {\"name\": \"Chloé Lefèvre\", \"score\": 0.954},\n  {\"name\": \"Ben Okafor\", \"score\": 0.562},\n  {\"name\": \"Ada Morel\", \"score\": 0.513}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Case, accents and the order of the words all count",
+   "text_html": "<p>The first pair differs by a capital and an accent; lower-casing and <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> bring it to 1. The measure does not recognise the two words of a name in the other order.</p>",
+   "query": "RETURN [\n  JARO_WINKLER(\"Chloé\", \"chloe\"),\n  JARO_WINKLER(LOWER(UNACCENT(\"Chloé\")), \"chloe\"),\n  JARO_WINKLER(\"Ada Morel\", \"Morel Ada\")\n]",
+   "bind": [],
+   "result": "[0.7333333333333334, 1.0, 0.40740740740740744]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A prefix weight above 0.25",
+   "text_html": "",
+   "query": "RETURN JARO_WINKLER(\"MARTHA\", \"MARHTA\", 0.5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: JARO_WINKLER: the prefix weight is a number from 0 to 0.25",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LEVENSHTEIN",
+   "href": "/docs/sdbql/functions/levenshtein",
+   "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+   "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "FUZZY_MATCH",
+   "href": "/docs/sdbql/functions/fuzzy_match",
+   "summary": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise.",
+   "summary_html": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise."
+  },
+  {
+   "name": "NGRAM_SIMILARITY",
+   "href": "/docs/sdbql/functions/ngram_similarity",
+   "summary": "Returns the share of the n-grams of target that are found, in the same order, in input.",
+   "summary_html": "Returns the share of the n-grams of <code>target</code> that are found, in the same order, in <code>input</code>."
+  },
+  {
+   "name": "SOUNDEX",
+   "href": "/docs/sdbql/functions/soundex",
+   "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+   "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": {
+  "name": "JACCARD",
+  "href": "/docs/sdbql/functions/jaccard"
+ },
+ "next": {
+  "name": "LEVENSHTEIN",
+  "href": "/docs/sdbql/functions/levenshtein"
+ }
+}

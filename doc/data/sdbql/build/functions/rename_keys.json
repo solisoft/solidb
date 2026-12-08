@@ -1,0 +1,134 @@
+{
+ "name": "RENAME_KEYS",
+ "slug": "rename_keys",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns a copy of an object with some of its top-level keys renamed.",
+ "summary_html": "Returns a copy of an object with some of its top-level keys renamed.",
+ "signatures": [
+  {
+   "text": "RENAME_KEYS(object, renames)",
+   "html": "<span class=\"sg-fn\">RENAME_KEYS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"renames\">renames</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to copy."
+  },
+  {
+   "name": "renames",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "The old names as keys, each with its new name as a string value."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "The object with its keys renamed. <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>object</code> with each key that <code>renames</code> lists given its new name. <code>renames</code> is an object that maps an old name to a new one: <code>{ fname: \"first_name\" }</code>. Keys it does not mention are kept as they are, and a name it mentions that the object does not have is ignored.</p>\n<p>Use it at the edge between the names you store and the names someone else expects: a payload for an API in camelCase, a CSV export with readable headers, a record imported from another system. To change every key by a rule (upper-case, a prefix), <a class=\"ref\" href=\"/docs/sdbql/functions/map_keys\"><code>MAP_KEYS</code></a> takes a function instead of a list.</p>",
+ "notes_html": "<ul><li>Only the top level is renamed. A key of the same name inside a nested object keeps its name.</li><li>All renames are applied at once, from the original names, so two keys can be swapped: <code>{ lat: \"lon\", lon: \"lat\" }</code>.</li><li>When two keys end up with the same name, one value is lost. The keys are handled in the alphabetical order of their original names and the last one written stays: <code>RENAME_KEYS({a: 1, b: 2}, {a: \"b\"})</code> is <code>{b: 2}</code>, the value <code>b</code> already had, and <code>RENAME_KEYS({a: 1, b: 2}, {b: \"a\"})</code> is <code>{a: 2}</code>. Remove the key you do not want with <a class=\"ref\" href=\"/docs/sdbql/functions/unset\"><code>UNSET</code></a> first.</li><li><code>null</code> for <code>object</code> gives <code>null</code>. Anything else that is not an object fails with <code>RENAME_KEYS: expects an object, not array</code>.</li><li>A new name must be a string: <code>{ a: 5 }</code> fails with <code>RENAME_KEYS: a new name is text, not 5</code>. A new name of <code>null</code> leaves the key as it is.</li><li><code>renames</code> must be an object. An array, or <code>null</code>, fails with <code>RENAME_KEYS: the renames are an object, like {\"old\": \"new\"}</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Two keys renamed, one left alone",
+   "text_html": "",
+   "query": "RETURN RENAME_KEYS(\n  { fname: \"Ann\", lname: \"Lee\", age: 41 },\n  { fname: \"first_name\", lname: \"last_name\" }\n)",
+   "bind": [],
+   "result": "{\"age\": 41, \"first_name\": \"Ann\", \"last_name\": \"Lee\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A payload with the names an API expects",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a> chooses the fields, <code>RENAME_KEYS</code> gives them their public names, <a class=\"ref\" href=\"/docs/sdbql/functions/merge\"><code>MERGE</code></a> adds a constant.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  LIMIT 2\n  RETURN MERGE(\n    { source: \"bookshop\" },\n    RENAME_KEYS(KEEP(c, \"name\", \"joined_at\", \"tier\"), { name: \"fullName\", joined_at: \"memberSince\" })\n  )",
+   "bind": [],
+   "result": "[\n  {\n    \"fullName\": \"Ada Morel\",\n    \"memberSince\": \"2023-03-14T09:30:00Z\",\n    \"source\": \"bookshop\",\n    \"tier\": \"gold\"\n  },\n  {\n    \"fullName\": \"Ben Okafor\",\n    \"memberSince\": \"2023-07-02T14:05:00Z\",\n    \"source\": \"bookshop\",\n    \"tier\": \"silver\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Swap two keys; a name the object lacks is ignored",
+   "text_html": "",
+   "query": "RETURN RENAME_KEYS({ lat: 4.83, lon: 45.76 }, { lat: \"lon\", lon: \"lat\", alt: \"altitude\" })",
+   "bind": [],
+   "result": "{\"lat\": 45.76, \"lon\": 4.83}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A new name that is already taken",
+   "text_html": "<p>In both calls the value that was under <code>b</code> is the one that stays.</p>",
+   "query": "RETURN [RENAME_KEYS({ a: 1, b: 2 }, { a: \"b\" }), RENAME_KEYS({ a: 1, b: 2 }, { b: \"a\" })]",
+   "bind": [],
+   "result": "[{\"b\": 2}, {\"a\": 2}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A new name that is not text",
+   "text_html": "",
+   "query": "RETURN RENAME_KEYS({ a: 1 }, { a: 5 })",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: RENAME_KEYS: a new name is text, not 5",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MAP_KEYS",
+   "href": "/docs/sdbql/functions/map_keys",
+   "summary": "Returns a copy of an object with each key renamed to the result of a function.",
+   "summary_html": "Returns a copy of an object with each key renamed to the result of a function."
+  },
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  },
+  {
+   "name": "UNSET",
+   "href": "/docs/sdbql/functions/unset",
+   "summary": "Returns a copy of an object without the keys you name.",
+   "summary_html": "Returns a copy of an object without the keys you name."
+  }
+ ],
+ "prev": {
+  "name": "REDACT",
+  "href": "/docs/sdbql/functions/redact"
+ },
+ "next": {
+  "name": "SET_PATH",
+  "href": "/docs/sdbql/functions/set_path"
+ }
+}

@@ -1,0 +1,143 @@
+{
+ "name": "KEY_BY",
+ "slug": "key_by",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Turns an array into an object, each element stored under the key computed for it.",
+ "summary_html": "Turns an array into an object, each element stored under the key computed for it.",
+ "signatures": [
+  {
+   "text": "KEY_BY(array, key)",
+   "html": "<span class=\"sg-fn\">KEY_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The elements to store."
+  },
+  {
+   "name": "key",
+   "type": "lambda | string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Where each element goes: a lambda <code>x -&gt; expression</code>, or an attribute path as text."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "The elements under their keys. Empty for an empty array; <code>null</code> when <code>array</code> is <code>null</code> (path form)."
+ },
+ "description_html": "<p>Returns an object in which each element of <code>array</code> sits under its key. <code>key</code> is either a lambda, <code>x -&gt; expression</code>, or the path of an attribute as text: <code>\"_key\"</code>, <code>\"address.city\"</code>. When several elements have the same key, the last one wins. See <a href=\"/docs/sdbql/lambdas\">Inline functions</a> for the lambda form.</p>\n<p>Its main use is a lookup table. Build the object once in a <a href=\"/docs/sdbql/let\">LET</a>, then read <code>table[id]</code> on each row: one read of the other collection instead of a subquery per row. <a href=\"/docs/sdbql/joins\">Joins</a> shows the other ways to bring two collections together.</p>\n<p>For the first element of each key, in an array, use <a class=\"ref\" href=\"/docs/sdbql/functions/distinct_by\"><code>DISTINCT_BY</code></a>. For all the elements of each key, <a class=\"ref\" href=\"/docs/sdbql/functions/group_by\"><code>GROUP_BY</code></a>. For their number, <a class=\"ref\" href=\"/docs/sdbql/functions/count_by\"><code>COUNT_BY</code></a>.</p>",
+ "notes_html": "<ul><li>The attributes of an object are text, so every key is written as text: <code>1</code> and <code>\"1\"</code> are the same attribute <code>\"1\"</code>, <code>true</code> becomes <code>\"true\"</code>, an array or an object its JSON text.</li><li>An element whose key is <code>null</code>, or whose attribute is missing, is left out.</li><li>The object holds the whole elements. Project what you need before building it, so that it stays small: <code>KEY_BY((FOR c IN customers RETURN { _key: c._key, name: c.name }), \"_key\")</code>.</li><li>A <code>null</code> array gives <code>null</code> with a path. With a lambda the same call fails: <code>KEY_BY expects an array as first argument, got Null</code>.</li><li><code>key</code> is required: <code>KEY_BY(arr)</code> fails with <code>KEY_BY requires 2 arguments</code>. A <code>key</code> that is neither text nor a lambda fails with <code>KEY_BY: second argument must be an attribute path or a lambda</code>.</li><li>In a path, a number between dots is a position in an array: <code>\"items.0.sku\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "An array of countries, by code",
+   "text_html": "",
+   "query": "RETURN KEY_BY([{ code: \"FR\", name: \"France\" }, { code: \"DE\", name: \"Germany\" }], \"code\")",
+   "bind": [],
+   "result": "{\n  \"DE\": {\"code\": \"DE\", \"name\": \"Germany\"},\n  \"FR\": {\"code\": \"FR\", \"name\": \"France\"}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A lookup table instead of a subquery per row",
+   "text_html": "<p>The customers are read once and kept by <code>_key</code>. Each order then finds its customer with <code>by_key[o.customer]</code>.</p>",
+   "query": "LET by_key = KEY_BY(\n  (FOR c IN customers RETURN { _key: c._key, name: c.name, city: c.city }),\n  \"_key\"\n)\nFOR o IN orders\n  SORT o.placed_at\n  LIMIT 4\n  RETURN { order: o._key, customer: by_key[o.customer].name, city: by_key[o.customer].city }",
+   "bind": [],
+   "result": "[\n  {\"city\": \"Lyon\", \"customer\": \"Ada Morel\", \"order\": \"o1\"},\n  {\"city\": \"Berlin\", \"customer\": \"Ben Okafor\", \"order\": \"o3\"},\n  {\"city\": \"Paris\", \"customer\": \"Chloé Lefèvre\", \"order\": \"o4\"},\n  {\"city\": \"Lyon\", \"customer\": \"Ada Morel\", \"order\": \"o2\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "The last element of a key wins",
+   "text_html": "<p>Stores sorted by opening date, keyed by country in lower case. France has two stores: the one opened last stays.</p>",
+   "query": "LET by_age = (\n  FOR s IN stores\n    SORT s.opened\n    RETURN { name: s.name, country: s.country, opened: s.opened }\n)\nRETURN KEY_BY(by_age, s -> LOWER(s.country))",
+   "bind": [],
+   "result": "{\n  \"de\": {\"country\": \"DE\", \"name\": \"Berlin Mitte\", \"opened\": \"2021-02-20\"},\n  \"es\": {\"country\": \"ES\", \"name\": \"Madrid Centro\", \"opened\": \"2023-06-10\"},\n  \"fr\": {\"country\": \"FR\", \"name\": \"Lyon Bellecour\", \"opened\": \"2019-04-01\"}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Keys become text, and null keys are left out",
+   "text_html": "<p>The number <code>1</code> and the text <code>\"1\"</code> are one attribute, and the later element replaces the earlier. The two elements without a usable <code>id</code> are dropped.</p>",
+   "query": "RETURN KEY_BY(\n  [{ id: 1, n: \"a\" }, { id: \"1\", n: \"b\" }, { id: null, n: \"c\" }, { n: \"d\" }],\n  \"id\"\n)",
+   "bind": [],
+   "result": "{\"1\": {\"id\": \"1\", \"n\": \"b\"}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null array, with a lambda",
+   "text_html": "<p><code>KEY_BY(null, \"id\")</code> returns <code>null</code>. The lambda form does not.</p>",
+   "query": "RETURN KEY_BY(null, x -> x.id)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: KEY_BY expects an array as first argument, got Null",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DISTINCT_BY",
+   "href": "/docs/sdbql/functions/distinct_by",
+   "summary": "Returns the first element of an array for each distinct key.",
+   "summary_html": "Returns the first element of an array for each distinct key."
+  },
+  {
+   "name": "GROUP_BY",
+   "href": "/docs/sdbql/functions/group_by",
+   "summary": "Groups the elements of an array by a key computed for each of them.",
+   "summary_html": "Groups the elements of an array by a key computed for each of them."
+  },
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  },
+  {
+   "name": "ZIP_OBJECT",
+   "href": "/docs/sdbql/functions/zip_object",
+   "summary": "Builds an object from an array of attribute names and an array of values.",
+   "summary_html": "Builds an object from an array of attribute names and an array of values."
+  },
+  {
+   "name": "FROM_ENTRIES",
+   "href": "/docs/sdbql/functions/from_entries",
+   "summary": "Builds an object from an array of [key, value] pairs.",
+   "summary_html": "Builds an object from an array of <code>[key, value]</code> pairs."
+  }
+ ],
+ "prev": {
+  "name": "GROUP_BY",
+  "href": "/docs/sdbql/functions/group_by"
+ },
+ "next": {
+  "name": "MAP",
+  "href": "/docs/sdbql/functions/map"
+ }
+}

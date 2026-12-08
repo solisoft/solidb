@@ -1,0 +1,84 @@
+name = "CEIL"
+category = "numeric"
+signature = "CEIL(number)"
+summary = "Rounds a number up to the next whole number, returned as a float."
+aliases = ["CEILING"]
+see_also = ["FLOOR", "ROUND", "TRUNC"]
+
+description = '''
+Returns the smallest whole number that is not below `number`. Up means towards positive infinity: `CEIL(4.2)` is `5.0` and `CEIL(-4.2)` is `-4.0`. The result is a float, also when the input is already a whole number.
+
+Reach for it when a remainder must count as a full unit: the pages of a list, the boxes for a stock, the hours billed. [[FLOOR]] goes the other way, [[TRUNC]] drops the fraction, [[ROUND]] goes to the nearest.
+'''
+
+notes = '''
+- There is no argument for decimals. To round up at a given decimal, use `ROUND(x, 2, "ceil")`.
+- `null`, text, booleans, arrays and objects fail with `CEIL: argument must be a number`. A missing attribute is `null`, so it fails too.
+- A value between -1 and 0 gives negative zero, written `-0.0`. It equals `0` in comparisons and [[TO_STRING]] writes it as `"0"`.
+- A float carries its rounding error into the result: `(0.1 + 0.2) * 10` is `3.0000000000000004`, so its ceiling is `4.0`. Round to the precision you trust first, as in the fourth example.
+- The value goes through a 64-bit float: an integer past 2^53 comes back rounded to the nearest float.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "The value to round up."
+
+[returns]
+type = "number"
+desc = "A whole number, as a float. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Round up, also below zero"
+query = '''
+RETURN [CEIL(4.2), CEIL(-4.2), CEIL(7)]
+'''
+result = '''
+[5.0, -4.0, 7.0]
+'''
+
+[[examples]]
+title = "How many pages a list needs"
+text = "Ten orders shown four at a time: the last page is not full, and still a page."
+query = '''
+LET total = COLLECTION_COUNT("orders")
+RETURN { orders: total, pages: CEIL(total / 4) }
+'''
+result = '''
+{"orders": 10, "pages": 3.0}
+'''
+
+[[examples]]
+title = "Boxes of six for each book in stock"
+query = '''
+FOR b IN books
+  FILTER b.stock > 0
+  SORT b.stock DESC
+  LIMIT 4
+  RETURN { title: b.title, stock: b.stock, boxes: CEIL(b.stock / 6) }
+'''
+result = '''
+[
+  {"boxes": 4.0, "stock": 21, "title": "The Hobbit"},
+  {"boxes": 3.0, "stock": 14, "title": "Dune"},
+  {"boxes": 2.0, "stock": 9, "title": "Sapiens"},
+  {"boxes": 2.0, "stock": 7, "title": "A Wizard of Earthsea"}
+]
+'''
+
+[[examples]]
+title = "A float error is enough to round up"
+text = "The sum is a hair above 3. Rounding it to nine decimals first removes the error."
+query = '''
+RETURN [(0.1 + 0.2) * 10, CEIL((0.1 + 0.2) * 10), CEIL(ROUND((0.1 + 0.2) * 10, 9))]
+'''
+result = '''
+[3.0000000000000004, 4.0, 3.0]
+'''
+
+[[examples]]
+title = "Text is refused"
+query = '''
+RETURN CEIL("4.2")
+'''
+error = "Query execution error: CEIL: argument must be a number"

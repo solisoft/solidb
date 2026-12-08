@@ -1,0 +1,134 @@
+{
+ "name": "KURTOSIS",
+ "slug": "kurtosis",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the sample excess kurtosis of the numbers of an array or of the rows of a group: how heavy their tails are next to a normal law.",
+ "summary_html": "Returns the sample excess kurtosis of the numbers of an array or of the rows of a group: how heavy their tails are next to a normal law.",
+ "signatures": [
+  {
+   "text": "KURTOSIS(values)",
+   "html": "<span class=\"sg-fn\">KURTOSIS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The numbers to read; <code>null</code>, text and booleans are skipped. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The sample excess kurtosis, as a float. <code>null</code> when <code>values</code> is <code>null</code>, holds fewer than four numbers, or never varies."
+ },
+ "description_html": "<p>Measures how much of the spread of <code>values</code> comes from a few values far from the mean. It is the excess kurtosis: <code>0</code> for values drawn from a normal law. A positive value means heavier tails than that, with outliers more frequent; a negative one means lighter tails, values bunched within a range with none far out.</p>\n<p>This is the sample formula that Excel's <code>KURT</code> and pandas' <code>kurt()</code> compute: the fourth moment about the mean divided by the variance squared, minus 3, corrected for the size of the sample. It needs at least four values.</p>\n<p>Only numbers count: <code>null</code>, text and booleans are skipped. The result is <code>null</code> when fewer than four numbers are left, or when they are all equal. It is always a float.</p>\n<p><code>KURTOSIS</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>KURTOSIS(array)</code>, on a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE k = KURTOSIS(o.total)</code>, over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li><code>KURTOSIS(null)</code> is <code>null</code>. Any other value that is not an array fails with <code>KURTOSIS: expects an array of numbers</code>.</li><li>The result is the excess over a normal law, not the raw kurtosis: add 3 for the latter (for large samples). SciPy's <code>kurtosis()</code> with its defaults is also an excess kurtosis, but without the sample correction, so it differs on small samples.</li><li>Fewer than four values, or values that never vary, give <code>null</code>.</li><li>The values are sorted before they are summed, so the result does not depend on their order: the function and the aggregate give the same digits for the same values.</li><li>The aggregate keeps every number of the group until the end, as <code>MEDIAN</code> does: its memory grows with the size of the group.</li><li>There is no window form: <code>KURTOSIS(x) OVER (…)</code> fails with <code>Unknown window function: KURTOSIS</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "One value far out",
+   "text_html": "<p>Four close values and one outlier: heavy tails, a large kurtosis. Evenly spread values have light tails, below zero.</p>",
+   "query": "RETURN [KURTOSIS([1, 2, 3, 4, 100]), KURTOSIS([1, 2, 3, 4, 5])]",
+   "bind": [],
+   "result": "[4.986865957200655, -1.2000000000000004]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The value Excel's KURT gives",
+   "text_html": "",
+   "query": "RETURN KURTOSIS([3, 4, 5, 2, 3, 4, 5, 6, 4, 7])",
+   "bind": [],
+   "result": "-0.15179963720841477",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The shape of all the order totals",
+   "text_html": "<p>As an aggregate, with no group: one row for all the orders.</p>",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE k = KURTOSIS(o.total), s = SKEWNESS(o.total), orders = COUNT()\n  RETURN { orders, kurtosis: ROUND(k, 3), skewness: ROUND(s, 3) }",
+   "bind": [],
+   "result": "[\n  {\"kurtosis\": 0.504, \"orders\": 10, \"skewness\": 0.809}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Too few values, values that do not vary, and what is skipped",
+   "text_html": "",
+   "query": "RETURN [KURTOSIS([1, 2, 3]), KURTOSIS([4, 4, 4, 4]), KURTOSIS([true, 1, 2, 3]), KURTOSIS(null)]",
+   "bind": [],
+   "result": "[null, null, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Something that is not an array",
+   "text_html": "",
+   "query": "RETURN KURTOSIS(5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: KURTOSIS: expects an array of numbers",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SKEWNESS",
+   "href": "/docs/sdbql/functions/skewness",
+   "summary": "Returns the sample skewness of the numbers of an array or of the rows of a group: how lopsided they are around their mean.",
+   "summary_html": "Returns the sample skewness of the numbers of an array or of the rows of a group: how lopsided they are around their mean."
+  },
+  {
+   "name": "STDDEV",
+   "href": "/docs/sdbql/functions/stddev",
+   "summary": "Returns the population standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population standard deviation of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "MAD",
+   "href": "/docs/sdbql/functions/mad",
+   "summary": "Returns the median absolute deviation of the numbers of an array or of the rows of a group: the median of their distances to the median.",
+   "summary_html": "Returns the median absolute deviation of the numbers of an array or of the rows of a group: the median of their distances to the median."
+  },
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "VARIANCE",
+   "href": "/docs/sdbql/functions/variance",
+   "summary": "Returns the population variance of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population variance of the numbers of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "HISTOGRAM",
+  "href": "/docs/sdbql/functions/histogram"
+ },
+ "next": {
+  "name": "MAD",
+  "href": "/docs/sdbql/functions/mad"
+ }
+}

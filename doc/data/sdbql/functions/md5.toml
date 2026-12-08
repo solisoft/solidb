@@ -1,0 +1,78 @@
+name = "MD5"
+category = "crypto"
+signature = "MD5(value)"
+summary = "Returns the MD5 digest of a value as 32 lower-case hexadecimal characters."
+see_also = ["SHA256", "SHA1", "CRC32", "HASH", "ARGON2_HASH"]
+
+description = '''
+Computes the 128-bit MD5 digest of the UTF-8 bytes of `value` and returns it as 32 hexadecimal digits in lower case, the form `md5sum` prints. The same input always gives the same digest, on every node and in every version.
+
+Text is hashed as it is. Any other value is first turned into text: a number as [[TO_STRING]] writes it (`2.0` becomes `"2"`), a boolean as `"true"` or `"false"`, an array or object as compact JSON with its keys sorted, as [[JSON_STRINGIFY]] writes it. So `MD5(1)` equals `MD5("1")`, and two objects with the same content give the same digest whatever their key order.
+
+MD5 is fast and its collisions are easy to make on purpose: use it for checksums, cache keys and services that ask for it (Gravatar), never to protect anything. For integrity against tampering use [[SHA256]] or [[HMAC_SHA256]]; for passwords, [[ARGON2_HASH]].
+'''
+
+notes = '''
+- `null` gives `null`.
+- Not for passwords: an MD5 of a password is cracked in seconds. Use [[ARGON2_HASH]].
+- Inside an array or an object, numbers keep their JSON form: `MD5({a: 2.0})` differs from `MD5({a: 2})`, while `MD5(2.0)` equals `MD5(2)`.
+- The empty string has a digest of its own: `d41d8cd98f00b204e9800998ecf8427e`.
+- A wrong number of arguments fails with `MD5 requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The text to hash. Other values are turned into text first."
+
+[returns]
+type = "string | null"
+desc = "32 lower-case hexadecimal digits. `null` when `value` is `null`."
+
+[[examples]]
+title = "Digest of a text"
+query = '''
+RETURN MD5("hello world")
+'''
+result = '''
+"5eb63bbbe01eeed093cb22bb8f5acdc3"
+'''
+
+[[examples]]
+title = "Gravatar ids of the customers"
+text = "Gravatar wants the MD5 of the trimmed, lower-case e-mail. Farid has no e-mail, so his id is `null`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { customer: c._key, gravatar: MD5(LOWER(TRIM(c.email))) }
+'''
+result = '''
+[
+  {"customer": "ada", "gravatar": "3e3417d7ef77d5932a6734b916515ed5"},
+  {"customer": "ben", "gravatar": "1e2892f88e92ea05dcbd2136c294393e"},
+  {"customer": "chloe", "gravatar": "bd54dbcd3a7aee85f56ea2e161760ae3"},
+  {"customer": "dmitri", "gravatar": "d06cc76ffaf59cdf04c9a58dd8fa563f"},
+  {"customer": "emma", "gravatar": "ba1355786d571376dc878e08416f0ced"},
+  {"customer": "farid", "gravatar": null}
+]
+'''
+
+[[examples]]
+title = "Numbers and objects are hashed as text"
+text = "A number is hashed as the text it prints as; an object as its JSON with sorted keys."
+query = '''
+RETURN {
+  number_is_text: MD5(1) == MD5("1"),
+  key_order_ignored: MD5({ b: 1, a: 2 }) == MD5({ a: 2, b: 1 }),
+  object_is_json: MD5({ a: 1 }) == MD5("{\"a\":1}"),
+  null_input: MD5(null)
+}
+'''
+result = '''
+{
+  "key_order_ignored": true,
+  "null_input": null,
+  "number_is_text": true,
+  "object_is_json": true
+}
+'''

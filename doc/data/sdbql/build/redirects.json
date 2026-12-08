@@ -1,0 +1,123 @@
+{
+ "pages": {
+  "sdbql-functions-string": "/docs/sdbql/functions/string",
+  "sdbql-functions-date": "/docs/sdbql/functions/date",
+  "sdbql-functions-array": "/docs/sdbql/functions/array",
+  "sdbql-functions-numeric": "/docs/sdbql/functions/numeric",
+  "sdbql-functions-geo": "/docs/sdbql/functions/geo",
+  "sdbql-functions-vector": "/docs/sdbql/functions/vector",
+  "sdbql-functions-search": "/docs/sdbql/functions/search",
+  "sdbql-functions-crypto": "/docs/sdbql/functions/crypto",
+  "sdbql-functions-misc": "/docs/sdbql/functions",
+  "sdbql-graphs": "/docs/sdbql/traversals",
+  "sdbql-cte": "/docs/sdbql/with",
+  "sdbql-mutations": "/docs/sdbql/writes",
+  "sdbql-syntax": "/docs/sdbql/queries",
+  "sdbql-operators": "/docs/sdbql/operators",
+  "sdbql-aggregations": "/docs/sdbql/collect",
+  "sdbql-benchmarks": "/docs/sdbql/performance"
+ },
+ "anchors": {
+  "/docs/sdbql/functions/string": {
+   "fuzzy-similarity": "/docs/sdbql/functions/matching",
+   "phonetic-functions": "/docs/sdbql/functions/matching"
+  },
+  "/docs/sdbql/functions/numeric": {
+   "decimals": "/docs/sdbql/functions/decimal"
+  },
+  "/docs/sdbql/functions": {
+   "type-checking": "/docs/sdbql/functions/type",
+   "type-casting": "/docs/sdbql/functions/type",
+   "logical": "/docs/sdbql/functions/logic",
+   "object": "/docs/sdbql/functions/object",
+   "collection": "/docs/sdbql/functions/database",
+   "auth-sketches": "/docs/sdbql/functions/database",
+   "hashing": "/docs/sdbql/functions/crypto",
+   "ids": "/docs/sdbql/functions/id",
+   "debug": "/docs/sdbql/functions/logic"
+  },
+  "/docs/sdbql/traversals": {
+   "graph-queries": "/docs/sdbql/traversals",
+   "kw-TRAVERSAL": "/docs/sdbql/traversals#directions",
+   "graph-analytics": "/docs/sdbql/traversals#graph-analytics",
+   "fn-SHORTEST_PATH": "/docs/sdbql/shortest-path",
+   "fn-PRUNE": "/docs/sdbql/traversals#prune",
+   "traversal-options": "/docs/sdbql/traversals#options"
+  },
+  "/docs/sdbql/with": {
+   "cte": "/docs/sdbql/with"
+  },
+  "/docs/sdbql/collect": {
+   "group-aggregate": "/docs/sdbql/collect",
+   "ordered-aggregates": "/docs/sdbql/collect#ordered-aggregates",
+   "aggregation-functions": "/docs/sdbql/collect#aggregate-functions",
+   "approximate": "/docs/sdbql/collect#approximate",
+   "rollup-cube": "/docs/sdbql/collect#rollup-cube",
+   "window-functions": "/docs/sdbql/window-functions#functions"
+  },
+  "/docs/sdbql/writes": {
+   "data-modification": "/docs/sdbql/writes",
+   "after-sort-limit": "/docs/sdbql/writes#after-sort-limit",
+   "old-new": "/docs/sdbql/writes#old-new",
+   "mutation-options": "/docs/sdbql/writes#options"
+  },
+  "/docs/sdbql/queries": {
+   "syntax": "/docs/sdbql/queries",
+   "set-operations": "/docs/sdbql/set-operations",
+   "distinct-offset": "/docs/sdbql/return#distinct",
+   "range": "/docs/sdbql/values#ranges",
+   "array-inline": "/docs/sdbql/values#array-expansion",
+   "array-comparison": "/docs/sdbql/operators#array-comparison",
+   "collect-into-expression": "/docs/sdbql/collect#collect-into-expression",
+   "pipeline": "/docs/sdbql/operators#pipeline",
+   "null-coalescing": "/docs/sdbql/operators#null-coalescing",
+   "logical-or": "/docs/sdbql/operators#logical-or",
+   "optional-chaining": "/docs/sdbql/operators#optional-chaining",
+   "case-when": "/docs/sdbql/operators#case-when",
+   "string-interpolation": "/docs/sdbql/values#string-interpolation",
+   "window-functions": "/docs/sdbql/window-functions",
+   "window-frames": "/docs/sdbql/window-functions#frames",
+   "join-operations": "/docs/sdbql/joins#join-on",
+   "let-subqueries": "/docs/sdbql/subqueries#correlated",
+   "bulk-operations": "/docs/sdbql/writes#bulk-writes",
+   "explain": "/docs/sdbql/explain",
+   "qualify": "/docs/sdbql/window-functions#qualify",
+   "sample": "/docs/sdbql/sample"
+  },
+  "/docs/sdbql/operators": {
+   "operators": "/docs/sdbql/operators",
+   "op-equality": "/docs/sdbql/operators#equality",
+   "op-relational": "/docs/sdbql/operators#ordering",
+   "op-in": "/docs/sdbql/operators#in",
+   "op-like": "/docs/sdbql/operators#like",
+   "op-fuzzy": "/docs/sdbql/operators#fuzzy",
+   "op-spaceship": "/docs/sdbql/operators#spaceship",
+   "op-tilde": "/docs/sdbql/operators#trigram",
+   "op-and-or": "/docs/sdbql/operators#logic",
+   "op-not": "/docs/sdbql/operators#logic",
+   "op-nullcoalesce": "/docs/sdbql/operators#null-coalescing",
+   "op-logicalor": "/docs/sdbql/operators#logical-or",
+   "op-arithmetic": "/docs/sdbql/operators#arithmetic",
+   "op-modulo": "/docs/sdbql/operators#arithmetic",
+   "op-bitwise": "/docs/sdbql/operators#bitwise",
+   "op-shift": "/docs/sdbql/operators#bitwise",
+   "array-operators": "/docs/sdbql/operators#quantifiers",
+   "op-any": "/docs/sdbql/operators#quantifiers",
+   "op-all": "/docs/sdbql/operators#quantifiers",
+   "op-none": "/docs/sdbql/operators#quantifiers",
+   "bind-variables": "/docs/sdbql/bind-variables"
+  },
+  "/docs/sdbql/performance": {
+   "performance-overview": "/docs/sdbql/performance",
+   "string-functions": "/docs/sdbql/performance#functions",
+   "array-functions": "/docs/sdbql/performance#functions",
+   "math-functions": "/docs/sdbql/performance#functions",
+   "crypto-functions": "/docs/sdbql/performance#functions",
+   "datetime-functions": "/docs/sdbql/performance#functions",
+   "geo-functions": "/docs/sdbql/performance#functions",
+   "json-functions": "/docs/sdbql/performance#functions",
+   "type-check-functions": "/docs/sdbql/performance#functions",
+   "performance-tips": "/docs/sdbql/performance#indexes"
+  }
+ }
+}

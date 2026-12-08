@@ -1,0 +1,150 @@
+{
+ "name": "GEO_LENGTH",
+ "slug": "geo_length",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, 0 for a point.",
+ "summary_html": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, <code>0</code> for a point.",
+ "signatures": [
+  {
+   "text": "GEO_LENGTH(geometry)",
+   "html": "<span class=\"sg-fn\">GEO_LENGTH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"geometry\">geometry</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "geometry",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A GeoJSON geometry or Feature, a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair, or a ring of pairs."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The length in metres, a float. <code>0.0</code> for a point or a set of points, <code>null</code> when <code>geometry</code> is <code>null</code> or has a position off the globe."
+ },
+ "description_html": "<p>Returns the sum of the lengths of the segments of <code>geometry</code>, in metres. Each segment is measured as <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> measures two points: along the great circle, by the haversine formula on a sphere of radius 6,371 km. Divide by <code>1000</code> for kilometres.</p>\n<table><thead><tr><th>Geometry</th><th>Length</th></tr></thead><tbody><tr><td>LineString</td><td>The path from its first position to its last.</td></tr><tr><td>MultiLineString</td><td>The sum of its lines.</td></tr><tr><td>Polygon, MultiPolygon</td><td>The perimeter: every ring, holes included, each closed back to its first position.</td></tr><tr><td>Point, MultiPoint</td><td><code>0</code>.</td></tr></tbody></table>\n<p>A line of two positions has the length <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> gives for them. <code>geometry</code> is GeoJSON (a geometry or a Feature), as <a class=\"ref\" href=\"/docs/sdbql/functions/geo_linestring\"><code>GEO_LINESTRING</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/geo_polygon\"><code>GEO_POLYGON</code></a> build, or one of the bare forms the <code>GEO_*</code> functions read.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>, and so does a geometry with a position off the globe (a latitude outside -90 to 90 or a longitude outside -180 to 180), as <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> does.</li><li>A value that is not a geometry fails the query: <code>GEO_LENGTH: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)</code>.</li><li>A bare array of three or more positions is read as the ring of a polygon, not as a path: its length is the perimeter, closing side included. Build a path with <a class=\"ref\" href=\"/docs/sdbql/functions/geo_linestring\"><code>GEO_LINESTRING</code></a>. A bare array of two positions is a line.</li><li>A segment is the shortest way between its two ends on the sphere, not the straight line drawn on a map. Along the 60th parallel from longitude 0 to 90, one segment measures 4,605 km and three segments of 30 degrees 4,961 km: add vertices where the path must follow the line as drawn.</li><li>A segment across the antimeridian is measured the short way: from longitude 170 to -170 on the equator is 2,224 km.</li><li>A third number in a position (an altitude) is ignored.</li><li>The sphere is the one <a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a> uses, so a length can differ from one measured on the WGS84 ellipsoid by up to about 0.5 %.</li><li>PostGIS's <code>ST_Length</code> answers <code>0</code> for a polygon and leaves the perimeter to <code>ST_Perimeter</code>; <code>GEO_LENGTH</code> returns the perimeter.</li></ul>",
+ "examples": [
+  {
+   "title": "Paris to Lyon to Marseille, in km",
+   "text_html": "",
+   "query": "RETURN ROUND(GEO_LENGTH(GEO_LINESTRING([[2.3522, 48.8566], [4.8357, 45.7640], [5.3698, 43.2965]])) / 1000)",
+   "bind": [],
+   "result": "669.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A route through the stores",
+   "text_html": "<p>The stores in order of opening, joined into one line: Paris, Lyon, Berlin, Madrid.</p>",
+   "query": "LET stops = (FOR s IN stores SORT s.opened RETURN [s.location.lon, s.location.lat])\nRETURN { stops: LENGTH(stops), km: ROUND(GEO_LENGTH(GEO_LINESTRING(stops)) / 1000) }",
+   "bind": [],
+   "result": "{\"km\": 3237.0, \"stops\": 4}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "The perimeter of a polygon, holes included",
+   "text_html": "<p>A 10-degree square with a 2-degree hole, then the same square without it.</p>",
+   "query": "LET border = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]\nLET hole = [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]\nRETURN {\n  with_hole: ROUND(GEO_LENGTH(GEO_POLYGON([border, hole])) / 1000),\n  without: ROUND(GEO_LENGTH(GEO_POLYGON([border])) / 1000)\n}",
+   "bind": [],
+   "result": "{\"with_hole\": 5319.0, \"without\": 4431.0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A bare array of positions is a ring, not a path",
+   "text_html": "<p>The same three cities. Without <a class=\"ref\" href=\"/docs/sdbql/functions/geo_linestring\"><code>GEO_LINESTRING</code></a> they are read as a triangle, and the way back from Marseille to Paris is counted.</p>",
+   "query": "LET cities = [[2.3522, 48.8566], [4.8357, 45.7640], [5.3698, 43.2965]]\nRETURN {\n  line_km: ROUND(GEO_LENGTH(GEO_LINESTRING(cities)) / 1000),\n  bare_km: ROUND(GEO_LENGTH(cities) / 1000),\n  points: GEO_LENGTH(GEO_MULTIPOINT(cities))\n}",
+   "bind": [],
+   "result": "{\"bare_km\": 1330.0, \"line_km\": 669.0, \"points\": 0.0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A position off the globe",
+   "text_html": "<p>A latitude of 95 is not on the globe: the length is <code>null</code>, as the distance of <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> is.</p>",
+   "query": "RETURN [\n  GEO_LENGTH(GEO_LINESTRING([[0, 0], [0, 95]])),\n  GEO_DISTANCE([0, 0], [0, 95])\n]",
+   "bind": [],
+   "result": "[null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a geometry",
+   "text_html": "",
+   "query": "RETURN GEO_LENGTH(\"Paris to Lyon\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_LENGTH: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  },
+  {
+   "name": "GEO_AREA",
+   "href": "/docs/sdbql/functions/geo_area",
+   "summary": "Returns the area of a polygon in square metres.",
+   "summary_html": "Returns the area of a polygon in square metres."
+  },
+  {
+   "name": "GEO_LINESTRING",
+   "href": "/docs/sdbql/functions/geo_linestring",
+   "summary": "Builds a GeoJSON LineString from an array of [lon, lat] positions.",
+   "summary_html": "Builds a GeoJSON LineString from an array of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "GEO_CENTROID",
+   "href": "/docs/sdbql/functions/geo_centroid",
+   "summary": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points.",
+   "summary_html": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points."
+  },
+  {
+   "name": "GEO_BBOX",
+   "href": "/docs/sdbql/functions/geo_bbox",
+   "summary": "Returns the bounding box of a geometry as [min_lon, min_lat, max_lon, max_lat].",
+   "summary_html": "Returns the bounding box of a geometry as <code>[min_lon, min_lat, max_lon, max_lat]</code>."
+  },
+  {
+   "name": "DISTANCE",
+   "href": "/docs/sdbql/functions/distance",
+   "summary": "Returns the distance in metres between two points given as four numbers, latitude first.",
+   "summary_html": "Returns the distance in metres between two points given as four numbers, latitude first."
+  }
+ ],
+ "prev": {
+  "name": "GEO_IN_RANGE",
+  "href": "/docs/sdbql/functions/geo_in_range"
+ },
+ "next": {
+  "name": "GEO_LINESTRING",
+  "href": "/docs/sdbql/functions/geo_linestring"
+ }
+}

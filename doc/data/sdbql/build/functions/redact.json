@@ -1,0 +1,135 @@
+{
+ "name": "REDACT",
+ "slug": "redact",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Removes a list of sensitive keys from an object, at any depth.",
+ "summary_html": "Removes a list of sensitive keys from an object, at any depth.",
+ "signatures": [
+  {
+   "text": "REDACT(value, keys)",
+   "html": "<span class=\"sg-fn\">REDACT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"keys\">keys</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "object | array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to copy, or an array of objects."
+  },
+  {
+   "name": "keys",
+   "type": "array | string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The key names to remove everywhere: an array of strings, or one name."
+  }
+ ],
+ "returns": {
+  "type": "object | array | null",
+  "desc_html": "The copy without those keys. <code>null</code> when <code>value</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns a copy of <code>value</code> without the keys listed in <code>keys</code>, at the top level, in nested objects and in the objects inside arrays. Use it on what leaves the server: an API payload, a log line, an export, a document joined to another.</p>\n<p>It removes; it does not mask. A redacted key is gone from the result, not replaced by <code>\"***\"</code> or <code>null</code>. To keep the key and hide its value, override it with <a class=\"ref\" href=\"/docs/sdbql/functions/merge\"><code>MERGE</code></a>.</p>\n<p>It removes what <a class=\"ref\" href=\"/docs/sdbql/functions/unset_recursive\"><code>UNSET_RECURSIVE</code></a> removes. The difference is in the call: here the names are one argument, an array or a single string, which suits a list held in a bind variable or a setting.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. Text, a number or a boolean comes back unchanged.</li><li><code>value</code> may be an array: the keys are removed from every object in it.</li><li><code>keys</code> is an array of strings or one string. A number or an object fails with <code>REDACT: keys must be an array or string</code>.</li><li>A member of <code>keys</code> that is not a string is skipped without an error. <a class=\"ref\" href=\"/docs/sdbql/functions/unset_recursive\"><code>UNSET_RECURSIVE</code></a> refuses it, which makes it the safer call when the list is built by a query.</li><li>It takes exactly two arguments: <code>REDACT(doc, \"a\", \"b\")</code> fails. Pass <code>[\"a\", \"b\"]</code>.</li><li>The match is on the exact key name, case included, at every depth. There is no way to redact a key in one place and keep it in another: for that, use <a class=\"ref\" href=\"/docs/sdbql/functions/unset_path\"><code>UNSET_PATH</code></a>.</li><li>The stored document is not changed.</li></ul>",
+ "examples": [
+  {
+   "title": "Secrets removed at every depth",
+   "text_html": "",
+   "query": "RETURN REDACT(\n  {\n    user: \"ada\",\n    password: \"s3cret\",\n    profile: { ssn: \"123-45\", city: \"Lyon\" },\n    sessions: [{ token: \"abc\", ip: \"10.0.0.1\" }]\n  },\n  [\"password\", \"ssn\", \"token\"]\n)",
+   "bind": [],
+   "result": "{\n  \"profile\": {\"city\": \"Lyon\"},\n  \"sessions\": [{\"ip\": \"10.0.0.1\"}],\n  \"user\": \"ada\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An order and its customer, ready to send out",
+   "text_html": "<p>One list covers the system fields, the customer's contact details and the price of each line, wherever they are in the payload.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o3\"\n  LET c = DOCUMENT(\"customers\", o.customer)\n  RETURN REDACT(\n    { order: o._key, customer: c, items: o.items },\n    [\"_id\", \"_rev\", \"_created_at\", \"_updated_at\", \"email\", \"phone\", \"joined_at\", \"price\"]\n  )",
+   "bind": [],
+   "result": "[\n  {\n    \"customer\": {\n      \"_key\": \"ben\",\n      \"age\": 41,\n      \"city\": \"Berlin\",\n      \"country\": \"DE\",\n      \"name\": \"Ben Okafor\",\n      \"tags\": [\"newsletter\"],\n      \"tier\": \"silver\"\n    },\n    \"items\": [{\"qty\": 1, \"sku\": \"hobbit\"}, {\"qty\": 1, \"sku\": \"gene\"}],\n    \"order\": \"o3\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "Removed, not masked",
+   "text_html": "<p>To keep the key and hide the value, override it.</p>",
+   "query": "LET doc = { name: \"Ada\", email: \"ada@example.com\" }\nRETURN { removed: REDACT(doc, [\"email\"]), masked: MERGE(doc, { email: \"***\" }) }",
+   "bind": [],
+   "result": "{\"masked\": {\"email\": \"***\", \"name\": \"Ada\"}, \"removed\": {\"name\": \"Ada\"}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One name as text, members that are not names, values that are not objects",
+   "text_html": "",
+   "query": "RETURN [\n  REDACT({ a: 1, secret: 2 }, \"secret\"),\n  REDACT({ a: 1, secret: 2 }, [\"secret\", 42, null]),\n  REDACT(\"text\", [\"a\"]),\n  REDACT(null, [\"a\"])\n]",
+   "bind": [],
+   "result": "[{\"a\": 1}, {\"a\": 1}, \"text\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The names are one argument",
+   "text_html": "",
+   "query": "RETURN REDACT({ a: 1, b: 2, c: 3 }, \"a\", \"b\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REDACT requires 2 arguments: object, keys[]",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UNSET_RECURSIVE",
+   "href": "/docs/sdbql/functions/unset_recursive",
+   "summary": "Removes the named keys wherever they appear in an object, at any depth.",
+   "summary_html": "Removes the named keys wherever they appear in an object, at any depth."
+  },
+  {
+   "name": "UNSET",
+   "href": "/docs/sdbql/functions/unset",
+   "summary": "Returns a copy of an object without the keys you name.",
+   "summary_html": "Returns a copy of an object without the keys you name."
+  },
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  },
+  {
+   "name": "KEEP_RECURSIVE",
+   "href": "/docs/sdbql/functions/keep_recursive",
+   "summary": "Keeps the named keys wherever they appear in an object, at any depth, and drops the rest.",
+   "summary_html": "Keeps the named keys wherever they appear in an object, at any depth, and drops the rest."
+  }
+ ],
+ "prev": {
+  "name": "PARSE_KEY",
+  "href": "/docs/sdbql/functions/parse_key"
+ },
+ "next": {
+  "name": "RENAME_KEYS",
+  "href": "/docs/sdbql/functions/rename_keys"
+ }
+}

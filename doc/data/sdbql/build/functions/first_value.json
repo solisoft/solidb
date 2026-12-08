@@ -1,0 +1,115 @@
+{
+ "name": "FIRST_VALUE",
+ "slug": "first_value",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": null,
+ "summary": "Returns value from the first row of the partition, or of the window frame when one is given.",
+ "summary_html": "Returns <code>value</code> from the first row of the partition, or of the window frame when one is given.",
+ "signatures": [
+  {
+   "text": "FIRST_VALUE(value) OVER (PARTITION BY …? ORDER BY …? frame?)",
+   "html": "<span class=\"sg-fn\">FIRST_VALUE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-kw\">PARTITION</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span> <span class=\"sg-p\">frame</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to read on the first row."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "<code>value</code> on the first row of the partition or frame. <code>null</code> when the frame is empty."
+ },
+ "description_html": "<p><code>FIRST_VALUE(value) OVER (PARTITION BY … ORDER BY …)</code> puts on every row the <code>value</code> of the partition's first row in window order: each order next to the customer's first order, each reading next to the day's opening reading. It is the same on every row of the partition.</p>\n<p>With a frame, it reads the first row of the frame instead, which moves with the current row: <code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code> gives the value two rows back (or the partition's first, near its start), and a frame that holds no row gives <code>null</code>. See <a href=\"/docs/sdbql/window-functions\">Window functions</a> for frames.</p>\n<p>The first row's <code>value</code> is returned as it is, <code>null</code> included: <code>FIRST_VALUE</code> does not skip <code>null</code>. Without <code>ORDER BY</code>, the first row is the first in the query's order.</p>",
+ "notes_html": "<ul><li><code>FIRST_VALUE</code> exists only with <code>OVER</code>: <code>RETURN FIRST_VALUE([1])</code> fails with <code>Unknown function: FIRST_VALUE</code>. The aggregate <a class=\"ref\" href=\"/docs/sdbql/functions/first\"><code>FIRST</code></a> and the array function <code>FIRST</code> are other things.</li><li>Without a frame, the whole partition is read, whatever the <code>ORDER BY</code>. For <code>FIRST_VALUE</code> that agrees with SQL; for <a class=\"ref\" href=\"/docs/sdbql/functions/last_value\"><code>LAST_VALUE</code></a> it does not.</li><li>For one value per group rather than one per row, <code>COLLECT … AGGREGATE</code> with <a class=\"ref\" href=\"/docs/sdbql/functions/arg_min\"><code>ARG_MIN</code></a> gives the value of the row with the smallest key.</li></ul>",
+ "examples": [
+  {
+   "title": "Each order next to the customer's first",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o.customer IN [\"ada\", \"emma\"]\n  SORT o.customer, o.placed_at\n  RETURN {\n    customer: o.customer,\n    order: o._key,\n    first: FIRST_VALUE(o._key) OVER (PARTITION BY o.customer ORDER BY o.placed_at)\n  }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"first\": \"o1\", \"order\": \"o1\"},\n  {\"customer\": \"ada\", \"first\": \"o1\", \"order\": \"o2\"},\n  {\"customer\": \"ada\", \"first\": \"o1\", \"order\": \"o9\"},\n  {\"customer\": \"emma\", \"first\": \"o7\", \"order\": \"o7\"},\n  {\"customer\": \"emma\", \"first\": \"o7\", \"order\": \"o8\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Visitors since opening",
+   "text_html": "<p>Each hour of Paris against the 9:00 reading.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"paris\"\n  SORT f.ts\n  LET opening = FIRST_VALUE(f.visitors) OVER (ORDER BY f.ts)\n  RETURN { hour: DATE_HOUR(f.ts), visitors: f.visitors, change: f.visitors - opening }",
+   "bind": [],
+   "result": "[\n  {\"change\": 0, \"hour\": 9, \"visitors\": 40},\n  {\"change\": 12, \"hour\": 10, \"visitors\": 52},\n  {\"change\": 21, \"hour\": 11, \"visitors\": 61},\n  {\"change\": 18, \"hour\": 12, \"visitors\": 58},\n  {\"change\": 9, \"hour\": 13, \"visitors\": 49},\n  {\"change\": -5, \"hour\": 14, \"visitors\": 35}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "The first row of a moving frame",
+   "text_html": "<p>With a frame, the first row of the frame. <code>next</code> reads the frame of the two rows after the current one: at 10:00 its first row is the missing 11:00 reading, returned as <code>null</code>; at 14:00 the frame is empty, which also gives <code>null</code>.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"lyon\"\n  SORT f.ts\n  RETURN {\n    hour: DATE_HOUR(f.ts),\n    visitors: f.visitors,\n    two_back: FIRST_VALUE(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN 2 PRECEDING AND CURRENT ROW),\n    next: FIRST_VALUE(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING)\n  }",
+   "bind": [],
+   "result": "[\n  {\"hour\": 9, \"next\": 18, \"two_back\": 12, \"visitors\": 12},\n  {\"hour\": 10, \"next\": null, \"two_back\": 12, \"visitors\": 18},\n  {\"hour\": 11, \"next\": 31, \"two_back\": 12, \"visitors\": null},\n  {\"hour\": 12, \"next\": 27, \"two_back\": 18, \"visitors\": 31},\n  {\"hour\": 13, \"next\": 22, \"two_back\": null, \"visitors\": 27},\n  {\"hour\": 14, \"next\": null, \"two_back\": 31, \"visitors\": 22}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LAST_VALUE",
+   "href": "/docs/sdbql/functions/last_value",
+   "summary": "Returns value from the last row of the partition, or of the window frame when one is given.",
+   "summary_html": "Returns <code>value</code> from the last row of the partition, or of the window frame when one is given."
+  },
+  {
+   "name": "NTH_VALUE",
+   "href": "/docs/sdbql/functions/nth_value",
+   "summary": "Returns value from the n-th row of the partition, counted from 1, or of the window frame when one is given.",
+   "summary_html": "Returns <code>value</code> from the n-th row of the partition, counted from 1, or of the window frame when one is given."
+  },
+  {
+   "name": "LAG",
+   "href": "/docs/sdbql/functions/lag",
+   "summary": "Returns value from the row offset rows before the current one in its partition, or default when there is none.",
+   "summary_html": "Returns <code>value</code> from the row <code>offset</code> rows before the current one in its partition, or <code>default</code> when there is none."
+  },
+  {
+   "name": "ARG_MIN",
+   "href": "/docs/sdbql/functions/arg_min",
+   "summary": "Returns value from the row of the group where by is the smallest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the smallest."
+  },
+  {
+   "name": "FIRST",
+   "href": "/docs/sdbql/functions/first",
+   "summary": "Returns the first member of an array, or the value on the first row of a group.",
+   "summary_html": "Returns the first member of an array, or the value on the first row of a group."
+  }
+ ],
+ "prev": {
+  "name": "DENSE_RANK",
+  "href": "/docs/sdbql/functions/dense_rank"
+ },
+ "next": {
+  "name": "LAG",
+  "href": "/docs/sdbql/functions/lag"
+ }
+}

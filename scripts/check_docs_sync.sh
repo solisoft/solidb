@@ -143,6 +143,32 @@ EOF
     fi
 fi
 
+# 4. The SDBQL reference (/docs/sdbql) is compiled from doc/data/sdbql/ into
+# doc/data/sdbql/build/ and doc/public/data/, which are committed: the site
+# reads only the compiled files. A source edited without `build` changed
+# nothing on the site; a function added to the executor without a page is
+# invisible to readers. Python 3.11+ (tomllib), standard library only, no
+# server needed for these two.
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import tomllib' 2>/dev/null; then
+    if output="$(python3 doc/tools/sdbql_docs.py build --check 2>&1)"; then
+        echo "  ok   SDBQL reference compiled (${output##*: })"
+    else
+        echo "  FAIL SDBQL reference out of step with doc/data/sdbql/:" >&2
+        echo "$output" | sed 's/^/        /' >&2
+        status=1
+    fi
+    if output="$(python3 doc/tools/sdbql_docs.py inventory 2>&1)"; then
+        echo "  ok   every SDBQL function of the executor has a page"
+    else
+        echo "  FAIL SDBQL functions without a page (document them in doc/data/sdbql/functions/):" >&2
+        echo "$output" | grep -v '^$' | sed 's/^/        /' >&2
+        status=1
+    fi
+else
+    echo "  FAIL python3 with tomllib (3.11+) is needed to check the SDBQL reference" >&2
+    status=1
+fi
+
 if [ "$status" -ne 0 ]; then
     echo >&2
     echo "docs site is out of sync — see the failures above." >&2

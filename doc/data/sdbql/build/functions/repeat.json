@@ -1,0 +1,141 @@
+{
+ "name": "REPEAT",
+ "slug": "repeat",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a text written count times in a row, with an optional separator between the copies.",
+ "summary_html": "Returns a text written <code>count</code> times in a row, with an optional separator between the copies.",
+ "signatures": [
+  {
+   "text": "REPEAT(text, count, separator?)",
+   "html": "<span class=\"sg-fn\">REPEAT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"count\">count</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"separator\">separator</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to repeat."
+  },
+  {
+   "name": "count",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many copies to write."
+  },
+  {
+   "name": "separator",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "What to write between two copies. Nothing by default."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The copies in one text. <code>null</code> when <code>text</code> or <code>count</code> is <code>null</code>."
+ },
+ "description_html": "<p>Writes <code>text</code> <code>count</code> times, one copy after the other. With <code>separator</code>, that text is written between two copies, never before the first or after the last.</p>\n<p>Use it to draw a rule or a bar, or to build a list of placeholders. To fill a value up to a given width, <a class=\"ref\" href=\"/docs/sdbql/functions/pad_left\"><code>PAD_LEFT</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/pad_right\"><code>PAD_RIGHT</code></a> work out the number of copies for you.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> or <code>count</code> gives <code>null</code>. A <code>null</code> separator means no separator.</li><li>A <code>count</code> of <code>0</code> or less gives an empty string. A fraction is cut to its whole part: <code>2.7</code> writes two copies.</li><li>A <code>count</code> that is not a number, such as <code>\"3\"</code>, reads as <code>0</code>.</li><li><code>text</code> must be a string: a number fails with <code>REPEAT: argument 1 must be a string</code>. A <code>separator</code> that is not text is written as text.</li><li>The result is capped at 1 MiB, counted in bytes: an accented letter weighs two. The size is checked before anything is built.</li></ul>",
+ "examples": [
+  {
+   "title": "Write a text three times",
+   "text_html": "",
+   "query": "RETURN REPEAT(\"ab\", 3)",
+   "bind": [],
+   "result": "\"ababab\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A list of placeholders",
+   "text_html": "<p>The separator goes between the copies only.</p>",
+   "query": "RETURN CONCAT(\"(\", REPEAT(\"?\", 3, \", \"), \")\")",
+   "bind": [],
+   "result": "\"(?, ?, ?)\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A bar chart in text",
+   "text_html": "<p>One <code>#</code> for every two visitors of the Lyon store. The 11:00 reading is missing, so its bar is empty.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"lyon\"\n  SORT f.ts\n  RETURN CONCAT(SUBSTRING(f.ts, 11, 5), \" \", REPEAT(\"#\", f.visitors / 2))",
+   "bind": [],
+   "result": "[\n  \"09:00 ######\",\n  \"10:00 #########\",\n  \"11:00 \",\n  \"12:00 ###############\",\n  \"13:00 #############\",\n  \"14:00 ###########\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Zero, a negative count, a fraction",
+   "text_html": "",
+   "query": "RETURN [REPEAT(\"ab\", 0), REPEAT(\"ab\", -1), REPEAT(\"ab\", 2.7)]",
+   "bind": [],
+   "result": "[\"\", \"\", \"abab\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A result past 1 MiB is refused",
+   "text_html": "",
+   "query": "RETURN REPEAT(\"x\", 2000000)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REPEAT: result would be 2000000 bytes (max 1048576)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PAD_LEFT",
+   "href": "/docs/sdbql/functions/pad_left",
+   "summary": "Pads text on the left until it is length characters long.",
+   "summary_html": "Pads text on the left until it is <code>length</code> characters long."
+  },
+  {
+   "name": "PAD_RIGHT",
+   "href": "/docs/sdbql/functions/pad_right",
+   "summary": "Pads text on the right until it is length characters long.",
+   "summary_html": "Pads text on the right until it is <code>length</code> characters long."
+  },
+  {
+   "name": "CONCAT",
+   "href": "/docs/sdbql/functions/concat",
+   "summary": "Joins any number of values into one text, end to end.",
+   "summary_html": "Joins any number of values into one text, end to end."
+  },
+  {
+   "name": "JOIN",
+   "href": "/docs/sdbql/functions/join",
+   "summary": "Joins the members of an array into one text, with a separator between them.",
+   "summary_html": "Joins the members of an array into one text, with a separator between them."
+  }
+ ],
+ "prev": {
+  "name": "REGEX_TEST",
+  "href": "/docs/sdbql/functions/regex_test"
+ },
+ "next": {
+  "name": "REPLACE",
+  "href": "/docs/sdbql/functions/replace"
+ }
+}

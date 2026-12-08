@@ -1,0 +1,61 @@
+name = "SIGN"
+category = "numeric"
+signature = "SIGN(number)"
+summary = "Returns -1, 0 or 1 according to the sign of a number."
+see_also = ["ABS", "CLAMP", "DELTA"]
+
+description = '''
+Returns `1` for a positive `number`, `-1` for a negative one and `0` for zero. Unlike the other math functions, the result is an integer, not a float.
+
+It turns a difference into a direction: `SIGN(now - before)` says whether a value went up, down or stayed, which is easier to group, count or compare than the difference itself.
+'''
+
+notes = '''
+- `null`, text, booleans, arrays and objects fail with `SIGN: argument must be a number`.
+- Negative zero is zero: `SIGN(-0.0)` is `0`.
+- However small the value, the answer is a full `-1` or `1`: `SIGN(0.1)` is `1`.
+- `SIGN(x) * ABS(x)` gives `x` back, as a float.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "The value to test."
+
+[returns]
+type = "number"
+desc = "The integer `-1`, `0` or `1`. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Negative, zero, positive"
+query = '''
+RETURN [SIGN(-5), SIGN(0), SIGN(0.1)]
+'''
+result = '''
+[-1, 0, 1]
+'''
+
+[[examples]]
+title = "Did footfall go up or down from one hour to the next"
+text = "The visitors of the Paris store, hour by hour, and the direction of each change."
+query = '''
+LET visitors = (FOR f IN footfall FILTER f.store == "paris" SORT f.ts RETURN f.visitors)
+FOR i IN 1..LENGTH(visitors) - 1
+  RETURN { from: visitors[i - 1], to: visitors[i], trend: SIGN(visitors[i] - visitors[i - 1]) }
+'''
+result = '''
+[
+  {"from": 40, "to": 52, "trend": 1},
+  {"from": 52, "to": 61, "trend": 1},
+  {"from": 61, "to": 58, "trend": -1},
+  {"from": 58, "to": 49, "trend": -1},
+  {"from": 49, "to": 35, "trend": -1}
+]
+'''
+
+[[examples]]
+title = "A number written as text is refused"
+query = '''
+RETURN SIGN("-5")
+'''
+error = "Query execution error: SIGN: argument must be a number"

@@ -1,0 +1,328 @@
+{
+ "functions": 515,
+ "categories": [
+  {
+   "slug": "string",
+   "title": "Text",
+   "icon": "fa-font",
+   "count": 54,
+   "href": "/docs/sdbql/functions/string"
+  },
+  {
+   "slug": "matching",
+   "title": "Fuzzy and phonetic matching",
+   "icon": "fa-wave-square",
+   "count": 26,
+   "href": "/docs/sdbql/functions/matching"
+  },
+  {
+   "slug": "validation",
+   "title": "Validation and formats",
+   "icon": "fa-circle-check",
+   "count": 27,
+   "href": "/docs/sdbql/functions/validation"
+  },
+  {
+   "slug": "numeric",
+   "title": "Math",
+   "icon": "fa-square-root-variable",
+   "count": 46,
+   "href": "/docs/sdbql/functions/numeric"
+  },
+  {
+   "slug": "statistics",
+   "title": "Statistics",
+   "icon": "fa-chart-simple",
+   "count": 32,
+   "href": "/docs/sdbql/functions/statistics"
+  },
+  {
+   "slug": "decimal",
+   "title": "Exact decimals",
+   "icon": "fa-coins",
+   "count": 15,
+   "href": "/docs/sdbql/functions/decimal"
+  },
+  {
+   "slug": "date",
+   "title": "Date and time",
+   "icon": "fa-calendar",
+   "count": 42,
+   "href": "/docs/sdbql/functions/date"
+  },
+  {
+   "slug": "array",
+   "title": "Arrays",
+   "icon": "fa-list",
+   "count": 41,
+   "href": "/docs/sdbql/functions/array"
+  },
+  {
+   "slug": "lambda",
+   "title": "Functions that take a function",
+   "icon": "fa-arrow-right-arrow-left",
+   "count": 28,
+   "href": "/docs/sdbql/functions/lambda"
+  },
+  {
+   "slug": "object",
+   "title": "Objects and documents",
+   "icon": "fa-cube",
+   "count": 29,
+   "href": "/docs/sdbql/functions/object"
+  },
+  {
+   "slug": "json",
+   "title": "JSON",
+   "icon": "fa-code",
+   "count": 8,
+   "href": "/docs/sdbql/functions/json"
+  },
+  {
+   "slug": "type",
+   "title": "Types and conversion",
+   "icon": "fa-shapes",
+   "count": 12,
+   "href": "/docs/sdbql/functions/type"
+  },
+  {
+   "slug": "logic",
+   "title": "Conditions and null handling",
+   "icon": "fa-code-branch",
+   "count": 9,
+   "href": "/docs/sdbql/functions/logic"
+  },
+  {
+   "slug": "crypto",
+   "title": "Hashing and encoding",
+   "icon": "fa-lock",
+   "count": 16,
+   "href": "/docs/sdbql/functions/crypto"
+  },
+  {
+   "slug": "id",
+   "title": "Identifiers",
+   "icon": "fa-fingerprint",
+   "count": 8,
+   "href": "/docs/sdbql/functions/id"
+  },
+  {
+   "slug": "geo",
+   "title": "Geography",
+   "icon": "fa-globe",
+   "count": 27,
+   "href": "/docs/sdbql/functions/geo"
+  },
+  {
+   "slug": "search",
+   "title": "Full-text search",
+   "icon": "fa-magnifying-glass",
+   "count": 11,
+   "href": "/docs/sdbql/functions/search"
+  },
+  {
+   "slug": "vector",
+   "title": "Vectors",
+   "icon": "fa-vector-square",
+   "count": 8,
+   "href": "/docs/sdbql/functions/vector"
+  },
+  {
+   "slug": "graph",
+   "title": "Graphs and retrieval",
+   "icon": "fa-diagram-project",
+   "count": 18,
+   "href": "/docs/sdbql/functions/graph"
+  },
+  {
+   "slug": "timeseries",
+   "title": "Time series",
+   "icon": "fa-chart-line",
+   "count": 17,
+   "href": "/docs/sdbql/functions/timeseries"
+  },
+  {
+   "slug": "database",
+   "title": "Database and session",
+   "icon": "fa-database",
+   "count": 13,
+   "href": "/docs/sdbql/functions/database"
+  },
+  {
+   "slug": "aggregate",
+   "title": "COLLECT aggregates",
+   "icon": "fa-layer-group",
+   "count": 17,
+   "href": "/docs/sdbql/functions/aggregate"
+  },
+  {
+   "slug": "window",
+   "title": "Window functions",
+   "icon": "fa-table-columns",
+   "count": 11,
+   "href": "/docs/sdbql/functions/window"
+  }
+ ],
+ "pages": [
+  {
+   "slug": "queries",
+   "title": "Anatomy of a query",
+   "group": "Basics"
+  },
+  {
+   "slug": "values",
+   "title": "Values and types",
+   "group": "Basics"
+  },
+  {
+   "slug": "operators",
+   "title": "Operators",
+   "group": "Basics"
+  },
+  {
+   "slug": "bind-variables",
+   "title": "Bind variables",
+   "group": "Basics"
+  },
+  {
+   "slug": "lambdas",
+   "title": "Inline functions",
+   "group": "Basics"
+  },
+  {
+   "slug": "for",
+   "title": "FOR",
+   "group": "Reading"
+  },
+  {
+   "slug": "filter",
+   "title": "FILTER",
+   "group": "Reading"
+  },
+  {
+   "slug": "sort",
+   "title": "SORT",
+   "group": "Reading"
+  },
+  {
+   "slug": "limit",
+   "title": "LIMIT",
+   "group": "Reading"
+  },
+  {
+   "slug": "let",
+   "title": "LET",
+   "group": "Reading"
+  },
+  {
+   "slug": "return",
+   "title": "RETURN",
+   "group": "Reading"
+  },
+  {
+   "slug": "sample",
+   "title": "SAMPLE",
+   "group": "Reading"
+  },
+  {
+   "slug": "search",
+   "title": "SEARCH",
+   "group": "Reading"
+  },
+  {
+   "slug": "time-travel",
+   "title": "Reading the past",
+   "group": "Reading"
+  },
+  {
+   "slug": "explain",
+   "title": "EXPLAIN",
+   "group": "Reading"
+  },
+  {
+   "slug": "subqueries",
+   "title": "Subqueries",
+   "group": "Combining"
+  },
+  {
+   "slug": "joins",
+   "title": "Joins",
+   "group": "Combining"
+  },
+  {
+   "slug": "set-operations",
+   "title": "UNION, INTERSECT, EXCEPT",
+   "group": "Combining"
+  },
+  {
+   "slug": "with",
+   "title": "WITH",
+   "group": "Combining"
+  },
+  {
+   "slug": "collect",
+   "title": "COLLECT",
+   "group": "Grouping"
+  },
+  {
+   "slug": "window-functions",
+   "title": "Window functions",
+   "group": "Grouping"
+  },
+  {
+   "slug": "writes",
+   "title": "How writes work",
+   "group": "Writing"
+  },
+  {
+   "slug": "insert",
+   "title": "INSERT",
+   "group": "Writing"
+  },
+  {
+   "slug": "update",
+   "title": "UPDATE",
+   "group": "Writing"
+  },
+  {
+   "slug": "replace",
+   "title": "REPLACE",
+   "group": "Writing"
+  },
+  {
+   "slug": "upsert",
+   "title": "UPSERT",
+   "group": "Writing"
+  },
+  {
+   "slug": "remove",
+   "title": "REMOVE",
+   "group": "Writing"
+  },
+  {
+   "slug": "traversals",
+   "title": "Graph traversals",
+   "group": "Graphs"
+  },
+  {
+   "slug": "shortest-path",
+   "title": "Shortest paths",
+   "group": "Graphs"
+  },
+  {
+   "slug": "match",
+   "title": "MATCH",
+   "group": "Graphs"
+  },
+  {
+   "slug": "performance",
+   "title": "What makes a query fast",
+   "group": "Performance"
+  },
+  {
+   "slug": "recipes",
+   "title": "Recipes",
+   "group": "Recipes"
+  }
+ ]
+}

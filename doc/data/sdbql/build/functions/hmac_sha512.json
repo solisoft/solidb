@@ -1,0 +1,148 @@
+{
+ "name": "HMAC_SHA512",
+ "slug": "hmac_sha512",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the HMAC-SHA512 signature of a message under a secret key, as 128 lower-case hexadecimal characters.",
+ "summary_html": "Returns the HMAC-SHA512 signature of a message under a secret key, as 128 lower-case hexadecimal characters.",
+ "signatures": [
+  {
+   "text": "HMAC_SHA512(key, message)",
+   "html": "<span class=\"sg-fn\">HMAC_SHA512</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"message\">message</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "key",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The secret key, as text."
+  },
+  {
+   "name": "message",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The message to sign. Values that are not text are turned into text first."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "128 lower-case hexadecimal digits. <code>null</code> when <code>key</code> or <code>message</code> is <code>null</code>."
+ },
+ "description_html": "<p>Computes the HMAC of <code>message</code> with SHA-512 and the secret <code>key</code> (RFC 2104), and returns it as 128 hexadecimal digits in lower case.</p>\n<p>The key comes first and the message second, as in <a class=\"ref\" href=\"/docs/sdbql/functions/hmac_sha256\"><code>HMAC_SHA256</code></a>. The two functions differ by the digest, and so by the length of the result: 128 characters here, 64 there. Which one to call is decided by the other side of the exchange: an API or a webhook provider says which HMAC it signs with, and a signature of one kind never equals a signature of the other. When the choice is yours, both are sound, and <a class=\"ref\" href=\"/docs/sdbql/functions/hmac_sha256\"><code>HMAC_SHA256</code></a> gives the shorter value to send and store.</p>\n<p>Only someone who holds <code>key</code> can compute the same signature, so it proves that a message came from a holder of the key and was not changed on the way. A plain <a class=\"ref\" href=\"/docs/sdbql/functions/sha512\"><code>SHA512</code></a> proves nothing about the sender: anyone can compute it.</p>\n<p>Both arguments are read as UTF-8 text. A <code>key</code> given as hexadecimal or Base64 is used as those characters, not decoded into bytes; a <code>message</code> that is not text is turned into text first, an object as compact JSON with sorted keys. Pass the key as a bind variable rather than writing it in the query text.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>key</code> or <code>message</code> gives <code>null</code>.</li><li>An empty <code>key</code> is accepted and gives a signature, which protects nothing.</li><li>A <code>key</code> that is not text is turned into text as well: <code>HMAC_SHA512(12, 3.5)</code> is <code>HMAC_SHA512(\"12\", \"3.5\")</code>.</li><li>The result is in lower case. A signature received in upper case does not equal it: pass it through <a class=\"ref\" href=\"/docs/sdbql/functions/lower\"><code>LOWER</code></a> before comparing.</li><li>The result is hexadecimal text, not bytes. An API that wants the signature in Base64 wants the 64 bytes encoded: <code>BASE64_ENCODE(HMAC_SHA512(…))</code> encodes the 128 characters instead, and <code>BASE64_ENCODE(HEX_DECODE(…))</code> fails with <code>HEX_DECODE: result is not valid utf8</code>. Convert on the application side.</li><li>To match a signature computed elsewhere, both sides must sign the very same bytes. Serialize objects with <a class=\"ref\" href=\"/docs/sdbql/functions/json_stringify\"><code>JSON_STRINGIFY</code></a> on both sides, or sign the raw text you received.</li><li>A wrong number of arguments fails with <code>HMAC_SHA512 requires 2 arguments: key, message</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A value to compare with another library",
+   "text_html": "<p>The digits <code>openssl dgst -sha512 -hmac key</code> and Python's <code>hmac</code> module give for the same key and message.</p>",
+   "query": "RETURN HMAC_SHA512(\"key\", \"The quick brown fox jumps over the lazy dog\")",
+   "bind": [],
+   "result": "\"b42af09057bac1e2d41708e48a902e09b5ff7f12ab428a4fe86653c73dd248fb82f948a549f7b791a5b41915ee4d1ec3935357e4e2317250d0372afa2ebeeb3a\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Sign the payload of a webhook",
+   "text_html": "<p>The key comes from a bind variable. The receiver computes the HMAC of the body it got with the same key and compares.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o1\"\n  LET body = JSON_STRINGIFY(KEEP(o, \"_key\", \"status\", \"total\"))\n  RETURN { body, signature: HMAC_SHA512(@secret, body) }",
+   "bind": [
+    {
+     "name": "secret",
+     "value": "\"whsec_test_123\""
+    }
+   ],
+   "result": "[\n  {\n    \"body\": \"{\\\"_key\\\":\\\"o1\\\",\\\"status\\\":\\\"paid\\\",\\\"total\\\":32.3}\",\n    \"signature\": \"bd802ceece96680dc23c1d42fa0de3c3739c604b504f68c89623162d51c4ad9f27046d64a5c0b7dca1d57fb15ad29fabb26243745c332883f2f5fbd33043cbb4\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Check an incoming signature",
+   "text_html": "<p>The signature arrived with the body. The same body gives it back; a body changed by one character does not.</p>",
+   "query": "LET body = \"{\\\"event\\\":\\\"paid\\\",\\\"order\\\":\\\"o1\\\"}\"\nRETURN {\n  genuine: HMAC_SHA512(@secret, body) == @signature,\n  tampered: HMAC_SHA512(@secret, \"{\\\"event\\\":\\\"paid\\\",\\\"order\\\":\\\"o2\\\"}\") == @signature\n}",
+   "bind": [
+    {
+     "name": "secret",
+     "value": "\"whsec_test_123\""
+    },
+    {
+     "name": "signature",
+     "value": "\"55cc451e9bb289b92ab7a0b7b9393ed2a63be17b307fdc734f734ad4e50e79ce2f5fa9522bcd1611f0c88045240842d464ee71d120ebce74994691d4b33f16a1\""
+    }
+   ],
+   "result": "{\"genuine\": true, \"tampered\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Next to HMAC_SHA256",
+   "text_html": "<p>The same key and message: two unrelated values, one twice as long as the other.</p>",
+   "query": "RETURN {\n  sha256: { length: LENGTH(HMAC_SHA256(\"key\", \"abc\")), start: LEFT(HMAC_SHA256(\"key\", \"abc\"), 16) },\n  sha512: { length: LENGTH(HMAC_SHA512(\"key\", \"abc\")), start: LEFT(HMAC_SHA512(\"key\", \"abc\"), 16) }\n}",
+   "bind": [],
+   "result": "{\n  \"sha256\": {\"length\": 64, \"start\": \"9c196e32dc0175f8\"},\n  \"sha512\": {\"length\": 128, \"start\": \"3926a207c8c42b0c\"}\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null key or message",
+   "text_html": "",
+   "query": "RETURN [HMAC_SHA512(null, \"m\"), HMAC_SHA512(\"k\", null)]",
+   "bind": [],
+   "result": "[null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "HMAC_SHA256",
+   "href": "/docs/sdbql/functions/hmac_sha256",
+   "summary": "Returns the HMAC-SHA256 signature of a message under a secret key, as 64 lower-case hexadecimal characters.",
+   "summary_html": "Returns the HMAC-SHA256 signature of a message under a secret key, as 64 lower-case hexadecimal characters."
+  },
+  {
+   "name": "SHA512",
+   "href": "/docs/sdbql/functions/sha512",
+   "summary": "Returns the SHA-512 digest of a value as 128 lower-case hexadecimal characters.",
+   "summary_html": "Returns the SHA-512 digest of a value as 128 lower-case hexadecimal characters."
+  },
+  {
+   "name": "JSON_STRINGIFY",
+   "href": "/docs/sdbql/functions/json_stringify",
+   "summary": "Writes any value as compact JSON text.",
+   "summary_html": "Writes any value as compact JSON text."
+  },
+  {
+   "name": "LOWER",
+   "href": "/docs/sdbql/functions/lower",
+   "summary": "Returns the text with every letter in lower case.",
+   "summary_html": "Returns the text with every letter in lower case."
+  }
+ ],
+ "prev": {
+  "name": "HMAC_SHA256",
+  "href": "/docs/sdbql/functions/hmac_sha256"
+ },
+ "next": {
+  "name": "MD5",
+  "href": "/docs/sdbql/functions/md5"
+ }
+}

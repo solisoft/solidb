@@ -1,0 +1,131 @@
+{
+ "name": "IS_NIR",
+ "slug": "is_nir",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a value is a well-formed NIR, the French social security number, with the right two-digit key.",
+ "summary_html": "Tells whether a value is a well-formed NIR, the French social security number, with the right two-digit key.",
+ "signatures": [
+  {
+   "text": "IS_NIR(value)",
+   "html": "<span class=\"sg-fn\">IS_NIR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Only a string can be a NIR."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> is text holding fifteen characters that start with an accepted digit and end with the right key; <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> holds the fifteen characters of a French social security number, the <em>numéro d'inscription au répertoire</em> or NIR, and its key is right. The first thirteen characters give the sex, the year and the month of birth, the department, the commune and a rank. The last two are the key: 97 minus the remainder of the thirteen-digit number divided by 97. Spaces are ignored, so <code>2 55 08 14 168 025 38</code> is tested as it is usually written.</p>\n<p>For a birth in Corsica the department is <code>2A</code> or <code>2B</code>, the only letters a NIR can hold. The key is then computed with <code>19</code> or <code>18</code> in their place, and the function does so. The first digit must be <code>1</code> or <code>2</code>; <code>3</code>, <code>4</code>, <code>7</code> and <code>8</code>, which temporary numbers start with, are accepted too.</p>\n<p>The month must be <code>01</code> to <code>12</code>, or <code>20</code> or more, which a number holds when the birth record does not give the month for sure: <code>00</code> and <code>13</code> to <code>19</code> are refused. The department cannot be <code>00</code>. Beyond that, the key catches a mistyped digit and no register is consulted: the commune and the rank may hold any digits, and a number that passes may belong to nobody.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, a boolean, an array or an object gives <code>false</code>, never an error. A number is not read as its digits: <code>IS_NIR(255081416802538)</code> is <code>false</code>. Keep the number as text.</li><li>Only white space is removed. Dots or hyphens between the groups give <code>false</code>.</li><li>The key is required: the thirteen characters alone give <code>false</code>. <code>97 - (TO_NUMBER(thirteen_digits) % 97)</code> computes it for a number without a letter.</li><li>A right key is not enough: <code>2 55 13 14 168 025 21</code> has the key of its thirteen digits and is <code>false</code>, 13 not being a month. Departments are not looked up in a list: any two digits but <code>00</code> pass.</li><li><code>2a</code> and <code>2b</code> are accepted in lower case. Any other letter gives <code>false</code>.</li><li>The value is not changed. To store one spelling, remove the spaces and upper-case it: <code>UPPER(SUBSTITUTE(nir, \" \", \"\"))</code>.</li><li>It takes exactly one argument; otherwise the query fails with <code>IS_NIR requires 1 argument</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one number, written in groups",
+   "text_html": "",
+   "query": "RETURN IS_NIR(\"2 55 08 14 168 025 38\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "People whose number must be asked again",
+   "text_html": "<p>The rows are written in the query; a collection works the same way. The second has the two digits of its key swapped, the fourth has no key, and the missing one comes back too.</p>",
+   "query": "LET people = [\n  { name: \"Ada Morel\", nir: \"2 55 08 14 168 025 38\" },\n  { name: \"Chloé Lefèvre\", nir: \"2 55 08 14 168 025 83\" },\n  { name: \"Farid Haddad\", nir: \"1 85 05 2A 123 456 33\" },\n  { name: \"Paul Rossi\", nir: \"1 84 06 75 111 001\" },\n  { name: \"Léa Faure\", nir: null }\n]\nFOR p IN people\n  FILTER NOT IS_NIR(p.nir)\n  RETURN p",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Chloé Lefèvre\", \"nir\": \"2 55 08 14 168 025 83\"},\n  {\"name\": \"Paul Rossi\", \"nir\": \"1 84 06 75 111 001\"},\n  {\"name\": \"Léa Faure\", \"nir\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Born in Corsica",
+   "text_html": "<p><code>2A</code> counts as 19 and <code>2B</code> as 18 in the key, so the same digits around them need different keys.</p>",
+   "query": "RETURN {\n  corse_du_sud: IS_NIR(\"1 85 05 2A 123 456 33\"),\n  haute_corse: IS_NIR(\"1 85 05 2B 123 456 60\"),\n  haute_corse_wrong_key: IS_NIR(\"1 85 05 2B 123 456 33\"),\n  lower_case: IS_NIR(\"1 85 05 2a 123 456 33\")\n}",
+   "bind": [],
+   "result": "{\n  \"corse_du_sud\": true,\n  \"haute_corse\": true,\n  \"haute_corse_wrong_key\": false,\n  \"lower_case\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Why a number is refused",
+   "text_html": "",
+   "query": "RETURN {\n  one_digit_wrong: IS_NIR(\"2 55 08 14 168 024 38\"),\n  no_key: IS_NIR(\"2 55 08 14 168 025\"),\n  dots: IS_NIR(\"2.55.08.14.168.025.38\"),\n  first_digit_5: IS_NIR(\"5 55 08 14 168 025 82\"),\n  as_a_number: IS_NIR(255081416802538)\n}",
+   "bind": [],
+   "result": "{\n  \"as_a_number\": false,\n  \"dots\": false,\n  \"first_digit_5\": false,\n  \"no_key\": false,\n  \"one_digit_wrong\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A right key is not enough",
+   "text_html": "<p>Each of the three has the key of its thirteen digits. 13 is not a month. 20 and more stand for a month the birth record does not give, and pass. There is no department 00.</p>",
+   "query": "RETURN {\n  month_13: IS_NIR(\"2 55 13 14 168 025 21\"),\n  month_20: IS_NIR(\"2 55 20 14 168 025 36\"),\n  department_00: IS_NIR(\"2 55 08 00 168 025 28\")\n}",
+   "bind": [],
+   "result": "{\"department_00\": false, \"month_13\": false, \"month_20\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_SIREN",
+   "href": "/docs/sdbql/functions/is_siren",
+   "summary": "Tells whether a value is a well-formed SIREN, the nine-digit number of a French company.",
+   "summary_html": "Tells whether a value is a well-formed SIREN, the nine-digit number of a French company."
+  },
+  {
+   "name": "IS_SIRET",
+   "href": "/docs/sdbql/functions/is_siret",
+   "summary": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment.",
+   "summary_html": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment."
+  },
+  {
+   "name": "IS_VAT",
+   "href": "/docs/sdbql/functions/is_vat",
+   "summary": "Tells whether a value is a well-formed VAT number of a country of the European Union, or of the United Kingdom.",
+   "summary_html": "Tells whether a value is a well-formed VAT number of a country of the European Union, or of the United Kingdom."
+  },
+  {
+   "name": "IS_IBAN",
+   "href": "/docs/sdbql/functions/is_iban",
+   "summary": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum.",
+   "summary_html": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum."
+  },
+  {
+   "name": "SUBSTITUTE",
+   "href": "/docs/sdbql/functions/substitute",
+   "summary": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements.",
+   "summary_html": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements."
+  }
+ ],
+ "prev": {
+  "name": "IS_ISBN",
+  "href": "/docs/sdbql/functions/is_isbn"
+ },
+ "next": {
+  "name": "IS_PHONE",
+  "href": "/docs/sdbql/functions/is_phone"
+ }
+}

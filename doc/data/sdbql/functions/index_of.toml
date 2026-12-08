@@ -1,0 +1,127 @@
+name = "INDEX_OF"
+category = "array"
+signature = "INDEX_OF(array, value)"
+summary = "Returns the position of the first member of an array that equals a value, or -1 when there is none."
+see_also = ["POSITION", "CONTAINS_ARRAY", "NTH", "FIND_FIRST", "REMOVE_VALUE"]
+
+description = '''
+Returns where `value` first occurs in `array`, as a position counted from 0. When no member equals `value`, the answer is `-1`.
+
+[[POSITION]] asks the same question and answers `true` or `false` by default; `POSITION(array, value, true)` is `INDEX_OF(array, value)` under another spelling. Use `INDEX_OF` when the position is what you need, and [[CONTAINS_ARRAY]] or the `IN` operator when you only need to know whether the value is there.
+
+A handy use is ranking by a hand-written order: `SORT INDEX_OF(["gold", "silver", "bronze"], doc.tier)` sorts rows in the order of the list rather than alphabetically.
+'''
+
+notes = '''
+- `null` for `array` fails with `INDEX_OF: first argument must be an array`, as does a text. For the position of a text inside a text, use [[FIND_FIRST]].
+- Inside a [[filter]] that error does not stop the query: the row is dropped without a word. `FILTER INDEX_OF(doc.tags, "vip") == -1` therefore leaves out the documents whose `tags` is `null`, although they do not have the tag either. Write `INDEX_OF(NOT_NULL(doc.tags, []), "vip")`.
+- `-1` means absent here, but it means the last member for [[NTH]], [[REMOVE_NTH]] and [[REPLACE_NTH]]. Test the result before passing it on.
+- Members are compared whole, with their type: `1` equals `1.0`, but `1` does not equal `"1"` and `"a"` does not equal `"A"`. Objects and arrays are equal when their contents are, and `null` can be looked for.
+- Only the first occurrence is reported. The array is read from the start, one member at a time.
+- It takes exactly two arguments: `INDEX_OF requires 2 arguments: array, value`.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to look in. `null` is refused."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to look for. Compared as a whole with each member."
+
+[returns]
+type = "number"
+desc = "The position of the first match, from 0, or `-1`. Never `null`."
+
+[[examples]]
+title = "The first occurrence, or -1"
+query = '''
+RETURN [INDEX_OF([10, 20, 30, 20], 20), INDEX_OF([10, 20, 30], 40), INDEX_OF([], 1)]
+'''
+result = '''
+[1, -1, -1]
+'''
+
+[[examples]]
+title = "Which line of an order holds an article"
+text = "`o.items[*].sku` is the array of an order's article codes; the position found there is the position of the line."
+query = '''
+FOR o IN orders
+  FILTER o._key IN ["o1", "o3", "o6"]
+  SORT o._key
+  RETURN { order: o._key, skus: o.items[*].sku, earthsea_at: INDEX_OF(o.items[*].sku, "earthsea") }
+'''
+result = '''
+[
+  {
+    "earthsea_at": 2,
+    "order": "o1",
+    "skus": ["dune", "foundation", "earthsea", "bookmark"]
+  },
+  {"earthsea_at": -1, "order": "o3", "skus": ["hobbit", "gene"]},
+  {"earthsea_at": 0, "order": "o6", "skus": ["earthsea"]}
+]
+'''
+
+[[examples]]
+title = "Sort in an order of your own"
+text = "Alphabetically, bronze would come first. The position of each tier in the list gives the order wanted."
+query = '''
+FOR c IN customers
+  SORT INDEX_OF(["gold", "silver", "bronze"], c.tier), c.name
+  RETURN { name: c.name, tier: c.tier }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "tier": "gold"},
+  {"name": "Chloé Lefèvre", "tier": "gold"},
+  {"name": "Ben Okafor", "tier": "silver"},
+  {"name": "Emma Schmidt", "tier": "silver"},
+  {"name": "Dmitri Petrov", "tier": "bronze"},
+  {"name": "Farid Haddad", "tier": "bronze"}
+]
+'''
+
+[[examples]]
+title = "Compared as a whole, with its type"
+text = "The text `\"1\"` is found after the number `1`. Case counts. An array can be looked for among arrays, and so can `null`."
+query = '''
+RETURN [INDEX_OF([1, "1"], "1"), INDEX_OF(["a", "B"], "b"), INDEX_OF([[1, 2], [3]], [3]), INDEX_OF([1, null], null)]
+'''
+result = '''
+[1, -1, 1, 1]
+'''
+
+[[examples]]
+title = "In a FILTER, a null array drops the row"
+text = "Four customers lack the `vip` tag, but Farid's `tags` is `null`: `INDEX_OF` fails on his row and the `FILTER` leaves him out. The second list, with a fallback to an empty array, has him."
+query = '''
+RETURN {
+  without_fallback: (
+    FOR c IN customers FILTER INDEX_OF(c.tags, "vip") == -1 SORT c._key RETURN c.name
+  ),
+  with_fallback: (
+    FOR c IN customers FILTER INDEX_OF(NOT_NULL(c.tags, []), "vip") == -1 SORT c._key RETURN c.name
+  )
+}
+'''
+result = '''
+{
+  "with_fallback": [
+    "Ben Okafor",
+    "Dmitri Petrov",
+    "Emma Schmidt",
+    "Farid Haddad"
+  ],
+  "without_fallback": ["Ben Okafor", "Dmitri Petrov", "Emma Schmidt"]
+}
+'''
+
+[[examples]]
+title = "Outside a FILTER, a null array stops the query"
+query = '''
+RETURN INDEX_OF(null, "vip")
+'''
+error = "Query execution error: INDEX_OF: first argument must be an array"

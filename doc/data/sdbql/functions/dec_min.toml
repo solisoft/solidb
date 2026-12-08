@@ -1,0 +1,93 @@
+name = "DEC_MIN"
+category = "decimal"
+signature = "DEC_MIN(values)"
+summary = "Returns the smallest of decimals written as text, compared as numbers: of an array or of the rows of a group."
+forms = ["function", "aggregate"]
+since = "3.3.0"
+see_also = ["DEC_MAX", "MIN", "DEC_CMP", "DEC_KEY", "DEC_AVG"]
+
+description = '''
+Returns the value of `values` whose decimal is the smallest. The values are decimals written as text (`"19.90"`) or integers, and they are compared as numbers: `"9.00"` is smaller than `"100.00"`.
+
+The winner comes back exactly as it was given. `"9.00"` stays `"9.00"`, with its zeros, and an integer stays a number. `null` values are skipped; an array that is empty or holds only `null` gives `null`.
+
+`DEC_MIN` comes in two forms:
+
+- **Function**: `DEC_MIN(array)`, on a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE smallest = DEC_MIN(o.amount)`, the smallest value over the rows of each group. See [[collect]].
+
+[[MIN]] accepts text too, but compares it character by character: for `MIN`, `"100.00"` is smaller than `"9.00"` because `1` comes before `9`. Use `DEC_MIN` for every amount kept as decimal text.
+'''
+
+notes = '''
+- The function form takes an array or `null`: `DEC_MIN(null)` is `null`, and anything else fails with `DEC_MIN: expects an array, not …`.
+- A value that is not a decimal fails the query instead of being skipped: a float (`2.5 is a float, which holds no exact decimal`), a boolean, text such as `"n/a"`. [[DEC_ADD]] lists the spellings read as a decimal.
+- Of equal decimals written differently, such as `"1.00"` and `"1.0"`, the first one met is returned.
+- The result is not rewritten: text given with spaces around it comes back with them. Pass it to [[DEC_ROUND]] for a fixed number of decimals.
+- The aggregate takes one argument: `DEC_MIN(o.amount, 2)` is refused with `The aggregate DEC_MIN takes one argument`.
+- There is no window form: `DEC_MIN(o.amount) OVER (…)` fails with `Unknown window function: DEC_MIN`.
+- `DEC_MIN` returns the value, not the row it came from. For the cheapest order itself, sort by [[DEC_KEY]] and keep the first row.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The decimals to compare: text such as `\"19.90\"`, integers, `null`. In the aggregate form, an expression evaluated on each row instead, such as `o.amount`."
+
+[returns]
+type = "string | number | null"
+desc = "The smallest value, as it was given: text stays text, an integer stays a number. `null` when `values` is `null` or holds no decimal."
+
+[[examples]]
+title = "The smallest of an array, as a decimal and as text"
+text = "`MIN` compares the characters and picks `\"100.00\"`."
+query = '''
+LET prices = ["9.00", "100.00", "25.5", null]
+RETURN { dec_min: DEC_MIN(prices), min: MIN(prices) }
+'''
+result = '''
+{"dec_min": "9.00", "min": "100.00"}
+'''
+
+[[examples]]
+title = "Each customer's smallest order"
+text = "As an aggregate, next to `MIN` on the same text. Emma's orders are 25.80 and 9.50: in text order `\"25.80\"` comes first."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE smallest = DEC_MIN(o.amount), text_min = MIN(o.amount)
+  SORT customer
+  RETURN { customer, smallest, text_min }
+'''
+result = '''
+[
+  {"customer": "ada", "smallest": "0.10", "text_min": "0.10"},
+  {"customer": "ben", "smallest": "0.20", "text_min": "0.20"},
+  {"customer": "chloe", "smallest": "16.50", "text_min": "16.50"},
+  {"customer": "dmitri", "smallest": "8.90", "text_min": "8.90"},
+  {"customer": "emma", "smallest": "9.50", "text_min": "25.80"}
+]
+'''
+
+[[examples]]
+title = "The value comes back as it was given"
+text = "The first of two equal decimals, a text with its zeros, an integer as a number, and `null` when there is nothing to compare."
+query = '''
+RETURN [
+  DEC_MIN(["1.00", "1.0", 1]),
+  DEC_MIN([3, "2.50", 7]),
+  DEC_MIN([7, "8.5"]),
+  DEC_MIN([null]),
+  DEC_MIN([])
+]
+'''
+result = '''
+["1.00", "2.50", 7, null, null]
+'''
+
+[[examples]]
+title = "A float among the values"
+query = '''
+RETURN DEC_MIN(["1.50", 2.5])
+'''
+error = "Query execution error: DEC_MIN: 2.5 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(2.5) to take the float's shortest form"

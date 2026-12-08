@@ -1,0 +1,101 @@
+{
+ "name": "PI",
+ "slug": "pi",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the constant π, 3.141592653589793.",
+ "summary_html": "Returns the constant π, 3.141592653589793.",
+ "signatures": [
+  {
+   "text": "PI()",
+   "html": "<span class=\"sg-fn\">PI</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "number",
+  "desc_html": "The float <code>3.141592653589793</code>."
+ },
+ "description_html": "<p>Returns π, the ratio of a circle's circumference to its diameter, as the nearest 64-bit float. It takes no argument, and the parentheses are required: a bare <code>PI</code> is read as the name of a variable.</p>\n<p>Trigonometric functions work in radians, where a full turn is <code>2 * PI()</code>. To convert an angle given in degrees, <a class=\"ref\" href=\"/docs/sdbql/functions/radians\"><code>RADIANS</code></a> says it more clearly than a multiplication by <code>PI() / 180</code>.</p>",
+ "notes_html": "<ul><li>Arguments are not checked: <code>PI(1)</code> returns the same value instead of failing.</li><li>Because the float is not exactly π, <code>SIN(PI())</code> is <code>1.2246467991473532e-16</code> and not <code>0</code>. Round such results before comparing them.</li></ul>",
+ "examples": [
+  {
+   "title": "The constant",
+   "text_html": "",
+   "query": "RETURN PI()",
+   "bind": [],
+   "result": "3.141592653589793",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Circumference and area of a circle of radius 5",
+   "text_html": "",
+   "query": "RETURN { circumference: 2 * PI() * 5, area: PI() * POW(5, 2) }",
+   "bind": [],
+   "result": "{\"area\": 78.53981633974483, \"circumference\": 31.41592653589793}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Without parentheses it is a variable",
+   "text_html": "",
+   "query": "RETURN PI",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Variable 'PI' not found",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RADIANS",
+   "href": "/docs/sdbql/functions/radians",
+   "summary": "Converts an angle from degrees to radians.",
+   "summary_html": "Converts an angle from degrees to radians."
+  },
+  {
+   "name": "DEGREES",
+   "href": "/docs/sdbql/functions/degrees",
+   "summary": "Converts an angle from radians to degrees.",
+   "summary_html": "Converts an angle from radians to degrees."
+  },
+  {
+   "name": "SIN",
+   "href": "/docs/sdbql/functions/sin",
+   "summary": "Returns the sine of an angle given in radians.",
+   "summary_html": "Returns the sine of an angle given in radians."
+  },
+  {
+   "name": "COS",
+   "href": "/docs/sdbql/functions/cos",
+   "summary": "Returns the cosine of an angle given in radians.",
+   "summary_html": "Returns the cosine of an angle given in radians."
+  },
+  {
+   "name": "E",
+   "href": "/docs/sdbql/functions/e",
+   "summary": "Returns Euler's number e, 2.718281828459045, the base of natural logarithms.",
+   "summary_html": "Returns Euler's number e, 2.718281828459045, the base of natural logarithms."
+  }
+ ],
+ "prev": {
+  "name": "MOD",
+  "href": "/docs/sdbql/functions/mod"
+ },
+ "next": {
+  "name": "POW",
+  "href": "/docs/sdbql/functions/pow"
+ }
+}

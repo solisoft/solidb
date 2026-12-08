@@ -1,0 +1,149 @@
+{
+ "name": "MAP",
+ "slug": "map",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a new array holding the result of a function for each element of an array.",
+ "summary_html": "Returns a new array holding the result of a function for each element of an array.",
+ "signatures": [
+  {
+   "text": "MAP(array, function)",
+   "html": "<span class=\"sg-fn\">MAP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"function\">function</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. It is not modified."
+  },
+  {
+   "name": "function",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of one element that returns its replacement, written <code>x -&gt; expression</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "One result per element, in the order of <code>array</code>."
+ },
+ "description_html": "<p>Calls <code>function</code> once for each element of <code>array</code>, in order, and returns the results as an array of the same length. The function is a lambda of one parameter, <code>x -&gt; expression</code>. It can read the variables of the query around it and its bind variables: <a href=\"/docs/sdbql/lambdas\">Inline functions</a> describes the syntax.</p>\n<p><code>MAP</code> works on an array you already hold: an attribute of a document, the result of a subquery, a literal. Turning each <em>row</em> of a query into something else is the job of <a href=\"/docs/sdbql/return\">RETURN</a>. To pick one attribute of every element, the expansion <code>array[*].attribute</code> is shorter than a <code>MAP</code>.</p>\n<p>When the function returns an array, the result is an array of arrays: <a class=\"ref\" href=\"/docs/sdbql/functions/flat_map\"><code>FLAT_MAP</code></a> joins them into one. <code>MAP</code> can also end a pipeline: <code>array |&gt; MAP(x -&gt; x * 2)</code>.</p>",
+ "notes_html": "<ul><li><code>array</code> must be an array. <code>null</code>, text or an object fail with <code>MAP expects an array as first argument, got Null</code>. Give an attribute that may be missing a fallback: <code>MAP(doc.tags ?? [], …)</code>.</li><li>The function receives the element and nothing else. There is no index parameter: a second parameter is never bound, and reading it fails with <code>Variable 'i' not found</code>. To work with positions, map over them: <code>MAP(RANGE(0, LENGTH(arr) - 1), i -&gt; arr[i])</code>.</li><li>An error raised for one element fails the whole call. To keep going, catch it inside the function: <code>MAP(arr, x -&gt; TRY(UPPER(x), null))</code>.</li><li>A lambda is written in the call. It cannot be kept in a variable (<code>LET f = x -&gt; x * 2</code> fails) and a function cannot be passed by name: without a lambda among its arguments the call fails with <code>Unknown function: MAP</code>.</li><li>An empty array gives an empty array.</li></ul>",
+ "examples": [
+  {
+   "title": "Double every number",
+   "text_html": "",
+   "query": "RETURN MAP([1, 2, 3], x -> x * 2)",
+   "bind": [],
+   "result": "[2, 4, 6]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The amount of each line of an order",
+   "text_html": "<p>Each line of <code>items</code> becomes a smaller object. The lambda reads the fields of the line it is given.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key IN [\"o5\", \"o7\", \"o10\"]\n  SORT o.placed_at\n  RETURN {\n    order: o._key,\n    lines: MAP(o.items, i -> { sku: i.sku, amount: i.qty * i.price })\n  }",
+   "bind": [],
+   "result": "[\n  {\"lines\": [{\"amount\": 47.6, \"sku\": \"cosmos\"}], \"order\": \"o5\"},\n  {\"lines\": [{\"amount\": 25.8, \"sku\": \"dune\"}], \"order\": \"o7\"},\n  {\"lines\": [{\"amount\": 0.2, \"sku\": \"bookmark\"}], \"order\": \"o10\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Reading the row and a bind variable from inside the function",
+   "text_html": "<p>The lambda sees <code>o</code>, the row of the surrounding <code>FOR</code>, and <code>@discount</code>.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o3\"\n  RETURN MAP(o.items, i -> {\n    order: o._key,\n    sku: i.sku,\n    discounted: ROUND(i.price * (1 - @discount), 2)\n  })",
+   "bind": [
+    {
+     "name": "discount",
+     "value": "0.1"
+    }
+   ],
+   "result": "[\n  [\n    {\"discounted\": 9.45, \"order\": \"o3\", \"sku\": \"hobbit\"},\n    {\"discounted\": 9.81, \"order\": \"o3\", \"sku\": \"gene\"}\n  ]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A field that may be null",
+   "text_html": "<p>Farid's <code>tags</code> is <code>null</code> and Dmitri's is an empty array. <code>?? []</code> turns the first into the second.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { customer: c._key, tags: MAP(c.tags ?? [], t -> UPPER(t)) }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"tags\": [\"VIP\", \"NEWSLETTER\"]},\n  {\"customer\": \"ben\", \"tags\": [\"NEWSLETTER\"]},\n  {\"customer\": \"chloe\", \"tags\": [\"VIP\"]},\n  {\"customer\": \"dmitri\", \"tags\": []},\n  {\"customer\": \"emma\", \"tags\": [\"NEWSLETTER\", \"STUDENT\"]},\n  {\"customer\": \"farid\", \"tags\": []}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "null is not an empty array",
+   "text_html": "",
+   "query": "RETURN MAP(null, x -> x * 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MAP expects an array as first argument, got Null",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FILTER",
+   "href": "/docs/sdbql/functions/filter",
+   "summary": "Returns the elements of an array for which a function answers true.",
+   "summary_html": "Returns the elements of an array for which a function answers true."
+  },
+  {
+   "name": "FLAT_MAP",
+   "href": "/docs/sdbql/functions/flat_map",
+   "summary": "Calls a function on each element of an array and joins the arrays it returns into one.",
+   "summary_html": "Calls a function on each element of an array and joins the arrays it returns into one."
+  },
+  {
+   "name": "REDUCE",
+   "href": "/docs/sdbql/functions/reduce",
+   "summary": "Folds an array into one value by applying a function to an accumulator and each element in turn.",
+   "summary_html": "Folds an array into one value by applying a function to an accumulator and each element in turn."
+  },
+  {
+   "name": "SUM_BY",
+   "href": "/docs/sdbql/functions/sum_by",
+   "summary": "Adds up a number taken from each element of an array.",
+   "summary_html": "Adds up a number taken from each element of an array."
+  },
+  {
+   "name": "MAP_VALUES",
+   "href": "/docs/sdbql/functions/map_values",
+   "summary": "Returns a copy of an object with each value replaced by the result of a function.",
+   "summary_html": "Returns a copy of an object with each value replaced by the result of a function."
+  }
+ ],
+ "prev": {
+  "name": "KEY_BY",
+  "href": "/docs/sdbql/functions/key_by"
+ },
+ "next": {
+  "name": "MAP_KEYS",
+  "href": "/docs/sdbql/functions/map_keys"
+ }
+}

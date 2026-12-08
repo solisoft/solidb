@@ -1,0 +1,88 @@
+name = "INTERLEAVE"
+category = "array"
+signature = "INTERLEAVE(array, more…)"
+summary = "Merges arrays into one by taking a member from each in turn."
+see_also = ["ZIP", "APPEND", "FLATTEN", "TRANSPOSE", "UNION"]
+
+description = '''
+Returns one flat array: the first member of every array, then the second member of every array, and so on. The arrays are visited in the order of the arguments.
+
+The arrays do not need the same length. One that has run out is skipped and the others carry on, so no member is dropped and nothing is padded: the result always has as many members as the arguments have together.
+
+Use it to alternate several sources in one list: a shelf that mixes genres, the results of two searches shown turn by turn. [[APPEND]] puts the arrays one after the other instead. [[ZIP]] keeps each turn as a row of its own and stops at the end of the shortest array.
+'''
+
+notes = '''
+- Every argument must be an array. `null` is refused like any other value, with `INTERLEAVE: every argument must be an array`: give an attribute that may be missing a fallback, `doc.tags ?? []`.
+- A single array comes back as it is. No argument at all fails with `INTERLEAVE requires at least 1 array argument`.
+- An empty array among the arguments adds nothing and does not stop the others.
+- Members are copied as they are: nested arrays are not opened, and repeated values and `null` members stay.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The first array. Its first member opens the result."
+
+[[params]]
+name = "more"
+type = "array"
+optional = true
+desc = "Further arrays, visited in this order on every turn."
+
+[returns]
+type = "array"
+desc = "A flat array holding every member of every argument. Never `null`."
+
+[[examples]]
+title = "One from each, in turn"
+query = '''
+RETURN INTERLEAVE([1, 2, 3], ["a", "b", "c"])
+'''
+result = '''
+[1, "a", 2, "b", 3, "c"]
+'''
+
+[[examples]]
+title = "Arrays of unequal length"
+text = "An array that has run out is skipped. `ZIP` on the same input stops at the shortest array and drops `2` and `3`."
+query = '''
+RETURN {
+  interleave: INTERLEAVE([1, 2, 3], ["a"]),
+  zip_flattened: FLATTEN(ZIP([1, 2, 3], ["a"])),
+  three_arrays: INTERLEAVE([1, 1, 1], [2, 2], [3])
+}
+'''
+result = '''
+{
+  "interleave": [1, "a", 2, 3],
+  "three_arrays": [1, 2, 3, 1, 2, 1],
+  "zip_flattened": [1, "a"]
+}
+'''
+
+[[examples]]
+title = "A shelf that alternates genres"
+query = '''
+LET fantasy = (FOR b IN books FILTER b.genre == "fantasy" SORT b.title RETURN b.title)
+LET history = (FOR b IN books FILTER b.genre == "history" SORT b.title RETURN b.title)
+LET science = (FOR b IN books FILTER b.genre == "science" SORT b.title RETURN b.title)
+RETURN INTERLEAVE(fantasy, history, science)
+'''
+result = '''
+[
+  "A Wizard of Earthsea",
+  "SPQR",
+  "Cosmos",
+  "The Hobbit",
+  "Sapiens",
+  "The Selfish Gene"
+]
+'''
+
+[[examples]]
+title = "null is not an empty array"
+query = '''
+RETURN INTERLEAVE([1, 2], null)
+'''
+error = "Query execution error: INTERLEAVE: every argument must be an array"

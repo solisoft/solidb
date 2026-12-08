@@ -1,0 +1,106 @@
+name = "SOUNDEX_NL"
+category = "matching"
+signature = "SOUNDEX_NL(text)"
+summary = "Returns a Soundex code tuned for Dutch names: `ij` read as `y`, `w` as `v`, `ch` as `g`, and long vowels as short ones."
+see_also = ["SOUNDEX", "COLOGNE", "UNACCENT", "SIMILARITY", "LEVENSHTEIN"]
+
+description = '''
+Returns a code of four characters, a letter and three digits like [[SOUNDEX]], worked out for Dutch spelling. Before the digits are assigned, `ij` becomes `y`, the accents of `ë ï é` are folded, and groups of letters are replaced by their sound: `sch` by `s`, `ch` by `g`, `ph` by `f`, `qu` by `kw`, `th` and `dt` by `t`, a doubled vowel (`aa`, `ee`, `oo`, `uu`) by a single one, and `w` by `v`.
+
+Plain [[SOUNDEX]] reads the `j` of `ij` as a consonant, so `Meijer` gets another code than `Meyer` and `Meier`, and `Kuijper` another than `Kuiper` and `Kuyper`. `SOUNDEX_NL` gives each family one code. `SOUNDEX(text, "nl")` is the same call.
+
+The first character of the code is the first letter after these replacements, so it is not always the first letter of the name: `Wouters` starts with `V`, `IJsbrand` with `Y`, `Christiaan` with `G`, `Philips` with `F`. The digits are not those of English Soundex: `b p` are 1, `c k q` are 2, `d t` are 3, `l` is 4, `m n` are 5, `r` is 6, `g j` are 7, `s x z` are 8 and `f v` are 9.
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, never an error. Text without a letter gives an empty string.
+- The whole text is one word and only its first four sounds count. A particle takes most of the code: `van den Berg` and `van den Bosch` both give `V535`. Remove `van`, `de`, `van der` and the like before encoding, or encode the last word.
+- A final `s` counts: `Smit` gives `S530` and `Smits` gives `S538`.
+- Accented letters other than `ë ï é` are dropped.
+- Case does not count.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The name to encode, read as a single word."
+
+[returns]
+type = "string | null"
+desc = "The code: a letter and three digits. An empty string when `text` has no letter, `null` when `text` is not a string."
+
+[[examples]]
+title = "Meijer, Meyer and Meier"
+text = "English [[SOUNDEX]] gives the `j` of `Meijer` a digit. The Dutch rules read `ij` as `y`, which has none."
+query = '''
+RETURN {
+  soundex: [SOUNDEX("Meijer"), SOUNDEX("Meyer"), SOUNDEX("Meier")],
+  soundex_nl: [SOUNDEX_NL("Meijer"), SOUNDEX_NL("Meyer"), SOUNDEX_NL("Meier")]
+}
+'''
+result = '''
+{
+  "soundex": ["M260", "M600", "M600"],
+  "soundex_nl": ["M600", "M600", "M600"]
+}
+'''
+
+[[examples]]
+title = "Find a person from a last name written as it was heard"
+text = "The list stands for a collection of people."
+query = '''
+LET people = ["Sanne Meijer", "Daan Kuijper", "Wouter de Vries", "Femke Dijkstra"]
+FOR name IN people
+  LET last_name = LAST(SPLIT(name, " "))
+  FILTER SOUNDEX_NL(last_name) == SOUNDEX_NL(@heard)
+  RETURN name
+'''
+bind = '{"heard": "Kuiper"}'
+result = '''
+["Daan Kuijper"]
+'''
+
+[[examples]]
+title = "Group the spellings of a list of names"
+text = "`ij`, `y` and `i`, `w` and `v`, `dt` and `d`: each family lands on one code."
+query = '''
+LET names = ["Meijer", "Meyer", "Meier", "Kuijper", "Kuiper", "Kuyper", "Wouters", "Vouters", "Brandt", "Brand"]
+FOR name IN names
+  COLLECT code = SOUNDEX_NL(name) INTO spellings = name
+  RETURN { code, spellings }
+'''
+result = '''
+[
+  {"code": "B653", "spellings": ["Brandt", "Brand"]},
+  {"code": "K160", "spellings": ["Kuijper", "Kuiper", "Kuyper"]},
+  {"code": "M600", "spellings": ["Meijer", "Meyer", "Meier"]},
+  {"code": "V368", "spellings": ["Wouters", "Vouters"]}
+]
+'''
+
+[[examples]]
+title = "The first character, and names with a particle"
+text = "Four first characters that are not the name's first letter. Then two different names that share a code because `van den` fills it, next to the codes of their last word."
+query = '''
+RETURN {
+  first_character: [SOUNDEX_NL("Wouters"), SOUNDEX_NL("IJsbrand"), SOUNDEX_NL("Christiaan"), SOUNDEX_NL("Philips")],
+  with_particle: [SOUNDEX_NL("van den Berg"), SOUNDEX_NL("van den Bosch")],
+  last_word: [SOUNDEX_NL("Berg"), SOUNDEX_NL("Bosch")]
+}
+'''
+result = '''
+{
+  "first_character": ["V368", "Y816", "G683", "F418"],
+  "last_word": ["B670", "B800"],
+  "with_particle": ["V535", "V535"]
+}
+'''
+
+[[examples]]
+title = "What is not text, and text without letters"
+query = '''
+RETURN [SOUNDEX_NL(null), SOUNDEX_NL(42), SOUNDEX_NL("42")]
+'''
+result = '''
+[null, null, ""]
+'''

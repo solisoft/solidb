@@ -1,0 +1,131 @@
+name = "FIND_FIRST"
+category = "string"
+signatures = ["FIND_FIRST(text, search, start?, end?)", "FIND_FIRST(array, predicate)"]
+summary = "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test."
+aliases = ["FIND"]
+see_also = ["FIND_LAST", "CONTAINS", "SUBSTRING", "REGEX_EXTRACT", "FILTER"]
+
+description = '''
+With two texts, returns the position of the first occurrence of `search` in `text`, counted in characters from 0, or `-1` when `search` does not occur. `start` and `end` restrict the search to a window of the text. Both are character positions, both are inclusive, and the whole occurrence must lie inside the window. A negative bound counts from the end of the text.
+
+With an array and a function, it returns the first member for which `predicate` is true, or `null` when there is none. The search stops at that member: the rest of the array is not evaluated. See [[lambdas]] for how to write the function.
+
+Use the text form to cut a value around a separator, together with [[SUBSTRING]] or [[LEFT]]. To know only whether the text is there, [[CONTAINS]] reads better. To search from the end, use [[FIND_LAST]].
+'''
+
+notes = '''
+- `null` for `text` or `search` gives `null`.
+- In the array form a `null` array is an error, not `null`: `FIND_FIRST expects an array as first argument, got Null`. Write `FIND_FIRST(doc.tags || [], …)` for a field that may be missing.
+- Positions count characters, not bytes: the `l` of `"héllo"` is at 2.
+- An empty `search` is found at `start`, so at 0 by default.
+- `null` for `start` or `end` keeps the default, which lets you give an `end` alone. A fraction is cut to its whole part. A `start` past the end of the text gives `-1`.
+- The search is case-sensitive. Lower both sides with [[LOWER]] to ignore case.
+- An array as first argument without a function fails with `FIND_FIRST: argument 1 must be a string`. To find a value in an array, use [[POSITION]] or [[INDEX_OF]].
+- Negative bounds are an addition to AQL's `FIND_FIRST`, whose two bounds are otherwise the same.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to search in."
+
+[[params]]
+name = "search"
+type = "string"
+desc = "The text to look for."
+
+[[params]]
+name = "start"
+type = "number"
+optional = true
+default = "0"
+desc = "First character position of the window. Negative counts from the end."
+
+[[params]]
+name = "end"
+type = "number"
+optional = true
+desc = "Last character position of the window, inclusive. Negative counts from the end. Left out, the window runs to the end of the text."
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to search, in the second form."
+
+[[params]]
+name = "predicate"
+type = "lambda"
+desc = "A function of one member that answers true or false, written `x -> condition`."
+
+[returns]
+type = "number | any | null"
+desc = "Text form: the position from 0, or `-1` when not found; `null` when `text` or `search` is `null`. Array form: the first matching member, or `null` when none matches."
+
+[[examples]]
+title = "Where a letter first appears"
+query = '''
+RETURN [FIND_FIRST("hello", "l"), FIND_FIRST("hello", "x"), FIND_FIRST("héllo", "l")]
+'''
+result = '''
+[2, -1, 2]
+'''
+
+[[examples]]
+title = "The domain of an email address"
+text = "Everything after the first `@`."
+query = '''
+FOR c IN customers
+  FILTER c.email != null
+  SORT c._key
+  LIMIT 4
+  RETURN { email: c.email, domain: SUBSTRING(c.email, FIND_FIRST(c.email, "@") + 1) }
+'''
+result = '''
+[
+  {"domain": "example.com", "email": "ada@example.com"},
+  {"domain": "example.org", "email": "ben@example.org"},
+  {"domain": "example.com", "email": "chloe@example.com"},
+  {"domain": "example.net", "email": "dmitri@example.net"}
+]
+'''
+
+[[examples]]
+title = "Searching a window of the text"
+text = "`\"ba\"` occurs at 3 and at 6. From position 4 only the second is left. A window that ends at 3 cuts the first occurrence in two, so it is not found; one that ends at 4 holds it."
+query = '''
+RETURN [
+  FIND_FIRST("foobarbaz", "ba"),
+  FIND_FIRST("foobarbaz", "ba", 4),
+  FIND_FIRST("foobarbaz", "ba", 0, 3),
+  FIND_FIRST("foobarbaz", "ba", 0, 4),
+  FIND_FIRST("foobarbaz", "ba", -3)
+]
+'''
+result = '''
+[3, 6, -1, 3, 6]
+'''
+
+[[examples]]
+title = "The first line of an order above 10"
+text = "The array form returns the member itself, here an order line, of which the query keeps the `sku`. Order `o10` has no such line."
+query = '''
+FOR o IN orders
+  SORT o._key
+  LIMIT 4
+  RETURN { order: o._key, first_over_10: FIND_FIRST(o.items, i -> i.price > 10).sku }
+'''
+result = '''
+[
+  {"first_over_10": "dune", "order": "o1"},
+  {"first_over_10": null, "order": "o10"},
+  {"first_over_10": "sapiens", "order": "o2"},
+  {"first_over_10": "hobbit", "order": "o3"}
+]
+'''
+
+[[examples]]
+title = "An array with no function"
+query = '''
+RETURN FIND_FIRST(["a", "b", "c"], "b")
+'''
+error = "Query execution error: FIND_FIRST: argument 1 must be a string"

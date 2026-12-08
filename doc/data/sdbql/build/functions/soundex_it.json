@@ -1,0 +1,136 @@
+{
+ "name": "SOUNDEX_IT",
+ "slug": "soundex_it",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a Soundex code tuned for Italian names: gli, gn, ch, gh, sc and double consonants by their sound.",
+ "summary_html": "Returns a Soundex code tuned for Italian names: <code>gli</code>, <code>gn</code>, <code>ch</code>, <code>gh</code>, <code>sc</code> and double consonants by their sound.",
+ "signatures": [
+  {
+   "text": "SOUNDEX_IT(text)",
+   "html": "<span class=\"sg-fn\">SOUNDEX_IT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name to encode, read as a single word."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The code: the first letter and three digits. An empty string when <code>text</code> has no letter, <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns a code of four characters, a letter and three digits like <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a>, worked out for Italian spelling. Before the digits are assigned, the accents of <code>à è é ì ò ù</code> are folded and groups of letters are replaced by their sound: <code>gli</code> by <code>li</code>, <code>gn</code> by <code>n</code>, <code>sce</code> and <code>sci</code> by <code>se</code> and <code>si</code>, <code>che</code> and <code>chi</code> by <code>ke</code> and <code>ki</code>, <code>ghe</code> and <code>ghi</code> by <code>ge</code> and <code>gi</code>, <code>qu</code> by <code>ku</code>; <code>h</code> is removed and a doubled consonant counts once.</p>\n<p>Plain <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> codes the silent <code>g</code> of <code>gli</code>: <code>Castiglione</code> and <code>Castilione</code>, <code>Guglielmo</code> and <code>Gulielmo</code> get different codes there, and one code each here. It also drops an accented first letter, so <code>Èlia</code> becomes <code>L000</code>; <code>SOUNDEX_IT</code> reads it as <code>Elia</code>. <code>SOUNDEX(text, \"it\")</code> is the same call.</p>\n<p>The digits are not those of English Soundex: <code>b p</code> are 1, <code>c k q</code> are 2, <code>d t</code> are 3, <code>l</code> is 4, <code>m n</code> are 5, <code>r</code> is 6, <code>g j</code> are 7, <code>s x z</code> are 8 and <code>f v</code> are 9. Compare its codes with each other only.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string gives <code>null</code>, never an error. Text without a letter gives an empty string.</li><li>The first character is the first letter as written: <code>Quattrocchi</code> gives <code>Q362</code> and <code>Cuattrocchi</code> gives <code>C362</code>; <code>Giuseppe</code> gives <code>G810</code> and <code>Juseppe</code> gives <code>J810</code>.</li><li>Only the six accented letters above are folded. Another one is dropped, and when it is the first letter the next one takes its place: <code>Ída</code>, with an acute accent, gives <code>D000</code> where <code>Ìda</code> and <code>Ida</code> give <code>I300</code>.</li><li><code>gn</code> is read as <code>n</code>, so <code>Agnelli</code> and <code>Anelli</code> share <code>A540</code>.</li><li>The whole text is one word and only its first four sounds count: encode each word of a full name on its own.</li><li>Case does not count.</li></ul>",
+ "examples": [
+  {
+   "title": "Castiglione, with and without its silent g",
+   "text_html": "<p>English <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> gives the <code>g</code> a digit. The Italian rules read <code>gli</code> as <code>li</code>.</p>",
+   "query": "RETURN {\n  soundex: [SOUNDEX(\"Castiglione\"), SOUNDEX(\"Castilione\")],\n  soundex_it: [SOUNDEX_IT(\"Castiglione\"), SOUNDEX_IT(\"Castilione\")]\n}",
+   "bind": [],
+   "result": "{\"soundex\": [\"C232\", \"C234\"], \"soundex_it\": [\"C834\", \"C834\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a person from a last name written as it was heard",
+   "text_html": "<p>The list stands for a collection of people.</p>",
+   "query": "LET people = [\"Marco Castiglione\", \"Giulia Bianchi\", \"Luca Agnelli\", \"Sara Schiavone\"]\nFOR name IN people\n  LET last_name = LAST(SPLIT(name, \" \"))\n  FILTER SOUNDEX_IT(last_name) == SOUNDEX_IT(@heard)\n  RETURN name",
+   "bind": [
+    {
+     "name": "heard",
+     "value": "\"Skiavone\""
+    }
+   ],
+   "result": "[\"Sara Schiavone\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Group the spellings of a list of names",
+   "text_html": "<p><code>gli</code>, <code>chi</code>, a double consonant, <code>gn</code> and <code>sch</code>: each pair lands on one code.</p>",
+   "query": "LET names = [\"Guglielmo\", \"Gulielmo\", \"Bianchi\", \"Bianki\", \"Rossi\", \"Rosi\", \"Agnelli\", \"Anelli\", \"Schiavone\", \"Skiavone\"]\nFOR name IN names\n  COLLECT code = SOUNDEX_IT(name) INTO spellings = name\n  RETURN { code, spellings }",
+   "bind": [],
+   "result": "[\n  {\"code\": \"A540\", \"spellings\": [\"Agnelli\", \"Anelli\"]},\n  {\"code\": \"B520\", \"spellings\": [\"Bianchi\", \"Bianki\"]},\n  {\"code\": \"G445\", \"spellings\": [\"Guglielmo\", \"Gulielmo\"]},\n  {\"code\": \"R800\", \"spellings\": [\"Rossi\", \"Rosi\"]},\n  {\"code\": \"S295\", \"spellings\": [\"Schiavone\", \"Skiavone\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "First letters and accents",
+   "text_html": "<p>Another first letter is another code, even for the same sound. A grave accent is folded; the acute <code>Í</code> is not, and <code>Ída</code> loses its first letter.</p>",
+   "query": "RETURN {\n  first_letter: [SOUNDEX_IT(\"Quattrocchi\"), SOUNDEX_IT(\"Cuattrocchi\")],\n  grave: [SOUNDEX_IT(\"Èlia\"), SOUNDEX_IT(\"Elia\")],\n  acute: [SOUNDEX_IT(\"Ída\"), SOUNDEX_IT(\"Ida\")]\n}",
+   "bind": [],
+   "result": "{\n  \"acute\": [\"D000\", \"I300\"],\n  \"first_letter\": [\"Q362\", \"C362\"],\n  \"grave\": [\"E400\", \"E400\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is not text, and text without letters",
+   "text_html": "",
+   "query": "RETURN [SOUNDEX_IT(null), SOUNDEX_IT(42), SOUNDEX_IT(\"42\")]",
+   "bind": [],
+   "result": "[null, null, \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SOUNDEX",
+   "href": "/docs/sdbql/functions/soundex",
+   "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+   "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+  },
+  {
+   "name": "SOUNDEX_ES",
+   "href": "/docs/sdbql/functions/soundex_es",
+   "summary": "Returns a Soundex code tuned for Spanish names: silent h, b read as v, and ll, ch, qu, z by their sound.",
+   "summary_html": "Returns a Soundex code tuned for Spanish names: silent <code>h</code>, <code>b</code> read as <code>v</code>, and <code>ll</code>, <code>ch</code>, <code>qu</code>, <code>z</code> by their sound."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "LEVENSHTEIN",
+   "href": "/docs/sdbql/functions/levenshtein",
+   "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+   "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+  }
+ ],
+ "prev": {
+  "name": "SOUNDEX_FR",
+  "href": "/docs/sdbql/functions/soundex_fr"
+ },
+ "next": {
+  "name": "SOUNDEX_JA",
+  "href": "/docs/sdbql/functions/soundex_ja"
+ }
+}

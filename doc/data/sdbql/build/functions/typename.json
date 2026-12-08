@@ -1,0 +1,124 @@
+{
+ "name": "TYPENAME",
+ "slug": "typename",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+ "summary_html": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+ "signatures": [
+  {
+   "text": "TYPENAME(value)",
+   "html": "<span class=\"sg-fn\">TYPENAME</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "TYPEOF",
+  "TYPE_OF"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to name the type of."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "<code>\"null\"</code>, <code>\"bool\"</code>, <code>\"number\"</code>, <code>\"string\"</code>, <code>\"array\"</code> or <code>\"object\"</code>. Never <code>null</code> itself."
+ },
+ "description_html": "<p>Returns one of six names, one per JSON type:</p>\n<table><thead><tr><th>Value</th><th><code>TYPENAME</code></th></tr></thead><tbody><tr><td><code>null</code>, or a field the document does not have</td><td><code>\"null\"</code></td></tr><tr><td><code>true</code>, <code>false</code></td><td><code>\"bool\"</code></td></tr><tr><td><code>3</code>, <code>2.0</code>, <code>2.5</code>, <code>-1e300</code></td><td><code>\"number\"</code></td></tr><tr><td><code>\"abc\"</code>, <code>\"\"</code>, <code>\"12\"</code></td><td><code>\"string\"</code></td></tr><tr><td><code>[]</code>, <code>[1, \"a\"]</code></td><td><code>\"array\"</code></td></tr><tr><td><code>{}</code>, a document</td><td><code>\"object\"</code></td></tr></tbody></table>\n<p>There is one number type: an integer and a float, even a whole one such as <code>2.0</code>, are both <code>\"number\"</code>. Ask <a class=\"ref\" href=\"/docs/sdbql/functions/is_integer\"><code>IS_INTEGER</code></a> when the difference matters. A date is whatever it is stored as: ISO 8601 text is <code>\"string\"</code>, a timestamp in milliseconds is <code>\"number\"</code>; <a class=\"ref\" href=\"/docs/sdbql/functions/is_date\"><code>IS_DATE</code></a> tells whether text reads as a date.</p>\n<p>Reach for <code>TYPENAME</code> to see what a collection really holds, grouped with <a href=\"/docs/sdbql/collect\">COLLECT</a>, or to branch on several types at once. To test one type, the <code>IS_*</code> functions read better: <code>IS_STRING(x)</code> rather than <code>TYPENAME(x) == \"string\"</code>.</p>",
+ "notes_html": "<ul><li>The boolean type is named <code>\"bool\"</code>, not <code>\"boolean\"</code>, as in AQL.</li><li>A missing field and a stored <code>null</code> both give <code>\"null\"</code>: to tell them apart, use <a class=\"ref\" href=\"/docs/sdbql/functions/has\"><code>HAS</code></a>.</li><li>Exactly one argument: <code>TYPENAME()</code> fails with <code>TYPENAME requires 1 argument(s)</code>. The aliases name themselves in that message.</li></ul>",
+ "examples": [
+  {
+   "title": "Every name it can return",
+   "text_html": "",
+   "query": "RETURN [TYPENAME(null), TYPENAME(true), TYPENAME(3), TYPENAME(2.0), TYPENAME(\"3\"), TYPENAME([]), TYPENAME({})]",
+   "bind": [],
+   "result": "[\"null\", \"bool\", \"number\", \"number\", \"string\", \"array\", \"object\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What a field holds across a collection",
+   "text_html": "<p>One customer of the sample data has <code>tags: null</code> instead of an array. Grouping by type finds such documents before a function that expects an array meets them.</p>",
+   "query": "FOR c IN customers\n  COLLECT type = TYPENAME(c.tags) WITH COUNT INTO n\n  SORT type\n  RETURN {type, n}",
+   "bind": [],
+   "result": "[\n  {\"n\": 5, \"type\": \"array\"},\n  {\"n\": 1, \"type\": \"null\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A missing field is null too",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"dmitri\", \"emma\"]\n  SORT c._key\n  RETURN {customer: c._key, phone: TYPENAME(c.phone), fax: TYPENAME(c.fax)}",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"dmitri\", \"fax\": \"null\", \"phone\": \"null\"},\n  {\"customer\": \"emma\", \"fax\": \"null\", \"phone\": \"string\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Dates are text or numbers",
+   "text_html": "",
+   "query": "RETURN [TYPEOF(\"2024-11-04T10:12:00Z\"), TYPE_OF(DATE_TIMESTAMP(\"2024-11-04T10:12:00Z\"))]",
+   "bind": [],
+   "result": "[\"string\", \"number\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_NUMBER",
+   "href": "/docs/sdbql/functions/is_number",
+   "summary": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included.",
+   "summary_html": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included."
+  },
+  {
+   "name": "IS_INTEGER",
+   "href": "/docs/sdbql/functions/is_integer",
+   "summary": "Returns true when the value is a number with no fractional part, a whole float such as 2.0 included.",
+   "summary_html": "Returns true when the value is a number with no fractional part, a whole float such as <code>2.0</code> included."
+  },
+  {
+   "name": "IS_STRING",
+   "href": "/docs/sdbql/functions/is_string",
+   "summary": "Returns true when the value is text, empty text included.",
+   "summary_html": "Returns true when the value is text, empty text included."
+  },
+  {
+   "name": "IS_NULL",
+   "href": "/docs/sdbql/functions/is_null",
+   "summary": "Returns true when the value is null, which includes a field the document does not have.",
+   "summary_html": "Returns true when the value is null, which includes a field the document does not have."
+  },
+  {
+   "name": "IS_DATE",
+   "href": "/docs/sdbql/functions/is_date",
+   "summary": "Tells whether a value is text that the date functions can read as a date.",
+   "summary_html": "Tells whether a value is text that the date functions can read as a date."
+  }
+ ],
+ "prev": {
+  "name": "TO_STRING",
+  "href": "/docs/sdbql/functions/to_string"
+ },
+ "next": null
+}

@@ -1,0 +1,131 @@
+name = "LAG"
+category = "window"
+signature = "LAG(value, offset?, default?) OVER (PARTITION BY …? ORDER BY …)"
+summary = "Returns `value` from the row `offset` rows before the current one in its partition, or `default` when there is none."
+forms = ["window"]
+see_also = ["LEAD", "FIRST_VALUE", "PCT_CHANGE", "DATE_DIFF"]
+
+description = '''
+`LAG(value) OVER (ORDER BY …)` reads `value` on the previous row of the partition, in window order. It turns "compare with the previous row" into one expression: the change since the last reading, the days since a customer's previous order.
+
+`offset` says how many rows back to look: `1` by default, `0` for the current row. When the row that far back does not exist (the first rows of each partition), `LAG` returns `default`, which is `null` unless given.
+
+`default` stands only for a missing row. When the previous row exists and its `value` is `null`, `LAG` returns that `null`, not `default`. [[LEAD]] looks forward instead of back. See [[window-functions]].
+'''
+
+notes = '''
+- `offset` and `default` are read once per partition, on its first row in window order. A `default` that reads the row (`LAG(x, 1, x)`) takes that first row's value for every row of the partition.
+- `offset` must be a whole number from 0: a negative one fails with `LAG: offset must not be negative`, a fraction with `LAG: argument 2 must be an integer`. `null` means `1`.
+- Without `ORDER BY`, the previous row is the one that came before in the query's order: after its `SORT` when there is no `QUALIFY`. Give the window its own `ORDER BY` to be sure.
+- `LAG` exists only with `OVER`: `RETURN LAG(x)` fails with `Unknown function: LAG`. A frame is ignored. `LAG()` with no argument gives `null` on every row.
+- Over an array rather than rows, [[PCT_CHANGE]] and [[CUMULATIVE_SUM]] compare each member with the previous ones.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to read on the earlier row."
+
+[[params]]
+name = "offset"
+type = "number"
+optional = true
+default = "1"
+desc = "How many rows back. A whole number, `0` or more."
+
+[[params]]
+name = "default"
+type = "any"
+optional = true
+default = "null"
+desc = "What to return when there is no row that far back."
+
+[returns]
+type = "any"
+desc = "`value` on the row `offset` rows back, or `default` when the partition has no such row."
+
+[[examples]]
+title = "Days since the customer's previous order"
+text = "The first order of each customer has no previous one: `LAG` gives `null`, and so does [[DATE_DIFF]] of `null`."
+query = '''
+FOR o IN orders
+  FILTER o.customer IN ["ada", "ben"]
+  SORT o.customer, o.placed_at
+  LET previous = LAG(o.placed_at) OVER (PARTITION BY o.customer ORDER BY o.placed_at)
+  RETURN { customer: o.customer, order: o._key, previous, days: DATE_DIFF(previous, o.placed_at, "d") }
+'''
+result = '''
+[
+  {"customer": "ada", "days": null, "order": "o1", "previous": null},
+  {
+    "customer": "ada",
+    "days": 14,
+    "order": "o2",
+    "previous": "2024-11-04T10:12:00Z"
+  },
+  {
+    "customer": "ada",
+    "days": 17,
+    "order": "o9",
+    "previous": "2024-11-18T16:40:00Z"
+  },
+  {"customer": "ben", "days": null, "order": "o3", "previous": null},
+  {
+    "customer": "ben",
+    "days": 31,
+    "order": "o10",
+    "previous": "2024-11-05T09:03:00Z"
+  }
+]
+'''
+
+[[examples]]
+title = "Change since the previous hour, and two hours back with a default"
+text = "The 12:00 row's previous reading is the missing 11:00 one: `LAG` returns its `null`, not the default. The default only fills the first rows."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "lyon"
+  SORT f.ts
+  RETURN {
+    hour: DATE_HOUR(f.ts),
+    visitors: f.visitors,
+    previous: LAG(f.visitors) OVER (ORDER BY f.ts),
+    two_back: LAG(f.visitors, 2, 0) OVER (ORDER BY f.ts)
+  }
+'''
+result = '''
+[
+  {"hour": 9, "previous": null, "two_back": 0, "visitors": 12},
+  {"hour": 10, "previous": 12, "two_back": 0, "visitors": 18},
+  {"hour": 11, "previous": 18, "two_back": 12, "visitors": null},
+  {"hour": 12, "previous": null, "two_back": 18, "visitors": 31},
+  {"hour": 13, "previous": 31, "two_back": null, "visitors": 27},
+  {"hour": 14, "previous": 27, "two_back": 31, "visitors": 22}
+]
+'''
+
+[[examples]]
+title = "A default that reads the row is read once"
+text = "The first two rows have no row two back. Both get the first row's age, 52: Ben does not get his own."
+query = '''
+FOR c IN customers
+  SORT c.age DESC
+  LIMIT 3
+  RETURN { name: c.name, age: c.age, two_back: LAG(c.age, 2, c.age) OVER (ORDER BY c.age DESC) }
+'''
+result = '''
+[
+  {"age": 52, "name": "Dmitri Petrov", "two_back": 52},
+  {"age": 41, "name": "Ben Okafor", "two_back": 52},
+  {"age": 38, "name": "Farid Haddad", "two_back": 52}
+]
+'''
+
+[[examples]]
+title = "A negative offset"
+text = "To look forward, use [[LEAD]]."
+query = '''
+FOR c IN customers
+  RETURN LAG(c.age, -1) OVER (ORDER BY c.age)
+'''
+error = "Query execution error: LAG: offset must not be negative"

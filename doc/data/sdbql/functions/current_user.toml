@@ -1,0 +1,55 @@
+name = "CURRENT_USER"
+category = "database"
+signature = "CURRENT_USER()"
+summary = "Returns the name of the user the query runs as."
+see_also = ["CURRENT_ROLES", "CAN", "ROW_POLICY", "CURRENT_DATABASE"]
+
+description = '''
+Returns the user the server authenticated for this request: the user name of a login token or of Basic authentication, `api-key:{id}` for a request made with an API key. Returns `null` when the query runs with no user at all.
+
+Use it to keep a user to their own documents (`FILTER d.owner == CURRENT_USER()`), to stamp who wrote a document (`INSERT { …, author: CURRENT_USER() }`), and in [[ROW_POLICY|row policies]], where it makes one rule serve every user. See [Security](/docs/security#users-roles) for users and roles.
+'''
+
+notes = '''
+- Inside a row policy, `CURRENT_USER` without parentheses is also defined: the name of the user reading the collection. Elsewhere, `CURRENT_USER` without parentheses is a variable that does not exist: `Variable 'CURRENT_USER' not found`.
+- Arguments are ignored: `CURRENT_USER("x")` is the same as `CURRENT_USER()`.
+- A query that calls it is never served from the query cache, so two users never share a cached answer.
+- The answers on this page come from the docs server, where queries run as `admin`.
+'''
+
+[returns]
+type = "string | null"
+desc = "The user name, `api-key:{id}` for an API key, or `null` when the query has no user."
+
+[[examples]]
+title = "Who am I"
+query = '''
+RETURN CURRENT_USER()
+'''
+result = '''
+"admin"
+'''
+
+[[examples]]
+title = "Only the notes of the current user"
+text = "A filter that every user can run and that answers each of them with their own documents."
+query = '''
+LET notes = [
+  { owner: "admin", text: "renew the TLS certificate" },
+  { owner: "ada", text: "order more Dune" },
+  { owner: "admin", text: "rotate the API keys" }
+]
+FOR n IN notes
+  FILTER n.owner == CURRENT_USER()
+  RETURN n.text
+'''
+result = '''
+["renew the TLS certificate", "rotate the API keys"]
+'''
+
+[[examples]]
+title = "Without parentheses it is a variable"
+query = '''
+RETURN CURRENT_USER
+'''
+error = "Query execution error: Variable 'CURRENT_USER' not found"

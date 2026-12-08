@@ -1,0 +1,116 @@
+name = "T_TEST"
+category = "statistics"
+signature = "T_TEST(a, b, options?)"
+summary = "Tests whether the means of two arrays of numbers differ more than chance would make them, by Welch's t-test."
+see_also = ["PROPORTION_TEST", "AVG", "STDDEV_SAMPLE", "VARIANCE_SAMPLE", "MEDIAN"]
+
+description = '''
+Compares a variant `b` with a control `a` when each observation is a number: the value of an order, the time spent on a page. It returns an object:
+
+| Field | Holds |
+|---|---|
+| `mean_a`, `mean_b` | The two means. |
+| `difference` | `mean_b - mean_a`. |
+| `lift` | `mean_b / mean_a - 1`: `0.05` means the mean of `b` is 5 % higher. `null` when `mean_a` is 0. |
+| `t` | The t statistic. |
+| `df` | The degrees of freedom of the Welch-Satterthwaite formula, a fraction in general. |
+| `p_value` | The two-sided p-value: how likely a difference of means at least this large would be if both groups came from the same mean. |
+| `confidence_interval` | `[low, high]`, the interval of `difference` at the confidence level. |
+| `significant` | `true` when `p_value` is below `1 - confidence`. |
+
+Welch's test does not assume that the two groups have the same variance, which makes it the safe default when comparing an experiment's arms; it is what R's `t.test` runs unless told otherwise. Each group's variance is the sample variance, as [[VARIANCE_SAMPLE]] computes it. The confidence level is 0.95 unless `options` says otherwise: `{ confidence: 0.99 }`. It changes the interval and the threshold of `significant`, not the p-value.
+
+`null`s in the arrays are skipped. When neither group varies, `t`, `df`, `p_value` and the interval are `null` and `significant` is `false`, even when the two means differ.
+'''
+
+notes = '''
+- `null` in place of either array gives `null`. Anything else that is not an array of numbers fails with `T_TEST: a is an array of numbers` (or `b`): text or a boolean in an array is refused, not skipped.
+- Each group needs two numbers once its `null`s are skipped: `T_TEST: each group needs at least 2 numbers (1 and 2 given)`.
+- `options` is an object with one key, `confidence`, a number strictly between 0 and 1. Another key fails with `T_TEST: unknown option 'level' (known: confidence)`; a level of 0 or 1 with `T_TEST: option 'confidence' is a number between 0 and 1, such as 0.95`.
+- The test compares means. A few very large values move a mean far, and a skewed metric such as revenue per visitor needs many observations before the t-test can be trusted. Look at [[MEDIAN]] and [[SKEWNESS]] of each group as well.
+- The p-value is two-sided. Read the sign of `difference` for the direction.
+- The function reads two arrays: take them from subqueries, one per group. There is no aggregate form.
+'''
+
+[[params]]
+name = "a"
+type = "array"
+desc = "The observations of the control group, numbers; `null`s are skipped."
+
+[[params]]
+name = "b"
+type = "array"
+desc = "The observations of the variant."
+
+[[params]]
+name = "options"
+type = "object"
+optional = true
+default = "{ confidence: 0.95 }"
+desc = "`confidence`: the level of the interval and of `significant`, between 0 and 1."
+
+[returns]
+type = "object | null"
+desc = "`mean_a`, `mean_b`, `difference`, `lift`, `t`, `df`, `p_value`, `confidence_interval` and `significant`. `null` when an array is `null`."
+
+[[examples]]
+title = "Did the new layout raise the time on page"
+text = "Five sessions in each group. The difference of 0.72 is unlikely to be chance."
+query = '''
+RETURN T_TEST([19.7, 20.1, 20.3, 19.9, 20.4], [20.6, 20.9, 20.5, 21.2, 20.8])
+'''
+result = '''
+{
+  "confidence_interval": [0.31123358954989916, 1.1287664104500985],
+  "df": 7.984128269495503,
+  "difference": 0.7199999999999989,
+  "lift": 0.03585657370517925,
+  "mean_a": 20.080000000000002,
+  "mean_b": 20.8,
+  "p_value": 0.003632478217214379,
+  "significant": true,
+  "t": 4.063195065478318
+}
+'''
+
+[[examples]]
+title = "At 99 % confidence"
+text = "The interval widens; the p-value stays the same."
+query = '''
+LET r = T_TEST([19.7, 20.1, 20.3, 19.9, 20.4], [20.6, 20.9, 20.5, 21.2, 20.8], { confidence: 0.99 })
+RETURN { p_value: ROUND(r.p_value, 4), interval: [ROUND(r.confidence_interval[0], 3), ROUND(r.confidence_interval[1], 3)], significant: r.significant }
+'''
+result = '''
+{"interval": [0.125, 1.315], "p_value": 0.0036, "significant": true}
+'''
+
+[[examples]]
+title = "Order values of two stores"
+text = "One subquery per group. Paris's orders are larger on average, but they vary too much, and there are too few of them, for the difference to be significant."
+query = '''
+LET berlin = (FOR o IN orders FILTER o.store == "berlin" RETURN o.total)
+LET paris = (FOR o IN orders FILTER o.store == "paris" RETURN o.total)
+LET r = T_TEST(berlin, paris)
+RETURN { berlin: ROUND(r.mean_a, 2), paris: ROUND(r.mean_b, 2), p_value: ROUND(r.p_value, 3), significant: r.significant }
+'''
+result = '''
+{"berlin": 14.23, "p_value": 0.67, "paris": 21.4, "significant": false}
+'''
+
+[[examples]]
+title = "Groups that do not vary"
+text = "The means differ by 1, but with no spread in either group there is no t and no p-value."
+query = '''
+LET r = T_TEST([1, 1], [2, 2])
+RETURN { difference: r.difference, t: r.t, p_value: r.p_value, significant: r.significant }
+'''
+result = '''
+{"difference": 1.0, "p_value": null, "significant": false, "t": null}
+'''
+
+[[examples]]
+title = "A group of one"
+query = '''
+RETURN T_TEST([20.1], [20.6, 20.9])
+'''
+error = "Query execution error: T_TEST: each group needs at least 2 numbers (1 and 2 given)"

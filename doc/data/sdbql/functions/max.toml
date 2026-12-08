@@ -1,0 +1,147 @@
+name = "MAX"
+category = "statistics"
+signatures = ["MAX(values)", "MAX(number, number, …)"]
+summary = "Returns the largest value of an array, of the rows of a group, of a window, or of several numbers."
+aliases = ["MAXIMUM"]
+forms = ["function", "aggregate", "window"]
+see_also = ["MIN", "GREATEST", "MAX_BY", "ARG_MAX", "DEC_MAX"]
+
+description = '''
+Returns the largest value in `values`. `null` is skipped; an array that is empty or holds only `null` gives `null`.
+
+The values do not have to be numbers. They are compared in the order [[sort]] uses: booleans, then numbers, then text, then arrays, then objects. Text is compared character by character, which puts ISO 8601 dates in the right order and numbers written as text in the wrong one: `"9"` is larger than `"10"`.
+
+`MAX` comes in four forms:
+
+- **Function on an array**: `MAX(array)`. The value comes back as it is in the array: an integer stays an integer (`MAX([5, 2, 8])` is `8`).
+- **Function on several numbers**: `MAX(3, 7, 5)`, with two numbers or more, returned as given. One `null` among them makes the result `null`.
+- **Aggregate**: `COLLECT … AGGREGATE last = MAX(o.placed_at)`, the largest value over the rows of each group, returned as it is stored: an integer stays an integer. See [[collect]].
+- **Window**: `MAX(f.visitors) OVER (…)`. With `ORDER BY` it is the largest value up to the current row, with a frame the largest of the frame. See [[window-functions]].
+'''
+
+notes = '''
+- The array form takes an array and nothing else: `MAX(null)` and `MAX(5)` fail with `MAX: not applicable to (…)`.
+- The several-arguments form accepts numbers and `null` only: `MAX("a", "b")` fails with `MAX: not applicable to (string, string)`. To compare values of any type, or to skip `null` instead of returning it, use [[GREATEST]].
+- With mixed types the largest value is the one whose type sorts last: `MAX([3, "a", true])` is `"a"`, and an object beats everything.
+- For decimals kept as text, `MAX` compares the characters: the largest `amount` of the sample orders comes out as `"9.50"`. Use [[DEC_MAX]], which compares them as decimals and answers `"47.60"`.
+- `MAX` returns the value, not the row it came from. For "the order with the largest total", use the aggregate [[ARG_MAX]] or, on an array, [[MAX_BY]].
+- `MAXIMUM` is the same function on an array and the same aggregate. It has no several-arguments form and is not accepted with `OVER (…)`.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to search. In the aggregate and window forms, an expression evaluated on each row instead, such as `o.total`."
+
+[[params]]
+name = "number"
+type = "number | null"
+desc = "In the second form, two or more numbers given as separate arguments."
+
+[returns]
+type = "any | null"
+desc = "The largest value. `null` when there is no value other than `null`, or when one of several number arguments is `null`."
+
+[[examples]]
+title = "The largest number of an array"
+text = "An integer stays an integer, as in the aggregate."
+query = '''
+RETURN MAX([5, 2, 8])
+'''
+result = '''
+8
+'''
+
+[[examples]]
+title = "Oldest and youngest customer of each tier"
+text = "As an aggregate. The ages are stored as integers and come back as integers."
+query = '''
+FOR c IN customers
+  COLLECT tier = c.tier
+  AGGREGATE oldest = MAX(c.age), youngest = MIN(c.age), latest_signup = MAX(c.joined_at)
+  SORT tier
+  RETURN { tier, oldest, youngest, latest_signup }
+'''
+result = '''
+[
+  {
+    "latest_signup": "2024-09-03T16:20:00Z",
+    "oldest": 52,
+    "tier": "bronze",
+    "youngest": 38
+  },
+  {
+    "latest_signup": "2023-03-14T09:30:00Z",
+    "oldest": 34,
+    "tier": "gold",
+    "youngest": 29
+  },
+  {
+    "latest_signup": "2024-05-27T11:15:00Z",
+    "oldest": 41,
+    "tier": "silver",
+    "youngest": 23
+  }
+]
+'''
+
+[[examples]]
+title = "Decimal text is compared as text"
+text = "`amount` holds each order's total as decimal text. `MAX` compares characters, so `\"9.50\"` wins; `DEC_MAX` compares the numbers."
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE as_text = MAX(o.amount), as_decimal = DEC_MAX(o.amount), as_number = MAX(o.total)
+  RETURN { as_text, as_decimal, as_number }
+'''
+result = '''
+[
+  {"as_decimal": "47.60", "as_number": 47.6, "as_text": "9.50"}
+]
+'''
+
+[[examples]]
+title = "The busiest hour so far"
+text = "As a window function: the largest count from the first hour up to the current one. The missing 11:00 reading is skipped."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "lyon"
+  SORT f.ts
+  RETURN {
+    hour: DATE_HOUR(f.ts),
+    visitors: f.visitors,
+    peak_so_far: MAX(f.visitors) OVER (ORDER BY f.ts)
+  }
+'''
+result = '''
+[
+  {"hour": 9, "peak_so_far": 12, "visitors": 12},
+  {"hour": 10, "peak_so_far": 18, "visitors": 18},
+  {"hour": 11, "peak_so_far": 18, "visitors": null},
+  {"hour": 12, "peak_so_far": 31, "visitors": 31},
+  {"hour": 13, "peak_so_far": 31, "visitors": 27},
+  {"hour": 14, "peak_so_far": 31, "visitors": 22}
+]
+'''
+
+[[examples]]
+title = "A floor under a value that may be null"
+text = "`MAX(a, b)` picks the larger of two numbers and returns `null` as soon as one of them is `null`. `GREATEST` skips the `null`."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "lyon" AND f.ts <= "2024-12-06T12:00:00Z"
+  SORT f.ts
+  RETURN {
+    hour: DATE_HOUR(f.ts),
+    visitors: f.visitors,
+    with_max: MAX(f.visitors, 20),
+    with_greatest: GREATEST(f.visitors, 20)
+  }
+'''
+result = '''
+[
+  {"hour": 9, "visitors": 12, "with_greatest": 20, "with_max": 20},
+  {"hour": 10, "visitors": 18, "with_greatest": 20, "with_max": 20},
+  {"hour": 11, "visitors": null, "with_greatest": 20, "with_max": null},
+  {"hour": 12, "visitors": 31, "with_greatest": 31, "with_max": 31}
+]
+'''

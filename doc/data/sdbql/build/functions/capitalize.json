@@ -1,0 +1,127 @@
+{
+ "name": "CAPITALIZE",
+ "slug": "capitalize",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the text with its first character in upper case.",
+ "summary_html": "Returns the text with its first character in upper case.",
+ "signatures": [
+  {
+   "text": "CAPITALIZE(text)",
+   "html": "<span class=\"sg-fn\">CAPITALIZE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to capitalise."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text with its first character in upper case. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Puts the first character of <code>text</code> in upper case and copies the rest unchanged. Letters that are already capitals further in the text stay capitals: <code>CAPITALIZE(\"hELLO\")</code> is <code>\"HELLO\"</code>.</p>\n<p>Use it to turn a stored value into a label or the start of a sentence. To capitalise every word, use <a class=\"ref\" href=\"/docs/sdbql/functions/title_case\"><code>TITLE_CASE</code></a>. For a text whose case is unknown, lower it first: <code>CAPITALIZE(LOWER(text))</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. An empty string gives an empty string.</li><li>A number, a boolean, an array or an object fails with <code>CAPITALIZE requires a string argument</code>.</li><li>Only the very first character is looked at. When it is a space, a digit or a punctuation mark, the text comes back unchanged: trim it first with <a class=\"ref\" href=\"/docs/sdbql/functions/trim\"><code>TRIM</code></a> if it may start with spaces.</li><li>An accented first letter is converted: <code>\"élan\"</code> gives <code>\"Élan\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Capitalise the first word",
+   "text_html": "",
+   "query": "RETURN CAPITALIZE(\"hello world\")",
+   "bind": [],
+   "result": "\"Hello world\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Genres as labels",
+   "text_html": "<p>Only the first word takes a capital: <a class=\"ref\" href=\"/docs/sdbql/functions/title_case\"><code>TITLE_CASE</code></a> would give <code>Science Fiction</code>.</p>",
+   "query": "FOR b IN books\n  COLLECT genre = CAPITALIZE(b.genre) WITH COUNT INTO books\n  RETURN { genre, books }",
+   "bind": [],
+   "result": "[\n  {\"books\": 2, \"genre\": \"Fantasy\"},\n  {\"books\": 2, \"genre\": \"History\"},\n  {\"books\": 2, \"genre\": \"Science\"},\n  {\"books\": 2, \"genre\": \"Science fiction\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The rest of the text is not touched",
+   "text_html": "<p>Lower the text first when it may hold capitals in the wrong places.</p>",
+   "query": "RETURN [CAPITALIZE(\"hELLO wORLD\"), CAPITALIZE(LOWER(\"hELLO wORLD\"))]",
+   "bind": [],
+   "result": "[\"HELLO wORLD\", \"Hello world\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A first character that is not a letter",
+   "text_html": "<p>A leading space or digit has no upper case, so nothing changes. An accented letter does.</p>",
+   "query": "RETURN [CAPITALIZE(\" hello\"), CAPITALIZE(\"3rd floor\"), CAPITALIZE(\"élan\"), CAPITALIZE(null)]",
+   "bind": [],
+   "result": "[\" hello\", \"3rd floor\", \"Élan\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A number is not text",
+   "text_html": "",
+   "query": "RETURN CAPITALIZE(42)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CAPITALIZE requires a string argument",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TITLE_CASE",
+   "href": "/docs/sdbql/functions/title_case",
+   "summary": "Returns the text with the first letter of every word in upper case and the rest in lower case.",
+   "summary_html": "Returns the text with the first letter of every word in upper case and the rest in lower case."
+  },
+  {
+   "name": "UPPER",
+   "href": "/docs/sdbql/functions/upper",
+   "summary": "Returns the text with every letter in upper case.",
+   "summary_html": "Returns the text with every letter in upper case."
+  },
+  {
+   "name": "LOWER",
+   "href": "/docs/sdbql/functions/lower",
+   "summary": "Returns the text with every letter in lower case.",
+   "summary_html": "Returns the text with every letter in lower case."
+  },
+  {
+   "name": "TRIM",
+   "href": "/docs/sdbql/functions/trim",
+   "summary": "Removes whitespace, or the characters you name, from both ends of a text.",
+   "summary_html": "Removes whitespace, or the characters you name, from both ends of a text."
+  }
+ ],
+ "prev": {
+  "name": "CAMEL_CASE",
+  "href": "/docs/sdbql/functions/camel_case"
+ },
+ "next": {
+  "name": "CHAR_LENGTH",
+  "href": "/docs/sdbql/functions/char_length"
+ }
+}

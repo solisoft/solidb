@@ -1,0 +1,68 @@
+name = "LOG2"
+category = "numeric"
+signature = "LOG2(number)"
+summary = "Returns the base-2 logarithm of a positive number."
+see_also = ["EXP2", "LOG", "LOG10"]
+
+description = '''
+Returns the power 2 must be raised to in order to give `number`, as a float: `LOG2(8)` is `3.0`. It answers "how many times does this double": the number of halvings in a binary search, the bits needed to number a set of things, the bucket a value falls in when buckets double in size. [[EXP2]] undoes it.
+
+On an exact power of two the result is exact, which `LOG(x) / LOG(2)` does not always manage.
+'''
+
+notes = '''
+- Zero and negative numbers fail with `LOG2: argument must be positive`.
+- `null`, text, booleans, arrays and objects fail with `LOG2: argument must be a number`.
+- `CEIL(LOG2(n))` is the number of bits that tell `n` things apart; `FLOOR(LOG2(x))` is the power-of-two bucket of `x`, used on the [[EXP2]] page.
+- Entropy and other information measures are sums of `p * LOG2(p)`: the result is then in bits.
+'''
+
+[[params]]
+name = "number"
+type = "number"
+desc = "A number above zero."
+
+[returns]
+type = "number"
+desc = "The base-2 logarithm, as a float. Never `null`: `null`, zero and negative arguments are errors."
+
+[[examples]]
+title = "Powers of two, and what lies between them"
+query = '''
+RETURN [LOG2(8), LOG2(1), LOG2(10), LOG2(0.5)]
+'''
+result = '''
+[3.0, 0.0, 3.321928094887362, -1.0]
+'''
+
+[[examples]]
+title = "Bits to number a thousand things; doublings from 100 to 6400"
+query = '''
+RETURN [CEIL(LOG2(1000)), LOG2(6400 / 100)]
+'''
+result = '''
+[10.0, 6.0]
+'''
+
+[[examples]]
+title = "How evenly orders are spread over the stores"
+text = "The entropy of the split, in bits. Four stores with the same number of orders would give 2; one store taking everything would give 0."
+query = '''
+LET counts = (FOR o IN orders COLLECT store = o.store WITH COUNT INTO n RETURN n)
+LET total = SUM(counts)
+RETURN {
+  stores: LENGTH(counts),
+  bits: ROUND(-SUM(FOR n IN counts RETURN n / total * LOG2(n / total)), 3),
+  even_split: LOG2(LENGTH(counts))
+}
+'''
+result = '''
+{"bits": 1.846, "even_split": 2.0, "stores": 4}
+'''
+
+[[examples]]
+title = "Zero has no logarithm"
+query = '''
+RETURN LOG2(0)
+'''
+error = "Query execution error: LOG2: argument must be positive"

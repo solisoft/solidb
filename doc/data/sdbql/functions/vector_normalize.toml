@@ -1,0 +1,72 @@
+name = "VECTOR_NORMALIZE"
+category = "vector"
+signature = "VECTOR_NORMALIZE(vector)"
+summary = "Scales a vector to length 1, keeping its direction."
+see_also = ["VECTOR_SIMILARITY", "VECTOR_DISTANCE", "SQRT"]
+
+description = '''
+Divides every member of `vector` by the vector's length, `sqrt(sum(x^2))`, and returns the result: a vector pointing the same way, of length 1.
+
+On unit vectors the dot product equals the cosine similarity, and Euclidean distance, cosine distance and dot product all rank neighbours in the same order. Normalise embeddings before storing them when an index or a query uses the `dot` metric, or when you want to compare them with a plain dot product.
+
+The division is done in single precision, so `0.6` comes back as `0.6000000238418579`. Round for display.
+'''
+
+notes = '''
+- A zero vector, or an empty array, gives an empty array `[]`, not an error and not a vector of zeros.
+- `null` or a non-array fails with `VECTOR_NORMALIZE must be an array`; a member that is not a number fails with `VECTOR_NORMALIZE must be an array of numbers`.
+- An array of arrays is flattened first: `VECTOR_NORMALIZE([[3, 4], [0, 5]])` returns one vector of four members, normalised as a whole.
+- A cosine vector index already compares directions only; normalising its vectors changes no cosine score.
+'''
+
+[[params]]
+name = "vector"
+type = "array"
+desc = "An array of numbers."
+
+[returns]
+type = "array"
+desc = "The vector divided by its length, or `[]` when its length is 0."
+
+[[examples]]
+title = "A 3-4-5 vector"
+query = '''
+RETURN VECTOR_NORMALIZE([3, 4, 0])
+'''
+result = '''
+[0.6000000238418579, 0.800000011920929, 0.0]
+'''
+
+[[examples]]
+title = "The result has length 1"
+text = "Normalised, the stored embedding of each book has a length of 1, up to float rounding."
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 3
+  LET unit = VECTOR_NORMALIZE(b.embedding)
+  RETURN { book: b._key, length: ROUND(SQRT(SUM(unit[* RETURN CURRENT * CURRENT])), 6), unit: unit[* RETURN ROUND(CURRENT, 3)] }
+'''
+result = '''
+[
+  {"book": "cosmos", "length": 1.0, "unit": [0.436, 0.044, 0.349, 0.828]},
+  {"book": "dune", "length": 1.0, "unit": [0.923, 0.205, 0.103, 0.308]},
+  {"book": "earthsea", "length": 1.0, "unit": [0.104, 0.988, 0.104, 0.052]}
+]
+'''
+
+[[examples]]
+title = "A zero vector and an empty one"
+query = '''
+RETURN [VECTOR_NORMALIZE([0, 0, 0]), VECTOR_NORMALIZE([])]
+'''
+result = '''
+[[], []]
+'''
+
+[[examples]]
+title = "Not an array"
+query = '''
+RETURN VECTOR_NORMALIZE(null)
+'''
+error = "Query execution error: VECTOR_NORMALIZE must be an array"

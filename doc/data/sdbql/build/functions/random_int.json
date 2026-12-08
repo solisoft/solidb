@@ -1,0 +1,136 @@
+{
+ "name": "RANDOM_INT",
+ "slug": "random_int",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a random integer between two bounds, both included.",
+ "summary_html": "Returns a random integer between two bounds, both included.",
+ "signatures": [
+  {
+   "text": "RANDOM_INT(min, max)",
+   "html": "<span class=\"sg-fn\">RANDOM_INT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"min\">min</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"max\">max</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "RAND_INT"
+ ],
+ "params": [
+  {
+   "name": "min",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "One end of the range, an integer. It can be drawn."
+  },
+  {
+   "name": "max",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The other end of the range, an integer. It can be drawn too."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "An integer from the smaller bound to the larger one, both included."
+ },
+ "description_html": "<p>Returns a new random integer <code>n</code> at every call, with <code>min &lt;= n &lt;= max</code>. Both bounds can come out, and every integer of the range is as likely as any other. Called in a loop, it draws once per row.</p>\n<p>The bounds may be written in either order. When they are equal, that number is the only possible answer.</p>\n<p>Use it to roll a die, to pick a position in an array, to spread a delay, or to make up test data.</p>",
+ "notes_html": "<ul><li>The query cache does not know the result is random. Over the HTTP API, the same query sent twice with the default settings answers the same number twice, the second time with <code>\"cached\": true</code>. Send <code>\"cache\": false</code> with any query that relies on <code>RANDOM_INT</code>.</li><li>Both bounds must be integers. A fraction, text or <code>null</code> fails the query with <code>RANDOM_INT: bounds must be integers</code>: <code>null</code> does not give <code>null</code> here. A float with no fractional part, such as <code>3.0</code>, is read as the integer.</li><li>Array positions start at 0 and the upper bound is included: pick a member with <code>RANDOM_INT(0, LENGTH(arr) - 1)</code>.</li><li>The whole 64-bit range is allowed: <code>RANDOM_INT(-9223372036854775807, 9223372036854775807)</code> works.</li><li>Error messages say <code>RANDOM_INT</code> also when the function was called as <code>RAND_INT</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Roll a die",
+   "text_html": "",
+   "query": "RETURN RANDOM_INT(1, 6)",
+   "bind": [],
+   "result": "1",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One draw per row",
+   "text_html": "<p>Each book is sent to one of five shelves.</p>",
+   "query": "FOR b IN books\n  SORT b._key\n  LIMIT 3\n  RETURN { book: b._key, shelf: RANDOM_INT(1, 5) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"cosmos\", \"shelf\": 1},\n  {\"book\": \"dune\", \"shelf\": 1},\n  {\"book\": \"earthsea\", \"shelf\": 2}\n]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Pick one member of an array",
+   "text_html": "",
+   "query": "LET words = [\"amber\", \"birch\", \"cedar\", \"delta\"]\nRETURN words[RANDOM_INT(0, LENGTH(words) - 1)]",
+   "bind": [],
+   "result": "\"amber\"",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Both bounds are included, in either order",
+   "text_html": "<p>Two hundred draws between 3 and 1 show every value of the range. Equal bounds leave no choice.</p>",
+   "query": "LET draws = (FOR i IN 1..200 RETURN RANDOM_INT(3, 1))\nRETURN { values_seen: SORTED_UNIQUE(draws), fixed: RANDOM_INT(7, 7) }",
+   "bind": [],
+   "result": "{\"fixed\": 7, \"values_seen\": [1, 2, 3]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A bound that is not an integer",
+   "text_html": "",
+   "query": "RETURN RANDOM_INT(1.5, 6)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: RANDOM_INT: bounds must be integers",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RANDOM",
+   "href": "/docs/sdbql/functions/random",
+   "summary": "Returns a random float, at least 0 and less than 1.",
+   "summary_html": "Returns a random float, at least 0 and less than 1."
+  },
+  {
+   "name": "SHUFFLE",
+   "href": "/docs/sdbql/functions/shuffle",
+   "summary": "Returns the members of an array in random order.",
+   "summary_html": "Returns the members of an array in random order."
+  },
+  {
+   "name": "RANGE",
+   "href": "/docs/sdbql/functions/range",
+   "summary": "Returns the array of numbers from start to end, both included, step apart.",
+   "summary_html": "Returns the array of numbers from <code>start</code> to <code>end</code>, both included, <code>step</code> apart."
+  },
+  {
+   "name": "RANDOM_TOKEN",
+   "href": "/docs/sdbql/functions/random_token",
+   "summary": "Returns a random string of length letters and digits, for codes, tokens and temporary passwords.",
+   "summary_html": "Returns a random string of <code>length</code> letters and digits, for codes, tokens and temporary passwords."
+  }
+ ],
+ "prev": {
+  "name": "RANDOM",
+  "href": "/docs/sdbql/functions/random"
+ },
+ "next": {
+  "name": "ROUND",
+  "href": "/docs/sdbql/functions/round"
+ }
+}

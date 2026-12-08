@@ -1,0 +1,147 @@
+{
+ "name": "CONTAINS_ALL",
+ "slug": "contains_all",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether an array holds every one of several values, or a text every one of several pieces of text.",
+ "summary_html": "Tells whether an array holds every one of several values, or a text every one of several pieces of text.",
+ "signatures": [
+  {
+   "text": "CONTAINS_ALL(haystack, values)",
+   "html": "<span class=\"sg-fn\">CONTAINS_ALL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"haystack\">haystack</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "haystack",
+   "type": "array | string | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array whose members are tested, or the text to search."
+  },
+  {
+   "name": "values",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The values that must all be found. With a text as <code>haystack</code>, each of them must be text."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> when every value is found or <code>values</code> is empty, <code>false</code> when one is missing. <code>null</code> when <code>haystack</code> or <code>values</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>haystack</code> holds every one of the <code>values</code>, and <code>false</code> when one of them is missing. What \"holds\" means depends on the first argument:</p>\n<ul><li><strong>An array</strong>: every value equals one of its members. Members are compared whole, as <code>==</code> compares them.</li><li><strong>A text</strong>: every value occurs somewhere in it. Each value is then a piece of text to find, in the same case.</li></ul>\n<p>The order of the <code>values</code> does not matter, a value listed twice needs to be there once, and <code>haystack</code> may hold more than what is asked for.</p>\n<p>The usual place for it is a tag filter that narrows: <code>FILTER CONTAINS_ALL(doc.tags, @wanted)</code> keeps the documents that carry all the wanted tags, where <a class=\"ref\" href=\"/docs/sdbql/functions/contains_any\"><code>CONTAINS_ANY</code></a> keeps those that carry one of them. It replaces <code>LENGTH(INTERSECTION(doc.tags, @wanted)) == LENGTH(@wanted)</code>, which builds an array and answers <code>false</code> when <code>@wanted</code> repeats a tag.</p>\n<p><code>values</code> is always an array, even for a single value. When it is empty there is nothing to miss, and the answer is <code>true</code>.</p>\n<p>On arrays, the operator <code>@wanted ALL IN doc.tags</code> asks the same question, with the two sides the other way round; see <a href=\"/docs/sdbql/operators\">Operators</a>. The two differ on <code>null</code>: the operator answers <code>false</code>, the function <code>null</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>haystack</code> or <code>values</code> gives <code>null</code>, not <code>false</code>. A <a href=\"/docs/sdbql/filter\">FILTER</a> drops a <code>null</code> row, but <code>NOT CONTAINS_ALL(…)</code> keeps it: <code>NOT null</code> is <code>true</code>.</li><li>An empty <code>values</code> passes every array that is not <code>null</code>. A filter fed with an empty selection keeps the whole collection: test <code>LENGTH(@wanted) &gt; 0</code> first when that is not what you want.</li><li><code>values</code> must be an array: <code>CONTAINS_ALL(doc.tags, \"vip\")</code> fails with <code>CONTAINS_ALL: the values to look for must be an array</code>. Inside a <a href=\"/docs/sdbql/filter\">FILTER</a> that error does not stop the query: every row is dropped and the query returns nothing.</li><li>A number, a boolean or an object as <code>haystack</code> fails, and the message ends with the type it got: <code>CONTAINS_ALL: the first argument must be an array or a text, not number</code>.</li><li>In a text only texts can be looked for: a number or a <code>null</code> among the <code>values</code> fails with <code>CONTAINS_ALL: in a text only texts can be looked for, not number</code>, or <code>not null</code>.</li><li>In an array, <code>1</code> equals <code>1.0</code>, but <code>1</code> does not equal <code>\"1\"</code> and <code>\"a\"</code> does not equal <code>\"A\"</code>. Arrays and objects are equal when their contents are, and <code>null</code> can be looked for. A piece of a member is not a member.</li><li>In a text, case and accents count, the empty text <code>\"\"</code> is found in every text, and each value is searched on its own: <code>CONTAINS_ALL(\"abc\", [\"ab\", \"bc\"])</code> is <code>true</code> although the two pieces overlap.</li><li>It does not say that the two arrays hold the same values: <code>CONTAINS_ALL([1, 2, 3], [1])</code> is <code>true</code>. For that, ask both ways: <code>CONTAINS_ALL(a, b) AND CONTAINS_ALL(b, a)</code>.</li><li>To know which values are missing, <code>MINUS(values, haystack)</code> returns them; see <a class=\"ref\" href=\"/docs/sdbql/functions/minus\"><code>MINUS</code></a>.</li><li>No index serves <code>CONTAINS_ALL</code> in a <code>FILTER</code>: every document of the collection is read.</li><li>A few values are compared one by one. When <code>LENGTH(haystack) * LENGTH(values)</code> is above 64, the members of <code>haystack</code> are hashed once per call and each value is looked up, so the cost grows with the two lengths added, not multiplied.</li><li>It takes exactly two arguments: <code>CONTAINS_ALL requires 2 arguments: an array or a text, and the values to look for</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Are all the values there",
+   "text_html": "<p>Every value found, one missing, an empty list of values, and a <code>null</code> array.</p>",
+   "query": "RETURN [\n  CONTAINS_ALL([1, 2, 3], [3, 1]),\n  CONTAINS_ALL([1, 2, 3], [3, 9]),\n  CONTAINS_ALL([1, 2, 3], []),\n  CONTAINS_ALL(null, [1])\n]",
+   "bind": [],
+   "result": "[true, false, true, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Books that carry every wanted tag",
+   "text_html": "<p>Five books are tagged <code>classic</code> and two <code>empire</code>. One carries both.</p>",
+   "query": "FOR b IN books\n  FILTER CONTAINS_ALL(b.tags, @wanted)\n  SORT b.title\n  RETURN { title: b.title, tags: b.tags }",
+   "bind": [
+    {
+     "name": "wanted",
+     "value": "[\"empire\", \"classic\"]"
+    }
+   ],
+   "result": "[\n  {\"tags\": [\"classic\", \"empire\"], \"title\": \"Foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Every piece of text in a description",
+   "text_html": "<p>Pieces of text, not words: \"empires\" in the description of Sapiens holds \"empire\". Foundation mentions an empire, but no history.</p>",
+   "query": "FOR b IN books\n  FILTER CONTAINS_ALL(b.description, [\"history\", \"empire\"])\n  SORT b.title\n  RETURN b.title",
+   "bind": [],
+   "result": "[\"SPQR\", \"Sapiens\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "What counts as the same value",
+   "text_html": "<p><code>1.0</code> is <code>1</code>, but <code>\"1\"</code> is not. Arrays, objects and <code>null</code> are found by their contents, whatever the order of the keys. A value listed three times needs to be there once.</p>",
+   "query": "RETURN [\n  CONTAINS_ALL([1, 2, 3], [1.0, 3]),\n  CONTAINS_ALL([\"1\", \"2\"], [1]),\n  CONTAINS_ALL([[1, 2], { a: 1, b: 2 }, null], [{ b: 2, a: 1 }, [1, 2], null]),\n  CONTAINS_ALL([1, 2], [1, 1, 1])\n]",
+   "bind": [],
+   "result": "[true, false, true, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "In a text, only text can be looked for",
+   "text_html": "<p>Write the number as text: <code>[\"order\", \"66\"]</code>.</p>",
+   "query": "RETURN CONTAINS_ALL(\"order 66\", [\"order\", 66])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CONTAINS_ALL: in a text only texts can be looked for, not number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CONTAINS_ANY",
+   "href": "/docs/sdbql/functions/contains_any",
+   "summary": "Tells whether an array holds at least one of several values, or a text at least one of several pieces of text.",
+   "summary_html": "Tells whether an array holds at least one of several values, or a text at least one of several pieces of text."
+  },
+  {
+   "name": "CONTAINS_ARRAY",
+   "href": "/docs/sdbql/functions/contains_array",
+   "summary": "Tells whether one member of an array equals a value.",
+   "summary_html": "Tells whether one member of an array equals a value."
+  },
+  {
+   "name": "INTERSECTION",
+   "href": "/docs/sdbql/functions/intersection",
+   "summary": "Returns the values that every one of several arrays holds.",
+   "summary_html": "Returns the values that every one of several arrays holds."
+  },
+  {
+   "name": "CONTAINS",
+   "href": "/docs/sdbql/functions/contains",
+   "summary": "Tells whether a text holds another text, or an array holds a value.",
+   "summary_html": "Tells whether a text holds another text, or an array holds a value."
+  },
+  {
+   "name": "MINUS",
+   "href": "/docs/sdbql/functions/minus",
+   "summary": "Returns the values of an array that none of the other arrays hold.",
+   "summary_html": "Returns the values of an array that none of the other arrays hold."
+  }
+ ],
+ "prev": {
+  "name": "COMPACT",
+  "href": "/docs/sdbql/functions/compact"
+ },
+ "next": {
+  "name": "CONTAINS_ANY",
+  "href": "/docs/sdbql/functions/contains_any"
+ }
+}

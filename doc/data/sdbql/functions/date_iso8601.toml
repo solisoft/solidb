@@ -1,0 +1,151 @@
+name = "DATE_ISO8601"
+category = "date"
+signatures = ["DATE_ISO8601(date)", "DATE_ISO8601(year, month, day, hour?, minute?, second?, millisecond?)"]
+summary = "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+see_also = ["DATE_TIMESTAMP", "DATE_FORMAT", "DATE_PARSE", "NOW_ISO", "IS_DATESTRING"]
+
+description = '''
+Returns `date` in one fixed form: `"2024-12-06T10:00:00.000Z"`, in UTC, with milliseconds. Use it to turn a timestamp into a readable date, or to bring dates written in different ISO forms to the same text, so that they sort and compare as text.
+
+The second form builds the date from numbers: year, month and day, then the time of day in UTC, each part `0` when left out.
+
+What a date argument accepts, here and in every other date function:
+
+| Form | Example | Read as |
+|------|---------|---------|
+| A day | `"2024-12-06"` | Midnight UTC. |
+| A day and a time | `"2024-12-06T10:00"`, `"2024-12-06 10:00:00"` | That time in UTC. A space may replace the `T`; seconds are optional. |
+| With a fraction of a second | `"2024-12-06T10:00:00.123456"` | Kept to the millisecond. |
+| With an offset | `"2024-12-06T10:00:00Z"`, `"…+02:00"`, `"…+0200"`, `"…-05"` | That instant. |
+| A number, 10,000,000,000 or more | `1733479200000` | Milliseconds since 1 January 1970 UTC. |
+| A smaller number | `1733479200`, `1733479200.5` | Seconds since 1 January 1970 UTC. |
+
+Text without an offset is read as UTC. An offset is used to find the instant and is not kept: the result is always in UTC.
+'''
+
+notes = '''
+- `null` gives `null` in the one-argument form.
+- Text in any other form fails the query: `Invalid date string '06/12/2024'`. That includes `"2024-12"`, `"20241206"`, `"2024-12-6"`, an hour without minutes, and a day that does not exist such as `"2024-02-30"`. Read such text with [[DATE_PARSE]].
+- A value that is neither text nor a number fails with `Date must be a timestamp or date string`. A timestamp written as text, `"1733479200000"`, is not a date either: convert it with [[TO_NUMBER]].
+- Numbers below 10,000,000,000 in absolute value are seconds. A timestamp in milliseconds between 7 September 1969 and 26 April 1970 is therefore read as seconds; build such dates from components or from text.
+- Spaces around the text are ignored, and `t` and `z` may be in lower case.
+- A second of `60` is accepted as a leap second and written back as `:60`; its timestamp is that of the next minute.
+- Components must be whole numbers: `DATE_ISO8601(2024, "12", 6)` fails with `DATE_ISO8601: month must be an integer`. A date that does not exist fails with `DATE_ISO8601: invalid date components`: 29 February 2023, month 13, hour 24.
+- A `null` component counts as `0`, also the year: `DATE_ISO8601(null, 12, 6)` is in the year 0, not `null`.
+- Two arguments are refused: it takes one date, or three to seven components.
+- The components are always UTC. For a local time, build the text and pass it to [[DATE_LOCALTOUTC]].
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = "A date in one of the forms of the table above."
+
+[[params]]
+name = "year"
+type = "number"
+desc = "The year, as a whole number."
+
+[[params]]
+name = "month"
+type = "number"
+desc = "The month, 1 to 12."
+
+[[params]]
+name = "day"
+type = "number"
+desc = "The day of the month, 1 to 31."
+
+[[params]]
+name = "hour"
+type = "number"
+optional = true
+default = "0"
+desc = "The hour, 0 to 23."
+
+[[params]]
+name = "minute"
+type = "number"
+optional = true
+default = "0"
+desc = "The minute, 0 to 59."
+
+[[params]]
+name = "second"
+type = "number"
+optional = true
+default = "0"
+desc = "The second, 0 to 59."
+
+[[params]]
+name = "millisecond"
+type = "number"
+optional = true
+default = "0"
+desc = "The millisecond, 0 to 999."
+
+[returns]
+type = "string | null"
+desc = "The date in ISO 8601, in UTC with milliseconds. `null` when `date` is `null`."
+
+[[examples]]
+title = "A timestamp in milliseconds, in seconds, and in seconds with a fraction"
+query = '''
+RETURN [DATE_ISO8601(1733479200000), DATE_ISO8601(1733479200), DATE_ISO8601(1733479200.5)]
+'''
+result = '''
+[
+  "2024-12-06T10:00:00.000Z",
+  "2024-12-06T10:00:00.000Z",
+  "2024-12-06T10:00:00.500Z"
+]
+'''
+
+[[examples]]
+title = "When each event happened"
+text = "`events.ts` holds milliseconds."
+query = '''
+FOR e IN events
+  SORT e.ts
+  LIMIT 3
+  RETURN { event: e._key, type: e.type, at: DATE_ISO8601(e.ts) }
+'''
+result = '''
+[
+  {"at": "2024-12-06T10:00:00.000Z", "event": "e1", "type": "view"},
+  {"at": "2024-12-06T10:00:30.000Z", "event": "e7", "type": "view"},
+  {"at": "2024-12-06T10:00:45.000Z", "event": "e8", "type": "add_to_cart"}
+]
+'''
+
+[[examples]]
+title = "Different ways to write a date, brought to one"
+text = "The last two are the same instant, written with two offsets."
+query = '''
+FOR written IN ["2024-12-06", "2024-12-06 10:00", "2024-12-06T12:00:00+02:00", "2024-12-06T05:00:00.123456-0500"]
+  RETURN DATE_ISO8601(written)
+'''
+result = '''
+[
+  "2024-12-06T00:00:00.000Z",
+  "2024-12-06T10:00:00.000Z",
+  "2024-12-06T10:00:00.000Z",
+  "2024-12-06T10:00:00.123Z"
+]
+'''
+
+[[examples]]
+title = "From year, month, day and time"
+query = '''
+RETURN [DATE_ISO8601(2024, 12, 6), DATE_ISO8601(2024, 12, 6, 10, 30, 15, 250)]
+'''
+result = '''
+["2024-12-06T00:00:00.000Z", "2024-12-06T10:30:15.250Z"]
+'''
+
+[[examples]]
+title = "Text that is not ISO 8601"
+query = '''
+RETURN DATE_ISO8601("06/12/2024")
+'''
+error = "Query execution error: Invalid date string '06/12/2024'"

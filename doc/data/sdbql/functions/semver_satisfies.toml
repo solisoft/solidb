@@ -1,0 +1,124 @@
+name = "SEMVER_SATISFIES"
+category = "validation"
+signature = "SEMVER_SATISFIES(version, range)"
+summary = "Tells whether a semantic version falls inside a range written the way npm writes them."
+since = "3.3.0"
+see_also = ["SEMVER_COMPARE", "CIDR_CONTAINS", "REGEX_TEST"]
+
+description = '''
+Returns `true` when `version` is inside `range`, and `false` when it is outside or is not a full `MAJOR.MINOR.PATCH` version. The range uses the notation of npm's `package.json`:
+
+| Range | Versions it holds |
+|-------|-------------------|
+| `1.2.3`, `=1.2.3` | That version only. |
+| `>=1.2.0`, `>1.2.0`, `<2.0.0`, `<=2.0.0` | Versions on that side of the bound. A space after the operator is allowed. |
+| `>=1.2.0 <2.0.0` | Several comparators separated by spaces: all must hold. |
+| `^1.2.3` | From 1.2.3 up to, not including, the next change of the first non-zero part: `<2.0.0`. `^0.2.3` stops before 0.3.0, `^0.0.3` holds 0.0.3 only. |
+| `~1.2.3` | Patch releases: from 1.2.3 up to, not including, 1.3.0. `~1` is any 1.x. `~>` is read the same way. |
+| `1.x`, `1.2.*`, `1`, `1.2` | Any version starting with the parts given. `*` and the empty range hold every version. |
+| `1.2.3 - 2.3.4` | From the first to the second, both included. A partial end is covered whole: `1.2.3 - 2.3` goes up to, not including, 2.4.0. |
+| `^1.2.0 \|\| >=3.0.0` | Either side of `\|\|`. |
+
+A pre-release is held to a stricter rule, the one npm applies. `1.3.0-beta` is not in `^1.2.0`, and not even in `*`: a version with a pre-release tag matches only when the range has a comparator on the same `MAJOR.MINOR.PATCH` that carries a pre-release itself, as in `>=1.3.0-beta.1 <2.0.0`. A range written for releases never lets a pre-release in by accident.
+
+The two arguments are not treated alike. A `version` that cannot be read satisfies nothing and gives `false`. A `range` that cannot be read fails the query. To compare two versions with each other, use [[SEMVER_COMPARE]].
+'''
+
+notes = '''
+- `null` for `version` gives `null`. A number, a boolean, or text that is not a full version (`"1.4"`, `"dev"`) gives `false`.
+- `version` is read as [[SEMVER_COMPARE]] reads it: a leading `v` or `=` is accepted, build metadata after `+` is ignored.
+- `range` must be text: `null` or a number fails with `SEMVER_SATISFIES: the range is text, like "^1.2.0"`.
+- Not understood, and reported as `… is not a version range`: commas between comparators (`>=1.4.2,<2`), `!=`, and tags such as `latest`.
+- The range is read only when `version` is a version, and its alternatives are read from the left until one holds. A mistake in a later alternative, as in `"1.4.2 || oops"`, goes unnoticed for the rows that match an earlier one and fails the query on the first row that does not.
+- It takes exactly two arguments; otherwise the query fails with `SEMVER_SATISFIES requires 2 arguments: version, range`.
+'''
+
+[[params]]
+name = "version"
+type = "string"
+desc = "A full version, such as `\"1.4.2\"` or `\"v2.0.0-rc.1\"`."
+
+[[params]]
+name = "range"
+type = "string"
+desc = "The range, in npm notation: `\"^1.2.0\"`, `\">=1.0.0 <2.0.0\"`, `\"1.x || 3.x\"`."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when the version is in the range, `false` when it is not or is not a version, `null` when `version` is `null`."
+
+[[examples]]
+title = "Is 1.4.2 compatible with ^1.2.0"
+query = '''
+RETURN SEMVER_SATISFIES("1.4.2", "^1.2.0")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Devices running a version that is no longer supported"
+text = "The supported range arrives as a bind variable, the rows are written in the query. The beta is returned too: a pre-release does not satisfy a range written for releases. So is `dev`, which is not a version."
+query = '''
+LET devices = [
+  { id: "kiosk-lyon", app: "2.4.1" },
+  { id: "kiosk-paris", app: "2.10.0" },
+  { id: "till-berlin", app: "1.9.3" },
+  { id: "till-madrid", app: "2.5.0-beta.2" },
+  { id: "till-test", app: "dev" }
+]
+FOR d IN devices
+  FILTER NOT SEMVER_SATISFIES(d.app, @supported)
+  RETURN d
+'''
+bind = '{"supported": "^2.4.0"}'
+result = '''
+[
+  {"app": "1.9.3", "id": "till-berlin"},
+  {"app": "2.5.0-beta.2", "id": "till-madrid"},
+  {"app": "dev", "id": "till-test"}
+]
+'''
+
+[[examples]]
+title = "Which dependencies accept version 1.3.5"
+query = '''
+LET wanted = [
+  { by: "checkout", range: "^1.3.0" },
+  { by: "search", range: "~1.2.0" },
+  { by: "reports", range: "<1.3.0 || >=2.0.0" },
+  { by: "admin", range: "1.x" }
+]
+FOR w IN wanted
+  RETURN { by: w.by, range: w.range, accepts: SEMVER_SATISFIES("1.3.5", w.range) }
+'''
+result = '''
+[
+  {"accepts": true, "by": "checkout", "range": "^1.3.0"},
+  {"accepts": false, "by": "search", "range": "~1.2.0"},
+  {"accepts": false, "by": "reports", "range": "<1.3.0 || >=2.0.0"},
+  {"accepts": true, "by": "admin", "range": "1.x"}
+]
+'''
+
+[[examples]]
+title = "Pre-releases need a range that names one"
+query = '''
+RETURN {
+  in_caret_range: SEMVER_SATISFIES("1.3.0-beta.2", "^1.2.0"),
+  in_any: SEMVER_SATISFIES("1.3.0-beta.2", "*"),
+  named: SEMVER_SATISFIES("1.3.0-beta.2", ">=1.3.0-beta.1 <2.0.0"),
+  release: SEMVER_SATISFIES("1.3.0", "^1.2.0")
+}
+'''
+result = '''
+{"in_any": false, "in_caret_range": false, "named": true, "release": true}
+'''
+
+[[examples]]
+title = "A range that cannot be read"
+text = "npm tags are not ranges."
+query = '''
+RETURN SEMVER_SATISFIES("1.4.2", "latest")
+'''
+error = "Query execution error: SEMVER_SATISFIES: 'latest' is not a version range (latest)"

@@ -1,0 +1,125 @@
+name = "DATE_ROUND"
+category = "date"
+signatures = ["DATE_ROUND(date, amount, unit)", "DATE_ROUND(date, unit, timezone?)"]
+summary = "Rounds a date down to a multiple of a unit, such as 15 minutes or 6 hours."
+see_also = ["DATE_TRUNC", "TIME_BUCKET", "DATE_END_OF", "DATE_SERIES"]
+
+description = '''
+Returns the start of the bucket of `amount` units that holds `date`. Despite its name it never rounds up: 12:44 rounded to 15 minutes is 12:30, not 12:45. Every date of the same bucket gives the same value, so it serves as a group key in [[collect]].
+
+Buckets are counted from 1 January 1970, 00:00 UTC. Sizes that divide an hour or a day line up with the clock, as you would expect. Buckets of several days do not follow weeks or months: they are multiples of that many days since 1970.
+
+| Unit | Accepted spellings |
+|------|--------------------|
+| day | `"d"`, `"day"`, `"days"` |
+| hour | `"h"`, `"hour"`, `"hours"` |
+| minute | `"i"`, `"minute"`, `"minutes"` |
+| second | `"s"`, `"second"`, `"seconds"` |
+| millisecond | `"f"`, `"ms"`, `"millisecond"`, `"milliseconds"` |
+
+With a unit in second place and no `amount`, `DATE_ROUND(date, unit, timezone?)` is [[DATE_TRUNC]] under another name: it accepts years, months and weeks, and a time zone.
+'''
+
+notes = '''
+- `null` for `date` gives `null`.
+- `amount` must be a whole number above zero, stored as an integer: `0`, `-1` and `1.5` fail with `DATE_ROUND: amount must be a positive integer`, and so does the float `15.0`, which is what [[ROUND]] and [[FLOOR]] return.
+- Weeks, months and years are refused when an `amount` is given: `DATE_ROUND: unit must be one of d, h, i, s, f`. Use [[DATE_TRUNC]] for one week, month or year, and [[TIME_BUCKET]] for several.
+- The form with an `amount` takes no time zone: a day is a UTC day. [[TIME_BUCKET]] buckets on a local clock.
+- An `amount` written as text is taken for a unit: `DATE_ROUND(date, "15", "minute")` fails with `DATE_ROUND: unknown unit '15' (y, m, w, d, h, i, s, f)`.
+- A date that cannot be read fails the query: `Invalid date string 'nope'`.
+- A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.
+- The result is always text, in UTC with milliseconds, also when `date` is a number. [[TIME_BUCKET]] returns a number for a number.
+'''
+
+[[params]]
+name = "date"
+type = "string | number"
+desc = 'An ISO 8601 date (`"2024-03-10"`, `"2024-03-10T08:00:00Z"`) or a Unix timestamp in milliseconds.'
+
+[[params]]
+name = "amount"
+type = "number"
+desc = "The size of a bucket, in units. A whole number above zero."
+
+[[params]]
+name = "unit"
+type = "string"
+desc = "With an `amount`, one of the units in the table above. Without, any unit of [[DATE_TRUNC]]."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = 'Only without an `amount`: an IANA time zone name, such as `"Europe/Paris"`, as for [[DATE_TRUNC]].'
+
+[returns]
+type = "string | null"
+desc = "The start of the bucket in ISO 8601, in UTC with milliseconds. `null` when `date` is `null`."
+
+[[examples]]
+title = "Down to the quarter of an hour"
+text = "Both times fall in the bucket that starts at 12:30; the second is closer to 12:45 but is not rounded up."
+query = '''
+RETURN [
+  DATE_ROUND("2024-11-21T12:34:56Z", 15, "minute"),
+  DATE_ROUND("2024-11-21T12:44:56Z", 15, "minute")
+]
+'''
+result = '''
+["2024-11-21T12:30:00.000Z", "2024-11-21T12:30:00.000Z"]
+'''
+
+[[examples]]
+title = "Events per five minutes"
+text = "`events.ts` is a number of milliseconds; the bucket comes back as a date."
+query = '''
+FOR e IN events
+  COLLECT slot = DATE_ROUND(e.ts, 5, "minute") WITH COUNT INTO n
+  RETURN { slot, events: n }
+'''
+result = '''
+[
+  {"events": 6, "slot": "2024-12-06T10:00:00.000Z"},
+  {"events": 1, "slot": "2024-12-06T10:05:00.000Z"},
+  {"events": 1, "slot": "2024-12-06T11:05:00.000Z"},
+  {"events": 2, "slot": "2024-12-06T12:00:00.000Z"}
+]
+'''
+
+[[examples]]
+title = "Buckets of five days start from 1970, not from the month"
+query = '''
+RETURN [
+  DATE_ROUND("2024-11-21T12:34:56Z", 5, "day"),
+  DATE_ROUND("2024-11-23T00:00:00Z", 5, "day")
+]
+'''
+result = '''
+["2024-11-18T00:00:00.000Z", "2024-11-23T00:00:00.000Z"]
+'''
+
+[[examples]]
+title = "With a unit alone, it is DATE_TRUNC"
+query = '''
+LET d = "2024-11-21T23:30:00Z"
+RETURN {
+  round_month: DATE_ROUND(d, "month"),
+  trunc_month: DATE_TRUNC(d, "month"),
+  round_day_paris: DATE_ROUND(d, "day", "Europe/Paris")
+}
+'''
+result = '''
+{
+  "round_day_paris": "2024-11-21T23:00:00.000Z",
+  "round_month": "2024-11-01T00:00:00.000Z",
+  "trunc_month": "2024-11-01T00:00:00.000Z"
+}
+'''
+
+[[examples]]
+title = "Several weeks are refused"
+query = '''
+RETURN DATE_ROUND("2024-11-21T12:34:56Z", 2, "week")
+'''
+error = "Query execution error: DATE_ROUND: unit must be one of d, h, i, s, f"

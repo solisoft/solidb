@@ -1,0 +1,74 @@
+name = "EXTRACT"
+category = "graph"
+signature = "EXTRACT(text, schema)"
+summary = "Asks the configured LLM to read a text and return the fields a schema describes, as an object; null when no LLM answers."
+since = "1.0.0"
+see_also = ["EMBED", "CITE", "GROUNDED", "REGEX_EXTRACT", "JSON_PARSE"]
+
+description = '''
+Sends `text` and `schema` to the chat model of the default provider with the instruction to return a JSON object matching the schema, parses the answer and returns it. `schema` is shown to the model as JSON, so its form is up to you: `{customer: "string", copies: "number"}` reads well. Code fences around the answer are stripped before parsing.
+
+The provider is the `NL_DEFAULT_PROVIDER` setting, else `anthropic`; its key and model come from the `_env` collection of the current database, then of `_system`, then from the server's environment (`ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL`, `OPENAI_API_KEY` and `OPENAI_MODEL`, `GEMINI_API_KEY`, or `OLLAMA_URL` and `OLLAMA_MODEL`). Unlike [[EMBED]], `EXTRACT` takes no options: the provider cannot be chosen per call.
+
+`EXTRACT` never fails for want of a model: with no provider configured, an unreachable one, or an answer that is not JSON, it returns `null`. Test for `null` before using the result. Nothing checks that the answer matches `schema`. For values a pattern can find, [[REGEX_EXTRACT]] is exact and local. See [Graph RAG](/docs/graph-rag) for the LLM settings.
+'''
+
+notes = '''
+- Exactly two arguments: anything else fails with `EXTRACT requires text, schema`.
+- A `text` that is not a string is sent as an empty text; `schema` may be any value.
+- The answer can be any JSON value the model returns, an array or a number as well as an object.
+- Every call is a round trip to the provider; inside a [[for]] loop, one per row. The query cache never keeps a query that calls `EXTRACT`.
+- `EXTRACT` here is not SQL's `EXTRACT(YEAR FROM date)`: for parts of a date, see [[DATE_YEAR]] and its neighbours.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to read."
+
+[[params]]
+name = "schema"
+type = "any"
+desc = "A description of the fields to return, usually an object of field names and types. Passed to the model as JSON."
+
+[returns]
+type = "any | null"
+desc = "The parsed answer of the model, usually an object. `null` when no provider is configured, the call fails or the answer is not JSON."
+
+[[examples]]
+title = "Without a provider configured"
+text = "The docs server has no LLM: the call returns `null` instead of failing."
+query = '''
+RETURN EXTRACT("Ada ordered 3 copies of Dune, to be shipped to Lyon.", { customer: "string", copies: "number", title: "string", city: "string" })
+'''
+result = '''
+null
+'''
+
+[[examples]]
+title = "With a provider"
+text = "With `ANTHROPIC_API_KEY` in `_env`. A model answers in its own words: the exact values can differ from one model to another."
+query = '''
+RETURN EXTRACT("Ada ordered 3 copies of Dune, to be shipped to Lyon.", { customer: "string", copies: "number", title: "string", city: "string" })
+'''
+not_run = "needs an LLM provider, which the docs server does not have"
+result = '''
+{"city": "Lyon", "copies": 3, "customer": "Ada", "title": "Dune"}
+'''
+
+[[examples]]
+title = "Fall back when the model does not answer"
+query = '''
+LET found = EXTRACT("Ben wants Foundation", { customer: "string", title: "string" })
+RETURN found == null ? { customer: null, title: null, extracted: false } : MERGE(found, { extracted: true })
+'''
+result = '''
+{"customer": null, "extracted": false, "title": null}
+'''
+
+[[examples]]
+title = "One argument"
+query = '''
+RETURN EXTRACT("Ada ordered 3 copies of Dune.")
+'''
+error = "Query execution error: EXTRACT requires text, schema"

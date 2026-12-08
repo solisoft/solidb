@@ -1,0 +1,128 @@
+{
+ "name": "CREATE_VIEW",
+ "slug": "create_view",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Creates or replaces a search view: a second name under which FOR reads a collection.",
+ "summary_html": "Creates or replaces a search view: a second name under which FOR reads a collection.",
+ "signatures": [
+  {
+   "text": "CREATE_VIEW(name, spec)",
+   "html": "<span class=\"sg-fn\">CREATE_VIEW</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"name\">name</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"spec\">spec</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "name",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the view."
+  },
+  {
+   "name": "spec",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "<code>collection</code>: the collection the view reads (required). <code>fields</code> and <code>analyzer</code>: stored with the view, not used."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "The definition recorded: <code>{name, type, collection, fields, analyzer}</code>."
+ },
+ "description_html": "<p>Records a search view called <code>name</code> in the database's <code>_views</code> collection and returns its definition, <code>{name, type: \"search\", collection, fields, analyzer}</code>. From then on, <code>FOR d IN name</code> reads the documents of <code>spec.collection</code>, as if the loop named that collection.</p>\n<p>A search view is an alias, nothing more. It stores no documents and builds no index, and <code>fields</code> and <code>analyzer</code> are kept in the definition but used by nothing: the view neither filters nor projects. Only a <a href=\"/docs/sdbql/for\">FOR</a> loop resolves the name; <a class=\"ref\" href=\"/docs/sdbql/functions/fulltext\"><code>FULLTEXT</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/collection_count\"><code>COLLECTION_COUNT</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a> and the HTTP API do not know it, and fail as for an unknown collection, with the bare name as the message. A collection of the same name wins over the view.</p>\n<p>Calling <code>CREATE_VIEW</code> again with the same name replaces the search view. A materialized view (<code>CREATE MATERIALIZED VIEW</code>, see <a href=\"/docs/views\">Views</a>) lives in the same <code>_views</code> collection, so the two kinds of view cannot share a name. Remove a search view with <a class=\"ref\" href=\"/docs/sdbql/functions/drop_view\"><code>DROP_VIEW</code></a>.</p>",
+ "notes_html": "<ul><li>The call writes: it needs write permission on the database, a query that contains it counts as a write, and it cannot be called through <a class=\"ref\" href=\"/docs/sdbql/functions/apply\"><code>APPLY</code></a> or <code>CALL</code> (<code>APPLY/CALL cannot invoke CREATE_VIEW, which changes server state; call it directly</code>).</li><li><code>spec.collection</code> is not checked when the view is created: a view on a collection that does not exist is accepted, and a loop over it fails then.</li><li><code>name</code> must be a string (<code>CREATE_VIEW: name must be a string</code>), <code>spec</code> an object (<code>CREATE_VIEW: spec must be an object</code>) with a <code>collection</code> (<code>CREATE_VIEW: collection is required</code>).</li><li>The name of a materialized view is refused with <code>CREATE_VIEW: 'name' is already a materialized view</code>, rather than replacing it.</li><li><code>fields</code> defaults to <code>[]</code> and <code>analyzer</code> to <code>\"identity\"</code>. Both are returned as given, whatever their type.</li><li>An ArangoSearch view indexes its collections for <code>SEARCH</code>; this view does not. The <a href=\"/docs/sdbql/search\">SEARCH</a> clause works on any loop, through the view or not.</li></ul>",
+ "examples": [
+  {
+   "title": "Create a view on the books",
+   "text_html": "",
+   "query": "RETURN CREATE_VIEW(\"catalogue\", { collection: \"books\", fields: [\"title\", \"description\"] })",
+   "bind": [],
+   "result": "{\n  \"analyzer\": \"identity\",\n  \"collection\": \"books\",\n  \"fields\": [\"title\", \"description\"],\n  \"name\": \"catalogue\",\n  \"type\": \"search\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Read the collection through the view",
+   "text_html": "<p>The loop names the view; the documents come from <code>books</code>.</p>",
+   "query": "FOR b IN catalogue\n  FILTER b.genre == \"fantasy\"\n  SORT b.title\n  RETURN b.title",
+   "bind": [],
+   "result": "[\"A Wizard of Earthsea\", \"The Hobbit\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Only a loop knows the name",
+   "text_html": "<p>Functions that take a collection name do not resolve views.</p>",
+   "query": "RETURN COLLECTION_COUNT(\"catalogue\")",
+   "bind": [],
+   "result": "",
+   "error": "catalogue",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Drop it again",
+   "text_html": "",
+   "query": "RETURN DROP_VIEW(\"catalogue\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A spec without a collection",
+   "text_html": "",
+   "query": "RETURN CREATE_VIEW(\"catalogue\", { fields: [\"title\"] })",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CREATE_VIEW: collection is required",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DROP_VIEW",
+   "href": "/docs/sdbql/functions/drop_view",
+   "summary": "Removes a search view created with CREATE_VIEW and returns true.",
+   "summary_html": "Removes a search view created with CREATE_VIEW and returns true."
+  },
+  {
+   "name": "FULLTEXT",
+   "href": "/docs/sdbql/functions/fulltext",
+   "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first."
+  },
+  {
+   "name": "COLLECTION_COUNT",
+   "href": "/docs/sdbql/functions/collection_count",
+   "summary": "Returns the number of documents in a collection, from its stored count, without reading them.",
+   "summary_html": "Returns the number of documents in a collection, from its stored count, without reading them."
+  }
+ ],
+ "prev": {
+  "name": "COLLECTION_COUNT",
+  "href": "/docs/sdbql/functions/collection_count"
+ },
+ "next": {
+  "name": "CURRENT_DATABASE",
+  "href": "/docs/sdbql/functions/current_database"
+ }
+}

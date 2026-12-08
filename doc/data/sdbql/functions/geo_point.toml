@@ -1,0 +1,81 @@
+name = "GEO_POINT"
+category = "geo"
+signature = "GEO_POINT(lat, lon)"
+summary = "Builds a GeoJSON Point from a latitude and a longitude."
+see_also = ["GEO_DISTANCE", "GEO_CONTAINS", "GEO_MULTIPOINT", "GEO_POLYGON"]
+
+description = '''
+Returns `{type: "Point", coordinates: [lon, lat]}`. The arguments go **latitude first**, as in [[DISTANCE]]; the result stores them longitude first, as GeoJSON requires. That is the one place the order turns around.
+
+Every `GEO_*` function accepts the result as a point, and so does [[NEAR]] as its centre. Use it to store a location in GeoJSON, or to write a point in a query without remembering which way a bare pair goes.
+'''
+
+notes = '''
+- `GEO_POINT` does **not** check ranges: `GEO_POINT(200, 500)` returns a point with latitude 200. The functions that read it later answer `null` (a distance) or `false` (a containment test) for it.
+- `null` or a string for either argument fails the query (`GEO_POINT: lat must be a number`) rather than giving `null`, unlike the other geo functions.
+- It takes exactly two numbers; an array (`GEO_POINT([2.35, 48.85])`) is refused.
+- AQL's `GEO_POINT` takes `(longitude, latitude)`, the other way round. A query ported from AQL builds a point on the other side of the planet, with no error.
+'''
+
+[[params]]
+name = "lat"
+type = "number"
+desc = "Latitude, in decimal degrees."
+
+[[params]]
+name = "lon"
+type = "number"
+desc = "Longitude, in decimal degrees."
+
+[returns]
+type = "object"
+desc = "A GeoJSON Point, `{type: \"Point\", coordinates: [lon, lat]}`."
+
+[[examples]]
+title = "A point for Paris"
+text = "Latitude in, longitude first out."
+query = '''
+RETURN GEO_POINT(48.8566, 2.3522)
+'''
+result = '''
+{"coordinates": [2.3522, 48.8566], "type": "Point"}
+'''
+
+[[examples]]
+title = "Each store's location as GeoJSON"
+query = '''
+FOR s IN stores
+  SORT s.name
+  LIMIT 2
+  RETURN { store: s.name, point: GEO_POINT(s.location.lat, s.location.lon) }
+'''
+result = '''
+[
+  {
+    "point": {"coordinates": [13.405, 52.5245], "type": "Point"},
+    "store": "Berlin Mitte"
+  },
+  {
+    "point": {"coordinates": [4.832, 45.7578], "type": "Point"},
+    "store": "Lyon Bellecour"
+  }
+]
+'''
+
+[[examples]]
+title = "Out of range is not checked"
+text = "The point is built; a distance from it is `null`."
+query = '''
+LET p = GEO_POINT(200, 500)
+RETURN { p, km: GEO_DISTANCE(p, [2.3522, 48.8566]) }
+'''
+result = '''
+{"km": null, "p": {"coordinates": [500.0, 200.0], "type": "Point"}}
+'''
+
+[[examples]]
+title = "A missing coordinate is an error"
+query = '''
+RETURN GEO_POINT(null, 2.3522)
+'''
+error = "Query execution error: GEO_POINT: lat must be a number"

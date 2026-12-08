@@ -1,0 +1,149 @@
+{
+ "name": "SUBSTRING",
+ "slug": "substring",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the part of a text that starts at a position and runs for a given number of characters.",
+ "summary_html": "Returns the part of a text that starts at a position and runs for a given number of characters.",
+ "signatures": [
+  {
+   "text": "SUBSTRING(text, start, length?)",
+   "html": "<span class=\"sg-fn\">SUBSTRING</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"start\">start</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"length\">length</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "SUBSTR"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to take a part of."
+  },
+  {
+   "name": "start",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The position of the first character to keep, counted from 0. Negative to count from the end."
+  },
+  {
+   "name": "length",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "How many characters to keep. Without it, everything up to the end of the text."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The part of the text, empty when the range holds nothing. <code>null</code> when <code>text</code> or <code>start</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the part of <code>text</code> that begins at position <code>start</code> and is <code>length</code> characters long. Without <code>length</code>, the part runs to the end of the text. Positions start at 0: the first character is at position 0.</p>\n<p>A negative <code>start</code> counts from the end: <code>-1</code> is the last character, <code>-5</code> the fifth from the end. A part that reaches past the end of the text stops there, and a <code>start</code> past the end gives an empty string. Neither is an error.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/left\"><code>LEFT</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/right\"><code>RIGHT</code></a> are shorter to write for the start or the end of a text. Positions count characters; when your offsets count bytes, use <a class=\"ref\" href=\"/docs/sdbql/functions/substring_bytes\"><code>SUBSTRING_BYTES</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> or <code>start</code> gives <code>null</code>. A <code>null</code> <code>length</code> is the same as no <code>length</code>.</li><li>Positions start at 0, as in AQL and JavaScript. SQL counts from 1: SQL's <code>SUBSTRING('hello', 2, 3)</code> is <code>SUBSTRING(\"hello\", 1, 3)</code> here.</li><li>The third argument is a length, not an end position.</li><li>A <code>length</code> of <code>0</code> or less gives an empty string.</li><li>A negative <code>start</code> that reaches back past the first character begins at the first character: <code>SUBSTRING(\"hello\", -10, 2)</code> is <code>\"he\"</code>.</li><li>A fraction is cut to its whole part. A <code>start</code> or <code>length</code> that is not a number reads as <code>0</code>.</li><li><code>text</code> must be a string: a number fails with <code>SUBSTRING: argument 1 must be a string</code>. Convert it first with <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "From a position to the end, or for a given length",
+   "text_html": "",
+   "query": "RETURN [SUBSTRING(\"hello world\", 6), SUBSTRING(\"hello world\", 0, 5)]",
+   "bind": [],
+   "result": "[\"world\", \"hello\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The time of day of each order",
+   "text_html": "<p>In an ISO 8601 date the time starts at position 11. Hours and minutes are the next five characters.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 3\n  RETURN { order: o._key, time: SUBSTRING(o.placed_at, 11, 5) }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o1\", \"time\": \"10:12\"},\n  {\"order\": \"o3\", \"time\": \"09:03\"},\n  {\"order\": \"o4\", \"time\": \"19:25\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Count from the end",
+   "text_html": "",
+   "query": "RETURN [SUBSTRING(\"hello world\", -5), SUBSTRING(\"hello world\", -5, 3)]",
+   "bind": [],
+   "result": "[\"world\", \"wor\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Past the end of the text, and null",
+   "text_html": "<p>A start past the end, a length that is too long, a negative start that is too far back, a length of zero, a missing text.</p>",
+   "query": "RETURN [\n  SUBSTRING(\"hello\", 10),\n  SUBSTRING(\"hello\", 2, 100),\n  SUBSTRING(\"hello\", -10, 2),\n  SUBSTRING(\"hello\", 2, 0),\n  SUBSTRING(null, 2)\n]",
+   "bind": [],
+   "result": "[\"\", \"llo\", \"he\", \"\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Characters, not bytes",
+   "text_html": "<p>Each accented letter is one position for <code>SUBSTRING</code> and two for <a class=\"ref\" href=\"/docs/sdbql/functions/substring_bytes\"><code>SUBSTRING_BYTES</code></a>, so the same numbers give different parts.</p>",
+   "query": "RETURN [SUBSTRING(\"Chloé Lefèvre\", 4, 5), SUBSTRING_BYTES(\"Chloé Lefèvre\", 4, 5)]",
+   "bind": [],
+   "result": "[\"é Lef\", \"é Le\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LEFT",
+   "href": "/docs/sdbql/functions/left",
+   "summary": "Returns the first length characters of a text.",
+   "summary_html": "Returns the first <code>length</code> characters of a text."
+  },
+  {
+   "name": "RIGHT",
+   "href": "/docs/sdbql/functions/right",
+   "summary": "Returns the last length characters of a text.",
+   "summary_html": "Returns the last <code>length</code> characters of a text."
+  },
+  {
+   "name": "SUBSTRING_BYTES",
+   "href": "/docs/sdbql/functions/substring_bytes",
+   "summary": "Returns the part of a text between two byte offsets of its UTF-8 encoding.",
+   "summary_html": "Returns the part of a text between two byte offsets of its UTF-8 encoding."
+  },
+  {
+   "name": "SPLIT_PART",
+   "href": "/docs/sdbql/functions/split_part",
+   "summary": "Returns the n-th part of text cut at a separator, counting from 1.",
+   "summary_html": "Returns the n-th part of text cut at a separator, counting from 1."
+  },
+  {
+   "name": "FIND_FIRST",
+   "href": "/docs/sdbql/functions/find_first",
+   "summary": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test.",
+   "summary_html": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test."
+  }
+ ],
+ "prev": {
+  "name": "SUBSTITUTE",
+  "href": "/docs/sdbql/functions/substitute"
+ },
+ "next": {
+  "name": "SUBSTRING_BYTES",
+  "href": "/docs/sdbql/functions/substring_bytes"
+ }
+}

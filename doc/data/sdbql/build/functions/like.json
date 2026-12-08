@@ -1,0 +1,156 @@
+{
+ "name": "LIKE",
+ "slug": "like",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Tests a text against an SQL pattern, where % is any run of characters and _ any one character.",
+ "summary_html": "Tests a text against an SQL pattern, where <code>%</code> is any run of characters and <code>_</code> any one character.",
+ "signatures": [
+  {
+   "text": "LIKE(text, pattern, caseInsensitive?)",
+   "html": "<span class=\"sg-fn\">LIKE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"pattern\">pattern</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"caseInsensitive\">caseInsensitive</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test. Anything that is not a string is read as its text."
+  },
+  {
+   "name": "pattern",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The pattern: <code>%</code> for any run of characters, <code>_</code> for one character, <code>\\%</code>, <code>\\_</code> and <code>\\\\</code> for the literal characters."
+  },
+  {
+   "name": "caseInsensitive",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to ignore the difference between upper and lower case."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> when the whole text matches. <code>null</code> when <code>text</code> or <code>pattern</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when the whole of <code>text</code> matches <code>pattern</code>. In the pattern, <code>%</code> stands for any run of characters, an empty one included, and <code>_</code> for exactly one character; every other character stands for itself. Pass <code>true</code> as third argument to ignore case.</p>\n<p>The pattern covers the text from its first character to its last: <code>LIKE(\"hello\", \"hel\")</code> is <code>false</code>, <code>LIKE(\"hello\", \"hel%\")</code> is <code>true</code>. To match a real <code>%</code> or <code>_</code>, put a backslash before it. Inside a query string the backslash itself is doubled, as in <code>\"50\\\\%\"</code>.</p>\n<p>This is the function form of the <code>LIKE</code> operator (see <a href=\"/docs/sdbql/operators\">Operators</a>). It differs from <code>text LIKE pattern</code> in three ways: it can ignore case, it answers <code>null</code> rather than <code>false</code> when <code>text</code> is <code>null</code>, and it reads a number or any other value as its text where the operator answers <code>false</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> or <code>pattern</code> gives <code>null</code>. A <a href=\"/docs/sdbql/filter\">FILTER</a> drops such a row, but <code>NOT LIKE(…)</code> keeps it: <code>NOT null</code> is <code>true</code>.</li><li>A <code>text</code> that is not a string is turned into text first: <code>LIKE(1965, \"19_5\")</code> is <code>true</code>. A <code>pattern</code> that is not a string fails with <code>LIKE: argument 2 must be a string</code>.</li><li><code>caseInsensitive</code> counts only as the boolean <code>true</code>. <code>1</code> or <code>\"true\"</code> are read as <code>false</code>.</li><li><code>%</code> and <code>_</code> match line breaks too.</li><li>There are no character classes: <code>[abc]</code> in a pattern is those five characters. For classes, alternatives or repetition, use <a class=\"ref\" href=\"/docs/sdbql/functions/regex_test\"><code>REGEX_TEST</code></a>.</li><li>Ignoring case compares character by character: <code>\"straße\"</code> does not match <code>\"STRASSE\"</code>. Accents always count; pass both sides through <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> to ignore them.</li><li>In a <a href=\"/docs/sdbql/filter\">FILTER</a>, <code>LIKE(doc.field, \"%term%\")</code> reads a <a href=\"/docs/indexes\">trigram index</a> on the field when the pattern holds at least three literal characters in a row, with or without <code>caseInsensitive</code>. Without that index every document is read. The function form does not use a regular index for a prefix; <code>doc.field LIKE \"abc%\"</code> and <a class=\"ref\" href=\"/docs/sdbql/functions/starts_with\"><code>STARTS_WITH</code></a> do.</li><li>A pattern is compiled once and kept in a cache shared by all queries. A very long pattern, around a thousand characters, fails with <code>Regex pattern too long</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The two wildcards, and the case",
+   "text_html": "",
+   "query": "RETURN [\n  LIKE(\"hello\", \"h%o\"),\n  LIKE(\"hello\", \"h_llo\"),\n  LIKE(\"hello\", \"hel\"),\n  LIKE(\"Hello\", \"h%\"),\n  LIKE(\"Hello\", \"h%\", true)\n]",
+   "bind": [],
+   "result": "[true, true, false, false, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A search box on book titles",
+   "text_html": "<p>The term comes from the user, wrapped in <code>%</code> to be found anywhere, in any case.</p>",
+   "query": "FOR b IN books\n  FILTER LIKE(b.title, CONCAT(\"%\", @term, \"%\"), true)\n  SORT b.title\n  RETURN b.title",
+   "bind": [
+    {
+     "name": "term",
+     "value": "\"se\""
+    }
+   ],
+   "result": "[\"A Wizard of Earthsea\", \"The Selfish Gene\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A literal percent sign or underscore",
+   "text_html": "<p>The backslash is written twice in the query string. <code>\"50\\\\%\"</code> matches the text <code>50%</code> and nothing longer.</p>",
+   "query": "RETURN [LIKE(\"50%\", \"50\\\\%\"), LIKE(\"500\", \"50\\\\%\"), LIKE(\"a_b\", \"a\\\\_b\"), LIKE(\"axb\", \"a\\\\_b\")]",
+   "bind": [],
+   "result": "[true, false, true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The function and the operator on a missing value",
+   "text_html": "<p>Farid has no email. The function answers <code>null</code> for him; the operator answers <code>false</code>.</p>",
+   "query": "FOR c IN customers\n  FILTER c.country == \"FR\"\n  SORT c._key\n  RETURN { name: c.name, fn: LIKE(c.email, \"%.com\"), op: c.email LIKE \"%.com\" }",
+   "bind": [],
+   "result": "[\n  {\"fn\": true, \"name\": \"Ada Morel\", \"op\": true},\n  {\"fn\": true, \"name\": \"Chloé Lefèvre\", \"op\": true},\n  {\"fn\": null, \"name\": \"Farid Haddad\", \"op\": false}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A number is read as its text",
+   "text_html": "<p>Books published in a year that reads 19, any digit, 5.</p>",
+   "query": "FOR b IN books\n  FILTER LIKE(b.year, \"19_5\")\n  RETURN { title: b.title, year: b.year }",
+   "bind": [],
+   "result": "[\n  {\"title\": \"Dune\", \"year\": 1965}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "STARTS_WITH",
+   "href": "/docs/sdbql/functions/starts_with",
+   "summary": "Tells whether a text begins with a given prefix.",
+   "summary_html": "Tells whether a text begins with a given prefix."
+  },
+  {
+   "name": "CONTAINS",
+   "href": "/docs/sdbql/functions/contains",
+   "summary": "Tells whether a text holds another text, or an array holds a value.",
+   "summary_html": "Tells whether a text holds another text, or an array holds a value."
+  },
+  {
+   "name": "REGEX_TEST",
+   "href": "/docs/sdbql/functions/regex_test",
+   "summary": "Tells whether a regular expression matches somewhere in a text.",
+   "summary_html": "Tells whether a regular expression matches somewhere in a text."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  },
+  {
+   "name": "FUZZY_MATCH",
+   "href": "/docs/sdbql/functions/fuzzy_match",
+   "summary": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise.",
+   "summary_html": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise."
+  }
+ ],
+ "prev": {
+  "name": "LEFT",
+  "href": "/docs/sdbql/functions/left"
+ },
+ "next": {
+  "name": "LOWER",
+  "href": "/docs/sdbql/functions/lower"
+ }
+}

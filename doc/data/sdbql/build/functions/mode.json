@@ -1,0 +1,131 @@
+{
+ "name": "MODE",
+ "slug": "mode",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Returns the value that occurs most often in an array.",
+ "summary_html": "Returns the value that occurs most often in an array.",
+ "signatures": [
+  {
+   "text": "MODE(values)",
+   "html": "<span class=\"sg-fn\">MODE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read."
+  }
+ ],
+ "returns": {
+  "type": "any | null",
+  "desc_html": "The most frequent value that is not <code>null</code>. <code>null</code> when there is none, or when <code>values</code> is <code>null</code>."
+ },
+ "description_html": "<p>Counts how many times each value of <code>values</code> occurs and returns the most frequent one. When several values share the highest count, the one that appears first in the array wins.</p>\n<p>The values can be of any type: numbers, text, booleans, arrays, objects. <code>null</code> is never the answer: it is skipped, and an array that is empty or holds only <code>null</code> gives <code>null</code>.</p>\n<p><code>MODE</code> answers \"which value is the usual one\". For the count of every value, use <a class=\"ref\" href=\"/docs/sdbql/functions/count_by\"><code>COUNT_BY</code></a>; for the few most frequent values with their counts, <a class=\"ref\" href=\"/docs/sdbql/functions/approx_top_k\"><code>APPROX_TOP_K</code></a>.</p>",
+ "notes_html": "<ul><li><code>MODE(null)</code> is <code>null</code>. Any other value that is not an array fails with <code>MODE: the argument must be an array</code>.</li><li>Values are compared as <code>==</code> compares them: <code>1</code> and <code>1.0</code> are the same value, <code>1</code> and <code>\"1\"</code> are not.</li><li><code>MODE</code> is not a <code>COLLECT</code> aggregate: <code>AGGREGATE m = MODE(o.status)</code> fails with <code>Unknown aggregate function: MODE</code>. Gather the group's values with <code>ARRAY_AGG</code> and pass the array to <code>MODE</code>, as in the example below.</li><li>It is not a window function either.</li></ul>",
+ "examples": [
+  {
+   "title": "The most frequent number",
+   "text_html": "",
+   "query": "RETURN MODE([3, 1, 3, 2, 1, 3])",
+   "bind": [],
+   "result": "3",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The usual status of an order",
+   "text_html": "<p>On a subquery over the sample orders: six of the ten are paid.</p>",
+   "query": "RETURN MODE(FOR o IN orders RETURN o.status)",
+   "bind": [],
+   "result": "\"paid\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A tie, nulls and an empty array",
+   "text_html": "<p><code>\"a\"</code> and <code>\"b\"</code> both occur twice; <code>\"a\"</code> comes first. <code>null</code> occurs most often in the second array and is still not the answer.</p>",
+   "query": "RETURN [MODE([\"a\", \"b\", \"b\", \"a\"]), MODE([null, null, 2]), MODE([])]",
+   "bind": [],
+   "result": "[\"a\", 2, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The usual status per store",
+   "text_html": "<p><code>MODE</code> is not an aggregate, so the statuses of each group are gathered first.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE statuses = ARRAY_AGG(o.status)\n  SORT store\n  RETURN { store, statuses, usual: MODE(statuses) }",
+   "bind": [],
+   "result": "[\n  {\n    \"statuses\": [\"paid\", \"paid\", \"paid\", \"shipped\"],\n    \"store\": \"berlin\",\n    \"usual\": \"paid\"\n  },\n  {\"statuses\": [\"paid\", \"shipped\"], \"store\": \"lyon\", \"usual\": \"paid\"},\n  {\"statuses\": [\"pending\"], \"store\": \"madrid\", \"usual\": \"pending\"},\n  {\n    \"statuses\": [\"cancelled\", \"paid\", \"paid\"],\n    \"store\": \"paris\",\n    \"usual\": \"paid\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Not an aggregate",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE usual = MODE(o.status)\n  RETURN { store, usual }",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown aggregate function: MODE",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  },
+  {
+   "name": "APPROX_TOP_K",
+   "href": "/docs/sdbql/functions/approx_top_k",
+   "summary": "Returns the k most frequent values of an array with their counts, most frequent first.",
+   "summary_html": "Returns the <code>k</code> most frequent values of an array with their counts, most frequent first."
+  },
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "MIN",
+  "href": "/docs/sdbql/functions/min"
+ },
+ "next": {
+  "name": "PERCENTILE",
+  "href": "/docs/sdbql/functions/percentile"
+ }
+}

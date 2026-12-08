@@ -1,0 +1,114 @@
+name = "REPLACE_NTH"
+category = "array"
+signature = "REPLACE_NTH(array, position, value, padding?)"
+summary = "Returns an array with the member at a given position replaced, extending the array when the position is past its end."
+see_also = ["REMOVE_NTH", "NTH", "PUSH", "UNSHIFT", "INDEX_OF"]
+
+description = '''
+Returns a new array in which the member at `position` is `value`. Positions start at 0, and a negative `position` counts from the end: `-1` replaces the last member.
+
+A position past the end does not fail: the array grows to reach it. `value` is placed at `position`, and the positions in between are filled with `padding`, or with `null` when no `padding` is given. A `position` equal to the length of the array appends, as [[PUSH]] does.
+
+It is the way to change one member and keep the others: a line of an order, one slot of a fixed-size array. To take a member out instead, use [[REMOVE_NTH]].
+'''
+
+notes = '''
+- A negative `position` that reaches before the start replaces the first member: `REPLACE_NTH(["a", "b"], -9, "z")` is `["z", "b"]`. [[REMOVE_NTH]] and [[NTH]] treat such a position as outside the array.
+- `null` for `array` gives `null`. A text or any other value fails with `REPLACE_NTH: first argument must be an array`.
+- `position` must be a whole number: a fraction, a text or `null` fails with `REPLACE_NTH: position must be an integer`. A computed whole number is fine.
+- The array grows by at most 1,000,000 padding members. Further than that the query fails with `REPLACE_NTH: position is more than 1000000 past the end of the array`.
+- `padding` is used only when the array has to grow by more than one member; otherwise it is ignored.
+- It takes three or four arguments: `REPLACE_NTH requires 3-4 arguments: array, position, value, [padding]`.
+- `REPLACE_NTH` changes nothing that is stored: write the result back with [[update]] to keep it.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to change."
+
+[[params]]
+name = "position"
+type = "number"
+desc = "The position to write at, from 0. Negative counts from the end. A whole number."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The new member."
+
+[[params]]
+name = "padding"
+type = "any"
+optional = true
+default = "null"
+desc = "What fills the gap when `position` is past the end of the array."
+
+[returns]
+type = "array | null"
+desc = "A new array with `value` at `position`. `null` when `array` is `null`."
+
+[[examples]]
+title = "Replace the second member"
+query = '''
+RETURN REPLACE_NTH(["a", "b", "c"], 1, "z")
+'''
+result = '''
+["a", "z", "c"]
+'''
+
+[[examples]]
+title = "From the end, and before the start"
+text = "`-1` is the last member. A negative position that reaches before the start lands on the first member."
+query = '''
+RETURN [REPLACE_NTH(["a", "b", "c"], -1, "z"), REPLACE_NTH(["a", "b", "c"], -9, "z")]
+'''
+result = '''
+[["a", "b", "z"], ["z", "b", "c"]]
+'''
+
+[[examples]]
+title = "Past the end, the array grows"
+text = "One position past the last member, the value is appended. Further out, the gap is filled with `null` or with the padding. The last call builds a week of counts from nothing, with a value on the fifth day."
+query = '''
+RETURN [
+  REPLACE_NTH(["a"], 1, "z"),
+  REPLACE_NTH(["a"], 3, "z"),
+  REPLACE_NTH(["a"], 3, "z", "-"),
+  REPLACE_NTH([], 4, 12, 0)
+]
+'''
+result = '''
+[["a", "z"], ["a", null, null, "z"], ["a", "-", "-", "z"], [0, 0, 0, 0, 12]]
+'''
+
+[[examples]]
+title = "Store the result: change the quantity of one order line"
+text = "`MERGE` copies the second line with a new `qty`; `REPLACE_NTH` puts it back in its place."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o3"
+  UPDATE o WITH { items: REPLACE_NTH(o.items, 1, MERGE(o.items[1], { qty: 3 })) } IN orders
+  RETURN { skus: NEW.items[*].sku, before: OLD.items[*].qty, after: NEW.items[*].qty }
+'''
+result = '''
+[
+  {"after": [1, 3], "before": [1, 1], "skus": ["hobbit", "gene"]}
+]
+'''
+
+[[examples]]
+title = "A null array stays null"
+query = '''
+RETURN REPLACE_NTH(null, 0, "z")
+'''
+result = '''
+null
+'''
+
+[[examples]]
+title = "A position too far past the end"
+query = '''
+RETURN REPLACE_NTH(["a"], 2000000, "z")
+'''
+error = "Query execution error: REPLACE_NTH: position is more than 1000000 past the end of the array"

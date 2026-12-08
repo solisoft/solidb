@@ -1,0 +1,75 @@
+name = "ULID"
+category = "id"
+signature = "ULID()"
+summary = "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits."
+see_also = ["ULID_TIMESTAMP", "UUIDV7", "UUID", "NANOID"]
+
+description = '''
+Returns a new ULID (Universally Unique Lexicographically Sortable Identifier) at every call: 26 characters from Crockford's Base32 alphabet (`0–9` and `A–Z` without `I`, `L`, `O`, `U`), in upper case, as in `01ARZ3NDEKTSV4RRFFQ69G5FAV`. The first 10 characters are the time in milliseconds since the Unix epoch; the last 16 are random.
+
+ULIDs made in different milliseconds sort by time, as text. Within the same millisecond, the random part decides, so two ULIDs made in one query do not always sort in the order they were made: of 2,000 made in one query on the docs server, the order was broken. When strict order matters, use [[UUIDV7]], whose counter keeps it.
+
+Compared with [[UUIDV7]], a ULID is shorter (26 characters instead of 36), has no hyphens, and reads well in URLs. [[ULID_TIMESTAMP]] reads back when it was made. It is not a UUID: [[IS_UUID]] says `false`.
+'''
+
+notes = '''
+- It takes no argument: `ULID(1)` fails with `ULID takes no arguments`.
+- The query cache does not know the result changes. Over the HTTP API, `RETURN ULID()` sent twice with the default settings answers the same ULID twice, the second time with `"cached": true`. Send `"cache": false` with a query that relies on a fresh identifier.
+- The output is upper case. Compare ULIDs as they are, or upper-case them first: [[ULID_TIMESTAMP]] reads both cases.
+- Anyone who sees the id knows when it was made, to the millisecond.
+'''
+
+[returns]
+type = "string"
+desc = "A ULID, 26 upper-case characters."
+
+[[examples]]
+title = "A new ULID"
+volatile = true
+query = '''
+RETURN ULID()
+'''
+result = '''
+"01M94105C40B8SXHQVA47CXXMK"
+'''
+
+[[examples]]
+title = "Its shape"
+text = "26 characters from the Crockford alphabet, and not a UUID."
+query = '''
+LET id = ULID()
+RETURN {
+  length: LENGTH(id),
+  crockford: REGEX_TEST(id, "^[0-9A-HJKMNP-TV-Z]{26}$"),
+  is_uuid: IS_UUID(id)
+}
+'''
+result = '''
+{"crockford": true, "is_uuid": false, "length": 26}
+'''
+
+[[examples]]
+title = "When it was made"
+query = '''
+LET id = ULID()
+RETURN ABS(ULID_TIMESTAMP(id) - DATE_NOW()) < 1000
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "A key for each new order"
+query = '''
+FOR c IN customers
+  FILTER c.tier == "gold"
+  SORT c._key
+  RETURN { customer: c._key, order_id: CONCAT("ord_", ULID()) }
+'''
+volatile = true
+result = '''
+[
+  {"customer": "ada", "order_id": "ord_01M94105C5WAD213JTTBVGBH0Z"},
+  {"customer": "chloe", "order_id": "ord_01M94105C5EZ83M16F6E8B53ZE"}
+]
+'''

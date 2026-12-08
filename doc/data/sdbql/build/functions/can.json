@@ -1,0 +1,101 @@
+{
+ "name": "CAN",
+ "slug": "can",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether the user running the query may read, write or administer, and, given a document, whether its owner or access list lets them.",
+ "summary_html": "Tells whether the user running the query may read, write or administer, and, given a document, whether its owner or access list lets them.",
+ "signatures": [
+  {
+   "text": "CAN(action?, doc?)",
+   "html": "<span class=\"sg-fn\">CAN</span><span class=\"sg-pt\">(</span><span class=\"sg-p is-opt\" data-p=\"action\">action</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"doc\">doc</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "action",
+   "type": "string",
+   "optional": true,
+   "default": "\"read\"",
+   "desc_html": "<code>\"read\"</code>, <code>\"write\"</code> or <code>\"admin\"</code>. Also the key read in the document's <code>_acl</code>."
+  },
+  {
+   "name": "doc",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "A document whose <code>owner</code>, <code>_owner</code> and <code>_acl</code> fields are checked."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when the user's role allows <code>action</code> and, given <code>doc</code>, the owner or access list lets them through."
+ },
+ "description_html": "<p>Checks two things in turn and returns <code>true</code> only when both pass.</p>\n<ol><li><strong>The role.</strong> <code>action</code> is <code>\"read\"</code>, <code>\"write\"</code> or <code>\"admin\"</code>, in any case. <code>\"admin\"</code> needs the admin permission; <code>\"write\"</code> needs write or admin; <code>\"read\"</code>, and any other action, needs any of the three. Without <code>doc</code>, this is the answer.</li><li><strong>The document.</strong> Given <code>doc</code>, the user passes when they are its owner: the document's <code>owner</code> or <code>_owner</code> field is their user name. Otherwise, when the document has an <code>_acl</code> object, the list under the action's name (or under <code>\"*\"</code> when there is none) must hold the user's name, one of their roles, or <code>\"*\"</code>. A document with no <code>_acl</code>, or none for this action, lets anyone with the role through.</li></ol>\n<pre><code class=\"language-sdbql\">{ owner: \"ada\", _acl: { read: [\"viewer\", \"ben\"], write: [\"editor\"] } }</code></pre>\n<p><code>CAN</code> decides nothing by itself: it is a value your query tests. Use it to filter documents by their access lists (<code>FILTER CAN(\"read\", d)</code>), or to show a button only to who may use it. To hide rows from users whatever query they write, declare a <a class=\"ref\" href=\"/docs/sdbql/functions/row_policy\"><code>ROW_POLICY</code></a> on the collection; users and roles are described in <a href=\"/docs/security#users-roles\">Security</a>.</p>",
+ "notes_html": "<ul><li>With no user (a query run with no principal), the answer is <code>false</code>.</li><li>The admin role passes step 1, not step 2: an administrator who is neither the owner nor in the <code>_acl</code> list gets <code>false</code>. The answers on this page come from the docs server, where queries run as <code>admin</code>.</li><li>An <code>action</code> that is not text is read as <code>\"read\"</code>. A <code>doc</code> that is not an object, or <code>null</code>, skips step 2.</li><li>The owner check comes first: the owner passes even when the <code>_acl</code> list leaves them out.</li><li>A query that calls <code>CAN</code> is never served from the query cache.</li></ul>",
+ "examples": [
+  {
+   "title": "What may I do",
+   "text_html": "",
+   "query": "RETURN { read: CAN(\"read\"), write: CAN(\"write\"), admin: CAN(\"admin\") }",
+   "bind": [],
+   "result": "{\"admin\": true, \"read\": true, \"write\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Documents with access lists",
+   "text_html": "<p>The first document names <code>admin</code> as its owner, the second lets every user read it, the third only the <code>editor</code> role. Even an administrator is held to the list.</p>",
+   "query": "LET docs = [\n  { title: \"roadmap\", owner: \"admin\", _acl: { read: [\"ben\"] } },\n  { title: \"price list\", _acl: { \"*\": [\"*\"] } },\n  { title: \"payroll\", _acl: { read: [\"editor\"] } },\n  { title: \"readme\" }\n]\nFOR d IN docs\n  RETURN { title: d.title, readable: CAN(\"read\", d) }",
+   "bind": [],
+   "result": "[\n  {\"readable\": true, \"title\": \"roadmap\"},\n  {\"readable\": true, \"title\": \"price list\"},\n  {\"readable\": false, \"title\": \"payroll\"},\n  {\"readable\": true, \"title\": \"readme\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Keep what the user may change",
+   "text_html": "",
+   "query": "LET docs = [\n  { title: \"draft\", _acl: { write: [\"admin\", \"editor\"] } },\n  { title: \"published\", _acl: { write: [\"editor\"] } }\n]\nFOR d IN docs\n  FILTER CAN(\"write\", d)\n  RETURN d.title",
+   "bind": [],
+   "result": "[\"draft\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CURRENT_USER",
+   "href": "/docs/sdbql/functions/current_user",
+   "summary": "Returns the name of the user the query runs as.",
+   "summary_html": "Returns the name of the user the query runs as."
+  },
+  {
+   "name": "CURRENT_ROLES",
+   "href": "/docs/sdbql/functions/current_roles",
+   "summary": "Returns the names of the roles of the user the query runs as.",
+   "summary_html": "Returns the names of the roles of the user the query runs as."
+  },
+  {
+   "name": "ROW_POLICY",
+   "href": "/docs/sdbql/functions/row_policy",
+   "summary": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator.",
+   "summary_html": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "COLLECTION_COUNT",
+  "href": "/docs/sdbql/functions/collection_count"
+ }
+}

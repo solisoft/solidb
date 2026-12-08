@@ -1,0 +1,105 @@
+{
+ "name": "COUNT_IF",
+ "slug": "count_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.2.0",
+ "summary": "Counts the rows of a group where a condition is truthy.",
+ "summary_html": "Counts the rows of a group where a condition is truthy.",
+ "signatures": [
+  {
+   "text": "COUNT_IF(condition)",
+   "html": "<span class=\"sg-fn\">COUNT_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Read on each row. The row counts when it is truthy."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "A whole number, <code>0</code> or more."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE n = COUNT_IF(condition)</code>, returns how many rows of the group have a truthy <code>condition</code>. A group where it is never true gives <code>0</code>.</p>\n<p>It lets one <code>COLLECT</code> count several things side by side: the paid orders, the cancelled ones and all of them, per store, in a single pass, where a <code>FILTER</code> before the <code>COLLECT</code> could count only one.</p>\n<p>Truthy follows the rules of <a href=\"/docs/sdbql/filter\">FILTER</a>: <code>false</code>, <code>0</code>, <code>\"\"</code> and <code>null</code> are not counted; any other number or text, and every array and object, <code>[]</code> included, is. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>COUNT_IF</code> exists only in <code>COLLECT … AGGREGATE</code>: as a function it fails with <code>Unknown function: COUNT_IF</code>, and there is no window form. Over an array, count with <code>LENGTH(FILTER(arr, x -&gt; x &gt; 10))</code> (see <a class=\"ref\" href=\"/docs/sdbql/functions/filter\"><code>FILTER</code></a>) or <code>LENGTH(arr[* FILTER CURRENT &gt; 10])</code>.</li><li>It takes one argument, the condition: <code>COUNT_IF()</code> fails with <code>Unknown aggregate function: COUNT_IF</code> and a second argument with <code>The aggregate COUNT_IF takes one argument</code>.</li><li><code>COUNT(expr)</code> counts the rows where <code>expr</code> is not <code>null</code>, so a <code>false</code> counts there. <code>COUNT_IF(expr)</code> counts the rows where it is truthy.</li><li><code>SUM(cond ? 1 : 0)</code> gives the same number. <code>COUNT_IF</code> says what it does.</li><li>PostgreSQL writes this <code>COUNT(*) FILTER (WHERE condition)</code>; DuckDB and ClickHouse call it <code>count_if</code> / <code>countIf</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Paid and cancelled orders per store, in one pass",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE orders = COUNT(),\n            paid = COUNT_IF(o.status == \"paid\"),\n            cancelled = COUNT_IF(o.status == \"cancelled\"),\n            over_20 = COUNT_IF(o.total > 20)\n  SORT store\n  RETURN { store, orders, paid, cancelled, over_20 }",
+   "bind": [],
+   "result": "[\n  {\"cancelled\": 0, \"orders\": 4, \"over_20\": 2, \"paid\": 3, \"store\": \"berlin\"},\n  {\"cancelled\": 0, \"orders\": 2, \"over_20\": 1, \"paid\": 1, \"store\": \"lyon\"},\n  {\"cancelled\": 0, \"orders\": 1, \"over_20\": 0, \"paid\": 0, \"store\": \"madrid\"},\n  {\"cancelled\": 1, \"orders\": 3, \"over_20\": 1, \"paid\": 2, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "What counts as true",
+   "text_html": "<p><code>1</code>, <code>\"no\"</code> and <code>[]</code> are truthy; <code>0</code>, <code>\"\"</code>, <code>null</code> and a missing value are not.</p>",
+   "query": "FOR r IN [{ c: 1 }, { c: 0 }, { c: \"\" }, { c: \"no\" }, { c: null }, { c: [] }, {}]\n  COLLECT AGGREGATE truthy = COUNT_IF(r.c), not_null = COUNT(r.c)\n  RETURN { truthy, not_null }",
+   "bind": [],
+   "result": "[\n  {\"not_null\": 5, \"truthy\": 3}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a function",
+   "text_html": "",
+   "query": "RETURN COUNT_IF([true, false, true])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown function: COUNT_IF",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COUNT",
+   "href": "/docs/sdbql/functions/count",
+   "summary": "Counts the rows of a group or of a window, or the members of an array.",
+   "summary_html": "Counts the rows of a group or of a window, or the members of an array."
+  },
+  {
+   "name": "SUM_IF",
+   "href": "/docs/sdbql/functions/sum_if",
+   "summary": "Adds up value over the rows of a group where a condition is truthy.",
+   "summary_html": "Adds up <code>value</code> over the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "BOOL_OR",
+   "href": "/docs/sdbql/functions/bool_or",
+   "summary": "Tells whether expr is truthy on at least one row of a group.",
+   "summary_html": "Tells whether <code>expr</code> is truthy on at least one row of a group."
+  },
+  {
+   "name": "COUNT_DISTINCT_IF",
+   "href": "/docs/sdbql/functions/count_distinct_if",
+   "summary": "Counts the distinct values of value among the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the distinct values of <code>value</code> among the rows of a group where a condition is truthy."
+  }
+ ],
+ "prev": {
+  "name": "COUNT_DISTINCT_IF",
+  "href": "/docs/sdbql/functions/count_distinct_if"
+ },
+ "next": {
+  "name": "DEC_SUM_IF",
+  "href": "/docs/sdbql/functions/dec_sum_if"
+ }
+}

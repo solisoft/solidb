@@ -1,0 +1,141 @@
+{
+ "name": "AVG",
+ "slug": "avg",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate",
+  "window"
+ ],
+ "since": null,
+ "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+ "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+ "signatures": [
+  {
+   "text": "AVG(values)",
+   "html": "<span class=\"sg-fn\">AVG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "AVERAGE"
+ ],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to average. In the aggregate and window forms, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The mean, as a float. <code>null</code> when <code>values</code> holds no number."
+ },
+ "description_html": "<p>Adds the numbers in <code>values</code> and divides by how many there are. The result is always a float, also when it is a whole number: <code>AVG([2, 4])</code> is <code>3.0</code>.</p>\n<p>Only numbers count. <code>null</code>, text and booleans are skipped and do not enter the divisor, so the mean of <code>[10, null, 20]</code> is <code>15.0</code>, not <code>10.0</code>. With no number at all the result is <code>null</code>.</p>\n<p><code>AVG</code> comes in three forms:</p>\n<ul><li><strong>Function</strong>: <code>AVG(array)</code>, on a literal, an array attribute (<code>o.items[*].price</code>) or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE mean = AVG(o.total)</code>, the mean over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li><li><strong>Window</strong>: <code>AVG(f.visitors) OVER (…)</code>. With <code>ORDER BY</code> it is the mean of the rows up to the current one; with a frame such as <code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code> it is a moving average. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</li></ul>\n<p>The mean is pulled by extreme values. When a few large values would hide the typical one, use <a class=\"ref\" href=\"/docs/sdbql/functions/median\"><code>MEDIAN</code></a>.</p>",
+ "notes_html": "<ul><li>The function form takes an array and nothing else: <code>AVG(null)</code> and <code>AVG(5)</code> fail with <code>AVG: not applicable to (…)</code>.</li><li>A missing reading is skipped, not read as zero. To count it as <code>0</code>, say so: <code>AVG(f.visitors ?? 0)</code>.</li><li><code>AVERAGE</code> is the same function and the same aggregate, but only <code>AVG</code> is accepted with <code>OVER (…)</code>: <code>AVERAGE(x) OVER ()</code> fails with <code>Unknown window function: AVERAGE</code>.</li><li>The numbers are added exactly and the sum is divided once, so the function and the aggregate give the same mean in whatever order the values come.</li><li>The result is a binary float: <code>AVG([0.1, 0.2, 0.3])</code> is <code>0.19999999999999998</code>. Round it for display with <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a>; for amounts kept as decimal text, use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_avg\"><code>DEC_AVG</code></a>.</li><li>To average only some rows of a group, use <a class=\"ref\" href=\"/docs/sdbql/functions/avg_if\"><code>AVG_IF</code></a>. For a moving average over an array rather than over rows, use <a class=\"ref\" href=\"/docs/sdbql/functions/moving_avg\"><code>MOVING_AVG</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "The mean of an array",
+   "text_html": "<p>The result is a float even when it is whole, and <code>null</code> when there is nothing to average.</p>",
+   "query": "RETURN [AVG([1, 2, 3, 4]), AVG([2, 4]), AVG([10, null, 20]), AVG([])]",
+   "bind": [],
+   "result": "[2.5, 3.0, 15.0, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Average order value per store",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE mean = AVG(o.total), orders = COUNT()\n  SORT store\n  RETURN { store, orders, average: ROUND(mean, 2) }",
+   "bind": [],
+   "result": "[\n  {\"average\": 14.23, \"orders\": 4, \"store\": \"berlin\"},\n  {\"average\": 23.15, \"orders\": 2, \"store\": \"lyon\"},\n  {\"average\": 8.9, \"orders\": 1, \"store\": \"madrid\"},\n  {\"average\": 21.4, \"orders\": 3, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A missing value is not a zero",
+   "text_html": "<p>Lyon has six hourly readings and one of them is <code>null</code>. <code>AVG</code> divides by five; the second column counts the missing hour as zero visitors.</p>",
+   "query": "FOR f IN footfall\n  COLLECT store = f.store\n  AGGREGATE mean = AVG(f.visitors), as_zero = AVG(f.visitors ?? 0), readings = COUNT()\n  SORT store\n  RETURN { store, readings, mean: ROUND(mean, 2), as_zero: ROUND(as_zero, 2) }",
+   "bind": [],
+   "result": "[\n  {\"as_zero\": 18.33, \"mean\": 22.0, \"readings\": 6, \"store\": \"lyon\"},\n  {\"as_zero\": 49.17, \"mean\": 49.17, \"readings\": 6, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A moving average over three hours",
+   "text_html": "<p>As a window function with a frame: each hour is averaged with the two before it.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"paris\"\n  SORT f.ts\n  RETURN {\n    hour: DATE_HOUR(f.ts),\n    visitors: f.visitors,\n    last_3h: ROUND(AVG(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN 2 PRECEDING AND CURRENT ROW), 1)\n  }",
+   "bind": [],
+   "result": "[\n  {\"hour\": 9, \"last_3h\": 40.0, \"visitors\": 40},\n  {\"hour\": 10, \"last_3h\": 46.0, \"visitors\": 52},\n  {\"hour\": 11, \"last_3h\": 51.0, \"visitors\": 61},\n  {\"hour\": 12, \"last_3h\": 57.0, \"visitors\": 58},\n  {\"hour\": 13, \"last_3h\": 56.0, \"visitors\": 49},\n  {\"hour\": 14, \"last_3h\": 47.3, \"visitors\": 35}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A number is not an array",
+   "text_html": "",
+   "query": "RETURN AVG(5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: AVG: not applicable to (number)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "AVG_IF",
+   "href": "/docs/sdbql/functions/avg_if",
+   "summary": "Returns the mean of value over the rows of a group where a condition is truthy.",
+   "summary_html": "Returns the mean of <code>value</code> over the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "DEC_AVG",
+   "href": "/docs/sdbql/functions/dec_avg",
+   "summary": "Returns the exact average of decimals written as text, of an array or of the rows of a group, optionally rounded.",
+   "summary_html": "Returns the exact average of decimals written as text, of an array or of the rows of a group, optionally rounded."
+  },
+  {
+   "name": "MOVING_AVG",
+   "href": "/docs/sdbql/functions/moving_avg",
+   "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+   "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it."
+  }
+ ],
+ "prev": {
+  "name": "APPROX_TOP_K",
+  "href": "/docs/sdbql/functions/approx_top_k"
+ },
+ "next": {
+  "name": "CORR",
+  "href": "/docs/sdbql/functions/corr"
+ }
+}

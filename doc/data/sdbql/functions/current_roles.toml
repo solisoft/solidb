@@ -1,0 +1,50 @@
+name = "CURRENT_ROLES"
+category = "database"
+signature = "CURRENT_ROLES()"
+summary = "Returns the names of the roles of the user the query runs as."
+see_also = ["CURRENT_USER", "CAN", "ROW_POLICY"]
+
+description = '''
+Returns the roles of the request's user as an array of names: `["admin"]`, `["editor"]`, `["viewer", "billing"]`. Returns `[]` when the query runs with no user.
+
+The built-in roles are `admin` (everything), `editor` (read and write every database) and `viewer` (read every database); see [Security](/docs/security#users-roles). To ask whether the user may do something, [[CAN]] reads the permissions those roles grant, which is safer than testing role names: a custom role may grant `write` under another name.
+'''
+
+notes = '''
+- Arguments are ignored: `CURRENT_ROLES(1)` is the same as `CURRENT_ROLES()`.
+- A query that calls it is never served from the query cache.
+- Role names are as stored, in the order the user holds them.
+- The answers on this page come from the docs server, where queries run as `admin`.
+'''
+
+[returns]
+type = "array"
+desc = "The names of the user's roles. `[]` when the query has no user."
+
+[[examples]]
+title = "My roles"
+query = '''
+RETURN CURRENT_ROLES()
+'''
+result = '''
+["admin"]
+'''
+
+[[examples]]
+title = "Show a field to some roles only"
+text = "The administrator sees the internal note; any other role gets `null`."
+query = '''
+FOR c IN customers
+  FILTER c.tier == "gold"
+  SORT c._key
+  RETURN {
+    name: c.name,
+    note: POSITION(CURRENT_ROLES(), "admin") ? CONCAT("tier ", c.tier) : null
+  }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "note": "tier gold"},
+  {"name": "Chloé Lefèvre", "note": "tier gold"}
+]
+'''

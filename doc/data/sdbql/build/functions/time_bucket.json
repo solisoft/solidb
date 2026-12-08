@@ -1,0 +1,147 @@
+{
+ "name": "TIME_BUCKET",
+ "slug": "time_bucket",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "0.8.0",
+ "summary": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month.",
+ "summary_html": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month.",
+ "signatures": [
+  {
+   "text": "TIME_BUCKET(time, interval, options?)",
+   "html": "<span class=\"sg-fn\">TIME_BUCKET</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"time\">time</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"interval\">interval</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "time",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date, or milliseconds since the epoch."
+  },
+  {
+   "name": "interval",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The width of a bucket: a whole number above 0 and a unit from the table above, such as <code>\"5m\"</code>, <code>\"1h\"</code>, <code>\"1d\"</code>, <code>\"1mo\"</code>."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>{ timezone, origin }</code>: the IANA zone whose wall clock the buckets follow, and a time where a bucket starts. Both optional."
+  }
+ ],
+ "returns": {
+  "type": "string | number | null",
+  "desc_html": "The start of the bucket: an ISO 8601 date when <code>time</code> is text, milliseconds when it is a number. <code>null</code> when <code>time</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the start of the bucket that holds <code>time</code>: with <code>\"15m\"</code>, 10:47 becomes 10:45. Every time of the same bucket gives the same value, so <code>TIME_BUCKET</code> is the key to put in a <a href=\"/docs/sdbql/collect\">COLLECT</a> to count, add up or average a series per interval.</p>\n<p>The result has the type of <code>time</code>: a date written as text gives an ISO 8601 date in UTC with milliseconds, a number of milliseconds gives a number of milliseconds.</p>\n<p><code>interval</code> is a whole number followed by a unit:</p>\n<table><thead><tr><th>Unit</th><th>Spellings</th></tr></thead><tbody><tr><td>millisecond</td><td><code>\"ms\"</code>, <code>\"millisecond\"</code>, <code>\"milliseconds\"</code></td></tr><tr><td>second</td><td><code>\"s\"</code>, <code>\"sec\"</code>, <code>\"secs\"</code>, <code>\"second\"</code>, <code>\"seconds\"</code></td></tr><tr><td>minute</td><td><code>\"m\"</code>, <code>\"min\"</code>, <code>\"mins\"</code>, <code>\"minute\"</code>, <code>\"minutes\"</code></td></tr><tr><td>hour</td><td><code>\"h\"</code>, <code>\"hour\"</code>, <code>\"hours\"</code></td></tr><tr><td>day</td><td><code>\"d\"</code>, <code>\"day\"</code>, <code>\"days\"</code></td></tr><tr><td>week</td><td><code>\"w\"</code>, <code>\"week\"</code>, <code>\"weeks\"</code></td></tr><tr><td>month</td><td><code>\"mo\"</code>, <code>\"month\"</code>, <code>\"months\"</code></td></tr><tr><td>year</td><td><code>\"y\"</code>, <code>\"year\"</code>, <code>\"years\"</code></td></tr></tbody></table>\n<p>The short units are case-sensitive (<code>\"m\"</code> is a minute, <code>\"M\"</code> is refused); the long names are not. A space between number and unit is allowed: <code>\"2 hours\"</code>.</p>\n<p>Buckets are counted from an origin. Fixed lengths (milliseconds to days) start at the Unix epoch, 1970-01-01 at midnight UTC, so <code>\"2h\"</code> buckets start at even hours and <code>\"1d\"</code> buckets at midnight UTC. Weeks start on Monday. Months and years are calendar units: <code>\"1mo\"</code> gives the first of the month, <code>\"3mo\"</code> calendar quarters (January, April, July, October), <code>\"1y\"</code> the first of January. The <code>options</code> object moves the origin or the clock:</p>\n<ul><li><code>timezone</code> (or <code>tz</code>): an IANA zone name. Buckets follow the wall clock there: <code>\"1d\"</code> with <code>\"Europe/Paris\"</code> starts at midnight in Paris, which is 23:00 UTC in winter and 22:00 in summer.</li><li><code>origin</code>: a time where a bucket starts, as text or milliseconds. <code>\"1h\"</code> with an origin at <code>00:30</code> gives buckets from half past to half past.</li></ul>",
+ "notes_html": "<ul><li><code>null</code> for <code>time</code> gives <code>null</code>. A boolean or an object fails with <code>TIME_BUCKET: timestamp must be number or string</code>; text that is not a date fails with the date parser's message.</li><li>A number is always milliseconds, even a small one: <code>TIME_BUCKET(1733482032, \"1h\")</code> reads a time in January 1970. Convert seconds with <code>t * 1000</code> first. This differs from the <code>DATE_*</code> functions, which read a 10-digit number as seconds.</li><li><code>interval</code> must be text: <code>TIME_BUCKET(t, 3600000)</code> fails with <code>TIME_BUCKET: interval must be a string</code>. Zero, a negative number or an unknown unit fail with a message that lists the units.</li><li>A third argument that is not an object fails with <code>TIME_BUCKET: options must be an object {origin, timezone}</code>: the time zone is not a bare third argument, as it is for <a class=\"ref\" href=\"/docs/sdbql/functions/date_add\"><code>DATE_ADD</code></a>.</li><li>Text with an offset (<code>\"2024-12-06T10:47:00+02:00\"</code>) is read as the instant it names; the bucket comes back in UTC.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/date_trunc\"><code>DATE_TRUNC</code></a> cuts to one calendar unit (the hour, the day); <code>TIME_BUCKET</code> takes any multiple of a unit (15 minutes, 6 hours, 2 weeks).</li><li>On a time-series collection with column blocks, and on a columnar collection, a <code>COLLECT</code> keyed on <code>TIME_BUCKET(p.ts, \"5m\")</code> is answered from the stored arrays rather than from the documents. See <a href=\"/docs/timeseries\">Time series</a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Quarter hours, hours, weeks and quarters",
+   "text_html": "<p>The same instant in buckets of several widths. A week starts on Monday; <code>\"3mo\"</code> is a calendar quarter.</p>",
+   "query": "LET t = \"2024-12-06T10:47:12Z\"\nRETURN {\n  quarter_hour: TIME_BUCKET(t, \"15m\"),\n  hour_ms: TIME_BUCKET(DATE_TIMESTAMP(t), \"1h\"),\n  week: TIME_BUCKET(t, \"1w\"),\n  quarter: TIME_BUCKET(t, \"3mo\")\n}",
+   "bind": [],
+   "result": "{\n  \"hour_ms\": 1733479200000,\n  \"quarter\": \"2024-10-01T00:00:00.000Z\",\n  \"quarter_hour\": \"2024-12-06T10:45:00.000Z\",\n  \"week\": \"2024-12-02T00:00:00.000Z\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Visitors per two hours",
+   "text_html": "<p>The hourly counts of both stores, added up per two-hour slot. <code>COUNT</code> counts the readings that are not <code>null</code>: Lyon's 11:00 reading is missing.</p>",
+   "query": "FOR f IN footfall\n  COLLECT slot = TIME_BUCKET(f.ts, \"2h\")\n  AGGREGATE visitors = SUM(f.visitors), readings = COUNT(f.visitors)\n  SORT slot\n  RETURN { slot, visitors, readings }",
+   "bind": [],
+   "result": "[\n  {\"readings\": 2, \"slot\": \"2024-12-06T08:00:00.000Z\", \"visitors\": 52},\n  {\"readings\": 3, \"slot\": \"2024-12-06T10:00:00.000Z\", \"visitors\": 131},\n  {\"readings\": 4, \"slot\": \"2024-12-06T12:00:00.000Z\", \"visitors\": 165},\n  {\"readings\": 2, \"slot\": \"2024-12-06T14:00:00.000Z\", \"visitors\": 57}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Days in a time zone, and buckets that start at half past",
+   "text_html": "<p>At 01:30 UTC it is still the evening before in New York: the day bucket starts at midnight there, 05:00 UTC.</p>",
+   "query": "RETURN {\n  new_york_day: TIME_BUCKET(\"2024-12-06T01:30:00Z\", \"1d\", { timezone: \"America/New_York\" }),\n  from_half_past: TIME_BUCKET(\"2024-12-06T10:47:00Z\", \"1h\", { origin: \"2024-01-01T00:30:00Z\" })\n}",
+   "bind": [],
+   "result": "{\n  \"from_half_past\": \"2024-12-06T10:30:00.000Z\",\n  \"new_york_day\": \"2024-12-05T05:00:00.000Z\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A time zone is an option, not a third argument",
+   "text_html": "",
+   "query": "RETURN TIME_BUCKET(\"2024-12-06T10:47:00Z\", \"1d\", \"Europe/Paris\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: TIME_BUCKET: options must be an object {origin, timezone}",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Upper-case M is not a month",
+   "text_html": "",
+   "query": "RETURN TIME_BUCKET(\"2024-12-06T10:47:00Z\", \"1M\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: interval '1M': unknown unit 'M' (expected a positive integer and a unit, like '500ms', '30s', '5m', '1h', '1d', '1w' (TIME_BUCKET also takes '1mo' and '1y'))",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "RESAMPLE",
+   "href": "/docs/sdbql/functions/resample",
+   "summary": "Downsamples a series into fixed intervals, with the last value and the average of each interval.",
+   "summary_html": "Downsamples a series into fixed intervals, with the last value and the average of each interval."
+  },
+  {
+   "name": "DATE_TIMESTAMP",
+   "href": "/docs/sdbql/functions/date_timestamp",
+   "summary": "Returns a date as a Unix timestamp: the number of milliseconds since 1 January 1970 UTC.",
+   "summary_html": "Returns a date as a Unix timestamp: the number of milliseconds since 1 January 1970 UTC."
+  },
+  {
+   "name": "WIDTH_BUCKET",
+   "href": "/docs/sdbql/functions/width_bucket",
+   "summary": "Returns the number of the bucket a value falls in, among count equal buckets from low to high.",
+   "summary_html": "Returns the number of the bucket a value falls in, among <code>count</code> equal buckets from <code>low</code> to <code>high</code>."
+  },
+  {
+   "name": "HISTOGRAM",
+   "href": "/docs/sdbql/functions/histogram",
+   "summary": "Counts how many numbers of an array fall in each of a series of buckets.",
+   "summary_html": "Counts how many numbers of an array fall in each of a series of buckets."
+  }
+ ],
+ "prev": {
+  "name": "SESSIONIZE",
+  "href": "/docs/sdbql/functions/sessionize"
+ },
+ "next": {
+  "name": "TIME_WEIGHTED_AVG",
+  "href": "/docs/sdbql/functions/time_weighted_avg"
+ }
+}

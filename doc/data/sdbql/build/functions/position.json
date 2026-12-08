@@ -1,0 +1,143 @@
+{
+ "name": "POSITION",
+ "slug": "position",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether an array holds a value, or returns the position of that value when asked.",
+ "summary_html": "Tells whether an array holds a value, or returns the position of that value when asked.",
+ "signatures": [
+  {
+   "text": "POSITION(array, value, returnIndex?)",
+   "html": "<span class=\"sg-fn\">POSITION</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"returnIndex\">returnIndex</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to look in. <code>null</code> is refused."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to look for. Compared as a whole with each member."
+  },
+  {
+   "name": "returnIndex",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to get the position of the first match, or <code>-1</code>, instead of a boolean."
+  }
+ ],
+ "returns": {
+  "type": "boolean | number",
+  "desc_html": "<code>true</code> or <code>false</code>; with <code>returnIndex</code>, the position of the first match from 0, or <code>-1</code>. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when one member of <code>array</code> equals <code>value</code>, and <code>false</code> otherwise. Despite its name, the plain call does not return a position.</p>\n<p>With <code>returnIndex</code> set, the answer is the position of the first matching member, counted from 0, or <code>-1</code> when there is none. That form gives exactly what <a class=\"ref\" href=\"/docs/sdbql/functions/index_of\"><code>INDEX_OF</code></a> gives.</p>\n<p>For a plain membership test there are two neighbours. <a class=\"ref\" href=\"/docs/sdbql/functions/contains_array\"><code>CONTAINS_ARRAY</code></a> answers the same <code>true</code> or <code>false</code>, but returns <code>null</code> for a <code>null</code> array where <code>POSITION</code> fails. The <code>IN</code> operator, <code>value IN array</code>, answers <code>false</code> for a <code>null</code> array and reads best in a <a href=\"/docs/sdbql/filter\">FILTER</a>; see <a href=\"/docs/sdbql/operators\">Operators</a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> fails with <code>POSITION: first argument must be an array</code>, as does a text. For the position of a text inside a text, use <a class=\"ref\" href=\"/docs/sdbql/functions/find_first\"><code>FIND_FIRST</code></a>; SQL's <code>POSITION(sub IN text)</code> is that function, not this one.</li><li>Inside a <a href=\"/docs/sdbql/filter\">FILTER</a> that error does not stop the query: the row is dropped without a word. <code>FILTER POSITION(doc.tags, \"vip\") == false</code> leaves out the documents whose <code>tags</code> is <code>null</code>. Write <code>POSITION(NOT_NULL(doc.tags, []), \"vip\")</code>, or use <code>\"vip\" NOT IN doc.tags</code>.</li><li><code>returnIndex</code> is read as a truth value: <code>true</code>, a number other than <code>0</code> and a text that is not empty all set it; <code>false</code>, <code>0</code>, <code>\"\"</code> and <code>null</code> do not.</li><li>Members are compared whole, with their type: <code>1</code> equals <code>1.0</code>, but <code>1</code> does not equal <code>\"1\"</code> and <code>\"a\"</code> does not equal <code>\"A\"</code>. Objects and arrays are equal when their contents are, and <code>null</code> can be looked for.</li><li>The array is read from the start, one member at a time.</li><li>It takes two or three arguments: <code>POSITION requires 2-3 arguments: array, value, [returnIndex]</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Is the value there",
+   "text_html": "<p>Nothing is in an empty array.</p>",
+   "query": "RETURN [POSITION([10, 20, 30], 20), POSITION([10, 20, 30], 40), POSITION([], 20)]",
+   "bind": [],
+   "result": "[true, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Where it is",
+   "text_html": "<p>The third argument turns the answer into a position. <code>INDEX_OF</code> gives the same number.</p>",
+   "query": "RETURN [POSITION([10, 20, 30], 20, true), POSITION([10, 20, 30], 40, true), INDEX_OF([10, 20, 30], 20)]",
+   "bind": [],
+   "result": "[1, -1, 1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Books tagged as classics",
+   "text_html": "",
+   "query": "FOR b IN books\n  FILTER POSITION(b.tags, \"classic\")\n  SORT b.title\n  RETURN b.title",
+   "bind": [],
+   "result": "[\"A Wizard of Earthsea\", \"Cosmos\", \"Dune\", \"Foundation\", \"The Hobbit\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Both answers side by side",
+   "text_html": "",
+   "query": "FOR b IN books\n  FILTER b.genre == \"science fiction\" OR b.genre == \"history\"\n  SORT b.title\n  RETURN { title: b.title, tags: b.tags, has_empire: POSITION(b.tags, \"empire\"), at: POSITION(b.tags, \"empire\", true) }",
+   "bind": [],
+   "result": "[\n  {\n    \"at\": -1,\n    \"has_empire\": false,\n    \"tags\": [\"classic\", \"desert\", \"politics\"],\n    \"title\": \"Dune\"\n  },\n  {\n    \"at\": 1,\n    \"has_empire\": true,\n    \"tags\": [\"classic\", \"empire\"],\n    \"title\": \"Foundation\"\n  },\n  {\"at\": 1, \"has_empire\": true, \"tags\": [\"rome\", \"empire\"], \"title\": \"SPQR\"},\n  {\n    \"at\": -1,\n    \"has_empire\": false,\n    \"tags\": [\"anthropology\", \"bestseller\"],\n    \"title\": \"Sapiens\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A null array is refused",
+   "text_html": "<p><code>CONTAINS_ARRAY(null, \"vip\")</code> is <code>null</code> and <code>\"vip\" IN null</code> is <code>false</code>; <code>POSITION</code> stops the query.</p>",
+   "query": "RETURN POSITION(null, \"vip\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: POSITION: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "INDEX_OF",
+   "href": "/docs/sdbql/functions/index_of",
+   "summary": "Returns the position of the first member of an array that equals a value, or -1 when there is none.",
+   "summary_html": "Returns the position of the first member of an array that equals a value, or -1 when there is none."
+  },
+  {
+   "name": "CONTAINS_ARRAY",
+   "href": "/docs/sdbql/functions/contains_array",
+   "summary": "Tells whether one member of an array equals a value.",
+   "summary_html": "Tells whether one member of an array equals a value."
+  },
+  {
+   "name": "NTH",
+   "href": "/docs/sdbql/functions/nth",
+   "summary": "Returns the member of an array at a position counted from 0, or from the end when negative.",
+   "summary_html": "Returns the member of an array at a position counted from 0, or from the end when negative."
+  },
+  {
+   "name": "FIND_FIRST",
+   "href": "/docs/sdbql/functions/find_first",
+   "summary": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test.",
+   "summary_html": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test."
+  }
+ ],
+ "prev": {
+  "name": "POP",
+  "href": "/docs/sdbql/functions/pop"
+ },
+ "next": {
+  "name": "PUSH",
+  "href": "/docs/sdbql/functions/push"
+ }
+}

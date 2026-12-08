@@ -1,0 +1,127 @@
+{
+ "name": "RANDOM_TOKEN",
+ "slug": "random_token",
+ "category": "id",
+ "category_title": "Identifiers",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Returns a random string of length letters and digits, for codes, tokens and temporary passwords.",
+ "summary_html": "Returns a random string of <code>length</code> letters and digits, for codes, tokens and temporary passwords.",
+ "signatures": [
+  {
+   "text": "RANDOM_TOKEN(length)",
+   "html": "<span class=\"sg-fn\">RANDOM_TOKEN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"length\">length</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "length",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many characters, from 0 to 4096."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "<code>length</code> random letters and digits. <code>null</code> when <code>length</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>length</code> characters drawn at random from the 62 letters and digits <code>A–Z a–z 0–9</code>, with no symbols. Each character carries about 5.95 bits, so 22 characters give some 130 bits, more than a <a class=\"ref\" href=\"/docs/sdbql/functions/uuid\"><code>UUID</code></a>.</p>\n<p>Use it for an API key, an e-mail confirmation code, a password-reset token, a temporary password: anywhere a value must be hard to guess and survive being copied, typed, or put in a URL with no escaping. Store the <a class=\"ref\" href=\"/docs/sdbql/functions/sha256\"><code>SHA256</code></a> of a token rather than the token itself, so that a leak of the database does not leak working tokens.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/nanoid\"><code>NANOID</code></a> does the same with a 64-character alphabet that includes <code>_</code> and <code>-</code>, and a default length.</p>",
+ "notes_html": "<ul><li><code>length</code> is required. <code>null</code> gives <code>null</code>.</li><li><code>length</code> is cut to a whole number: <code>2.7</code> gives 2 characters. <code>0</code> or a negative number gives <code>\"\"</code>. Text such as <code>\"5\"</code> and booleans count as <code>0</code> and also give <code>\"\"</code>, without an error.</li><li>The longest token is 4096 characters; more fails with <code>RANDOM_TOKEN: n must be &lt;= 4096</code>.</li><li>The query cache does not know the result is random. Over the HTTP API, <code>RETURN RANDOM_TOKEN(32)</code> sent twice with the default settings answers the same token twice, the second time with <code>\"cached\": true</code>. Send <code>\"cache\": false</code> with every query that makes a token.</li></ul>",
+ "examples": [
+  {
+   "title": "A 32-character token",
+   "text_html": "",
+   "query": "RETURN RANDOM_TOKEN(32)",
+   "bind": [],
+   "result": "\"UDpdaJ0G3BrCba87sGVfKiRZd074iKnn\"",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Only letters and digits",
+   "text_html": "",
+   "query": "LET t = RANDOM_TOKEN(64)\nRETURN { length: LENGTH(t), alphanumeric: REGEX_TEST(t, \"^[A-Za-z0-9]{64}$\") }",
+   "bind": [],
+   "result": "{\"alphanumeric\": true, \"length\": 64}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A reset token, and the digest to store",
+   "text_html": "<p>The token is sent to the user; only its digest goes into the database.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key == \"ada\"\n  LET token = RANDOM_TOKEN(24)\n  RETURN { customer: c._key, token_length: LENGTH(token), stored_length: LENGTH(SHA256(token)) }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"stored_length\": 64, \"token_length\": 24}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Edge lengths",
+   "text_html": "<p>A fraction is cut; zero, a negative number and text give an empty string; <code>null</code> gives <code>null</code>.</p>",
+   "query": "RETURN [LENGTH(RANDOM_TOKEN(2.7)), RANDOM_TOKEN(0), RANDOM_TOKEN(-3), RANDOM_TOKEN(\"5\"), RANDOM_TOKEN(null)]",
+   "bind": [],
+   "result": "[2, \"\", \"\", \"\", null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Too long",
+   "text_html": "",
+   "query": "RETURN RANDOM_TOKEN(5000)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: RANDOM_TOKEN: n must be <= 4096",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "NANOID",
+   "href": "/docs/sdbql/functions/nanoid",
+   "summary": "Returns a new random id of URL-safe characters, 21 long unless you give another size.",
+   "summary_html": "Returns a new random id of URL-safe characters, 21 long unless you give another size."
+  },
+  {
+   "name": "UUID",
+   "href": "/docs/sdbql/functions/uuid",
+   "summary": "Returns a new random UUID, version 4, in its 36-character lower-case form.",
+   "summary_html": "Returns a new random UUID, version 4, in its 36-character lower-case form."
+  },
+  {
+   "name": "SHA256",
+   "href": "/docs/sdbql/functions/sha256",
+   "summary": "Returns the SHA-256 digest of a value as 64 lower-case hexadecimal characters.",
+   "summary_html": "Returns the SHA-256 digest of a value as 64 lower-case hexadecimal characters."
+  },
+  {
+   "name": "RANDOM",
+   "href": "/docs/sdbql/functions/random",
+   "summary": "Returns a random float, at least 0 and less than 1.",
+   "summary_html": "Returns a random float, at least 0 and less than 1."
+  }
+ ],
+ "prev": {
+  "name": "NANOID",
+  "href": "/docs/sdbql/functions/nanoid"
+ },
+ "next": {
+  "name": "ULID",
+  "href": "/docs/sdbql/functions/ulid"
+ }
+}

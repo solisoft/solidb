@@ -1,0 +1,137 @@
+{
+ "name": "SKETCH_MERGE",
+ "slug": "sketch_merge",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Merges two distinct-count sketches into the sketch of all the values that went into either.",
+ "summary_html": "Merges two distinct-count sketches into the sketch of all the values that went into either.",
+ "signatures": [
+  {
+   "text": "SKETCH_MERGE(a, b)",
+   "html": "<span class=\"sg-fn\">SKETCH_MERGE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "A sketch returned by <code>APPROX_COUNT_DISTINCT(values, { sketch: true })</code> or by <code>SKETCH_MERGE</code>."
+  },
+  {
+   "name": "b",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "The sketch to merge with it."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "A sketch: <code>{ _type: \"hll\", p: 14, estimate, registers }</code>. <code>estimate</code> is the estimated number of different values on both sides together."
+ },
+ "description_html": "<p>Takes two sketches built by <code>APPROX_COUNT_DISTINCT(values, { sketch: true })</code> and returns a new sketch, as if every value of both arrays had gone into one. A value present on both sides is counted once.</p>\n<p>That is what distinct counts cannot do on their own: three customers on Monday and three on Tuesday are anything from three to six customers over the two days. Keep one sketch per day, per store or per shard, and merge them when the question comes, without reading the rows again.</p>\n<p>The result is a sketch object like its inputs. Read its <code>estimate</code> attribute, pass it to <a class=\"ref\" href=\"/docs/sdbql/functions/approx_count_distinct\"><code>APPROX_COUNT_DISTINCT</code></a>, or merge it again. The merge itself loses nothing: the merged sketch is exactly the sketch of the combined values, so the estimate has the error of a single sketch, about 0.8 %.</p>",
+ "notes_html": "<ul><li>Only HyperLogLog sketches, the ones <code>APPROX_COUNT_DISTINCT</code> returns, can be merged. Anything else fails: <code>null</code>, a number or an array with <code>SKETCH_MERGE: unsupported sketch type</code>, an object marked <code>_type: \"hll\"</code> without valid registers with <code>SKETCH_MERGE: invalid HLL</code>.</li><li>When one argument is a sketch and the other is not, the message is <code>SKETCH_MERGE: sketches must have the same _type</code>. There is no empty value to start from: use the sketch of an empty array, <code>APPROX_COUNT_DISTINCT([], { sketch: true })</code>.</li><li>It takes exactly two sketches. Fold an array of them with <a class=\"ref\" href=\"/docs/sdbql/functions/reduce\"><code>REDUCE</code></a>, as in the example below.</li><li>A sketch is about 32 KB of text. Keep it in a <code>LET</code> or in a stored document; return only its <code>estimate</code>.</li><li>Sketches stored by earlier versions, whose registers are an array of numbers, are still read.</li></ul>",
+ "examples": [
+  {
+   "title": "Two arrays that share a value",
+   "text_html": "<p>Three values on each side, five in all: <code>3</code> is on both.</p>",
+   "query": "LET a = APPROX_COUNT_DISTINCT([1, 2, 3], { sketch: true })\nLET b = APPROX_COUNT_DISTINCT([3, 4, 5], { sketch: true })\nRETURN SKETCH_MERGE(a, b).estimate",
+   "bind": [],
+   "result": "5.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Users who viewed or checked out",
+   "text_html": "<p>Three users viewed a book and two of them checked out: three users in all, not five.</p>",
+   "query": "LET viewers = APPROX_COUNT_DISTINCT((FOR e IN events FILTER e.type == \"view\" RETURN e.user), { sketch: true })\nLET buyers = APPROX_COUNT_DISTINCT((FOR e IN events FILTER e.type == \"checkout\" RETURN e.user), { sketch: true })\nRETURN {\n  viewers: viewers.estimate,\n  buyers: buyers.estimate,\n  either: SKETCH_MERGE(viewers, buyers).estimate\n}",
+   "bind": [],
+   "result": "{\"buyers\": 2.0, \"either\": 3.0, \"viewers\": 3.0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "Merge one sketch per store",
+   "text_html": "<p><code>REDUCE</code> folds any number of sketches. The four stores count six customers between them, and five different ones: Ada ordered in two stores.</p>",
+   "query": "LET sketches = (\n  FOR s IN stores\n    SORT s._key\n    RETURN APPROX_COUNT_DISTINCT((FOR o IN orders FILTER o.store == s._key RETURN o.customer), { sketch: true })\n)\nRETURN {\n  per_store: sketches[*].estimate,\n  all_stores: REDUCE(sketches, (acc, s) -> SKETCH_MERGE(acc, s), FIRST(sketches)).estimate\n}",
+   "bind": [],
+   "result": "{\"all_stores\": 5.0, \"per_store\": [2.0, 1.0, 1.0, 2.0]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders",
+    "stores"
+   ]
+  },
+  {
+   "title": "What the merged sketch holds",
+   "text_html": "",
+   "query": "LET a = APPROX_COUNT_DISTINCT([1, 2, 3], { sketch: true })\nLET b = APPROX_COUNT_DISTINCT([3, 4, 5], { sketch: true })\nLET merged = SKETCH_MERGE(a, b)\nRETURN {\n  type: merged._type,\n  p: merged.p,\n  estimate: merged.estimate,\n  registers: LENGTH(merged.registers),\n  read_back: APPROX_COUNT_DISTINCT(merged)\n}",
+   "bind": [],
+   "result": "{\n  \"estimate\": 5.0,\n  \"p\": 14,\n  \"read_back\": 5.0,\n  \"registers\": 32768,\n  \"type\": \"hll\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Arrays are not sketches",
+   "text_html": "",
+   "query": "RETURN SKETCH_MERGE([1, 2], [2, 3])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SKETCH_MERGE: unsupported sketch type",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "APPROX_COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/approx_count_distinct",
+   "summary": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch.",
+   "summary_html": "Estimates the number of different values of an array or of a group from a HyperLogLog sketch."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  },
+  {
+   "name": "REDUCE",
+   "href": "/docs/sdbql/functions/reduce",
+   "summary": "Folds an array into one value by applying a function to an accumulator and each element in turn.",
+   "summary_html": "Folds an array into one value by applying a function to an accumulator and each element in turn."
+  },
+  {
+   "name": "UNION",
+   "href": "/docs/sdbql/functions/union",
+   "summary": "Returns every different value found in any of several arrays.",
+   "summary_html": "Returns every different value found in any of several arrays."
+  }
+ ],
+ "prev": {
+  "name": "REGR_SLOPE",
+  "href": "/docs/sdbql/functions/regr_slope"
+ },
+ "next": {
+  "name": "SKEWNESS",
+  "href": "/docs/sdbql/functions/skewness"
+ }
+}

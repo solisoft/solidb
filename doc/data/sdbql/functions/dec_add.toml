@@ -1,0 +1,101 @@
+name = "DEC_ADD"
+category = "decimal"
+signature = "DEC_ADD(a, b, …)"
+summary = "Adds two or more decimals written as text, exactly, and returns the sum as text."
+since = "3.2.0"
+see_also = ["DEC_SUB", "DEC_SUM", "DEC_MUL", "DEC_ROUND", "SUM"]
+
+description = '''
+Returns the exact sum of its arguments, as text. A decimal is written as text (`"19.90"`) or as an integer, never as a float: the digits are added as on paper, so `DEC_ADD("0.1", "0.2")` is `"0.3"` where `0.1 + 0.2` is `0.30000000000000004`.
+
+The sum has as many digits after the point as the operand that has the most: `"19.90"` plus `"0.10"` is `"20.00"`, not `"20"`. Nothing is rounded.
+
+Use it for money, and for any quantity where a cent must not appear or vanish. `+` and [[SUM]] do the same job on floats, which hold `0.1` only approximately. To add the members of an array or the rows of a group, use [[DEC_SUM]].
+'''
+
+notes = '''
+- A `null` argument makes the result `null`. The operator `+` reads `null` as `0` instead: `1 + null` is `1`.
+- A float is refused, even one that looks harmless: `DEC_ADD(0.1, "1")` fails. For a value stored as a float, `TO_STRING(doc.price)` gives its shortest decimal form (`12.9` becomes `"12.9"`), which is what was typed in most cases.
+- Text is read as a decimal when it is made of digits with at most one point, an optional sign in front and an optional exponent: `"19.90"`, `"-3"`, `"+0.5"`, `".5"`, `"1.5e3"`. Spaces around it are ignored. Anything else fails with `'…' is not a decimal`: `"1,5"`, `"1 000"`, `"$5"`, an empty string. Booleans, arrays and objects fail too.
+- An operand equal to zero does not count for the number of digits: `DEC_ADD("0.00", "5")` is `"5"`, not `"5.00"`. Pass the sum to [[DEC_ROUND]] when the number of decimals matters.
+- A decimal holds 28 significant digits, at most 28 of them after the point. A sum whose whole part is too large for that fails with `the result needs more than 28 significant digits`. A sum that only has too many digits after the point loses the last ones, without an error: `DEC_ADD("1000000000000000000000000000", "0.001")` is `"1000000000000000000000000000.0"`.
+- The result is text. Compare two results with [[DEC_CMP]] and sort them with [[DEC_KEY]]: as text, `"100.00"` comes before `"9.00"`.
+'''
+
+[[params]]
+name = "a"
+type = "string | number"
+desc = "The first decimal: text such as `\"19.90\"`, or an integer."
+
+[[params]]
+name = "b"
+type = "string | number"
+desc = "The decimal to add. Any number of further decimals may follow."
+
+[returns]
+type = "string | null"
+desc = "The sum, as text. `null` when an argument is `null`."
+
+[[examples]]
+title = "Ten cents and twenty cents"
+text = "The same addition on decimals and on floats."
+query = '''
+RETURN [DEC_ADD("0.1", "0.2"), 0.1 + 0.2]
+'''
+result = '''
+["0.3", 0.30000000000000004]
+'''
+
+[[examples]]
+title = "Add a delivery fee to each order"
+text = "`amount` is the order total kept as decimal text. The result keeps its two decimals, also when it is a whole number."
+query = '''
+FOR o IN orders
+  FILTER o.customer == "ada"
+  SORT o.placed_at
+  RETURN { order: o._key, amount: o.amount, with_delivery: DEC_ADD(o.amount, "3.90") }
+'''
+result = '''
+[
+  {"amount": "32.30", "order": "o1", "with_delivery": "36.20"},
+  {"amount": "14.00", "order": "o2", "with_delivery": "17.90"},
+  {"amount": "0.10", "order": "o9", "with_delivery": "4.00"}
+]
+'''
+
+[[examples]]
+title = "Several operands, integers and null"
+text = "The sum takes the longest scale among its operands. An integer needs no quotes. One `null` gives `null`."
+query = '''
+RETURN [
+  DEC_ADD("19.90", "0.10"),
+  DEC_ADD("1", 2, "-0.5"),
+  DEC_ADD("1.5e3", "+1"),
+  DEC_ADD("1", null)
+]
+'''
+result = '''
+["20.00", "2.5", "1501", null]
+'''
+
+[[examples]]
+title = "A total stored as a float"
+text = "`total` holds the same sums as `amount`, as floats. `TO_STRING` turns each one into the decimal a person reads."
+query = '''
+LET a = DOCUMENT("orders/o9"), b = DOCUMENT("orders/o10")
+RETURN {
+  floats: a.total + b.total,
+  from_floats: DEC_ADD(TO_STRING(a.total), TO_STRING(b.total)),
+  from_text: DEC_ADD(a.amount, b.amount)
+}
+'''
+result = '''
+{"floats": 0.30000000000000004, "from_floats": "0.3", "from_text": "0.30"}
+'''
+
+[[examples]]
+title = "A float is refused"
+query = '''
+RETURN DEC_ADD(0.1, "1")
+'''
+error = "Query execution error: DEC_ADD: 0.1 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(0.1) to take the float's shortest form"

@@ -1,0 +1,126 @@
+{
+ "name": "SEMVER_COMPARE",
+ "slug": "semver_compare",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Compares two semantic versions and returns -1, 0 or 1.",
+ "summary_html": "Compares two semantic versions and returns -1, 0 or 1.",
+ "signatures": [
+  {
+   "text": "SEMVER_COMPARE(a, b)",
+   "html": "<span class=\"sg-fn\">SEMVER_COMPARE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A version, such as <code>\"1.4.2\"</code>, <code>\"v2.0.0-rc.1\"</code> or <code>\"1.0.0+build.5\"</code>."
+  },
+  {
+   "name": "b",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The version to compare it with."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "<code>-1</code>, <code>0</code> or <code>1</code>. <code>null</code> when <code>a</code> or <code>b</code> is not a full semantic version."
+ },
+ "description_html": "<p>Returns <code>-1</code> when version <code>a</code> comes before <code>b</code>, <code>0</code> when they have the same precedence and <code>1</code> when <code>a</code> comes after <code>b</code>, by the rules of Semantic Versioning 2.0.0. The parts are compared as numbers, so <code>1.10.0</code> is after <code>1.9.0</code>; compared as text it would come before.</p>\n<p>A version is <code>MAJOR.MINOR.PATCH</code>, optionally followed by a pre-release (<code>-rc.1</code>) and by build metadata (<code>+build.5</code>). A pre-release comes before its release: <code>1.0.0-rc.1</code> is lower than <code>1.0.0</code>. Its identifiers are compared one by one, numbers as numbers (<code>beta.2</code> before <code>beta.11</code>) and before words, words in ASCII order. Build metadata is ignored. A leading <code>v</code> or <code>=</code> and spaces around the text are accepted.</p>\n<p>When either argument is not a full version, the result is <code>null</code>. To test a version against a range such as <code>^1.2.0</code>, use <a class=\"ref\" href=\"/docs/sdbql/functions/semver_satisfies\"><code>SEMVER_SATISFIES</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number, or text that is not a full version gives <code>null</code>, never an error. <code>\"1.0\"</code> is not a full version; neither is <code>\"01.2.3\"</code> (a leading zero), <code>\"1.2.3.4\"</code> or <code>\"1.2.3-\"</code>.</li><li>A <code>null</code> is lower than every number, so <code>SEMVER_COMPARE(d.version, \"2.5.0\") &lt; 0</code> is <code>true</code> for a document whose version cannot be read. Write <code>== -1</code> to keep only real versions that come before.</li><li>Words in a pre-release are compared with their case: <code>1.0.0-Beta</code> comes before <code>1.0.0-beta</code>.</li><li>It compares two values and is not a sort key: <code>SORT d.version</code> sorts as text. To find the highest version of an array, fold it with <a class=\"ref\" href=\"/docs/sdbql/functions/reduce\"><code>REDUCE</code></a>.</li><li>It takes exactly two arguments; otherwise the query fails with <code>SEMVER_COMPARE requires 2 versions</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Numbers, not text",
+   "text_html": "<p>Text order puts <code>\"1.10.0\"</code> before <code>\"1.9.0\"</code>, because <code>1</code> sorts before <code>9</code>.</p>",
+   "query": "RETURN { semver: SEMVER_COMPARE(\"1.10.0\", \"1.9.0\"), as_text: \"1.10.0\" > \"1.9.0\" }",
+   "bind": [],
+   "result": "{\"as_text\": false, \"semver\": 1}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Devices running an app older than 2.5.0",
+   "text_html": "<p>The rows are written in the query; a collection works the same way. A beta of 2.5.0 comes before 2.5.0. The device whose version is <code>dev</code> compares as <code>null</code> and is left out by <code>== -1</code>; <code>&lt; 0</code> would have returned it.</p>",
+   "query": "LET devices = [\n  { id: \"kiosk-lyon\", app: \"2.4.1\" },\n  { id: \"kiosk-paris\", app: \"2.10.0\" },\n  { id: \"till-madrid\", app: \"2.5.0-beta.2\" },\n  { id: \"till-test\", app: \"dev\" }\n]\nFOR d IN devices\n  FILTER SEMVER_COMPARE(d.app, \"2.5.0\") == -1\n  RETURN d",
+   "bind": [],
+   "result": "[\n  {\"app\": \"2.4.1\", \"id\": \"kiosk-lyon\"},\n  {\"app\": \"2.5.0-beta.2\", \"id\": \"till-madrid\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Pre-releases and build metadata",
+   "text_html": "",
+   "query": "RETURN {\n  rc_before_release: SEMVER_COMPARE(\"1.0.0-rc.1\", \"1.0.0\"),\n  beta_2_before_beta_11: SEMVER_COMPARE(\"1.0.0-beta.2\", \"1.0.0-beta.11\"),\n  build_is_ignored: SEMVER_COMPARE(\"1.0.0+build.5\", \"1.0.0\"),\n  v_prefix: SEMVER_COMPARE(\"v1.2.3\", \"1.2.3\")\n}",
+   "bind": [],
+   "result": "{\n  \"beta_2_before_beta_11\": -1,\n  \"build_is_ignored\": 0,\n  \"rc_before_release\": -1,\n  \"v_prefix\": 0\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The highest version of a list",
+   "text_html": "<p><code>MAX</code> and <code>SORT</code> would compare the versions as text. <a class=\"ref\" href=\"/docs/sdbql/functions/reduce\"><code>REDUCE</code></a> keeps the higher of each pair.</p>",
+   "query": "LET versions = [\"1.10.0\", \"1.9.0\", \"2.0.0-rc.1\", \"2.0.0\", \"1.9.0-beta\"]\nRETURN REDUCE(versions, (best, v) -> SEMVER_COMPARE(v, best) == 1 ? v : best, \"0.0.0\")",
+   "bind": [],
+   "result": "\"2.0.0\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a full version",
+   "text_html": "",
+   "query": "RETURN {\n  two_parts: SEMVER_COMPARE(\"1.0\", \"1.0.0\"),\n  leading_zero: SEMVER_COMPARE(\"01.2.3\", \"1.2.3\"),\n  four_parts: SEMVER_COMPARE(\"1.2.3.4\", \"1.2.3\"),\n  a_number: SEMVER_COMPARE(1, \"1.0.0\"),\n  missing: SEMVER_COMPARE(null, \"1.0.0\")\n}",
+   "bind": [],
+   "result": "{\n  \"a_number\": null,\n  \"four_parts\": null,\n  \"leading_zero\": null,\n  \"missing\": null,\n  \"two_parts\": null\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SEMVER_SATISFIES",
+   "href": "/docs/sdbql/functions/semver_satisfies",
+   "summary": "Tells whether a semantic version falls inside a range written the way npm writes them.",
+   "summary_html": "Tells whether a semantic version falls inside a range written the way npm writes them."
+  },
+  {
+   "name": "REDUCE",
+   "href": "/docs/sdbql/functions/reduce",
+   "summary": "Folds an array into one value by applying a function to an accumulator and each element in turn.",
+   "summary_html": "Folds an array into one value by applying a function to an accumulator and each element in turn."
+  },
+  {
+   "name": "PAD_LEFT",
+   "href": "/docs/sdbql/functions/pad_left",
+   "summary": "Pads text on the left until it is length characters long.",
+   "summary_html": "Pads text on the left until it is <code>length</code> characters long."
+  }
+ ],
+ "prev": {
+  "name": "QUERY_STRING",
+  "href": "/docs/sdbql/functions/query_string"
+ },
+ "next": {
+  "name": "SEMVER_SATISFIES",
+  "href": "/docs/sdbql/functions/semver_satisfies"
+ }
+}

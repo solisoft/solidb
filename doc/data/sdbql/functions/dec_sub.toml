@@ -1,0 +1,79 @@
+name = "DEC_SUB"
+category = "decimal"
+signature = "DEC_SUB(a, b)"
+summary = "Subtracts one decimal written as text from another, exactly, and returns the difference as text."
+since = "3.2.0"
+see_also = ["DEC_ADD", "DEC_NEG", "DEC_ABS", "DEC_CMP", "DEC_ROUND"]
+
+description = '''
+Returns `a` minus `b`, as text. Both are decimals written as text (`"19.90"`) or integers, and the subtraction is exact: `DEC_SUB("0.3", "0.1")` is `"0.2"` where `0.3 - 0.1` is `0.19999999999999998`.
+
+The difference has as many digits after the point as the operand that has the most: `"10.00"` minus `"10"` is `"0.00"`. It is negative when `b` is the larger one.
+
+Use it for a balance, a remainder to pay, a gap between two amounts. The operator `-` does the same on floats and brings their rounding with it. `DEC_SUB` takes two operands and no more; to take several amounts away from one, subtract their [[DEC_ADD]].
+'''
+
+notes = '''
+- `null` for `a` or `b` gives `null`. The operator `-` reads `null` as `0` instead: `5 - null` is `5`.
+- A float is refused: `DEC_SUB("10", 0.5)` fails with `0.5 is a float, which holds no exact decimal`. Write the decimal as text, or pass a stored float through `TO_STRING`. [[DEC_ADD]] lists the spellings read as a decimal.
+- An operand equal to zero does not count for the number of digits: `DEC_SUB("5", "0.00")` is `"5"`. Pass the difference to [[DEC_ROUND]] when the number of decimals matters.
+- To know which of two decimals is the larger without subtracting them, use [[DEC_CMP]]. For the size of a gap whatever its direction, wrap the difference in [[DEC_ABS]].
+- A decimal holds 28 significant digits. A difference whose whole part is too large for that fails with `the result needs more than 28 significant digits`; one that only has too many digits after the point loses the last ones, without an error.
+'''
+
+[[params]]
+name = "a"
+type = "string | number"
+desc = "The decimal to subtract from: text such as `\"19.90\"`, or an integer."
+
+[[params]]
+name = "b"
+type = "string | number"
+desc = "The decimal to take away."
+
+[returns]
+type = "string | null"
+desc = "`a` minus `b`, as text. `null` when either is `null`."
+
+[[examples]]
+title = "One cent less than ten"
+text = "Followed by the same subtraction on floats and on decimals."
+query = '''
+RETURN [DEC_SUB("10", "0.01"), 0.3 - 0.1, DEC_SUB("0.3", "0.1")]
+'''
+result = '''
+["9.99", 0.19999999999999998, "0.2"]
+'''
+
+[[examples]]
+title = "What is missing to reach free delivery"
+text = "Delivery is free from 35.00. A negative result means the order is already over the threshold."
+query = '''
+FOR o IN orders
+  FILTER o.customer == "chloe"
+  SORT o.placed_at
+  RETURN { order: o._key, amount: o.amount, to_free_delivery: DEC_SUB("35.00", o.amount) }
+'''
+result = '''
+[
+  {"amount": "16.50", "order": "o4", "to_free_delivery": "18.50"},
+  {"amount": "47.60", "order": "o5", "to_free_delivery": "-12.60"}
+]
+'''
+
+[[examples]]
+title = "The scale of the result, an integer operand, and null"
+query = '''
+RETURN [DEC_SUB("10.00", "10"), DEC_SUB("5", 7), DEC_SUB("1.5", "1.50"), DEC_SUB(null, "2")]
+'''
+result = '''
+["0.00", "-2", "0.00", null]
+'''
+
+[[examples]]
+title = "Two operands, no more"
+text = "[[DEC_ADD]] takes any number of decimals; `DEC_SUB` does not."
+query = '''
+RETURN DEC_SUB("10", "2", "3")
+'''
+error = "Query execution error: DEC_SUB takes 2 decimals: a, b (a - b)"

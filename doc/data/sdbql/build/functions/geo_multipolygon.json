@@ -1,0 +1,105 @@
+{
+ "name": "GEO_MULTIPOLYGON",
+ "slug": "geo_multipolygon",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Builds a GeoJSON MultiPolygon from an array of polygons, each an array of rings of [lon, lat] pairs.",
+ "summary_html": "Builds a GeoJSON MultiPolygon from an array of polygons, each an array of rings of <code>[lon, lat]</code> pairs.",
+ "signatures": [
+  {
+   "text": "GEO_MULTIPOLYGON(polygons)",
+   "html": "<span class=\"sg-fn\">GEO_MULTIPOLYGON</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"polygons\">polygons</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "polygons",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "One or more polygons, each an array of rings of <code>[lon, lat]</code> positions."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "A GeoJSON MultiPolygon."
+ },
+ "description_html": "<p>Returns <code>{type: \"MultiPolygon\", coordinates: polygons}</code>: several areas as one geometry, such as a country with islands or a delivery zone made of separate districts. Each polygon is what <a class=\"ref\" href=\"/docs/sdbql/functions/geo_polygon\"><code>GEO_POLYGON</code></a> takes: an array of rings, the first the border, the others holes, every position <strong><code>[lon, lat]</code></strong>.</p>\n<p>That makes four levels of brackets around the pairs. The geo predicates treat the result as the union of its polygons: a point is inside when it is inside any of them.</p>\n<p>As for <a class=\"ref\" href=\"/docs/sdbql/functions/geo_polygon\"><code>GEO_POLYGON</code></a>, only the shape is checked: at least three different positions per ring. Rings need not be closed, ranges are not checked, and polygons may overlap.</p>",
+ "notes_html": "<ul><li><code>null</code>, an empty array, or a single polygon without the outer brackets fails the query: <code>GEO_MULTIPOLYGON: invalid coordinates for a MultiPolygon</code>.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/geo_area\"><code>GEO_AREA</code></a> adds up the areas of the polygons, so overlapping parts count twice.</li></ul>",
+ "examples": [
+  {
+   "title": "Two separate zones",
+   "text_html": "",
+   "query": "RETURN GEO_MULTIPOLYGON([\n  [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],\n  [[[5, 5], [6, 5], [6, 6], [5, 6], [5, 5]]]\n])",
+   "bind": [],
+   "result": "{\n  \"coordinates\": [\n    [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],\n    [[[5, 5], [6, 5], [6, 6], [5, 6], [5, 5]]]\n  ],\n  \"type\": \"MultiPolygon\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Stores in either of two zones",
+   "text_html": "<p>A box around Paris and a box around Berlin, as one geometry.</p>",
+   "query": "LET zones = GEO_MULTIPOLYGON([\n  [[[2.2, 48.8], [2.5, 48.8], [2.5, 48.95], [2.2, 48.95], [2.2, 48.8]]],\n  [[[13.2, 52.4], [13.6, 52.4], [13.6, 52.6], [13.2, 52.6], [13.2, 52.4]]]\n])\nFOR s IN stores\n  FILTER GEO_CONTAINS(zones, s.location)\n  SORT s.name\n  RETURN s.name",
+   "bind": [],
+   "result": "[\"Berlin Mitte\", \"Paris Marais\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "One polygon needs its own brackets",
+   "text_html": "",
+   "query": "RETURN GEO_MULTIPOLYGON([[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_MULTIPOLYGON: invalid coordinates for a MultiPolygon",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_POLYGON",
+   "href": "/docs/sdbql/functions/geo_polygon",
+   "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
+   "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes."
+  },
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  },
+  {
+   "name": "GEO_WITHIN",
+   "href": "/docs/sdbql/functions/geo_within",
+   "summary": "Tells whether a point lies inside a polygon or on its edge.",
+   "summary_html": "Tells whether a point lies inside a polygon or on its edge."
+  },
+  {
+   "name": "GEO_AREA",
+   "href": "/docs/sdbql/functions/geo_area",
+   "summary": "Returns the area of a polygon in square metres.",
+   "summary_html": "Returns the area of a polygon in square metres."
+  }
+ ],
+ "prev": {
+  "name": "GEO_MULTIPOINT",
+  "href": "/docs/sdbql/functions/geo_multipoint"
+ },
+ "next": {
+  "name": "GEO_POINT",
+  "href": "/docs/sdbql/functions/geo_point"
+ }
+}

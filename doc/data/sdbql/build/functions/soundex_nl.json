@@ -1,0 +1,136 @@
+{
+ "name": "SOUNDEX_NL",
+ "slug": "soundex_nl",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a Soundex code tuned for Dutch names: ij read as y, w as v, ch as g, and long vowels as short ones.",
+ "summary_html": "Returns a Soundex code tuned for Dutch names: <code>ij</code> read as <code>y</code>, <code>w</code> as <code>v</code>, <code>ch</code> as <code>g</code>, and long vowels as short ones.",
+ "signatures": [
+  {
+   "text": "SOUNDEX_NL(text)",
+   "html": "<span class=\"sg-fn\">SOUNDEX_NL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name to encode, read as a single word."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The code: a letter and three digits. An empty string when <code>text</code> has no letter, <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns a code of four characters, a letter and three digits like <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a>, worked out for Dutch spelling. Before the digits are assigned, <code>ij</code> becomes <code>y</code>, the accents of <code>ë ï é</code> are folded, and groups of letters are replaced by their sound: <code>sch</code> by <code>s</code>, <code>ch</code> by <code>g</code>, <code>ph</code> by <code>f</code>, <code>qu</code> by <code>kw</code>, <code>th</code> and <code>dt</code> by <code>t</code>, a doubled vowel (<code>aa</code>, <code>ee</code>, <code>oo</code>, <code>uu</code>) by a single one, and <code>w</code> by <code>v</code>.</p>\n<p>Plain <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> reads the <code>j</code> of <code>ij</code> as a consonant, so <code>Meijer</code> gets another code than <code>Meyer</code> and <code>Meier</code>, and <code>Kuijper</code> another than <code>Kuiper</code> and <code>Kuyper</code>. <code>SOUNDEX_NL</code> gives each family one code. <code>SOUNDEX(text, \"nl\")</code> is the same call.</p>\n<p>The first character of the code is the first letter after these replacements, so it is not always the first letter of the name: <code>Wouters</code> starts with <code>V</code>, <code>IJsbrand</code> with <code>Y</code>, <code>Christiaan</code> with <code>G</code>, <code>Philips</code> with <code>F</code>. The digits are not those of English Soundex: <code>b p</code> are 1, <code>c k q</code> are 2, <code>d t</code> are 3, <code>l</code> is 4, <code>m n</code> are 5, <code>r</code> is 6, <code>g j</code> are 7, <code>s x z</code> are 8 and <code>f v</code> are 9.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string gives <code>null</code>, never an error. Text without a letter gives an empty string.</li><li>The whole text is one word and only its first four sounds count. A particle takes most of the code: <code>van den Berg</code> and <code>van den Bosch</code> both give <code>V535</code>. Remove <code>van</code>, <code>de</code>, <code>van der</code> and the like before encoding, or encode the last word.</li><li>A final <code>s</code> counts: <code>Smit</code> gives <code>S530</code> and <code>Smits</code> gives <code>S538</code>.</li><li>Accented letters other than <code>ë ï é</code> are dropped.</li><li>Case does not count.</li></ul>",
+ "examples": [
+  {
+   "title": "Meijer, Meyer and Meier",
+   "text_html": "<p>English <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> gives the <code>j</code> of <code>Meijer</code> a digit. The Dutch rules read <code>ij</code> as <code>y</code>, which has none.</p>",
+   "query": "RETURN {\n  soundex: [SOUNDEX(\"Meijer\"), SOUNDEX(\"Meyer\"), SOUNDEX(\"Meier\")],\n  soundex_nl: [SOUNDEX_NL(\"Meijer\"), SOUNDEX_NL(\"Meyer\"), SOUNDEX_NL(\"Meier\")]\n}",
+   "bind": [],
+   "result": "{\n  \"soundex\": [\"M260\", \"M600\", \"M600\"],\n  \"soundex_nl\": [\"M600\", \"M600\", \"M600\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a person from a last name written as it was heard",
+   "text_html": "<p>The list stands for a collection of people.</p>",
+   "query": "LET people = [\"Sanne Meijer\", \"Daan Kuijper\", \"Wouter de Vries\", \"Femke Dijkstra\"]\nFOR name IN people\n  LET last_name = LAST(SPLIT(name, \" \"))\n  FILTER SOUNDEX_NL(last_name) == SOUNDEX_NL(@heard)\n  RETURN name",
+   "bind": [
+    {
+     "name": "heard",
+     "value": "\"Kuiper\""
+    }
+   ],
+   "result": "[\"Daan Kuijper\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Group the spellings of a list of names",
+   "text_html": "<p><code>ij</code>, <code>y</code> and <code>i</code>, <code>w</code> and <code>v</code>, <code>dt</code> and <code>d</code>: each family lands on one code.</p>",
+   "query": "LET names = [\"Meijer\", \"Meyer\", \"Meier\", \"Kuijper\", \"Kuiper\", \"Kuyper\", \"Wouters\", \"Vouters\", \"Brandt\", \"Brand\"]\nFOR name IN names\n  COLLECT code = SOUNDEX_NL(name) INTO spellings = name\n  RETURN { code, spellings }",
+   "bind": [],
+   "result": "[\n  {\"code\": \"B653\", \"spellings\": [\"Brandt\", \"Brand\"]},\n  {\"code\": \"K160\", \"spellings\": [\"Kuijper\", \"Kuiper\", \"Kuyper\"]},\n  {\"code\": \"M600\", \"spellings\": [\"Meijer\", \"Meyer\", \"Meier\"]},\n  {\"code\": \"V368\", \"spellings\": [\"Wouters\", \"Vouters\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The first character, and names with a particle",
+   "text_html": "<p>Four first characters that are not the name's first letter. Then two different names that share a code because <code>van den</code> fills it, next to the codes of their last word.</p>",
+   "query": "RETURN {\n  first_character: [SOUNDEX_NL(\"Wouters\"), SOUNDEX_NL(\"IJsbrand\"), SOUNDEX_NL(\"Christiaan\"), SOUNDEX_NL(\"Philips\")],\n  with_particle: [SOUNDEX_NL(\"van den Berg\"), SOUNDEX_NL(\"van den Bosch\")],\n  last_word: [SOUNDEX_NL(\"Berg\"), SOUNDEX_NL(\"Bosch\")]\n}",
+   "bind": [],
+   "result": "{\n  \"first_character\": [\"V368\", \"Y816\", \"G683\", \"F418\"],\n  \"last_word\": [\"B670\", \"B800\"],\n  \"with_particle\": [\"V535\", \"V535\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is not text, and text without letters",
+   "text_html": "",
+   "query": "RETURN [SOUNDEX_NL(null), SOUNDEX_NL(42), SOUNDEX_NL(\"42\")]",
+   "bind": [],
+   "result": "[null, null, \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SOUNDEX",
+   "href": "/docs/sdbql/functions/soundex",
+   "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+   "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+  },
+  {
+   "name": "COLOGNE",
+   "href": "/docs/sdbql/functions/cologne",
+   "summary": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German.",
+   "summary_html": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "LEVENSHTEIN",
+   "href": "/docs/sdbql/functions/levenshtein",
+   "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+   "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+  }
+ ],
+ "prev": {
+  "name": "SOUNDEX_JA",
+  "href": "/docs/sdbql/functions/soundex_ja"
+ },
+ "next": {
+  "name": "SOUNDEX_PT",
+  "href": "/docs/sdbql/functions/soundex_pt"
+ }
+}

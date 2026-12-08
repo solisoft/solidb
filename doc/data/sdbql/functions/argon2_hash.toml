@@ -1,0 +1,91 @@
+name = "ARGON2_HASH"
+category = "crypto"
+signature = "ARGON2_HASH(password)"
+summary = "Hashes a password with Argon2id and a random salt, and returns the result as a PHC string to store."
+see_also = ["ARGON2_VERIFY", "BCRYPT_VERIFY", "SHA256", "HMAC_SHA256", "RANDOM_TOKEN"]
+
+description = '''
+Returns a password hash in the PHC string format, the one every Argon2 library reads:
+
+```
+$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>
+```
+
+The algorithm is Argon2id, version 19, with 19 MiB of memory (`m=19456` KiB), 2 passes (`t=2`) and 1 lane (`p=1`), the parameters OWASP recommends. The salt is 16 random bytes and the hash 32 bytes, both in unpadded Base64, for 97 characters in all. The parameters cannot be changed from SDBQL; they are written in the string, so [[ARGON2_VERIFY]] reads them back.
+
+Because the salt is new at every call, hashing the same password twice gives two different strings, and both verify. Store the whole string in the user's document and check a login with [[ARGON2_VERIFY]]; never compare two hashes with `==`.
+
+It is slow on purpose: about 18 ms of CPU and 19 MiB of memory per call on the docs server (10 calls in one query took 176 ms). That cost is what makes a stolen hash expensive to crack, and it is why [[MD5]], [[SHA1]] and [[SHA256]] must never be used for passwords.
+'''
+
+notes = '''
+- `null` gives `null`. Any other value is turned into text first; the empty string is hashed like any password.
+- A query may make at most 64 password hashing calls, counting this function, [[ARGON2_VERIFY]] and [[BCRYPT_VERIFY]] together. The 65th fails with `ARGON2_HASH: at most 64 Argon2 calls per query`, also when some of the 64 were bcrypt checks. Hash passwords one at a time, as users sign up, not in bulk.
+- The number of Argon2 and bcrypt calls running at once on the server is capped at the number of CPU cores. A call that waits more than 5 seconds for its turn fails with `too many concurrent Argon2 operations, try again`.
+- The query cache does not know the result is random. Over the HTTP API, the same query sent twice with the default settings answers the same string twice, the second time with `"cached": true`. The string still verifies, but two users would share a salt: send `"cache": false`, and pass the password as a bind variable.
+- The password reaches the server in the query or its bind variables: send it over TLS and keep it out of query logs.
+'''
+
+[[params]]
+name = "password"
+type = "string"
+desc = "The password to hash. Other values are turned into text first."
+
+[returns]
+type = "string | null"
+desc = "A 97-character PHC string starting with `$argon2id$v=19$m=19456,t=2,p=1$`. `null` when `password` is `null`."
+
+[[examples]]
+title = "Hash a password"
+text = "The salt is random, so the answer changes at every run."
+volatile = true
+query = '''
+RETURN ARGON2_HASH(@password)
+'''
+bind = '{"password": "correct horse battery staple"}'
+result = '''
+"$argon2id$v=19$m=19456,t=2,p=1$cGPUzcXI0xnycARz5rAo+Q$vh+v1qpOlHbDli+CWbfY1maj+qRx4fbCEyZ2pxA9y30"
+'''
+
+[[examples]]
+title = "What stays the same from run to run"
+text = "The parameters at the start and the length are fixed. Two hashes of one password differ, and both verify."
+query = '''
+LET a = ARGON2_HASH("s3cret")
+LET b = ARGON2_HASH("s3cret")
+RETURN {
+  params: SUBSTRING(a, 0, 31),
+  length: LENGTH(a),
+  same_string: a == b,
+  both_verify: ARGON2_VERIFY(a, "s3cret") AND ARGON2_VERIFY(b, "s3cret")
+}
+'''
+result = '''
+{
+  "both_verify": true,
+  "length": 97,
+  "params": "$argon2id$v=19$m=19456,t=2,p=1$",
+  "same_string": false
+}
+'''
+
+[[examples]]
+title = "Hash at sign-up"
+text = "The user's document keeps the hash, never the password."
+volatile = true
+query = '''
+LET user = { email: @email, password_hash: ARGON2_HASH(@password) }
+RETURN { email: user.email, stored: LEFT(user.password_hash, 31) }
+'''
+bind = '{"email": "ada@example.com", "password": "s3cret"}'
+result = '''
+{"email": "ada@example.com", "stored": "$argon2id$v=19$m=19456,t=2,p=1$"}
+'''
+
+[[examples]]
+title = "At most 64 calls per query"
+query = '''
+FOR i IN 1..65
+  RETURN ARGON2_HASH("pw")
+'''
+error = "Query execution error: ARGON2_HASH: at most 64 Argon2 calls per query"

@@ -1,0 +1,62 @@
+{
+ "slug": "return",
+ "title": "RETURN",
+ "summary": "Ends a query and says what each row of its result is.",
+ "summary_html": "Ends a query and says what each row of its result is.",
+ "group": "Reading",
+ "order": 25,
+ "syntax": "RETURN [DISTINCT] expression",
+ "html": "<p><code>RETURN</code> computes <code>expression</code> once for each row that reached it. The result of the query is the list of those values, one per row, in the order of the rows.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR b IN books\n  SORT b.year\n  LIMIT 3\n  RETURN b.title</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"The Hobbit\", \"Foundation\", \"Dune\"]</code></pre></div>\n<p>A row can be any value: a text or a number as here, an object, an array, a whole document, <code>null</code>.</p>\n<h2 id=\"an-object-per-row\">An object per row</h2>\n<p>Most queries return an object that holds the fields the caller needs, under the names it wants. A value can be a field, a calculation or a function call.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR b IN books\n  SORT b.year\n  LIMIT 3\n  RETURN { title: b.title, year: b.year, in_stock: b.stock &gt; 0 }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"in_stock\": true, \"title\": \"The Hobbit\", \"year\": 1937},\n  {\"in_stock\": false, \"title\": \"Foundation\", \"year\": 1951},\n  {\"in_stock\": true, \"title\": \"Dune\", \"year\": 1965}\n]</code></pre></div>\n<p>The keys of an object come back in alphabetical order, not in the order they were written. A program that reads the result by key does not see the difference; one that prints it does.</p>\n<p>A variable can be written alone, <code>{ title }</code> for <code>{ title: title }</code>, and a key can be computed by writing it in square brackets:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR b IN books\n  SORT b.year\n  LIMIT 2\n  LET title = b.title\n  RETURN { title, [b._key]: b.stock }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"hobbit\": 21, \"title\": \"The Hobbit\"},\n  {\"foundation\": 0, \"title\": \"Foundation\"}\n]</code></pre></div>\n<p><a href=\"/docs/sdbql/values\">Values and types</a> describes objects and arrays in full.</p>\n<h2 id=\"an-array-per-row\">An array per row</h2>\n<p>An array per row is the lighter form when the positions are known, for a chart or an export:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR b IN books\n  SORT b.year\n  LIMIT 2\n  RETURN [b.title, b.year]</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  [\"The Hobbit\", 1937],\n  [\"Foundation\", 1951]\n]</code></pre></div>\n<h2 id=\"the-whole-document\">The whole document</h2>\n<p><code>RETURN</code> followed by the loop variable returns each document as it is stored, with the fields the server keeps for it: <code>_key</code>, <code>_id</code>, <code>_rev</code>, <code>_created_at</code> and <code>_updated_at</code>. The document of an edge collection has <code>_from</code> and <code>_to</code> as well. <code>_rev</code> and the two dates change at every write.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR s IN stores\n  FILTER s._key == \"lyon\"\n  RETURN s</code></pre><pre class=\"ex-r is-sample\"><code class=\"language-json\">[\n  {\n    \"_created_at\": \"2026-12-05T21:06:49.369640432+00:00\",\n    \"_id\": \"bookshop:stores/lyon\",\n    \"_key\": \"lyon\",\n    \"_rev\": \"e19ee182-790e-473d-9c78-d2bf2de7d139\",\n    \"_updated_at\": \"2026-12-05T21:06:49.369640432+00:00\",\n    \"city\": \"Lyon\",\n    \"country\": \"FR\",\n    \"location\": {\"lat\": 45.7578, \"lon\": 4.832},\n    \"name\": \"Lyon Bellecour\",\n    \"opened\": \"2019-04-01\"\n  }\n]</code></pre></div>\n<p>Return the fields you need instead whenever you can. The answer is smaller, and when a query reads a document only through its fields, <code>s.name</code>, <code>s.city</code>, the server decodes those fields and leaves the rest of the stored document alone. <a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/unset\"><code>UNSET</code></a> build a copy with fewer fields, but they are given the whole document first.</p>\n<h2 id=\"without-for\">Without FOR</h2>\n<p>A query does not need a loop. <code>RETURN</code> alone computes one value and the result has one row. It is the way to try an expression, call a function, or gather several figures in one request:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">RETURN {\n  customers: LENGTH(FOR c IN customers RETURN 1),\n  out_of_stock: (FOR b IN books FILTER b.stock == 0 SORT b.title RETURN b.title)\n}</code></pre><pre class=\"ex-r\"><code class=\"language-json\">{\"customers\": 6, \"out_of_stock\": [\"Foundation\", \"The Selfish Gene\"]}</code></pre></div>\n<p>A <a href=\"/docs/sdbql/subqueries\">subquery</a> in a <code>RETURN</code> gives an array inside the row. With a <code>FOR</code> around it, the result is an array of arrays.</p>\n<h2 id=\"distinct\">DISTINCT</h2>\n<p><code>RETURN DISTINCT</code> drops the rows that are equal to a row already returned. The first one is kept, and the order of the rows does not change.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR b IN books\n  SORT b.genre\n  RETURN DISTINCT b.genre</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"fantasy\", \"history\", \"science\", \"science fiction\"]</code></pre></div>\n<p>Rows are compared as whole values. Two objects are equal when all their fields are, so <code>DISTINCT</code> on an object gives the distinct combinations:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  SORT c.country, c.tier\n  RETURN DISTINCT { country: c.country, tier: c.tier }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"country\": \"DE\", \"tier\": \"silver\"},\n  {\"country\": \"ES\", \"tier\": \"bronze\"},\n  {\"country\": \"FR\", \"tier\": \"bronze\"},\n  {\"country\": \"FR\", \"tier\": \"gold\"}\n]</code></pre></div>\n<p><code>1</code> and <code>1.0</code> are the same value; <code>1</code> and <code>\"1\"</code> are not.</p>\n<p><code>DISTINCT</code> works on the rows that are returned, after <a href=\"/docs/sdbql/limit\">LIMIT</a> has cut the list: <code>LIMIT 4</code> followed by <code>RETURN DISTINCT</code> can return fewer than four rows. It removes rows and nothing else: to count how many times each value occurs, or to limit the number of distinct values, group with <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>\n<h2 id=\"a-field-that-does-not-exist-is-null\">A field that does not exist is null</h2>\n<p>Reading a field a document does not have is not an error. The row is <code>null</code>. No store has a <code>manager</code>:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR s IN stores\n  RETURN s.manager</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[null, null, null, null]</code></pre></div>\n<p>A misspelt field name therefore gives a column of <code>null</code>, never a message.</p>\n<h2 id=\"an-error-in-return-fails-the-query\">An error in RETURN fails the query</h2>\n<p>A <a href=\"/docs/sdbql/filter\">FILTER</a> drops a row it cannot evaluate. <code>RETURN</code> does not: one row that fails stops the query, and no row is returned. <a class=\"ref\" href=\"/docs/sdbql/functions/upper\"><code>UPPER</code></a> takes text and <code>c.age</code> is a number:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  RETURN UPPER(c.age)</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Query execution error: UPPER: argument 1 must be a string</code></pre></div>\n<h2 id=\"one-expression-and-nothing-after-it\">One expression, and nothing after it</h2>\n<p><code>RETURN</code> takes one expression. Two values separated by a comma are a parse error: put them in an object or an array.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  RETURN c.name, c.age</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Unexpected token after query: Comma</code></pre></div>\n<p><code>RETURN</code> is the last clause of its query. A <code>SORT</code> or a <code>LIMIT</code> written after it is a parse error; write them before. Only <code>UNION</code>, <code>INTERSECT</code> and <code>EXCEPT</code> can follow, to combine the rows with those of another query: see <a href=\"/docs/sdbql/set-operations\">UNION, INTERSECT, EXCEPT</a>.</p>\n<h2 id=\"when-return-can-be-left-out\">When RETURN can be left out</h2>\n<p>A query that reads must end with <code>RETURN</code>. A query that writes does not have to: without one, its result is an empty list. With one, it can return the documents it wrote, through <code>OLD</code> and <code>NEW</code>. See <a href=\"/docs/sdbql/writes\">How writes work</a>.</p>\n<p><code>RETURN</code> also ends a <a href=\"/docs/sdbql/subqueries\">subquery</a>, where its rows become the array the subquery stands for. A <a href=\"/docs/sdbql/window-functions\">window function</a> can be called in a <code>RETURN</code>: it is computed over the sorted rows, before a <code>LIMIT</code> cuts them.</p>",
+ "headings": [
+  {
+   "id": "an-object-per-row",
+   "title": "An object per row",
+   "level": 2
+  },
+  {
+   "id": "an-array-per-row",
+   "title": "An array per row",
+   "level": 2
+  },
+  {
+   "id": "the-whole-document",
+   "title": "The whole document",
+   "level": 2
+  },
+  {
+   "id": "without-for",
+   "title": "Without FOR",
+   "level": 2
+  },
+  {
+   "id": "distinct",
+   "title": "DISTINCT",
+   "level": 2
+  },
+  {
+   "id": "a-field-that-does-not-exist-is-null",
+   "title": "A field that does not exist is null",
+   "level": 2
+  },
+  {
+   "id": "an-error-in-return-fails-the-query",
+   "title": "An error in RETURN fails the query",
+   "level": 2
+  },
+  {
+   "id": "one-expression-and-nothing-after-it",
+   "title": "One expression, and nothing after it",
+   "level": 2
+  },
+  {
+   "id": "when-return-can-be-left-out",
+   "title": "When RETURN can be left out",
+   "level": 2
+  }
+ ],
+ "uses": [
+  "books",
+  "stores",
+  "customers"
+ ]
+}

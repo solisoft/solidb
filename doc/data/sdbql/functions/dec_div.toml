@@ -1,0 +1,111 @@
+name = "DEC_DIV"
+category = "decimal"
+signature = "DEC_DIV(a, b, scale, mode?)"
+summary = "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals."
+since = "3.2.0"
+see_also = ["DEC_MUL", "DEC_ROUND", "DEC_SPLIT", "DEC_AVG", "SAFE_DIV"]
+
+description = '''
+Returns `a` divided by `b`, as text, rounded to at most `scale` digits after the point. Both are decimals written as text (`"19.90"`) or integers.
+
+`scale` is required because a division need not end: one third has no last digit. The quotient is computed with up to 28 digits, then rounded to `scale` in the given `mode`, half to even when you name none: `DEC_DIV("2", "3", 2)` is `"0.67"` and `DEC_DIV("1", "8", 2)` is `"0.12"`. The modes are those of [[DEC_ROUND]].
+
+`scale` is a ceiling, not a format. A quotient that ends sooner is not filled with zeros: `DEC_DIV("10", "5", 2)` is `"2"`. Wrap the call in [[DEC_ROUND]] when the result must always show the same number of decimals.
+
+Use it for a unit price, a rate, a share in percent. The operator `/` gives a float. To cut an amount into parts that add up to it again, use [[DEC_SPLIT]]: three times `DEC_DIV("10", "3", 2)` is 9.99, not 10.
+'''
+
+notes = '''
+- `null` for `a` or `b` gives `null`, also when the other one is zero.
+- A `b` equal to zero fails the query with `DEC_DIV: division by zero`. There is no fallback argument as in [[SAFE_DIV]]: test the divisor first, `DEC_CMP(b, 0) == 0 ? null : DEC_DIV(a, b, 2)`.
+- `scale` is an integer from 0 to 28. Leaving it out fails with `DEC_DIV takes 3-4 arguments: a, b, scale, [mode]`. `null`, a negative number, text and a float such as `2.0` fail with `the scale must be an integer from 0 to 28 (digits after the point)`.
+- `mode` is one of `"half_even"` (or `"bankers"`), `"half_up"`, `"half_down"`, `"up"`, `"down"` (or `"trunc"`), `"ceil"` (or `"ceiling"`) and `"floor"`, in any letter case. `null` means the default. Another name fails with `unknown rounding mode`.
+- The number of zeros at the end of a quotient that ends before `scale` is not something to rely on: `DEC_DIV("10", "4", 4)` is `"2.50"` and `DEC_DIV("10", "5", 4)` is `"2"`.
+- A float is refused for `a` and `b`, as by every `DEC_` function. [[DEC_ADD]] lists the spellings read as a decimal.
+- A quotient too large for 28 significant digits fails with `the result needs more than 28 significant digits`.
+'''
+
+[[params]]
+name = "a"
+type = "string | number"
+desc = "The decimal to divide: text such as `\"19.90\"`, or an integer."
+
+[[params]]
+name = "b"
+type = "string | number"
+desc = "The decimal to divide by. Zero is an error."
+
+[[params]]
+name = "scale"
+type = "number"
+desc = "The most digits to keep after the point, an integer from 0 to 28."
+
+[[params]]
+name = "mode"
+type = "string"
+optional = true
+default = '"half_even"'
+desc = "How to round the digit at `scale`: one of the modes of [[DEC_ROUND]]."
+
+[returns]
+type = "string | null"
+desc = "The quotient, as text with at most `scale` digits after the point. `null` when `a` or `b` is `null`."
+
+[[examples]]
+title = "A division that does not end"
+text = "Two thirds at two and at six decimals, then cut instead of rounded. One eighth is 0.125, a tie: it goes to the even digit unless the mode says otherwise."
+query = '''
+RETURN [
+  DEC_DIV("2", "3", 2),
+  DEC_DIV("2", "3", 6),
+  DEC_DIV("2", "3", 2, "down"),
+  DEC_DIV("1", "8", 2),
+  DEC_DIV("1", "8", 2, "half_up")
+]
+'''
+result = '''
+["0.67", "0.666667", "0.66", "0.12", "0.13"]
+'''
+
+[[examples]]
+title = "Each store's share of the revenue, in percent"
+text = "The revenue is multiplied by 100 first, so that the division is rounded once, at one decimal."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store AGGREGATE revenue = DEC_SUM(o.amount)
+  LET total = DEC_SUM(FOR x IN orders RETURN x.amount)
+  SORT store
+  RETURN { store, revenue, share: DEC_DIV(DEC_MUL(revenue, 100), total, 1) }
+'''
+result = '''
+[
+  {"revenue": "56.90", "share": "32.3", "store": "berlin"},
+  {"revenue": "46.30", "share": "26.3", "store": "lyon"},
+  {"revenue": "8.90", "share": "5.0", "store": "madrid"},
+  {"revenue": "64.20", "share": "36.4", "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "The scale is a ceiling"
+text = "Ten divided by five ends at once and comes back without decimals. [[DEC_ROUND]] writes them."
+query = '''
+RETURN [DEC_DIV("10", "5", 2), DEC_ROUND(DEC_DIV("10", "5", 2), 2)]
+'''
+result = '''
+["2", "2.00"]
+'''
+
+[[examples]]
+title = "Division by zero"
+query = '''
+RETURN DEC_DIV("19.90", "0.00", 2)
+'''
+error = "Query execution error: DEC_DIV: division by zero"
+
+[[examples]]
+title = "The scale cannot be left out"
+query = '''
+RETURN DEC_DIV("1", "3")
+'''
+error = "Query execution error: DEC_DIV takes 3-4 arguments: a, b, scale, [mode]"

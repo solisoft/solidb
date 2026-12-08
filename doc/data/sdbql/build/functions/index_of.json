@@ -1,0 +1,155 @@
+{
+ "name": "INDEX_OF",
+ "slug": "index_of",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the position of the first member of an array that equals a value, or -1 when there is none.",
+ "summary_html": "Returns the position of the first member of an array that equals a value, or -1 when there is none.",
+ "signatures": [
+  {
+   "text": "INDEX_OF(array, value)",
+   "html": "<span class=\"sg-fn\">INDEX_OF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to look in. <code>null</code> is refused."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to look for. Compared as a whole with each member."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The position of the first match, from 0, or <code>-1</code>. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns where <code>value</code> first occurs in <code>array</code>, as a position counted from 0. When no member equals <code>value</code>, the answer is <code>-1</code>.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/position\"><code>POSITION</code></a> asks the same question and answers <code>true</code> or <code>false</code> by default; <code>POSITION(array, value, true)</code> is <code>INDEX_OF(array, value)</code> under another spelling. Use <code>INDEX_OF</code> when the position is what you need, and <a class=\"ref\" href=\"/docs/sdbql/functions/contains_array\"><code>CONTAINS_ARRAY</code></a> or the <code>IN</code> operator when you only need to know whether the value is there.</p>\n<p>A handy use is ranking by a hand-written order: <code>SORT INDEX_OF([\"gold\", \"silver\", \"bronze\"], doc.tier)</code> sorts rows in the order of the list rather than alphabetically.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> fails with <code>INDEX_OF: first argument must be an array</code>, as does a text. For the position of a text inside a text, use <a class=\"ref\" href=\"/docs/sdbql/functions/find_first\"><code>FIND_FIRST</code></a>.</li><li>Inside a <a href=\"/docs/sdbql/filter\">FILTER</a> that error does not stop the query: the row is dropped without a word. <code>FILTER INDEX_OF(doc.tags, \"vip\") == -1</code> therefore leaves out the documents whose <code>tags</code> is <code>null</code>, although they do not have the tag either. Write <code>INDEX_OF(NOT_NULL(doc.tags, []), \"vip\")</code>.</li><li><code>-1</code> means absent here, but it means the last member for <a class=\"ref\" href=\"/docs/sdbql/functions/nth\"><code>NTH</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/remove_nth\"><code>REMOVE_NTH</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/replace_nth\"><code>REPLACE_NTH</code></a>. Test the result before passing it on.</li><li>Members are compared whole, with their type: <code>1</code> equals <code>1.0</code>, but <code>1</code> does not equal <code>\"1\"</code> and <code>\"a\"</code> does not equal <code>\"A\"</code>. Objects and arrays are equal when their contents are, and <code>null</code> can be looked for.</li><li>Only the first occurrence is reported. The array is read from the start, one member at a time.</li><li>It takes exactly two arguments: <code>INDEX_OF requires 2 arguments: array, value</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The first occurrence, or -1",
+   "text_html": "",
+   "query": "RETURN [INDEX_OF([10, 20, 30, 20], 20), INDEX_OF([10, 20, 30], 40), INDEX_OF([], 1)]",
+   "bind": [],
+   "result": "[1, -1, -1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Which line of an order holds an article",
+   "text_html": "<p><code>o.items[*].sku</code> is the array of an order's article codes; the position found there is the position of the line.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key IN [\"o1\", \"o3\", \"o6\"]\n  SORT o._key\n  RETURN { order: o._key, skus: o.items[*].sku, earthsea_at: INDEX_OF(o.items[*].sku, \"earthsea\") }",
+   "bind": [],
+   "result": "[\n  {\n    \"earthsea_at\": 2,\n    \"order\": \"o1\",\n    \"skus\": [\"dune\", \"foundation\", \"earthsea\", \"bookmark\"]\n  },\n  {\"earthsea_at\": -1, \"order\": \"o3\", \"skus\": [\"hobbit\", \"gene\"]},\n  {\"earthsea_at\": 0, \"order\": \"o6\", \"skus\": [\"earthsea\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Sort in an order of your own",
+   "text_html": "<p>Alphabetically, bronze would come first. The position of each tier in the list gives the order wanted.</p>",
+   "query": "FOR c IN customers\n  SORT INDEX_OF([\"gold\", \"silver\", \"bronze\"], c.tier), c.name\n  RETURN { name: c.name, tier: c.tier }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"tier\": \"gold\"},\n  {\"name\": \"Chloé Lefèvre\", \"tier\": \"gold\"},\n  {\"name\": \"Ben Okafor\", \"tier\": \"silver\"},\n  {\"name\": \"Emma Schmidt\", \"tier\": \"silver\"},\n  {\"name\": \"Dmitri Petrov\", \"tier\": \"bronze\"},\n  {\"name\": \"Farid Haddad\", \"tier\": \"bronze\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Compared as a whole, with its type",
+   "text_html": "<p>The text <code>\"1\"</code> is found after the number <code>1</code>. Case counts. An array can be looked for among arrays, and so can <code>null</code>.</p>",
+   "query": "RETURN [INDEX_OF([1, \"1\"], \"1\"), INDEX_OF([\"a\", \"B\"], \"b\"), INDEX_OF([[1, 2], [3]], [3]), INDEX_OF([1, null], null)]",
+   "bind": [],
+   "result": "[1, -1, 1, 1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "In a FILTER, a null array drops the row",
+   "text_html": "<p>Four customers lack the <code>vip</code> tag, but Farid's <code>tags</code> is <code>null</code>: <code>INDEX_OF</code> fails on his row and the <code>FILTER</code> leaves him out. The second list, with a fallback to an empty array, has him.</p>",
+   "query": "RETURN {\n  without_fallback: (\n    FOR c IN customers FILTER INDEX_OF(c.tags, \"vip\") == -1 SORT c._key RETURN c.name\n  ),\n  with_fallback: (\n    FOR c IN customers FILTER INDEX_OF(NOT_NULL(c.tags, []), \"vip\") == -1 SORT c._key RETURN c.name\n  )\n}",
+   "bind": [],
+   "result": "{\n  \"with_fallback\": [\n    \"Ben Okafor\",\n    \"Dmitri Petrov\",\n    \"Emma Schmidt\",\n    \"Farid Haddad\"\n  ],\n  \"without_fallback\": [\"Ben Okafor\", \"Dmitri Petrov\", \"Emma Schmidt\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Outside a FILTER, a null array stops the query",
+   "text_html": "",
+   "query": "RETURN INDEX_OF(null, \"vip\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: INDEX_OF: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "POSITION",
+   "href": "/docs/sdbql/functions/position",
+   "summary": "Tells whether an array holds a value, or returns the position of that value when asked.",
+   "summary_html": "Tells whether an array holds a value, or returns the position of that value when asked."
+  },
+  {
+   "name": "CONTAINS_ARRAY",
+   "href": "/docs/sdbql/functions/contains_array",
+   "summary": "Tells whether one member of an array equals a value.",
+   "summary_html": "Tells whether one member of an array equals a value."
+  },
+  {
+   "name": "NTH",
+   "href": "/docs/sdbql/functions/nth",
+   "summary": "Returns the member of an array at a position counted from 0, or from the end when negative.",
+   "summary_html": "Returns the member of an array at a position counted from 0, or from the end when negative."
+  },
+  {
+   "name": "FIND_FIRST",
+   "href": "/docs/sdbql/functions/find_first",
+   "summary": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test.",
+   "summary_html": "Returns the position of the first occurrence of a text in another, or the first member of an array that passes a test."
+  },
+  {
+   "name": "REMOVE_VALUE",
+   "href": "/docs/sdbql/functions/remove_value",
+   "summary": "Returns an array without the members equal to a value: all of them, or only the first few.",
+   "summary_html": "Returns an array without the members equal to a value: all of them, or only the first few."
+  }
+ ],
+ "prev": {
+  "name": "FLATTEN",
+  "href": "/docs/sdbql/functions/flatten"
+ },
+ "next": {
+  "name": "INTERLEAVE",
+  "href": "/docs/sdbql/functions/interleave"
+ }
+}

@@ -1,0 +1,126 @@
+{
+ "name": "PARSE_IDENTIFIER",
+ "slug": "parse_identifier",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Splits a document id into its collection and its key.",
+ "summary_html": "Splits a document id into its collection and its key.",
+ "signatures": [
+  {
+   "text": "PARSE_IDENTIFIER(id)",
+   "html": "<span class=\"sg-fn\">PARSE_IDENTIFIER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"id\">id</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "id",
+   "type": "string | object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "A document id, short or with the database in front, or a document, whose <code>_id</code> is used."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "<code>{ collection, key }</code>, where <code>collection</code> is <code>null</code> when the text has no <code>/</code>. <code>null</code> when <code>id</code> is not text or a document with a <code>_id</code>."
+ },
+ "description_html": "<p>Returns <code>{ collection, key }</code> for an id written <code>\"collection/key\"</code>: what stands before the first <code>/</code>, and what stands after it. Given a document instead of text, it reads the document's <code>_id</code>.</p>\n<p>It only cuts the text. Nothing is looked up, so the collection and the document do not have to exist.</p>\n<p>Two kinds of id go around in SoliDB, and they do not split the same way. The short id that an edge holds in <code>_from</code> and <code>_to</code>, <code>\"customers/ada\"</code>, gives the collection <code>\"customers\"</code>. The <code>_id</code> stored on a document has the database in front, <code>\"bookshop:customers/ada\"</code>, and that prefix stays in the collection part: <code>\"bookshop:customers\"</code>. The key is the same for both.</p>\n<p>When you need one of the two parts, <a class=\"ref\" href=\"/docs/sdbql/functions/parse_collection\"><code>PARSE_COLLECTION</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/parse_key\"><code>PARSE_KEY</code></a> return it directly.</p>",
+ "notes_html": "<ul><li>Text with no <code>/</code> is taken as a bare key: <code>{ collection: null, key: \"ada\" }</code>.</li><li>Only the first <code>/</code> splits: <code>\"a/b/c\"</code> gives the collection <code>\"a\"</code> and the key <code>\"b/c\"</code>.</li><li><code>null</code>, a number, a boolean, an array, and an object without a <code>_id</code> string give <code>null</code>. There is no error for a value that is not an id.</li><li>To get the bare collection name from a stored <code>_id</code>, cut the prefix: <code>LAST(SPLIT(PARSE_COLLECTION(doc._id), \":\"))</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A short id",
+   "text_html": "",
+   "query": "RETURN PARSE_IDENTIFIER(\"customers/ada\")",
+   "bind": [],
+   "result": "{\"collection\": \"customers\", \"key\": \"ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Where each edge points",
+   "text_html": "",
+   "query": "FOR f IN follows\n  SORT f._key\n  LIMIT 2\n  RETURN PARSE_IDENTIFIER(f._to)",
+   "bind": [],
+   "result": "[\n  {\"collection\": \"customers\", \"key\": \"ben\"},\n  {\"collection\": \"customers\", \"key\": \"chloe\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "follows"
+   ]
+  },
+  {
+   "title": "A stored document: the database stays with the collection",
+   "text_html": "",
+   "query": "RETURN PARSE_IDENTIFIER(DOCUMENT(\"customers/ada\"))",
+   "bind": [],
+   "result": "{\"collection\": \"bookshop:customers\", \"key\": \"ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Text without a slash, more than one slash, and values that are not ids",
+   "text_html": "",
+   "query": "RETURN [\n  PARSE_IDENTIFIER(\"ada\"),\n  PARSE_IDENTIFIER(\"a/b/c\"),\n  PARSE_IDENTIFIER(42),\n  PARSE_IDENTIFIER({ name: \"no id\" }),\n  PARSE_IDENTIFIER(null)\n]",
+   "bind": [],
+   "result": "[\n  {\"collection\": null, \"key\": \"ada\"},\n  {\"collection\": \"a\", \"key\": \"b/c\"},\n  null,\n  null,\n  null\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_COLLECTION",
+   "href": "/docs/sdbql/functions/parse_collection",
+   "summary": "Returns the collection part of a document id.",
+   "summary_html": "Returns the collection part of a document id."
+  },
+  {
+   "name": "PARSE_KEY",
+   "href": "/docs/sdbql/functions/parse_key",
+   "summary": "Returns the key part of a document id.",
+   "summary_html": "Returns the key part of a document id."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  },
+  {
+   "name": "IS_SAME_COLLECTION",
+   "href": "/docs/sdbql/functions/is_same_collection",
+   "summary": "Tells whether two document ids, or two documents, name the same collection.",
+   "summary_html": "Tells whether two document ids, or two documents, name the same collection."
+  },
+  {
+   "name": "IS_KEY",
+   "href": "/docs/sdbql/functions/is_key",
+   "summary": "Tells whether a value is text that is safe to use as a document key.",
+   "summary_html": "Tells whether a value is text that is safe to use as a document key."
+  }
+ ],
+ "prev": {
+  "name": "PARSE_COLLECTION",
+  "href": "/docs/sdbql/functions/parse_collection"
+ },
+ "next": {
+  "name": "PARSE_KEY",
+  "href": "/docs/sdbql/functions/parse_key"
+ }
+}

@@ -1,0 +1,116 @@
+name = "CONTAINS_ALL"
+category = "array"
+signature = "CONTAINS_ALL(haystack, values)"
+summary = "Tells whether an array holds every one of several values, or a text every one of several pieces of text."
+see_also = ["CONTAINS_ANY", "CONTAINS_ARRAY", "INTERSECTION", "CONTAINS", "MINUS"]
+
+description = '''
+Returns `true` when `haystack` holds every one of the `values`, and `false` when one of them is missing. What "holds" means depends on the first argument:
+
+- **An array**: every value equals one of its members. Members are compared whole, as `==` compares them.
+- **A text**: every value occurs somewhere in it. Each value is then a piece of text to find, in the same case.
+
+The order of the `values` does not matter, a value listed twice needs to be there once, and `haystack` may hold more than what is asked for.
+
+The usual place for it is a tag filter that narrows: `FILTER CONTAINS_ALL(doc.tags, @wanted)` keeps the documents that carry all the wanted tags, where [[CONTAINS_ANY]] keeps those that carry one of them. It replaces `LENGTH(INTERSECTION(doc.tags, @wanted)) == LENGTH(@wanted)`, which builds an array and answers `false` when `@wanted` repeats a tag.
+
+`values` is always an array, even for a single value. When it is empty there is nothing to miss, and the answer is `true`.
+
+On arrays, the operator `@wanted ALL IN doc.tags` asks the same question, with the two sides the other way round; see [[operators]]. The two differ on `null`: the operator answers `false`, the function `null`.
+'''
+
+notes = '''
+- `null` for `haystack` or `values` gives `null`, not `false`. A [[filter]] drops a `null` row, but `NOT CONTAINS_ALL(…)` keeps it: `NOT null` is `true`.
+- An empty `values` passes every array that is not `null`. A filter fed with an empty selection keeps the whole collection: test `LENGTH(@wanted) > 0` first when that is not what you want.
+- `values` must be an array: `CONTAINS_ALL(doc.tags, "vip")` fails with `CONTAINS_ALL: the values to look for must be an array`. Inside a [[filter]] that error does not stop the query: every row is dropped and the query returns nothing.
+- A number, a boolean or an object as `haystack` fails, and the message ends with the type it got: `CONTAINS_ALL: the first argument must be an array or a text, not number`.
+- In a text only texts can be looked for: a number or a `null` among the `values` fails with `CONTAINS_ALL: in a text only texts can be looked for, not number`, or `not null`.
+- In an array, `1` equals `1.0`, but `1` does not equal `"1"` and `"a"` does not equal `"A"`. Arrays and objects are equal when their contents are, and `null` can be looked for. A piece of a member is not a member.
+- In a text, case and accents count, the empty text `""` is found in every text, and each value is searched on its own: `CONTAINS_ALL("abc", ["ab", "bc"])` is `true` although the two pieces overlap.
+- It does not say that the two arrays hold the same values: `CONTAINS_ALL([1, 2, 3], [1])` is `true`. For that, ask both ways: `CONTAINS_ALL(a, b) AND CONTAINS_ALL(b, a)`.
+- To know which values are missing, `MINUS(values, haystack)` returns them; see [[MINUS]].
+- No index serves `CONTAINS_ALL` in a `FILTER`: every document of the collection is read.
+- A few values are compared one by one. When `LENGTH(haystack) * LENGTH(values)` is above 64, the members of `haystack` are hashed once per call and each value is looked up, so the cost grows with the two lengths added, not multiplied.
+- It takes exactly two arguments: `CONTAINS_ALL requires 2 arguments: an array or a text, and the values to look for`.
+'''
+
+[[params]]
+name = "haystack"
+type = "array | string | null"
+desc = "The array whose members are tested, or the text to search."
+
+[[params]]
+name = "values"
+type = "array | null"
+desc = "The values that must all be found. With a text as `haystack`, each of them must be text."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when every value is found or `values` is empty, `false` when one is missing. `null` when `haystack` or `values` is `null`."
+
+[[examples]]
+title = "Are all the values there"
+text = "Every value found, one missing, an empty list of values, and a `null` array."
+query = '''
+RETURN [
+  CONTAINS_ALL([1, 2, 3], [3, 1]),
+  CONTAINS_ALL([1, 2, 3], [3, 9]),
+  CONTAINS_ALL([1, 2, 3], []),
+  CONTAINS_ALL(null, [1])
+]
+'''
+result = '''
+[true, false, true, null]
+'''
+
+[[examples]]
+title = "Books that carry every wanted tag"
+text = "Five books are tagged `classic` and two `empire`. One carries both."
+query = '''
+FOR b IN books
+  FILTER CONTAINS_ALL(b.tags, @wanted)
+  SORT b.title
+  RETURN { title: b.title, tags: b.tags }
+'''
+bind = '{"wanted": ["empire", "classic"]}'
+result = '''
+[
+  {"tags": ["classic", "empire"], "title": "Foundation"}
+]
+'''
+
+[[examples]]
+title = "Every piece of text in a description"
+text = "Pieces of text, not words: \"empires\" in the description of Sapiens holds \"empire\". Foundation mentions an empire, but no history."
+query = '''
+FOR b IN books
+  FILTER CONTAINS_ALL(b.description, ["history", "empire"])
+  SORT b.title
+  RETURN b.title
+'''
+result = '''
+["SPQR", "Sapiens"]
+'''
+
+[[examples]]
+title = "What counts as the same value"
+text = "`1.0` is `1`, but `\"1\"` is not. Arrays, objects and `null` are found by their contents, whatever the order of the keys. A value listed three times needs to be there once."
+query = '''
+RETURN [
+  CONTAINS_ALL([1, 2, 3], [1.0, 3]),
+  CONTAINS_ALL(["1", "2"], [1]),
+  CONTAINS_ALL([[1, 2], { a: 1, b: 2 }, null], [{ b: 2, a: 1 }, [1, 2], null]),
+  CONTAINS_ALL([1, 2], [1, 1, 1])
+]
+'''
+result = '''
+[true, false, true, true]
+'''
+
+[[examples]]
+title = "In a text, only text can be looked for"
+text = "Write the number as text: `[\"order\", \"66\"]`."
+query = '''
+RETURN CONTAINS_ALL("order 66", ["order", 66])
+'''
+error = "Query execution error: CONTAINS_ALL: in a text only texts can be looked for, not number"

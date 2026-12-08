@@ -313,7 +313,7 @@ fn apply_and_call_refuse_state_changing_builtins() {
     // Pure functions still dispatch, including nested.
     assert_eq!(
         run(&e, admin.clone(), r#"RETURN CALL("ABS", -3)"#).unwrap(),
-        vec![json!(3.0)]
+        vec![json!(3)]
     );
     assert_eq!(
         run(

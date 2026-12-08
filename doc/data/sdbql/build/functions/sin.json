@@ -1,0 +1,133 @@
+{
+ "name": "SIN",
+ "slug": "sin",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the sine of an angle given in radians.",
+ "summary_html": "Returns the sine of an angle given in radians.",
+ "signatures": [
+  {
+   "text": "SIN(angle)",
+   "html": "<span class=\"sg-fn\">SIN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"angle\">angle</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "angle",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The angle, in radians."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The sine, a float between -1 and 1. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns the sine of <code>angle</code>, a float between -1 and 1. The angle is in radians: a quarter turn is <code>PI() / 2</code>, not <code>90</code>. Wrap an angle in degrees in <a class=\"ref\" href=\"/docs/sdbql/functions/radians\"><code>RADIANS</code></a>.</p>\n<p>Outside geometry, the sine and the cosine of <code>2 * PI() * position / period</code> turn a value that wraps around, such as an hour of the day or a month, into two numbers on which the end of a cycle sits next to its start.</p>",
+ "notes_html": "<ul><li>An angle in degrees passed as is gives a valid but wrong answer, not an error: <code>SIN(90)</code> is <code>0.8939966636005579</code>.</li><li>π has no exact float, so results that should be zero come out as tiny numbers: <code>SIN(PI())</code> is <code>1.2246467991473532e-16</code>. Round before comparing with <code>0</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>SIN: argument must be a number</code>.</li><li>Any finite angle is accepted, however large.</li></ul>",
+ "examples": [
+  {
+   "title": "Sines of zero, a quarter turn and 30 degrees",
+   "text_html": "",
+   "query": "RETURN [SIN(0), SIN(PI() / 2), SIN(PI() / 6)]",
+   "bind": [],
+   "result": "[0.0, 1.0, 0.49999999999999994]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Degrees must be converted first",
+   "text_html": "",
+   "query": "RETURN [SIN(90), SIN(RADIANS(90))]",
+   "bind": [],
+   "result": "[0.8939966636005579, 1.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The hour of the day as a point on a circle",
+   "text_html": "<p>With the sine and the cosine of the hour, 23:00 and 00:00 are neighbours, which the plain numbers 23 and 0 are not. Here for the hours of the Paris footfall readings.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"paris\"\n  SORT f.ts\n  LET hour = DATE_HOUR(f.ts)\n  RETURN { hour, sin: ROUND(SIN(2 * PI() * hour / 24), 3), cos: ROUND(COS(2 * PI() * hour / 24), 3) }",
+   "bind": [],
+   "result": "[\n  {\"cos\": -0.707, \"hour\": 9, \"sin\": 0.707},\n  {\"cos\": -0.866, \"hour\": 10, \"sin\": 0.5},\n  {\"cos\": -0.966, \"hour\": 11, \"sin\": 0.259},\n  {\"cos\": -1.0, \"hour\": 12, \"sin\": 0.0},\n  {\"cos\": -0.966, \"hour\": 13, \"sin\": -0.259},\n  {\"cos\": -0.866, \"hour\": 14, \"sin\": -0.5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "The sine of π is not exactly zero",
+   "text_html": "",
+   "query": "RETURN [SIN(PI()), ROUND(SIN(PI()), 12)]",
+   "bind": [],
+   "result": "[1.2246467991473532e-16, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null fails the query",
+   "text_html": "",
+   "query": "RETURN SIN(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SIN: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COS",
+   "href": "/docs/sdbql/functions/cos",
+   "summary": "Returns the cosine of an angle given in radians.",
+   "summary_html": "Returns the cosine of an angle given in radians."
+  },
+  {
+   "name": "TAN",
+   "href": "/docs/sdbql/functions/tan",
+   "summary": "Returns the tangent of an angle given in radians.",
+   "summary_html": "Returns the tangent of an angle given in radians."
+  },
+  {
+   "name": "ASIN",
+   "href": "/docs/sdbql/functions/asin",
+   "summary": "Returns the angle, in radians, whose sine is the given number.",
+   "summary_html": "Returns the angle, in radians, whose sine is the given number."
+  },
+  {
+   "name": "RADIANS",
+   "href": "/docs/sdbql/functions/radians",
+   "summary": "Converts an angle from degrees to radians.",
+   "summary_html": "Converts an angle from degrees to radians."
+  },
+  {
+   "name": "PI",
+   "href": "/docs/sdbql/functions/pi",
+   "summary": "Returns the constant π, 3.141592653589793.",
+   "summary_html": "Returns the constant π, 3.141592653589793."
+  }
+ ],
+ "prev": {
+  "name": "SIGN",
+  "href": "/docs/sdbql/functions/sign"
+ },
+ "next": {
+  "name": "SQRT",
+  "href": "/docs/sdbql/functions/sqrt"
+ }
+}

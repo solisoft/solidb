@@ -1,0 +1,65 @@
+name = "GEO_MULTILINESTRING"
+category = "geo"
+signature = "GEO_MULTILINESTRING(lines)"
+summary = "Builds a GeoJSON MultiLineString from an array of lines, each an array of `[lon, lat]` positions."
+see_also = ["GEO_LINESTRING", "GEO_INTERSECTS", "GEO_MULTIPOINT", "GEO_LENGTH"]
+
+description = '''
+Returns `{type: "MultiLineString", coordinates: lines}`: several separate paths as one geometry. Each line is two or more positions, written **`[lon, lat]`**, longitude first.
+
+Use it for a network that is not one continuous path: the lines of a delivery area, the segments of a border. The geo predicates treat it as the union of its lines.
+'''
+
+notes = '''
+- An empty array, `null`, a line with fewer than two positions, or a single line without the outer brackets fails the query: `GEO_MULTILINESTRING: invalid coordinates for a MultiLineString`.
+- Coordinates are not checked against their ranges.
+'''
+
+[[params]]
+name = "lines"
+type = "array"
+desc = "One or more lines, each an array of two or more `[lon, lat]` positions."
+
+[returns]
+type = "object"
+desc = "A GeoJSON MultiLineString."
+
+[[examples]]
+title = "Two routes out of Paris"
+query = '''
+RETURN GEO_MULTILINESTRING([
+  [[2.3522, 48.8566], [4.8357, 45.7640]],
+  [[2.3522, 48.8566], [13.4050, 52.5200]]
+])
+'''
+result = '''
+{
+  "coordinates": [
+    [[2.3522, 48.8566], [4.8357, 45.764]],
+    [[2.3522, 48.8566], [13.405, 52.52]]
+  ],
+  "type": "MultiLineString"
+}
+'''
+
+[[examples]]
+title = "Does either route pass through a zone?"
+text = "A box around Lyon: only the first route reaches it, which is enough."
+query = '''
+LET routes = GEO_MULTILINESTRING([
+  [[2.3522, 48.8566], [4.8357, 45.7640]],
+  [[2.3522, 48.8566], [13.4050, 52.5200]]
+])
+LET lyon = GEO_POLYGON([[[4.7, 45.7], [5.0, 45.7], [5.0, 45.85], [4.7, 45.85], [4.7, 45.7]]])
+RETURN GEO_INTERSECTS(lyon, routes)
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "One line needs its own brackets"
+query = '''
+RETURN GEO_MULTILINESTRING([[2.3522, 48.8566], [4.8357, 45.7640]])
+'''
+error = "Query execution error: GEO_MULTILINESTRING: invalid coordinates for a MultiLineString"

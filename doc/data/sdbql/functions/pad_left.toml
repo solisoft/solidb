@@ -1,0 +1,75 @@
+name = "PAD_LEFT"
+category = "string"
+signature = "PAD_LEFT(text, length, pad?)"
+summary = "Pads text on the left until it is `length` characters long."
+aliases = ["LPAD"]
+see_also = ["PAD_RIGHT", "REPEAT", "TRUNCATE_TEXT", "NUMBER_FORMAT"]
+
+description = '''
+Adds `pad` in front of `text`, repeating it as many times as needed, until the result has `length` characters. Text that is already that long, or longer, comes back unchanged: `PAD_LEFT` never cuts.
+
+Use it to line values up in a fixed-width column, or to give numbers written as text a constant number of digits so that they sort in numeric order.
+'''
+
+notes = '''
+- `null` for `text` or `length` gives `null`.
+- An empty `pad` leaves the text as it is.
+- The result is capped at 1 MiB; past that the query fails with `PAD: result would exceed 1 MiB`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to pad. A number is refused: convert it first with [[TO_STRING]]."
+
+[[params]]
+name = "length"
+type = "number"
+desc = "The length to reach, counted in characters, not bytes."
+
+[[params]]
+name = "pad"
+type = "string"
+optional = true
+default = '" "'
+desc = "What to fill with. A pad of several characters is repeated and cut to fit."
+
+[returns]
+type = "string | null"
+desc = "The padded text, or `null` when `text` or `length` is `null`."
+
+[[examples]]
+title = "Zero-pad a number"
+query = '''
+RETURN PAD_LEFT("42", 5, "0")
+'''
+result = '''
+"00042"
+'''
+
+[[examples]]
+title = "Sortable invoice numbers"
+text = "A counter written as text sorts `\"10\"` before `\"9\"`. Padded to a fixed width, text order and numeric order agree."
+query = '''
+FOR n IN [7, 42, 1300]
+  RETURN CONCAT("INV-", PAD_LEFT(TO_STRING(n), 6, "0"))
+'''
+result = '''
+["INV-000007", "INV-000042", "INV-001300"]
+'''
+
+[[examples]]
+title = "A pad of several characters, and text that is already long enough"
+query = '''
+RETURN [PAD_LEFT("7", 6, "ab"), PAD_LEFT("abcdef", 3, "0"), PAD_LEFT("é", 3, "*")]
+'''
+result = '''
+["ababa7", "abcdef", "**é"]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN PAD_LEFT(42, 5, "0")
+'''
+error = "Query execution error: PAD_LEFT: argument 1 must be a string"

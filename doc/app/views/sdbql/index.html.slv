@@ -1,0 +1,56 @@
+<%# The SDBQL reference's front page. `reference` is data/sdbql/build/index.json,
+    `groups` its language pages gathered under their group's title. %>
+<article class="ref ref-home">
+  <header class="ref-head">
+    <h1>SDBQL</h1>
+    <p class="ref-lede">The query language of SoliDB. One shape, <code>FOR … FILTER … RETURN</code>, reads documents,
+      walks graphs, searches text and vectors, and folds time series; the same statements write.</p>
+  </header>
+
+  <% if !reference["showcase"].nil? %>
+    <section class="ref-anatomy" aria-label="A query, clause by clause">
+      <ol class="ref-anatomy-lines">
+        <% for line in reference["showcase"]["lines"] %>
+          <li>
+            <code><%- line["code_html"] %></code>
+            <% if line["href"].present? %>
+              <a href="<%= line["href"] %>"><strong><%= line["title"] %></strong> <%= line["note"] %></a>
+            <% else %>
+              <span><%= line["note"] %></span>
+            <% end %>
+          </li>
+        <% end %>
+      </ol>
+      <pre class="ex-r"><code class="language-json"><%= reference["showcase"]["result"] %></code></pre>
+      <p class="ex-uses">This query runs on the <a href="/docs/sdbql/sample-data">sample data</a>, like most examples in this reference.</p>
+    </section>
+  <% end %>
+
+  <% if groups.length > 0 %>
+    <h2 id="language">The language</h2>
+    <div class="ref-groups">
+      <% for group in groups %>
+        <section class="ref-group">
+          <h3><%= group["title"] %></h3>
+          <ul class="ref-list">
+            <% for entry in group["pages"] %>
+              <li><a href="/docs/sdbql/<%= entry["slug"] %>"><span class="rn<%= entry["keyword"] ? "" : " rn-plain" %>"><%= entry["title"] %></span><span class="rs"><%- entry["summary_html"] %></span></a></li>
+            <% end %>
+          </ul>
+        </section>
+      <% end %>
+    </div>
+  <% end %>
+
+  <h2 id="functions">Functions</h2>
+  <p><%= reference["functions"] %> functions, one page each: what it takes, what it returns, and examples whose results
+    were recorded from a running server. <a href="/docs/sdbql/functions">Browse or filter them all</a>, or press
+    <kbd>⌘K</kbd> anywhere in the docs and type a name.</p>
+  <ul class="ref-list">
+    <% for group in reference["categories"] %>
+      <% if group["count"] > 0 %>
+        <li><a href="<%= group["href"] %>"><span class="rn rn-plain"><%= group["title"] %> <span class="rc"><%= group["count"] %></span></span><span class="rs"><%- group["summary_html"] %></span></a></li>
+      <% end %>
+    <% end %>
+  </ul>
+</article>

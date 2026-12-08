@@ -1,0 +1,155 @@
+{
+ "name": "ARRAY_AGG",
+ "slug": "array_agg",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY.",
+ "summary_html": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY.",
+ "signatures": [
+  {
+   "text": "ARRAY_AGG(expr ORDER BY key? DESC?, … LIMIT n?)",
+   "html": "<span class=\"sg-fn\">ARRAY_AGG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"expr\">expr</span> <span class=\"sg-kw\">ORDER</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-p is-opt\" data-p=\"key\">key</span><span class=\"sg-opt\">?</span> <span class=\"sg-kw\">DESC</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span> <span class=\"sg-kw\">LIMIT</span> <span class=\"sg-p is-opt\" data-p=\"n\">n</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "COLLECT_LIST"
+ ],
+ "params": [
+  {
+   "name": "expr",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to gather, read on each row. Often a field, or an object built from several: <code>{ key: o._key, total: o.total }</code>."
+  },
+  {
+   "name": "key",
+   "type": "any",
+   "optional": true,
+   "default": null,
+   "desc_html": "A sort key, read on the same row. Several keys are separated by commas, each followed by <code>ASC</code> (the default) or <code>DESC</code>."
+  },
+  {
+   "name": "n",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "How many values to keep, from the first in <code>ORDER BY</code> order. A whole number from 1, written in the query."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The values of the group, <code>null</code> included. <code>[]</code> only for a <code>COLLECT AGGREGATE</code> with no key over no rows."
+ },
+ "description_html": "<p>In <code>COLLECT … AGGREGATE list = ARRAY_AGG(expr)</code>, returns the array of <code>expr</code> read on every row of the group, <code>null</code> included. A group always has at least one row, so the array is never empty, except in a <code>COLLECT AGGREGATE</code> with no group key over no rows, which gives <code>[]</code>.</p>\n<p>Without <code>ORDER BY</code>, the values come in the order the rows reach <code>COLLECT</code>: reading a collection, that is the order of the document keys, so <code>\"o10\"</code> comes before <code>\"o3\"</code>. A <code>SORT</code> cannot be written before <code>COLLECT</code> in the same loop; there are two ways to choose the order:</p>\n<ul><li><code>ARRAY_AGG(expr ORDER BY key [DESC], …)</code> inside the call sorts each group's values by the keys, read on the same row as <code>expr</code>. Rows with equal keys keep their order; <code>null</code> keys come first in ascending order, as in <a href=\"/docs/sdbql/sort\">SORT</a>.</li><li><code>LIMIT n</code> after the <code>ORDER BY</code> keeps the first <code>n</code> values in that order: \"the three latest orders of each customer\". The group then holds about <code>2n</code> values however many rows it has, where <code>INTO</code> keeps every row.</li></ul>\n<p>The other way is to loop over a sorted subquery, <code>FOR o IN (FOR x IN orders SORT x.placed_at RETURN x) COLLECT …</code>, which also orders <a class=\"ref\" href=\"/docs/sdbql/functions/string_agg\"><code>STRING_AGG</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/first\"><code>FIRST</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/last\"><code>LAST</code></a>. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>ARRAY_AGG</code> exists only in <code>COLLECT … AGGREGATE</code>. <code>RETURN ARRAY_AGG([1, 2])</code> fails with <code>Unknown function: ARRAY_AGG</code>, and <code>ARRAY_AGG(x) OVER ()</code> with <code>Unknown window function: ARRAY_AGG</code>. Over an array, the values are already an array: use <a class=\"ref\" href=\"/docs/sdbql/functions/sorted\"><code>SORTED</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/slice\"><code>SLICE</code></a>.</li><li><code>COLLECT_LIST</code> is the same aggregate. <code>PUSH(expr)</code> is too, in an aggregate, but <a class=\"ref\" href=\"/docs/sdbql/functions/push\"><code>PUSH</code></a> as a function appends a value to an array. <code>COLLECT(expr)</code> is not accepted: <code>COLLECT</code> is the keyword, and the query fails with <code>Expected aggregate function name</code>.</li><li>It takes one argument. A second one is refused with <code>The aggregate ARRAY_AGG takes one argument</code>; a separator belongs to <a class=\"ref\" href=\"/docs/sdbql/functions/string_agg\"><code>STRING_AGG</code></a>.</li><li><code>LIMIT</code> needs an <code>ORDER BY</code> before it (<code>The LIMIT of the aggregate ARRAY_AGG needs an ORDER BY before it</code>) and a whole number from 1 written in the query: <code>LIMIT 0</code> and <code>LIMIT @n</code> are refused with <code>The LIMIT of the aggregate ARRAY_AGG is a whole number from 1</code>.</li><li>The values are kept, not reduced: memory grows with the size of the groups. With <code>ORDER BY … LIMIT n</code> it does not.</li><li>For the distinct values, use <a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/sorted_unique\"><code>SORTED_UNIQUE</code></a> as aggregates. For the value of the one row with the largest key, <a class=\"ref\" href=\"/docs/sdbql/functions/arg_max\"><code>ARG_MAX</code></a> keeps one value instead of a list.</li><li>The name <code>ARRAY_AGG</code> and the <code>ORDER BY … LIMIT</code> inside the call arrived in 3.2.0; <code>COLLECT_LIST</code> is older.</li></ul>",
+ "examples": [
+  {
+   "title": "The orders of each status",
+   "text_html": "<p>Without <code>ORDER BY</code> the keys come in the collection's key order: <code>\"o10\"</code> sorts before <code>\"o3\"</code> as text.</p>",
+   "query": "FOR o IN orders\n  COLLECT status = o.status\n  AGGREGATE orders = ARRAY_AGG(o._key)\n  SORT status\n  RETURN { status, orders }",
+   "bind": [],
+   "result": "[\n  {\"orders\": [\"o4\"], \"status\": \"cancelled\"},\n  {\"orders\": [\"o1\", \"o10\", \"o3\", \"o5\", \"o7\", \"o9\"], \"status\": \"paid\"},\n  {\"orders\": [\"o6\"], \"status\": \"pending\"},\n  {\"orders\": [\"o2\", \"o8\"], \"status\": \"shipped\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The two largest orders of each customer",
+   "text_html": "<p><code>ORDER BY … LIMIT</code> inside the call: each group keeps only what it returns.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE top2 = ARRAY_AGG({ order: o._key, total: o.total } ORDER BY o.total DESC LIMIT 2)\n  SORT customer\n  LIMIT 3\n  RETURN { customer, top2 }",
+   "bind": [],
+   "result": "[\n  {\n    \"customer\": \"ada\",\n    \"top2\": [{\"order\": \"o1\", \"total\": 32.3}, {\"order\": \"o2\", \"total\": 14.0}]\n  },\n  {\n    \"customer\": \"ben\",\n    \"top2\": [{\"order\": \"o3\", \"total\": 21.4}, {\"order\": \"o10\", \"total\": 0.2}]\n  },\n  {\n    \"customer\": \"chloe\",\n    \"top2\": [{\"order\": \"o5\", \"total\": 47.6}, {\"order\": \"o4\", \"total\": 16.5}]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Null values are kept, and sort first",
+   "text_html": "<p>Farid has no email. <code>ARRAY_AGG</code> keeps the <code>null</code>; <a class=\"ref\" href=\"/docs/sdbql/functions/string_agg\"><code>STRING_AGG</code></a> would skip it.</p>",
+   "query": "FOR c IN customers\n  COLLECT tier = c.tier\n  AGGREGATE emails = ARRAY_AGG(c.email ORDER BY c.email)\n  SORT tier\n  RETURN { tier, emails }",
+   "bind": [],
+   "result": "[\n  {\"emails\": [null, \"dmitri@example.net\"], \"tier\": \"bronze\"},\n  {\"emails\": [\"ada@example.com\", \"chloe@example.com\"], \"tier\": \"gold\"},\n  {\"emails\": [\"ben@example.org\", \"emma@example.org\"], \"tier\": \"silver\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Ordered by the placing date, through a sorted subquery",
+   "text_html": "<p>The rows reach <code>COLLECT</code> in date order, so the plain aggregate follows it.</p>",
+   "query": "FOR o IN (FOR x IN orders SORT x.placed_at RETURN x)\n  COLLECT customer = o.customer\n  AGGREGATE orders = ARRAY_AGG(o._key)\n  SORT customer\n  RETURN { customer, orders }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"orders\": [\"o1\", \"o2\", \"o9\"]},\n  {\"customer\": \"ben\", \"orders\": [\"o3\", \"o10\"]},\n  {\"customer\": \"chloe\", \"orders\": [\"o4\", \"o5\"]},\n  {\"customer\": \"dmitri\", \"orders\": [\"o6\"]},\n  {\"customer\": \"emma\", \"orders\": [\"o7\", \"o8\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Not a function",
+   "text_html": "",
+   "query": "RETURN ARRAY_AGG([1, 2, 3])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown function: ARRAY_AGG",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "STRING_AGG",
+   "href": "/docs/sdbql/functions/string_agg",
+   "summary": "Joins the values of a group into one text, with a separator, in row order or in the order of its own ORDER BY.",
+   "summary_html": "Joins the values of a group into one text, with a separator, in row order or in the order of its own ORDER BY."
+  },
+  {
+   "name": "OBJECT_AGG",
+   "href": "/docs/sdbql/functions/object_agg",
+   "summary": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another.",
+   "summary_html": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another."
+  },
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  },
+  {
+   "name": "PUSH",
+   "href": "/docs/sdbql/functions/push",
+   "summary": "Adds one value at the end of an array, or gathers the values of a group into an array.",
+   "summary_html": "Adds one value at the end of an array, or gathers the values of a group into an array."
+  },
+  {
+   "name": "ARG_MAX",
+   "href": "/docs/sdbql/functions/arg_max",
+   "summary": "Returns value from the row of the group where by is the largest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the largest."
+  }
+ ],
+ "prev": {
+  "name": "ARG_MIN",
+  "href": "/docs/sdbql/functions/arg_min"
+ },
+ "next": {
+  "name": "AVG_IF",
+  "href": "/docs/sdbql/functions/avg_if"
+ }
+}

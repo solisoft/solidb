@@ -1,0 +1,97 @@
+name = "FIRST_VALUE"
+category = "window"
+signature = "FIRST_VALUE(value) OVER (PARTITION BY …? ORDER BY …? frame?)"
+summary = "Returns `value` from the first row of the partition, or of the window frame when one is given."
+forms = ["window"]
+see_also = ["LAST_VALUE", "NTH_VALUE", "LAG", "ARG_MIN", "FIRST"]
+
+description = '''
+`FIRST_VALUE(value) OVER (PARTITION BY … ORDER BY …)` puts on every row the `value` of the partition's first row in window order: each order next to the customer's first order, each reading next to the day's opening reading. It is the same on every row of the partition.
+
+With a frame, it reads the first row of the frame instead, which moves with the current row: `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` gives the value two rows back (or the partition's first, near its start), and a frame that holds no row gives `null`. See [[window-functions]] for frames.
+
+The first row's `value` is returned as it is, `null` included: `FIRST_VALUE` does not skip `null`. Without `ORDER BY`, the first row is the first in the query's order.
+'''
+
+notes = '''
+- `FIRST_VALUE` exists only with `OVER`: `RETURN FIRST_VALUE([1])` fails with `Unknown function: FIRST_VALUE`. The aggregate [[FIRST]] and the array function `FIRST` are other things.
+- Without a frame, the whole partition is read, whatever the `ORDER BY`. For `FIRST_VALUE` that agrees with SQL; for [[LAST_VALUE]] it does not.
+- For one value per group rather than one per row, `COLLECT … AGGREGATE` with [[ARG_MIN]] gives the value of the row with the smallest key.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to read on the first row."
+
+[returns]
+type = "any"
+desc = "`value` on the first row of the partition or frame. `null` when the frame is empty."
+
+[[examples]]
+title = "Each order next to the customer's first"
+query = '''
+FOR o IN orders
+  FILTER o.customer IN ["ada", "emma"]
+  SORT o.customer, o.placed_at
+  RETURN {
+    customer: o.customer,
+    order: o._key,
+    first: FIRST_VALUE(o._key) OVER (PARTITION BY o.customer ORDER BY o.placed_at)
+  }
+'''
+result = '''
+[
+  {"customer": "ada", "first": "o1", "order": "o1"},
+  {"customer": "ada", "first": "o1", "order": "o2"},
+  {"customer": "ada", "first": "o1", "order": "o9"},
+  {"customer": "emma", "first": "o7", "order": "o7"},
+  {"customer": "emma", "first": "o7", "order": "o8"}
+]
+'''
+
+[[examples]]
+title = "Visitors since opening"
+text = "Each hour of Paris against the 9:00 reading."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "paris"
+  SORT f.ts
+  LET opening = FIRST_VALUE(f.visitors) OVER (ORDER BY f.ts)
+  RETURN { hour: DATE_HOUR(f.ts), visitors: f.visitors, change: f.visitors - opening }
+'''
+result = '''
+[
+  {"change": 0, "hour": 9, "visitors": 40},
+  {"change": 12, "hour": 10, "visitors": 52},
+  {"change": 21, "hour": 11, "visitors": 61},
+  {"change": 18, "hour": 12, "visitors": 58},
+  {"change": 9, "hour": 13, "visitors": 49},
+  {"change": -5, "hour": 14, "visitors": 35}
+]
+'''
+
+[[examples]]
+title = "The first row of a moving frame"
+text = "With a frame, the first row of the frame. `next` reads the frame of the two rows after the current one: at 10:00 its first row is the missing 11:00 reading, returned as `null`; at 14:00 the frame is empty, which also gives `null`."
+query = '''
+FOR f IN footfall
+  FILTER f.store == "lyon"
+  SORT f.ts
+  RETURN {
+    hour: DATE_HOUR(f.ts),
+    visitors: f.visitors,
+    two_back: FIRST_VALUE(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN 2 PRECEDING AND CURRENT ROW),
+    next: FIRST_VALUE(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN 1 FOLLOWING AND 2 FOLLOWING)
+  }
+'''
+result = '''
+[
+  {"hour": 9, "next": 18, "two_back": 12, "visitors": 12},
+  {"hour": 10, "next": null, "two_back": 12, "visitors": 18},
+  {"hour": 11, "next": 31, "two_back": 12, "visitors": null},
+  {"hour": 12, "next": 27, "two_back": 18, "visitors": 31},
+  {"hour": 13, "next": 22, "two_back": null, "visitors": 27},
+  {"hour": 14, "next": null, "two_back": 31, "visitors": 22}
+]
+'''

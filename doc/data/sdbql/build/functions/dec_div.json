@@ -1,0 +1,154 @@
+{
+ "name": "DEC_DIV",
+ "slug": "dec_div",
+ "category": "decimal",
+ "category_title": "Exact decimals",
+ "forms": [
+  "function"
+ ],
+ "since": "3.2.0",
+ "summary": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals.",
+ "summary_html": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals.",
+ "signatures": [
+  {
+   "text": "DEC_DIV(a, b, scale, mode?)",
+   "html": "<span class=\"sg-fn\">DEC_DIV</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"scale\">scale</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"mode\">mode</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to divide: text such as <code>\"19.90\"</code>, or an integer."
+  },
+  {
+   "name": "b",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The decimal to divide by. Zero is an error."
+  },
+  {
+   "name": "scale",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The most digits to keep after the point, an integer from 0 to 28."
+  },
+  {
+   "name": "mode",
+   "type": "string",
+   "optional": true,
+   "default": "\"half_even\"",
+   "desc_html": "How to round the digit at <code>scale</code>: one of the modes of <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a>."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The quotient, as text with at most <code>scale</code> digits after the point. <code>null</code> when <code>a</code> or <code>b</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>a</code> divided by <code>b</code>, as text, rounded to at most <code>scale</code> digits after the point. Both are decimals written as text (<code>\"19.90\"</code>) or integers.</p>\n<p><code>scale</code> is required because a division need not end: one third has no last digit. The quotient is computed with up to 28 digits, then rounded to <code>scale</code> in the given <code>mode</code>, half to even when you name none: <code>DEC_DIV(\"2\", \"3\", 2)</code> is <code>\"0.67\"</code> and <code>DEC_DIV(\"1\", \"8\", 2)</code> is <code>\"0.12\"</code>. The modes are those of <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a>.</p>\n<p><code>scale</code> is a ceiling, not a format. A quotient that ends sooner is not filled with zeros: <code>DEC_DIV(\"10\", \"5\", 2)</code> is <code>\"2\"</code>. Wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> when the result must always show the same number of decimals.</p>\n<p>Use it for a unit price, a rate, a share in percent. The operator <code>/</code> gives a float. To cut an amount into parts that add up to it again, use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_split\"><code>DEC_SPLIT</code></a>: three times <code>DEC_DIV(\"10\", \"3\", 2)</code> is 9.99, not 10.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>a</code> or <code>b</code> gives <code>null</code>, also when the other one is zero.</li><li>A <code>b</code> equal to zero fails the query with <code>DEC_DIV: division by zero</code>. There is no fallback argument as in <a class=\"ref\" href=\"/docs/sdbql/functions/safe_div\"><code>SAFE_DIV</code></a>: test the divisor first, <code>DEC_CMP(b, 0) == 0 ? null : DEC_DIV(a, b, 2)</code>.</li><li><code>scale</code> is an integer from 0 to 28. Leaving it out fails with <code>DEC_DIV takes 3-4 arguments: a, b, scale, [mode]</code>. <code>null</code>, a negative number, text and a float such as <code>2.0</code> fail with <code>the scale must be an integer from 0 to 28 (digits after the point)</code>.</li><li><code>mode</code> is one of <code>\"half_even\"</code> (or <code>\"bankers\"</code>), <code>\"half_up\"</code>, <code>\"half_down\"</code>, <code>\"up\"</code>, <code>\"down\"</code> (or <code>\"trunc\"</code>), <code>\"ceil\"</code> (or <code>\"ceiling\"</code>) and <code>\"floor\"</code>, in any letter case. <code>null</code> means the default. Another name fails with <code>unknown rounding mode</code>.</li><li>The number of zeros at the end of a quotient that ends before <code>scale</code> is not something to rely on: <code>DEC_DIV(\"10\", \"4\", 4)</code> is <code>\"2.50\"</code> and <code>DEC_DIV(\"10\", \"5\", 4)</code> is <code>\"2\"</code>.</li><li>A float is refused for <code>a</code> and <code>b</code>, as by every <code>DEC_</code> function. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_add\"><code>DEC_ADD</code></a> lists the spellings read as a decimal.</li><li>A quotient too large for 28 significant digits fails with <code>the result needs more than 28 significant digits</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A division that does not end",
+   "text_html": "<p>Two thirds at two and at six decimals, then cut instead of rounded. One eighth is 0.125, a tie: it goes to the even digit unless the mode says otherwise.</p>",
+   "query": "RETURN [\n  DEC_DIV(\"2\", \"3\", 2),\n  DEC_DIV(\"2\", \"3\", 6),\n  DEC_DIV(\"2\", \"3\", 2, \"down\"),\n  DEC_DIV(\"1\", \"8\", 2),\n  DEC_DIV(\"1\", \"8\", 2, \"half_up\")\n]",
+   "bind": [],
+   "result": "[\"0.67\", \"0.666667\", \"0.66\", \"0.12\", \"0.13\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Each store's share of the revenue, in percent",
+   "text_html": "<p>The revenue is multiplied by 100 first, so that the division is rounded once, at one decimal.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store AGGREGATE revenue = DEC_SUM(o.amount)\n  LET total = DEC_SUM(FOR x IN orders RETURN x.amount)\n  SORT store\n  RETURN { store, revenue, share: DEC_DIV(DEC_MUL(revenue, 100), total, 1) }",
+   "bind": [],
+   "result": "[\n  {\"revenue\": \"56.90\", \"share\": \"32.3\", \"store\": \"berlin\"},\n  {\"revenue\": \"46.30\", \"share\": \"26.3\", \"store\": \"lyon\"},\n  {\"revenue\": \"8.90\", \"share\": \"5.0\", \"store\": \"madrid\"},\n  {\"revenue\": \"64.20\", \"share\": \"36.4\", \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The scale is a ceiling",
+   "text_html": "<p>Ten divided by five ends at once and comes back without decimals. <a class=\"ref\" href=\"/docs/sdbql/functions/dec_round\"><code>DEC_ROUND</code></a> writes them.</p>",
+   "query": "RETURN [DEC_DIV(\"10\", \"5\", 2), DEC_ROUND(DEC_DIV(\"10\", \"5\", 2), 2)]",
+   "bind": [],
+   "result": "[\"2\", \"2.00\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Division by zero",
+   "text_html": "",
+   "query": "RETURN DEC_DIV(\"19.90\", \"0.00\", 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_DIV: division by zero",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The scale cannot be left out",
+   "text_html": "",
+   "query": "RETURN DEC_DIV(\"1\", \"3\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DEC_DIV takes 3-4 arguments: a, b, scale, [mode]",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEC_MUL",
+   "href": "/docs/sdbql/functions/dec_mul",
+   "summary": "Multiplies two or more decimals written as text, exactly, and returns the product as text.",
+   "summary_html": "Multiplies two or more decimals written as text, exactly, and returns the product as text."
+  },
+  {
+   "name": "DEC_ROUND",
+   "href": "/docs/sdbql/functions/dec_round",
+   "summary": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given.",
+   "summary_html": "Rounds a decimal written as text to a fixed number of digits after the point, half to even unless a mode is given."
+  },
+  {
+   "name": "DEC_SPLIT",
+   "href": "/docs/sdbql/functions/dec_split",
+   "summary": "Cuts an amount into parts that add up to it exactly, equal or in proportion to weights.",
+   "summary_html": "Cuts an amount into parts that add up to it exactly, equal or in proportion to weights."
+  },
+  {
+   "name": "DEC_AVG",
+   "href": "/docs/sdbql/functions/dec_avg",
+   "summary": "Returns the exact average of decimals written as text, of an array or of the rows of a group, optionally rounded.",
+   "summary_html": "Returns the exact average of decimals written as text, of an array or of the rows of a group, optionally rounded."
+  },
+  {
+   "name": "SAFE_DIV",
+   "href": "/docs/sdbql/functions/safe_div",
+   "summary": "Divides a by b, and returns fallback when b is zero or either side is not a number.",
+   "summary_html": "Divides <code>a</code> by <code>b</code>, and returns <code>fallback</code> when <code>b</code> is zero or either side is not a number."
+  }
+ ],
+ "prev": {
+  "name": "DEC_CMP",
+  "href": "/docs/sdbql/functions/dec_cmp"
+ },
+ "next": {
+  "name": "DEC_FORMAT",
+  "href": "/docs/sdbql/functions/dec_format"
+ }
+}

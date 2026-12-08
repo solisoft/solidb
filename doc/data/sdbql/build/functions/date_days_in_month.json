@@ -1,0 +1,140 @@
+{
+ "name": "DATE_DAYS_IN_MONTH",
+ "slug": "date_days_in_month",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the number of days in the month of a date, from 28 to 31.",
+ "summary_html": "Returns the number of days in the month of a date, from 28 to 31.",
+ "signatures": [
+  {
+   "text": "DATE_DAYS_IN_MONTH(date, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_DAYS_IN_MONTH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds. Any day of the month."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. The month is then the one on the calendar of that zone."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "28, 29, 30 or 31. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns how many days the month in which <code>date</code> falls has: 31, 30, and for February 28, or 29 in a leap year. Any day of the month gives the same answer.</p>\n<p>It takes a date, not a year and a month. <code>DATE_DAYS_IN_MONTH(2024, 2)</code> reads <code>2024</code> as a timestamp and <code>2</code> as a time zone, and fails. To ask about a month you hold as two numbers, build its first day: <code>DATE_DAYS_IN_MONTH(DATE_ISO8601(2024, 2, 1))</code>.</p>\n<p>Use it to turn a monthly figure into a daily one, to prorate a subscription, or with <a class=\"ref\" href=\"/docs/sdbql/functions/date_day\"><code>DATE_DAY</code></a> to count the days left in a month: <code>DATE_DAYS_IN_MONTH(date) - DATE_DAY(date)</code>. For the last day of the month as a date, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_end_of\"><code>DATE_END_OF</code></a>. The month is read in UTC unless you pass a <code>timezone</code>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> for <code>timezone</code> means UTC.</li><li>A date that cannot be read fails the query: <code>Invalid date string '2024-02'</code>. A year and a month alone are not a date; write <code>\"2024-02-01\"</code>. A boolean, an array or an object fails with <code>Date must be a timestamp or date string</code>.</li><li>A number is a Unix timestamp: milliseconds, or seconds when it is below 10 000 000 000.</li><li>Text without an offset is read as UTC. An offset in the text says which instant is meant, not where to read it: the month is the UTC one unless <code>timezone</code> is given.</li><li><code>timezone</code> is an IANA name in its exact spelling: <code>\"+02:00\"</code>, <code>\"Paris\"</code> and <code>\"europe/paris\"</code> fail with <code>unknown timezone '…'</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/date_timezones\"><code>DATE_TIMEZONES</code></a> lists the names.</li><li>February follows the Gregorian rule for leap years: 29 days in 2024 and 2000, 28 in 2023 and 1900.</li></ul>",
+ "examples": [
+  {
+   "title": "February in a leap year, February in another year, and April",
+   "text_html": "",
+   "query": "RETURN [DATE_DAYS_IN_MONTH(\"2024-02-10\"), DATE_DAYS_IN_MONTH(\"2023-02-10\"), DATE_DAYS_IN_MONTH(\"2024-04-10\")]",
+   "bind": [],
+   "result": "[29, 28, 30]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Average revenue per day of each month",
+   "text_html": "<p>The revenue of a month divided by the number of days it has. Orders of the sample shop that were not cancelled.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status != \"cancelled\"\n  COLLECT month = DATE_TRUNC(o.placed_at, \"month\") AGGREGATE revenue = SUM(o.total)\n  LET days = DATE_DAYS_IN_MONTH(month)\n  SORT month\n  RETURN { month, days, per_day: ROUND(revenue / days, 2) }",
+   "bind": [],
+   "result": "[\n  {\"days\": 30, \"month\": \"2024-11-01T00:00:00.000Z\", \"per_day\": 3.84},\n  {\"days\": 31, \"month\": \"2024-12-01T00:00:00.000Z\", \"per_day\": 1.44}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Every month of a year, from the year and month numbers",
+   "text_html": "",
+   "query": "FOR month IN 1..12\n  RETURN DATE_DAYS_IN_MONTH(DATE_ISO8601(2024, month, 1))",
+   "bind": [],
+   "result": "[31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A year and a month are not a date",
+   "text_html": "<p>The second argument is the time zone.</p>",
+   "query": "RETURN DATE_DAYS_IN_MONTH(2024, 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_DAYS_IN_MONTH: timezone must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The last evening of January is February in Paris",
+   "text_html": "",
+   "query": "RETURN {\n  utc: DATE_DAYS_IN_MONTH(\"2024-01-31T23:30:00Z\"),\n  paris: DATE_DAYS_IN_MONTH(\"2024-01-31T23:30:00Z\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\"paris\": 29, \"utc\": 31}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_DAY",
+   "href": "/docs/sdbql/functions/date_day",
+   "summary": "Returns the day of the month of a date, from 1 to 31.",
+   "summary_html": "Returns the day of the month of a date, from 1 to 31."
+  },
+  {
+   "name": "DATE_MONTH",
+   "href": "/docs/sdbql/functions/date_month",
+   "summary": "Returns the month of a date as a number from 1 (January) to 12 (December).",
+   "summary_html": "Returns the month of a date as a number from 1 (January) to 12 (December)."
+  },
+  {
+   "name": "DATE_LEAPYEAR",
+   "href": "/docs/sdbql/functions/date_leapyear",
+   "summary": "Tells whether the year of a date is a leap year.",
+   "summary_html": "Tells whether the year of a date is a leap year."
+  },
+  {
+   "name": "DATE_END_OF",
+   "href": "/docs/sdbql/functions/date_end_of",
+   "summary": "Returns the last millisecond of the year, quarter, month, week, day, hour, minute or second that holds a date.",
+   "summary_html": "Returns the last millisecond of the year, quarter, month, week, day, hour, minute or second that holds a date."
+  },
+  {
+   "name": "DATE_ISO8601",
+   "href": "/docs/sdbql/functions/date_iso8601",
+   "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+   "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+  }
+ ],
+ "prev": {
+  "name": "DATE_DAYOFYEAR",
+  "href": "/docs/sdbql/functions/date_dayofyear"
+ },
+ "next": {
+  "name": "DATE_DIFF",
+  "href": "/docs/sdbql/functions/date_diff"
+ }
+}

@@ -1,0 +1,186 @@
+{
+ "name": "DATE_TIMESTAMP",
+ "slug": "date_timestamp",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a date as a Unix timestamp: the number of milliseconds since 1 January 1970 UTC.",
+ "summary_html": "Returns a date as a Unix timestamp: the number of milliseconds since 1 January 1970 UTC.",
+ "signatures": [
+  {
+   "text": "DATE_TIMESTAMP(date)",
+   "html": "<span class=\"sg-fn\">DATE_TIMESTAMP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "DATE_TIMESTAMP(year, month, day, hour?, minute?, second?, millisecond?)",
+   "html": "<span class=\"sg-fn\">DATE_TIMESTAMP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"year\">year</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"month\">month</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"day\">day</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"hour\">hour</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"minute\">minute</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"second\">second</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"millisecond\">millisecond</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "year",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The year, as a whole number."
+  },
+  {
+   "name": "month",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The month, 1 to 12."
+  },
+  {
+   "name": "day",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The day of the month, 1 to 31."
+  },
+  {
+   "name": "hour",
+   "type": "number",
+   "optional": true,
+   "default": "0",
+   "desc_html": "The hour, 0 to 23."
+  },
+  {
+   "name": "minute",
+   "type": "number",
+   "optional": true,
+   "default": "0",
+   "desc_html": "The minute, 0 to 59."
+  },
+  {
+   "name": "second",
+   "type": "number",
+   "optional": true,
+   "default": "0",
+   "desc_html": "The second, 0 to 59."
+  },
+  {
+   "name": "millisecond",
+   "type": "number",
+   "optional": true,
+   "default": "0",
+   "desc_html": "The millisecond, 0 to 999."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "Milliseconds since 1 January 1970 UTC, as a whole number. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the instant of <code>date</code> as a whole number of milliseconds. Dates before 1970 are negative.</p>\n<p>A number is the safe way to compare two dates. The comparison operators compare dates written as text character by character, which goes wrong as soon as two dates are not written the same way: with and without milliseconds, or with different offsets. <code>DATE_TIMESTAMP</code> on both sides compares the instants. It also lets you compare a date as text with a field that stores milliseconds.</p>\n<p>The second form builds the timestamp from numbers: year, month and day, then the time of day in UTC, each part <code>0</code> when left out.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code> in the one-argument form.</li><li>Text without an offset is read as UTC; an offset is applied. See <a class=\"ref\" href=\"/docs/sdbql/functions/date_iso8601\"><code>DATE_ISO8601</code></a> for the forms a date accepts.</li><li>A date that cannot be read fails the query: <code>Invalid date string 'tomorrow'</code>. A value that is neither text nor a number fails with <code>Date must be a timestamp or date string</code>.</li><li>A number comes back as milliseconds: one of 10,000,000,000 or more is returned as it is, a smaller one is taken as seconds and multiplied by 1000. <code>DATE_TIMESTAMP(1733479200)</code> is <code>1733479200000</code>.</li><li>Digits past the milliseconds are dropped, not rounded: <code>.9999</code> seconds is 999 milliseconds.</li><li>Components must be whole numbers, and the date must exist: <code>DATE_TIMESTAMP(2024, 13, 1)</code> fails with <code>DATE_TIMESTAMP: invalid date components</code>. A <code>null</code> component counts as <code>0</code>.</li><li>Two arguments are refused: it takes one date, or three to seven components.</li><li>For seconds, as many other systems store them, <code>FLOOR(DATE_TIMESTAMP(d) / 1000)</code> gives a float, <code>1733479200.0</code>. <code>TO_NUMBER(DATE_FORMAT(d, \"%s\"))</code> gives a whole number.</li></ul>",
+ "examples": [
+  {
+   "title": "A date as milliseconds",
+   "text_html": "",
+   "query": "RETURN DATE_TIMESTAMP(\"2024-12-06T10:00:00Z\")",
+   "bind": [],
+   "result": "1733479200000",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Events after a given time",
+   "text_html": "<p><code>events.ts</code> stores milliseconds; the filter is written with a readable date.</p>",
+   "query": "FOR e IN events\n  FILTER e.ts >= DATE_TIMESTAMP(\"2024-12-06T11:00:00Z\")\n  SORT e.ts\n  RETURN { event: e._key, type: e.type, ts: e.ts }",
+   "bind": [],
+   "result": "[\n  {\"event\": \"e6\", \"ts\": 1733483200000, \"type\": \"add_to_cart\"},\n  {\"event\": \"e9\", \"ts\": 1733486400000, \"type\": \"view\"},\n  {\"event\": \"e10\", \"ts\": 1733486460000, \"type\": \"checkout\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "The same instant written two ways",
+   "text_html": "<p>As text the two dates differ, and the first even sorts after the second. As timestamps they are equal.</p>",
+   "query": "LET a = \"2024-12-06T10:00:00+02:00\"\nLET b = \"2024-12-06T08:00:00.000Z\"\nRETURN {\n  as_text: a == b,\n  as_numbers: DATE_TIMESTAMP(a) == DATE_TIMESTAMP(b),\n  a_after_b_as_text: a > b\n}",
+   "bind": [],
+   "result": "{\"a_after_b_as_text\": true, \"as_numbers\": true, \"as_text\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "From components, and before 1970",
+   "text_html": "",
+   "query": "RETURN [DATE_TIMESTAMP(2024, 12, 6, 10), DATE_TIMESTAMP(1969, 12, 31)]",
+   "bind": [],
+   "result": "[1733479200000, -86400000]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A date it cannot read",
+   "text_html": "",
+   "query": "RETURN DATE_TIMESTAMP(\"tomorrow\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Invalid date string 'tomorrow'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_ISO8601",
+   "href": "/docs/sdbql/functions/date_iso8601",
+   "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+   "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+  },
+  {
+   "name": "DATE_NOW",
+   "href": "/docs/sdbql/functions/date_now",
+   "summary": "Returns the current time as a Unix timestamp in milliseconds.",
+   "summary_html": "Returns the current time as a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  },
+  {
+   "name": "DATE_COMPARE",
+   "href": "/docs/sdbql/functions/date_compare",
+   "summary": "Tells which of two dates is earlier, or whether they have the same year, month, day or other parts.",
+   "summary_html": "Tells which of two dates is earlier, or whether they have the same year, month, day or other parts."
+  },
+  {
+   "name": "DURATION",
+   "href": "/docs/sdbql/functions/duration",
+   "summary": "Returns the number of milliseconds in a duration written as text, such as 1h30m or P1DT2H.",
+   "summary_html": "Returns the number of milliseconds in a duration written as text, such as <code>1h30m</code> or <code>P1DT2H</code>."
+  }
+ ],
+ "prev": {
+  "name": "DATE_SUBTRACT",
+  "href": "/docs/sdbql/functions/date_subtract"
+ },
+ "next": {
+  "name": "DATE_TIMEZONE",
+  "href": "/docs/sdbql/functions/date_timezone"
+ }
+}

@@ -1,0 +1,95 @@
+name = "MOVING_AVG"
+category = "timeseries"
+signature = "MOVING_AVG(series, window, min_points?)"
+summary = "Returns, for each point of a series, the average of the values in the window that ends at it."
+since = "3.3.0"
+see_also = ["EMA", "AVG", "CUMULATIVE_SUM", "PCT_CHANGE", "FILL"]
+
+description = '''
+Smooths a series: each point gets the average of the values in a window that ends at it. The window is the last `window` points when `window` is a whole number, or the points of the last stretch of time when it is an interval: with `"2h"`, the points after `t` minus two hours, up to `t`.
+
+The result has the shape of `series`: an array of numbers gives an array of numbers of the same length; an array of `{ t, v }` objects gives the same objects, other fields kept, with `v` (or `value`) replaced by the average. Objects take their time from `t`, `ts` or `time` (milliseconds) and are put in time order; a bare number's time is its position.
+
+`null` values are skipped in the average but still take a place in a window counted in points. A point whose window holds fewer than `min_points` values gets `null`: `MOVING_AVG(s, 7, 7)` starts at the seventh point instead of averaging the first points over a shorter window.
+
+`MOVING_AVG` works on an array. To smooth the rows of a collection as they are read, a window function does the same: `AVG(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)` for a count of points, a `RANGE` frame for a span of time. Use the function on a series you have already built (the output of a `COLLECT` per day, the points of a sensor), the window function on rows. See [[window-functions]].
+'''
+
+notes = '''
+- `MOVING_AVG(null, …)` is `null`. A first argument that is not an array fails with `MOVING_AVG: expects an array of numbers or of {t, v} objects`; text or booleans in it fail with `MOVING_AVG: series items must be numbers or {t, v} objects`.
+- `window` is a whole number of at least 1 or an interval with a unit (`"30m"`, `"7d"`): `0` and `2.5` fail with `MOVING_AVG: the window must be a count >= 1 or an interval like '7d'`. Months and years are refused.
+- An interval window leaves out the point exactly `window` before: with `"2h"` on hourly points, a window holds two points.
+- The averages are floats. The running sum is compensated, so a long series does not drift.
+- `min_points` must be a whole number of at least 1.
+'''
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Numbers and `null`s, or objects with a time in `t`, `ts` or `time` (milliseconds) and a value in `v` or `value`."
+
+[[params]]
+name = "window"
+type = "number | string"
+desc = "How far back the window reaches: a count of points, or an interval such as `\"2h\"` or `\"7d\"`."
+
+[[params]]
+name = "min_points"
+type = "number"
+optional = true
+default = "1"
+desc = "The fewest values a window must hold to give an average; below that the point is `null`."
+
+[returns]
+type = "array | null"
+desc = "The series with each value replaced by its moving average, `null` where the window holds fewer than `min_points` values. `null` when `series` is `null`."
+
+[[examples]]
+title = "Average of the last three points"
+text = "The fifth point is `null`: its window averages 90 and 150. The sixth averages 150 and 130."
+query = '''
+RETURN MOVING_AVG([100, 120, 90, 150, null, 130], 3)
+'''
+result = '''
+[100.0, 110.0, 103.33333333333333, 120.0, 120.0, 140.0]
+'''
+
+[[examples]]
+title = "Only full windows"
+text = "With `min_points` at 3, a point whose window holds fewer than three values is `null`."
+query = '''
+RETURN MOVING_AVG([100, 120, 90, 150, null, 130], 3, 3)
+'''
+result = '''
+[null, null, 103.33333333333333, 120.0, null, null]
+'''
+
+[[examples]]
+title = "Lyon footfall over the last two hours"
+text = "A window of time: each hour averages itself and the hour before. The 11:00 reading is missing, so 11:00 shows 10:00's count and 12:00 its own."
+query = '''
+LET series = (
+  FOR f IN footfall
+    FILTER f.store == "lyon"
+    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors, hour: SUBSTRING(f.ts, 11, 5) }
+)
+FOR p IN MOVING_AVG(series, "2h")
+  RETURN { hour: p.hour, avg_2h: p.v }
+'''
+result = '''
+[
+  {"avg_2h": 12.0, "hour": "09:00"},
+  {"avg_2h": 15.0, "hour": "10:00"},
+  {"avg_2h": 18.0, "hour": "11:00"},
+  {"avg_2h": 31.0, "hour": "12:00"},
+  {"avg_2h": 29.0, "hour": "13:00"},
+  {"avg_2h": 24.5, "hour": "14:00"}
+]
+'''
+
+[[examples]]
+title = "A window of zero points"
+query = '''
+RETURN MOVING_AVG([1, 2, 3], 0)
+'''
+error = "Query execution error: MOVING_AVG: the window must be a count >= 1 or an interval like '7d'"

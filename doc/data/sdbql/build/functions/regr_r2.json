@@ -1,0 +1,147 @@
+{
+ "name": "REGR_R2",
+ "slug": "regr_r2",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the share of the variance of y that the least-squares line on x explains, from 0 to 1, for two arrays or for the rows of a group.",
+ "summary_html": "Returns the share of the variance of <code>y</code> that the least-squares line on <code>x</code> explains, from 0 to 1, for two arrays or for the rows of a group.",
+ "signatures": [
+  {
+   "text": "REGR_R2(ys, xs)",
+   "html": "<span class=\"sg-fn\">REGR_R2</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"ys\">ys</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"xs\">xs</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "ys",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The dependent values, <code>y</code>: what the line predicts. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  },
+  {
+   "name": "xs",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The independent values, <code>x</code>: an array of the same length as <code>ys</code>, paired with it by position. In the aggregate form, an expression evaluated on each row."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The coefficient of determination, a float from 0 to 1. <code>null</code> when an array is <code>null</code>, when no pair holds two numbers, or when every <code>x</code> is the same."
+ },
+ "description_html": "<p>Returns the coefficient of determination of the line fitted by <a class=\"ref\" href=\"/docs/sdbql/functions/regr_slope\"><code>REGR_SLOPE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/regr_intercept\"><code>REGR_INTERCEPT</code></a>: how much of the variance of <code>y</code> the line accounts for. <code>1.0</code> means that every pair lies on the line; <code>0.0</code> that the line tells no more about <code>y</code> than the mean of the <code>ys</code> does. Read it next to a slope to know how far to trust it.</p>\n<p>For a straight line it is the square of <a class=\"ref\" href=\"/docs/sdbql/functions/corr\"><code>CORR</code></a>, so it has no sign: <code>0.81</code> comes from a correlation of <code>0.9</code> as well as from <code>-0.9</code>. Swapping the two arguments does not change it.</p>\n<p>A pair counts only when both of its values are numbers: a pair with <code>null</code>, text or a boolean on either side is skipped. The result is <code>null</code> when no line can be drawn: no pair is left, or every <code>x</code> is the same, which is the case of a single pair. When every <code>y</code> is the same and the <code>xs</code> vary, the result is <code>1.0</code>, as in SQL: a flat line fits a constant exactly. <code>CORR</code> gives <code>null</code> there.</p>\n<p><code>REGR_R2</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>REGR_R2(ys, xs)</code>, on two arrays of the same length, paired by position. Each is a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE fit = REGR_R2(d.y, d.x)</code>, two expressions evaluated on each row of the group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li><code>null</code> in place of either array gives <code>null</code>. Any other value that is not an array fails with <code>REGR_R2: expects two arrays of numbers, y then x</code>.</li><li>Arrays of different lengths fail with <code>REGR_R2: the two arrays must have the same length (2 and 1)</code>. The function pairs by position, so take both arrays from the same rows.</li><li>Both forms take two arguments. The function fails with <code>REGR_R2 requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length</code>; the aggregate is refused with <code>The aggregate REGR_R2 takes two arguments</code>.</li><li>In the aggregate form, a row where either expression is <code>null</code>, missing or not a number is skipped and does not fail.</li><li>Any two points lie on a line: two pairs with different <code>x</code> give 1 whatever the data. Return the number of rows next to the result.</li><li>A perfect fit gives <code>1.0</code>, at times a digit short when the values are decimals that a float cannot hold exactly: <code>REGR_R2([0.1, 0.2], [0.2, 0.7])</code> is <code>0.9999999999999998</code>. Compare with a tolerance, not with <code>== 1</code>.</li><li><code>0.0</code> says that no straight line fits, not that the two are unrelated: <code>REGR_R2([4, 1, 0, 1, 4], [-2, -1, 0, 1, 2])</code> is <code>0.0</code> although each <code>y</code> is the square of its <code>x</code>.</li><li><code>REGR_R2</code> and the square of <a class=\"ref\" href=\"/docs/sdbql/functions/corr\"><code>CORR</code></a> are computed separately and can differ in the last digit: over the sample orders, totals against units, they are <code>0.6516147537669998</code> and <code>0.6516147537669997</code>.</li><li>The result does not depend on the order of the pairs. The sums behind it are exact, so the aggregate, a <code>ROLLUP</code> subtotal and the function give the same digits for the same pairs. The aggregate keeps running sums for each group, not its rows.</li><li>When the squares of the values leave the range of a float (values around <code>1e200</code>), the result is <code>null</code>.</li><li>There is no window form: <code>REGR_R2(a, b) OVER (…)</code> fails with <code>Unknown window function: REGR_R2</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "How well a line fits four points",
+   "text_html": "<p>The line <code>y = 2.3 * x - 0.5</code> accounts for 98.9% of the variance of <code>y</code>.</p>",
+   "query": "RETURN REGR_R2([2, 4, 6, 9], [1, 2, 3, 4])",
+   "bind": [],
+   "result": "0.9887850467289719",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The square of the correlation",
+   "text_html": "<p>The same digits here. On other data the last one can differ.</p>",
+   "query": "LET ys = [2, 4, 6, 9]\nLET xs = [1, 2, 3, 4]\nRETURN [REGR_R2(ys, xs), POW(CORR(ys, xs), 2)]",
+   "bind": [],
+   "result": "[0.9887850467289719, 0.9887850467289719]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What explains an order's total better: its units or its lines",
+   "text_html": "<p>As an aggregate over all the orders. The number of articles accounts for about two thirds of the variance of the totals, the number of lines for much less.</p>",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE by_units = REGR_R2(o.total, SUM(o.items[*].qty)),\n                    by_lines = REGR_R2(o.total, LENGTH(o.items))\n  RETURN { by_units: ROUND(by_units, 3), by_lines: ROUND(by_lines, 3) }",
+   "bind": [],
+   "result": "[\n  {\"by_lines\": 0.139, \"by_units\": 0.652}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A constant y, a constant x, a single pair",
+   "text_html": "<p>When <code>y</code> never varies the fit is perfect, where <code>CORR</code> has no answer. When <code>x</code> never varies, or with one pair, there is no line.</p>",
+   "query": "RETURN [\n  REGR_R2([5, 5, 5], [1, 2, 3]),\n  CORR([5, 5, 5], [1, 2, 3]),\n  REGR_R2([1, 2, 3], [5, 5, 5]),\n  REGR_R2([7], [2])\n]",
+   "bind": [],
+   "result": "[1.0, null, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text is not an array",
+   "text_html": "",
+   "query": "RETURN REGR_R2(\"totals\", \"units\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REGR_R2: expects two arrays of numbers, y then x",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REGR_SLOPE",
+   "href": "/docs/sdbql/functions/regr_slope",
+   "summary": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "REGR_INTERCEPT",
+   "href": "/docs/sdbql/functions/regr_intercept",
+   "summary": "Returns the value at x = 0 of the least-squares line through the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the value at <code>x = 0</code> of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "CORR",
+   "href": "/docs/sdbql/functions/corr",
+   "summary": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns Pearson's correlation coefficient, from -1 to 1, of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "COVAR_POP",
+   "href": "/docs/sdbql/functions/covar_pop",
+   "summary": "Returns the population covariance of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the population covariance of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "COVAR_SAMP",
+   "href": "/docs/sdbql/functions/covar_samp",
+   "summary": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group.",
+   "summary_html": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group."
+  },
+  {
+   "name": "VARIANCE",
+   "href": "/docs/sdbql/functions/variance",
+   "summary": "Returns the population variance of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population variance of the numbers of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "REGR_INTERCEPT",
+  "href": "/docs/sdbql/functions/regr_intercept"
+ },
+ "next": {
+  "name": "REGR_SLOPE",
+  "href": "/docs/sdbql/functions/regr_slope"
+ }
+}

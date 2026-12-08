@@ -1,0 +1,93 @@
+name = "VECTOR_SIMILARITY"
+category = "vector"
+signature = "VECTOR_SIMILARITY(a, b)"
+summary = "Returns the cosine similarity of two vectors: 1 for the same direction, 0 at right angles, -1 for opposite directions."
+see_also = ["VECTOR_DISTANCE", "VECTOR_SEARCH", "VECTOR_NORMALIZE", "ACOS", "CLAMP"]
+
+description = '''
+Returns the cosine of the angle between `a` and `b`: their dot product divided by the product of their lengths. Only the direction counts, so `[1, 2]` and `[2, 4]` are as similar as two vectors can be. The result lies between -1 and 1, higher meaning closer; this is the metric a `cosine` vector index ranks by, and the `score` [[VECTOR_SEARCH]] reports on such an index.
+
+The arithmetic is done in single precision (32-bit floats), then widened to a double for the answer. Two consequences show in the examples: a vector compared with itself can come out a hair above 1 (`1.0000001192092896`) or below it, and decimals like `0.994` print with float noise. Round before you display a similarity, and clamp it with `CLAMP(s, -1, 1)` before you hand it to [[ACOS]], which fails on anything past 1.
+
+`VECTOR_SIMILARITY` compares two vectors you already have. Over a collection, `SORT VECTOR_SIMILARITY(d.embedding, @q) DESC` computes it for every document (a full scan, the index is not used); [[VECTOR_SEARCH]] asks the vector index for the nearest ones instead.
+'''
+
+notes = '''
+- `null`, a string or an object in place of a vector fails with `VECTOR_SIMILARITY must be an array`; a member that is not a number fails with `VECTOR_SIMILARITY must be an array of numbers`.
+- Vectors of different lengths fail: `VECTOR_SIMILARITY: vectors must have the same dimension (2 vs 3)`.
+- A zero vector, or two empty arrays, gives `0`, not an error.
+- An array of arrays is read as one vector, its members end to end (the form a multivector query takes): `[[1, 2], [3, 4]]` is compared as `[1, 2, 3, 4]`.
+- The cosine *distance* used by [[VECTOR_DISTANCE]] with `"cosine"` and by the `<=>` operator is `1 - VECTOR_SIMILARITY(a, b)`.
+'''
+
+[[params]]
+name = "a"
+type = "array"
+desc = "A vector: an array of numbers."
+
+[[params]]
+name = "b"
+type = "array"
+desc = "A vector of the same length as `a`."
+
+[returns]
+type = "number"
+desc = "The cosine similarity, between -1 and 1 up to float rounding. Never `null`: a missing vector is an error."
+
+[[examples]]
+title = "Same direction, right angle, opposite"
+query = '''
+RETURN [
+  VECTOR_SIMILARITY([1, 0], [0, 1]),
+  VECTOR_SIMILARITY([1, 0], [-1, 0]),
+  VECTOR_SIMILARITY([1, 2], [2, 4]),
+  VECTOR_SIMILARITY([0.9, 0.1, 0], [1, 0, 0])
+]
+'''
+result = '''
+[0.0, -1.0, 1.0, 0.9938837289810181]
+'''
+
+[[examples]]
+title = "The books closest to Dune"
+text = "Every book of the sample shop compared with Dune's embedding, rounded for display. This reads the whole collection; for a large one, ask the index with [[VECTOR_SEARCH]]."
+query = '''
+LET dune = DOCUMENT("books/dune").embedding
+FOR b IN books
+  FILTER b._key != "dune"
+  LET similarity = VECTOR_SIMILARITY(dune, b.embedding)
+  SORT similarity DESC
+  LIMIT 3
+  RETURN { book: b.title, similarity: ROUND(similarity, 3) }
+'''
+result = '''
+[
+  {"book": "Foundation", "similarity": 0.969},
+  {"book": "Cosmos", "similarity": 0.702},
+  {"book": "The Selfish Gene", "similarity": 0.508}
+]
+'''
+
+[[examples]]
+title = "A vector against itself is not always exactly 1"
+text = "Single-precision rounding: some stored embeddings come out just above 1, others just below."
+query = '''
+FOR b IN books
+  FILTER b._key IN ["cosmos", "dune", "foundation"]
+  SORT b._key
+  RETURN { book: b._key, self: VECTOR_SIMILARITY(b.embedding, b.embedding) }
+'''
+result = '''
+[
+  {"book": "cosmos", "self": 1.0000001192092896},
+  {"book": "dune", "self": 1.0},
+  {"book": "foundation", "self": 0.9999998807907104}
+]
+'''
+
+[[examples]]
+title = "Vectors of different lengths"
+query = '''
+RETURN VECTOR_SIMILARITY([1, 2], [1, 2, 3])
+'''
+error = "Query execution error: VECTOR_SIMILARITY: vectors must have the same dimension (2 vs 3)"

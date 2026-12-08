@@ -1,0 +1,103 @@
+name = "KEBAB_CASE"
+category = "string"
+signature = "KEBAB_CASE(text)"
+summary = "Returns the words of a text in lower case, joined by hyphens: `firstName` becomes `first-name`."
+see_also = ["SNAKE_CASE", "CAMEL_CASE", "SLUGIFY", "MAP_KEYS", "LOWER", "UNACCENT"]
+
+description = '''
+Cuts `text` into words, puts them in lower case and joins them with `-`. It reads a name written in any style, `firstName`, `FirstName`, `first_name` or `First Name`, and returns `first-name`.
+
+A new word starts:
+
+- after any character that is neither a letter nor a digit, such as a space, a hyphen, an underscore, a dot or an apostrophe. These characters are dropped.
+- at a capital that follows a small letter or a digit: `fooBar` is `foo` and `bar`, `sha256Hash` is `sha256` and `hash`.
+- at the last capital of a run of capitals, when a small letter follows it. An acronym stays whole that way: `HTTPServer` is `http` and `server`.
+
+A digit that follows a letter does not start a word: `address2` and `v2beta` are one word each. Letters with accents are letters, and they keep their accents.
+
+Use it for names that are written with hyphens: CSS classes, HTML attributes, command-line options, file names. For the slug of a URL, use [[SLUGIFY]]: it also removes the accents and transliterates other scripts, and it does not cut a word at a capital. [[SNAKE_CASE]] and [[CAMEL_CASE]] find the words the same way and join them differently.
+'''
+
+notes = '''
+- `null` gives `null`. A text without any letter or digit, the empty text included, gives `""`.
+- A value that is not text fails with `KEBAB_CASE: the argument must be text, not number`.
+- Accents are kept: `KEBAB_CASE("Café Crème")` is `"café-crème"`, where [[SLUGIFY]] gives `"cafe-creme"`. A capital inside a word cuts it: `KEBAB_CASE("firstName")` is `"first-name"`, where [[SLUGIFY]] gives `"firstname"`.
+- An acronym in the plural is cut before its last capital: `KEBAB_CASE("PDFs")` is `"pd-fs"`. A capital after a digit starts a word too: `"3D model"` gives `"3-d-model"`.
+- An apostrophe separates like any other punctuation: `"don't stop"` gives `"don-t-stop"`.
+- Different texts give the same name: `"firstName"`, `"first name"` and `"FIRST_NAME"` are all `"first-name"`. When [[MAP_KEYS]] gives two keys the same name, one value is lost; its page says which.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to convert: a name in another convention, a label, a phrase."
+
+[returns]
+type = "string | null"
+desc = "The words in lower case, joined by hyphens. `null` when `text` is `null`."
+
+[[examples]]
+title = "A name in another convention"
+query = '''
+RETURN KEBAB_CASE("sha256Hash Value")
+'''
+result = '''
+"sha256-hash-value"
+'''
+
+[[examples]]
+title = "Acronyms, digits, punctuation and accents"
+text = "An acronym stays whole, a digit stays with the letters before it, and punctuation only separates. The accents of the fourth name are kept; the last call shows the same name as a URL slug."
+query = '''
+RETURN [
+  KEBAB_CASE("HTTPServer"),
+  KEBAB_CASE("HTML5Parser"),
+  KEBAB_CASE("  user.first_name  "),
+  KEBAB_CASE("Chloé Lefèvre"),
+  SLUGIFY("Chloé Lefèvre")
+]
+'''
+result = '''
+[
+  "http-server",
+  "html5-parser",
+  "user-first-name",
+  "chloé-lefèvre",
+  "chloe-lefevre"
+]
+'''
+
+[[examples]]
+title = "HTML data attributes from the keys of an object"
+query = '''
+RETURN MAP_KEYS(
+  { user_id: 7, sessionToken: "x9", HTTPStatus: 200 },
+  k -> CONCAT("data-", KEBAB_CASE(k))
+)
+'''
+result = '''
+{"data-http-status": 200, "data-session-token": "x9", "data-user-id": 7}
+'''
+
+[[examples]]
+title = "A CSS class for each type of event"
+query = '''
+FOR e IN events
+  COLLECT type = e.type WITH COUNT INTO n
+  SORT type
+  RETURN { type, class: CONCAT("event--", KEBAB_CASE(type)), n }
+'''
+result = '''
+[
+  {"class": "event--add-to-cart", "n": 3, "type": "add_to_cart"},
+  {"class": "event--checkout", "n": 2, "type": "checkout"},
+  {"class": "event--view", "n": 5, "type": "view"}
+]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN KEBAB_CASE(42)
+'''
+error = "Query execution error: KEBAB_CASE: the argument must be text, not number"

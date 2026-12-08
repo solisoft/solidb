@@ -1,0 +1,151 @@
+{
+ "name": "LAST",
+ "slug": "last",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the last member of an array, or the value on the last row of a group.",
+ "summary_html": "Returns the last member of an array, or the value on the last row of a group.",
+ "signatures": [
+  {
+   "text": "LAST(array)",
+   "html": "<span class=\"sg-fn\">LAST</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The last member, or <code>null</code> when <code>array</code> is <code>null</code> or empty. As an aggregate, the value on the group's last row."
+ },
+ "description_html": "<p>Returns the member at the end of <code>array</code>. An empty array has no last member and gives <code>null</code>; so does <code>null</code> in place of the array, which makes <code>LAST</code> safe on an attribute that may be missing.</p>\n<p>Reach for it when the array is in a meaningful order and the end is what matters: the most recent entry of a history kept oldest first, the final step of a path, the last row of a sorted subquery.</p>\n<p>As an aggregate, <code>COLLECT … AGGREGATE x = LAST(expr)</code> keeps the value of <code>expr</code> on the last row of each group, <code>null</code> included. The last row is the last one that reaches <code>COLLECT</code>: reading a collection, that is the order of the keys, not the order of a date field. To choose the order, loop over a sorted subquery, or let <a class=\"ref\" href=\"/docs/sdbql/functions/arg_max\"><code>ARG_MAX</code></a> pick the row with the largest value of another field. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>LAST(array)</code> and <code>array[-1]</code> give the same member. The bracket syntax is described in <a href=\"/docs/sdbql/values\">Values and types</a>.</li><li>A text, a number or an object fails with <code>LAST: argument must be an array</code>. For the last character of a text, use <a class=\"ref\" href=\"/docs/sdbql/functions/right\"><code>RIGHT</code></a>.</li><li><code>null</code> comes back in three cases: <code>array</code> is <code>null</code>, it is empty, or its last member is <code>null</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/length\"><code>LENGTH</code></a> tells them apart.</li><li>To get the array without its last member, rather than that member, use <a class=\"ref\" href=\"/docs/sdbql/functions/pop\"><code>POP</code></a>.</li><li>The aggregate takes one argument and no <code>ORDER BY</code>: <code>LAST(o.total ORDER BY o.placed_at)</code> is refused with <code>The aggregate LAST takes no ORDER BY (ARRAY_AGG, COLLECT_LIST and STRING_AGG do)</code>.</li><li>There is no window form: <code>LAST(x) OVER (…)</code> fails with <code>Unknown window function: LAST</code>. Use <a class=\"ref\" href=\"/docs/sdbql/functions/last_value\"><code>LAST_VALUE</code></a>.</li><li>The aggregate form exists since 3.2.0.</li></ul>",
+ "examples": [
+  {
+   "title": "The last member, and what an empty array gives",
+   "text_html": "",
+   "query": "RETURN [LAST([5, 1, 9]), LAST([]), LAST(null)]",
+   "bind": [],
+   "result": "[9, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The last line of an order",
+   "text_html": "<p>Orders with more than one line, and the article that was added last.</p>",
+   "query": "FOR o IN orders\n  FILTER LENGTH(o.items) > 1\n  SORT o._key\n  RETURN { order: o._key, lines: LENGTH(o.items), last_sku: LAST(o.items).sku }",
+   "bind": [],
+   "result": "[\n  {\"last_sku\": \"bookmark\", \"lines\": 4, \"order\": \"o1\"},\n  {\"last_sku\": \"gene\", \"lines\": 2, \"order\": \"o3\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The latest reading of a series",
+   "text_html": "<p>The subquery sorts Lyon's hourly counts by time; <code>LAST</code> takes the most recent one.</p>",
+   "query": "RETURN LAST(FOR f IN footfall FILTER f.store == \"lyon\" SORT f.ts RETURN { ts: f.ts, visitors: f.visitors })",
+   "bind": [],
+   "result": "{\"ts\": \"2024-12-06T14:00:00Z\", \"visitors\": 22}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "As an aggregate: the latest order of each customer",
+   "text_html": "<p>The rows come from a subquery sorted by date, so the last row of each group is the customer's most recent order.</p>",
+   "query": "FOR o IN (FOR x IN orders SORT x.placed_at RETURN x)\n  COLLECT customer = o.customer\n  AGGREGATE latest = LAST(o._key), status = LAST(o.status), orders = COUNT()\n  SORT customer\n  RETURN { customer, orders, latest, status }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"latest\": \"o9\", \"orders\": 3, \"status\": \"paid\"},\n  {\"customer\": \"ben\", \"latest\": \"o10\", \"orders\": 2, \"status\": \"paid\"},\n  {\"customer\": \"chloe\", \"latest\": \"o5\", \"orders\": 2, \"status\": \"paid\"},\n  {\"customer\": \"dmitri\", \"latest\": \"o6\", \"orders\": 1, \"status\": \"pending\"},\n  {\"customer\": \"emma\", \"latest\": \"o8\", \"orders\": 2, \"status\": \"shipped\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The aggregate keeps a null",
+   "text_html": "<p>Read in key order, Farid is the last French customer and he has no email.</p>",
+   "query": "FOR c IN customers\n  COLLECT country = c.country\n  AGGREGATE last_email = LAST(c.email)\n  SORT country\n  RETURN { country, last_email }",
+   "bind": [],
+   "result": "[\n  {\"country\": \"DE\", \"last_email\": \"emma@example.org\"},\n  {\"country\": \"ES\", \"last_email\": \"dmitri@example.net\"},\n  {\"country\": \"FR\", \"last_email\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A text is not an array",
+   "text_html": "",
+   "query": "RETURN LAST(\"abc\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: LAST: argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FIRST",
+   "href": "/docs/sdbql/functions/first",
+   "summary": "Returns the first member of an array, or the value on the first row of a group.",
+   "summary_html": "Returns the first member of an array, or the value on the first row of a group."
+  },
+  {
+   "name": "NTH",
+   "href": "/docs/sdbql/functions/nth",
+   "summary": "Returns the member of an array at a position counted from 0, or from the end when negative.",
+   "summary_html": "Returns the member of an array at a position counted from 0, or from the end when negative."
+  },
+  {
+   "name": "POP",
+   "href": "/docs/sdbql/functions/pop",
+   "summary": "Returns an array without its last member.",
+   "summary_html": "Returns an array without its last member."
+  },
+  {
+   "name": "SLICE",
+   "href": "/docs/sdbql/functions/slice",
+   "summary": "Returns a run of consecutive members of an array, from a start position and for a given length.",
+   "summary_html": "Returns a run of consecutive members of an array, from a start position and for a given length."
+  },
+  {
+   "name": "ARG_MAX",
+   "href": "/docs/sdbql/functions/arg_max",
+   "summary": "Returns value from the row of the group where by is the largest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the largest."
+  }
+ ],
+ "prev": {
+  "name": "INTERSECTION",
+  "href": "/docs/sdbql/functions/intersection"
+ },
+ "next": {
+  "name": "LENGTH",
+  "href": "/docs/sdbql/functions/length"
+ }
+}

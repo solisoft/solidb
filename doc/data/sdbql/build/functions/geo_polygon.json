@@ -1,0 +1,122 @@
+{
+ "name": "GEO_POLYGON",
+ "slug": "geo_polygon",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
+ "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes.",
+ "signatures": [
+  {
+   "text": "GEO_POLYGON(rings)",
+   "html": "<span class=\"sg-fn\">GEO_POLYGON</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"rings\">rings</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "rings",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "An array of rings, each an array of <code>[lon, lat]</code> positions. The first is the border, the others holes."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "A GeoJSON Polygon, <code>{type: \"Polygon\", coordinates: rings}</code>."
+ },
+ "description_html": "<p>Returns <code>{type: \"Polygon\", coordinates: rings}</code>, with <code>rings</code> exactly as you passed it. The first ring is the border; any further ring is a hole cut out of it. Each ring is an array of positions, <strong><code>[lon, lat]</code></strong>, longitude first.</p>\n<p><code>rings</code> is an array of rings, so a polygon without holes still has two levels of brackets around its pairs: <code>GEO_POLYGON([[[0, 0], [10, 0], [10, 10], [0, 0]]])</code>. A single ring without the outer brackets is refused.</p>\n<p>The check is on the shape only: every ring must hold at least three different positions. The ring does not have to be closed (its last position equal to the first), the coordinates are not checked against -180..180 and -90..90, and a hole may lie outside the border or a border cross itself. The <code>GEO_*</code> functions close an open ring when they read it, but other GeoJSON tools will refuse it: close your rings when the result is stored or sent elsewhere.</p>",
+ "notes_html": "<ul><li><code>null</code>, a string, or a ring with fewer than three different positions fails the query: <code>GEO_POLYGON: invalid coordinates for a Polygon</code>.</li><li>Positions may carry a third number (an altitude); it is kept and ignored. A position can also be a <code>{lat, lon}</code> object, kept as is, which is not GeoJSON.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/geo_within\"><code>GEO_WITHIN</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/geo_intersects\"><code>GEO_INTERSECTS</code></a> treat the edges as straight lines on the map (in longitude and latitude), not as great circles. For a polygon a few hundred kilometres wide the difference is small; for a continent it is not.</li><li>A polygon is not split at the antimeridian: a ring from longitude 170 to -170 covers the 340 degrees in between.</li><li>AQL's <code>GEO_POLYGON</code> also accepts a single ring without the outer brackets; SoliDB requires the array of rings.</li></ul>",
+ "examples": [
+  {
+   "title": "A box around France, and the stores in it",
+   "text_html": "<p>Longitude first in every pair. <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a> reads the polygon.</p>",
+   "query": "LET france = GEO_POLYGON([[[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1], [-5, 42.3]]])\nFOR s IN stores\n  FILTER GEO_CONTAINS(france, s.location)\n  SORT s.name\n  RETURN s.name",
+   "bind": [],
+   "result": "[\"Lyon Bellecour\", \"Paris Marais\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A polygon with a hole",
+   "text_html": "<p>The point in the hole is outside; the point between the border and the hole is inside.</p>",
+   "query": "LET donut = GEO_POLYGON([\n  [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],\n  [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]\n])\nRETURN { in_hole: GEO_CONTAINS(donut, [5, 5]), in_ring: GEO_CONTAINS(donut, [2, 2]) }",
+   "bind": [],
+   "result": "{\"in_hole\": false, \"in_ring\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An open ring is kept open",
+   "text_html": "<p>The ring is returned as written, without the closing position. Out-of-range coordinates are not checked either.</p>",
+   "query": "RETURN GEO_POLYGON([[[0, 0], [500, 0], [10, 10]]])",
+   "bind": [],
+   "result": "{\"coordinates\": [[[0, 0], [500, 0], [10, 10]]], \"type\": \"Polygon\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "One ring without the outer brackets",
+   "text_html": "",
+   "query": "RETURN GEO_POLYGON([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_POLYGON: invalid coordinates for a Polygon",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_MULTIPOLYGON",
+   "href": "/docs/sdbql/functions/geo_multipolygon",
+   "summary": "Builds a GeoJSON MultiPolygon from an array of polygons, each an array of rings of [lon, lat] pairs.",
+   "summary_html": "Builds a GeoJSON MultiPolygon from an array of polygons, each an array of rings of <code>[lon, lat]</code> pairs."
+  },
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  },
+  {
+   "name": "GEO_WITHIN",
+   "href": "/docs/sdbql/functions/geo_within",
+   "summary": "Tells whether a point lies inside a polygon or on its edge.",
+   "summary_html": "Tells whether a point lies inside a polygon or on its edge."
+  },
+  {
+   "name": "GEO_AREA",
+   "href": "/docs/sdbql/functions/geo_area",
+   "summary": "Returns the area of a polygon in square metres.",
+   "summary_html": "Returns the area of a polygon in square metres."
+  },
+  {
+   "name": "GEO_POINT",
+   "href": "/docs/sdbql/functions/geo_point",
+   "summary": "Builds a GeoJSON Point from a latitude and a longitude.",
+   "summary_html": "Builds a GeoJSON Point from a latitude and a longitude."
+  }
+ ],
+ "prev": {
+  "name": "GEO_POINT",
+  "href": "/docs/sdbql/functions/geo_point"
+ },
+ "next": {
+  "name": "GEO_SIMPLIFY",
+  "href": "/docs/sdbql/functions/geo_simplify"
+ }
+}

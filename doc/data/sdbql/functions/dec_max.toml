@@ -1,0 +1,101 @@
+name = "DEC_MAX"
+category = "decimal"
+signature = "DEC_MAX(values)"
+summary = "Returns the largest of decimals written as text, compared as numbers: of an array or of the rows of a group."
+forms = ["function", "aggregate"]
+since = "3.3.0"
+see_also = ["DEC_MIN", "MAX", "DEC_CMP", "DEC_KEY", "DEC_SUM"]
+
+description = '''
+Returns the value of `values` whose decimal is the largest. The values are decimals written as text (`"19.90"`) or integers, and they are compared as numbers: `"100.00"` is larger than `"9.00"`.
+
+The winner comes back exactly as it was given. `"100.00"` stays `"100.00"`, with its zeros, and an integer stays a number. `null` values are skipped; an array that is empty or holds only `null` gives `null`.
+
+`DEC_MAX` comes in two forms:
+
+- **Function**: `DEC_MAX(array)`, on a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE largest = DEC_MAX(o.amount)`, the largest value over the rows of each group. See [[collect]].
+
+[[MAX]] accepts text too, but compares it character by character: for `MAX`, `"9.00"` is larger than `"100.00"` because `9` comes after `1`. On the sample orders `MAX` answers `"9.50"` where the largest amount is `"47.60"`. Use `DEC_MAX` for every amount kept as decimal text.
+'''
+
+notes = '''
+- The function form takes an array or `null`: `DEC_MAX(null)` is `null`, and anything else fails with `DEC_MAX: expects an array, not …`.
+- A value that is not a decimal fails the query instead of being skipped: a float (`32.3 is a float, which holds no exact decimal`), a boolean, text such as `"n/a"`. [[DEC_ADD]] lists the spellings read as a decimal.
+- Of equal decimals written differently, such as `"1.0"` and `"1.00"`, the first one met is returned.
+- The result is not rewritten: text given with spaces around it comes back with them. Pass it to [[DEC_ROUND]] for a fixed number of decimals.
+- The aggregate takes one argument: `DEC_MAX(o.amount, 2)` is refused with `The aggregate DEC_MAX takes one argument`.
+- There is no window form: `DEC_MAX(o.amount) OVER (…)` fails with `Unknown window function: DEC_MAX`.
+- `DEC_MAX` returns the value, not the row it came from. For the largest orders themselves, use `SORT DEC_KEY(o.amount) DESC` with a [[limit]]. See [[DEC_KEY]].
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The decimals to compare: text such as `\"19.90\"`, integers, `null`. In the aggregate form, an expression evaluated on each row instead, such as `o.amount`."
+
+[returns]
+type = "string | number | null"
+desc = "The largest value, as it was given: text stays text, an integer stays a number. `null` when `values` is `null` or holds no decimal."
+
+[[examples]]
+title = "The largest of an array, as a decimal and as text"
+text = "`MAX` compares the characters and picks `\"9.00\"`."
+query = '''
+LET prices = ["9.00", "100.00", "25.5", null]
+RETURN { dec_max: DEC_MAX(prices), max: MAX(prices) }
+'''
+result = '''
+{"dec_max": "100.00", "max": "9.00"}
+'''
+
+[[examples]]
+title = "The largest order of each store"
+text = "As an aggregate, next to `MAX` on the same text. Berlin sold for 25.80 and for 9.50: in text order `\"9.50\"` comes last."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE largest = DEC_MAX(o.amount), text_max = MAX(o.amount)
+  SORT store
+  RETURN { store, largest, text_max }
+'''
+result = '''
+[
+  {"largest": "25.80", "store": "berlin", "text_max": "9.50"},
+  {"largest": "32.30", "store": "lyon", "text_max": "32.30"},
+  {"largest": "8.90", "store": "madrid", "text_max": "8.90"},
+  {"largest": "47.60", "store": "paris", "text_max": "47.60"}
+]
+'''
+
+[[examples]]
+title = "The largest order of all, from a subquery"
+query = '''
+RETURN {
+  dec_max: DEC_MAX(FOR o IN orders RETURN o.amount),
+  max: MAX(FOR o IN orders RETURN o.amount)
+}
+'''
+result = '''
+{"dec_max": "47.60", "max": "9.50"}
+'''
+
+[[examples]]
+title = "The value comes back as it was given"
+text = "The first of two equal decimals, an integer as a number, and `null` when there is nothing to compare."
+query = '''
+RETURN [DEC_MAX(["1.0", "1.00", 1]), DEC_MAX([3, "2.50", 7]), DEC_MAX([null]), DEC_MAX([])]
+'''
+result = '''
+["1.0", 7, null, null]
+'''
+
+[[examples]]
+title = "A field stored as a float"
+text = "`total` is a number in the sample orders. For numbers, use [[MAX]]."
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE largest = DEC_MAX(o.total)
+  RETURN largest
+'''
+error = "Query execution error: DEC_MAX: 32.3 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(32.3) to take the float's shortest form"

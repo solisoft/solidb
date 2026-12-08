@@ -1,0 +1,102 @@
+name = "SORTED"
+category = "array"
+signature = "SORTED(array)"
+summary = "Returns the members of an array in ascending order."
+see_also = ["SORTED_DESC", "SORTED_UNIQUE", "SORT_BY", "REVERSE", "TOP_K"]
+
+description = '''
+Returns a copy of `array` with its members from smallest to largest. The array may mix types: every value has a place in one order, the same one the [[sort]] clause and the comparison operators use.
+
+| Rank | Type | Within the type |
+|---|---|---|
+| 1 | `null` | |
+| 2 | boolean | `false`, then `true` |
+| 3 | number | by value, integers and floats together |
+| 4 | string | by Unicode code point |
+| 5 | array | member by member; an array that is the start of a longer one comes first |
+| 6 | object | by the sorted list of attribute names, then by the values in that order |
+
+Text is compared code point by code point, with no collation. Every upper-case letter comes before every lower-case one (`"Zoé"` before `"alice"`), accented letters come after the whole unaccented alphabet (`"eve"` before `"élan"`), and digits inside text are characters (`"10"` before `"9"`). ISO 8601 dates written in the same shape sort in chronological order for the same reason.
+
+`SORTED` orders the values themselves, so it suits an array that is already a value: an array attribute of a document, a list built with `LET`. To order objects by one of their attributes, or text without regard to case, use [[SORT_BY]] with a lambda that computes the key. To order the rows of a query, use the [[sort]] clause, which takes several keys, each with its own direction, and can read an index.
+'''
+
+notes = '''
+- `array` must be an array: `SORTED(null)` fails with `SORTED: argument must be an array`. An attribute that may be `null` needs a fallback: `SORTED(doc.tags ?? [])`.
+- The sort is not stable: values that compare as equal come out in no promised order. That shows only for values that are equal and yet written differently, such as `1` and `1.0`.
+- Whole objects are compared by their attribute names first, so `{a: 2}` comes before `{b: 1}`. For documents that is rarely the order wanted: use [[SORT_BY]].
+- `SORTED` keeps repeated values. [[SORTED_UNIQUE]] sorts and keeps each value once.
+- In a pipeline, `array |> SORT()` runs this function. Written as a call, `SORT(array)` is a syntax error, because `SORT` is read as the clause.
+- There is no aggregate form: `COLLECT AGGREGATE s = SORTED(x)` fails with `Unknown aggregate function: SORTED`. The aggregate that returns a sorted list is [[SORTED_UNIQUE]].
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to sort. Its members can be of any type, and of several types at once."
+
+[returns]
+type = "array"
+desc = "A new array with the same members, smallest first. Never `null`: an argument that is not an array fails the query."
+
+[[examples]]
+title = "Numbers in ascending order"
+text = "Integers and floats are compared by value."
+query = '''
+RETURN SORTED([10, 9, 2.5, -1])
+'''
+result = '''
+[-1, 2.5, 9, 10]
+'''
+
+[[examples]]
+title = "The tags of each book in alphabetical order"
+query = '''
+FOR b IN books
+  SORT b.year
+  LIMIT 3
+  RETURN { title: b.title, tags: SORTED(b.tags) }
+'''
+result = '''
+[
+  {"tags": ["adventure", "classic", "dragon"], "title": "The Hobbit"},
+  {"tags": ["classic", "empire"], "title": "Foundation"},
+  {"tags": ["classic", "desert", "politics"], "title": "Dune"}
+]
+'''
+
+[[examples]]
+title = "Values of several types"
+text = "`null` first, then booleans, numbers, text, arrays and objects."
+query = '''
+RETURN SORTED([{ a: 1 }, "b", [2], 3, null, true, [1, 5], false, 1.5, "B", {}])
+'''
+result = '''
+[null, false, true, 1.5, 3, "B", "b", [1, 5], [2], {}, {"a": 1}]
+'''
+
+[[examples]]
+title = "Text is compared by code point"
+text = "Upper case before lower case, accents after `z`, and `\"10\"` before `\"9\"`. `SORT_BY` with `LOWER` ignores case; the accented names still come last."
+query = '''
+LET names = ["Zoé", "alice", "Bob", "élan", "eve", "Émile"]
+RETURN {
+  by_code_point: SORTED(names),
+  ignoring_case: SORT_BY(names, n -> LOWER(n)),
+  numbers_as_text: SORTED(["10", "9", "2"])
+}
+'''
+result = '''
+{
+  "by_code_point": ["Bob", "Zoé", "alice", "eve", "Émile", "élan"],
+  "ignoring_case": ["alice", "Bob", "eve", "Zoé", "élan", "Émile"],
+  "numbers_as_text": ["10", "2", "9"]
+}
+'''
+
+[[examples]]
+title = "null is not an empty array"
+query = '''
+RETURN SORTED(null)
+'''
+error = "Query execution error: SORTED: argument must be an array"

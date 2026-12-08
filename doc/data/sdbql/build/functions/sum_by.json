@@ -1,0 +1,144 @@
+{
+ "name": "SUM_BY",
+ "slug": "sum_by",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Adds up a number taken from each element of an array.",
+ "summary_html": "Adds up a number taken from each element of an array.",
+ "signatures": [
+  {
+   "text": "SUM_BY(array, value)",
+   "html": "<span class=\"sg-fn\">SUM_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array whose elements are read."
+  },
+  {
+   "name": "value",
+   "type": "lambda | string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The number to take from each element: a lambda <code>x -&gt; expression</code>, or an attribute path as text."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The total: an integer when every number added is one, a float otherwise. <code>0</code> when there is nothing to add; <code>null</code> when <code>array</code> is <code>null</code> (path form)."
+ },
+ "description_html": "<p>Computes a number for each element of <code>array</code> and returns the total. <code>value</code> is a lambda, <code>x -&gt; expression</code>, or the path of an attribute as text: <code>\"qty\"</code>, <code>\"price.amount\"</code>. It is <code>SUM(MAP(array, …))</code> in one step, without the intermediate array. See <a href=\"/docs/sdbql/lambdas\">Inline functions</a> for the lambda form.</p>\n<p>The total is computed as <a class=\"ref\" href=\"/docs/sdbql/functions/sum\"><code>SUM</code></a> computes it: exactly, rounded once at the end. It does not depend on the order of the elements and does not pile up the rounding of each addition, as a <a class=\"ref\" href=\"/docs/sdbql/functions/reduce\"><code>REDUCE</code></a> with <code>+</code> does. Integers add up to an integer; one float makes the total a float. An empty array gives <code>0</code>.</p>\n<p>What is not a number adds nothing: <code>null</code>, a missing attribute, booleans, and text even when it reads as a number (<code>\"3\"</code>).</p>\n<p>It is for an array inside one row. To add over the <em>rows</em> of a query, use <code>AGGREGATE total = SUM(…)</code> in a <a href=\"/docs/sdbql/collect\">COLLECT</a>; the two combine, as in <code>SUM(SUM_BY(o.items, \"qty\"))</code>.</p>",
+ "notes_html": "<ul><li>A <code>null</code> array gives <code>null</code> with a path. With a lambda the same call fails: <code>SUM_BY expects an array as first argument, got Null</code>. Write <code>SUM_BY(doc.items ?? [], …)</code> for an attribute that may be missing.</li><li>A first argument that is neither <code>null</code> nor an array fails with <code>SUM_BY: the first argument must be an array</code>; a <code>value</code> that is neither text nor a lambda with <code>SUM_BY: second argument must be an attribute path or a lambda</code>.</li><li><code>value</code> is required: <code>SUM_BY(arr)</code> fails with <code>SUM_BY requires 2 arguments: array, an attribute path or a lambda</code>. To add the elements themselves, use <a class=\"ref\" href=\"/docs/sdbql/functions/sum\"><code>SUM</code></a>.</li><li><code>SUM_BY</code> is not an aggregate. Directly after <code>AGGREGATE name =</code> it fails with <code>The aggregate SUM_BY takes one argument</code>; put it inside <code>SUM(…)</code>.</li><li>A float total is still a binary float: exact addition removes the noise of the additions, not that of the values.</li><li>In a path, a number between dots is a position in an array: <code>\"prices.0.amount\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Add up one field",
+   "text_html": "",
+   "query": "RETURN SUM_BY([{ qty: 2 }, { qty: 3 }], \"qty\")",
+   "bind": [],
+   "result": "5",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Units and amount of each order",
+   "text_html": "<p>A path for the units, a lambda for quantity times price. <code>stored</code> is the total the order keeps.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 4\n  RETURN {\n    order: o._key,\n    units: SUM_BY(o.items, \"qty\"),\n    amount: SUM_BY(o.items, i -> i.qty * i.price),\n    stored: o.total\n  }",
+   "bind": [],
+   "result": "[\n  {\"amount\": 32.3, \"order\": \"o1\", \"stored\": 32.3, \"units\": 4},\n  {\"amount\": 21.4, \"order\": \"o3\", \"stored\": 21.4, \"units\": 2},\n  {\"amount\": 16.5, \"order\": \"o4\", \"stored\": 16.5, \"units\": 1},\n  {\"amount\": 14.0, \"order\": \"o2\", \"stored\": 14.0, \"units\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Exact where a REDUCE drifts",
+   "text_html": "<p>The lines of all the paid orders, added both ways.</p>",
+   "query": "LET lines = (\n  FOR o IN orders\n    FILTER o.status == \"paid\"\n    FOR i IN o.items\n      SORT o.placed_at\n      RETURN i\n)\nRETURN {\n  sum_by: SUM_BY(lines, i -> i.qty * i.price),\n  reduce: REDUCE(lines, (sum, i) -> sum + i.qty * i.price, 0)\n}",
+   "bind": [],
+   "result": "{\"reduce\": 127.39999999999999, \"sum_by\": 127.4}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Units sold per store",
+   "text_html": "<p><code>SUM_BY</code> adds inside each order, the <code>SUM</code> aggregate adds the orders of a store.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE units = SUM(SUM_BY(o.items, \"qty\"))\n  SORT store\n  RETURN { store, units }",
+   "bind": [],
+   "result": "[\n  {\"store\": \"berlin\", \"units\": 7},\n  {\"store\": \"lyon\", \"units\": 5},\n  {\"store\": \"madrid\", \"units\": 1},\n  {\"store\": \"paris\", \"units\": 6}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "What is skipped, and an empty array",
+   "text_html": "<p>In the first call only <code>1</code> and <code>2.5</code> are numbers. The second adds integers and stays an integer.</p>",
+   "query": "RETURN [\n  SUM_BY([{ q: 1 }, { q: 2.5 }, { q: \"3\" }, { q: null }, {}], \"q\"),\n  SUM_BY([{ q: 1 }, { q: 2 }], \"q\"),\n  SUM_BY([], \"q\")\n]",
+   "bind": [],
+   "result": "[3.5, 3, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "REDUCE",
+   "href": "/docs/sdbql/functions/reduce",
+   "summary": "Folds an array into one value by applying a function to an accumulator and each element in turn.",
+   "summary_html": "Folds an array into one value by applying a function to an accumulator and each element in turn."
+  },
+  {
+   "name": "MAP",
+   "href": "/docs/sdbql/functions/map",
+   "summary": "Returns a new array holding the result of a function for each element of an array.",
+   "summary_html": "Returns a new array holding the result of a function for each element of an array."
+  },
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  },
+  {
+   "name": "MAX_BY",
+   "href": "/docs/sdbql/functions/max_by",
+   "summary": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key.",
+   "summary_html": "Returns the element of an array with the largest key, or in a COLLECT the value of the row with the largest key."
+  }
+ ],
+ "prev": {
+  "name": "SORT_BY",
+  "href": "/docs/sdbql/functions/sort_by"
+ },
+ "next": {
+  "name": "TAKE_WHILE",
+  "href": "/docs/sdbql/functions/take_while"
+ }
+}

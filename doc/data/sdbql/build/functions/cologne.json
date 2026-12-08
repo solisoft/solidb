@@ -1,0 +1,134 @@
+{
+ "name": "COLOGNE",
+ "slug": "cologne",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German.",
+ "summary_html": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German.",
+ "signatures": [
+  {
+   "text": "COLOGNE(text)",
+   "html": "<span class=\"sg-fn\">COLOGNE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "COLOGNE_PHONETIC"
+ ],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name to encode, read as a single word."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The code, a string of digits of any length. An empty string when <code>text</code> has no letter, <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns a string of digits, one per sound, after the Kölner Phonetik, the German counterpart of Soundex. <code>b</code> and <code>p</code> are 1, <code>d</code> and <code>t</code> are 2 (8 before <code>c</code>, <code>s</code>, <code>z</code>), <code>f</code>, <code>v</code>, <code>w</code> and <code>ph</code> are 3, <code>g</code>, <code>k</code>, <code>q</code> are 4, <code>l</code> is 5, <code>m</code> and <code>n</code> are 6, <code>r</code> is 7, <code>s</code> and <code>z</code> are 8, <code>x</code> is 48, and <code>c</code> is 4 or 8 depending on its neighbours. Vowels, <code>j</code> and <code>y</code> are 0, and <code>h</code> is silent. <code>ä</code>, <code>ö</code>, <code>ü</code> and <code>ß</code> are read as <code>a</code>, <code>o</code>, <code>u</code> and <code>ss</code>. A digit repeated in a row is written once. Two names match when their codes are equal.</p>\n<p>The first letter is coded like the others, so <code>Fischer</code> and <code>Vischer</code>, <code>Christ</code> and <code>Krist</code>, <code>Zimmermann</code> and <code>Simmermann</code> match, which <a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> misses. The code has no fixed length and covers the whole name. <code>SOUNDEX(text, \"de\")</code> returns the same code.</p>\n<p>The codes are not those of the published algorithm, which removes every 0 except a leading one. This function keeps the zeros inside the name and removes the leading ones: <code>Müller</code> gives <code>60507</code> here and <code>657</code> in the reference. Compare codes from this function with each other only. The zeros also make it stricter: a vowel added between two consonants changes the code.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string gives <code>null</code>, never an error. So does a call with no argument.</li><li>Text without a letter gives an empty string. A name made of vowels only gives <code>\"0\"</code>.</li><li>A name that begins with a vowel loses its leading 0: <code>Otto</code> gives <code>20</code>, <code>Aachen</code> gives <code>406</code>.</li><li><code>Bergmann</code> gives <code>1074606</code> and <code>Bergemann</code> gives <code>10740606</code>: the extra <code>e</code> is a 0 of its own, and the two do not match.</li><li>Only <code>ä</code>, <code>ö</code>, <code>ü</code> and <code>ß</code> are folded. Any other accented letter is dropped: <code>Çelik</code> gives <code>504</code>, <code>Celik</code> gives <code>80504</code>. Run <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> first for names from other languages.</li><li>The whole text is one word, and case does not count.</li><li><code>COLOGNE_PHONETIC</code> is the same function under its full name.</li></ul>",
+ "examples": [
+  {
+   "title": "Three spellings of Müller",
+   "text_html": "<p>The umlaut, its <code>ue</code> transcription and the English spelling give one code.</p>",
+   "query": "RETURN [COLOGNE(\"Müller\"), COLOGNE(\"Mueller\"), COLOGNE(\"Miller\")]",
+   "bind": [],
+   "result": "[\"60507\", \"60507\", \"60507\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a German customer from a last name heard on the phone",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c.country == \"DE\"\n  LET last_name = LAST(SPLIT(c.name, \" \"))\n  FILTER COLOGNE(last_name) == COLOGNE(@heard)\n  RETURN c.name",
+   "bind": [
+    {
+     "name": "heard",
+     "value": "\"Schmitt\""
+    }
+   ],
+   "result": "[\"Emma Schmidt\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Group the spellings of a list of names",
+   "text_html": "",
+   "query": "LET names = [\"Meier\", \"Meyer\", \"Maier\", \"Mayr\", \"Müller\", \"Mueller\", \"Schmidt\", \"Schmitt\", \"Schmid\"]\nFOR name IN names\n  COLLECT code = COLOGNE(name) INTO spellings = name\n  RETURN { code, spellings }",
+   "bind": [],
+   "result": "[\n  {\"code\": \"60507\", \"spellings\": [\"Müller\", \"Mueller\"]},\n  {\"code\": \"607\", \"spellings\": [\"Meier\", \"Meyer\", \"Maier\", \"Mayr\"]},\n  {\"code\": \"8602\", \"spellings\": [\"Schmidt\", \"Schmitt\", \"Schmid\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "German pairs that SOUNDEX misses",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/soundex\"><code>SOUNDEX</code></a> keeps the first letter as it is, so <code>F</code> against <code>V</code>, <code>C</code> against <code>K</code> and <code>Z</code> against <code>S</code> never match there.</p>",
+   "query": "FOR pair IN [[\"Fischer\", \"Vischer\"], [\"Christ\", \"Krist\"], [\"Zimmermann\", \"Simmermann\"]]\n  RETURN {\n    pair,\n    soundex: SOUNDEX(pair[0]) == SOUNDEX(pair[1]),\n    cologne: COLOGNE(pair[0]) == COLOGNE(pair[1])\n  }",
+   "bind": [],
+   "result": "[\n  {\"cologne\": true, \"pair\": [\"Fischer\", \"Vischer\"], \"soundex\": false},\n  {\"cologne\": true, \"pair\": [\"Christ\", \"Krist\"], \"soundex\": false},\n  {\"cologne\": true, \"pair\": [\"Zimmermann\", \"Simmermann\"], \"soundex\": false}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Vowels count, and what is not text",
+   "text_html": "<p>The <code>e</code> of <code>Bergemann</code> adds a 0 that <code>Bergmann</code> does not have. <code>null</code> and a number give <code>null</code>; a string without letters gives an empty code.</p>",
+   "query": "RETURN {\n  vowel: [COLOGNE(\"Bergmann\"), COLOGNE(\"Bergemann\")],\n  not_text: [COLOGNE(null), COLOGNE(42), COLOGNE(\"42\")]\n}",
+   "bind": [],
+   "result": "{\"not_text\": [null, null, \"\"], \"vowel\": [\"1074606\", \"10740606\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SOUNDEX",
+   "href": "/docs/sdbql/functions/soundex",
+   "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+   "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+  },
+  {
+   "name": "METAPHONE",
+   "href": "/docs/sdbql/functions/metaphone",
+   "summary": "Returns the Metaphone code of a word: its consonant sounds, as English spelling pronounces them.",
+   "summary_html": "Returns the Metaphone code of a word: its consonant sounds, as English spelling pronounces them."
+  },
+  {
+   "name": "NYSIIS",
+   "href": "/docs/sdbql/functions/nysiis",
+   "summary": "Returns the NYSIIS code of a name: a phonetic spelling in capital letters, as long as the name needs.",
+   "summary_html": "Returns the NYSIIS code of a name: a phonetic spelling in capital letters, as long as the name needs."
+  },
+  {
+   "name": "CAVERPHONE",
+   "href": "/docs/sdbql/functions/caverphone",
+   "summary": "Returns the Caverphone code of a name: ten characters of consonant sounds, padded with 1.",
+   "summary_html": "Returns the Caverphone code of a name: ten characters of consonant sounds, padded with <code>1</code>."
+  }
+ ],
+ "prev": {
+  "name": "CAVERPHONE",
+  "href": "/docs/sdbql/functions/caverphone"
+ },
+ "next": {
+  "name": "DOUBLE_METAPHONE",
+  "href": "/docs/sdbql/functions/double_metaphone"
+ }
+}

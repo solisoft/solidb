@@ -1,0 +1,10 @@
+<%# One entry of a sidebar group: a page, or a heading over the pages that
+    follow it (an entry without a slug). `hidden` is for a closed group's
+    list, which only the search palette reads. %>
+<% if sub["slug"].nil? %>
+  <div class="sb-subhead"><%= sub["heading"] %></div>
+<% elsif hidden %>
+  <a href="/docs/<%= sub["slug"] %>" class="sb-sublink" tabindex="-1"><%= sub["label"] %></a>
+<% else %>
+  <a href="/docs/<%= sub["slug"] %>" class="sb-sublink <%= current_page == sub["slug"] ? "active" : "" %>"><%= sub["label"] %></a>
+<% end %>

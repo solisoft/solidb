@@ -1,0 +1,137 @@
+{
+ "name": "REVERSE",
+ "slug": "reverse",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a text with its characters in reverse order, or an array with its members in reverse order.",
+ "summary_html": "Returns a text with its characters in reverse order, or an array with its members in reverse order.",
+ "signatures": [
+  {
+   "text": "REVERSE(value)",
+   "html": "<span class=\"sg-fn\">REVERSE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "string | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text or the array to reverse."
+  }
+ ],
+ "returns": {
+  "type": "string | array",
+  "desc_html": "A text when <code>value</code> is a text, an array when it is an array."
+ },
+ "description_html": "<p>Given a text, returns its characters from the last to the first. Given an array, returns a new array with the same members from the last to the first. The members themselves are not changed: a text or an array inside the array stays as it is.</p>\n<p>On arrays, use it to turn an ascending list into a descending one, or to read parts from the end. On text, it serves to test a palindrome or to compare endings as if they were beginnings.</p>",
+ "notes_html": "<ul><li>Only text and arrays are accepted. <code>null</code>, a number, a boolean or an object fails the query: <code>REVERSE: not applicable to (null)</code>. Most text functions return <code>null</code> for <code>null</code>; this one does not, so a missing field stops the whole query. Write <code>REVERSE(doc.tags ?? [])</code> when the field can be missing.</li><li>An empty string gives an empty string, an empty array an empty array.</li><li>Text is reversed one Unicode code point at a time. A letter followed by a separate combining accent, or an emoji followed by a skin-tone modifier, comes out with its two parts in the wrong order.</li><li>To sort an array in descending order, <a class=\"ref\" href=\"/docs/sdbql/functions/sorted_desc\"><code>SORTED_DESC</code></a> does it in one step.</li></ul>",
+ "examples": [
+  {
+   "title": "Reverse a text, reverse an array",
+   "text_html": "",
+   "query": "RETURN [REVERSE(\"stressed\"), REVERSE([1, 2, 3])]",
+   "bind": [],
+   "result": "[\"desserts\", [3, 2, 1]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Last name first",
+   "text_html": "<p>The name is cut into words with <a class=\"ref\" href=\"/docs/sdbql/functions/split\"><code>SPLIT</code></a>, the words are reversed, and <a class=\"ref\" href=\"/docs/sdbql/functions/join\"><code>JOIN</code></a> puts them back together.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  LIMIT 3\n  RETURN JOIN(REVERSE(SPLIT(c.name, \" \")), \", \")",
+   "bind": [],
+   "result": "[\"Morel, Ada\", \"Okafor, Ben\", \"Lefèvre, Chloé\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Find the palindromes",
+   "text_html": "",
+   "query": "FOR word IN [\"level\", \"Dune\", \"Kayak\"]\n  RETURN { word, palindrome: LOWER(word) == REVERSE(LOWER(word)) }",
+   "bind": [],
+   "result": "[\n  {\"palindrome\": true, \"word\": \"level\"},\n  {\"palindrome\": false, \"word\": \"Dune\"},\n  {\"palindrome\": true, \"word\": \"Kayak\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A missing field stops the query",
+   "text_html": "<p>Farid's <code>tags</code> is <code>null</code>, and <code>REVERSE</code> refuses <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN REVERSE(c.tags)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REVERSE: not applicable to (null)",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Give a missing array a default",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"emma\", \"farid\"]\n  SORT c._key\n  RETURN { name: c.name, tags: REVERSE(c.tags ?? []) }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Emma Schmidt\", \"tags\": [\"student\", \"newsletter\"]},\n  {\"name\": \"Farid Haddad\", \"tags\": []}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SORTED",
+   "href": "/docs/sdbql/functions/sorted",
+   "summary": "Returns the members of an array in ascending order.",
+   "summary_html": "Returns the members of an array in ascending order."
+  },
+  {
+   "name": "SORTED_DESC",
+   "href": "/docs/sdbql/functions/sorted_desc",
+   "summary": "Returns the members of an array in descending order.",
+   "summary_html": "Returns the members of an array in descending order."
+  },
+  {
+   "name": "SPLIT",
+   "href": "/docs/sdbql/functions/split",
+   "summary": "Cuts text at every occurrence of a separator and returns the parts as an array.",
+   "summary_html": "Cuts text at every occurrence of a separator and returns the parts as an array."
+  },
+  {
+   "name": "JOIN",
+   "href": "/docs/sdbql/functions/join",
+   "summary": "Joins the members of an array into one text, with a separator between them.",
+   "summary_html": "Joins the members of an array into one text, with a separator between them."
+  },
+  {
+   "name": "LAST",
+   "href": "/docs/sdbql/functions/last",
+   "summary": "Returns the last member of an array, or the value on the last row of a group.",
+   "summary_html": "Returns the last member of an array, or the value on the last row of a group."
+  }
+ ],
+ "prev": {
+  "name": "REPLACE",
+  "href": "/docs/sdbql/functions/replace"
+ },
+ "next": {
+  "name": "RIGHT",
+  "href": "/docs/sdbql/functions/right"
+ }
+}

@@ -1,0 +1,108 @@
+{
+ "name": "ULID",
+ "slug": "ulid",
+ "category": "id",
+ "category_title": "Identifiers",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits.",
+ "summary_html": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits.",
+ "signatures": [
+  {
+   "text": "ULID()",
+   "html": "<span class=\"sg-fn\">ULID</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "string",
+  "desc_html": "A ULID, 26 upper-case characters."
+ },
+ "description_html": "<p>Returns a new ULID (Universally Unique Lexicographically Sortable Identifier) at every call: 26 characters from Crockford's Base32 alphabet (<code>0–9</code> and <code>A–Z</code> without <code>I</code>, <code>L</code>, <code>O</code>, <code>U</code>), in upper case, as in <code>01ARZ3NDEKTSV4RRFFQ69G5FAV</code>. The first 10 characters are the time in milliseconds since the Unix epoch; the last 16 are random.</p>\n<p>ULIDs made in different milliseconds sort by time, as text. Within the same millisecond, the random part decides, so two ULIDs made in one query do not always sort in the order they were made: of 2,000 made in one query on the docs server, the order was broken. When strict order matters, use <a class=\"ref\" href=\"/docs/sdbql/functions/uuidv7\"><code>UUIDV7</code></a>, whose counter keeps it.</p>\n<p>Compared with <a class=\"ref\" href=\"/docs/sdbql/functions/uuidv7\"><code>UUIDV7</code></a>, a ULID is shorter (26 characters instead of 36), has no hyphens, and reads well in URLs. <a class=\"ref\" href=\"/docs/sdbql/functions/ulid_timestamp\"><code>ULID_TIMESTAMP</code></a> reads back when it was made. It is not a UUID: <a class=\"ref\" href=\"/docs/sdbql/functions/is_uuid\"><code>IS_UUID</code></a> says <code>false</code>.</p>",
+ "notes_html": "<ul><li>It takes no argument: <code>ULID(1)</code> fails with <code>ULID takes no arguments</code>.</li><li>The query cache does not know the result changes. Over the HTTP API, <code>RETURN ULID()</code> sent twice with the default settings answers the same ULID twice, the second time with <code>\"cached\": true</code>. Send <code>\"cache\": false</code> with a query that relies on a fresh identifier.</li><li>The output is upper case. Compare ULIDs as they are, or upper-case them first: <a class=\"ref\" href=\"/docs/sdbql/functions/ulid_timestamp\"><code>ULID_TIMESTAMP</code></a> reads both cases.</li><li>Anyone who sees the id knows when it was made, to the millisecond.</li></ul>",
+ "examples": [
+  {
+   "title": "A new ULID",
+   "text_html": "",
+   "query": "RETURN ULID()",
+   "bind": [],
+   "result": "\"01M94105C40B8SXHQVA47CXXMK\"",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Its shape",
+   "text_html": "<p>26 characters from the Crockford alphabet, and not a UUID.</p>",
+   "query": "LET id = ULID()\nRETURN {\n  length: LENGTH(id),\n  crockford: REGEX_TEST(id, \"^[0-9A-HJKMNP-TV-Z]{26}$\"),\n  is_uuid: IS_UUID(id)\n}",
+   "bind": [],
+   "result": "{\"crockford\": true, \"is_uuid\": false, \"length\": 26}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "When it was made",
+   "text_html": "",
+   "query": "LET id = ULID()\nRETURN ABS(ULID_TIMESTAMP(id) - DATE_NOW()) < 1000",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A key for each new order",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c.tier == \"gold\"\n  SORT c._key\n  RETURN { customer: c._key, order_id: CONCAT(\"ord_\", ULID()) }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"order_id\": \"ord_01M94105C5WAD213JTTBVGBH0Z\"},\n  {\"customer\": \"chloe\", \"order_id\": \"ord_01M94105C5EZ83M16F6E8B53ZE\"}\n]",
+   "error": "",
+   "volatile": true,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ULID_TIMESTAMP",
+   "href": "/docs/sdbql/functions/ulid_timestamp",
+   "summary": "Returns when a ULID was made, in milliseconds since the Unix epoch, or null for text that is not a ULID.",
+   "summary_html": "Returns when a ULID was made, in milliseconds since the Unix epoch, or <code>null</code> for text that is not a ULID."
+  },
+  {
+   "name": "UUIDV7",
+   "href": "/docs/sdbql/functions/uuidv7",
+   "summary": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits.",
+   "summary_html": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits."
+  },
+  {
+   "name": "UUID",
+   "href": "/docs/sdbql/functions/uuid",
+   "summary": "Returns a new random UUID, version 4, in its 36-character lower-case form.",
+   "summary_html": "Returns a new random UUID, version 4, in its 36-character lower-case form."
+  },
+  {
+   "name": "NANOID",
+   "href": "/docs/sdbql/functions/nanoid",
+   "summary": "Returns a new random id of URL-safe characters, 21 long unless you give another size.",
+   "summary_html": "Returns a new random id of URL-safe characters, 21 long unless you give another size."
+  }
+ ],
+ "prev": {
+  "name": "RANDOM_TOKEN",
+  "href": "/docs/sdbql/functions/random_token"
+ },
+ "next": {
+  "name": "ULID_TIMESTAMP",
+  "href": "/docs/sdbql/functions/ulid_timestamp"
+ }
+}

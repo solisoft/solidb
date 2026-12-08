@@ -1,0 +1,158 @@
+name = "RETENTION"
+category = "timeseries"
+signature = "RETENTION(events, period, options)"
+summary = "Groups actors into cohorts by the day, week or month of their first event and counts how many of each cohort are active in the periods that follow."
+see_also = ["FUNNEL", "SESSIONIZE", "TIME_BUCKET", "DATE_TRUNC", "COUNT_DISTINCT"]
+
+description = '''
+Puts each actor in the cohort of the period of its first event, then counts how many actors of each cohort are active in that period and in each of the following ones. Returns one object per cohort, in time order:
+
+| Field | Holds |
+|-------|-------|
+| `cohort` | the first day of the cohort's period, such as `"2026-01-05"` |
+| `size` | the number of actors in the cohort |
+| `retained` | an array: `retained[k]` is the number of actors active `k` periods after their first |
+| `rates` | an array: `retained[k]` over `size` |
+
+`period` is `"day"`, `"week"` or `"month"`, cut on the calendar: a week starts on Monday, a month on its first day. `retained` and `rates` stop at the last period that any event reaches, since nothing is known of the ones after: an older cohort has longer arrays than a recent one, and a cohort that starts in the last period has one entry.
+
+`events` is an array of objects, not a collection: gather the documents with a subquery, `LET evs = (FOR e IN events RETURN e)`. `options` is required, because it names the actor:
+
+| Option | Meaning |
+|--------|---------|
+| `by` | The path of the actor, such as `"user"` or `"account.id"`. Required. |
+| `time` | The path of the event's time. By default the first of `t`, `ts`, `time` and `at` that holds a value. A number is milliseconds; text is read as a date. |
+| `timezone` | The IANA time zone whose calendar cuts the periods, such as `"Europe/Paris"`. UTC by default. |
+| `first` | The step that puts an actor in a cohort. By default its first event. |
+| `returning` | The step that counts as activity. By default any event. |
+| `field` | The path a text step is compared with. `"type"` by default. |
+| `periods` | How many periods to report after the first, from 1 to 366. 12 by default. |
+
+A step is written as in [[FUNNEL]]: text, the type of the event, or an object of fields the event must hold, such as `{ status: "paid" }`.
+'''
+
+notes = '''
+- Without `returning`, `retained[0]` is the size of the cohort: the first event is activity. With `returning`, it counts the actors who did that in their first period, and can be `0`.
+- With `first`, an actor that never matches it is in no cohort, and what an actor did before its match is not counted.
+- An actor counts once in a period, however many events it has there. Each row holds at most `periods + 1` entries.
+- `RETENTION(null, …)` is `null`; an empty array gives `[]`. Another first argument fails with `RETENTION: expects an array of events`, and an item that is neither an object nor `null` with `RETENTION: event 0 is not an object but number`.
+- An event without a time is left out. When no event has one, the time is not where the function looks and the call fails: `RETENTION: no event has a time at t, ts, time, at: name its field with the option 'time'`, or `RETENTION: no event has a time at 'meta.at'` when `time` is given.
+- An event without an actor at `by` is left out as well, and that never fails: a `by` that no event has gives `[]`.
+- A number is always milliseconds: multiply seconds by 1000 first. A time that is neither a number nor a date fails with `RETENTION: event 0 has a time that is neither milliseconds nor a date: "soon"`.
+- `cohort` is a calendar date in `timezone`, without a time. An unknown zone fails with `RETENTION: unknown timezone 'Mars/Base'`.
+- `period` also takes `"days"`, `"weeks"` and `"months"`, in any case. Anything else, an interval such as `"7d"` included, fails with `RETENTION: the period is "day", "week" or "month"`.
+- `options` without `by` fails with `RETENTION: the option 'by' (the actor's path, like "user_id") is required`, and a path that is empty or not text with `RETENTION: option 'by' must be the name of a field, as text`. A key that is not in the table fails with a message that lists them: `RETENTION: unknown option 'tz' (known: by, time, timezone, first, returning, field, periods)`.
+- `periods` outside 1 to 366, or with a fraction, fails with `RETENTION: option 'periods' must be an integer from 1 to 366`.
+- Actors are told apart by value and type: the user `1` and the user `"1"` are two actors.
+- The whole array is held in memory and read once. Before a table over many documents, keep only the fields it reads: `RETURN KEEP(e, "user", "ts")`.
+'''
+
+[[params]]
+name = "events"
+type = "array"
+desc = "The events, objects with a time and an actor."
+
+[[params]]
+name = "period"
+type = "string"
+desc = 'The width of a cohort and of a step in time: `"day"`, `"week"` or `"month"`.'
+
+[[params]]
+name = "options"
+type = "object"
+desc = "`{ by, time, timezone, first, returning, field, periods }`. `by`, the path of the actor, is required."
+
+[returns]
+type = "array | null"
+desc = "`[{ cohort, size, retained, rates }, …]`, one object per cohort, in time order. `[]` when `events` is empty or no event has an actor; `null` when `events` is `null`."
+
+[[examples]]
+title = "Weekly cohorts"
+text = "Ada and Ben arrive in the week of 5 January: Ada is back the week after, Ben two weeks after. Chloé arrives in the week of 12 January and is not seen the next week, the last one the events reach."
+query = '''
+RETURN RETENTION([
+  { user: "ada", at: "2026-01-05T10:00:00Z" },
+  { user: "ada", at: "2026-01-13T10:00:00Z" },
+  { user: "ben", at: "2026-01-06T10:00:00Z" },
+  { user: "ben", at: "2026-01-20T10:00:00Z" },
+  { user: "chloe", at: "2026-01-14T10:00:00Z" }
+], "week", { by: "user" })
+'''
+result = '''
+[
+  {
+    "cohort": "2026-01-05",
+    "rates": [1.0, 0.5, 0.5],
+    "retained": [2, 1, 1],
+    "size": 2
+  },
+  {
+    "cohort": "2026-01-12",
+    "rates": [1.0, 0.0],
+    "retained": [1, 0],
+    "size": 1
+  }
+]
+'''
+
+[[examples]]
+title = "Customers by the week of their first order"
+text = "The orders of the sample shop stand for events: the customer is the actor and `placed_at` the time. Three customers first ordered in the week of 4 November; two of them ordered again two weeks later, and two four weeks later."
+query = '''
+LET placed = (FOR o IN orders RETURN { customer: o.customer, placed_at: o.placed_at })
+FOR c IN RETENTION(placed, "week", { by: "customer", time: "placed_at" })
+  RETURN { week: c.cohort, customers: c.size, back: c.retained }
+'''
+result = '''
+[
+  {"back": [3, 0, 2, 0, 2], "customers": 3, "week": "2024-11-04"},
+  {"back": [1, 0], "customers": 1, "week": "2024-11-25"},
+  {"back": [1], "customers": 1, "week": "2024-12-02"}
+]
+'''
+
+[[examples]]
+title = "From a signup to an order"
+text = "`first` starts the cohort at the signup and `returning` counts orders only. Nobody orders on the day of the signup; one user orders the day after, the other two days after."
+query = '''
+RETURN RETENTION([
+  { user: 1, type: "signup", ts: "2026-03-01T08:00:00Z" },
+  { user: 1, type: "order", ts: "2026-03-02T08:00:00Z" },
+  { user: 2, type: "signup", ts: "2026-03-01T09:00:00Z" },
+  { user: 2, type: "visit", ts: "2026-03-02T09:00:00Z" },
+  { user: 2, type: "order", ts: "2026-03-03T09:00:00Z" }
+], "day", { by: "user", first: "signup", returning: "order" })
+'''
+result = '''
+[
+  {
+    "cohort": "2026-03-01",
+    "rates": [0.0, 0.5, 0.5],
+    "retained": [0, 1, 1],
+    "size": 2
+  }
+]
+'''
+
+[[examples]]
+title = "The same clicks on another calendar"
+text = "In UTC the clicks of the sample shop all fall on 6 December. In Auckland, thirteen hours ahead, those after 11:00 UTC fall on the 7th: Ben and Emma come back the next day."
+query = '''
+LET evs = (FOR e IN events RETURN e)
+RETURN {
+  utc: RETENTION(evs, "day", { by: "user" })[*].retained,
+  auckland: RETENTION(evs, "day", { by: "user", timezone: "Pacific/Auckland" })[*].retained
+}
+'''
+result = '''
+{"auckland": [[3, 2]], "utc": [[3]]}
+'''
+
+[[examples]]
+title = "Without the options"
+text = "The third argument is not optional: the actor has no default."
+query = '''
+LET evs = (FOR e IN events RETURN e)
+RETURN RETENTION(evs, "day")
+'''
+error = "Query execution error: RETENTION requires 3 arguments: events, period (\"day\", \"week\", \"month\"), options ({by: \"user_id\"} at least)"

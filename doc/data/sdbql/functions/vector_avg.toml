@@ -1,0 +1,124 @@
+name = "VECTOR_AVG"
+category = "vector"
+signature = "VECTOR_AVG(vectors)"
+summary = "Returns the mean of vectors, dimension by dimension: the centroid of an array of vectors or of the rows of a group."
+forms = ["function", "aggregate"]
+see_also = ["VECTOR_SIMILARITY", "VECTOR_SEARCH", "VECTOR_NORMALIZE", "MMR", "AVG"]
+
+description = '''
+Adds the vectors member by member and divides by how many there are. The result is one vector of the same dimension, the centre of the others: their centroid. With embeddings it sums up a set in a single vector that you can search with or compare with: a customer's taste from the books they bought, a category from its products.
+
+`null` values are skipped and do not enter the divisor. With no vector at all the result is `null`. The members of the result are always floats.
+
+Every vector must be an array of numbers, and all of the same dimension. Anything else fails the query; it is not skipped the way [[AVG]] skips what is not a number.
+
+`VECTOR_AVG` comes in two forms:
+
+- **Function**: `VECTOR_AVG(vectors)`, on an array of vectors: a literal, an array attribute or a subquery (`VECTOR_AVG(FOR b IN books RETURN b.embedding)`).
+- **Aggregate**: `COLLECT … AGGREGATE centre = VECTOR_AVG(d.embedding)`, the mean of the vectors of the rows of each group. See [[collect]].
+
+The mean of vectors of length 1 is shorter than 1: `VECTOR_AVG([[1, 0], [0, 1]])` is `[0.5, 0.5]`. Cosine similarity and a `cosine` index only read the direction, so this does not matter there. Before a dot product, pass the result through [[VECTOR_NORMALIZE]].
+'''
+
+notes = '''
+- In the function form, `null` gives `null`, and so does an array that holds no vector. Any other value that is not an array fails with `VECTOR_AVG: expects an array of vectors, not number`.
+- A value that is neither `null` nor an array of numbers fails with `VECTOR_AVG: every value must be a vector (an array of numbers) or null`: text, a number, or an array that holds text, a boolean or another array.
+- Vectors of different dimensions fail with `VECTOR_AVG: vectors must have the same dimension (from 1 to 2 here)`. The message gives the smallest and the largest dimension met. Both forms fail with the same messages.
+- In the aggregate form, a row whose value is `null` or missing is skipped, and a group without any vector gives `null`. One value that is not a vector fails the whole query, not only its group. Each group is checked by itself: two groups may hold vectors of different dimensions.
+- The aggregate takes one argument: `VECTOR_AVG(b.embedding, 2)` is refused with `The aggregate VECTOR_AVG takes one argument`. Without any argument, `VECTOR_AVG()` gives `null`, as `AVG()` does. There is no window form: `VECTOR_AVG(x) OVER (…)` fails with `Unknown window function: VECTOR_AVG`.
+- [[AVG]] does not average vectors. It skips arrays, so `AVG` of a group's embeddings is `null`.
+- The result does not depend on the order of the vectors: each dimension is added exactly and divided once, so the aggregate, a `ROLLUP` subtotal and the function give the same digits. The members are still binary floats: the mean of `0.1` and `0.05` is written `0.07500000000000001`.
+- A dimension whose sum leaves the range of a float is `null` in the result: `VECTOR_AVG([[1e308, 1], [1e308, 3]])` is `[null, 2.0]`.
+- Vectors of dimension 0 are accepted: `VECTOR_AVG([[], []])` is `[]`.
+- The aggregate keeps one running sum per dimension for each group, not the group's vectors.
+'''
+
+[[params]]
+name = "vectors"
+type = "array"
+desc = "An array of vectors, each an array of numbers of the same length; `null` members are skipped. In the aggregate form, an expression evaluated on each row instead, such as `b.embedding`."
+
+[returns]
+type = "array | null"
+desc = "The mean vector, an array of floats of the vectors' dimension. `null` when there is no vector to average."
+
+[[examples]]
+title = "The centre of two vectors"
+text = "Each member is the mean of the members at its position. The `null` is skipped."
+query = '''
+RETURN VECTOR_AVG([[1, 2], [3, 6], null])
+'''
+result = '''
+[2.0, 4.0]
+'''
+
+[[examples]]
+title = "The centre of each genre"
+text = "As an aggregate, on the embeddings of the sample books: two books per genre."
+query = '''
+FOR b IN books
+  COLLECT genre = b.genre
+  AGGREGATE centre = VECTOR_AVG(b.embedding), books = COUNT()
+  SORT genre
+  RETURN { genre, books, centre }
+'''
+result = '''
+[
+  {
+    "books": 2,
+    "centre": [0.07500000000000001, 0.925, 0.15000000000000002, 0.025],
+    "genre": "fantasy"
+  },
+  {
+    "books": 2,
+    "centre": [0.15000000000000002, 0.07500000000000001, 0.925, 0.35],
+    "genre": "history"
+  },
+  {"books": 2, "centre": [0.35, 0.025, 0.35, 0.925], "genre": "science"},
+  {
+    "books": 2,
+    "centre": [0.925, 0.125, 0.2, 0.35],
+    "genre": "science fiction"
+  }
+]
+'''
+
+[[examples]]
+title = "A customer's taste, from the books they bought"
+text = "Ada bought four books and a bookmark. The bookmark is not in `books`, so its embedding is `null` and is skipped. The search then asks for what is nearest to the centre of the four, less what she already has."
+query = '''
+LET bought = (
+  FOR o IN orders
+    FILTER o.customer == "ada"
+    FOR line IN o.items
+      RETURN DISTINCT line.sku
+)
+LET taste = VECTOR_AVG(FOR sku IN bought RETURN DOCUMENT("books", sku).embedding)
+FOR r IN VECTOR_SEARCH("books", "books_embedding", taste, 8)
+  FILTER r.doc._key NOT IN bought
+  LIMIT 3
+  RETURN { book: r.doc.title, score: ROUND(r.score, 3) }
+'''
+result = '''
+[
+  {"book": "Cosmos", "score": 0.807},
+  {"book": "The Selfish Gene", "score": 0.654},
+  {"book": "SPQR", "score": 0.628}
+]
+'''
+
+[[examples]]
+title = "Nothing to average, and a single vector"
+query = '''
+RETURN [VECTOR_AVG([]), VECTOR_AVG([null]), VECTOR_AVG(null), VECTOR_AVG([[7, 8]])]
+'''
+result = '''
+[null, null, null, [7.0, 8.0]]
+'''
+
+[[examples]]
+title = "Vectors of different dimensions"
+query = '''
+RETURN VECTOR_AVG([[1, 2], [3]])
+'''
+error = "Query execution error: VECTOR_AVG: vectors must have the same dimension (from 1 to 2 here)"

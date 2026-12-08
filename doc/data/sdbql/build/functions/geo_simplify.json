@@ -1,0 +1,146 @@
+{
+ "name": "GEO_SIMPLIFY",
+ "slug": "geo_simplify",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a line or polygon with fewer positions, none of those dropped farther than tolerance metres from the shape that remains.",
+ "summary_html": "Returns a line or polygon with fewer positions, none of those dropped farther than <code>tolerance</code> metres from the shape that remains.",
+ "signatures": [
+  {
+   "text": "GEO_SIMPLIFY(geometry, tolerance)",
+   "html": "<span class=\"sg-fn\">GEO_SIMPLIFY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"geometry\">geometry</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"tolerance\">tolerance</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "geometry",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A GeoJSON LineString, MultiLineString, Polygon or MultiPolygon. Points pass through unchanged."
+  },
+  {
+   "name": "tolerance",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The largest distance, in metres, between a dropped position and the shape that remains. <code>0</code> or more."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "GeoJSON of the same type as <code>geometry</code>. <code>null</code> when an argument is <code>null</code> or a position is off the globe."
+ },
+ "description_html": "<p>Returns <code>geometry</code> with the positions removed that lie within <code>tolerance</code> metres of the shape kept, by the Douglas-Peucker algorithm. The ends of a line are always kept, and every position farther than <code>tolerance</code> from the segment between the positions kept around it. A GPS track of thousands of points, a coastline or a drawn zone comes out lighter to store, send and draw, and close to the original.</p>\n<p>The answer is GeoJSON of the same type as the input: LineString, MultiLineString, Polygon or MultiPolygon, each line and each ring simplified on its own. A Point or a MultiPoint comes back unchanged. A polygon stays a polygon: a ring that would keep fewer than 3 corners is returned whole, and every ring stays closed by its first corner.</p>\n<p><code>tolerance</code> is in metres, measured on a plane laid on the globe at the mean latitude of the line, which is close at the scale of a tolerance. <code>0</code> removes only the positions that lie exactly on the segment kept around them.</p>",
+ "notes_html": "<ul><li><code>null</code> for either argument gives <code>null</code>, before the other is checked: <code>GEO_SIMPLIFY(null, -1)</code> is <code>null</code>.</li><li>A position off the globe, a latitude outside -90..90 or a longitude outside -180..180, gives <code>null</code>, as in <a class=\"ref\" href=\"/docs/sdbql/functions/geo_length\"><code>GEO_LENGTH</code></a>.</li><li>A bare array of pairs is read as a polygon ring, not a line: <code>GEO_SIMPLIFY([[0, 0], [0.5, 0.1], [1, 0]], 100000)</code> returns a closed Polygon of 4 positions. Pass a line as GeoJSON, as <a class=\"ref\" href=\"/docs/sdbql/functions/geo_linestring\"><code>GEO_LINESTRING</code></a> builds it.</li><li>A value that is not a geometry, or a line with fewer than two positions, fails the query: <code>GEO_SIMPLIFY: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)</code>.</li><li><code>tolerance</code> is a number of metres, <code>0</code> or more. A negative number or a string fails with <code>GEO_SIMPLIFY: the tolerance is a number of metres &gt;= 0</code>.</li><li>The first corner of a ring is always kept, where another choice of start might have dropped it.</li><li>The simplified shape can cross itself, and the rings of one polygon can come to overlap: the algorithm does not check the topology.</li><li>Each split scans the positions between its two ends: about <code>n log n</code> distance computations for a typical track of <code>n</code> positions, <code>n²</code> at worst. The splits are kept on a list, not in recursive calls, so a track of any length runs.</li><li>PostGIS's <code>ST_Simplify</code> takes its tolerance in the units of the coordinates, degrees for longitude and latitude; <code>GEO_SIMPLIFY</code> takes metres.</li></ul>",
+ "examples": [
+  {
+   "title": "A wiggle of 44 metres",
+   "text_html": "<p>The second position is about 44 m off the straight path. A tolerance of 100 m drops it and the one after; 10 m keeps all five.</p>",
+   "query": "LET track = GEO_LINESTRING([[2.0, 48.0], [2.001, 48.0004], [2.002, 48.0], [2.01, 48.0], [2.02, 48.01]])\nRETURN {\n  loose: GEO_SIMPLIFY(track, 100).coordinates,\n  tight: LENGTH(GEO_SIMPLIFY(track, 10).coordinates)\n}",
+   "bind": [],
+   "result": "{\"loose\": [[2.0, 48.0], [2.01, 48.0], [2.02, 48.01]], \"tight\": 5}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A lighter delivery zone around the Paris store",
+   "text_html": "<p>A 5 km circle of 36 corners, drawn with GEO_DESTINATION, at several tolerances: fewer positions, a little less area.</p>",
+   "query": "LET paris = DOCUMENT(\"stores\", \"paris\").location\nLET zone = GEO_POLYGON([(FOR b IN 0..36 RETURN GEO_DESTINATION(paris, 5000, (b % 36) * 10).coordinates)])\nFOR t IN [0, 50, 200, 1000]\n  LET s = GEO_SIMPLIFY(zone, t)\n  RETURN { tolerance: t, positions: LENGTH(s.coordinates[0]), km2: ROUND(GEO_AREA(s) / 1e6, 2) }",
+   "bind": [],
+   "result": "[\n  {\"km2\": 78.14, \"positions\": 37, \"tolerance\": 0},\n  {\"km2\": 78.14, \"positions\": 37, \"tolerance\": 50},\n  {\"km2\": 76.3, \"positions\": 17, \"tolerance\": 200},\n  {\"km2\": 70.44, \"positions\": 9, \"tolerance\": 1000}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A polygon stays a polygon",
+   "text_html": "<p>A tolerance far larger than the triangle: the ring would keep 2 corners, so it is returned whole.</p>",
+   "query": "RETURN GEO_SIMPLIFY(GEO_POLYGON([[[0, 0], [0.00001, 0], [0.00001, 0.00001], [0, 0]]]), 1000000)",
+   "bind": [],
+   "result": "{\n  \"coordinates\": [\n    [\n      [0.0, 0.0],\n      [0.00001, 0.0],\n      [0.00001, 0.00001],\n      [0.0, 0.0]\n    ]\n  ],\n  \"type\": \"Polygon\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A position off the globe",
+   "text_html": "",
+   "query": "RETURN GEO_SIMPLIFY(GEO_LINESTRING([[0, 0], [0, 95]]), 10)",
+   "bind": [],
+   "result": "null",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A negative tolerance",
+   "text_html": "",
+   "query": "RETURN GEO_SIMPLIFY(GEO_LINESTRING([[0, 0], [1, 0]]), -1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_SIMPLIFY: the tolerance is a number of metres >= 0",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_LENGTH",
+   "href": "/docs/sdbql/functions/geo_length",
+   "summary": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, 0 for a point.",
+   "summary_html": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, <code>0</code> for a point."
+  },
+  {
+   "name": "GEO_AREA",
+   "href": "/docs/sdbql/functions/geo_area",
+   "summary": "Returns the area of a polygon in square metres.",
+   "summary_html": "Returns the area of a polygon in square metres."
+  },
+  {
+   "name": "GEO_LINESTRING",
+   "href": "/docs/sdbql/functions/geo_linestring",
+   "summary": "Builds a GeoJSON LineString from an array of [lon, lat] positions.",
+   "summary_html": "Builds a GeoJSON LineString from an array of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "GEO_POLYGON",
+   "href": "/docs/sdbql/functions/geo_polygon",
+   "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
+   "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes."
+  },
+  {
+   "name": "GEO_DESTINATION",
+   "href": "/docs/sdbql/functions/geo_destination",
+   "summary": "Returns the point reached from a start after a distance in metres, setting out in a direction in degrees from north.",
+   "summary_html": "Returns the point reached from a start after a distance in metres, setting out in a direction in degrees from north."
+  },
+  {
+   "name": "H3_BOUNDARY",
+   "href": "/docs/sdbql/functions/h3_boundary",
+   "summary": "Returns the outline of an H3 cell as GeoJSON: a Polygon, or a MultiPolygon for a cell cut by the antimeridian.",
+   "summary_html": "Returns the outline of an H3 cell as GeoJSON: a Polygon, or a MultiPolygon for a cell cut by the antimeridian."
+  }
+ ],
+ "prev": {
+  "name": "GEO_POLYGON",
+  "href": "/docs/sdbql/functions/geo_polygon"
+ },
+ "next": {
+  "name": "GEO_WITHIN",
+  "href": "/docs/sdbql/functions/geo_within"
+ }
+}

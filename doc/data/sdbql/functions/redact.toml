@@ -1,0 +1,121 @@
+name = "REDACT"
+category = "object"
+signature = "REDACT(value, keys)"
+summary = "Removes a list of sensitive keys from an object, at any depth."
+since = "1.0.0"
+see_also = ["UNSET_RECURSIVE", "UNSET", "KEEP", "KEEP_RECURSIVE"]
+
+description = '''
+Returns a copy of `value` without the keys listed in `keys`, at the top level, in nested objects and in the objects inside arrays. Use it on what leaves the server: an API payload, a log line, an export, a document joined to another.
+
+It removes; it does not mask. A redacted key is gone from the result, not replaced by `"***"` or `null`. To keep the key and hide its value, override it with [[MERGE]].
+
+It removes what [[UNSET_RECURSIVE]] removes. The difference is in the call: here the names are one argument, an array or a single string, which suits a list held in a bind variable or a setting.
+'''
+
+notes = '''
+- `null` gives `null`. Text, a number or a boolean comes back unchanged.
+- `value` may be an array: the keys are removed from every object in it.
+- `keys` is an array of strings or one string. A number or an object fails with `REDACT: keys must be an array or string`.
+- A member of `keys` that is not a string is skipped without an error. [[UNSET_RECURSIVE]] refuses it, which makes it the safer call when the list is built by a query.
+- It takes exactly two arguments: `REDACT(doc, "a", "b")` fails. Pass `["a", "b"]`.
+- The match is on the exact key name, case included, at every depth. There is no way to redact a key in one place and keep it in another: for that, use [[UNSET_PATH]].
+- The stored document is not changed.
+'''
+
+[[params]]
+name = "value"
+type = "object | array | null"
+desc = "The object to copy, or an array of objects."
+
+[[params]]
+name = "keys"
+type = "array | string"
+desc = "The key names to remove everywhere: an array of strings, or one name."
+
+[returns]
+type = "object | array | null"
+desc = "The copy without those keys. `null` when `value` is `null`."
+
+[[examples]]
+title = "Secrets removed at every depth"
+query = '''
+RETURN REDACT(
+  {
+    user: "ada",
+    password: "s3cret",
+    profile: { ssn: "123-45", city: "Lyon" },
+    sessions: [{ token: "abc", ip: "10.0.0.1" }]
+  },
+  ["password", "ssn", "token"]
+)
+'''
+result = '''
+{
+  "profile": {"city": "Lyon"},
+  "sessions": [{"ip": "10.0.0.1"}],
+  "user": "ada"
+}
+'''
+
+[[examples]]
+title = "An order and its customer, ready to send out"
+text = "One list covers the system fields, the customer's contact details and the price of each line, wherever they are in the payload."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o3"
+  LET c = DOCUMENT("customers", o.customer)
+  RETURN REDACT(
+    { order: o._key, customer: c, items: o.items },
+    ["_id", "_rev", "_created_at", "_updated_at", "email", "phone", "joined_at", "price"]
+  )
+'''
+result = '''
+[
+  {
+    "customer": {
+      "_key": "ben",
+      "age": 41,
+      "city": "Berlin",
+      "country": "DE",
+      "name": "Ben Okafor",
+      "tags": ["newsletter"],
+      "tier": "silver"
+    },
+    "items": [{"qty": 1, "sku": "hobbit"}, {"qty": 1, "sku": "gene"}],
+    "order": "o3"
+  }
+]
+'''
+
+[[examples]]
+title = "Removed, not masked"
+text = "To keep the key and hide the value, override it."
+query = '''
+LET doc = { name: "Ada", email: "ada@example.com" }
+RETURN { removed: REDACT(doc, ["email"]), masked: MERGE(doc, { email: "***" }) }
+'''
+result = '''
+{"masked": {"email": "***", "name": "Ada"}, "removed": {"name": "Ada"}}
+'''
+
+[[examples]]
+title = "One name as text, members that are not names, values that are not objects"
+query = '''
+RETURN [
+  REDACT({ a: 1, secret: 2 }, "secret"),
+  REDACT({ a: 1, secret: 2 }, ["secret", 42, null]),
+  REDACT("text", ["a"]),
+  REDACT(null, ["a"])
+]
+'''
+result = '''
+[{"a": 1}, {"a": 1}, "text", null]
+'''
+
+[[examples]]
+title = "The names are one argument"
+query = '''
+RETURN REDACT({ a: 1, b: 2, c: 3 }, "a", "b")
+'''
+error = "Query execution error: REDACT requires 2 arguments: object, keys[]"

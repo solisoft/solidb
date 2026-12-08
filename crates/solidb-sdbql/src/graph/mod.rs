@@ -9,6 +9,7 @@
 //! - [`build`] orchestrates a full run and persists it to `_`-prefixed
 //!   collections (`_graph_communities`, `_community_summaries`, `_graph_runs`).
 
+pub mod analytics;
 pub mod build;
 pub mod community;
 pub mod louvain;

@@ -1,0 +1,144 @@
+{
+ "name": "CRON_MATCHES",
+ "slug": "cron_matches",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether a cron expression fires in the minute a date falls in.",
+ "summary_html": "Tells whether a cron expression fires in the minute a date falls in.",
+ "signatures": [
+  {
+   "text": "CRON_MATCHES(expression, date?, timezone?)",
+   "html": "<span class=\"sg-fn\">CRON_MATCHES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"expression\">expression</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"date\">date</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "expression",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A cron expression of five fields, such as <code>\"0 9 * * MON-FRI\"</code>, or a shortcut such as <code>\"@daily\"</code>."
+  },
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": true,
+   "default": "the current time",
+   "desc_html": "The date to test. An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>: the zone whose clock the fields are read on."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> when the expression fires in the minute of <code>date</code>, <code>false</code> otherwise. <code>null</code> when <code>expression</code> or <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>date</code> falls in a minute that <code>expression</code> matches, <code>false</code> otherwise. Seconds do not count: <code>0 9 * * *</code> matches from <code>09:00:00</code> to <code>09:00:59</code>. Without <code>date</code> the current minute is tested, which is what a scheduler asks at each tick: which jobs are due now.</p>\n<p>It also filters stored dates by a pattern that would take several conditions to write. Weekdays from 9:00 to 17:59 is <code>* 9-17 * * MON-FRI</code>.</p>\n<p><code>expression</code> is a crontab line of five fields separated by spaces: minute, hour, day of the month, month, day of the week.</p>\n<table><thead><tr><th>Field</th><th>Values</th></tr></thead><tbody><tr><td>minute</td><td><code>0</code> to <code>59</code></td></tr><tr><td>hour</td><td><code>0</code> to <code>23</code></td></tr><tr><td>day of the month</td><td><code>1</code> to <code>31</code></td></tr><tr><td>month</td><td><code>1</code> to <code>12</code>, or <code>JAN</code> to <code>DEC</code></td></tr><tr><td>day of the week</td><td><code>0</code> to <code>7</code>, or <code>SUN</code> to <code>SAT</code>; <code>0</code> and <code>7</code> are both Sunday</td></tr></tbody></table>\n<p>A field is <code>*</code> for every value, one value, a range <code>a-b</code>, or a list of those separated by commas, each with an optional step: <code>*/15</code>, <code>8-18/2</code>. A range of days of the week may end on Sunday: <code>SAT-SUN</code>. <code>@yearly</code>, <code>@monthly</code>, <code>@weekly</code>, <code>@daily</code> and <code>@hourly</code> stand for a whole expression. <a class=\"ref\" href=\"/docs/sdbql/functions/cron_next\"><code>CRON_NEXT</code></a> reads the same expressions and its page lists what is refused.</p>\n<p>When the day of the month and the day of the week are both restricted, a day that fits either one matches, as in cron: <code>0 0 13 * FRI</code> matches the 13th and every Friday. The fields are compared with the time of <code>date</code> on the clock of <code>timezone</code>, UTC by default.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>expression</code> or <code>date</code> gives <code>null</code>, and <code>null</code> for <code>timezone</code> is UTC. Leaving <code>date</code> out is not passing <code>null</code>: only the call without it reads the clock. To test the current minute in a time zone, pass the clock yourself: <code>CRON_MATCHES(expression, DATE_NOW(), \"Europe/Paris\")</code>.</li><li>The night the clocks go back, the local hour that comes twice matches both times: <code>30 2 * * *</code> in <code>Europe/Paris</code> is <code>true</code> at 0:30 UTC and again at 1:30 UTC on 25 October 2026, and <a class=\"ref\" href=\"/docs/sdbql/functions/cron_next\"><code>CRON_NEXT</code></a> returns both. A local time skipped when the clocks go forward never matches.</li><li>For the rule of the two day fields, a field is unrestricted when it starts with <code>*</code> (<code>*</code>, <code>*/2</code>) or is <code>?</code>. <code>1-31</code> is a restriction: <code>0 0 1-31 * FRI</code> matches every day at midnight.</li><li>An expression that cannot be read fails the query, with the messages of <a class=\"ref\" href=\"/docs/sdbql/functions/cron_next\"><code>CRON_NEXT</code></a> under this function's name: <code>CRON_MATCHES: '61' is not a minute (0 to 59)</code>, <code>CRON_MATCHES: a cron expression has 5 fields (minute hour day-of-month month day-of-week), not 4</code>. One that is not text fails with <code>CRON_MATCHES: the expression is text, like \"0 9 * * MON-FRI\"</code>.</li><li><code>timezone</code> is an IANA name, written exactly: <code>\"Paris\"</code> fails with <code>unknown timezone 'Paris'</code>.</li><li>A <code>date</code> that cannot be read fails the query: <code>Invalid date string 'not a date'</code>. A number below 10,000,000,000 is read as seconds, not milliseconds.</li><li>Without <code>date</code> the clock is read at each call, and a query that calls it that way is never answered from the query cache. One that passes <code>DATE_NOW()</code> as <code>date</code> can be, as <a class=\"ref\" href=\"/docs/sdbql/functions/date_now\"><code>DATE_NOW</code></a> explains: a scheduler that asks every minute that way must send <code>\"cache\": false</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Nine o'clock on a weekday",
+   "text_html": "<p>7 December 2026 is a Monday.</p>",
+   "query": "RETURN CRON_MATCHES(\"0 9 * * MON-FRI\", \"2026-12-07T09:00:00Z\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The jobs due at a given minute",
+   "text_html": "<p>The rows are written in the query; a collection of jobs works the same way. Leave the date out to ask about the current minute.</p>",
+   "query": "LET jobs = [\n  { name: \"backup\", schedule: \"0 2 * * *\" },\n  { name: \"weekly report\", schedule: \"0 9 * * MON\" },\n  { name: \"sync\", schedule: \"*/15 * * * *\" },\n  { name: \"invoices\", schedule: \"0 9 1 * *\" }\n]\nFOR j IN jobs\n  FILTER CRON_MATCHES(j.schedule, \"2026-12-07T09:00:20Z\")\n  RETURN j.name",
+   "bind": [],
+   "result": "[\"weekly report\", \"sync\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders placed outside opening hours",
+   "text_html": "<p>The shop answers from 9:00 to 17:59 on weekdays, Paris time. <code>placed</code> shows the time there.</p>",
+   "query": "FOR o IN orders\n  FILTER NOT CRON_MATCHES(\"* 9-17 * * MON-FRI\", o.placed_at, \"Europe/Paris\")\n  SORT o.placed_at\n  RETURN { order: o._key, placed: DATE_FORMAT(o.placed_at, \"%a %-d %b %H:%M\", \"Europe/Paris\") }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o4\", \"placed\": \"Thu 7 Nov 20:25\"},\n  {\"order\": \"o6\", \"placed\": \"Sun 1 Dec 09:30\"},\n  {\"order\": \"o8\", \"placed\": \"Tue 3 Dec 18:10\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The whole minute, the time zone, either day, and no date",
+   "text_html": "<p>At 9:00 UTC it is 10:00 in Paris in winter. <code>0 0 13 * FRI</code> matches a Friday that is not the 13th, and not a Saturday the 14th. A <code>null</code> date gives <code>null</code>.</p>",
+   "query": "RETURN {\n  later_in_the_minute: CRON_MATCHES(\"0 9 * * *\", \"2026-12-07T09:00:59Z\"),\n  next_minute: CRON_MATCHES(\"0 9 * * *\", \"2026-12-07T09:01:00Z\"),\n  ten_in_paris: CRON_MATCHES(\"0 10 * * *\", \"2026-12-07T09:00:00Z\", \"Europe/Paris\"),\n  friday_the_20th: CRON_MATCHES(\"0 0 13 * FRI\", \"2026-11-20T00:00:00Z\"),\n  saturday_the_14th: CRON_MATCHES(\"0 0 13 * FRI\", \"2026-11-14T00:00:00Z\"),\n  null_date: CRON_MATCHES(\"0 9 * * *\", null)\n}",
+   "bind": [],
+   "result": "{\n  \"friday_the_20th\": true,\n  \"later_in_the_minute\": true,\n  \"next_minute\": false,\n  \"null_date\": null,\n  \"saturday_the_14th\": false,\n  \"ten_in_paris\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A range that wraps past midnight",
+   "text_html": "<p>A range cannot run backwards, from 22 to 2. For the night hours, write the two halves: <code>22-23,0-2</code>. The one exception is a range of days of the week that ends on Sunday, such as <code>SAT-SUN</code>.</p>",
+   "query": "RETURN CRON_MATCHES(\"0 22-2 * * *\", \"2026-12-05T23:00:00Z\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CRON_MATCHES: the hour range '22-2' runs backwards",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CRON_NEXT",
+   "href": "/docs/sdbql/functions/cron_next",
+   "summary": "Returns the next date at which a cron expression fires after a given date.",
+   "summary_html": "Returns the next date at which a cron expression fires after a given date."
+  },
+  {
+   "name": "DATE_DAYOFWEEK",
+   "href": "/docs/sdbql/functions/date_dayofweek",
+   "summary": "Returns the day of the week of a date, from 0 (Sunday) to 6 (Saturday).",
+   "summary_html": "Returns the day of the week of a date, from 0 (Sunday) to 6 (Saturday)."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  },
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  },
+  {
+   "name": "DATE_NOW",
+   "href": "/docs/sdbql/functions/date_now",
+   "summary": "Returns the current time as a Unix timestamp in milliseconds.",
+   "summary_html": "Returns the current time as a Unix timestamp in milliseconds."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "CRON_NEXT",
+  "href": "/docs/sdbql/functions/cron_next"
+ }
+}

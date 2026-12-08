@@ -1,0 +1,134 @@
+{
+ "name": "CIDR_CONTAINS",
+ "slug": "cidr_contains",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several.",
+ "summary_html": "Tells whether an IP address belongs to a network written in CIDR notation, or to one of several.",
+ "signatures": [
+  {
+   "text": "CIDR_CONTAINS(network, address)",
+   "html": "<span class=\"sg-fn\">CIDR_CONTAINS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"network\">network</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"address\">address</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "network",
+   "type": "string | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A network in CIDR notation, a single address, or an array of them."
+  },
+  {
+   "name": "address",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The IPv4 or IPv6 address to look for."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> when the address is in the network, or in one of them. <code>false</code> when it is not, or when <code>address</code> is not an IP address. <code>null</code> when either argument is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>address</code> is inside <code>network</code>, a prefix such as <code>\"10.0.0.0/8\"</code> or <code>\"2001:db8::/32\"</code>. Given an array of networks, it returns <code>true</code> when the address is in at least one of them. A network written without <code>/n</code> is a single address.</p>\n<p>The two arguments are not treated alike. An <code>address</code> that cannot be read is in no network and gives <code>false</code>, because logs hold values like <code>\"unknown\"</code> and a filter should pass over them. A <code>network</code> that cannot be read fails the query, because it is written by you and a typing mistake there should not quietly match nothing.</p>\n<p>IPv4 and IPv6 can be mixed. An IPv4 network also holds the IPv4-mapped IPv6 form of its addresses (<code>::ffff:10.1.2.3</code> is in <code>10.0.0.0/8</code>), which is how a dual-stack server often logs IPv4 clients. An IPv4 address is tested against an IPv6 network in that mapped form, so <code>::/0</code> holds every address, while <code>0.0.0.0/0</code> holds no plain IPv6 address.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>network</code> or for <code>address</code> gives <code>null</code>. A <code>null</code> inside an array of networks fails the query.</li><li>An <code>address</code> that is not text (a number, an object) gives <code>false</code>. It is read as <a class=\"ref\" href=\"/docs/sdbql/functions/is_ip\"><code>IS_IP</code></a> reads it: no leading zero in IPv4, no port, no brackets, no surrounding space.</li><li>Bits after the prefix are ignored: <code>\"10.1.2.3/8\"</code> is the same network as <code>\"10.0.0.0/8\"</code>. Spaces around a network are ignored.</li><li>An empty array of networks gives <code>false</code>.</li><li>A prefix longer than the address (<code>/33</code> for IPv4, <code>/129</code> for IPv6), a mask written as an address (<code>/255.0.0.0</code>) and a shortened network (<code>10.0/8</code>) fail with <code>CIDR_CONTAINS: '…' is not a network</code>.</li><li>Each call reads the networks again and tests them one after the other, so the cost of a filter grows with the number of networks times the number of rows it sees.</li></ul>",
+ "examples": [
+  {
+   "title": "Is this address in the network",
+   "text_html": "",
+   "query": "RETURN CIDR_CONTAINS(\"10.0.0.0/8\", \"10.200.3.4\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Mark the requests that came from inside",
+   "text_html": "<p>The private ranges arrive as a bind variable, the log is written in the query. The line whose address is <code>unknown</code> is in no network.</p>",
+   "query": "LET log = [\n  { ip: \"10.1.2.3\", path: \"/admin\" },\n  { ip: \"203.0.113.9\", path: \"/admin\" },\n  { ip: \"192.168.4.20\", path: \"/books\" },\n  { ip: \"unknown\", path: \"/admin\" },\n  { ip: \"fd12:3456::7\", path: \"/cart\" }\n]\nFOR l IN log\n  RETURN { ip: l.ip, internal: CIDR_CONTAINS(@private, l.ip) }",
+   "bind": [
+    {
+     "name": "private",
+     "value": "[\"10.0.0.0/8\", \"172.16.0.0/12\", \"192.168.0.0/16\", \"fc00::/7\"]"
+    }
+   ],
+   "result": "[\n  {\"internal\": true, \"ip\": \"10.1.2.3\"},\n  {\"internal\": false, \"ip\": \"203.0.113.9\"},\n  {\"internal\": true, \"ip\": \"192.168.4.20\"},\n  {\"internal\": false, \"ip\": \"unknown\"},\n  {\"internal\": true, \"ip\": \"fd12:3456::7\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "IPv6, and the two families together",
+   "text_html": "",
+   "query": "RETURN {\n  ipv6: CIDR_CONTAINS(\"2001:db8::/32\", \"2001:db8:1::5\"),\n  mapped_in_ipv4: CIDR_CONTAINS(\"10.0.0.0/8\", \"::ffff:10.1.2.3\"),\n  ipv4_in_all_ipv6: CIDR_CONTAINS(\"::/0\", \"10.1.2.3\"),\n  ipv6_in_all_ipv4: CIDR_CONTAINS(\"0.0.0.0/0\", \"2001:db8::1\")\n}",
+   "bind": [],
+   "result": "{\n  \"ipv4_in_all_ipv6\": true,\n  \"ipv6\": true,\n  \"ipv6_in_all_ipv4\": false,\n  \"mapped_in_ipv4\": true\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A single address, a bad address, a missing one",
+   "text_html": "",
+   "query": "RETURN {\n  same_address: CIDR_CONTAINS(\"192.168.1.7\", \"192.168.1.7\"),\n  not_an_address: CIDR_CONTAINS(\"10.0.0.0/8\", \"unknown\"),\n  missing: CIDR_CONTAINS(\"10.0.0.0/8\", null)\n}",
+   "bind": [],
+   "result": "{\"missing\": null, \"not_an_address\": false, \"same_address\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A network that cannot be read stops the query",
+   "text_html": "",
+   "query": "RETURN CIDR_CONTAINS(\"10.0.0.0/33\", \"10.0.0.1\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CIDR_CONTAINS: '10.0.0.0/33' is not a network (like \"10.0.0.0/8\" or \"2001:db8::/32\")",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_IP",
+   "href": "/docs/sdbql/functions/is_ip",
+   "summary": "Tells whether a value is text holding one IP address, IPv4 or IPv6, or one of the two when asked.",
+   "summary_html": "Tells whether a value is text holding one IP address, IPv4 or IPv6, or one of the two when asked."
+  },
+  {
+   "name": "IS_IPV4",
+   "href": "/docs/sdbql/functions/is_ipv4",
+   "summary": "Tells whether a value is text holding one IPv4 address in dotted form.",
+   "summary_html": "Tells whether a value is text holding one IPv4 address in dotted form."
+  },
+  {
+   "name": "IS_IPV6",
+   "href": "/docs/sdbql/functions/is_ipv6",
+   "summary": "Tells whether a value is text holding one IPv6 address.",
+   "summary_html": "Tells whether a value is text holding one IPv6 address."
+  },
+  {
+   "name": "IPV4_TO_NUMBER",
+   "href": "/docs/sdbql/functions/ipv4_to_number",
+   "summary": "Returns the 32-bit number of an IPv4 address written in dotted form.",
+   "summary_html": "Returns the 32-bit number of an IPv4 address written in dotted form."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "IPV4_FROM_NUMBER",
+  "href": "/docs/sdbql/functions/ipv4_from_number"
+ }
+}

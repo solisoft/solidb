@@ -1,0 +1,86 @@
+name = "TO_STRING"
+category = "type"
+signature = "TO_STRING(value)"
+summary = "Converts a value to text: numbers and booleans as written, null as empty text, arrays and objects as compact JSON."
+aliases = ["TO_STR"]
+see_also = ["TO_NUMBER", "CONCAT", "NUMBER_FORMAT", "JSON_STRINGIFY", "IS_STRING"]
+
+description = '''
+Returns text for every input:
+
+| `value` | Result |
+|---|---|
+| text | itself, unchanged |
+| `null` | `""`, empty text |
+| `true`, `false` | `"true"`, `"false"` |
+| an integer | its digits: `12` is `"12"` |
+| a whole float below `1e15` | without a fraction: `2.0` is `"2"` |
+| any other float | its shortest exact form: `2.5` is `"2.5"`, `0.1 + 0.2` is `"0.30000000000000004"` |
+| an array, an object | compact JSON: `[5,"a"]`, `{"a":[true],"b":1}` |
+
+Reach for it before a text function that refuses numbers, such as [[PAD_LEFT]], or to build a key out of several fields. [[CONCAT]] converts numbers, booleans and `null` by itself, the same way, but joins the items of an array instead of writing JSON. For numbers meant to be read by people, with a fixed number of decimals or thousands separators, use [[NUMBER_FORMAT]].
+'''
+
+notes = '''
+- `null` becomes `""`, not `"null"`: a missing field disappears from the text without a trace. Check it first with [[IS_NULL]] if that matters.
+- The attributes of an object come out in alphabetical order, whatever order they were written in.
+- Large floats keep their float form: `1e15` gives `"1000000000000000.0"` and `1e20` gives `"1e+20"`.
+- `-0.0` gives `"0"`.
+- To get JSON for any value, text included (`"abc"` as `"\"abc\""`), use [[JSON_STRINGIFY]].
+- Exactly one argument: `TO_STRING()` fails with `TO_STRING requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to convert."
+
+[returns]
+type = "string"
+desc = "The value as text. Never `null`: `null` gives `\"\"`."
+
+[[examples]]
+title = "What each kind of value becomes"
+query = '''
+FOR v IN [null, true, 12, 2.0, 2.5, 0.1 + 0.2, 1e20, "12", [5, "a"], {b: 1, a: [true]}]
+  RETURN {v, text: TO_STRING(v)}
+'''
+result = '''
+[
+  {"text": "", "v": null},
+  {"text": "true", "v": true},
+  {"text": "12", "v": 12},
+  {"text": "2", "v": 2.0},
+  {"text": "2.5", "v": 2.5},
+  {"text": "0.30000000000000004", "v": 0.30000000000000004},
+  {"text": "1e+20", "v": 1e+20},
+  {"text": "12", "v": "12"},
+  {"text": "[5,\"a\"]", "v": [5, "a"]},
+  {"text": "{\"a\":[true],\"b\":1}", "v": {"a": [true], "b": 1}}
+]
+'''
+
+[[examples]]
+title = "Pad a number"
+text = "[[PAD_LEFT]] takes text only."
+query = '''
+FOR b IN books
+  SORT b.year
+  LIMIT 3
+  RETURN CONCAT(b.title, " (", PAD_LEFT(TO_STRING(b.pages), 4, "0"), " pages)")
+'''
+result = '''
+["The Hobbit (0310 pages)", "Foundation (0255 pages)", "Dune (0612 pages)"]
+'''
+
+[[examples]]
+title = "A missing value leaves no trace"
+query = '''
+FOR c IN customers
+  FILTER c._key IN ["ada", "dmitri"]
+  SORT c._key
+  RETURN CONCAT(c.name, " / ", TO_STR(c.phone))
+'''
+result = '''
+["Ada Morel / +33 6 12 34 56 78", "Dmitri Petrov / "]
+'''

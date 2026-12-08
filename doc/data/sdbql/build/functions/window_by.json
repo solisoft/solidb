@@ -1,0 +1,144 @@
+{
+ "name": "WINDOW_BY",
+ "slug": "window_by",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Sorts an array, within partitions if asked, and numbers its elements in a row_number field.",
+ "summary_html": "Sorts an array, within partitions if asked, and numbers its elements in a <code>row_number</code> field.",
+ "signatures": [
+  {
+   "text": "WINDOW_BY(array, order)",
+   "html": "<span class=\"sg-fn\">WINDOW_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"order\">order</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "WINDOW_BY(array, partition, order)",
+   "html": "<span class=\"sg-fn\">WINDOW_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"partition\">partition</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"order\">order</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to number."
+  },
+  {
+   "name": "partition",
+   "type": "lambda",
+   "optional": true,
+   "default": null,
+   "desc_html": "A function of one element that returns the group it belongs to. Left out, the whole array is one partition."
+  },
+  {
+   "name": "order",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of one element that returns the value to sort on inside a partition."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The elements as objects with a <code>row_number</code> field, sorted by partition key, then by order key."
+ },
+ "description_html": "<p>Returns the elements of <code>array</code> sorted by the <code>order</code> key, smallest first, each with a <code>row_number</code> field added: 1 for the first, 2 for the next, and so on.</p>\n<p>With two lambdas, the first is the <code>partition</code> key and the second the <code>order</code> key. The elements are then sorted by partition, and by <code>order</code> inside each partition, and the numbering starts again at 1 in every partition. Both are lambdas of one parameter, <code>x -&gt; expression</code>: see <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p>It is what <code>ROW_NUMBER() OVER (PARTITION BY … ORDER BY …)</code> does, for an array instead of the rows of a query, and the only window computation it offers. On rows, use the window functions themselves: <a class=\"ref\" href=\"/docs/sdbql/functions/row_number\"><code>ROW_NUMBER</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/rank\"><code>RANK</code></a> and the others handle ties, descending orders and frames. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>. A common use is the first few elements of each group: number them, then keep <code>row_number &lt;= n</code> with <a class=\"ref\" href=\"/docs/sdbql/functions/filter\"><code>FILTER</code></a>.</p>",
+ "notes_html": "<ul><li>An element that is an object receives the field; a <code>row_number</code> field it already had is replaced. Any other element is wrapped: <code>10</code> becomes <code>{ value: 10, row_number: 1 }</code>.</li><li>The order is always ascending. Negate a numeric key for the largest first: <code>x -&gt; -x.total</code>.</li><li>Elements with equal <code>order</code> keys keep the order they had and get consecutive numbers: there are no ties, as with <a class=\"ref\" href=\"/docs/sdbql/functions/row_number\"><code>ROW_NUMBER</code></a>.</li><li>Elements whose partition key is <code>null</code>, or whose attribute is missing, form one partition, which comes first.</li><li>Both keys are lambdas. A path as text fails with <code>Unknown function: WINDOW_BY</code>.</li><li><code>array</code> must be an array. <code>null</code> fails with <code>WINDOW_BY expects an array as first argument, got Null</code>. An empty array gives an empty array.</li></ul>",
+ "examples": [
+  {
+   "title": "Number plain values",
+   "text_html": "<p>Values that are not objects are wrapped so that they can carry the number.</p>",
+   "query": "RETURN WINDOW_BY([30, 10, 20], x -> x)",
+   "bind": [],
+   "result": "[\n  {\"row_number\": 1, \"value\": 10},\n  {\"row_number\": 2, \"value\": 20},\n  {\"row_number\": 3, \"value\": 30}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Number each customer's orders in time order",
+   "text_html": "<p>The first lambda is the partition, the second the order inside it.</p>",
+   "query": "LET mine = (\n  FOR o IN orders\n    FILTER o.customer IN [\"ada\", \"emma\"]\n    RETURN { customer: o.customer, order: o._key, placed_at: o.placed_at }\n)\nRETURN WINDOW_BY(mine, o -> o.customer, o -> o.placed_at)",
+   "bind": [],
+   "result": "[\n  {\n    \"customer\": \"ada\",\n    \"order\": \"o1\",\n    \"placed_at\": \"2024-11-04T10:12:00Z\",\n    \"row_number\": 1\n  },\n  {\n    \"customer\": \"ada\",\n    \"order\": \"o2\",\n    \"placed_at\": \"2024-11-18T16:40:00Z\",\n    \"row_number\": 2\n  },\n  {\n    \"customer\": \"ada\",\n    \"order\": \"o9\",\n    \"placed_at\": \"2024-12-06T11:45:00Z\",\n    \"row_number\": 3\n  },\n  {\n    \"customer\": \"emma\",\n    \"order\": \"o7\",\n    \"placed_at\": \"2024-12-02T14:55:00Z\",\n    \"row_number\": 1\n  },\n  {\n    \"customer\": \"emma\",\n    \"order\": \"o8\",\n    \"placed_at\": \"2024-12-03T17:10:00Z\",\n    \"row_number\": 2\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The largest order of each customer",
+   "text_html": "<p>Negating the total puts the largest first; keeping <code>row_number == 1</code> leaves one order per customer.</p>",
+   "query": "LET all = (FOR o IN orders RETURN { customer: o.customer, order: o._key, total: o.total })\nRETURN FILTER(\n  WINDOW_BY(all, o -> o.customer, o -> -o.total),\n  o -> o.row_number == 1\n)",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"ada\", \"order\": \"o1\", \"row_number\": 1, \"total\": 32.3},\n  {\"customer\": \"ben\", \"order\": \"o3\", \"row_number\": 1, \"total\": 21.4},\n  {\"customer\": \"chloe\", \"order\": \"o5\", \"row_number\": 1, \"total\": 47.6},\n  {\"customer\": \"dmitri\", \"order\": \"o6\", \"row_number\": 1, \"total\": 8.9},\n  {\"customer\": \"emma\", \"order\": \"o7\", \"row_number\": 1, \"total\": 25.8}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Equal keys, and a field that already exists",
+   "text_html": "<p><code>a</code> and <code>b</code> have the same score: they keep their order and get 2 and 3. The <code>row_number</code> that <code>a</code> carried is replaced.</p>",
+   "query": "RETURN WINDOW_BY(\n  [{ n: \"a\", score: 5, row_number: 99 }, { n: \"b\", score: 5 }, { n: \"c\", score: 1 }],\n  x -> x.score\n)",
+   "bind": [],
+   "result": "[\n  {\"n\": \"c\", \"row_number\": 1, \"score\": 1},\n  {\"n\": \"a\", \"row_number\": 2, \"score\": 5},\n  {\"n\": \"b\", \"row_number\": 3, \"score\": 5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "null is not an empty array",
+   "text_html": "",
+   "query": "RETURN WINDOW_BY(null, x -> x)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: WINDOW_BY expects an array as first argument, got Null",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ROW_NUMBER",
+   "href": "/docs/sdbql/functions/row_number",
+   "summary": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row.",
+   "summary_html": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row."
+  },
+  {
+   "name": "SORT_BY",
+   "href": "/docs/sdbql/functions/sort_by",
+   "summary": "Returns the elements of an array sorted by a key computed for each of them.",
+   "summary_html": "Returns the elements of an array sorted by a key computed for each of them."
+  },
+  {
+   "name": "GROUP_BY",
+   "href": "/docs/sdbql/functions/group_by",
+   "summary": "Groups the elements of an array by a key computed for each of them.",
+   "summary_html": "Groups the elements of an array by a key computed for each of them."
+  },
+  {
+   "name": "TOP_K",
+   "href": "/docs/sdbql/functions/top_k",
+   "summary": "Returns the k largest items of an array, or the k smallest, in order.",
+   "summary_html": "Returns the <code>k</code> largest items of an array, or the <code>k</code> smallest, in order."
+  }
+ ],
+ "prev": {
+  "name": "TAKE_WHILE",
+  "href": "/docs/sdbql/functions/take_while"
+ },
+ "next": null
+}

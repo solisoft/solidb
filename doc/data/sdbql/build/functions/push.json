@@ -1,0 +1,163 @@
+{
+ "name": "PUSH",
+ "slug": "push",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Adds one value at the end of an array, or gathers the values of a group into an array.",
+ "summary_html": "Adds one value at the end of an array, or gathers the values of a group into an array.",
+ "signatures": [
+  {
+   "text": "PUSH(array, value, unique?)",
+   "html": "<span class=\"sg-fn\">PUSH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"unique\">unique</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to add to. <code>null</code> is refused. In the aggregate form, the only argument is the expression to gather, such as <code>o.total</code>."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to add, as one member."
+  },
+  {
+   "name": "unique",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to leave the array unchanged when it already holds <code>value</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "A new array with <code>value</code> at the end. As an aggregate, the values of the group in the order the rows were read."
+ },
+ "description_html": "<p>Returns a new array: the members of <code>array</code>, then <code>value</code>. The value is added as one member, whatever it is: pushing an array adds that array as a single nested member. To add the members of another array one by one, use <a class=\"ref\" href=\"/docs/sdbql/functions/append\"><code>APPEND</code></a>.</p>\n<p>With <code>unique</code> set, <code>value</code> is added only when no member of <code>array</code> equals it; otherwise the array comes back as it was. <code>PUSH(doc.tags, \"vip\", true)</code> adds a tag without creating a duplicate.</p>\n<p><code>PUSH</code> changes nothing that is stored. The new array exists in the query; to keep it, write it back with <a href=\"/docs/sdbql/update\">UPDATE</a>, as the third example does.</p>\n<p>As an aggregate, <code>COLLECT … AGGREGATE xs = PUSH(expr)</code> gathers the value of <code>expr</code> on every row of a group into one array, <code>null</code> values included. In that form it is another name for <a class=\"ref\" href=\"/docs/sdbql/functions/array_agg\"><code>ARRAY_AGG</code></a>, and takes the same <code>ORDER BY</code> and <code>LIMIT</code> inside the call. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> fails with <code>PUSH: first argument must be an array</code>, as does a text. On an attribute that may be <code>null</code> or missing, fall back to an empty array: <code>PUSH(NOT_NULL(doc.tags, []), \"vip\")</code>.</li><li><code>unique</code> is read as a truth value: <code>true</code>, a number other than <code>0</code> and a text that is not empty all set it; <code>false</code>, <code>0</code>, <code>\"\"</code> and <code>null</code> do not. <a class=\"ref\" href=\"/docs/sdbql/functions/append\"><code>APPEND</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/unshift\"><code>UNSHIFT</code></a> are stricter and accept only a boolean.</li><li><code>unique</code> decides whether <code>value</code> is added. It does not remove duplicates that <code>array</code> already holds: <code>PUSH([1, 1], 2, true)</code> is <code>[1, 1, 2]</code>.</li><li>Members are compared whole, with their type: <code>1</code> equals <code>1.0</code>, but <code>\"a\"</code> does not equal <code>\"A\"</code> and <code>1</code> does not equal <code>\"1\"</code>. Arrays and objects are equal when their contents are.</li><li>The function takes two or three arguments: <code>PUSH requires 2-3 arguments: array, value, [unique]</code>. The aggregate takes one: <code>PUSH(c.email, true)</code> in <code>AGGREGATE</code> is refused with <code>The aggregate PUSH takes one argument</code>, so there is no <code>unique</code> flag there. For the distinct values of a group, use <a class=\"ref\" href=\"/docs/sdbql/functions/unique\"><code>UNIQUE</code></a> as the aggregate.</li><li>A <code>null</code> value is pushed like any other: <code>PUSH([], null)</code> is <code>[null]</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "One value at the end",
+   "text_html": "<p>An array is pushed as one member; <code>APPEND</code> would add its members.</p>",
+   "query": "RETURN { number: PUSH([1, 2], 3), array: PUSH([1, 2], [3, 4]), appended: APPEND([1, 2], [3, 4]) }",
+   "bind": [],
+   "result": "{\"appended\": [1, 2, 3, 4], \"array\": [1, 2, [3, 4]], \"number\": [1, 2, 3]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Only if it is not there yet",
+   "text_html": "",
+   "query": "RETURN [\n  PUSH([\"vip\", \"newsletter\"], \"vip\"),\n  PUSH([\"vip\", \"newsletter\"], \"vip\", true),\n  PUSH([\"vip\", \"newsletter\"], \"student\", true)\n]",
+   "bind": [],
+   "result": "[\n  [\"vip\", \"newsletter\", \"vip\"],\n  [\"vip\", \"newsletter\"],\n  [\"vip\", \"newsletter\", \"student\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Store the result: tag two customers as vip",
+   "text_html": "<p>Ada already has the tag and keeps her array as it is; Ben gains it.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"ada\", \"ben\"]\n  UPDATE c WITH { tags: PUSH(c.tags, \"vip\", true) } IN customers\n  RETURN { name: NEW.name, before: OLD.tags, after: NEW.tags }",
+   "bind": [],
+   "result": "[\n  {\n    \"after\": [\"vip\", \"newsletter\"],\n    \"before\": [\"vip\", \"newsletter\"],\n    \"name\": \"Ada Morel\"\n  },\n  {\n    \"after\": [\"newsletter\", \"vip\"],\n    \"before\": [\"newsletter\"],\n    \"name\": \"Ben Okafor\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "An attribute that may be null needs a fallback",
+   "text_html": "<p>Farid's <code>tags</code> is <code>null</code>. <code>NOT_NULL</code> replaces it with an empty array before the push.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"dmitri\", \"farid\"]\n  SORT c._key\n  RETURN { name: c.name, tags: c.tags, pushed: PUSH(NOT_NULL(c.tags, []), \"welcome\") }",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Dmitri Petrov\", \"pushed\": [\"welcome\"], \"tags\": []},\n  {\"name\": \"Farid Haddad\", \"pushed\": [\"welcome\"], \"tags\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "As an aggregate: the orders of each customer",
+   "text_html": "<p><code>totals</code> takes the rows as they are read, in key order. <code>latest_two</code> sorts them inside the call and keeps two.</p>",
+   "query": "FOR o IN orders\n  COLLECT customer = o.customer\n  AGGREGATE totals = PUSH(o.total), latest_two = PUSH(o._key ORDER BY o.placed_at DESC LIMIT 2)\n  SORT customer\n  RETURN { customer, totals, latest_two }",
+   "bind": [],
+   "result": "[\n  {\n    \"customer\": \"ada\",\n    \"latest_two\": [\"o9\", \"o2\"],\n    \"totals\": [32.3, 14.0, 0.1]\n  },\n  {\"customer\": \"ben\", \"latest_two\": [\"o10\", \"o3\"], \"totals\": [0.2, 21.4]},\n  {\"customer\": \"chloe\", \"latest_two\": [\"o5\", \"o4\"], \"totals\": [16.5, 47.6]},\n  {\"customer\": \"dmitri\", \"latest_two\": [\"o6\"], \"totals\": [8.9]},\n  {\"customer\": \"emma\", \"latest_two\": [\"o8\", \"o7\"], \"totals\": [25.8, 9.5]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A null array is refused",
+   "text_html": "",
+   "query": "RETURN PUSH(null, \"welcome\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: PUSH: first argument must be an array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "APPEND",
+   "href": "/docs/sdbql/functions/append",
+   "summary": "Adds the members of one or more arrays at the end of an array.",
+   "summary_html": "Adds the members of one or more arrays at the end of an array."
+  },
+  {
+   "name": "UNSHIFT",
+   "href": "/docs/sdbql/functions/unshift",
+   "summary": "Adds one or more values at the start of an array.",
+   "summary_html": "Adds one or more values at the start of an array."
+  },
+  {
+   "name": "POP",
+   "href": "/docs/sdbql/functions/pop",
+   "summary": "Returns an array without its last member.",
+   "summary_html": "Returns an array without its last member."
+  },
+  {
+   "name": "REMOVE_VALUE",
+   "href": "/docs/sdbql/functions/remove_value",
+   "summary": "Returns an array without the members equal to a value: all of them, or only the first few.",
+   "summary_html": "Returns an array without the members equal to a value: all of them, or only the first few."
+  },
+  {
+   "name": "ARRAY_AGG",
+   "href": "/docs/sdbql/functions/array_agg",
+   "summary": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY.",
+   "summary_html": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY."
+  }
+ ],
+ "prev": {
+  "name": "POSITION",
+  "href": "/docs/sdbql/functions/position"
+ },
+ "next": {
+  "name": "RANGE",
+  "href": "/docs/sdbql/functions/range"
+ }
+}

@@ -1,0 +1,149 @@
+{
+ "name": "MERGE",
+ "slug": "merge",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+ "summary_html": "Merges objects into one; when a key is in several of them, the last one wins.",
+ "signatures": [
+  {
+   "text": "MERGE(object, …)",
+   "html": "<span class=\"sg-fn\">MERGE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "MERGE(objects)",
+   "html": "<span class=\"sg-fn\">MERGE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"objects\">objects</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "An object to merge. Later arguments override earlier ones. <code>null</code> is skipped."
+  },
+  {
+   "name": "objects",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "An array of objects, or a subquery that returns objects, merged in order as if they had been passed one by one."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "The merged object. <code>{}</code> when every argument is <code>null</code> or the array is empty. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns one object holding the top-level keys of every argument. When several arguments have the same key, the value of the last one is kept, and it is kept whole: a nested object is replaced, not merged, and so is an array. To merge nested objects key by key, use <a class=\"ref\" href=\"/docs/sdbql/functions/deep_merge\"><code>DEEP_MERGE</code></a>.</p>\n<p>Called with one array, it merges the objects of that array. A subquery is an array, so <code>MERGE(FOR … RETURN { [key]: value })</code> folds rows into one object.</p>\n<p>Use it to add or override fields of a document in a <code>RETURN</code>, to lay defaults under a partial object (defaults first, the object after), or to attach a document fetched with <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a> to the row that names it.</p>",
+ "notes_html": "<ul><li>A <code>null</code> argument is skipped: <code>MERGE({a: 1}, null)</code> is <code>{a: 1}</code>, and <code>MERGE(null)</code> is <code>{}</code>.</li><li>Any other value that is not an object fails the query, and the message shows the value: <code>MERGE: all arguments must be objects, got: \"gold\"</code>.</li><li>A key that a later object holds with the value <code>null</code> overrides the earlier one: <code>null</code> is a value like any other. Defaults therefore do not fill a field stored as <code>null</code>; pass the object through <a class=\"ref\" href=\"/docs/sdbql/functions/compact\"><code>COMPACT</code></a> first to drop its nulls. <a class=\"ref\" href=\"/docs/sdbql/functions/merge_patch\"><code>MERGE_PATCH</code></a> is the variant where a <code>null</code> removes the key.</li><li>The keys of the result come back in alphabetical order, as the keys of every object do, not in the order of the arguments.</li><li>The arguments are not changed: <code>MERGE(doc, {…})</code> in a <code>RETURN</code> writes nothing. To store the result, use it in <a href=\"/docs/sdbql/update\">UPDATE</a> or <a href=\"/docs/sdbql/replace\">REPLACE</a>.</li><li>The one-array form exists since 2.13.0.</li></ul>",
+ "examples": [
+  {
+   "title": "The last object wins, and a nested object is replaced whole",
+   "text_html": "<p><code>prefs.theme</code> is gone: the second <code>prefs</code> took the place of the first.</p>",
+   "query": "RETURN MERGE(\n  { name: \"Ada\", prefs: { lang: \"fr\", theme: \"dark\" } },\n  { tier: \"gold\", prefs: { lang: \"en\" } }\n)",
+   "bind": [],
+   "result": "{\"name\": \"Ada\", \"prefs\": {\"lang\": \"en\"}, \"tier\": \"gold\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Defaults under a customer's own fields",
+   "text_html": "<p>The defaults come first, so the customer's values override them. Dmitri's <code>phone</code> is stored as <code>null</code>, and that <code>null</code> overrides the default too.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"ada\", \"dmitri\"]\n  SORT c._key\n  RETURN MERGE({ phone: \"unknown\", newsletter: false }, KEEP(c, \"name\", \"phone\"))",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"newsletter\": false, \"phone\": \"+33 6 12 34 56 78\"},\n  {\"name\": \"Dmitri Petrov\", \"newsletter\": false, \"phone\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Attach the customer to each order",
+   "text_html": "<p>A join by key: <a class=\"ref\" href=\"/docs/sdbql/functions/document\"><code>DOCUMENT</code></a> fetches the customer, <a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a> takes two of its fields, <code>MERGE</code> adds them to the order.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status == \"shipped\"\n  SORT o._key\n  RETURN MERGE(\n    KEEP(o, \"_key\", \"total\"),\n    { customer: KEEP(DOCUMENT(\"customers\", o.customer), \"name\", \"city\") }\n  )",
+   "bind": [],
+   "result": "[\n  {\n    \"_key\": \"o2\",\n    \"customer\": {\"city\": \"Lyon\", \"name\": \"Ada Morel\"},\n    \"total\": 14.0\n  },\n  {\n    \"_key\": \"o8\",\n    \"customer\": {\"city\": \"Berlin\", \"name\": \"Emma Schmidt\"},\n    \"total\": 9.5\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "Fold the rows of a subquery into one object",
+   "text_html": "<p>Each row is an object with one computed key. <code>MERGE</code> of the array makes a lookup object: the stock of every fantasy book, by key.</p>",
+   "query": "RETURN MERGE(\n  FOR b IN books\n    FILTER b.genre == \"fantasy\"\n    RETURN { [b._key]: b.stock }\n)",
+   "bind": [],
+   "result": "{\"earthsea\": 7, \"hobbit\": 21}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A value that is not an object",
+   "text_html": "",
+   "query": "RETURN MERGE({ name: \"Ada\" }, \"gold\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MERGE: all arguments must be objects, got: \"gold\"",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEEP_MERGE",
+   "href": "/docs/sdbql/functions/deep_merge",
+   "summary": "Merges objects into one, merging nested objects key by key instead of replacing them.",
+   "summary_html": "Merges objects into one, merging nested objects key by key instead of replacing them."
+  },
+  {
+   "name": "MERGE_PATCH",
+   "href": "/docs/sdbql/functions/merge_patch",
+   "summary": "Applies an RFC 7386 merge patch: objects merge key by key, and a null in the patch removes the key.",
+   "summary_html": "Applies an RFC 7386 merge patch: objects merge key by key, and a <code>null</code> in the patch removes the key."
+  },
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  },
+  {
+   "name": "UNSET",
+   "href": "/docs/sdbql/functions/unset",
+   "summary": "Returns a copy of an object without the keys you name.",
+   "summary_html": "Returns a copy of an object without the keys you name."
+  },
+  {
+   "name": "ZIP_OBJECT",
+   "href": "/docs/sdbql/functions/zip_object",
+   "summary": "Builds an object from an array of attribute names and an array of values.",
+   "summary_html": "Builds an object from an array of attribute names and an array of values."
+  }
+ ],
+ "prev": {
+  "name": "MATCHES",
+  "href": "/docs/sdbql/functions/matches"
+ },
+ "next": {
+  "name": "PARSE_COLLECTION",
+  "href": "/docs/sdbql/functions/parse_collection"
+ }
+}

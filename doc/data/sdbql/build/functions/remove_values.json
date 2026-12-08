@@ -1,0 +1,145 @@
+{
+ "name": "REMOVE_VALUES",
+ "slug": "remove_values",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns an array without the members that equal any value of a list.",
+ "summary_html": "Returns an array without the members that equal any value of a list.",
+ "signatures": [
+  {
+   "text": "REMOVE_VALUES(array, values)",
+   "html": "<span class=\"sg-fn\">REMOVE_VALUES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to remove from."
+  },
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The values to remove. Each is compared as a whole with each member."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "A new array without the listed values. <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns a new array holding the members of <code>array</code> that are not in <code>values</code>, in their original order. Every occurrence of every listed value is removed.</p>\n<p>It is <a class=\"ref\" href=\"/docs/sdbql/functions/remove_value\"><code>REMOVE_VALUE</code></a> for several values at once: <code>values</code> is a list, where <code>REMOVE_VALUE</code> takes one value and an optional <code>limit</code>. <code>REMOVE_VALUES</code> has no limit.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/minus\"><code>MINUS</code></a> looks the same but also removes the duplicates among the members it keeps. <code>REMOVE_VALUES</code> leaves them alone: what is not listed comes back exactly as it was, as many times as it was there.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>array</code> gives <code>null</code>. A text or any other value fails with <code>REMOVE_VALUES: first argument must be an array</code>.</li><li><code>values</code> must be an array. A single value or <code>null</code> fails with <code>REMOVE_VALUES: all arguments must be arrays</code>: wrap one value in brackets, or use <a class=\"ref\" href=\"/docs/sdbql/functions/remove_value\"><code>REMOVE_VALUE</code></a>. An empty list removes nothing.</li><li>Members are compared whole, with their type: <code>1</code> equals <code>1.0</code>, but <code>1</code> does not equal <code>\"1\"</code>. Objects and arrays are equal when their contents are. <code>null</code> in the list removes the <code>null</code> members.</li><li>The list is hashed once, so the cost grows with the length of <code>array</code> plus the length of <code>values</code>, not with their product.</li><li>It takes exactly two arguments: <code>REMOVE_VALUES requires 2 argument(s)</code>.</li><li><code>REMOVE_VALUES</code> changes nothing that is stored: write the result back with <a href=\"/docs/sdbql/update\">UPDATE</a> to keep it.</li></ul>",
+ "examples": [
+  {
+   "title": "Remove two values",
+   "text_html": "",
+   "query": "RETURN REMOVE_VALUES([1, 2, 3, 4, 2], [2, 4])",
+   "bind": [],
+   "result": "[1, 3]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "MINUS also removes duplicates, REMOVE_VALUES does not",
+   "text_html": "",
+   "query": "RETURN {\n  remove_values: REMOVE_VALUES([1, 1, 2, 3], [3]),\n  minus: MINUS([1, 1, 2, 3], [3])\n}",
+   "bind": [],
+   "result": "{\"minus\": [1, 2], \"remove_values\": [1, 1, 2]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Tags without the ones to hide",
+   "text_html": "<p>The list comes from a bind variable. Farid's <code>tags</code> is <code>null</code> and stays <code>null</code>.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { name: c.name, tags: REMOVE_VALUES(c.tags, @hidden) }",
+   "bind": [
+    {
+     "name": "hidden",
+     "value": "[\"vip\", \"student\"]"
+    }
+   ],
+   "result": "[\n  {\"name\": \"Ada Morel\", \"tags\": [\"newsletter\"]},\n  {\"name\": \"Ben Okafor\", \"tags\": [\"newsletter\"]},\n  {\"name\": \"Chloé Lefèvre\", \"tags\": []},\n  {\"name\": \"Dmitri Petrov\", \"tags\": []},\n  {\"name\": \"Emma Schmidt\", \"tags\": [\"newsletter\"]},\n  {\"name\": \"Farid Haddad\", \"tags\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "An empty list, an empty array, null",
+   "text_html": "<p><code>null</code> in the list removes the <code>null</code> members.</p>",
+   "query": "RETURN [\n  REMOVE_VALUES([1, 2, 3], []),\n  REMOVE_VALUES([], [1]),\n  REMOVE_VALUES(null, [1]),\n  REMOVE_VALUES([1, null, 2], [null])\n]",
+   "bind": [],
+   "result": "[[1, 2, 3], [], null, [1, 2]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The second argument must be an array",
+   "text_html": "<p>For one value, write <code>REMOVE_VALUES(a, [2])</code> or <code>REMOVE_VALUE(a, 2)</code>.</p>",
+   "query": "RETURN REMOVE_VALUES([1, 2, 3], 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: REMOVE_VALUES: all arguments must be arrays",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REMOVE_VALUE",
+   "href": "/docs/sdbql/functions/remove_value",
+   "summary": "Returns an array without the members equal to a value: all of them, or only the first few.",
+   "summary_html": "Returns an array without the members equal to a value: all of them, or only the first few."
+  },
+  {
+   "name": "MINUS",
+   "href": "/docs/sdbql/functions/minus",
+   "summary": "Returns the values of an array that none of the other arrays hold.",
+   "summary_html": "Returns the values of an array that none of the other arrays hold."
+  },
+  {
+   "name": "INTERSECTION",
+   "href": "/docs/sdbql/functions/intersection",
+   "summary": "Returns the values that every one of several arrays holds.",
+   "summary_html": "Returns the values that every one of several arrays holds."
+  },
+  {
+   "name": "REMOVE_NTH",
+   "href": "/docs/sdbql/functions/remove_nth",
+   "summary": "Returns an array without the member at a given position.",
+   "summary_html": "Returns an array without the member at a given position."
+  },
+  {
+   "name": "COMPACT",
+   "href": "/docs/sdbql/functions/compact",
+   "summary": "Returns an array without its null members, or an object without its null attributes.",
+   "summary_html": "Returns an array without its null members, or an object without its null attributes."
+  }
+ ],
+ "prev": {
+  "name": "REMOVE_VALUE",
+  "href": "/docs/sdbql/functions/remove_value"
+ },
+ "next": {
+  "name": "REPLACE_NTH",
+  "href": "/docs/sdbql/functions/replace_nth"
+ }
+}

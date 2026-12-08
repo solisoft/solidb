@@ -1,0 +1,149 @@
+{
+ "name": "PROPORTION_TEST",
+ "slug": "proportion_test",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tests whether two conversion rates differ more than chance would make them, and returns the rates, their difference, the p-value and a confidence interval.",
+ "summary_html": "Tests whether two conversion rates differ more than chance would make them, and returns the rates, their difference, the p-value and a confidence interval.",
+ "signatures": [
+  {
+   "text": "PROPORTION_TEST(successes_a, trials_a, successes_b, trials_b, options?)",
+   "html": "<span class=\"sg-fn\">PROPORTION_TEST</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"successes_a\">successes_a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"trials_a\">trials_a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"successes_b\">successes_b</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"trials_b\">trials_b</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "successes_a",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The successes of the control group: conversions, clicks, sign-ups."
+  },
+  {
+   "name": "trials_a",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The trials of the control group: visitors, impressions. At least 1."
+  },
+  {
+   "name": "successes_b",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The successes of the variant."
+  },
+  {
+   "name": "trials_b",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The trials of the variant. At least 1."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": "{ confidence: 0.95 }",
+   "desc_html": "<code>confidence</code>: the level of the interval and of <code>significant</code>, between 0 and 1."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "<code>rate_a</code>, <code>rate_b</code>, <code>difference</code>, <code>lift</code>, <code>z</code>, <code>p_value</code>, <code>confidence_interval</code> and <code>significant</code>. <code>null</code> when a count is <code>null</code>."
+ },
+ "description_html": "<p>Compares a variant <code>b</code> with a control <code>a</code> in an A/B test where each trial succeeds or not: visitors who buy, emails that are opened. Group <code>a</code> had <code>successes_a</code> successes out of <code>trials_a</code> trials, group <code>b</code> <code>successes_b</code> out of <code>trials_b</code>. The function returns an object:</p>\n<table><thead><tr><th>Field</th><th>Holds</th></tr></thead><tbody><tr><td><code>rate_a</code>, <code>rate_b</code></td><td>The two rates, <code>successes / trials</code>.</td></tr><tr><td><code>difference</code></td><td><code>rate_b - rate_a</code>.</td></tr><tr><td><code>lift</code></td><td><code>rate_b / rate_a - 1</code>: <code>0.3</code> means <code>b</code> converts 30 % better. <code>null</code> when <code>rate_a</code> is 0.</td></tr><tr><td><code>z</code></td><td>The z statistic of the two-proportion test.</td></tr><tr><td><code>p_value</code></td><td>The two-sided p-value: how likely a difference at least this large would be if both groups had the same rate.</td></tr><tr><td><code>confidence_interval</code></td><td><code>[low, high]</code>, the interval of <code>difference</code> at the confidence level.</td></tr><tr><td><code>significant</code></td><td><code>true</code> when <code>p_value</code> is below <code>1 - confidence</code>.</td></tr></tbody></table>\n<p>The test is the two-proportion z-test. The p-value uses the pooled rate of both groups, as the hypothesis of no difference asks; the confidence interval uses each group's own rate (the Wald interval). The confidence level is 0.95 unless <code>options</code> says otherwise: <code>{ confidence: 0.99 }</code>. It changes the interval and the threshold of <code>significant</code>, not the p-value.</p>\n<p>When neither group has a success, or both succeed every time, nothing varies: <code>z</code> and <code>p_value</code> are <code>null</code>, the interval is <code>[0.0, 0.0]</code> and <code>significant</code> is <code>false</code>.</p>",
+ "notes_html": "<ul><li>Any of the four counts <code>null</code> gives <code>null</code>.</li><li>The counts are whole numbers of at least 0: <code>1.5</code>, <code>-1</code> or <code>\"1\"</code> fail with <code>PROPORTION_TEST: successes_a is a whole number &gt;= 0</code> (with the name of the argument). <code>4.0</code> is accepted.</li><li>A group with no trial fails with <code>PROPORTION_TEST: each group needs at least one trial</code>; more successes than trials with <code>PROPORTION_TEST: a group cannot have more successes than trials</code>.</li><li><code>options</code> is an object with one key, <code>confidence</code>, a number strictly between 0 and 1. Another key fails with <code>PROPORTION_TEST: unknown option 'level' (known: confidence)</code>; a level of 0 or 1 with <code>PROPORTION_TEST: option 'confidence' is a number between 0 and 1, such as 0.95</code>; options that are not an object with <code>PROPORTION_TEST: the options are an object, such as { confidence: 0.99 }</code>. A <code>null</code> level is 0.95.</li><li>The z-test assumes counts large enough for the normal law to hold, roughly five successes and five failures in each group. On small counts the Wald interval can reach past the possible differences: <code>PROPORTION_TEST(1, 4, 1, 2)</code> gives an interval from <code>-0.56</code> to <code>1.06</code>.</li><li>The p-value is two-sided: it does not care whether <code>b</code> beats <code>a</code> or the reverse. Read the sign of <code>difference</code> for the direction.</li><li>Checking the p-value again and again while an experiment runs, and stopping at the first <code>significant</code>, finds differences that are not there more often than the confidence level says. Fix the number of trials first.</li></ul>",
+ "examples": [
+  {
+   "title": "Did the new checkout convert better",
+   "text_html": "<p>200 of 2000 visitors bought with the old checkout, 260 of 2000 with the new one: a 30 % lift, unlikely to be chance.</p>",
+   "query": "RETURN PROPORTION_TEST(200, 2000, 260, 2000)",
+   "bind": [],
+   "result": "{\n  \"confidence_interval\": [0.010249047029535788, 0.04975095297046421],\n  \"difference\": 0.03,\n  \"lift\": 0.30000000000000004,\n  \"p_value\": 0.0029420930704592823,\n  \"rate_a\": 0.1,\n  \"rate_b\": 0.13,\n  \"significant\": true,\n  \"z\": 2.973724282623409\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "At 99 % confidence",
+   "text_html": "<p>The interval widens; the p-value stays the same, still below 0.01.</p>",
+   "query": "LET r = PROPORTION_TEST(200, 2000, 260, 2000, { confidence: 0.99 })\nRETURN { p_value: ROUND(r.p_value, 4), interval: [ROUND(r.confidence_interval[0], 4), ROUND(r.confidence_interval[1], 4)], significant: r.significant }",
+   "bind": [],
+   "result": "{\"interval\": [0.004, 0.056], \"p_value\": 0.0029, \"significant\": true}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Counts taken from a collection",
+   "text_html": "<p>A <code>COLLECT</code> counts the trials and the successes of each group, here the orders of two stores and those that are paid. Three orders against four are far too few to tell the two rates apart.</p>",
+   "query": "LET stores = (\n  FOR o IN orders\n    FILTER o.store IN [\"paris\", \"berlin\"]\n    COLLECT store = o.store\n    AGGREGATE orders = COUNT(), paid = SUM(o.status == \"paid\" ? 1 : 0)\n    SORT store\n    RETURN { store, orders, paid }\n)\nLET paris = stores[1]\nLET berlin = stores[0]\nLET r = PROPORTION_TEST(paris.paid, paris.orders, berlin.paid, berlin.orders)\nRETURN { paris: ROUND(r.rate_a, 3), berlin: r.rate_b, p_value: ROUND(r.p_value, 3), significant: r.significant }",
+   "bind": [],
+   "result": "{\"berlin\": 0.75, \"p_value\": 0.809, \"paris\": 0.667, \"significant\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "No success in either group",
+   "text_html": "<p>Nothing varies, so there is no z and no p-value.</p>",
+   "query": "LET r = PROPORTION_TEST(0, 50, 0, 50)\nRETURN { z: r.z, p_value: r.p_value, lift: r.lift, significant: r.significant }",
+   "bind": [],
+   "result": "{\"lift\": null, \"p_value\": null, \"significant\": false, \"z\": null}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "More successes than trials",
+   "text_html": "",
+   "query": "RETURN PROPORTION_TEST(30, 20, 1, 2)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: PROPORTION_TEST: a group cannot have more successes than trials",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "T_TEST",
+   "href": "/docs/sdbql/functions/t_test",
+   "summary": "Tests whether the means of two arrays of numbers differ more than chance would make them, by Welch's t-test.",
+   "summary_html": "Tests whether the means of two arrays of numbers differ more than chance would make them, by Welch's t-test."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "STDDEV",
+   "href": "/docs/sdbql/functions/stddev",
+   "summary": "Returns the population standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population standard deviation of the numbers of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "PRODUCT",
+  "href": "/docs/sdbql/functions/product"
+ },
+ "next": {
+  "name": "REGR_INTERCEPT",
+  "href": "/docs/sdbql/functions/regr_intercept"
+ }
+}

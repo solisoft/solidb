@@ -1,0 +1,108 @@
+name = "DEC_MUL"
+category = "decimal"
+signature = "DEC_MUL(a, b, …)"
+summary = "Multiplies two or more decimals written as text, exactly, and returns the product as text."
+since = "3.2.0"
+see_also = ["DEC_DIV", "DEC_ROUND", "DEC_ADD", "DEC_SPLIT", "PRODUCT"]
+
+description = '''
+Returns the exact product of its arguments, as text. A decimal is written as text (`"19.90"`) or as an integer: a quantity can be passed as it is, a rate is written `"0.2"`, not `0.2`.
+
+The digits after the point add up: `"19.90"` times `"0.2"` has two digits plus one, `"3.980"`. Nothing is rounded, so a price times a rate usually has more decimals than the currency. Bring it back with [[DEC_ROUND]], which also lets you choose how a half cent is rounded.
+
+Use it for a line total (price times quantity), a tax, a discount, a conversion. The operator `*` does the same on floats: `8.9 * 7` is `62.300000000000004`.
+'''
+
+notes = '''
+- A `null` argument makes the result `null`. The operator `*` reads `null` as `0` instead: `2 * null` is `0`.
+- A float is refused: `DEC_MUL("12.9", 0.2)` fails. Write the rate as text. For a price stored as a float, `TO_STRING(doc.price)` gives its shortest decimal form. [[DEC_ADD]] lists the spellings read as a decimal.
+- A product equal to zero is `"0"`, whatever the scale of its operands: `DEC_MUL("0.00", "19.90")` is `"0"`, not `"0.0000"`.
+- A decimal holds 28 significant digits. A product whose whole part is too large for that fails with `the result needs more than 28 significant digits`.
+- A product with more than 28 digits after the point is rounded to 28, half to even, without an error: `DEC_MUL("0.000000000000015", "0.00000000000001")` is `"0.0000000000000000000000000002"`. Round intermediate results with [[DEC_ROUND]] before the digits pile up.
+- To cut an amount into shares that add up to it, do not multiply by a ratio: use [[DEC_SPLIT]], which places the cents left over.
+'''
+
+[[params]]
+name = "a"
+type = "string | number"
+desc = "The first decimal: text such as `\"19.90\"`, or an integer."
+
+[[params]]
+name = "b"
+type = "string | number"
+desc = "The decimal to multiply by. Any number of further decimals may follow."
+
+[returns]
+type = "string | null"
+desc = "The product, as text. `null` when an argument is `null`."
+
+[[examples]]
+title = "Price times quantity, price times rate"
+text = "An integer adds no decimals; a rate adds its own."
+query = '''
+RETURN [DEC_MUL("19.90", 3), DEC_MUL("19.90", "0.2"), DEC_MUL("1.10", "1.10")]
+'''
+result = '''
+["59.70", "3.980", "1.2100"]
+'''
+
+[[examples]]
+title = "An invoice to the cent"
+text = "Three items at 19.90, then 20 % of tax rounded to cents, then the total."
+query = '''
+LET net = DEC_MUL("19.90", 3)
+LET tax = DEC_ROUND(DEC_MUL(net, "0.20"), 2)
+RETURN { net, tax, total: DEC_ADD(net, tax) }
+'''
+result = '''
+{"net": "59.70", "tax": "11.94", "total": "71.64"}
+'''
+
+[[examples]]
+title = "The value of the stock, from prices stored as floats"
+text = "`price` is a float in `books`. `TO_STRING` gives the decimal that was typed, and the product is exact where `*` drifts."
+query = '''
+FOR b IN books
+  FILTER b.stock > 0
+  SORT b.title
+  LIMIT 3
+  RETURN {
+    title: b.title,
+    price: b.price,
+    stock: b.stock,
+    as_float: b.price * b.stock,
+    exact: DEC_ROUND(DEC_MUL(TO_STRING(b.price), b.stock), 2)
+  }
+'''
+result = '''
+[
+  {
+    "as_float": 62.300000000000004,
+    "exact": "62.30",
+    "price": 8.9,
+    "stock": 7,
+    "title": "A Wizard of Earthsea"
+  },
+  {
+    "as_float": 59.5,
+    "exact": "59.50",
+    "price": 11.9,
+    "stock": 5,
+    "title": "Cosmos"
+  },
+  {
+    "as_float": 180.6,
+    "exact": "180.60",
+    "price": 12.9,
+    "stock": 14,
+    "title": "Dune"
+  }
+]
+'''
+
+[[examples]]
+title = "A rate written as a float"
+query = '''
+RETURN DEC_MUL("12.90", 0.2)
+'''
+error = "Query execution error: DEC_MUL: 0.2 is a float, which holds no exact decimal; pass decimals as text (\"19.90\"), or TO_STRING(0.2) to take the float's shortest form"

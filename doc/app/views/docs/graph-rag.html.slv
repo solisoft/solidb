@@ -297,7 +297,7 @@ RETURN RERANK("hnsw index tuning", hits, { field: "doc.content", limit: 5 })</co
           <li>Empty seed retrieval returns <code>[]</code> — not an error.</li>
           <li>Edge collections are auto-indexed (see <a href="#auto-index">above</a>), so expansion is indexed out of the box.</li>
           <li>A <a href="#global">community build</a> is a point-in-time snapshot tagged by <code>run_id</code>; re-run the build to refresh it after the graph changes.</li>
-          <li>For seed retrieval details, see <a href="/docs/vector-search">Vector Search</a> and <a href="/docs/hybrid-search">Hybrid Search</a>; for raw traversal, see <a href="/docs/sdbql-graphs">Graph Queries</a>.</li>
+          <li>For seed retrieval details, see <a href="/docs/vector-search">Vector Search</a> and <a href="/docs/hybrid-search">Hybrid Search</a>; for raw traversal, see <a href="/docs/sdbql/traversals">Graph Queries</a>.</li>
         </ul>
       </div>
     </section>

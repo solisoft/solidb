@@ -1,0 +1,134 @@
+{
+ "name": "FILL",
+ "slug": "fill",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant.",
+ "summary_html": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant.",
+ "signatures": [
+  {
+   "text": "FILL(series, mode)",
+   "html": "<span class=\"sg-fn\">FILL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"mode\">mode</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers, <code>null</code>s, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and a value in <code>v</code> or <code>value</code>."
+  },
+  {
+   "name": "mode",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "<code>\"prev\"</code>, <code>\"next\"</code>, <code>\"interp\"</code> (or their other names in the table above), or a number to fill with."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "<code>[{ t, v }, …]</code>, as many as the items of <code>series</code>, in the same order, every <code>v</code> a float."
+ },
+ "description_html": "<p>Returns the series as <code>{ t, v }</code> objects, one per item and in the same order, with a value wherever there was none. A point has no value when it is <code>null</code>, an object whose <code>v</code> (or <code>value</code>) is <code>null</code> or missing, or anything that is not a number.</p>\n<p><code>mode</code> says what goes in the gap:</p>\n<table><thead><tr><th>Mode</th><th>Fills a gap with</th></tr></thead><tbody><tr><td><code>\"prev\"</code> or <code>\"locf\"</code></td><td>the last value before it (last observation carried forward)</td></tr><tr><td><code>\"next\"</code> or <code>\"nocb\"</code></td><td>the first value after it (next observation carried backward)</td></tr><tr><td><code>\"interp\"</code> or <code>\"linear\"</code></td><td>the straight line between the values on each side, by time</td></tr><tr><td>a number</td><td>that number</td></tr></tbody></table>\n<p><code>\"interp\"</code> weighs by time, not by position: a gap one minute after a reading and three minutes before the next gets a quarter of the way. Times come from <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds); a bare number's time is its position.</p>\n<p><code>FILL</code> fills values; it does not add the points that are missing altogether. A series with no row at all for 11:00 stays without one: build the full timeline first (one point per bucket, <code>null</code> where nothing was measured), then fill it.</p>",
+ "notes_html": "<ul><li>A gap at the start has nothing before it: <code>\"prev\"</code> puts <code>0</code> there. A gap at the end has nothing after it: <code>\"next\"</code> puts <code>0</code> there. <code>\"interp\"</code> uses the one neighbour it has, and <code>0</code> when the series has no value at all.</li><li>Every <code>v</code> of the result is a float (<code>10.0</code>), and every point gets a <code>t</code>, its position when it had none.</li><li>The items keep their order: <code>FILL</code> does not sort by time. Sort the series first, or interpolation reads the wrong neighbours.</li><li>Other fields of an object are dropped: the result holds <code>t</code> and <code>v</code> only.</li><li>An unknown mode fails with <code>FILL: unknown mode 'avg' (prev, next, interp, or a number)</code>. A <code>mode</code> that is neither text nor a number (<code>null</code>, <code>true</code>) fills with <code>0</code>.</li><li><code>FILL(null, …)</code> and any first argument that is not an array fail with <code>FILL: series must be an array</code>.</li><li>To replace one <code>null</code> by a fallback without reading the neighbours, <a class=\"ref\" href=\"/docs/sdbql/functions/coalesce\"><code>COALESCE</code></a> or <code>??</code> is enough.</li></ul>",
+ "examples": [
+  {
+   "title": "The four ways to fill a gap",
+   "text_html": "",
+   "query": "LET s = [10, null, null, 40]\nRETURN {\n  prev: FILL(s, \"prev\")[*].v,\n  next: FILL(s, \"next\")[*].v,\n  interp: FILL(s, \"interp\")[*].v,\n  constant: FILL(s, -1)[*].v\n}",
+   "bind": [],
+   "result": "{\n  \"constant\": [10.0, -1.0, -1.0, 40.0],\n  \"interp\": [10.0, 20.0, 30.0, 40.0],\n  \"next\": [10.0, 40.0, 40.0, 40.0],\n  \"prev\": [10.0, 10.0, 10.0, 40.0]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The missing reading of the Lyon store",
+   "text_html": "<p>Lyon has no count at 11:00. Interpolated between 18 at 10:00 and 31 at 12:00, it is 24.5.</p>",
+   "query": "LET series = (\n  FOR f IN footfall\n    FILTER f.store == \"lyon\"\n    SORT f.ts\n    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors }\n)\nFOR p IN FILL(series, \"interp\")\n  RETURN { hour: DATE_FORMAT(p.t, \"%H:%M\"), visitors: p.v }",
+   "bind": [],
+   "result": "[\n  {\"hour\": \"09:00\", \"visitors\": 12.0},\n  {\"hour\": \"10:00\", \"visitors\": 18.0},\n  {\"hour\": \"11:00\", \"visitors\": 24.5},\n  {\"hour\": \"12:00\", \"visitors\": 31.0},\n  {\"hour\": \"13:00\", \"visitors\": 27.0},\n  {\"hour\": \"14:00\", \"visitors\": 22.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Interpolation follows the time, not the position",
+   "text_html": "<p>The gap is one second after the reading of 0 and three seconds before the reading of 8.</p>",
+   "query": "RETURN FILL([{ t: 0, v: 0 }, { t: 1000, v: null }, { t: 4000, v: 8 }], \"interp\")",
+   "bind": [],
+   "result": "[{\"t\": 0, \"v\": 0.0}, {\"t\": 1000, \"v\": 2.0}, {\"t\": 4000, \"v\": 8.0}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A gap at the start",
+   "text_html": "<p>With nothing before it, <code>\"prev\"</code> fills the first point with 0, not <code>null</code>.</p>",
+   "query": "RETURN FILL([null, 5, null], \"prev\")[*].v",
+   "bind": [],
+   "result": "[0.0, 5.0, 5.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An unknown mode",
+   "text_html": "",
+   "query": "RETURN FILL([1, null, 3], \"avg\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FILL: unknown mode 'avg' (prev, next, interp, or a number)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RESAMPLE",
+   "href": "/docs/sdbql/functions/resample",
+   "summary": "Downsamples a series into fixed intervals, with the last value and the average of each interval.",
+   "summary_html": "Downsamples a series into fixed intervals, with the last value and the average of each interval."
+  },
+  {
+   "name": "MOVING_AVG",
+   "href": "/docs/sdbql/functions/moving_avg",
+   "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+   "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  },
+  {
+   "name": "DELTA",
+   "href": "/docs/sdbql/functions/delta",
+   "summary": "Returns the change between each point of a series and the one before it.",
+   "summary_html": "Returns the change between each point of a series and the one before it."
+  }
+ ],
+ "prev": {
+  "name": "EMA",
+  "href": "/docs/sdbql/functions/ema"
+ },
+ "next": {
+  "name": "FORECAST_LINEAR",
+  "href": "/docs/sdbql/functions/forecast_linear"
+ }
+}

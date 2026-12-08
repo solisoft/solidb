@@ -1,0 +1,149 @@
+{
+ "name": "SAFE_DIV",
+ "slug": "safe_div",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Divides a by b, and returns fallback when b is zero or either side is not a number.",
+ "summary_html": "Divides <code>a</code> by <code>b</code>, and returns <code>fallback</code> when <code>b</code> is zero or either side is not a number.",
+ "signatures": [
+  {
+   "text": "SAFE_DIV(a, b, fallback?)",
+   "html": "<span class=\"sg-fn\">SAFE_DIV</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"fallback\">fallback</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The dividend."
+  },
+  {
+   "name": "b",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The divisor."
+  },
+  {
+   "name": "fallback",
+   "type": "any",
+   "optional": true,
+   "default": "null",
+   "desc_html": "What to return when the division cannot be done."
+  }
+ ],
+ "returns": {
+  "type": "number | any",
+  "desc_html": "The quotient, or <code>fallback</code> (<code>null</code> by default) when <code>b</code> is <code>0</code> or <code>a</code> or <code>b</code> is not a number."
+ },
+ "description_html": "<p>Returns <code>a / b</code>. When <code>b</code> is <code>0</code>, or when <code>a</code> or <code>b</code> is anything other than a number, it returns <code>fallback</code> instead, which is <code>null</code> unless you give one.</p>\n<p>The <code>/</code> operator also answers <code>null</code> for a zero divisor, but it converts its operands first: <code>null / 5</code> is <code>0</code> and <code>\"6\" / 3</code> is <code>2</code>. <code>SAFE_DIV</code> converts nothing, so a missing measurement stays unknown instead of turning into a zero that looks like data.</p>\n<p>Reach for it in rates, ratios and averages whose divisor can be zero: a conversion rate without visits, an average basket without orders. The fallback replaces the <code>b == 0 ? 0 : a / b</code> these would otherwise need.</p>",
+ "notes_html": "<ul><li>The quotient has the type <code>/</code> gives it: an integer when two integers divide exactly (<code>SAFE_DIV(6, 3)</code> is <code>2</code>), a float otherwise (<code>SAFE_DIV(7, 2)</code> is <code>3.5</code>).</li><li><code>fallback</code> may be of any type and comes back as it is: <code>0</code>, <code>\"n/a\"</code>, an object.</li><li>Text, booleans, arrays and objects are \"not a number\": no error, the fallback.</li><li>A quotient too large for a float also gives the fallback: <code>SAFE_DIV(1e308, 1e-308)</code> is <code>null</code>.</li><li>Only the number of arguments can fail the query: <code>SAFE_DIV requires 2-3 arguments: a, b, [fallback]</code>.</li><li>The division is a floating-point one. For money kept as decimal text, use <a class=\"ref\" href=\"/docs/sdbql/functions/dec_div\"><code>DEC_DIV</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "A division, a zero divisor, and a fallback",
+   "text_html": "",
+   "query": "RETURN [SAFE_DIV(1, 4), SAFE_DIV(1, 0), SAFE_DIV(1, 0, 0)]",
+   "bind": [],
+   "result": "[0.25, null, 0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The average paid basket per store, 0 where nothing was paid",
+   "text_html": "<p>Madrid has one order and it is still pending: zero paid orders to divide by.</p>",
+   "query": "FOR o IN orders\n  COLLECT store = o.store\n  AGGREGATE revenue = SUM(o.status == \"paid\" ? o.total : 0), paid = SUM(o.status == \"paid\" ? 1 : 0)\n  RETURN { store, paid, average: ROUND(SAFE_DIV(revenue, paid, 0), 2) }",
+   "bind": [],
+   "result": "[\n  {\"average\": 15.8, \"paid\": 3, \"store\": \"berlin\"},\n  {\"average\": 32.3, \"paid\": 1, \"store\": \"lyon\"},\n  {\"average\": 0.0, \"paid\": 0, \"store\": \"madrid\"},\n  {\"average\": 23.85, \"paid\": 2, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A missing reading stays missing",
+   "text_html": "<p>Visitors per member of staff in Lyon, two on the floor. The 11:00 count is <code>null</code>: the <code>/</code> operator reads it as <code>0</code>, <code>SAFE_DIV</code> answers <code>null</code>.</p>",
+   "query": "FOR f IN footfall\n  FILTER f.store == \"lyon\"\n  SORT f.ts\n  LIMIT 4\n  RETURN {\n    hour: SUBSTRING(f.ts, 11, 5),\n    visitors: f.visitors,\n    slash: f.visitors / 2,\n    safe_div: SAFE_DIV(f.visitors, 2)\n  }",
+   "bind": [],
+   "result": "[\n  {\"hour\": \"09:00\", \"safe_div\": 6, \"slash\": 6, \"visitors\": 12},\n  {\"hour\": \"10:00\", \"safe_div\": 9, \"slash\": 9, \"visitors\": 18},\n  {\"hour\": \"11:00\", \"safe_div\": null, \"slash\": 0, \"visitors\": null},\n  {\"hour\": \"12:00\", \"safe_div\": 15.5, \"slash\": 15.5, \"visitors\": 31}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "Integer or float",
+   "text_html": "",
+   "query": "RETURN [SAFE_DIV(6, 3), SAFE_DIV(7, 2), SAFE_DIV(6.0, 3)]",
+   "bind": [],
+   "result": "[2, 3.5, 2.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text is not converted",
+   "text_html": "",
+   "query": "RETURN { slash: \"6\" / 3, safe_div: SAFE_DIV(\"6\", 3), with_fallback: SAFE_DIV(\"6\", 3, \"n/a\") }",
+   "bind": [],
+   "result": "{\"safe_div\": null, \"slash\": 2, \"with_fallback\": \"n/a\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MOD",
+   "href": "/docs/sdbql/functions/mod",
+   "summary": "Returns the remainder of dividing one number by another, as a float.",
+   "summary_html": "Returns the remainder of dividing one number by another, as a float."
+  },
+  {
+   "name": "DEC_DIV",
+   "href": "/docs/sdbql/functions/dec_div",
+   "summary": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals.",
+   "summary_html": "Divides one decimal written as text by another and returns the quotient as text, rounded to a number of decimals."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  },
+  {
+   "name": "NULLIF",
+   "href": "/docs/sdbql/functions/nullif",
+   "summary": "Returns null when the value equals sentinel, and the value otherwise.",
+   "summary_html": "Returns null when the value equals <code>sentinel</code>, and the value otherwise."
+  },
+  {
+   "name": "ROUND",
+   "href": "/docs/sdbql/functions/round",
+   "summary": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode.",
+   "summary_html": "Rounds a number to the nearest whole number or to a number of decimals, with an optional rounding mode."
+  }
+ ],
+ "prev": {
+  "name": "ROUND",
+  "href": "/docs/sdbql/functions/round"
+ },
+ "next": {
+  "name": "SIGN",
+  "href": "/docs/sdbql/functions/sign"
+ }
+}

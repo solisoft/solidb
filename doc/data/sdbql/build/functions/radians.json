@@ -1,0 +1,124 @@
+{
+ "name": "RADIANS",
+ "slug": "radians",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Converts an angle from degrees to radians.",
+ "summary_html": "Converts an angle from degrees to radians.",
+ "signatures": [
+  {
+   "text": "RADIANS(degrees)",
+   "html": "<span class=\"sg-fn\">RADIANS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"degrees\">degrees</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "RAD"
+ ],
+ "params": [
+  {
+   "name": "degrees",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An angle in degrees."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The angle in radians, as a float. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns <code>degrees</code> multiplied by π / 180, as a float: <code>RADIANS(180)</code> is the same value as <code>PI()</code>.</p>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/sin\"><code>SIN</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/cos\"><code>COS</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/tan\"><code>TAN</code></a> read their argument in radians and cannot tell that a number was meant as degrees. Latitudes, longitudes, bearings and most angles kept in documents are in degrees: convert them on the way in.</p>",
+ "notes_html": "<ul><li>The result is not brought back into a turn: <code>RADIANS(540)</code> is <code>9.42477796076938</code>, three times π.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>RADIANS: argument must be a number</code>.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a> and the <code>GEO_</code> functions take coordinates in degrees: no conversion is needed for them.</li></ul>",
+ "examples": [
+  {
+   "title": "Half a turn, a quarter turn, one degree",
+   "text_html": "",
+   "query": "RETURN [RADIANS(180), RADIANS(90), RADIANS(1)]",
+   "bind": [],
+   "result": "[3.141592653589793, 1.5707963267948966, 0.017453292519943295]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The sine of 30 degrees",
+   "text_html": "<p>Without the conversion, 30 is read as 30 radians.</p>",
+   "query": "RETURN [SIN(30), SIN(RADIANS(30))]",
+   "bind": [],
+   "result": "[-0.9880316240928618, 0.49999999999999994]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The stores' coordinates in radians",
+   "text_html": "<p>The first step of any formula on the sphere.</p>",
+   "query": "FOR s IN stores\n  SORT s._key\n  RETURN {\n    store: s._key,\n    lat: ROUND(RADIANS(s.location.lat), 4),\n    lon: ROUND(RADIANS(s.location.lon), 4)\n  }",
+   "bind": [],
+   "result": "[\n  {\"lat\": 0.9167, \"lon\": 0.234, \"store\": \"berlin\"},\n  {\"lat\": 0.7986, \"lon\": 0.0843, \"store\": \"lyon\"},\n  {\"lat\": 0.7054, \"lon\": -0.0646, \"store\": \"madrid\"},\n  {\"lat\": 0.8528, \"lon\": 0.0412, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A null fails the query",
+   "text_html": "",
+   "query": "RETURN RADIANS(null)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: RADIANS: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DEGREES",
+   "href": "/docs/sdbql/functions/degrees",
+   "summary": "Converts an angle from radians to degrees.",
+   "summary_html": "Converts an angle from radians to degrees."
+  },
+  {
+   "name": "PI",
+   "href": "/docs/sdbql/functions/pi",
+   "summary": "Returns the constant π, 3.141592653589793.",
+   "summary_html": "Returns the constant π, 3.141592653589793."
+  },
+  {
+   "name": "SIN",
+   "href": "/docs/sdbql/functions/sin",
+   "summary": "Returns the sine of an angle given in radians.",
+   "summary_html": "Returns the sine of an angle given in radians."
+  },
+  {
+   "name": "COS",
+   "href": "/docs/sdbql/functions/cos",
+   "summary": "Returns the cosine of an angle given in radians.",
+   "summary_html": "Returns the cosine of an angle given in radians."
+  },
+  {
+   "name": "TAN",
+   "href": "/docs/sdbql/functions/tan",
+   "summary": "Returns the tangent of an angle given in radians.",
+   "summary_html": "Returns the tangent of an angle given in radians."
+  }
+ ],
+ "prev": {
+  "name": "POW",
+  "href": "/docs/sdbql/functions/pow"
+ },
+ "next": {
+  "name": "RANDOM",
+  "href": "/docs/sdbql/functions/random"
+ }
+}

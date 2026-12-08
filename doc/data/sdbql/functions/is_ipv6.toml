@@ -1,0 +1,101 @@
+name = "IS_IPV6"
+category = "validation"
+signature = "IS_IPV6(value)"
+summary = "Tells whether a value is text holding one IPv6 address."
+since = "3.3.0"
+see_also = ["IS_IP", "IS_IPV4", "CIDR_CONTAINS"]
+
+description = '''
+Returns `true` when `value` is a string holding one IPv6 address, and `false` for everything else. The address may be written in full (`2001:0db8:0000:0000:0000:0000:0000:0001`), shortened with `::` (`2001:db8::1`, `::1`, `::`), in upper or lower case, or with an IPv4 tail (`::ffff:10.0.0.1`).
+
+Only the syntax is checked, not whether the address is assigned or reachable. It gives the same answer as `IS_IP(value, 6)`. To accept both families, use [[IS_IP]]; to ask whether an address is in a network such as `2001:db8::/32`, use [[CIDR_CONTAINS]].
+'''
+
+notes = '''
+- `null`, a number, a boolean, an array or an object gives `false`, never an error.
+- An IPv4 address is `false`. Its IPv4-mapped form, `::ffff:10.0.0.1`, is an IPv6 address and gives `true`.
+- The text is tested as it stands. Brackets (`[::1]`, as in a URL), a zone (`fe80::1%eth0`), a prefix length (`2001:db8::/32`) and spaces around the text give `false`.
+- It takes exactly one argument: `IS_IPV6("::1", 6)` fails with `IS_IPV6 requires 1 argument`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be an address."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is a string holding one IPv6 address, `false` otherwise. Never `null`."
+
+[[examples]]
+title = "Check one address"
+query = '''
+RETURN IS_IPV6("2001:db8::1")
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "The spellings it accepts"
+query = '''
+RETURN {
+  full: IS_IPV6("2001:0db8:0000:0000:0000:0000:0000:0001"),
+  loopback: IS_IPV6("::1"),
+  unspecified: IS_IPV6("::"),
+  upper_case: IS_IPV6("2001:DB8::1"),
+  ipv4_mapped: IS_IPV6("::ffff:10.0.0.1")
+}
+'''
+result = '''
+{
+  "full": true,
+  "ipv4_mapped": true,
+  "loopback": true,
+  "unspecified": true,
+  "upper_case": true
+}
+'''
+
+[[examples]]
+title = "What it refuses"
+query = '''
+RETURN {
+  ipv4: IS_IPV6("10.0.0.1"),
+  brackets: IS_IPV6("[::1]"),
+  zone: IS_IPV6("fe80::1%eth0"),
+  network: IS_IPV6("2001:db8::/32"),
+  seven_groups: IS_IPV6("1:2:3:4:5:6:7"),
+  missing: IS_IPV6(null)
+}
+'''
+result = '''
+{
+  "brackets": false,
+  "ipv4": false,
+  "missing": false,
+  "network": false,
+  "seven_groups": false,
+  "zone": false
+}
+'''
+
+[[examples]]
+title = "Share of requests that came over IPv6"
+text = "The log is written in the query; a collection works the same way."
+query = '''
+LET log = [
+  { ip: "10.1.2.3", path: "/books" },
+  { ip: "2001:db8::1", path: "/books/dune" },
+  { ip: "2001:db8:1::5", path: "/cart" },
+  { ip: "203.0.113.9", path: "/cart" }
+]
+FOR l IN log
+  COLLECT AGGREGATE requests = COUNT(), over_ipv6 = COUNT_IF(IS_IPV6(l.ip))
+  RETURN { requests, over_ipv6 }
+'''
+result = '''
+[
+  {"over_ipv6": 2, "requests": 4}
+]
+'''

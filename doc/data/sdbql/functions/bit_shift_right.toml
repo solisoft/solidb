@@ -1,0 +1,91 @@
+name = "BIT_SHIFT_RIGHT"
+category = "numeric"
+signature = "BIT_SHIFT_RIGHT(value, shift)"
+summary = "Moves the bits of an integer to the right, which divides it by a power of two and rounds down."
+since = "1.0.0"
+see_also = ["BIT_SHIFT_LEFT", "BIT_AND", "FLOOR", "MOD"]
+
+description = '''
+Returns `value` with its bits moved `shift` places toward the low end; the bits that fall off the right are lost. That is `value` divided by 2 to the power `shift`, rounded down to a whole number: `BIT_SHIFT_RIGHT(256, 4)` is `16`, `BIT_SHIFT_RIGHT(7, 1)` is `3`.
+
+The shift keeps the sign. A negative number stays negative and is rounded toward minus infinity, not toward zero: `BIT_SHIFT_RIGHT(-7, 1)` is `-4`.
+
+Use it with [[BIT_AND]] to read one bit of a mask (`BIT_AND(BIT_SHIFT_RIGHT(perms, n), 1)`), or to take apart numbers that were packed into one integer with [[BIT_SHIFT_LEFT]].
+'''
+
+notes = '''
+- `null` for either argument gives `null`.
+- `shift` is brought into the range 0 to 63 instead of being refused: a negative shift moves nothing, and `64` or more shifts by 63, which leaves `0` for a positive number and `-1` for a negative one.
+- A fraction or text fails the query: `BIT_SHIFT_RIGHT: arguments must be integers`. A float with no fractional part is read as the integer.
+- The result is an integer, where `value / 2` may be a float: `7 / 2` is `3.5`.
+'''
+
+[[params]]
+name = "value"
+type = "number"
+desc = "The integer whose bits are moved."
+
+[[params]]
+name = "shift"
+type = "number"
+desc = "How many places to move them, an integer from 0 to 63."
+
+[returns]
+type = "number | null"
+desc = "The shifted integer. `null` when `value` or `shift` is `null`."
+
+[[examples]]
+title = "Shift by four places"
+text = "The same as dividing by 16."
+query = '''
+RETURN BIT_SHIFT_RIGHT(256, 4)
+'''
+result = '''
+16
+'''
+
+[[examples]]
+title = "Unpack two numbers stored in one integer"
+text = "`196612` holds a version number: the major number above bit 16, the minor number in the low 16 bits."
+query = '''
+LET packed = 196612
+RETURN { major: BIT_SHIFT_RIGHT(packed, 16), minor: BIT_AND(packed, 65535) }
+'''
+result = '''
+{"major": 3, "minor": 4}
+'''
+
+[[examples]]
+title = "Read a mask bit by bit"
+text = "13 is 1101 in binary: bits 0, 2 and 3 are set."
+query = '''
+LET perms = 13
+FOR i IN 0..3
+  RETURN { bit: i, set: BIT_AND(BIT_SHIFT_RIGHT(perms, i), 1) == 1 }
+'''
+result = '''
+[
+  {"bit": 0, "set": true},
+  {"bit": 1, "set": false},
+  {"bit": 2, "set": true},
+  {"bit": 3, "set": true}
+]
+'''
+
+[[examples]]
+title = "A negative number keeps its sign and rounds down"
+query = '''
+RETURN { shifted: BIT_SHIFT_RIGHT(-7, 1), divided: -7 / 2, positive: BIT_SHIFT_RIGHT(7, 1) }
+'''
+result = '''
+{"divided": -3.5, "positive": 3, "shifted": -4}
+'''
+
+[[examples]]
+title = "A shift that is too large, a negative shift, and null"
+query = '''
+RETURN [BIT_SHIFT_RIGHT(16, 100), BIT_SHIFT_RIGHT(-16, 100), BIT_SHIFT_RIGHT(16, -3), BIT_SHIFT_RIGHT(null, 2)]
+'''
+result = '''
+[0, -1, 16, null]
+'''

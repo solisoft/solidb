@@ -1,0 +1,140 @@
+{
+ "name": "SORT_BY",
+ "slug": "sort_by",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the elements of an array sorted by a key computed for each of them.",
+ "summary_html": "Returns the elements of an array sorted by a key computed for each of them.",
+ "signatures": [
+  {
+   "text": "SORT_BY(array, key)",
+   "html": "<span class=\"sg-fn\">SORT_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to sort. It is not modified."
+  },
+  {
+   "name": "key",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of one element that returns the value to sort on, written <code>x -&gt; expression</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The elements of <code>array</code>, ordered by their key from smallest to largest."
+ },
+ "description_html": "<p>Calls <code>key</code> on each element of <code>array</code> and returns the elements ordered by the result, smallest first. Elements with equal keys keep the order they had. The key is a lambda of one parameter, <code>x -&gt; expression</code>: see <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p>This is the function, not the clause. The <a href=\"/docs/sdbql/sort\">SORT</a> clause orders the <em>rows</em> of a query, takes <code>DESC</code> and can read an index. <code>SORT_BY(…)</code> orders an array inside one row: the lines of an order, the tags of a book, a list built earlier in the query.</p>\n<p>The order is always ascending. For the largest first, negate a numeric key (<code>x -&gt; -x.price</code>) or wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/reverse\"><code>REVERSE</code></a>. To sort plain values by themselves, <a class=\"ref\" href=\"/docs/sdbql/functions/sorted\"><code>SORTED</code></a> needs no lambda. For the first few elements only, <a class=\"ref\" href=\"/docs/sdbql/functions/top_k\"><code>TOP_K</code></a> does less work than sorting everything.</p>",
+ "notes_html": "<ul><li>Keys of different types are ordered by type first: <code>null</code>, booleans, numbers, text, arrays, objects. A missing attribute reads as <code>null</code>, so those elements come first.</li><li>Text is compared character by character: upper case before lower case, accented letters after <code>z</code>. Sort on <code>LOWER(x.name)</code> to ignore case.</li><li>An array as key sorts on several values at once: <code>x -&gt; [x.role, x.name]</code> orders by role, then by name within a role.</li><li>There is no argument for the direction: <code>SORT_BY(arr, x -&gt; x, \"desc\")</code> still sorts ascending. <a class=\"ref\" href=\"/docs/sdbql/functions/reverse\"><code>REVERSE</code></a> turns the whole result around, the order of equal keys included.</li><li>The key is a lambda and nothing else. A path as text, which <a class=\"ref\" href=\"/docs/sdbql/functions/min_by\"><code>MIN_BY</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/key_by\"><code>KEY_BY</code></a> accept, fails here with <code>Unknown function: SORT_BY</code>.</li><li><code>array</code> must be an array. <code>null</code> fails with <code>SORT_BY expects an array as first argument, got Null</code>: write <code>SORT_BY(doc.items ?? [], …)</code> for an attribute that may be missing.</li></ul>",
+ "examples": [
+  {
+   "title": "Sort words by their length",
+   "text_html": "",
+   "query": "RETURN SORT_BY([\"pear\", \"fig\", \"banana\"], w -> LENGTH(w))",
+   "bind": [],
+   "result": "[\"fig\", \"pear\", \"banana\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The lines of an order by price, both ways",
+   "text_html": "<p>Negating the price puts the dearest line first.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o1\"\n  RETURN {\n    cheapest_first: SORT_BY(o.items, i -> i.price)[*].sku,\n    dearest_first: SORT_BY(o.items, i -> -i.price)[*].sku\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"cheapest_first\": [\"bookmark\", \"earthsea\", \"foundation\", \"dune\"],\n    \"dearest_first\": [\"dune\", \"foundation\", \"earthsea\", \"bookmark\"]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Sort on two values with an array key",
+   "text_html": "<p>By role, then by name within a role.</p>",
+   "query": "LET team = [\n  { name: \"Lea\", role: \"dev\" },\n  { name: \"Ali\", role: \"ops\" },\n  { name: \"Zoe\", role: \"dev\" },\n  { name: \"Bob\", role: \"dev\" }\n]\nRETURN SORT_BY(team, p -> [p.role, p.name])[*].name",
+   "bind": [],
+   "result": "[\"Bob\", \"Lea\", \"Zoe\", \"Ali\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Mixed types, and upper case before lower case",
+   "text_html": "<p>The first call shows the order of the types. The second sorts on the lower-cased text: <code>\"A\"</code> and <code>\"a\"</code> are then equal and keep the order they came in.</p>",
+   "query": "RETURN [\n  SORT_BY([3, \"b\", null, true, \"A\", 1.5, \"a\"], x -> x),\n  SORT_BY([\"b\", \"A\", \"a\", \"B\"], x -> LOWER(x))\n]",
+   "bind": [],
+   "result": "[[null, true, 1.5, 3, \"A\", \"a\", \"b\"], [\"A\", \"a\", \"b\", \"B\"]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A field name is not a key",
+   "text_html": "",
+   "query": "RETURN SORT_BY([{ price: 2 }, { price: 1 }], \"price\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: Unknown function: SORT_BY",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SORTED",
+   "href": "/docs/sdbql/functions/sorted",
+   "summary": "Returns the members of an array in ascending order.",
+   "summary_html": "Returns the members of an array in ascending order."
+  },
+  {
+   "name": "REVERSE",
+   "href": "/docs/sdbql/functions/reverse",
+   "summary": "Returns a text with its characters in reverse order, or an array with its members in reverse order.",
+   "summary_html": "Returns a text with its characters in reverse order, or an array with its members in reverse order."
+  },
+  {
+   "name": "TOP_K",
+   "href": "/docs/sdbql/functions/top_k",
+   "summary": "Returns the k largest items of an array, or the k smallest, in order.",
+   "summary_html": "Returns the <code>k</code> largest items of an array, or the <code>k</code> smallest, in order."
+  },
+  {
+   "name": "MIN_BY",
+   "href": "/docs/sdbql/functions/min_by",
+   "summary": "Returns the element of an array with the smallest key, or in a COLLECT the value of the row with the smallest key.",
+   "summary_html": "Returns the element of an array with the smallest key, or in a COLLECT the value of the row with the smallest key."
+  },
+  {
+   "name": "WINDOW_BY",
+   "href": "/docs/sdbql/functions/window_by",
+   "summary": "Sorts an array, within partitions if asked, and numbers its elements in a row_number field.",
+   "summary_html": "Sorts an array, within partitions if asked, and numbers its elements in a <code>row_number</code> field."
+  }
+ ],
+ "prev": {
+  "name": "SOME",
+  "href": "/docs/sdbql/functions/some"
+ },
+ "next": {
+  "name": "SUM_BY",
+  "href": "/docs/sdbql/functions/sum_by"
+ }
+}

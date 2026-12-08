@@ -1,0 +1,89 @@
+name = "GEO_AREA"
+category = "geo"
+signature = "GEO_AREA(geometry, ellipsoid?)"
+summary = "Returns the area of a polygon in square metres."
+since = "1.0.0"
+see_also = ["GEO_POLYGON", "GEO_MULTIPOLYGON", "GEO_CONTAINS", "GEO_LENGTH", "GEO_CENTROID"]
+
+description = '''
+Returns the surface of a Polygon or MultiPolygon on a sphere, in square metres, with its holes taken out. Divide by `1e6` for square kilometres. A one-degree square at the equator gives 12,364 km².
+
+The default sphere has a radius of 6,371 km, the one every distance function uses. `"wgs84"` uses 6,371,007.2 m instead, the radius of the sphere with the same surface as the WGS84 ellipsoid; the answers differ by about 2 parts in a million. Neither is an ellipsoidal area: expect differences of a few tenths of a percent from GIS software.
+
+The polygon can be GeoJSON, as [[GEO_POLYGON]] builds, or a bare ring of `[lon, lat]` pairs. Points and lines have no area and give `0`.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A value that is not a geometry fails the query: `GEO_AREA: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)`.
+- `ellipsoid` is `"sphere"` or `"wgs84"`, in any case; anything else fails with `GEO_AREA: ellipsoid must be 'sphere' or 'wgs84'`.
+- The winding order of the ring does not matter: clockwise and counter-clockwise give the same area.
+- Overlapping parts of a MultiPolygon are counted twice.
+'''
+
+[[params]]
+name = "geometry"
+type = "object | array"
+desc = "A GeoJSON Polygon or MultiPolygon, or a ring of `[lon, lat]` pairs."
+
+[[params]]
+name = "ellipsoid"
+type = "string"
+optional = true
+default = '"sphere"'
+desc = "`\"sphere\"` (radius 6,371 km) or `\"wgs84\"` (the sphere of equal area, 6,371,007.2 m)."
+
+[returns]
+type = "number | null"
+desc = "The area in square metres. `0` for a point or a line, `null` when `geometry` is `null`."
+
+[[examples]]
+title = "A box around Paris, in km²"
+text = "Longitude first in each pair."
+query = '''
+RETURN ROUND(GEO_AREA(GEO_POLYGON([[[2.224, 48.902], [2.470, 48.902], [2.470, 48.816], [2.224, 48.816], [2.224, 48.902]]])) / 1e6, 1)
+'''
+result = '''
+172.1
+'''
+
+[[examples]]
+title = "A hole is taken out"
+text = "A 10-degree square with a 2-degree hole, then the same square without it."
+query = '''
+LET border = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]
+LET hole = [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]
+RETURN {
+  with_hole: ROUND(GEO_AREA(GEO_POLYGON([border, hole])) / 1e6),
+  without: ROUND(GEO_AREA(GEO_POLYGON([border])) / 1e6)
+}
+'''
+result = '''
+{"with_hole": 1180897.0, "without": 1230163.0}
+'''
+
+[[examples]]
+title = "The two spheres"
+query = '''
+LET square = GEO_POLYGON([[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]])
+RETURN [ROUND(GEO_AREA(square) / 1e6, 3), ROUND(GEO_AREA(square, "wgs84") / 1e6, 3)]
+'''
+result = '''
+[12363.684, 12363.712]
+'''
+
+[[examples]]
+title = "Points and lines have no area"
+query = '''
+RETURN [GEO_AREA([2.3522, 48.8566]), GEO_AREA(GEO_LINESTRING([[2.3522, 48.8566], [4.8357, 45.7640]]))]
+'''
+result = '''
+[0.0, 0.0]
+'''
+
+[[examples]]
+title = "An ellipsoid it does not know"
+query = '''
+RETURN GEO_AREA(GEO_POLYGON([[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]), "clarke")
+'''
+error = "Query execution error: GEO_AREA: ellipsoid must be 'sphere' or 'wgs84'"

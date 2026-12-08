@@ -1,0 +1,147 @@
+{
+ "name": "SIMILARITY",
+ "slug": "similarity",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+ "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+ "signatures": [
+  {
+   "text": "SIMILARITY(text1, text2)",
+   "html": "<span class=\"sg-fn\">SIMILARITY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text1\">text1</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"text2\">text2</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text1",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first string."
+  },
+  {
+   "name": "text2",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The string to compare it with."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "A score from <code>0</code> (no trigram in common) to <code>1</code> (same trigrams). Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Cuts each string into trigrams, every run of three characters in a row, and returns the <a class=\"ref\" href=\"/docs/sdbql/functions/jaccard\"><code>Jaccard index</code></a> of the two sets: the trigrams found in both, divided by the trigrams found in either. <code>1</code> means the same set of trigrams, <code>0</code> means none in common. Higher is closer.</p>\n<p>Before cutting, both strings are lower-cased, punctuation is removed and runs of white space become one space. Accents are kept: <code>é</code> and <code>e</code> are different characters, so fold them with <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> when the text was typed by a person.</p>\n<p>The score is a ratio, so it does not depend on the length as an <a class=\"ref\" href=\"/docs/sdbql/functions/levenshtein\"><code>edit distance</code></a> does, and words in another order still share most of their trigrams. It falls fast on short text, where one wrong letter spoils up to three trigrams out of a handful: <code>hello</code> and <code>hallo</code> score <code>0.2</code>. Use it to rank candidates with <a href=\"/docs/sdbql/sort\">SORT</a>, look at the scores your own data gives, then pick a threshold; <a class=\"ref\" href=\"/docs/sdbql/functions/ngram_match\"><code>NGRAM_MATCH</code></a> applies one for you. <a class=\"ref\" href=\"/docs/sdbql/functions/ngram_similarity\"><code>NGRAM_SIMILARITY</code></a> is the variant where you choose the size of the n-grams and nothing is normalised.</p>",
+ "notes_html": "<ul><li><code>null</code> or a value that is not a string is an error: <code>SIMILARITY: first argument must be a string</code>. In a <code>RETURN</code> or a <code>LET</code> it stops the query; written directly in a <a href=\"/docs/sdbql/filter\">FILTER</a> it is not reported and the row is dropped.</li><li>A trigram counts once however often it occurs: <code>SIMILARITY(\"aaaa\", \"aaaaaaaa\")</code> is <code>1</code>.</li><li>Text of one or two characters is kept whole as its only \"trigram\", so two short strings score <code>1</code> when equal and <code>0</code> otherwise, and <code>SIMILARITY(\"ab\", \"abc\")</code> is <code>0</code>.</li><li>Two strings with nothing left after the clean-up (empty, or punctuation only) score <code>1</code>; one of them against real text scores <code>0</code>.</li><li>Two strings of one or two characters that hold non-ASCII characters can score <code>1</code> whatever they hold: <code>SIMILARITY(\"éé\", \"àà\")</code> and <code>SIMILARITY(\"日本\", \"中国\")</code> are both <code>1</code>. It happens when the text is shorter than three characters but takes three bytes or more: such a string yields no trigram at all, and two empty sets count as equal.</li><li>The order of the arguments does not change the answer.</li><li>No index serves it: it is computed for every document that reaches it.</li></ul>",
+ "examples": [
+  {
+   "title": "A title with a word missing",
+   "text_html": "",
+   "query": "RETURN SIMILARITY(\"A Wizard of Earthsea\", \"Wizard of Earthsea\")",
+   "bind": [],
+   "result": "0.8888888888888888",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Rank customers against a misspelled name",
+   "text_html": "<p><a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> on the stored name lets <code>Lefèvre</code> share trigrams with the typed <code>Lefebvre</code>. Only one customer shares any trigram at all with what was typed.</p>",
+   "query": "FOR c IN customers\n  LET score = SIMILARITY(UNACCENT(c.name), @typed)\n  FILTER score > 0\n  SORT score DESC\n  RETURN { name: c.name, score: ROUND(score, 2) }",
+   "bind": [
+    {
+     "name": "typed",
+     "value": "\"Cloe Lefebvre\""
+    }
+   ],
+   "result": "[\n  {\"name\": \"Chloé Lefèvre\", \"score\": 0.47}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Find a book from a title typed from memory",
+   "text_html": "",
+   "query": "FOR b IN books\n  LET score = SIMILARITY(b.title, \"the hobit\")\n  FILTER score > 0\n  SORT score DESC\n  RETURN { title: b.title, score: ROUND(score, 2) }",
+   "bind": [],
+   "result": "[\n  {\"score\": 0.67, \"title\": \"The Hobbit\"},\n  {\"score\": 0.11, \"title\": \"The Selfish Gene\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "What the clean-up ignores, and what it keeps",
+   "text_html": "<p>Case, punctuation and spacing do not count. Word order counts a little. An accent counts as another letter: <code>Chloé</code> and <code>Chloe</code> share half of their trigrams.</p>",
+   "query": "RETURN {\n  punctuation_and_case: SIMILARITY(\"Le Guin, Ursula K.\", \"le guin   ursula k\"),\n  word_order: ROUND(SIMILARITY(\"Ursula K. Le Guin\", \"Le Guin, Ursula K.\"), 2),\n  accent: SIMILARITY(\"Chloé\", \"Chloe\"),\n  accent_folded: SIMILARITY(UNACCENT(\"Chloé\"), \"Chloe\")\n}",
+   "bind": [],
+   "result": "{\n  \"accent\": 0.5,\n  \"accent_folded\": 1.0,\n  \"punctuation_and_case\": 1.0,\n  \"word_order\": 0.65\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Very short text is all or nothing",
+   "text_html": "<p>Three-letter words have one trigram each, and two-letter words none. The last pair shows the edge described in the notes.</p>",
+   "query": "RETURN [\n  SIMILARITY(\"abc\", \"abd\"),\n  SIMILARITY(\"ab\", \"abc\"),\n  SIMILARITY(\"ab\", \"AB\"),\n  SIMILARITY(\"éé\", \"àà\")\n]",
+   "bind": [],
+   "result": "[0.0, 0.0, 1.0, 1.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "NGRAM_MATCH",
+   "href": "/docs/sdbql/functions/ngram_match",
+   "summary": "Tells whether two strings share enough n-grams: whether their n-gram similarity reaches a threshold.",
+   "summary_html": "Tells whether two strings share enough n-grams: whether their n-gram similarity reaches a threshold."
+  },
+  {
+   "name": "NGRAM_SIMILARITY",
+   "href": "/docs/sdbql/functions/ngram_similarity",
+   "summary": "Returns the share of the n-grams of target that are found, in the same order, in input.",
+   "summary_html": "Returns the share of the n-grams of <code>target</code> that are found, in the same order, in <code>input</code>."
+  },
+  {
+   "name": "LEVENSHTEIN",
+   "href": "/docs/sdbql/functions/levenshtein",
+   "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+   "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+  },
+  {
+   "name": "JACCARD",
+   "href": "/docs/sdbql/functions/jaccard",
+   "summary": "Returns how much two arrays overlap as sets, from 0 to 1: the values in both, divided by the values in either.",
+   "summary_html": "Returns how much two arrays overlap as sets, from 0 to 1: the values in both, divided by the values in either."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": {
+  "name": "SEMANTIC",
+  "href": "/docs/sdbql/functions/semantic"
+ },
+ "next": {
+  "name": "SOUNDEX",
+  "href": "/docs/sdbql/functions/soundex"
+ }
+}

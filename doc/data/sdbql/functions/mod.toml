@@ -1,0 +1,107 @@
+name = "MOD"
+category = "numeric"
+signature = "MOD(a, b)"
+summary = "Returns the remainder of dividing one number by another, as a float."
+see_also = ["FLOOR", "TRUNC", "SAFE_DIV", "GCD"]
+
+description = '''
+Returns what is left of `a` once `b` has been taken out of it a whole number of times: `MOD(10, 3)` is `1.0`. It works on fractions too, and the remainder has the sign of `a`: `MOD(5.5, 2)` is `1.5`, `MOD(-10, 3)` is `-1.0`.
+
+The `%` operator computes the same remainder. The two differ at the edges:
+
+| Case | `MOD(a, b)` | `a % b` |
+|------|-------------|---------|
+| Two integers | a float: `1.0` | an integer: `1` |
+| `b` is `0` | fails the query | `null` |
+| A `null` argument | `null` | read as `0` |
+| A number written as text | fails the query | converted: `"10" % 3` is `1` |
+
+Use `MOD` when a zero divisor or a text value should stop the query instead of slipping through. Use `%` to keep integers as integers.
+'''
+
+notes = '''
+- `null` for `a` or `b` gives `null`, where most math functions fail on `null`.
+- Text, booleans, arrays and objects fail with `MOD: argument must be a number`.
+- The sign rule is the one of SQL's `MOD` and of `%` in JavaScript, not of `%` in Python: `MOD(-10, 3)` is `-1.0`, not `2`. The second example gets the non-negative remainder.
+- When `a` is a negative multiple of `b`, the result is negative zero: `MOD(-7, 7)` is `-0.0`. It equals `0` in comparisons.
+- The computation is done on floats. Decimal fractions keep their rounding error (`MOD(0.3, 0.1)` is `0.09999999999999998`), and an integer past 2^53 loses its last digits: `MOD(9007199254740993, 2)` is `0.0`, where `9007199254740993 % 2` is `1`.
+'''
+
+[[params]]
+name = "a"
+type = "number"
+desc = "The dividend. Its sign is the sign of the result."
+
+[[params]]
+name = "b"
+type = "number"
+desc = "The divisor. `0` is an error."
+
+[returns]
+type = "number | null"
+desc = "The remainder, as a float. `null` when `a` or `b` is `null`."
+
+[[examples]]
+title = "The remainder, also of fractions"
+query = '''
+RETURN [MOD(10, 3), MOD(5.5, 2), MOD(10, 2.5)]
+'''
+result = '''
+[1.0, 1.5, 0.0]
+'''
+
+[[examples]]
+title = "Below zero the sign follows the first argument"
+text = "The `%` operator follows the same rule. For a remainder that is never negative, as a position on a clock or in a cycle, add `b` and take the remainder again."
+query = '''
+RETURN [MOD(-10, 3), -10 % 3, MOD(10, -3), MOD(MOD(-10, 3) + 3, 3)]
+'''
+result = '''
+[-1.0, -1, 1.0, 2.0]
+'''
+
+[[examples]]
+title = "Full boxes of six, and the copies left over"
+query = '''
+FOR b IN books
+  FILTER b.stock > 0
+  SORT b.stock DESC
+  LIMIT 4
+  RETURN { title: b.title, stock: b.stock, boxes: FLOOR(b.stock / 6), loose: MOD(b.stock, 6) }
+'''
+result = '''
+[
+  {"boxes": 3.0, "loose": 3.0, "stock": 21, "title": "The Hobbit"},
+  {"boxes": 2.0, "loose": 2.0, "stock": 14, "title": "Dune"},
+  {"boxes": 1.0, "loose": 3.0, "stock": 9, "title": "Sapiens"},
+  {"boxes": 1.0, "loose": 1.0, "stock": 7, "title": "A Wizard of Earthsea"}
+]
+'''
+
+[[examples]]
+title = "MOD against the % operator"
+query = '''
+RETURN {
+  mod: MOD(10, 3),
+  percent: 10 % 3,
+  mod_null: MOD(null, 3),
+  percent_null: null % 3,
+  percent_zero: 10 % 0
+}
+'''
+result = '''
+{
+  "mod": 1.0,
+  "mod_null": null,
+  "percent": 1,
+  "percent_null": 0,
+  "percent_zero": null
+}
+'''
+
+[[examples]]
+title = "A zero divisor is an error"
+query = '''
+RETURN MOD(10, 0)
+'''
+error = "Query execution error: MOD: divisor cannot be 0"

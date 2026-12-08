@@ -1,0 +1,88 @@
+name = "TO_ARRAY"
+category = "type"
+signature = "TO_ARRAY(value)"
+summary = "Wraps a value in an array: null gives an empty array, an array comes back as it is, an object gives its values."
+aliases = ["TO_LIST"]
+see_also = ["IS_ARRAY", "VALUES", "SPLIT", "FLATTEN", "LENGTH"]
+
+description = '''
+Returns an array for every input:
+
+| `value` | Result |
+|---|---|
+| `null` | `[]` |
+| an array | itself, unchanged (not flattened) |
+| an object | the values of its attributes, in alphabetical order of the names: `{b: 2, a: 1}` gives `[1, 2]` |
+| anything else: a number, a boolean, text | a one-element array: `5` gives `[5]`, `""` gives `[""]` |
+
+Reach for it on a field that holds sometimes a list, sometimes a single value, sometimes nothing: `FOR t IN TO_ARRAY(doc.tags)` runs over all three without a test, and `LENGTH(TO_ARRAY(doc.tags))` counts `0` for a missing list.
+'''
+
+notes = '''
+- Text is not split: `TO_ARRAY("a,b")` is `["a,b"]`. Use [[SPLIT]] for that.
+- The values of an object lose their names. Use [[ENTRIES]] to keep them.
+- Exactly one argument: `TO_ARRAY()` fails with `TO_ARRAY requires 1 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to convert."
+
+[returns]
+type = "array"
+desc = "The value as an array. Never `null`: `null` gives `[]`."
+
+[[examples]]
+title = "What each kind of value becomes"
+query = '''
+FOR v IN [null, 5, "a,b", "", true, [1, [2]], {}, {b: 2, a: 1}]
+  RETURN {v, array: TO_ARRAY(v)}
+'''
+result = '''
+[
+  {"array": [], "v": null},
+  {"array": [5], "v": 5},
+  {"array": ["a,b"], "v": "a,b"},
+  {"array": [""], "v": ""},
+  {"array": [true], "v": true},
+  {"array": [1, [2]], "v": [1, [2]]},
+  {"array": [], "v": {}},
+  {"array": [1, 2], "v": {"a": 1, "b": 2}}
+]
+'''
+
+[[examples]]
+title = "Count tags, missing ones included"
+text = "Farid's `tags` is `null` and Dmitri's is `[]`; both count zero."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN {customer: c._key, tags: LENGTH(TO_ARRAY(c.tags))}
+'''
+result = '''
+[
+  {"customer": "ada", "tags": 2},
+  {"customer": "ben", "tags": 1},
+  {"customer": "chloe", "tags": 1},
+  {"customer": "dmitri", "tags": 0},
+  {"customer": "emma", "tags": 2},
+  {"customer": "farid", "tags": 0}
+]
+'''
+
+[[examples]]
+title = "Iterate over a single value or a list"
+query = '''
+LET rows = [{sku: "dune", tag: "classic"}, {sku: "hobbit", tag: ["classic", "dragon"]}, {sku: "gene", tag: null}]
+FOR r IN rows
+  FOR t IN TO_LIST(r.tag)
+    RETURN {sku: r.sku, tag: t}
+'''
+result = '''
+[
+  {"sku": "dune", "tag": "classic"},
+  {"sku": "hobbit", "tag": "classic"},
+  {"sku": "hobbit", "tag": "dragon"}
+]
+'''

@@ -1,0 +1,151 @@
+{
+ "name": "PERCENTILE",
+ "slug": "percentile",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the value that p percent of the numbers of an array or of a group do not exceed.",
+ "summary_html": "Returns the value that <code>p</code> percent of the numbers of an array or of a group do not exceed.",
+ "signatures": [
+  {
+   "text": "PERCENTILE(values, p, method?)",
+   "html": "<span class=\"sg-fn\">PERCENTILE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"p\">p</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"method\">method</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "QUANTILE"
+ ],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to read. In the aggregate form, an expression evaluated on each row instead, such as <code>o.total</code>."
+  },
+  {
+   "name": "p",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The percentile rank, from <code>0</code> to <code>100</code>."
+  },
+  {
+   "name": "method",
+   "type": "string",
+   "optional": true,
+   "default": "\"rank\"",
+   "desc_html": "<code>\"rank\"</code> for the nearest rank, <code>\"interpolation\"</code> for a linear interpolation between the two closest values."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "The percentile, as a float. <code>null</code> when <code>values</code> holds no number or <code>p</code> is not a number from 0 to 100."
+ },
+ "description_html": "<p>Sorts the numbers in <code>values</code> and returns the one at rank <code>p</code>, where <code>p</code> goes from <code>0</code> (the smallest) to <code>100</code> (the largest). <code>PERCENTILE(times, 95)</code> is the response time that 95 % of the requests stay under. The result is always a float.</p>\n<p><code>p</code> is a percentage under both names: <code>QUANTILE(x, 0.5)</code> is not the median but the 0.5th percentile, which on most arrays is the smallest value. Write <code>QUANTILE(x, 50)</code>.</p>\n<p>Two methods decide what happens when the rank falls between two values:</p>\n<table><thead><tr><th><code>method</code></th><th>Result</th></tr></thead><tbody><tr><td><code>\"rank\"</code> (default)</td><td>Nearest rank: the value at position <code>CEIL(p / 100 × n)</code> of the <code>n</code> sorted numbers. Always one of the values.</td></tr><tr><td><code>\"interpolation\"</code></td><td>Linear interpolation between the two closest values, as <code>PERCENTILE.INC</code> in a spreadsheet. <code>PERCENTILE(x, 50, \"interpolation\")</code> is <a class=\"ref\" href=\"/docs/sdbql/functions/median\"><code>MEDIAN</code></a>.</td></tr></tbody></table>\n<p><code>PERCENTILE</code> comes in two forms:</p>\n<ul><li><strong>Function</strong>: <code>PERCENTILE(array, p)</code>, on a literal, an array attribute or a subquery.</li><li><strong>Aggregate</strong>: <code>COLLECT … AGGREGATE p95 = PERCENTILE(r.ms, 95)</code>, over the rows of each group. See <a href=\"/docs/sdbql/collect\">COLLECT</a>.</li></ul>",
+ "notes_html": "<ul><li><code>null</code>, text and booleans in <code>values</code> are skipped. With no number at all the result is <code>null</code>.</li><li>A <code>p</code> that is not a number, or lies outside 0 to 100, gives <code>null</code>, not an error. So does the aggregate written without <code>p</code>.</li><li>The function form needs an array first: <code>PERCENTILE(null, 50)</code> fails with <code>PERCENTILE: not applicable to (null, number)</code>.</li><li>The method is not case-sensitive. Any text other than <code>\"interpolation\"</code> is read as <code>\"rank\"</code>, without an error.</li><li>In the aggregate form, <code>p</code> and <code>method</code> are constants or bind variables. An expression of the row is refused when the query is parsed: <code>The aggregate PERCENTILE takes a constant or a bind variable after its first argument</code>.</li><li>There is no window form: <code>PERCENTILE(x, 90) OVER (…)</code> fails with <code>Unknown window function: PERCENTILE</code>. The aggregate form exists since 2.14.0.</li><li>For several percentiles of the same values, <a class=\"ref\" href=\"/docs/sdbql/functions/percentiles\"><code>PERCENTILES</code></a> sorts once. The aggregate keeps every number of the group until the group is complete; <a class=\"ref\" href=\"/docs/sdbql/functions/approx_percentile\"><code>APPROX_PERCENTILE</code></a> answers within 1 % from a sketch of bounded size.</li></ul>",
+ "examples": [
+  {
+   "title": "The 90th percentile of ten values",
+   "text_html": "",
+   "query": "RETURN PERCENTILE([10, 20, 30, 40, 50, 60, 70, 80, 90, 100], 90)",
+   "bind": [],
+   "result": "90.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Nearest rank or interpolation",
+   "text_html": "<p>With four values, half of them is two values: the nearest rank returns the second, the interpolation goes halfway to the third.</p>",
+   "query": "RETURN {\n  rank: PERCENTILE([1, 2, 3, 4], 50),\n  interpolation: PERCENTILE([1, 2, 3, 4], 50, \"interpolation\"),\n  median: MEDIAN([1, 2, 3, 4])\n}",
+   "bind": [],
+   "result": "{\"interpolation\": 2.5, \"median\": 2.5, \"rank\": 2.0}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What most orders stay under",
+   "text_html": "<p>As an aggregate, with the rank given as a bind variable. Half of the sample orders are at most 14.0, nine in ten at most 32.3.</p>",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE half = PERCENTILE(o.total, 50), most = PERCENTILE(o.total, @rank), largest = PERCENTILE(o.total, 100)\n  RETURN { half, most, largest }",
+   "bind": [
+    {
+     "name": "rank",
+     "value": "90"
+    }
+   ],
+   "result": "[\n  {\"half\": 14.0, \"largest\": 47.6, \"most\": 32.3}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "p is a percentage, not a fraction",
+   "text_html": "<p><code>0.5</code> asks for the 0.5th percentile, the smallest value here. A rank above 100 or given as text is <code>null</code>.</p>",
+   "query": "RETURN [QUANTILE([1, 2, 3, 4], 0.5), QUANTILE([1, 2, 3, 4], 50), PERCENTILE([1, 2, 3, 4], 150), PERCENTILE([1, 2, 3, 4], \"50\")]",
+   "bind": [],
+   "result": "[1.0, 2.0, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A rank that depends on the row",
+   "text_html": "",
+   "query": "FOR o IN orders\n  COLLECT AGGREGATE p = PERCENTILE(o.total, o.total)\n  RETURN p",
+   "bind": [],
+   "result": "",
+   "error": "The aggregate PERCENTILE takes a constant or a bind variable after its first argument",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PERCENTILES",
+   "href": "/docs/sdbql/functions/percentiles",
+   "summary": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort.",
+   "summary_html": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort."
+  },
+  {
+   "name": "MEDIAN",
+   "href": "/docs/sdbql/functions/median",
+   "summary": "Returns the middle value of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the middle value of the numbers of an array or of the rows of a group."
+  },
+  {
+   "name": "APPROX_PERCENTILE",
+   "href": "/docs/sdbql/functions/approx_percentile",
+   "summary": "Returns a percentile of the numbers of an array, or an estimate of it over the rows of a group from a bounded sketch.",
+   "summary_html": "Returns a percentile of the numbers of an array, or an estimate of it over the rows of a group from a bounded sketch."
+  },
+  {
+   "name": "HISTOGRAM",
+   "href": "/docs/sdbql/functions/histogram",
+   "summary": "Counts how many numbers of an array fall in each of a series of buckets.",
+   "summary_html": "Counts how many numbers of an array fall in each of a series of buckets."
+  }
+ ],
+ "prev": {
+  "name": "MODE",
+  "href": "/docs/sdbql/functions/mode"
+ },
+ "next": {
+  "name": "PERCENTILES",
+  "href": "/docs/sdbql/functions/percentiles"
+ }
+}

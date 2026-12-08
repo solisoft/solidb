@@ -1,0 +1,123 @@
+{
+ "name": "GEO_EQUALS",
+ "slug": "geo_equals",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Tells whether two geometries have the same type and the same coordinates, in the same order.",
+ "summary_html": "Tells whether two geometries have the same type and the same coordinates, in the same order.",
+ "signatures": [
+  {
+   "text": "GEO_EQUALS(a, b)",
+   "html": "<span class=\"sg-fn\">GEO_EQUALS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A geometry: GeoJSON, <code>{lat, lon}</code>, <code>[lon, lat]</code>, or a ring of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "b",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Another geometry, in the same forms."
+  }
+ ],
+ "returns": {
+  "type": "boolean | null",
+  "desc_html": "<code>true</code> when both have the same type and positions. <code>null</code> when either is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>a</code> and <code>b</code> are the same kind of geometry with the same positions, compared one by one to within 1e-9 degrees (about 0.1 mm). It reads each argument first, so the same point written three ways is equal: <code>{lat: 48.8566, lon: 2.3522}</code>, <code>[2.3522, 48.8566]</code> and <code>GEO_POINT(48.8566, 2.3522)</code>. A closed ring equals the same ring left open.</p>\n<p>The comparison is of the coordinates as written, not of the shapes: a polygon whose ring starts at another vertex, or a line drawn the other way, is not equal. A Point is never equal to a MultiPoint holding that one point. To ask whether two places are the same within a tolerance, compare <a class=\"ref\" href=\"/docs/sdbql/functions/geo_distance\"><code>GEO_DISTANCE</code></a> with a number of metres.</p>",
+ "notes_html": "<ul><li><code>null</code> for either argument gives <code>null</code>.</li><li>A value that is not a geometry fails the query: <code>GEO_EQUALS: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)</code>.</li><li><code>==</code> compares the values as written instead: <code>[2.3522, 48.8566] == {lat: 48.8566, lon: 2.3522}</code> is false.</li><li>A bare pair is <code>[lon, lat]</code>, so <code>[48.8566, 2.3522]</code> is another point.</li></ul>",
+ "examples": [
+  {
+   "title": "One point, three spellings",
+   "text_html": "",
+   "query": "RETURN [\n  GEO_EQUALS({lat: 48.8566, lon: 2.3522}, [2.3522, 48.8566]),\n  GEO_EQUALS(GEO_POINT(48.8566, 2.3522), [2.3522, 48.8566]),\n  GEO_EQUALS([2.3522, 48.8566], [48.8566, 2.3522])\n]",
+   "bind": [],
+   "result": "[true, true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The store at a given point",
+   "text_html": "",
+   "query": "FOR s IN stores\n  FILTER GEO_EQUALS(s.location, [2.3622, 48.8592])\n  RETURN s.name",
+   "bind": [],
+   "result": "[\"Paris Marais\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Same shape, other starting vertex",
+   "text_html": "<p>Closing the ring changes nothing; starting it at another vertex does.</p>",
+   "query": "RETURN {\n  closed_or_open: GEO_EQUALS(GEO_POLYGON([[[0, 0], [1, 0], [1, 1], [0, 0]]]), GEO_POLYGON([[[0, 0], [1, 0], [1, 1]]])),\n  rotated: GEO_EQUALS(GEO_POLYGON([[[0, 0], [1, 0], [1, 1], [0, 0]]]), GEO_POLYGON([[[1, 0], [1, 1], [0, 0], [1, 0]]]))\n}",
+   "bind": [],
+   "result": "{\"closed_or_open\": true, \"rotated\": false}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Within 0.1 mm",
+   "text_html": "",
+   "query": "RETURN [GEO_EQUALS([1, 1], [1, 1.0000000001]), GEO_EQUALS([1, 1], [1, 1.001])]",
+   "bind": [],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  },
+  {
+   "name": "GEO_INTERSECTS",
+   "href": "/docs/sdbql/functions/geo_intersects",
+   "summary": "Tells whether two geometries share at least one point.",
+   "summary_html": "Tells whether two geometries share at least one point."
+  },
+  {
+   "name": "GEO_POINT",
+   "href": "/docs/sdbql/functions/geo_point",
+   "summary": "Builds a GeoJSON Point from a latitude and a longitude.",
+   "summary_html": "Builds a GeoJSON Point from a latitude and a longitude."
+  },
+  {
+   "name": "GEO_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_distance",
+   "summary": "Returns the distance in metres between two points, each given as one value: a {lat, lon} object, a [lon, lat] pair or GeoJSON.",
+   "summary_html": "Returns the distance in metres between two points, each given as one value: a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair or GeoJSON."
+  }
+ ],
+ "prev": {
+  "name": "GEO_DISTANCE",
+  "href": "/docs/sdbql/functions/geo_distance"
+ },
+ "next": {
+  "name": "GEO_INTERSECTS",
+  "href": "/docs/sdbql/functions/geo_intersects"
+ }
+}

@@ -1,0 +1,76 @@
+name = "IS_BLANK"
+category = "logic"
+signature = "IS_BLANK(value)"
+summary = "Returns true for null and for text that is empty or holds only whitespace."
+see_also = ["IS_EMPTY", "BLANK_TO_NULL", "COALESCE_EMPTY", "IS_NULL", "TRIM"]
+
+description = '''
+Returns `true` when `value` is `null`, `""`, or text made of whitespace only: spaces, tabs, line breaks. Every other value gives `false`, and that includes `[]`, `{}`, `0` and `false`: `IS_BLANK` is a question about text.
+
+Reach for it on fields typed by people, where `"  "` means the same as nothing. For arrays and objects, ask [[IS_EMPTY]]; to replace a blank value rather than test it, use [[BLANK_TO_NULL]] or [[COALESCE_EMPTY]].
+
+How it compares with its neighbours:
+
+| `value` | `IS_BLANK` | [[IS_EMPTY]] | [[BLANK_TO_NULL]] | [[COALESCE_EMPTY]]`(value, "-")` |
+|---|---|---|---|---|
+| `null` | `true` | `true` | `null` | `"-"` |
+| `""` | `true` | `true` | `null` | `"-"` |
+| `"   "` | `true` | `false` | `null` | `"-"` |
+| `[]`, `{}` | `false` | `true` | unchanged | `"-"` |
+| `0`, `false` | `false` | `false` | unchanged | unchanged |
+'''
+
+notes = '''
+- A missing field reads as `null`, so it is blank.
+- Whitespace is Unicode whitespace, the no-break space included.
+- The number of arguments is not checked: `IS_BLANK()` is `true`, and arguments after the first are ignored.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test."
+
+[returns]
+type = "bool"
+desc = "`true` for `null` and for blank text, `false` for anything else."
+
+[[examples]]
+title = "The same inputs through the four functions"
+text = "Each row is `[value, IS_BLANK, IS_EMPTY, BLANK_TO_NULL, COALESCE_EMPTY(value, \"-\")]`."
+query = '''
+FOR v IN [null, "", "   ", "a", 0, false, [], {}]
+  RETURN [v, IS_BLANK(v), IS_EMPTY(v), BLANK_TO_NULL(v), COALESCE_EMPTY(v, "-")]
+'''
+result = '''
+[
+  [null, true, true, null, "-"],
+  ["", true, true, null, "-"],
+  ["   ", true, false, null, "-"],
+  ["a", false, false, "a", "a"],
+  [0, false, false, 0, 0],
+  [false, false, false, false, false],
+  [[], false, true, [], "-"],
+  [{}, false, true, {}, "-"]
+]
+'''
+
+[[examples]]
+title = "Customers without an email address"
+query = '''
+FOR c IN customers
+  FILTER IS_BLANK(c.email)
+  RETURN c.name
+'''
+result = '''
+["Farid Haddad"]
+'''
+
+[[examples]]
+title = "Tabs and line breaks are blank too"
+query = '''
+RETURN [IS_BLANK(" \t\n"), IS_BLANK(" a "), IS_BLANK("0")]
+'''
+result = '''
+[true, false, false]
+'''

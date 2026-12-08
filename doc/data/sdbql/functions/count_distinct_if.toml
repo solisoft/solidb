@@ -1,0 +1,88 @@
+name = "COUNT_DISTINCT_IF"
+category = "aggregate"
+signature = "COUNT_DISTINCT_IF(value, condition)"
+summary = "Counts the distinct values of `value` among the rows of a group where a condition is truthy."
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["COUNT_DISTINCT", "COUNT_IF", "APPROX_COUNT_DISTINCT", "UNIQUE"]
+
+description = '''
+In `COLLECT … AGGREGATE n = COUNT_DISTINCT_IF(value, condition)`, counts how many different values `value` takes on the rows of the group whose `condition` is truthy, as [[COUNT_DISTINCT]] would over those rows alone. A group where no row passes gives `0`.
+
+Values are compared as `==` compares them: `1` and `1.0` are one value, `"1"` is another. `null` is a value like any other: rows that pass with a `null` value add one to the count.
+
+Use it for "how many different customers paid at each store" next to the number of orders, in one `COLLECT`. See [[collect]].
+'''
+
+notes = '''
+- `COUNT_DISTINCT_IF` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: COUNT_DISTINCT_IF`, and there is no window form.
+- It takes exactly two arguments, both read on every row: one alone is refused with `The aggregate COUNT_DISTINCT_IF takes two arguments`.
+- It is not `COUNT_DISTINCT(condition ? value : null)`: that form counts the rows that fail as one more value, `null`. The rows that fail the condition are not seen at all here.
+- To leave `null` out of the count, put it in the condition: `COUNT_DISTINCT_IF(x, x != null AND …)`.
+- The distinct values are held in memory, one copy each, per group. For an estimate in bounded memory over very many values, use [[APPROX_COUNT_DISTINCT]].
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to count, read on each row."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Read on the same row. The row is considered when it is truthy."
+
+[returns]
+type = "number"
+desc = "A whole number, `0` or more."
+
+[[examples]]
+title = "Customers who paid, per store"
+text = "Berlin has three paid orders from two customers."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE customers = COUNT_DISTINCT(o.customer),
+            paying = COUNT_DISTINCT_IF(o.customer, o.status == "paid"),
+            paid_orders = COUNT_IF(o.status == "paid")
+  SORT store
+  RETURN { store, customers, paying, paid_orders }
+'''
+result = '''
+[
+  {"customers": 2, "paid_orders": 3, "paying": 2, "store": "berlin"},
+  {"customers": 1, "paid_orders": 1, "paying": 1, "store": "lyon"},
+  {"customers": 1, "paid_orders": 0, "paying": 0, "store": "madrid"},
+  {"customers": 2, "paid_orders": 2, "paying": 2, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "Not the same as a ternary inside COUNT_DISTINCT"
+text = "Only Berlin's paid customers pass. The ternary turns every other row into `null` and counts it as one more value."
+query = '''
+FOR o IN orders
+  FILTER o.store == "berlin"
+  COLLECT AGGREGATE
+    if_form = COUNT_DISTINCT_IF(o.customer, o.status == "paid"),
+    ternary = COUNT_DISTINCT(o.status == "paid" ? o.customer : null)
+  RETURN { if_form, ternary }
+'''
+result = '''
+[
+  {"if_form": 2, "ternary": 3}
+]
+'''
+
+[[examples]]
+title = "1 and 1.0 are one value; null is one too"
+query = '''
+FOR r IN [{ x: 1 }, { x: 1.0 }, { x: "1" }, { x: null }, { x: null }]
+  COLLECT AGGREGATE all = COUNT_DISTINCT_IF(r.x, true), not_null = COUNT_DISTINCT_IF(r.x, r.x != null)
+  RETURN { all, not_null }
+'''
+result = '''
+[
+  {"all": 3, "not_null": 2}
+]
+'''

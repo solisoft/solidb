@@ -1,0 +1,134 @@
+{
+ "name": "UNFLATTEN_OBJECT",
+ "slug": "unflatten_object",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Rebuilds nested objects from keys written as paths, such as address.city.",
+ "summary_html": "Rebuilds nested objects from keys written as paths, such as <code>address.city</code>.",
+ "signatures": [
+  {
+   "text": "UNFLATTEN_OBJECT(object, separator?)",
+   "html": "<span class=\"sg-fn\">UNFLATTEN_OBJECT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"separator\">separator</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "A flat object whose keys are paths."
+  },
+  {
+   "name": "separator",
+   "type": "string",
+   "optional": true,
+   "default": "\".\"",
+   "desc_html": "What separates the names in a key. One character or several."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "The nested object. <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Splits every key of <code>object</code> at <code>separator</code> and nests the value under the names it finds: <code>{\"address.city\": \"Lyon\"}</code> becomes <code>{address: {city: \"Lyon\"}}</code>. Keys that share a beginning end up in the same nested object. A key without the separator stays where it is.</p>\n<p>It is the reverse of <a class=\"ref\" href=\"/docs/sdbql/functions/flatten_object\"><code>FLATTEN_OBJECT</code></a>: <code>UNFLATTEN_OBJECT(FLATTEN_OBJECT(doc))</code> gives <code>doc</code> back, as long as no key of <code>doc</code> holds the separator. Use it on flat input that names its fields by path: the columns of a CSV import, form fields such as <code>user.name</code>, settings read from environment variables.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>object</code> gives <code>null</code>. Anything else that is not an object fails with <code>UNFLATTEN_OBJECT: expects an object, not array</code>.</li><li>Only objects are built. A number in a key is a key like any other: <code>{\"tags.0\": \"a\"}</code> gives <code>{tags: {\"0\": \"a\"}}</code>, not an array.</li><li>A name cannot be both a value and an object: <code>{\"a\": 1, \"a.b\": 2}</code> fails with <code>UNFLATTEN_OBJECT: 'a' is both a value and an object</code>.</li><li>A value that is already an object is merged with the paths that go through it, as long as no key is given twice: <code>{\"a\": {c: 2}, \"a.b\": 1}</code> gives <code>{a: {b: 1, c: 2}}</code>.</li><li>Two separators in a row, or one at the start of a key, make a key named <code>\"\"</code>: <code>{\"a..b\": 1}</code> gives <code>{a: {\"\": {b: 1}}}</code>.</li><li><code>separator</code> must be a non-empty string; <code>null</code> means the default.</li><li>A key with more than 256 segments fails with <code>UNFLATTEN_OBJECT: nested more than 256 levels</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Paths become nested objects",
+   "text_html": "",
+   "query": "RETURN UNFLATTEN_OBJECT({ \"name\": \"Ada\", \"address.city\": \"Lyon\", \"address.geo.lat\": 45.76 })",
+   "bind": [],
+   "result": "{\"address\": {\"city\": \"Lyon\", \"geo\": {\"lat\": 45.76}}, \"name\": \"Ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Form fields with another separator",
+   "text_html": "",
+   "query": "RETURN UNFLATTEN_OBJECT({ user__name: \"Ada\", user__email: \"ada@example.com\", plan: \"gold\" }, \"__\")",
+   "bind": [],
+   "result": "{\"plan\": \"gold\", \"user\": {\"email\": \"ada@example.com\", \"name\": \"Ada\"}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "There and back on a stored document",
+   "text_html": "",
+   "query": "FOR s IN stores\n  FILTER s._key == \"lyon\"\n  LET doc = KEEP(s, \"name\", \"location\")\n  RETURN UNFLATTEN_OBJECT(FLATTEN_OBJECT(doc)) == doc",
+   "bind": [],
+   "result": "[true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A number in a key does not make an array",
+   "text_html": "",
+   "query": "RETURN UNFLATTEN_OBJECT({ \"tags.0\": \"a\", \"tags.1\": \"b\" })",
+   "bind": [],
+   "result": "{\"tags\": {\"0\": \"a\", \"1\": \"b\"}}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A name that is both a value and an object",
+   "text_html": "",
+   "query": "RETURN UNFLATTEN_OBJECT({ \"a\": 1, \"a.b\": 2 })",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UNFLATTEN_OBJECT: 'a' is both a value and an object",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FLATTEN_OBJECT",
+   "href": "/docs/sdbql/functions/flatten_object",
+   "summary": "Turns nested objects into one level of keys written as paths, such as address.city.",
+   "summary_html": "Turns nested objects into one level of keys written as paths, such as <code>address.city</code>."
+  },
+  {
+   "name": "SET_PATH",
+   "href": "/docs/sdbql/functions/set_path",
+   "summary": "Returns a copy of an object with one nested value set, creating the levels that are missing.",
+   "summary_html": "Returns a copy of an object with one nested value set, creating the levels that are missing."
+  },
+  {
+   "name": "FROM_ENTRIES",
+   "href": "/docs/sdbql/functions/from_entries",
+   "summary": "Builds an object from an array of [key, value] pairs.",
+   "summary_html": "Builds an object from an array of <code>[key, value]</code> pairs."
+  },
+  {
+   "name": "ZIP_OBJECT",
+   "href": "/docs/sdbql/functions/zip_object",
+   "summary": "Builds an object from an array of attribute names and an array of values.",
+   "summary_html": "Builds an object from an array of attribute names and an array of values."
+  }
+ ],
+ "prev": {
+  "name": "TRANSLATE",
+  "href": "/docs/sdbql/functions/translate"
+ },
+ "next": {
+  "name": "UNSET",
+  "href": "/docs/sdbql/functions/unset"
+ }
+}

@@ -1,0 +1,97 @@
+name = "REPLACE"
+category = "string"
+signature = "REPLACE(text, search, replacement)"
+summary = "Replaces every occurrence of a text with another."
+see_also = ["SUBSTITUTE", "REGEX_REPLACE", "TRANSLATE", "TRIM", "CONCAT"]
+
+description = '''
+Returns `text` with every occurrence of `search` replaced by `replacement`. The search is literal and case-sensitive: no wildcard, no pattern. An empty `replacement` removes the occurrences.
+
+The text is read once from left to right, and what has been put in is not searched again: `REPLACE("aaa", "aa", "b")` is `"ba"`.
+
+`REPLACE` is the strict, three-argument form. [[SUBSTITUTE]] does the same work with more freedom: several searches at once, a limit on the number of replacements, values that are not text. For a pattern, use [[REGEX_REPLACE]]. The function shares its name with the `REPLACE` statement that overwrites a document (see [[replace]]); the parenthesis right after the name tells them apart.
+'''
+
+notes = '''
+- `null` for any of the three arguments gives `null`.
+- All three must be text. A number fails with `REPLACE: argument 1 must be a string` (or `argument 2`, `argument 3`); [[SUBSTITUTE]] accepts numbers and turns them into text.
+- An empty `search` leaves the text as it is. It does not insert `replacement` between the characters.
+- The result may be at most 1 MiB longer than `text`. Past that the query fails with `REPLACE: result would grow the input by more than 1048576 bytes`.
+- It takes exactly three arguments: there is no form that removes without a `replacement`, and no limit. Pass `""` to remove.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to change."
+
+[[params]]
+name = "search"
+type = "string"
+desc = "The text to look for, taken literally."
+
+[[params]]
+name = "replacement"
+type = "string"
+desc = 'What to put in its place. `""` removes the occurrences.'
+
+[returns]
+type = "string | null"
+desc = "The text after replacement. `null` when any argument is `null`."
+
+[[examples]]
+title = "Replace, remove, and the case that does not match"
+query = '''
+RETURN [REPLACE("2024-11-04", "-", "/"), REPLACE("banana", "an", ""), REPLACE("Banana", "b", "c")]
+'''
+result = '''
+["2024/11/04", "ba", "Banana"]
+'''
+
+[[examples]]
+title = "Phone numbers without spaces"
+text = "Dmitri has no phone: `null` in, `null` out."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, phone: REPLACE(c.phone, " ", "") }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "phone": "+33612345678"},
+  {"name": "Ben Okafor", "phone": "+4930901820"},
+  {"name": "Chloé Lefèvre", "phone": "0142685300"},
+  {"name": "Dmitri Petrov", "phone": null},
+  {"name": "Emma Schmidt", "phone": "+4930123456"},
+  {"name": "Farid Haddad", "phone": "+33144556677"}
+]
+'''
+
+[[examples]]
+title = "Two replacements in a row are not one pass"
+text = "Nesting `REPLACE` runs the second search over the output of the first, so the `b` that replaced `a` becomes `c` too. [[SUBSTITUTE]] with a mapping replaces both in a single pass."
+query = '''
+RETURN {
+  nested: REPLACE(REPLACE("ab", "a", "b"), "b", "c"),
+  one_pass: SUBSTITUTE("ab", { a: "b", b: "c" })
+}
+'''
+result = '''
+{"nested": "cc", "one_pass": "bc"}
+'''
+
+[[examples]]
+title = "An empty search changes nothing"
+query = '''
+RETURN REPLACE("abc", "", "-")
+'''
+result = '''
+"abc"
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN REPLACE(2024, "20", "19")
+'''
+error = "Query execution error: REPLACE: argument 1 must be a string"

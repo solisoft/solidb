@@ -1,0 +1,103 @@
+name = "SOUNDEX_PT"
+category = "matching"
+signature = "SOUNDEX_PT(text)"
+summary = "Returns a Soundex code tuned for Portuguese names: `ç`, `nh`, `lh`, `ch` and the nasal `ã`, `õ` by their sound."
+see_also = ["SOUNDEX", "SOUNDEX_ES", "UNACCENT", "SIMILARITY", "LEVENSHTEIN"]
+
+description = '''
+Returns a code of four characters, a letter and three digits like [[SOUNDEX]], worked out for Portuguese spelling. Before the digits are assigned, accents are folded (`á à â` to `a`, `é ê` to `e`, `í` to `i`, `ó ô` to `o`, `ú ü` to `u`), `ç` becomes `s`, the nasal `ã` and `õ` become `an` and `on`, and groups of letters are replaced by their sound: `nh` by `n`, `lh` by `l`, `ch` by `x`, `rr` by `r`, `ss` by `s`, `qu` by `k`, `gu` by `g`, `ce` and `ci` by `se` and `si`, `ge` and `gi` by `je` and `ji`.
+
+Plain [[SOUNDEX]] drops `ç` and accented vowels. `Gonçalves` loses a sound and no longer matches `Gonsalves`; `Álvaro` loses its first letter and becomes `L160`. `SOUNDEX_PT` gives each pair one code. `SOUNDEX(text, "pt")` is the same call.
+
+The digits are not those of English Soundex: `b p` are 1, `c k q` are 2, `d t` are 3, `l` is 4, `m n` are 5, `r` is 6, `g j x` are 7, `s z` are 8 and `f v` are 9. Compare its codes with each other only.
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, never an error. Text without a letter gives an empty string.
+- A nasal vowel typed without its tilde does not match: `João` gives `J500`, as `Joan` does, and `Joao` gives `J000`.
+- A `c` typed without its cedilla is read as `k`: `Gonçalves` gives `G584` and `Goncalves` gives `G524`.
+- The first character is the first letter as written, once accents are folded: `Cecília` gives `C840` and `Sesilia` gives `S840`; `Helena` gives `H450` and `Elena` gives `E450`.
+- The whole text is one word and only its first four sounds count: encode each word of a full name on its own.
+- Case does not count.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The name to encode, read as a single word."
+
+[returns]
+type = "string | null"
+desc = "The code: the first letter and three digits. An empty string when `text` has no letter, `null` when `text` is not a string."
+
+[[examples]]
+title = "Gonçalves and Álvaro"
+text = "English [[SOUNDEX]] drops the `ç` and the `Á`. The Portuguese rules read them as `s` and `A`."
+query = '''
+RETURN {
+  soundex: [SOUNDEX("Gonçalves"), SOUNDEX("Gonsalves"), SOUNDEX("Álvaro"), SOUNDEX("Alvaro")],
+  soundex_pt: [SOUNDEX_PT("Gonçalves"), SOUNDEX_PT("Gonsalves"), SOUNDEX_PT("Álvaro"), SOUNDEX_PT("Alvaro")]
+}
+'''
+result = '''
+{
+  "soundex": ["G541", "G524", "L160", "A416"],
+  "soundex_pt": ["G584", "G584", "A496", "A496"]
+}
+'''
+
+[[examples]]
+title = "Find a person from a last name written as it was heard"
+text = "The list stands for a collection of people."
+query = '''
+LET people = ["Inês Gonçalves", "Rui Carvalho", "Álvaro Ferreira", "Marta Araújo"]
+FOR name IN people
+  LET last_name = LAST(SPLIT(name, " "))
+  FILTER SOUNDEX_PT(last_name) == SOUNDEX_PT(@heard)
+  RETURN name
+'''
+bind = '{"heard": "Gonsalves"}'
+result = '''
+["Inês Gonçalves"]
+'''
+
+[[examples]]
+title = "Group the spellings of a list of names"
+text = "An accent, `lh`, `rr` and `ç`: each pair lands on one code."
+query = '''
+LET names = ["Gonçalves", "Gonsalves", "Álvaro", "Alvaro", "Carvalho", "Carvalo", "Ferreira", "Fereira", "Araújo", "Araujo"]
+FOR name IN names
+  COLLECT code = SOUNDEX_PT(name) INTO spellings = name
+  RETURN { code, spellings }
+'''
+result = '''
+[
+  {"code": "A496", "spellings": ["Álvaro", "Alvaro"]},
+  {"code": "A670", "spellings": ["Araújo", "Araujo"]},
+  {"code": "C694", "spellings": ["Carvalho", "Carvalo"]},
+  {"code": "F660", "spellings": ["Ferreira", "Fereira"]},
+  {"code": "G584", "spellings": ["Gonçalves", "Gonsalves"]}
+]
+'''
+
+[[examples]]
+title = "A tilde or a cedilla left out changes the code"
+text = "`ã` is read as `an`, so `João` matches `Joan` and not `Joao`. Without its cedilla the `c` of `Goncalves` is a `k`."
+query = '''
+RETURN {
+  tilde: [SOUNDEX_PT("João"), SOUNDEX_PT("Joan"), SOUNDEX_PT("Joao")],
+  cedilla: [SOUNDEX_PT("Gonçalves"), SOUNDEX_PT("Goncalves")]
+}
+'''
+result = '''
+{"cedilla": ["G584", "G524"], "tilde": ["J500", "J500", "J000"]}
+'''
+
+[[examples]]
+title = "What is not text, and text without letters"
+query = '''
+RETURN [SOUNDEX_PT(null), SOUNDEX_PT(42), SOUNDEX_PT("42")]
+'''
+result = '''
+[null, null, ""]
+'''

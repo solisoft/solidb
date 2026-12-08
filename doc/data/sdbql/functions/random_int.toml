@@ -1,0 +1,93 @@
+name = "RANDOM_INT"
+category = "numeric"
+signature = "RANDOM_INT(min, max)"
+summary = "Returns a random integer between two bounds, both included."
+aliases = ["RAND_INT"]
+see_also = ["RANDOM", "SHUFFLE", "RANGE", "RANDOM_TOKEN"]
+
+description = '''
+Returns a new random integer `n` at every call, with `min <= n <= max`. Both bounds can come out, and every integer of the range is as likely as any other. Called in a loop, it draws once per row.
+
+The bounds may be written in either order. When they are equal, that number is the only possible answer.
+
+Use it to roll a die, to pick a position in an array, to spread a delay, or to make up test data.
+'''
+
+notes = '''
+- The query cache does not know the result is random. Over the HTTP API, the same query sent twice with the default settings answers the same number twice, the second time with `"cached": true`. Send `"cache": false` with any query that relies on `RANDOM_INT`.
+- Both bounds must be integers. A fraction, text or `null` fails the query with `RANDOM_INT: bounds must be integers`: `null` does not give `null` here. A float with no fractional part, such as `3.0`, is read as the integer.
+- Array positions start at 0 and the upper bound is included: pick a member with `RANDOM_INT(0, LENGTH(arr) - 1)`.
+- The whole 64-bit range is allowed: `RANDOM_INT(-9223372036854775807, 9223372036854775807)` works.
+- Error messages say `RANDOM_INT` also when the function was called as `RAND_INT`.
+'''
+
+[[params]]
+name = "min"
+type = "number"
+desc = "One end of the range, an integer. It can be drawn."
+
+[[params]]
+name = "max"
+type = "number"
+desc = "The other end of the range, an integer. It can be drawn too."
+
+[returns]
+type = "number"
+desc = "An integer from the smaller bound to the larger one, both included."
+
+[[examples]]
+title = "Roll a die"
+volatile = true
+query = '''
+RETURN RANDOM_INT(1, 6)
+'''
+result = '''
+1
+'''
+
+[[examples]]
+title = "One draw per row"
+text = "Each book is sent to one of five shelves."
+volatile = true
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 3
+  RETURN { book: b._key, shelf: RANDOM_INT(1, 5) }
+'''
+result = '''
+[
+  {"book": "cosmos", "shelf": 1},
+  {"book": "dune", "shelf": 1},
+  {"book": "earthsea", "shelf": 2}
+]
+'''
+
+[[examples]]
+title = "Pick one member of an array"
+volatile = true
+query = '''
+LET words = ["amber", "birch", "cedar", "delta"]
+RETURN words[RANDOM_INT(0, LENGTH(words) - 1)]
+'''
+result = '''
+"amber"
+'''
+
+[[examples]]
+title = "Both bounds are included, in either order"
+text = "Two hundred draws between 3 and 1 show every value of the range. Equal bounds leave no choice."
+query = '''
+LET draws = (FOR i IN 1..200 RETURN RANDOM_INT(3, 1))
+RETURN { values_seen: SORTED_UNIQUE(draws), fixed: RANDOM_INT(7, 7) }
+'''
+result = '''
+{"fixed": 7, "values_seen": [1, 2, 3]}
+'''
+
+[[examples]]
+title = "A bound that is not an integer"
+query = '''
+RETURN RANDOM_INT(1.5, 6)
+'''
+error = "Query execution error: RANDOM_INT: bounds must be integers"

@@ -1,0 +1,132 @@
+<%# One SDBQL function. `fn_doc` is data/sdbql/build/functions/<slug>.json,
+    compiled from data/sdbql/functions/<slug>.toml by tools/sdbql_docs.py.
+    Fields ending in _html were rendered there from the repository's own
+    sources, so they are written raw. %>
+<article class="ref ref-fn">
+  <nav class="ref-crumb" aria-label="Breadcrumb">
+    <a href="/docs/sdbql">SDBQL</a><span class="sep" aria-hidden="true">/</span>
+    <a href="/docs/sdbql/functions">Functions</a><span class="sep" aria-hidden="true">/</span>
+    <a href="/docs/sdbql/functions/<%= fn_doc["category"] %>"><%= fn_doc["category_title"] %></a>
+  </nav>
+
+  <header class="ref-head">
+    <h1 class="ref-name"><%= fn_doc["name"] %></h1>
+    <p class="ref-lede"><%- fn_doc["summary_html"] %></p>
+  </header>
+
+  <div class="ref-sig" role="group" aria-label="Signature">
+    <% for sig in fn_doc["signatures"] %>
+      <div class="ref-sig-line">
+        <code class="ref-sig-call"><%- sig["html"] %></code>
+        <span class="ref-sig-ret" title="Returns"><span aria-hidden="true">→</span><span class="sr-only">returns</span> <%= fn_doc["returns"]["type"] %></span>
+      </div>
+    <% end %>
+  </div>
+
+  <% if fn_doc["aliases"].length > 0 or sdbql_has_forms(fn_doc["forms"]) or !fn_doc["since"].nil? %>
+    <ul class="ref-facts">
+      <% if fn_doc["aliases"].length > 0 %>
+        <li>Also written <% for alias, i in fn_doc["aliases"] %><% if i > 0 %>, <% end %><code><%= alias %></code><% end %>.</li>
+      <% end %>
+      <% if sdbql_has_forms(fn_doc["forms"]) %>
+        <li><%- sdbql_forms_sentence(fn_doc["forms"]) %></li>
+      <% end %>
+      <% if !fn_doc["since"].nil? %>
+        <li>Since SoliDB <%= fn_doc["since"] %>.</li>
+      <% end %>
+    </ul>
+  <% end %>
+
+  <div class="ref-body">
+    <%- fn_doc["description_html"] %>
+  </div>
+
+  <% if fn_doc["params"].length > 0 %>
+    <h2 id="parameters">Parameters</h2>
+    <dl class="ref-params">
+      <% for param in fn_doc["params"] %>
+        <div class="ref-param" data-p="<%= param["name"] %>">
+          <dt>
+            <code class="pn"><%= param["name"] %></code>
+            <span class="pt"><%= param["type"] %></span>
+            <% if param["optional"] %><span class="po">optional</span><% end %>
+          </dt>
+          <dd>
+            <%- param["desc_html"] %>
+            <% if !param["default"].nil? %><span class="pd">Default: <code><%= param["default"] %></code>.</span><% end %>
+          </dd>
+        </div>
+      <% end %>
+    </dl>
+  <% end %>
+
+  <h2 id="returns">Returns</h2>
+  <dl class="ref-params ref-returns">
+    <div class="ref-param">
+      <dt><span class="rt"><%= fn_doc["returns"]["type"] %></span></dt>
+      <dd><%- fn_doc["returns"]["desc_html"] %></dd>
+    </div>
+  </dl>
+
+  <h2 id="examples">Examples</h2>
+  <% for ex in fn_doc["examples"] %>
+    <section class="ref-ex">
+      <h3><%= ex["title"] %></h3>
+      <%- ex["text_html"] %>
+      <div class="ex-io">
+        <pre class="ex-q"><code class="language-sdbql"><%= ex["query"] %></code></pre>
+        <% if ex["bind"].length > 0 %>
+          <div class="ex-bind">
+            <span class="ex-bind-label">Bind variables</span>
+            <% for bound in ex["bind"] %>
+              <code>@<%= bound["name"] %> = <%= bound["value"] %></code>
+            <% end %>
+          </div>
+        <% end %>
+        <% if ex["error"].present? %>
+          <pre class="ex-r is-error"><code class="language-plaintext"><%= ex["error"] %></code></pre>
+        <% elsif ex["not_run"].present? %>
+          <pre class="ex-r is-unrun" data-why="<%= ex["not_run"] %>"><code class="language-json"><%= ex["result"] %></code></pre>
+        <% elsif ex["volatile"] %>
+          <pre class="ex-r is-sample"><code class="language-json"><%= ex["result"] %></code></pre>
+        <% else %>
+          <pre class="ex-r"><code class="language-json"><%= ex["result"] %></code></pre>
+        <% end %>
+      </div>
+      <% if ex["uses"].length > 0 %>
+        <p class="ex-uses">Runs on the <a href="/docs/sdbql/sample-data">sample data</a>:
+          <% for used, i in ex["uses"] %><% if i > 0 %>, <% end %><a href="/docs/sdbql/sample-data#<%= used %>"><code><%= used %></code></a><% end %>.</p>
+      <% end %>
+    </section>
+  <% end %>
+
+  <% if fn_doc["notes_html"].present? %>
+    <h2 id="notes">Notes</h2>
+    <div class="ref-body ref-notes">
+      <%- fn_doc["notes_html"] %>
+    </div>
+  <% end %>
+
+  <% if fn_doc["see_also"].length > 0 %>
+    <h2 id="see-also">See also</h2>
+    <ul class="ref-list">
+      <% for other in fn_doc["see_also"] %>
+        <li><a href="<%= other["href"] %>"><span class="rn"><%= other["name"] %></span><span class="rs"><%- other["summary_html"] %></span></a></li>
+      <% end %>
+    </ul>
+  <% end %>
+</article>
+
+<script>
+  // Pointing at a parameter in the signature lights its row below.
+  (function () {
+    var page = document.querySelector(".ref-fn");
+    if (!page) return;
+    page.querySelectorAll(".ref-sig .sg-p[data-p]").forEach(function (token) {
+      var row = page.querySelector('.ref-param[data-p="' + token.getAttribute("data-p") + '"]');
+      if (!row) return;
+      token.addEventListener("mouseenter", function () { row.classList.add("is-lit"); });
+      token.addEventListener("mouseleave", function () { row.classList.remove("is-lit"); });
+    });
+  })();
+</script>

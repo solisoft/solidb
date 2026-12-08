@@ -1,0 +1,86 @@
+name = "APPROX_TOP_K"
+category = "statistics"
+signature = "APPROX_TOP_K(values, k)"
+summary = "Returns the `k` most frequent values of an array with their counts, most frequent first."
+since = "1.0.0"
+see_also = ["COUNT_BY", "MODE", "TOP_K", "APPROX_COUNT_DISTINCT"]
+
+description = '''
+Counts how often each value of `values` occurs and returns the `k` most frequent as `[{ value, count }, …]`, the most frequent first. Values with the same count stay in the order they first appear.
+
+The counting is done in a table of `4 × k` counters, whatever the size of the array. While the array holds no more different values than that, every count is exact. Past it, the table makes room by lowering all its counters, so what is approximated is the count: it becomes a lower bound, and a value that is not frequent enough can be missing from the result. A value that dominates the array is still found.
+
+Use it for the heavy hitters of a long array with many different values: the most searched terms, the busiest IP addresses. When the different values are few, or when the counts are reported as facts, count exactly: [[COUNT_BY]] returns the count of every value, and `COLLECT value = x WITH COUNT INTO n SORT n DESC LIMIT k` does the same over rows.
+'''
+
+notes = '''
+- Values of any type are counted, `null` included: `null` can be the most frequent value. `1` and `1.0` are one value.
+- A `k` that is zero, negative, `null` or not a number gives `[]`, not an error. `k` is capped at 10 000.
+- The first argument must be an array: `APPROX_TOP_K(null, 3)` fails with `APPROX_TOP_K expects an array`.
+- The result can hold fewer than `k` entries, when the array has fewer different values.
+- It is a function only. In `AGGREGATE` it is refused with `The aggregate APPROX_TOP_K takes one argument`; gather the group's values with `ARRAY_AGG` and pass the array.
+- Not to be confused with [[TOP_K]], which returns the `k` largest items of an array, not the most frequent.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array whose values are counted."
+
+[[params]]
+name = "k"
+type = "number"
+desc = "How many values to return. At most 10 000."
+
+[returns]
+type = "array"
+desc = "Up to `k` objects `{ value, count }`, by decreasing count. `[]` when `values` is empty or `k` is not a positive number."
+
+[[examples]]
+title = "The two most frequent values"
+query = '''
+RETURN APPROX_TOP_K(["a", "a", "b", "a", "c", "b"], 2)
+'''
+result = '''
+[{"count": 3, "value": "a"}, {"count": 2, "value": "b"}]
+'''
+
+[[examples]]
+title = "The best-selling items"
+text = "On the lines of the sample orders. Nine different items fit the twelve counters of `k = 3`, so the counts are exact."
+query = '''
+RETURN APPROX_TOP_K((FOR o IN orders FOR line IN o.items RETURN line.sku), 3)
+'''
+result = '''
+[
+  {"count": 3, "value": "bookmark"},
+  {"count": 2, "value": "dune"},
+  {"count": 2, "value": "foundation"}
+]
+'''
+
+[[examples]]
+title = "More different values than counters"
+text = "`k = 1` keeps four counters. The fifth different value pushes every count down by one: `\"a\"` occurs three times and is reported twice."
+query = '''
+RETURN APPROX_TOP_K(["a", "a", "a", "b", "c", "d", "e"], 1)
+'''
+result = '''
+[{"count": 2, "value": "a"}]
+'''
+
+[[examples]]
+title = "No k, an empty array, and null as a value"
+query = '''
+RETURN [APPROX_TOP_K(["a", "b"], 0), APPROX_TOP_K([], 3), APPROX_TOP_K([null, null, 1], 1)]
+'''
+result = '''
+[[], [], [{"count": 2, "value": null}]]
+'''
+
+[[examples]]
+title = "null is not an array"
+query = '''
+RETURN APPROX_TOP_K(null, 3)
+'''
+error = "Query execution error: APPROX_TOP_K expects an array"

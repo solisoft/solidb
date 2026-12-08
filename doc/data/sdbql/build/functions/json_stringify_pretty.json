@@ -1,0 +1,93 @@
+{
+ "name": "JSON_STRINGIFY_PRETTY",
+ "slug": "json_stringify_pretty",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Writes any value as JSON text over several lines, indented by two spaces.",
+ "summary_html": "Writes any value as JSON text over several lines, indented by two spaces.",
+ "signatures": [
+  {
+   "text": "JSON_STRINGIFY_PRETTY(value)",
+   "html": "<span class=\"sg-fn\">JSON_STRINGIFY_PRETTY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to write."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "The indented JSON text. Never <code>null</code>: the value <code>null</code> gives the text <code>\"null\"</code>."
+ },
+ "description_html": "<p>Returns <code>value</code> written as JSON, the way <a class=\"ref\" href=\"/docs/sdbql/functions/json_stringify\"><code>JSON_STRINGIFY</code></a> does, but with a line break after each member and two spaces of indent per level, and a space after each colon. Keys come out sorted by name.</p>\n<p>Use it for text a person reads: a value shown in an e-mail, a log entry, a report. For text another program reads, or for comparing and hashing, the compact form of <a class=\"ref\" href=\"/docs/sdbql/functions/json_stringify\"><code>JSON_STRINGIFY</code></a> is shorter and gives the same answer whatever the layout.</p>",
+ "notes_html": "<ul><li>The line breaks are <code>\\n</code> characters in the returned string. Shown as a JSON result, as on this page, they appear as <code>\\n</code>.</li><li>Empty objects and arrays stay on one line: <code>{}</code> and <code>[]</code>.</li><li>A string, a number, a boolean or <code>null</code> gives the same text as <a class=\"ref\" href=\"/docs/sdbql/functions/json_stringify\"><code>JSON_STRINGIFY</code></a>.</li><li>Indent width and key order cannot be changed.</li></ul>",
+ "examples": [
+  {
+   "title": "An indented object",
+   "text_html": "",
+   "query": "RETURN JSON_STRINGIFY_PRETTY({ b: [1, 2], a: { c: null } })",
+   "bind": [],
+   "result": "\"{\\n  \\\"a\\\": {\\n    \\\"c\\\": null\\n  },\\n  \\\"b\\\": [\\n    1,\\n    2\\n  ]\\n}\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An order, readable",
+   "text_html": "<p>Two fields of a stored order, ready to paste in a support message.</p>",
+   "query": "FOR o IN orders\n  FILTER o._key == \"o10\"\n  RETURN JSON_STRINGIFY_PRETTY(KEEP(o, \"status\", \"total\"))",
+   "bind": [],
+   "result": "[\"{\\n  \\\"status\\\": \\\"paid\\\",\\n  \\\"total\\\": 0.2\\n}\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Empty containers and plain values",
+   "text_html": "",
+   "query": "RETURN [JSON_STRINGIFY_PRETTY({}), JSON_STRINGIFY_PRETTY([]), JSON_STRINGIFY_PRETTY(\"x\"), JSON_STRINGIFY_PRETTY(null)]",
+   "bind": [],
+   "result": "[\"{}\", \"[]\", \"\\\"x\\\"\", \"null\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "JSON_STRINGIFY",
+   "href": "/docs/sdbql/functions/json_stringify",
+   "summary": "Writes any value as compact JSON text.",
+   "summary_html": "Writes any value as compact JSON text."
+  },
+  {
+   "name": "JSON_PARSE",
+   "href": "/docs/sdbql/functions/json_parse",
+   "summary": "Reads a JSON text and returns the value it holds, or null when the text is not valid JSON.",
+   "summary_html": "Reads a JSON text and returns the value it holds, or <code>null</code> when the text is not valid JSON."
+  }
+ ],
+ "prev": {
+  "name": "JSON_STRINGIFY",
+  "href": "/docs/sdbql/functions/json_stringify"
+ },
+ "next": {
+  "name": "MERGE_PATCH",
+  "href": "/docs/sdbql/functions/merge_patch"
+ }
+}

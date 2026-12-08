@@ -1,0 +1,75 @@
+name = "GEO_POLYGON"
+category = "geo"
+signature = "GEO_POLYGON(rings)"
+summary = "Builds a GeoJSON Polygon from an array of rings of `[lon, lat]` pairs, the first the border and the others holes."
+see_also = ["GEO_MULTIPOLYGON", "GEO_CONTAINS", "GEO_WITHIN", "GEO_AREA", "GEO_POINT"]
+
+description = '''
+Returns `{type: "Polygon", coordinates: rings}`, with `rings` exactly as you passed it. The first ring is the border; any further ring is a hole cut out of it. Each ring is an array of positions, **`[lon, lat]`**, longitude first.
+
+`rings` is an array of rings, so a polygon without holes still has two levels of brackets around its pairs: `GEO_POLYGON([[[0, 0], [10, 0], [10, 10], [0, 0]]])`. A single ring without the outer brackets is refused.
+
+The check is on the shape only: every ring must hold at least three different positions. The ring does not have to be closed (its last position equal to the first), the coordinates are not checked against -180..180 and -90..90, and a hole may lie outside the border or a border cross itself. The `GEO_*` functions close an open ring when they read it, but other GeoJSON tools will refuse it: close your rings when the result is stored or sent elsewhere.
+'''
+
+notes = '''
+- `null`, a string, or a ring with fewer than three different positions fails the query: `GEO_POLYGON: invalid coordinates for a Polygon`.
+- Positions may carry a third number (an altitude); it is kept and ignored. A position can also be a `{lat, lon}` object, kept as is, which is not GeoJSON.
+- [[GEO_CONTAINS]], [[GEO_WITHIN]] and [[GEO_INTERSECTS]] treat the edges as straight lines on the map (in longitude and latitude), not as great circles. For a polygon a few hundred kilometres wide the difference is small; for a continent it is not.
+- A polygon is not split at the antimeridian: a ring from longitude 170 to -170 covers the 340 degrees in between.
+- AQL's `GEO_POLYGON` also accepts a single ring without the outer brackets; SoliDB requires the array of rings.
+'''
+
+[[params]]
+name = "rings"
+type = "array"
+desc = "An array of rings, each an array of `[lon, lat]` positions. The first is the border, the others holes."
+
+[returns]
+type = "object"
+desc = "A GeoJSON Polygon, `{type: \"Polygon\", coordinates: rings}`."
+
+[[examples]]
+title = "A box around France, and the stores in it"
+text = "Longitude first in every pair. [[GEO_CONTAINS]] reads the polygon."
+query = '''
+LET france = GEO_POLYGON([[[-5, 42.3], [8.2, 42.3], [8.2, 51.1], [-5, 51.1], [-5, 42.3]]])
+FOR s IN stores
+  FILTER GEO_CONTAINS(france, s.location)
+  SORT s.name
+  RETURN s.name
+'''
+result = '''
+["Lyon Bellecour", "Paris Marais"]
+'''
+
+[[examples]]
+title = "A polygon with a hole"
+text = "The point in the hole is outside; the point between the border and the hole is inside."
+query = '''
+LET donut = GEO_POLYGON([
+  [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
+  [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]
+])
+RETURN { in_hole: GEO_CONTAINS(donut, [5, 5]), in_ring: GEO_CONTAINS(donut, [2, 2]) }
+'''
+result = '''
+{"in_hole": false, "in_ring": true}
+'''
+
+[[examples]]
+title = "An open ring is kept open"
+text = "The ring is returned as written, without the closing position. Out-of-range coordinates are not checked either."
+query = '''
+RETURN GEO_POLYGON([[[0, 0], [500, 0], [10, 10]]])
+'''
+result = '''
+{"coordinates": [[[0, 0], [500, 0], [10, 10]]], "type": "Polygon"}
+'''
+
+[[examples]]
+title = "One ring without the outer brackets"
+query = '''
+RETURN GEO_POLYGON([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]])
+'''
+error = "Query execution error: GEO_POLYGON: invalid coordinates for a Polygon"

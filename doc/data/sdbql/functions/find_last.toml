@@ -1,0 +1,100 @@
+name = "FIND_LAST"
+category = "string"
+signature = "FIND_LAST(text, search, start?, end?)"
+summary = "Returns the position of the last occurrence of a text in another, or -1."
+aliases = ["RFIND"]
+see_also = ["FIND_FIRST", "CONTAINS", "SUBSTRING", "RIGHT", "SPLIT_PART"]
+
+description = '''
+Returns the position of the last occurrence of `search` in `text`, counted in characters from 0, or `-1` when `search` does not occur. The position is where the occurrence begins, as with [[FIND_FIRST]].
+
+`start` and `end` restrict the search to a window of the text. Both are character positions, both are inclusive, and the whole occurrence must lie inside the window. A negative bound counts from the end of the text.
+
+Use it to cut at the last separator of a value: the extension after the last dot, the last word after the last space, the file name after the last slash.
+'''
+
+notes = '''
+- `null` for `text` or `search` gives `null`.
+- A value that is not text fails with `FIND_LAST: argument 1 must be a string` (or `argument 2`).
+- Positions count characters, not bytes.
+- An empty `search` is found after the last character of the window: `FIND_LAST("hello", "")` is 5.
+- `null` for `start` or `end` keeps the default. A fraction is cut to its whole part.
+- The search is case-sensitive.
+- Unlike [[FIND_FIRST]], it has no array form: `FIND_LAST(array, x -> …)` fails with `Function FIND_LAST does not support lambda arguments`. To get the last member that passes a test, take [[LAST]] of a [[FILTER]].
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to search in."
+
+[[params]]
+name = "search"
+type = "string"
+desc = "The text to look for."
+
+[[params]]
+name = "start"
+type = "number"
+optional = true
+default = "0"
+desc = "First character position of the window. Negative counts from the end."
+
+[[params]]
+name = "end"
+type = "number"
+optional = true
+desc = "Last character position of the window, inclusive. Negative counts from the end. Left out, the window runs to the end of the text."
+
+[returns]
+type = "number | null"
+desc = "The position from 0 where the last occurrence begins, or `-1` when there is none. `null` when `text` or `search` is `null`."
+
+[[examples]]
+title = "Where a letter last appears"
+query = '''
+RETURN [FIND_LAST("hello", "l"), FIND_LAST("hello", "x"), FIND_LAST("hello", "")]
+'''
+result = '''
+[3, -1, 5]
+'''
+
+[[examples]]
+title = "The last word of an author's name"
+text = "Everything after the last space. A name in several parts, such as Le Guin, shows the limit of the method."
+query = '''
+FOR b IN books
+  SORT b._key
+  LIMIT 4
+  RETURN { author: b.author, last_word: SUBSTRING(b.author, FIND_LAST(b.author, " ") + 1) }
+'''
+result = '''
+[
+  {"author": "Carl Sagan", "last_word": "Sagan"},
+  {"author": "Frank Herbert", "last_word": "Herbert"},
+  {"author": "Ursula K. Le Guin", "last_word": "Guin"},
+  {"author": "Isaac Asimov", "last_word": "Asimov"}
+]
+'''
+
+[[examples]]
+title = "Searching a window of the text"
+text = "`\"ba\"` occurs at 3 and at 6. A window that ends at 6 cuts the second occurrence in two, so the answer falls back to 3; one that ends at 7 holds it."
+query = '''
+RETURN [
+  FIND_LAST("foobarbaz", "ba"),
+  FIND_LAST("foobarbaz", "ba", 0, 6),
+  FIND_LAST("foobarbaz", "ba", 0, 7),
+  FIND_LAST("foobarbaz", "ba", -2)
+]
+'''
+result = '''
+[6, 3, 6, -1]
+'''
+
+[[examples]]
+title = "No array form"
+query = '''
+RETURN FIND_LAST([1, 2, 3, 4], x -> x > 2)
+'''
+error = "Query execution error: Function FIND_LAST does not support lambda arguments"

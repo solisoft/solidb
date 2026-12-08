@@ -1,0 +1,145 @@
+{
+ "name": "DATE_PARSE",
+ "slug": "date_parse",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "1.2.2",
+ "summary": "Reads a date written in a given format, such as 24/09/2026, and returns it in ISO 8601.",
+ "summary_html": "Reads a date written in a given format, such as <code>24/09/2026</code>, and returns it in ISO 8601.",
+ "signatures": [
+  {
+   "text": "DATE_PARSE(text, format, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_PARSE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"format\">format</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The date as written."
+  },
+  {
+   "name": "format",
+   "type": "string | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The pattern the text follows, such as <code>\"%d/%m/%Y\"</code>, or an array of patterns tried in order."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>: where the text is a local time, when the format has no offset."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The date in ISO 8601, in UTC with milliseconds. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Reads <code>text</code> according to <code>format</code> and returns the instant in ISO 8601, in UTC. It is the reverse of <a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a> and uses the same <code>%</code> specifiers. Use it for dates that are not ISO 8601 already: imports, spreadsheets, text typed by people. Text that is ISO 8601 needs no format: every date function reads it as it is.</p>\n<p><code>format</code> can be an array of formats. They are tried in order and the first that fits wins, which handles a column that mixes <code>31/12/2024</code> and <code>2024-12-31</code>.</p>\n<p>A format with an offset (<code>%z</code>) gives that exact instant. One without an offset is a local time in <code>timezone</code>, UTC when there is none. A format with no time gives midnight. Text that fits no format fails the query; wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/try\"><code>TRY</code></a> to get a fallback instead.</p>\n<table><thead><tr><th>Specifier</th><th>Reads</th><th>Meaning</th></tr></thead><tbody><tr><td><code>%Y</code></td><td><code>2026</code></td><td>Year, as written: <code>26</code> is the year 26.</td></tr><tr><td><code>%y</code></td><td><code>26</code></td><td>Year on two digits: 00 to 69 are 2000 to 2069, 70 to 99 are 1970 to 1999.</td></tr><tr><td><code>%m</code></td><td><code>09</code>, <code>9</code></td><td>Month.</td></tr><tr><td><code>%d</code>, <code>%e</code></td><td><code>04</code>, <code>4</code></td><td>Day of the month.</td></tr><tr><td><code>%B</code></td><td><code>September</code>, <code>Sep</code></td><td>Month name in English, long or short, in any case.</td></tr><tr><td><code>%b</code></td><td><code>Sep</code></td><td>Month name, short form only.</td></tr><tr><td><code>%A</code></td><td><code>Thursday</code>, <code>Thu</code></td><td>Weekday name, long or short. It must be the weekday of the date.</td></tr><tr><td><code>%a</code></td><td><code>Thu</code></td><td>Weekday name, short form only.</td></tr><tr><td><code>%j</code></td><td><code>267</code></td><td>Day of the year, next to a year.</td></tr><tr><td><code>%G</code>, <code>%V</code>, <code>%u</code></td><td><code>2026</code>, <code>39</code>, <code>4</code></td><td>ISO week date: all three are needed.</td></tr><tr><td><code>%H</code></td><td><code>14</code></td><td>Hour, 0 to 23. Needs <code>%M</code> with it.</td></tr><tr><td><code>%I</code>, <code>%p</code></td><td><code>2</code>, <code>PM</code></td><td>Hour on a 12-hour clock with <code>AM</code> or <code>PM</code>, in any case.</td></tr><tr><td><code>%M</code></td><td><code>05</code></td><td>Minute.</td></tr><tr><td><code>%S</code></td><td><code>09</code></td><td>Second. Optional in the format: without it the second is 0.</td></tr><tr><td><code>%.f</code></td><td><code>.123</code></td><td>Fraction of a second with its dot. Matches nothing when the text has none.</td></tr><tr><td><code>%3f</code>, <code>%6f</code>, <code>%9f</code></td><td><code>123</code></td><td>Fraction on exactly 3, 6 or 9 digits, without the dot.</td></tr><tr><td><code>%z</code>, <code>%:z</code></td><td><code>+0200</code>, <code>+02:00</code></td><td>Offset from UTC, with or without the colon.</td></tr><tr><td><code>%#z</code></td><td><code>+02</code>, <code>+0200</code>, <code>Z</code></td><td>Offset whose minutes may be missing.</td></tr><tr><td><code>%Z</code></td><td><code>CEST</code></td><td>A zone name: read and ignored.</td></tr><tr><td><code>%s</code></td><td><code>1790258709</code></td><td>Unix timestamp in seconds.</td></tr><tr><td><code>%F</code>, <code>%T</code>, <code>%R</code>, <code>%D</code>, <code>%r</code>, <code>%c</code>, <code>%+</code></td><td></td><td>The same shortcuts as in <a class=\"ref\" href=\"/docs/sdbql/functions/date_format\"><code>DATE_FORMAT</code></a>.</td></tr><tr><td><code>%%</code></td><td><code>%</code></td><td>A percent sign.</td></tr></tbody></table>\n<p>Any other character must be found as it is. A space in the format matches any number of spaces, also none, and numbers may be written without their leading zero.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> gives <code>null</code>. Text that is not a string fails with <code>DATE_PARSE: text must be a string</code>: convert a number such as <code>20260924</code> with <a class=\"ref\" href=\"/docs/sdbql/functions/to_string\"><code>TO_STRING</code></a> first.</li><li>Text that fits no format fails with <code>DATE_PARSE: '…' does not match format '…'</code>, or <code>does not match any of the 2 formats</code> for an array. A day that does not exist, such as 31 February, fails the same way.</li><li>The format must give a whole date: year, month and day. <code>\"%Y\"</code>, <code>\"%m/%Y\"</code> and <code>\"%H:%M\"</code> alone match nothing.</li><li>A time that is incomplete is dropped without an error. <code>DATE_PARSE(\"2026-09-24 14\", \"%Y-%m-%d %H\")</code> gives midnight, and so does a 12-hour <code>%I:%M</code> without <code>%p</code>.</li><li><code>%Z</code> skips a zone name without applying it: <code>\"14:05 CEST\"</code> is read as 14:05 in <code>timezone</code>. To apply a zone, pass it as <code>timezone</code> or parse an offset with <code>%z</code>.</li><li><code>%z</code> does not read <code>Z</code>. Match it as a literal, <code>\"%Y-%m-%dT%H:%M:%SZ\"</code>, or use <code>%#z</code>.</li><li><code>timezone</code> is ignored when the format has an offset.</li><li>A local time that does not exist, in the hour skipped when clocks go forward, moves forward by that hour. A local time that happens twice, when clocks go back, is the first of the two.</li><li>Digits of a fraction past the milliseconds are dropped.</li><li>A specifier that does not exist is not reported as such: the text does not match.</li><li>With several formats, the order decides for ambiguous text: <code>\"03/04/2024\"</code> is 3 April with <code>[\"%d/%m/%Y\", \"%m/%d/%Y\"]</code>.</li><li>The whole text must be used: <code>\"24/09/2026 extra\"</code> does not match <code>\"%d/%m/%Y\"</code>. Spaces around the text are ignored.</li></ul>",
+ "examples": [
+  {
+   "title": "A date written day first",
+   "text_html": "",
+   "query": "RETURN DATE_PARSE(\"24/09/2026\", \"%d/%m/%Y\")",
+   "bind": [],
+   "result": "\"2026-09-24T00:00:00.000Z\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A local time, and a time with its offset",
+   "text_html": "<p>14:05 in Paris in September is 12:05 UTC. The third text carries its own offset, so the time zone is not used.</p>",
+   "query": "RETURN [\n  DATE_PARSE(\"24/09/2026 14:05\", \"%d/%m/%Y %H:%M\"),\n  DATE_PARSE(\"24/09/2026 14:05\", \"%d/%m/%Y %H:%M\", \"Europe/Paris\"),\n  DATE_PARSE(\"24/09/2026 14:05 +0200\", \"%d/%m/%Y %H:%M %z\", \"America/New_York\")\n]",
+   "bind": [],
+   "result": "[\n  \"2026-09-24T14:05:00.000Z\",\n  \"2026-09-24T12:05:00.000Z\",\n  \"2026-09-24T12:05:00.000Z\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A column that mixes several formats",
+   "text_html": "<p>Each text is read by the first format that fits it.</p>",
+   "query": "FOR written IN [\"31/12/2024\", \"2024-12-31\", \"Dec 31, 2024 6:30 PM\"]\n  RETURN DATE_PARSE(written, [\"%d/%m/%Y\", \"%Y-%m-%d\", \"%b %d, %Y %I:%M %p\"])",
+   "bind": [],
+   "result": "[\n  \"2024-12-31T00:00:00.000Z\",\n  \"2024-12-31T00:00:00.000Z\",\n  \"2024-12-31T18:30:00.000Z\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A fallback for text that is not a date",
+   "text_html": "<p><code>TRY</code> returns its second argument when the parse fails.</p>",
+   "query": "FOR written IN [\"04/11/2024\", \"soon\", null]\n  RETURN { written, date: TRY(DATE_PARSE(written, \"%d/%m/%Y\"), \"unreadable\") }",
+   "bind": [],
+   "result": "[\n  {\"date\": \"2024-11-04T00:00:00.000Z\", \"written\": \"04/11/2024\"},\n  {\"date\": \"unreadable\", \"written\": \"soon\"},\n  {\"date\": null, \"written\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Text that does not match",
+   "text_html": "<p>2026 is not a leap year.</p>",
+   "query": "RETURN DATE_PARSE(\"29/02/2026\", \"%d/%m/%Y\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_PARSE: '29/02/2026' does not match format '%d/%m/%Y'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  },
+  {
+   "name": "DATE_ISO8601",
+   "href": "/docs/sdbql/functions/date_iso8601",
+   "summary": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components.",
+   "summary_html": "Returns a date as ISO 8601 text in UTC, from a timestamp, from text in another ISO form, or from its components."
+  },
+  {
+   "name": "DATE_LOCALTOUTC",
+   "href": "/docs/sdbql/functions/date_localtoutc",
+   "summary": "Reads a date as a local time in a time zone and returns the instant in UTC.",
+   "summary_html": "Reads a date as a local time in a time zone and returns the instant in UTC."
+  },
+  {
+   "name": "TRY",
+   "href": "/docs/sdbql/functions/try",
+   "summary": "Evaluates an expression and returns fallback, or null, when it fails, instead of stopping the query.",
+   "summary_html": "Evaluates an expression and returns <code>fallback</code>, or null, when it fails, instead of stopping the query."
+  },
+  {
+   "name": "IS_DATE",
+   "href": "/docs/sdbql/functions/is_date",
+   "summary": "Tells whether a value is text that the date functions can read as a date.",
+   "summary_html": "Tells whether a value is text that the date functions can read as a date."
+  }
+ ],
+ "prev": {
+  "name": "DATE_OVERLAPS",
+  "href": "/docs/sdbql/functions/date_overlaps"
+ },
+ "next": {
+  "name": "DATE_QUARTER",
+  "href": "/docs/sdbql/functions/date_quarter"
+ }
+}

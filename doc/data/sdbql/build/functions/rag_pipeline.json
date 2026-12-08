@@ -1,0 +1,117 @@
+{
+ "name": "RAG_PIPELINE",
+ "slug": "rag_pipeline",
+ "category": "graph",
+ "category_title": "Graphs and retrieval",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Runs a stored retrieval pipeline by name: a GRAPH_RAG search with saved settings, then an optional rerank and a cut.",
+ "summary_html": "Runs a stored retrieval pipeline by name: a GRAPH_RAG search with saved settings, then an optional rerank and a cut.",
+ "signatures": [
+  {
+   "text": "RAG_PIPELINE(name, query, options?)",
+   "html": "<span class=\"sg-fn\">RAG_PIPELINE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"name\">name</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"query\">query</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "name",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The <code>_key</code> of the pipeline's document in <code>_rag_pipelines</code>."
+  },
+  {
+   "name": "query",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The query vector, passed to <a class=\"ref\" href=\"/docs/sdbql/functions/graph_rag\"><code>GRAPH_RAG</code></a>."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>text_query</code>: the words to rerank by. <code>limit</code>: how many hits to keep, overriding the pipeline's <code>rerank.limit</code>."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The <a class=\"ref\" href=\"/docs/sdbql/functions/graph_rag\"><code>GRAPH_RAG</code></a> hits, reranked when the pipeline says so, cut at the limit."
+ },
+ "description_html": "<p>Reads the pipeline <code>name</code> from the <code>_rag_pipelines</code> collection of the database, a document of this shape:</p>\n<pre><code class=\"language-sdbql\">{\n  _key: \"faq\",\n  seed_collection: \"docs\", vector_index: \"emb\", edge_collection: \"links\",\n  retrieve_options: { hops: 1, seed_limit: 20 },\n  rerank: { mode: \"lexical\", field: \"doc.content\", limit: 5 }\n}</code></pre>\n<p>It then runs, in order:</p>\n<ol><li><a class=\"ref\" href=\"/docs/sdbql/functions/graph_rag\"><code>GRAPH_RAG</code></a><code>(seed_collection, vector_index, edge_collection, query, retrieve_options)</code>;</li><li>when the definition has a <code>rerank</code> object <strong>and</strong> a text query is given (<code>options.text_query</code>, else <code>rerank.text_query</code>), a rerank of the hits by that text, as <a class=\"ref\" href=\"/docs/sdbql/functions/rerank\"><code>RERANK</code></a> does: <code>\"lexical\"</code> (the default) orders by the number of query words found in each hit's text, <code>\"llm\"</code> asks the chat model of <code>rerank.provider</code> / <code>rerank.model</code>, falling back to lexical when the call fails;</li><li>a cut at <code>options.limit</code>, else <code>rerank.limit</code>, else none.</li></ol>\n<p>The rows are those of <a class=\"ref\" href=\"/docs/sdbql/functions/graph_rag\"><code>GRAPH_RAG</code></a>, <code>{doc, id, hops, score, seed, seed_score, via}</code>, in the reranked order; <code>score</code> is still the retrieval score. A pipeline keeps retrieval settings in one place, so that every caller searches the same way. <a href=\"/docs/graph-rag\">Graph RAG</a> describes the pipeline.</p>",
+ "notes_html": "<ul><li>In SoliDB 3.4.0 a client cannot write <code>_rag_pipelines</code>: it is one of the collections the server reads back, refused to <a href=\"/docs/sdbql/insert\">INSERT</a> and to the document API (<code>'_rag_pipelines' is managed by the server and is not writable through this API</code>), and no endpoint writes it. Without the collection the call fails with a not-found error whose message is <code>_rag_pipelines</code>; with it but without the pipeline, with <code>RAG_PIPELINE: pipeline 'faq' not found</code>.</li><li>A definition missing <code>seed_collection</code>, <code>vector_index</code> or <code>edge_collection</code> fails, naming the missing key. <code>retrieve_options</code> goes to <a class=\"ref\" href=\"/docs/sdbql/functions/graph_rag\"><code>GRAPH_RAG</code></a> and is checked as strictly there.</li><li><code>options</code> accepts <code>text_query</code> and <code>limit</code> only; any other key fails with <code>RAG_PIPELINE: unknown option</code>.</li><li><code>query</code> must be a vector, as for <a class=\"ref\" href=\"/docs/sdbql/functions/graph_rag\"><code>GRAPH_RAG</code></a>. Lexical reranking calls no provider; an <code>\"llm\"</code> rerank does, and silently falls back to lexical without one.</li><li>Without a text query, or without <code>rerank</code> in the definition, the hits keep the <a class=\"ref\" href=\"/docs/sdbql/functions/graph_rag\"><code>GRAPH_RAG</code></a> order.</li></ul>",
+ "examples": [
+  {
+   "title": "A database without pipelines",
+   "text_html": "<p>The sample database, like a new one, has no <code>_rag_pipelines</code> collection.</p>",
+   "query": "RETURN RAG_PIPELINE(\"faq\", [0.9, 0.2, 0.1, 0.3])",
+   "bind": [],
+   "result": "",
+   "error": "_rag_pipelines",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Run a pipeline with a lexical rerank",
+   "text_html": "<p>With a pipeline <code>books_rag</code> stored as <code>{seed_collection: \"books\", vector_index: \"books_embedding\", edge_collection: \"follows\", retrieve_options: {seed_limit: 4, hops: 1}, rerank: {mode: \"lexical\", field: \"doc.description\"}}</code>. The four nearest books are reordered by how many words of the text query their description holds, then cut to two.</p>",
+   "query": "FOR h IN RAG_PIPELINE(\"books_rag\", [0.9, 0.2, 0.1, 0.3], { text_query: \"empire galactic scholars\", limit: 2 })\n  RETURN { book: h.doc.title, score: ROUND(h.score, 4) }",
+   "bind": [],
+   "result": "[\n  {\"book\": \"Foundation\", \"score\": 0.9845},\n  {\"book\": \"Dune\", \"score\": 1.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "needs a pipeline stored in _rag_pipelines, which no client can write in SoliDB 3.4.0",
+   "uses": []
+  },
+  {
+   "title": "An option it does not take",
+   "text_html": "",
+   "query": "RETURN RAG_PIPELINE(\"faq\", [0.9, 0.2, 0.1, 0.3], { seed_limit: 5 })",
+   "bind": [],
+   "result": "",
+   "error": "RAG_PIPELINE: unknown option 'seed_limit'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GRAPH_RAG",
+   "href": "/docs/sdbql/functions/graph_rag",
+   "summary": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list.",
+   "summary_html": "Finds the documents nearest to a query vector, then adds what the graph links them to, all ranked in one list."
+  },
+  {
+   "name": "RERANK",
+   "href": "/docs/sdbql/functions/rerank",
+   "summary": "Reorders an array of documents by how many words of a query their text holds, or by an LLM's judgement.",
+   "summary_html": "Reorders an array of documents by how many words of a query their text holds, or by an LLM's judgement."
+  },
+  {
+   "name": "NEIGHBORS",
+   "href": "/docs/sdbql/functions/neighbors",
+   "summary": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance.",
+   "summary_html": "Returns the documents reachable from one or more seed vertices within a number of hops, each once, scored by its distance."
+  },
+  {
+   "name": "VECTOR_SEARCH",
+   "href": "/docs/sdbql/functions/vector_search",
+   "summary": "Asks a vector index for the k documents nearest to a query vector, optionally among those that match a filter.",
+   "summary_html": "Asks a vector index for the <code>k</code> documents nearest to a query vector, optionally among those that match a filter."
+  }
+ ],
+ "prev": {
+  "name": "PAGERANK",
+  "href": "/docs/sdbql/functions/pagerank"
+ },
+ "next": {
+  "name": "TRIANGLE_COUNT",
+  "href": "/docs/sdbql/functions/triangle_count"
+ }
+}

@@ -1,0 +1,108 @@
+name = "NEAR"
+category = "geo"
+signature = "NEAR(collection, center, radius, field)"
+summary = "Returns the documents of a collection whose geo-indexed field lies within `radius` metres of a point, nearest first."
+since = "2.4.0"
+see_also = ["GEO_DISTANCE", "DISTANCE", "GEO_IN_RANGE", "FULLTEXT"]
+
+description = '''
+Reads the geo index on `field` of `collection` and returns the documents whose point is at most `radius` metres from `center`, as an array of whole documents. The nearest comes first; two at the same distance come in `_key` order. A point exactly at `radius` is included.
+
+It is meant as the source of a `FOR`: `FOR s IN NEAR("stores", here, 50000, "location")`. A `FILTER` after it narrows the list, and a `LIMIT` with no `SORT` keeps the nearest ones. `EXPLAIN` reports the read as `geo_near` with the index name.
+
+The documents do not carry their distance: compute it with [[GEO_DISTANCE]] in the `RETURN` when you need it. `NEAR` is the radius search that always uses the index; see [Indexes](/docs/indexes) for creating one.
+'''
+
+notes = '''
+- The collection needs a geo index on `field`; without one the query fails with `NEAR: no geo index on field 'location' of collection 'customers'`. An unknown collection fails with its name as the message.
+- `center` is a `{lat, lon}` object (also `latitude`, `lng`, `longitude`), a GeoJSON Point, or a bare pair read **`[lon, lat]`**. A pair written latitude first is a valid point elsewhere on Earth: the answer is wrong or empty, with no error. A centre that is `null` or out of range fails the query.
+- The stored field is read the way the geo index reads it: a `{lat, lon}` object, a GeoJSON Point, or a bare array taken as **`[lat, lon]`**, the opposite of the centre. A stored value that is not a point is skipped.
+- `radius` must be a number of metres, zero or more (`NEAR: radius must be a non-negative number of meters`). There is no limit argument: use [[limit]].
+- Row policies apply: documents the caller may not read are left out.
+- ArangoDB's old `NEAR(coll, lat, lon, limit, distanceName)` has a different shape: no radius, a result count, and the distance written into each document.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "The collection's name, as a string."
+
+[[params]]
+name = "center"
+type = "object | array"
+desc = "The point to search around: `{lat, lon}`, a GeoJSON Point, or `[lon, lat]`."
+
+[[params]]
+name = "radius"
+type = "number"
+desc = "The radius in metres. Inclusive."
+
+[[params]]
+name = "field"
+type = "string"
+desc = "The field the geo index is on, such as `\"location\"`."
+
+[returns]
+type = "array"
+desc = "The documents within the radius, nearest first. Empty when none is."
+
+[[examples]]
+title = "Stores within 500 km of Paris"
+query = '''
+FOR s IN NEAR("stores", {lat: 48.8566, lon: 2.3522}, 500000, "location")
+  RETURN s.name
+'''
+result = '''
+["Paris Marais", "Lyon Bellecour"]
+'''
+
+[[examples]]
+title = "The two nearest, with their distance"
+text = "A `LIMIT` with no `SORT` keeps the nearest. The distance comes from [[GEO_DISTANCE]]."
+query = '''
+LET here = {lat: 48.5734, lon: 7.7521}
+FOR s IN NEAR("stores", here, 2000000, "location")
+  LIMIT 2
+  RETURN { store: s.name, km: ROUND(GEO_DISTANCE(s.location, here) / 1000) }
+'''
+result = '''
+[
+  {"km": 383.0, "store": "Lyon Bellecour"},
+  {"km": 397.0, "store": "Paris Marais"}
+]
+'''
+
+[[examples]]
+title = "A filter on the result"
+text = "Stores within 2,000 km of Paris that are not in France."
+query = '''
+FOR s IN NEAR("stores", GEO_POINT(48.8566, 2.3522), 2000000, "location")
+  FILTER s.country != "FR"
+  RETURN s.name
+'''
+result = '''
+["Berlin Mitte", "Madrid Centro"]
+'''
+
+[[examples]]
+title = "A bare pair is longitude first"
+text = "`[48.8566, 2.3522]` is read as longitude 48.86, latitude 2.35: a point near the Horn of Africa, with no store within 900 km."
+query = '''
+RETURN {
+  lon_lat: (FOR s IN NEAR("stores", [2.3522, 48.8566], 900000, "location") RETURN s.name),
+  lat_lon: (FOR s IN NEAR("stores", [48.8566, 2.3522], 900000, "location") RETURN s.name)
+}
+'''
+result = '''
+{
+  "lat_lon": [],
+  "lon_lat": ["Paris Marais", "Lyon Bellecour", "Berlin Mitte"]
+}
+'''
+
+[[examples]]
+title = "No geo index on the field"
+query = '''
+RETURN NEAR("customers", {lat: 48.8566, lon: 2.3522}, 5000, "location")
+'''
+error = "Query execution error: NEAR: no geo index on field 'location' of collection 'customers'"

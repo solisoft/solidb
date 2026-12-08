@@ -1,0 +1,104 @@
+name = "WEIGHTED_AVG"
+category = "statistics"
+signature = "WEIGHTED_AVG(values, weights)"
+summary = "Returns the mean of the numbers of an array, or of the rows of a group, each counted as many times as its weight."
+forms = ["function", "aggregate"]
+see_also = ["AVG", "SUM", "TIME_WEIGHTED_AVG", "MEDIAN", "CORR"]
+
+description = '''
+Divides the sum of each value times its weight by the sum of the weights: `Σ(value · weight) / Σweight`. The average price of the articles sold, weighted by the quantity of each line, is the price a buyer paid on average per article, where [[AVG]] of the prices counts each line once whatever its quantity.
+
+A pair counts only when both its value and its weight are numbers. A pair with `null`, text or a boolean on either side is skipped. The result is `null` when no pair is left or when the weights add up to zero. It is always a float.
+
+`WEIGHTED_AVG` comes in two forms:
+
+- **Function**: `WEIGHTED_AVG(values, weights)`, on two arrays of the same length, paired by position.
+- **Aggregate**: `COLLECT … AGGREGATE w = WEIGHTED_AVG(i.price, i.qty)`, two expressions evaluated on each row of the group: the value, then its weight. See [[collect]].
+'''
+
+notes = '''
+- `null` in place of either array gives `null`. Any other value that is not an array fails with `WEIGHTED_AVG: expects two arrays of numbers, the values then their weights`.
+- Arrays of different lengths fail with `WEIGHTED_AVG: the two arrays must have the same length (1 and 2)`. Take both arrays from the same rows, `rows[*].price` and `rows[*].qty`, so that each value keeps its weight.
+- The function fails with one argument or three: `WEIGHTED_AVG requires 2 arguments: the values and their weights, two arrays of the same length`. The aggregate is refused with `The aggregate WEIGHTED_AVG takes two arguments`.
+- Weights are not checked for sign. A negative weight is used as it is, and can put the result outside the range of the values: `WEIGHTED_AVG([10, 20], [-1, 2])` is `30.0`.
+- Weights need not add up to 1: `[2, 1]` and `[0.5, 0.25]` give the same result.
+- The two sums are exact and the result is rounded once from them, so it does not depend on the order of the pairs: `WEIGHTED_AVG([0.1, 0.1, 0.1], [1, 1, 1])` is `0.1`.
+- The aggregate keeps two running sums for each group, not its rows.
+- For a series in time, where each value holds until the next reading, [[TIME_WEIGHTED_AVG]] computes the weights from the gaps between the readings.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The values to average. In the aggregate form, an expression evaluated on each row instead, such as `i.price`."
+
+[[params]]
+name = "weights"
+type = "array"
+desc = "The weight of each value: an array of the same length as `values`, paired with it by position. In the aggregate form, an expression evaluated on each row, such as `i.qty`."
+
+[returns]
+type = "number | null"
+desc = "The weighted mean, as a float. `null` when an array is `null`, when no pair holds two numbers, or when the weights add up to zero."
+
+[[examples]]
+title = "Two books at 10 and one at 4"
+text = "`(2 × 10 + 1 × 4) / 3`. The plain average of the two prices would be 7."
+query = '''
+RETURN WEIGHTED_AVG([10, 4], [2, 1])
+'''
+result = '''
+8.0
+'''
+
+[[examples]]
+title = "The average price paid per article, store by store"
+text = "As an aggregate over the order lines, each price weighted by its quantity. In Paris four copies of a book at 11.90 raise the weighted price above the plain average of the lines."
+query = '''
+FOR o IN orders
+  FOR i IN o.items
+    COLLECT store = o.store
+    AGGREGATE per_article = WEIGHTED_AVG(i.price, i.qty), per_line = AVG(i.price), articles = SUM(i.qty)
+    SORT store
+    RETURN { store, articles, per_line: ROUND(per_line, 2), per_article: ROUND(per_article, 2) }
+'''
+result = '''
+[
+  {"articles": 7, "per_article": 8.13, "per_line": 8.78, "store": "berlin"},
+  {"articles": 5, "per_article": 9.26, "per_line": 9.26, "store": "lyon"},
+  {"articles": 1, "per_article": 8.9, "per_line": 8.9, "store": "madrid"},
+  {"articles": 6, "per_article": 10.7, "per_line": 9.5, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "Over all the lines, with the function form"
+text = "Both arrays come from the rows of one subquery, so each price stays paired with its quantity."
+query = '''
+LET lines = (FOR o IN orders FOR i IN o.items RETURN { price: i.price, qty: i.qty })
+RETURN ROUND(WEIGHTED_AVG(lines[*].price, lines[*].qty), 4)
+'''
+result = '''
+9.2789
+'''
+
+[[examples]]
+title = "Skipped pairs, and weights that add up to zero"
+text = "The first call skips the pair whose value is `null`. In the second the weights cancel out; in the third nothing is left to average."
+query = '''
+RETURN [
+  WEIGHTED_AVG([10, 4, null], [2, 1, 5]),
+  WEIGHTED_AVG([10, 20], [1, -1]),
+  WEIGHTED_AVG([], [])
+]
+'''
+result = '''
+[8.0, null, null]
+'''
+
+[[examples]]
+title = "Arrays of different lengths"
+query = '''
+RETURN WEIGHTED_AVG([10, 4], [2])
+'''
+error = "Query execution error: WEIGHTED_AVG: the two arrays must have the same length (2 and 1)"

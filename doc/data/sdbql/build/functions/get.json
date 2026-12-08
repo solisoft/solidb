@@ -1,0 +1,154 @@
+{
+ "name": "GET",
+ "slug": "get",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Reads a nested value by a dotted path, with a default for a path that leads nowhere.",
+ "summary_html": "Reads a nested value by a dotted path, with a default for a path that leads nowhere.",
+ "signatures": [
+  {
+   "text": "GET(value, path, default?)",
+   "html": "<span class=\"sg-fn\">GET</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"path\">path</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"default\">default</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "object | array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "Where to read. Text, a number or a boolean holds nothing to read: the result is <code>default</code>."
+  },
+  {
+   "name": "path",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Keys and array positions separated by dots, such as <code>\"address.city\"</code> or <code>\"items.0.sku\"</code>."
+  },
+  {
+   "name": "default",
+   "type": "any",
+   "optional": true,
+   "default": "null",
+   "desc_html": "What to return when the path leads nowhere."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "The value at <code>path</code>, of whatever type it is. <code>default</code>, or <code>null</code> without one, when the path does not exist."
+ },
+ "description_html": "<p>Follows <code>path</code> into <code>value</code> and returns what it finds. The path is text, its segments separated by dots: a segment is a key when the value at that point is an object, and a position counted from 0 when it is an array. <code>GET(order, \"items.0.sku\")</code> is the <code>sku</code> of the first line.</p>\n<p>When a segment finds nothing (a missing key, a position past the end, a step into text or a number), the result is <code>default</code>, or <code>null</code> without one.</p>\n<p><code>doc.items[0].sku</code> reads the same value when you know the path while writing the query. Reach for <code>GET</code> when the path is data: a bind variable, a setting, a column of a row. It is also the short way to give a missing field a default.</p>",
+ "notes_html": "<ul><li><code>default</code> is for a path that does not exist. A value that is there and is <code>null</code> comes back as <code>null</code>: <code>GET({phone: null}, \"phone\", \"none\")</code> is <code>null</code>. To replace nulls as well, wrap the call in <a class=\"ref\" href=\"/docs/sdbql/functions/coalesce\"><code>NOT_NULL</code></a>.</li><li>A <code>null</code> value gives <code>default</code>.</li><li>Positions are counted from the start only: <code>\"tags.-1\"</code> finds nothing. <a class=\"ref\" href=\"/docs/sdbql/functions/value\"><code>VALUE</code></a> takes negative positions.</li><li>A key that itself holds a dot cannot be reached, since every dot splits the path: <code>GET({\"a.b\": 1}, \"a.b\")</code> is <code>null</code>. Use <a class=\"ref\" href=\"/docs/sdbql/functions/value\"><code>VALUE</code></a> with <code>[\"a.b\"]</code>.</li><li>Empty segments are skipped: <code>\"a..b\"</code> and <code>\".a.b\"</code> read <code>a.b</code>.</li><li><code>path</code> must be a string. An array of segments fails with <code>GET: path must be a string</code>; that shape belongs to <a class=\"ref\" href=\"/docs/sdbql/functions/value\"><code>VALUE</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/has\"><code>HAS</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/set_path\"><code>SET_PATH</code></a>.</li><li>For a path written as a JSON Pointer (<code>\"/items/0/sku\"</code>), use <a class=\"ref\" href=\"/docs/sdbql/functions/json_pointer\"><code>JSON_POINTER</code></a>.</li></ul>",
+ "examples": [
+  {
+   "title": "Through objects and arrays",
+   "text_html": "",
+   "query": "RETURN GET({ user: { name: \"Ada\", roles: [\"admin\", \"editor\"] } }, \"user.roles.1\")",
+   "bind": [],
+   "result": "\"editor\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A default for orders that have no second line",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER o._key IN [\"o1\", \"o2\"]\n  SORT o._key\n  RETURN { order: o._key, second: GET(o, \"items.1.sku\", \"no second line\") }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o1\", \"second\": \"foundation\"},\n  {\"order\": \"o2\", \"second\": \"no second line\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The path comes from a bind variable",
+   "text_html": "<p>The caller chooses which field to read.</p>",
+   "query": "FOR s IN stores\n  SORT s._key\n  RETURN { store: s._key, value: GET(s, @path) }",
+   "bind": [
+    {
+     "name": "path",
+     "value": "\"location.lon\""
+    }
+   ],
+   "result": "[\n  {\"store\": \"berlin\", \"value\": 13.405},\n  {\"store\": \"lyon\", \"value\": 4.832},\n  {\"store\": \"madrid\", \"value\": -3.7038},\n  {\"store\": \"paris\", \"value\": 2.3622}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "The default is for a missing path, not for a null value",
+   "text_html": "<p><code>phone</code> is there and is <code>null</code>, so <code>null</code> comes back. <code>fax</code> is missing, and so is anything read from <code>null</code>.</p>",
+   "query": "LET doc = { phone: null }\nRETURN [GET(doc, \"phone\", \"none\"), GET(doc, \"fax\", \"none\"), GET(null, \"fax\", \"none\")]",
+   "bind": [],
+   "result": "[null, \"none\", \"none\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The path is text, not an array",
+   "text_html": "",
+   "query": "RETURN GET({ a: { b: 1 } }, [\"a\", \"b\"])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GET: path must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VALUE",
+   "href": "/docs/sdbql/functions/value",
+   "summary": "Reads a nested value by a path given as an array of keys and array positions.",
+   "summary_html": "Reads a nested value by a path given as an array of keys and array positions."
+  },
+  {
+   "name": "HAS",
+   "href": "/docs/sdbql/functions/has",
+   "summary": "Tells whether an object has a key, even when the value of that key is null.",
+   "summary_html": "Tells whether an object has a key, even when the value of that key is <code>null</code>."
+  },
+  {
+   "name": "SET_PATH",
+   "href": "/docs/sdbql/functions/set_path",
+   "summary": "Returns a copy of an object with one nested value set, creating the levels that are missing.",
+   "summary_html": "Returns a copy of an object with one nested value set, creating the levels that are missing."
+  },
+  {
+   "name": "JSON_POINTER",
+   "href": "/docs/sdbql/functions/json_pointer",
+   "summary": "Reads the part of a value that an RFC 6901 JSON Pointer such as /lines/0/sku designates.",
+   "summary_html": "Reads the part of a value that an RFC 6901 JSON Pointer such as <code>/lines/0/sku</code> designates."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  }
+ ],
+ "prev": {
+  "name": "FROM_ENTRIES",
+  "href": "/docs/sdbql/functions/from_entries"
+ },
+ "next": {
+  "name": "HAS",
+  "href": "/docs/sdbql/functions/has"
+ }
+}

@@ -1,0 +1,173 @@
+{
+ "name": "FULLTEXT",
+ "slug": "fulltext",
+ "category": "search",
+ "category_title": "Full-text search",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+ "summary_html": "Searches a fulltext index and returns the matching documents with their BM25 score, best first.",
+ "signatures": [
+  {
+   "text": "FULLTEXT(collection, field, query, distance?)",
+   "html": "<span class=\"sg-fn\">FULLTEXT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"field\">field</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"query\">query</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"distance\">distance</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "FULLTEXT(collection, field, query, options?)",
+   "html": "<span class=\"sg-fn\">FULLTEXT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"field\">field</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"query\">query</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"options\">options</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of the collection to search."
+  },
+  {
+   "name": "field",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The field that holds the fulltext index, such as <code>\"description\"</code>."
+  },
+  {
+   "name": "query",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The words to look for, in any order."
+  },
+  {
+   "name": "distance",
+   "type": "number",
+   "optional": true,
+   "default": "2",
+   "desc_html": "The most edits at which a word of a candidate still counts as a near-miss of a query word. <code>0</code> asks for the exact words."
+  },
+  {
+   "name": "options",
+   "type": "object",
+   "optional": true,
+   "default": null,
+   "desc_html": "<code>distance</code> as above; <code>limit</code>, the most hits to return (default 100); <code>phrase</code>, the most extra words allowed inside an ordered match (<code>0</code>: the words are next to each other)."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "The hits <code>{doc, score, matched, field, spans}</code>, highest score first. An empty array when nothing matches or the field has no fulltext index."
+ },
+ "description_html": "<p>Looks up the words of <code>query</code> in the fulltext index on <code>field</code> of <code>collection</code>, and returns an array of hits, best first. Each hit is an object:</p>\n<table><thead><tr><th>Key</th><th>Holds</th></tr></thead><tbody><tr><td><code>doc</code></td><td>The whole document.</td></tr><tr><td><code>score</code></td><td>Its BM25 relevance to the query.</td></tr><tr><td><code>matched</code></td><td>The query words found in the document; a near-miss counts for the word it stands in for.</td></tr><tr><td><code>field</code></td><td>The indexed field that scored.</td></tr><tr><td><code>spans</code></td><td><code>[[start, end], …]</code>: where the matching words are in that field, in characters, <code>end</code> excluded.</td></tr></tbody></table>\n<p>Words are split on anything that is not a letter or a digit and lowercased; there is no stemming, so <code>empire</code> does not find <code>empires</code>, and accents count unless the index was created with <code>fold_accents</code>. Words shorter than the index's minimum length (3 by default) are left out of the query. A document is a candidate only when it holds at least one query word exactly. Among the candidates, a word within <code>distance</code> edits of a query word counts as half an occurrence: no edit for query words of up to 2 letters, 1 edit up to 5 letters, 2 beyond. So a typo raises the score of a document that already matched, but a query made only of a typo finds nothing.</p>\n<p>The score is BM25: a word weighs more the fewer documents hold it, repeating it helps less and less, and a long field scores lower than a short one with the same matches. Scores rank the hits of one query; they are not on a fixed scale and are not comparable from one query to another. <code>{phrase: n}</code> keeps only the documents where the query words appear in that order, with at most <code>n</code> other words inside the match.</p>\n<p>Use <code>FULLTEXT</code> as the source of a <a href=\"/docs/sdbql/for\">FOR</a> loop to rank documents by text relevance. <a class=\"ref\" href=\"/docs/sdbql/functions/search_index\"><code>SEARCH_INDEX</code></a> is the same search with no fuzzy matching and no phrase. <a class=\"ref\" href=\"/docs/sdbql/functions/bm25\"><code>BM25</code></a> scores a field you already have, without an index. <a class=\"ref\" href=\"/docs/sdbql/functions/hybrid_search\"><code>HYBRID_SEARCH</code></a> fuses this ranking with a vector search; see <a href=\"/docs/hybrid-search\">Hybrid search</a>.</p>",
+ "notes_html": "<ul><li><code>field</code> needs a fulltext index. On a field without one, or a collection with none, the result is <code>[]</code>, not an error.</li><li>A collection that does not exist fails the query. <code>collection</code>, <code>field</code> and <code>query</code> must be strings: <code>null</code> for <code>query</code> fails with <code>FULLTEXT: query must be a string</code>.</li><li><code>limit</code> defaults to 100 and is capped at 10,000. An unknown option fails with <code>FULLTEXT: unknown option 'foo' (expected distance, limit, phrase)</code>.</li><li>Common words need no stop-word list: a word in most documents has a weight close to zero.</li><li>The <code>phrase</code> option reads the index, and is not the <a class=\"ref\" href=\"/docs/sdbql/functions/phrase\"><code>PHRASE</code></a> function, which compares two texts in memory.</li><li>Rows hidden from the caller by a row policy are left out of the hits.</li><li>The hit holds the whole document, <code>_rev</code> and timestamps included: project the fields you need in <code>RETURN</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Rank books by two words",
+   "text_html": "<p>The sample <code>books</code> collection has a fulltext index on <code>description</code>. SPQR holds both words; Sapiens holds <code>history</code> and <code>empires</code>, which counts as a near-miss of <code>empire</code>.</p>",
+   "query": "FOR h IN FULLTEXT(\"books\", \"description\", \"empire history\")\n  RETURN { title: h.doc.title, score: ROUND(h.score, 3), matched: h.matched }",
+   "bind": [],
+   "result": "[\n  {\"matched\": [\"empire\", \"history\"], \"score\": 2.583, \"title\": \"SPQR\"},\n  {\"matched\": [\"empire\", \"history\"], \"score\": 2.05, \"title\": \"Sapiens\"},\n  {\"matched\": [\"empire\"], \"score\": 1.237, \"title\": \"Foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Exact words only",
+   "text_html": "<p>With a distance of <code>0</code>, <code>empires</code> no longer stands in for <code>empire</code> and Sapiens scores on <code>history</code> alone. And the query <code>empires</code> finds Sapiens alone: SPQR and Foundation hold no exact word of it, so they are not even candidates for a near-miss.</p>",
+   "query": "LET exact = (\n  FOR h IN FULLTEXT(\"books\", \"description\", \"empire history\", 0)\n    RETURN { title: h.doc.title, score: ROUND(h.score, 3), matched: h.matched }\n)\nLET plural = (FOR h IN FULLTEXT(\"books\", \"description\", \"empires\") RETURN h.doc.title)\nRETURN { exact, plural }",
+   "bind": [],
+   "result": "{\n  \"exact\": [\n    {\n      \"matched\": [\"empire\", \"history\"],\n      \"score\": 2.583,\n      \"title\": \"SPQR\"\n    },\n    {\"matched\": [\"history\"], \"score\": 1.263, \"title\": \"Sapiens\"},\n    {\"matched\": [\"empire\"], \"score\": 1.237, \"title\": \"Foundation\"}\n  ],\n  \"plural\": [\"Sapiens\"]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Words in this order, next to each other",
+   "text_html": "<p><code>phrase: 0</code> keeps a document only when it says <em>galactic empire</em>. The spans point at that occurrence, so <a class=\"ref\" href=\"/docs/sdbql/functions/snippet\"><code>SNIPPET</code></a> can quote it.</p>",
+   "query": "FOR h IN FULLTEXT(\"books\", \"description\", \"galactic empire\", { phrase: 0, limit: 5 })\n  RETURN { title: h.doc.title, spans: h.spans, passage: SNIPPET(h, 30) }",
+   "bind": [],
+   "result": "[\n  {\n    \"passage\": \"…the fall of a galactic empire…\",\n    \"spans\": [[39, 47], [48, 54]],\n    \"title\": \"Foundation\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A field without a fulltext index",
+   "text_html": "<p><code>title</code> has no fulltext index: the search finds nothing, even though a title says Dune.</p>",
+   "query": "RETURN FULLTEXT(\"books\", \"title\", \"dune\")",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "An option it does not know",
+   "text_html": "",
+   "query": "RETURN FULLTEXT(\"books\", \"description\", \"empire\", { top: 3 })",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FULLTEXT: unknown option 'top' (expected distance, limit, phrase)",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SEARCH_INDEX",
+   "href": "/docs/sdbql/functions/search_index",
+   "summary": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first.",
+   "summary_html": "Searches a fulltext index for the exact words of a query and returns the hits with their BM25 score, best first."
+  },
+  {
+   "name": "BM25",
+   "href": "/docs/sdbql/functions/bm25",
+   "summary": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection.",
+   "summary_html": "Returns the BM25 relevance of a text to a query, weighing each word by how rare it is in the collection."
+  },
+  {
+   "name": "SNIPPET",
+   "href": "/docs/sdbql/functions/snippet",
+   "summary": "Cuts a passage of about width characters out of a search hit's field, around the words that matched.",
+   "summary_html": "Cuts a passage of about <code>width</code> characters out of a search hit's field, around the words that matched."
+  },
+  {
+   "name": "HIGHLIGHT",
+   "href": "/docs/sdbql/functions/highlight",
+   "summary": "Wraps every occurrence of the given terms in <b> tags and escapes the rest of the text for HTML.",
+   "summary_html": "Wraps every occurrence of the given terms in <code>&lt;b&gt;</code> tags and escapes the rest of the text for HTML."
+  },
+  {
+   "name": "HYBRID_SEARCH",
+   "href": "/docs/sdbql/functions/hybrid_search",
+   "summary": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one.",
+   "summary_html": "Runs a vector search and a fulltext search on one collection and merges the two rankings into one."
+  }
+ ],
+ "prev": {
+  "name": "BOOST",
+  "href": "/docs/sdbql/functions/boost"
+ },
+ "next": {
+  "name": "HIGHLIGHT",
+  "href": "/docs/sdbql/functions/highlight"
+ }
+}

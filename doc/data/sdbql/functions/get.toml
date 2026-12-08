@@ -1,0 +1,105 @@
+name = "GET"
+category = "object"
+signature = "GET(value, path, default?)"
+summary = "Reads a nested value by a dotted path, with a default for a path that leads nowhere."
+since = "1.0.0"
+see_also = ["VALUE", "HAS", "SET_PATH", "JSON_POINTER", "NOT_NULL"]
+
+description = '''
+Follows `path` into `value` and returns what it finds. The path is text, its segments separated by dots: a segment is a key when the value at that point is an object, and a position counted from 0 when it is an array. `GET(order, "items.0.sku")` is the `sku` of the first line.
+
+When a segment finds nothing (a missing key, a position past the end, a step into text or a number), the result is `default`, or `null` without one.
+
+`doc.items[0].sku` reads the same value when you know the path while writing the query. Reach for `GET` when the path is data: a bind variable, a setting, a column of a row. It is also the short way to give a missing field a default.
+'''
+
+notes = '''
+- `default` is for a path that does not exist. A value that is there and is `null` comes back as `null`: `GET({phone: null}, "phone", "none")` is `null`. To replace nulls as well, wrap the call in [[NOT_NULL]].
+- A `null` value gives `default`.
+- Positions are counted from the start only: `"tags.-1"` finds nothing. [[VALUE]] takes negative positions.
+- A key that itself holds a dot cannot be reached, since every dot splits the path: `GET({"a.b": 1}, "a.b")` is `null`. Use [[VALUE]] with `["a.b"]`.
+- Empty segments are skipped: `"a..b"` and `".a.b"` read `a.b`.
+- `path` must be a string. An array of segments fails with `GET: path must be a string`; that shape belongs to [[VALUE]], [[HAS]] and [[SET_PATH]].
+- For a path written as a JSON Pointer (`"/items/0/sku"`), use [[JSON_POINTER]].
+'''
+
+[[params]]
+name = "value"
+type = "object | array | null"
+desc = "Where to read. Text, a number or a boolean holds nothing to read: the result is `default`."
+
+[[params]]
+name = "path"
+type = "string"
+desc = "Keys and array positions separated by dots, such as `\"address.city\"` or `\"items.0.sku\"`."
+
+[[params]]
+name = "default"
+type = "any"
+optional = true
+default = "null"
+desc = "What to return when the path leads nowhere."
+
+[returns]
+type = "any"
+desc = "The value at `path`, of whatever type it is. `default`, or `null` without one, when the path does not exist."
+
+[[examples]]
+title = "Through objects and arrays"
+query = '''
+RETURN GET({ user: { name: "Ada", roles: ["admin", "editor"] } }, "user.roles.1")
+'''
+result = '''
+"editor"
+'''
+
+[[examples]]
+title = "A default for orders that have no second line"
+query = '''
+FOR o IN orders
+  FILTER o._key IN ["o1", "o2"]
+  SORT o._key
+  RETURN { order: o._key, second: GET(o, "items.1.sku", "no second line") }
+'''
+result = '''
+[
+  {"order": "o1", "second": "foundation"},
+  {"order": "o2", "second": "no second line"}
+]
+'''
+
+[[examples]]
+title = "The path comes from a bind variable"
+text = "The caller chooses which field to read."
+query = '''
+FOR s IN stores
+  SORT s._key
+  RETURN { store: s._key, value: GET(s, @path) }
+'''
+bind = '{"path": "location.lon"}'
+result = '''
+[
+  {"store": "berlin", "value": 13.405},
+  {"store": "lyon", "value": 4.832},
+  {"store": "madrid", "value": -3.7038},
+  {"store": "paris", "value": 2.3622}
+]
+'''
+
+[[examples]]
+title = "The default is for a missing path, not for a null value"
+text = "`phone` is there and is `null`, so `null` comes back. `fax` is missing, and so is anything read from `null`."
+query = '''
+LET doc = { phone: null }
+RETURN [GET(doc, "phone", "none"), GET(doc, "fax", "none"), GET(null, "fax", "none")]
+'''
+result = '''
+[null, "none", "none"]
+'''
+
+[[examples]]
+title = "The path is text, not an array"
+query = '''
+RETURN GET({ a: { b: 1 } }, ["a", "b"])
+'''
+error = "Query execution error: GET: path must be a string"

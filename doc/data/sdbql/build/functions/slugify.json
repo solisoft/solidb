@@ -1,0 +1,140 @@
+{
+ "name": "SLUGIFY",
+ "slug": "slugify",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens.",
+ "summary_html": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens.",
+ "signatures": [
+  {
+   "text": "SLUGIFY(text)",
+   "html": "<span class=\"sg-fn\">SLUGIFY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to turn into a slug, usually a title or a name."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The slug, possibly empty. <code>null</code> when <code>text</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>text</code> in lower case, without accents, with every run of characters that are not letters or digits replaced by a single hyphen. No hyphen is left at the start or at the end. The result holds only <code>a</code> to <code>z</code>, <code>0</code> to <code>9</code> and <code>-</code>, so it fits in a URL path, a file name or a document <code>_key</code>.</p>\n<p>Letters outside ASCII are transliterated, not dropped: <code>\"Straße\"</code> gives <code>\"strasse\"</code> and <code>\"Привет мир\"</code> gives <code>\"privet-mir\"</code>.</p>\n<p>Compute the slug once, when the document is written, and store it: a slug is something you look up by, and a stored field can have an index. To strip accents and keep the rest of the text readable, use <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A value that is not text fails with <code>SLUGIFY requires a string argument</code>.</li><li>A text without any letter or digit gives <code>\"\"</code>. Check for it before using the slug as a key.</li><li>Different texts can give the same slug: <code>\"C++\"</code> and <code>\"C#\"</code> are both <code>\"c\"</code>, <code>\"Café\"</code> and <code>\"cafe\"</code> both <code>\"cafe\"</code>. A slug is not unique by itself; add a suffix, or put a unique index on the field and handle the conflict.</li><li>An apostrophe, an underscore and a dot are separators like any other: <code>\"don't\"</code> gives <code>\"don-t\"</code>, <code>\"snake_case\"</code> gives <code>\"snake-case\"</code>, <code>\"3.14\"</code> gives <code>\"3-14\"</code>.</li><li>Chinese characters are written in their Mandarin reading, whatever the language of the text: <code>\"日本語\"</code> gives <code>\"ri-ben-yu\"</code>. An emoji is written by its name: <code>\"🚀 launch\"</code> gives <code>\"rocket-launch\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Titles into slugs",
+   "text_html": "",
+   "query": "RETURN [SLUGIFY(\"Hello World!\"), SLUGIFY(\"Café & Restaurant\"), SLUGIFY(\"  Product #42: 50% off  \")]",
+   "bind": [],
+   "result": "[\"hello-world\", \"cafe-restaurant\", \"product-42-50-off\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A page address for each book",
+   "text_html": "",
+   "query": "FOR b IN books\n  SORT b._key\n  LIMIT 4\n  RETURN CONCAT(\"/books/\", SLUGIFY(CONCAT(b.author, \" \", b.title)))",
+   "bind": [],
+   "result": "[\n  \"/books/carl-sagan-cosmos\",\n  \"/books/frank-herbert-dune\",\n  \"/books/ursula-k-le-guin-a-wizard-of-earthsea\",\n  \"/books/isaac-asimov-foundation\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Storing the slug when the document is created",
+   "text_html": "<p>The slug becomes the <code>_key</code> of the new book.</p>",
+   "query": "INSERT { _key: SLUGIFY(@title), title: @title } INTO books\nRETURN NEW._key",
+   "bind": [
+    {
+     "name": "title",
+     "value": "\"The Left Hand of Darkness\""
+    }
+   ],
+   "result": "\"the-left-hand-of-darkness\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Other scripts are transliterated",
+   "text_html": "",
+   "query": "RETURN [SLUGIFY(\"Straße\"), SLUGIFY(\"Привет мир\"), SLUGIFY(\"日本語\"), SLUGIFY(\"🚀 launch\")]",
+   "bind": [],
+   "result": "[\"strasse\", \"privet-mir\", \"ri-ben-yu\", \"rocket-launch\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Two texts, one slug, and a text that leaves nothing",
+   "text_html": "",
+   "query": "RETURN [SLUGIFY(\"C++\"), SLUGIFY(\"C#\"), SLUGIFY(\"!!!\")]",
+   "bind": [],
+   "result": "[\"c\", \"c\", \"\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  },
+  {
+   "name": "LOWER",
+   "href": "/docs/sdbql/functions/lower",
+   "summary": "Returns the text with every letter in lower case.",
+   "summary_html": "Returns the text with every letter in lower case."
+  },
+  {
+   "name": "SANITIZE",
+   "href": "/docs/sdbql/functions/sanitize",
+   "summary": "Cleans a text with one or more named operations: trim, change case, keep some characters, escape or strip HTML.",
+   "summary_html": "Cleans a text with one or more named operations: trim, change case, keep some characters, escape or strip HTML."
+  },
+  {
+   "name": "ENCODE_URI",
+   "href": "/docs/sdbql/functions/encode_uri",
+   "summary": "Percent-encodes a text so that it can be placed inside a URL.",
+   "summary_html": "Percent-encodes a text so that it can be placed inside a URL."
+  },
+  {
+   "name": "REGEX_REPLACE",
+   "href": "/docs/sdbql/functions/regex_replace",
+   "summary": "Replaces every match of a regular expression in a text.",
+   "summary_html": "Replaces every match of a regular expression in a text."
+  }
+ ],
+ "prev": {
+  "name": "SANITIZE",
+  "href": "/docs/sdbql/functions/sanitize"
+ },
+ "next": {
+  "name": "SNAKE_CASE",
+  "href": "/docs/sdbql/functions/snake_case"
+ }
+}

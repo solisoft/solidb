@@ -1,0 +1,86 @@
+name = "IS_ISBN"
+category = "validation"
+signature = "IS_ISBN(value)"
+summary = "Tells whether a value is a well-formed ISBN, of 10 or 13 digits, with a correct check digit."
+see_also = ["IS_EAN", "LUHN", "IS_IBAN", "SUBSTITUTE"]
+
+description = '''
+Returns `true` when `value` is an International Standard Book Number in one of its two forms:
+
+| Form | Rule |
+|------|------|
+| ISBN-13 | 13 digits starting with `978` or `979`, the last a GS1 check digit, as on a barcode. |
+| ISBN-10 | 10 characters: 9 digits and a check character, `0` to `9` or `X` for 10. Each digit is weighted 10 down to 1 and the sum must divide by 11. |
+
+Hyphens and spaces are ignored, so an ISBN copied from a back cover (`978-0-441-17271-9`) validates as it is; a lower-case `x` is accepted. The check catches a wrong digit and, for an ISBN-10, two neighbouring digits swapped. It says nothing about whether the number was ever given to a book.
+
+An ISBN-13 is also an EAN-13: [[IS_EAN]] accepts it too, along with every other barcode number. `IS_ISBN` refuses an EAN-13 that does not start with `978` or `979`.
+'''
+
+notes = '''
+- `null`, a number, a boolean, an array or an object gives `false`, never an error. An ISBN stored as a number is `false`: convert it with [[TO_STRING]] first, knowing that an ISBN-10 that starts with `0` has lost that digit.
+- Only hyphens and spaces are removed. Dots, other dashes or a leading `ISBN` label give `false`.
+- `X` is accepted only as the last character of an ISBN-10.
+- The value is not changed. To store one spelling, remove the separators: `SUBSTITUTE(isbn, ["-", " "], "")`.
+- It takes exactly one argument; otherwise the query fails with `IS_ISBN requires 1 argument`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test. Only a string can be an ISBN."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is text holding an ISBN-10 or ISBN-13 with a correct check digit; `false` otherwise. Never `null`."
+
+[[examples]]
+title = "The same book, in its two forms"
+query = '''
+RETURN [IS_ISBN("978-0-441-17271-9"), IS_ISBN("0-441-17271-7")]
+'''
+result = '''
+[true, true]
+'''
+
+[[examples]]
+title = "An ISBN-10 that ends in X"
+query = '''
+RETURN [IS_ISBN("080442957X"), IS_ISBN("0 8044 2957 x")]
+'''
+result = '''
+[true, true]
+'''
+
+[[examples]]
+title = "Imported lines whose ISBN must be checked"
+text = "The rows are written in the query; a collection works the same way. One has its last digit wrong, one is the barcode of something else than a book, one was stored as a number."
+query = '''
+LET imported = [
+  { title: "Dune", isbn: "978-0-441-17271-9" },
+  { title: "Dune (wrong digit)", isbn: "978-0-441-17271-8" },
+  { title: "Pencil case", isbn: "4006381333931" },
+  { title: "Dune (as a number)", isbn: 9780441172719 },
+  { title: "Untitled", isbn: null }
+]
+FOR line IN imported
+  FILTER NOT IS_ISBN(line.isbn)
+  RETURN line.title
+'''
+result = '''
+["Dune (wrong digit)", "Pencil case", "Dune (as a number)", "Untitled"]
+'''
+
+[[examples]]
+title = "What is refused"
+query = '''
+RETURN {
+  dots: IS_ISBN("978.0.441.17271.9"),
+  with_label: IS_ISBN("ISBN 978-0-441-17271-9"),
+  x_first: IS_ISBN("X804429570"),
+  empty: IS_ISBN("")
+}
+'''
+result = '''
+{"dots": false, "empty": false, "with_label": false, "x_first": false}
+'''

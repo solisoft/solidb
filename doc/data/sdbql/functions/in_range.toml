@@ -1,0 +1,142 @@
+name = "IN_RANGE"
+category = "numeric"
+signature = "IN_RANGE(value, low, high, includeLow?, includeHigh?)"
+summary = "Tells whether a value lies between two bounds, each of which can be included or left out."
+see_also = ["CLAMP", "WIDTH_BUCKET", "GEO_IN_RANGE", "GREATEST", "LEAST"]
+
+description = '''
+Returns `true` when `value` is between `low` and `high`, `false` when it is not. Both bounds are part of the range unless you say otherwise: pass `false` as `includeLow` or `includeHigh` to leave one out. `IN_RANGE(x, a, b, true, false)` is the half-open range from `a` up to, but not including, `b`: the one to use for periods of time and for bands that must not overlap.
+
+Values are compared as `<` and `>` compare them, in the order [[sort]] uses: `null`, then booleans, numbers, strings, arrays, objects. So the function works on text and on ISO 8601 dates as it does on numbers, and it converts nothing: the text `"5"` is not between `1` and `10`.
+
+`IN_RANGE(x, a, b)` says the same as `x >= a AND x <= b` in fewer words, and evaluates `x` once. In a [[filter]] on a stored field, prefer the two comparisons: they can use an index, the function cannot.
+'''
+
+notes = '''
+- The result is always a boolean, never `null`.
+- A `null` value is below every number and every text, so `IN_RANGE(null, 1, 10)` is `false`.
+- A `null` bound is compared like any other value. As `low` it lets everything through on that side; as `high` it lets nothing through. An optional bind variable left `null` is therefore "no lower limit" in one place and "no match" in the other.
+- Values of different types are ordered by type: every number is below every text, so `IN_RANGE(5, 1, "z")` is `true`.
+- When `low` is greater than `high` the range is empty and the result is `false`. The bounds are not swapped, unlike those of [[CLAMP]].
+- Text is compared by character code: upper-case letters come before lower-case ones, so `IN_RANGE("B", "a", "z")` is `false`. Dates written as text compare correctly only when they share one format and one time zone.
+- `includeLow` and `includeHigh` must be booleans: `IN_RANGE(5, 1, 10, 1)` fails with `IN_RANGE: includeLow / includeHigh must be booleans`. `null` in their place means `true`.
+- A filter written with `IN_RANGE` reads every document of the collection, also when the field has an index: with a persistent index on `age`, `EXPLAIN` reports a `full_scan` for `FILTER IN_RANGE(p.age, 30, 40)` and an `index_lookup` for `FILTER p.age >= 30 AND p.age <= 40`. See [[explain]].
+- For a distance between two points on the globe, use [[GEO_IN_RANGE]].
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test."
+
+[[params]]
+name = "low"
+type = "any"
+desc = "The lower bound."
+
+[[params]]
+name = "high"
+type = "any"
+desc = "The upper bound."
+
+[[params]]
+name = "includeLow"
+type = "boolean"
+optional = true
+default = "true"
+desc = "Whether a value equal to `low` is in the range."
+
+[[params]]
+name = "includeHigh"
+type = "boolean"
+optional = true
+default = "true"
+desc = "Whether a value equal to `high` is in the range."
+
+[returns]
+type = "boolean"
+desc = "`true` when `value` is in the range, `false` otherwise, also for `null`."
+
+[[examples]]
+title = "Is 5 between 1 and 10"
+query = '''
+RETURN IN_RANGE(5, 1, 10)
+'''
+result = '''
+true
+'''
+
+[[examples]]
+title = "Customers in their thirties"
+text = "From 30 included to 40 excluded."
+query = '''
+FOR c IN customers
+  FILTER IN_RANGE(c.age, 30, 40, true, false)
+  SORT c.age
+  RETURN { name: c.name, age: c.age }
+'''
+result = '''
+[
+  {"age": 34, "name": "Ada Morel"},
+  {"age": 38, "name": "Farid Haddad"}
+]
+'''
+
+[[examples]]
+title = "Orders placed in a period, the end date left out"
+text = "From 1 December up to, but not including, the 6th. The two orders placed on the 6th are not returned."
+bind = '{"from": "2024-12-01", "to": "2024-12-06"}'
+query = '''
+FOR o IN orders
+  FILTER IN_RANGE(o.placed_at, @from, @to, true, false)
+  SORT o.placed_at
+  RETURN { order: o._key, placed_at: o.placed_at }
+'''
+result = '''
+[
+  {"order": "o6", "placed_at": "2024-12-01T08:30:00Z"},
+  {"order": "o7", "placed_at": "2024-12-02T14:55:00Z"},
+  {"order": "o8", "placed_at": "2024-12-03T17:10:00Z"}
+]
+'''
+
+[[examples]]
+title = "Bounds included or not, and bounds the wrong way round"
+query = '''
+RETURN {
+  both_included: IN_RANGE(10, 1, 10),
+  high_excluded: IN_RANGE(10, 1, 10, true, false),
+  low_excluded: IN_RANGE(1, 1, 10, false),
+  low_above_high: IN_RANGE(5, 10, 1)
+}
+'''
+result = '''
+{
+  "both_included": true,
+  "high_excluded": false,
+  "low_above_high": false,
+  "low_excluded": false
+}
+'''
+
+[[examples]]
+title = "Null and mixed types"
+text = "Nothing is converted and nothing fails: the values are ordered by type, `null` first, text after numbers."
+query = '''
+RETURN {
+  null_value: IN_RANGE(null, 1, 10),
+  null_low: IN_RANGE(5, null, 10),
+  null_high: IN_RANGE(5, 1, null),
+  text_value: IN_RANGE("5", 1, 10),
+  text_bound: IN_RANGE(5, 1, "z")
+}
+'''
+result = '''
+{
+  "null_high": false,
+  "null_low": true,
+  "null_value": false,
+  "text_bound": true,
+  "text_value": false
+}
+'''

@@ -1,0 +1,98 @@
+name = "CLAMP"
+category = "numeric"
+signature = "CLAMP(value, min, max)"
+summary = "Limits a number to a range: below `min` it becomes `min`, above `max` it becomes `max`."
+since = "1.0.0"
+see_also = ["GREATEST", "LEAST", "IN_RANGE", "ROUND"]
+
+description = '''
+Returns `value` when it lies between `min` and `max`, and the nearest of the two bounds when it does not.
+
+The result is always a float, whatever was passed: `CLAMP(15, 0, 10)` is `10.0`, and a value that is already inside the range comes back as a float too.
+
+The two bounds may be written in either order: the smaller one is the floor, the larger one the ceiling. To limit a value on one side only, use [[GREATEST]] or [[LEAST]], which also keep an integer an integer.
+'''
+
+notes = '''
+- `null` for any of the three arguments gives `null`. A `null` bound does not mean "no limit on this side".
+- Text is not converted: `CLAMP("15", 0, 10)` fails with `CLAMP: argument must be a number`. Convert it first with [[TO_NUMBER]].
+- Because the result is a float, it cannot be the count of a [[limit]]: `LIMIT CLAMP(@n, 1, 100)` returns no rows and no error. Write `LIMIT GREATEST(1, LEAST(@n, 100))` instead. Functions that take a length, such as [[SLICE]] or [[RANGE]], accept it.
+- Integers past 9007199254740992 (2 to the power 53) lose their last digits on the way through: `CLAMP(9007199254740993, 0, 9223372036854775807)` is `9007199254740992.0`.
+'''
+
+[[params]]
+name = "value"
+type = "number"
+desc = "The number to limit."
+
+[[params]]
+name = "min"
+type = "number"
+desc = "The lowest result allowed."
+
+[[params]]
+name = "max"
+type = "number"
+desc = "The highest result allowed. When it is smaller than `min`, the two are swapped."
+
+[returns]
+type = "number | null"
+desc = "`value`, `min` or `max`, as a float. `null` when any argument is `null`."
+
+[[examples]]
+title = "Above, below and inside the range"
+query = '''
+RETURN [CLAMP(15, 0, 10), CLAMP(-3, 0, 10), CLAMP(5, 0, 10)]
+'''
+result = '''
+[10.0, 0.0, 5.0]
+'''
+
+[[examples]]
+title = "A discount that stays between 5 % and 20 %"
+text = "Each paid order earns one point of discount per two euros spent, but never less than 5 % and never more than 20 %."
+query = '''
+FOR o IN orders
+  FILTER o.status == "paid"
+  SORT o.total DESC
+  LIMIT 5
+  RETURN { order: o._key, total: o.total, discount_pct: CLAMP(o.total / 2, 5, 20) }
+'''
+result = '''
+[
+  {"discount_pct": 20.0, "order": "o5", "total": 47.6},
+  {"discount_pct": 16.15, "order": "o1", "total": 32.3},
+  {"discount_pct": 12.9, "order": "o7", "total": 25.8},
+  {"discount_pct": 10.7, "order": "o3", "total": 21.4},
+  {"discount_pct": 5.0, "order": "o10", "total": 0.2}
+]
+'''
+
+[[examples]]
+title = "Bounds in either order, and null"
+query = '''
+RETURN [CLAMP(15, 10, 0), CLAMP(null, 0, 10), CLAMP(5, null, 10)]
+'''
+result = '''
+[10.0, null, null]
+'''
+
+[[examples]]
+title = "The float result is not a LIMIT count"
+text = "A page size sent by a client, kept between 1 and 3. `CLAMP` answers `3.0`, and `LIMIT 3.0` returns nothing. `GREATEST` and `LEAST` keep the integer."
+bind = '{"per_page": 500}'
+query = '''
+LET clamped = (FOR c IN customers SORT c.name LIMIT CLAMP(@per_page, 1, 3) RETURN c.name)
+LET bounded = (FOR c IN customers SORT c.name LIMIT GREATEST(1, LEAST(@per_page, 3)) RETURN c.name)
+RETURN { clamped, bounded }
+'''
+result = '''
+{"bounded": ["Ada Morel", "Ben Okafor", "Chloé Lefèvre"], "clamped": []}
+'''
+
+[[examples]]
+title = "Text is not a number"
+query = '''
+RETURN CLAMP("15", 0, 10)
+'''
+error = "Query execution error: CLAMP: argument must be a number"

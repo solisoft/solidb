@@ -1,0 +1,101 @@
+name = "SORT_BY"
+category = "lambda"
+signature = "SORT_BY(array, key)"
+summary = "Returns the elements of an array sorted by a key computed for each of them."
+see_also = ["SORTED", "REVERSE", "TOP_K", "MIN_BY", "WINDOW_BY"]
+
+description = '''
+Calls `key` on each element of `array` and returns the elements ordered by the result, smallest first. Elements with equal keys keep the order they had. The key is a lambda of one parameter, `x -> expression`: see [[lambdas]].
+
+This is the function, not the clause. The [[sort]] clause orders the *rows* of a query, takes `DESC` and can read an index. `SORT_BY(…)` orders an array inside one row: the lines of an order, the tags of a book, a list built earlier in the query.
+
+The order is always ascending. For the largest first, negate a numeric key (`x -> -x.price`) or wrap the call in [[REVERSE]]. To sort plain values by themselves, [[SORTED]] needs no lambda. For the first few elements only, [[TOP_K]] does less work than sorting everything.
+'''
+
+notes = '''
+- Keys of different types are ordered by type first: `null`, booleans, numbers, text, arrays, objects. A missing attribute reads as `null`, so those elements come first.
+- Text is compared character by character: upper case before lower case, accented letters after `z`. Sort on `LOWER(x.name)` to ignore case.
+- An array as key sorts on several values at once: `x -> [x.role, x.name]` orders by role, then by name within a role.
+- There is no argument for the direction: `SORT_BY(arr, x -> x, "desc")` still sorts ascending. [[REVERSE]] turns the whole result around, the order of equal keys included.
+- The key is a lambda and nothing else. A path as text, which [[MIN_BY]] and [[KEY_BY]] accept, fails here with `Unknown function: SORT_BY`.
+- `array` must be an array. `null` fails with `SORT_BY expects an array as first argument, got Null`: write `SORT_BY(doc.items ?? [], …)` for an attribute that may be missing.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to sort. It is not modified."
+
+[[params]]
+name = "key"
+type = "lambda"
+desc = "A function of one element that returns the value to sort on, written `x -> expression`."
+
+[returns]
+type = "array"
+desc = "The elements of `array`, ordered by their key from smallest to largest."
+
+[[examples]]
+title = "Sort words by their length"
+query = '''
+RETURN SORT_BY(["pear", "fig", "banana"], w -> LENGTH(w))
+'''
+result = '''
+["fig", "pear", "banana"]
+'''
+
+[[examples]]
+title = "The lines of an order by price, both ways"
+text = "Negating the price puts the dearest line first."
+query = '''
+FOR o IN orders
+  FILTER o._key == "o1"
+  RETURN {
+    cheapest_first: SORT_BY(o.items, i -> i.price)[*].sku,
+    dearest_first: SORT_BY(o.items, i -> -i.price)[*].sku
+  }
+'''
+result = '''
+[
+  {
+    "cheapest_first": ["bookmark", "earthsea", "foundation", "dune"],
+    "dearest_first": ["dune", "foundation", "earthsea", "bookmark"]
+  }
+]
+'''
+
+[[examples]]
+title = "Sort on two values with an array key"
+text = "By role, then by name within a role."
+query = '''
+LET team = [
+  { name: "Lea", role: "dev" },
+  { name: "Ali", role: "ops" },
+  { name: "Zoe", role: "dev" },
+  { name: "Bob", role: "dev" }
+]
+RETURN SORT_BY(team, p -> [p.role, p.name])[*].name
+'''
+result = '''
+["Bob", "Lea", "Zoe", "Ali"]
+'''
+
+[[examples]]
+title = "Mixed types, and upper case before lower case"
+text = "The first call shows the order of the types. The second sorts on the lower-cased text: `\"A\"` and `\"a\"` are then equal and keep the order they came in."
+query = '''
+RETURN [
+  SORT_BY([3, "b", null, true, "A", 1.5, "a"], x -> x),
+  SORT_BY(["b", "A", "a", "B"], x -> LOWER(x))
+]
+'''
+result = '''
+[[null, true, 1.5, 3, "A", "a", "b"], ["A", "a", "b", "B"]]
+'''
+
+[[examples]]
+title = "A field name is not a key"
+query = '''
+RETURN SORT_BY([{ price: 2 }, { price: 1 }], "price")
+'''
+error = "Query execution error: Unknown function: SORT_BY"

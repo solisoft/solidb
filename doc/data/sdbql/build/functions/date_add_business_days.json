@@ -1,0 +1,161 @@
+{
+ "name": "DATE_ADD_BUSINESS_DAYS",
+ "slug": "date_add_business_days",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns the date a number of working days after a date, skipping weekends and the holidays you list.",
+ "summary_html": "Returns the date a number of working days after a date, skipping weekends and the holidays you list.",
+ "signatures": [
+  {
+   "text": "DATE_ADD_BUSINESS_DAYS(date, n, holidays?, timezone?, weekend?)",
+   "html": "<span class=\"sg-fn\">DATE_ADD_BUSINESS_DAYS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"n\">n</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"holidays\">holidays</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"weekend\">weekend</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "n",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many working days to add. Negative to go back. A whole number."
+  },
+  {
+   "name": "holidays",
+   "type": "array",
+   "optional": true,
+   "default": "[]",
+   "desc_html": "Dates that are not worked, such as <code>[\"2026-12-25\", \"2027-01-01\"]</code>."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>: the zone in which the days are read."
+  },
+  {
+   "name": "weekend",
+   "type": "array",
+   "optional": true,
+   "default": "[0, 6]",
+   "desc_html": "The days of the week that are not worked, as numbers from 0 (Sunday) to 6 (Saturday)."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The new date in ISO 8601, in UTC with milliseconds. <code>null</code> when <code>date</code> or <code>n</code> is <code>null</code>."
+ },
+ "description_html": "<p>Moves <code>date</code> forward by <code>n</code> working days, or backward when <code>n</code> is negative, and keeps the time of day. One working day after a Friday is the Monday. Use it for delivery dates, payment terms and deadlines counted in working days.</p>\n<p>A working day is a day that is neither in the weekend nor in <code>holidays</code>. The weekend is Saturday and Sunday unless you pass <code>weekend</code>, an array of day numbers as <a class=\"ref\" href=\"/docs/sdbql/functions/date_dayofweek\"><code>DATE_DAYOFWEEK</code></a> gives them: 0 for Sunday to 6 for Saturday. No day is a holiday unless it is in <code>holidays</code>, an array of dates: <a class=\"ref\" href=\"/docs/sdbql/functions/holidays\"><code>HOLIDAYS</code></a> returns the public holidays of a country in that form, as in <code>HOLIDAYS(\"FR\", 2026)</code>.</p>\n<p><code>n</code> of <code>0</code> returns the date itself, even when it falls on a weekend or a holiday. From a day that is not worked, counting starts at the next working day: one working day after a Saturday is the Monday, the same as after the Friday.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> or <code>n</code> gives <code>null</code>. <code>null</code> for <code>holidays</code>, <code>timezone</code> or <code>weekend</code> is the default of each: no holidays, UTC, Saturday and Sunday. To set a later argument, pass <code>null</code> for the ones before it.</li><li><code>n</code> must be a whole number stored as an integer, from -100,000 to 100,000. A float is refused even when it is whole: <code>1.0</code>, and what <a class=\"ref\" href=\"/docs/sdbql/functions/round\"><code>ROUND</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/floor\"><code>FLOOR</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/ceil\"><code>CEIL</code></a> return, fail with <code>DATE_ADD_BUSINESS_DAYS: n must be an integer from -100000 to 100000</code>. <code>TO_NUMBER(TO_STRING(ROUND(x)))</code> gives an integer.</li><li>With a <code>timezone</code>, the days are those of that zone and the local time of day is kept, also across a daylight-saving change. A Friday at 23:30 UTC is already Saturday in Paris.</li><li>A holiday written as a day alone, <code>\"2026-12-25\"</code>, is that day in any zone.</li><li><code>holidays</code> must be an array, and <code>weekend</code> an array of numbers from 0 to 6 that leaves at least one working day; the messages are those of <a class=\"ref\" href=\"/docs/sdbql/functions/date_business_days\"><code>DATE_BUSINESS_DAYS</code></a>.</li><li>From a working day, <code>DATE_BUSINESS_DAYS(date, DATE_ADD_BUSINESS_DAYS(date, n))</code> is <code>n</code> again.</li><li>A date that cannot be read fails the query: <code>Invalid date string 'friday'</code>. A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.</li></ul>",
+ "examples": [
+  {
+   "title": "One working day after a Friday",
+   "text_html": "<p>11 December 2026 is a Friday; the result is Monday the 14th, at the same time.</p>",
+   "query": "RETURN DATE_ADD_BUSINESS_DAYS(\"2026-12-11T15:30:00Z\", 1)",
+   "bind": [],
+   "result": "\"2026-12-14T15:30:00.000Z\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A delivery date three working days after each order",
+   "text_html": "<p>Order <code>o6</code> was placed on a Sunday: its three days are Monday, Tuesday and Wednesday.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status IN [\"paid\", \"pending\"]\n  SORT o.placed_at DESC\n  LIMIT 4\n  LET delivery = DATE_ADD_BUSINESS_DAYS(o.placed_at, 3)\n  RETURN { order: o._key, placed: DATE_FORMAT(o.placed_at, \"%a %-d %b\"), delivery: DATE_FORMAT(delivery, \"%a %-d %b\") }",
+   "bind": [],
+   "result": "[\n  {\"delivery\": \"Wed 11 Dec\", \"order\": \"o10\", \"placed\": \"Fri 6 Dec\"},\n  {\"delivery\": \"Wed 11 Dec\", \"order\": \"o9\", \"placed\": \"Fri 6 Dec\"},\n  {\"delivery\": \"Thu 5 Dec\", \"order\": \"o7\", \"placed\": \"Mon 2 Dec\"},\n  {\"delivery\": \"Wed 4 Dec\", \"order\": \"o6\", \"placed\": \"Sun 1 Dec\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Around a holiday",
+   "text_html": "<p>Two working days after Thursday 24 December 2026, with Christmas off: Friday is skipped, then the weekend.</p>",
+   "query": "RETURN DATE_ADD_BUSINESS_DAYS(\"2026-12-24T09:00:00Z\", 2, [\"2026-12-25\"])",
+   "bind": [],
+   "result": "\"2026-12-29T09:00:00.000Z\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Backward, and from a Saturday",
+   "text_html": "<p>12 December 2026 is a Saturday. Zero days leaves it where it is; one day forward is Monday, one day back is Friday.</p>",
+   "query": "RETURN {\n  monday_minus_1: DATE_ADD_BUSINESS_DAYS(\"2026-12-14T08:00:00Z\", -1),\n  saturday_plus_0: DATE_ADD_BUSINESS_DAYS(\"2026-12-12T08:00:00Z\", 0),\n  saturday_plus_1: DATE_ADD_BUSINESS_DAYS(\"2026-12-12T08:00:00Z\", 1),\n  saturday_minus_1: DATE_ADD_BUSINESS_DAYS(\"2026-12-12T08:00:00Z\", -1)\n}",
+   "bind": [],
+   "result": "{\n  \"monday_minus_1\": \"2026-12-11T08:00:00.000Z\",\n  \"saturday_minus_1\": \"2026-12-11T08:00:00.000Z\",\n  \"saturday_plus_0\": \"2026-12-12T08:00:00.000Z\",\n  \"saturday_plus_1\": \"2026-12-14T08:00:00.000Z\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A rounded number is refused",
+   "text_html": "<p><code>ROUND</code> returns the float <code>3.0</code>, and <code>n</code> must be an integer.</p>",
+   "query": "RETURN DATE_ADD_BUSINESS_DAYS(\"2026-12-11\", ROUND(2.6))",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_ADD_BUSINESS_DAYS: n must be an integer from -100000 to 100000",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_BUSINESS_DAYS",
+   "href": "/docs/sdbql/functions/date_business_days",
+   "summary": "Counts the working days between two dates, skipping weekends and the holidays you list.",
+   "summary_html": "Counts the working days between two dates, skipping weekends and the holidays you list."
+  },
+  {
+   "name": "HOLIDAYS",
+   "href": "/docs/sdbql/functions/holidays",
+   "summary": "Returns the public holidays of a country in a year, as the dates the business-day functions take.",
+   "summary_html": "Returns the public holidays of a country in a year, as the dates the business-day functions take."
+  },
+  {
+   "name": "DATE_ADD",
+   "href": "/docs/sdbql/functions/date_add",
+   "summary": "Adds an amount of time to a date and returns the new date.",
+   "summary_html": "Adds an amount of time to a date and returns the new date."
+  },
+  {
+   "name": "DATE_DAYOFWEEK",
+   "href": "/docs/sdbql/functions/date_dayofweek",
+   "summary": "Returns the day of the week of a date, from 0 (Sunday) to 6 (Saturday).",
+   "summary_html": "Returns the day of the week of a date, from 0 (Sunday) to 6 (Saturday)."
+  },
+  {
+   "name": "DATE_SUBTRACT",
+   "href": "/docs/sdbql/functions/date_subtract",
+   "summary": "Subtracts an amount of time from a date and returns the new date.",
+   "summary_html": "Subtracts an amount of time from a date and returns the new date."
+  }
+ ],
+ "prev": {
+  "name": "DATE_ADD",
+  "href": "/docs/sdbql/functions/date_add"
+ },
+ "next": {
+  "name": "DATE_AGE",
+  "href": "/docs/sdbql/functions/date_age"
+ }
+}

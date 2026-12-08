@@ -1,0 +1,156 @@
+{
+ "name": "REGEX_REPLACE",
+ "slug": "regex_replace",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Replaces every match of a regular expression in a text.",
+ "summary_html": "Replaces every match of a regular expression in a text.",
+ "signatures": [
+  {
+   "text": "REGEX_REPLACE(text, pattern, replacement, caseInsensitive?)",
+   "html": "<span class=\"sg-fn\">REGEX_REPLACE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"pattern\">pattern</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"replacement\">replacement</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"caseInsensitive\">caseInsensitive</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to change."
+  },
+  {
+   "name": "pattern",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The regular expression to look for."
+  },
+  {
+   "name": "replacement",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "What to put in place of each match. <code>$1</code>, <code>$name</code> and <code>$0</code> insert what the match caught."
+  },
+  {
+   "name": "caseInsensitive",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to ignore the difference between upper and lower case."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The text after replacement. <code>null</code> when <code>text</code>, <code>pattern</code> or <code>replacement</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>text</code> with every match of <code>pattern</code> replaced by <code>replacement</code>. Matches are taken from left to right and do not overlap. The pattern syntax is described on the page of <a class=\"ref\" href=\"/docs/sdbql/functions/regex_test\"><code>REGEX_TEST</code></a>.</p>\n<p><code>replacement</code> can refer to what the match caught:</p>\n<table><thead><tr><th>In <code>replacement</code></th><th>Stands for</th></tr></thead><tbody><tr><td><code>$0</code></td><td>The whole match.</td></tr><tr><td><code>$1</code>, <code>$2</code>, …</td><td>The capture group of that number.</td></tr><tr><td><code>$name</code></td><td>The group written <code>(?P&lt;name&gt;…)</code>.</td></tr><tr><td><code>${1}</code>, <code>${name}</code></td><td>The same, when a letter, a digit or an underscore follows.</td></tr><tr><td><code>$$</code></td><td>A dollar sign.</td></tr></tbody></table>\n<p>The braces matter: <code>$1EUR</code> is read as a group called <code>1EUR</code>, which does not exist, and is replaced by nothing.</p>\n<p>For a literal text, <a class=\"ref\" href=\"/docs/sdbql/functions/replace\"><code>REPLACE</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/substitute\"><code>SUBSTITUTE</code></a> do the same work without any character to escape.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code>, <code>pattern</code> or <code>replacement</code> gives <code>null</code>.</li><li>All three must be strings: a number fails with <code>REGEX_REPLACE: argument 1 must be a string</code> (or <code>argument 2</code>, <code>argument 3</code>).</li><li>A reference to a group the pattern does not have is replaced by nothing, without an error.</li><li>An empty <code>pattern</code> leaves the text unchanged. A pattern that can match nothing, such as <code>x*</code>, matches between every character: <code>REGEX_REPLACE(\"abc\", \"x*\", \"-\")</code> is <code>\"-a-b-c-\"</code>.</li><li>Every match is replaced; there is no limit argument. To change the first occurrence only, catch what precedes it: <code>REGEX_REPLACE(\"banana\", \"^(.*?)a\", \"${1}o\")</code> is <code>\"bonana\"</code>.</li><li>The result may be at most 1 MiB longer than <code>text</code>. Past that the query fails with <code>REGEX_REPLACE: result would grow the input by more than 1048576 bytes</code>.</li><li>In a query string every backslash of the pattern is written twice: <code>\"\\\\s+\"</code>.</li><li>No look-around, no back-references, and a pattern of 1024 bytes at most: the limits are those of <a class=\"ref\" href=\"/docs/sdbql/functions/regex_test\"><code>REGEX_TEST</code></a>. Patterns are compiled once and cached.</li></ul>",
+ "examples": [
+  {
+   "title": "Collapse runs of spaces, and hide the digits",
+   "text_html": "",
+   "query": "RETURN [\n  REGEX_REPLACE(\"too   many    spaces\", \"\\\\s+\", \" \"),\n  REGEX_REPLACE(\"card 4111 1111\", \"\\\\d\", \"#\")\n]",
+   "bind": [],
+   "result": "[\"too many spaces\", \"card #### ####\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Order dates rewritten as day/month/year",
+   "text_html": "<p>Three groups catch the year, the month and the day; the replacement puts them back in another order and drops the time.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 3\n  RETURN { order: o._key, placed: REGEX_REPLACE(o.placed_at, \"^(\\\\d{4})-(\\\\d{2})-(\\\\d{2}).*$\", \"$3/$2/$1\") }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o1\", \"placed\": \"04/11/2024\"},\n  {\"order\": \"o3\", \"placed\": \"05/11/2024\"},\n  {\"order\": \"o4\", \"placed\": \"07/11/2024\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Authors as \"Last, First\"",
+   "text_html": "",
+   "query": "FOR b IN books\n  FILTER b.genre == \"science\"\n  SORT b._key\n  RETURN REGEX_REPLACE(b.author, \"^(.+) (\\\\S+)$\", \"$2, $1\")",
+   "bind": [],
+   "result": "[\"Sagan, Carl\", \"Dawkins, Richard\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "A group followed by a letter needs braces",
+   "text_html": "<p><code>$1EUR</code> names a group that does not exist, so the match is replaced by nothing. <code>$$</code> writes a dollar sign.</p>",
+   "query": "RETURN [\n  REGEX_REPLACE(\"12\", \"(\\\\d+)\", \"$1EUR\"),\n  REGEX_REPLACE(\"12\", \"(\\\\d+)\", \"${1}EUR\"),\n  REGEX_REPLACE(\"12\", \"(\\\\d+)\", \"$$$1\")\n]",
+   "bind": [],
+   "result": "[\"\", \"12EUR\", \"$12\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A pattern that can match nothing",
+   "text_html": "<p>The empty pattern is left alone. <code>x*</code> matches the empty text before, between and after the letters.</p>",
+   "query": "RETURN [REGEX_REPLACE(\"abc\", \"\", \"-\"), REGEX_REPLACE(\"abc\", \"x*\", \"-\")]",
+   "bind": [],
+   "result": "[\"abc\", \"-a-b-c-\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REPLACE",
+   "href": "/docs/sdbql/functions/replace",
+   "summary": "Replaces every occurrence of a text with another.",
+   "summary_html": "Replaces every occurrence of a text with another."
+  },
+  {
+   "name": "SUBSTITUTE",
+   "href": "/docs/sdbql/functions/substitute",
+   "summary": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements.",
+   "summary_html": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements."
+  },
+  {
+   "name": "REGEX_EXTRACT",
+   "href": "/docs/sdbql/functions/regex_extract",
+   "summary": "Returns the first match of a regular expression in a text, or one capture group of that match.",
+   "summary_html": "Returns the first match of a regular expression in a text, or one capture group of that match."
+  },
+  {
+   "name": "REGEX_TEST",
+   "href": "/docs/sdbql/functions/regex_test",
+   "summary": "Tells whether a regular expression matches somewhere in a text.",
+   "summary_html": "Tells whether a regular expression matches somewhere in a text."
+  },
+  {
+   "name": "REGEX_SPLIT",
+   "href": "/docs/sdbql/functions/regex_split",
+   "summary": "Cuts text wherever a regular expression matches and returns the parts as an array.",
+   "summary_html": "Cuts text wherever a regular expression matches and returns the parts as an array."
+  }
+ ],
+ "prev": {
+  "name": "REGEX_MATCHES",
+  "href": "/docs/sdbql/functions/regex_matches"
+ },
+ "next": {
+  "name": "REGEX_SPLIT",
+  "href": "/docs/sdbql/functions/regex_split"
+ }
+}

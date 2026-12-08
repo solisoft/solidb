@@ -1,0 +1,141 @@
+# The function categories of the SDBQL reference, in the order the index
+# lists them. A function names one of these slugs in its `category`.
+# A slug may not be the name of a function (lower-cased).
+
+[[categories]]
+slug = "string"
+title = "Text"
+icon = "fa-font"
+summary = "Build, cut, pad, case and format text; search and replace with patterns and regular expressions."
+
+[[categories]]
+slug = "matching"
+title = "Fuzzy and phonetic matching"
+icon = "fa-wave-square"
+summary = "Compare text that is almost the same: edit distance, n-gram similarity, and phonetic codes for names."
+
+[[categories]]
+slug = "validation"
+title = "Validation and formats"
+icon = "fa-circle-check"
+summary = "Recognise and normalise emails, URLs, phone numbers, IP addresses, IBANs, versions and other formatted values."
+
+[[categories]]
+slug = "numeric"
+title = "Math"
+icon = "fa-square-root-variable"
+summary = "Rounding, powers and logarithms, trigonometry, bit operations and random numbers."
+
+[[categories]]
+slug = "statistics"
+title = "Statistics"
+icon = "fa-chart-simple"
+summary = "Sums, averages, percentiles and spread of an array of numbers, exact or from a sketch."
+
+[[categories]]
+slug = "decimal"
+title = "Exact decimals"
+icon = "fa-coins"
+summary = "Arithmetic on decimals written as text, for money and anything a float would round."
+
+[[categories]]
+slug = "date"
+title = "Date and time"
+icon = "fa-calendar"
+summary = "Read, build, shift, truncate, compare and format dates, with time zones and business days."
+
+[[categories]]
+slug = "array"
+title = "Arrays"
+icon = "fa-list"
+summary = "Pick, slice, sort, combine and reshape arrays."
+
+[[categories]]
+slug = "lambda"
+title = "Functions that take a function"
+icon = "fa-arrow-right-arrow-left"
+summary = "Map, filter, fold and test the members of an array with an inline function."
+
+[[categories]]
+slug = "object"
+title = "Objects and documents"
+icon = "fa-cube"
+summary = "Read, merge, reshape and compare objects; fetch documents and take their identifiers apart."
+
+[[categories]]
+slug = "json"
+title = "JSON"
+icon = "fa-code"
+summary = "Parse and write JSON text, follow a JSON Pointer, apply a patch."
+
+[[categories]]
+slug = "type"
+title = "Types and conversion"
+icon = "fa-shapes"
+summary = "Ask what kind of value this is, and turn it into a number, text, a boolean or an array."
+
+[[categories]]
+slug = "logic"
+title = "Conditions and null handling"
+icon = "fa-code-branch"
+summary = "Choose between values, fall back from null or empty, and stop a query on a broken assumption."
+
+[[categories]]
+slug = "crypto"
+title = "Hashing and encoding"
+icon = "fa-lock"
+summary = "Digests, HMAC, password hashes, Base64 and hexadecimal."
+
+[[categories]]
+slug = "id"
+title = "Identifiers"
+icon = "fa-fingerprint"
+summary = "Generate UUIDs, ULIDs and short ids, and read the time a sortable id was made."
+
+[[categories]]
+slug = "geo"
+title = "Geography"
+icon = "fa-globe"
+summary = "Distances between points, GeoJSON shapes, containment and intersection, and searches around a place."
+
+[[categories]]
+slug = "search"
+title = "Full-text search"
+icon = "fa-magnifying-glass"
+summary = "Query a full-text index, score and rank the matches, and show them with snippets and highlights."
+
+[[categories]]
+slug = "vector"
+title = "Vectors"
+icon = "fa-vector-square"
+summary = "Nearest-neighbour search on a vector index, and similarity or distance between two vectors."
+
+[[categories]]
+slug = "graph"
+title = "Graphs and retrieval"
+icon = "fa-diagram-project"
+summary = "Named graphs, neighbours and centrality, and the retrieval pipelines built on them."
+
+[[categories]]
+slug = "timeseries"
+title = "Time series"
+icon = "fa-chart-line"
+summary = "Bucket, resample and fill a series; deltas, rates and moving averages; sessions and event sequences."
+
+[[categories]]
+slug = "database"
+title = "Database and session"
+icon = "fa-database"
+summary = "Who is running the query and what they may do, collection counts, views, and a document's past versions."
+
+[[categories]]
+slug = "aggregate"
+title = "COLLECT aggregates"
+icon = "fa-layer-group"
+summary = "Functions that fold the rows of a group in COLLECT … AGGREGATE."
+
+[[categories]]
+slug = "window"
+title = "Window functions"
+icon = "fa-table-columns"
+summary = "Number, rank and compare rows within a partition, with OVER (…)."

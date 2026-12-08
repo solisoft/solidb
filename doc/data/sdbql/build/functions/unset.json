@@ -1,0 +1,155 @@
+{
+ "name": "UNSET",
+ "slug": "unset",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a copy of an object without the keys you name.",
+ "summary_html": "Returns a copy of an object without the keys you name.",
+ "signatures": [
+  {
+   "text": "UNSET(object, key, …)",
+   "html": "<span class=\"sg-fn\">UNSET</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "UNSET(object, keys)",
+   "html": "<span class=\"sg-fn\">UNSET</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"keys\">keys</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to copy from."
+  },
+  {
+   "name": "key",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name of a top-level key to leave out. Repeat for more."
+  },
+  {
+   "name": "keys",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "The names as an array of strings."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "The object without the named keys. <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>object</code> minus the named top-level keys. The names are given one by one, as an array, or as any mix of both. A name the object does not have is ignored.</p>\n<p>Use it to return a document without its private fields, or without the system fields <code>_id</code>, <code>_rev</code>, <code>_created_at</code> and <code>_updated_at</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/keep\"><code>KEEP</code></a> is the reverse: it names what to keep, which is the safer choice when new fields may be added to the documents later.</p>\n<p>Only the top level is touched. A key of the same name inside a nested object stays: <a class=\"ref\" href=\"/docs/sdbql/functions/unset_recursive\"><code>UNSET_RECURSIVE</code></a> removes a name at every depth, and <a class=\"ref\" href=\"/docs/sdbql/functions/unset_path\"><code>UNSET_PATH</code></a> removes one nested value.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>object</code> gives <code>null</code>.</li><li>Anything else that is not an object, an array included, fails with <code>UNSET: first argument must be an object</code>.</li><li>A name that is not a string fails with <code>UNSET: attribute names must be strings or arrays of strings</code>. The check is there so that a mistyped call never removes nothing without saying so.</li><li>The stored document is not changed. To remove a field for good, <a href=\"/docs/sdbql/replace\">REPLACE</a> the document with the result: <code>REPLACE doc WITH UNSET(doc, \"phone\") IN customers</code>. An <a href=\"/docs/sdbql/update\">UPDATE</a> with <code>{ phone: null }</code> keeps the key, with the value <code>null</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A customer without contact details or system fields",
+   "text_html": "",
+   "query": "FOR c IN customers\n  FILTER c._key == \"ada\"\n  RETURN UNSET(c, \"_id\", \"_rev\", \"_created_at\", \"_updated_at\", \"email\", \"phone\")",
+   "bind": [],
+   "result": "[\n  {\n    \"_key\": \"ada\",\n    \"age\": 34,\n    \"city\": \"Lyon\",\n    \"country\": \"FR\",\n    \"joined_at\": \"2023-03-14T09:30:00Z\",\n    \"name\": \"Ada Morel\",\n    \"tags\": [\"vip\", \"newsletter\"],\n    \"tier\": \"gold\"\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Names as an array, mixed with single names",
+   "text_html": "",
+   "query": "FOR b IN books\n  SORT b._key\n  LIMIT 2\n  RETURN UNSET(b, [\"_id\", \"_rev\", \"_created_at\", \"_updated_at\"], \"description\", \"embedding\", \"tags\")",
+   "bind": [],
+   "result": "[\n  {\n    \"_key\": \"cosmos\",\n    \"author\": \"Carl Sagan\",\n    \"genre\": \"science\",\n    \"pages\": 365,\n    \"price\": 11.9,\n    \"stock\": 5,\n    \"title\": \"Cosmos\",\n    \"year\": 1980\n  },\n  {\n    \"_key\": \"dune\",\n    \"author\": \"Frank Herbert\",\n    \"genre\": \"science fiction\",\n    \"pages\": 612,\n    \"price\": 12.9,\n    \"stock\": 14,\n    \"title\": \"Dune\",\n    \"year\": 1965\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Remove fields from a stored document",
+   "text_html": "<p><code>REPLACE</code> stores the document as <code>UNSET</code> returns it. <code>KEYS(…, true)</code> lists what is left, system fields aside.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key == \"ada\"\n  REPLACE c WITH UNSET(c, \"phone\", \"tags\") IN customers\n  RETURN KEYS(NEW, true)",
+   "bind": [],
+   "result": "[\n  [\"age\", \"city\", \"country\", \"email\", \"joined_at\", \"name\", \"tier\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Only the top level",
+   "text_html": "<p>The <code>password</code> inside <code>profile</code> is still there.</p>",
+   "query": "RETURN UNSET({ user: \"ada\", password: \"x\", profile: { password: \"y\", city: \"Lyon\" } }, \"password\")",
+   "bind": [],
+   "result": "{\"profile\": {\"city\": \"Lyon\", \"password\": \"y\"}, \"user\": \"ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A name that is not text",
+   "text_html": "",
+   "query": "RETURN UNSET({ a: 1 }, 1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UNSET: attribute names must be strings or arrays of strings",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  },
+  {
+   "name": "UNSET_RECURSIVE",
+   "href": "/docs/sdbql/functions/unset_recursive",
+   "summary": "Removes the named keys wherever they appear in an object, at any depth.",
+   "summary_html": "Removes the named keys wherever they appear in an object, at any depth."
+  },
+  {
+   "name": "UNSET_PATH",
+   "href": "/docs/sdbql/functions/unset_path",
+   "summary": "Returns a copy of an object without the value at a nested path.",
+   "summary_html": "Returns a copy of an object without the value at a nested path."
+  },
+  {
+   "name": "REDACT",
+   "href": "/docs/sdbql/functions/redact",
+   "summary": "Removes a list of sensitive keys from an object, at any depth.",
+   "summary_html": "Removes a list of sensitive keys from an object, at any depth."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  }
+ ],
+ "prev": {
+  "name": "UNFLATTEN_OBJECT",
+  "href": "/docs/sdbql/functions/unflatten_object"
+ },
+ "next": {
+  "name": "UNSET_PATH",
+  "href": "/docs/sdbql/functions/unset_path"
+ }
+}

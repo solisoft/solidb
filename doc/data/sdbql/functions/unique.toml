@@ -1,0 +1,103 @@
+name = "UNIQUE"
+category = "array"
+signature = "UNIQUE(array)"
+summary = "Removes the repeated values of an array, or collects the different values of a group."
+forms = ["function", "aggregate"]
+see_also = ["SORTED_UNIQUE", "COUNT_DISTINCT", "DISTINCT_BY", "UNION", "COUNT_BY"]
+
+description = '''
+Returns the values of `array` with every repeat removed. The first occurrence of each value is kept, and the values stay in the order in which they first appear: the result is not sorted.
+
+Values are compared as `==` compares them. `1` and `1.0` are the same value, `1` and `"1"` are not, and text is case-sensitive. Two arrays are the same when they hold the same members in the same order. Two objects are the same when they hold the same attributes with the same values, in whatever order the attributes were written. `null` is a value like any other and is kept once.
+
+`UNIQUE` comes in two forms:
+
+- **Function**: `UNIQUE(array)`.
+- **Aggregate**: `COLLECT … AGGREGATE stores = UNIQUE(o.store)` gathers the different values of the expression over the rows of each group. See [[collect]].
+
+For the same list in sorted order use [[SORTED_UNIQUE]], and for the number of different values [[COUNT_DISTINCT]]. To keep one whole object per key, such as one order per customer, use [[DISTINCT_BY]]. To drop repeated rows from the result of a query rather than from an array, write `RETURN DISTINCT`; see [[return]].
+'''
+
+notes = '''
+- The function takes an array and nothing else: `UNIQUE(null)` fails with `UNIQUE: argument must be an array`. An attribute that may be `null` needs a fallback: `UNIQUE(doc.tags ?? [])`.
+- When `1` and `1.0` both occur, the one that comes first is the one kept: `UNIQUE([1.0, 1])` is `[1.0]`.
+- In the aggregate form the values come in the order in which the rows reach the group, which for a plain scan is the order of the storage. When the order matters, use [[SORTED_UNIQUE]].
+- In the aggregate form a row whose value is `null` adds `null` to the list, once. An array is one value: `UNIQUE(c.tags)` over a group gives the different arrays of tags, not the different tags.
+- A group without rows gives `[]`.
+- There is no window form: `UNIQUE(x) OVER (…)` fails with `Unknown window function: UNIQUE`.
+- Values are hashed, so the cost grows in step with the length of the array, also when it holds objects.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.store`."
+
+[returns]
+type = "array"
+desc = "Each different value once, in order of first appearance. `[]` for an empty array or a group without rows."
+
+[[examples]]
+title = "Each value once, in order of first appearance"
+query = '''
+RETURN UNIQUE(["b", "a", "b", "c", "a"])
+'''
+result = '''
+["b", "a", "c"]
+'''
+
+[[examples]]
+title = "The tags customers use"
+text = "`FLATTEN` makes one list of every customer's tags and `UNIQUE` keeps each tag once. `?? []` covers Farid, whose `tags` are `null`."
+query = '''
+RETURN UNIQUE(FLATTEN(FOR c IN customers SORT c._key RETURN c.tags ?? []))
+'''
+result = '''
+["vip", "newsletter", "student"]
+'''
+
+[[examples]]
+title = "Which stores each customer ordered from"
+text = "As an aggregate. Ada placed three orders in two stores."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE stores = UNIQUE(o.store), orders = COUNT()
+  SORT customer
+  RETURN { customer, orders, stores }
+'''
+result = '''
+[
+  {"customer": "ada", "orders": 3, "stores": ["lyon", "paris"]},
+  {"customer": "ben", "orders": 2, "stores": ["berlin"]},
+  {"customer": "chloe", "orders": 2, "stores": ["paris"]},
+  {"customer": "dmitri", "orders": 1, "stores": ["madrid"]},
+  {"customer": "emma", "orders": 2, "stores": ["berlin"]}
+]
+'''
+
+[[examples]]
+title = "What counts as the same value"
+text = "`1` and `1.0` are one value, `1` and `\"1\"` are two. Arrays must match member for member; objects match whatever the order of their attributes."
+query = '''
+RETURN UNIQUE([
+  1, 1.0, "1",
+  "a", "A",
+  [1, 2], [1, 2], [2, 1],
+  { a: 1, b: 2 }, { b: 2, a: 1 },
+  null, null
+])
+'''
+result = '''
+[1, "1", "a", "A", [1, 2], [2, 1], {"a": 1, "b": 2}, null]
+'''
+
+[[examples]]
+title = "An attribute that is null on one document"
+text = "Farid's `tags` are `null`, and `null` is not an array. Write `UNIQUE(c.tags ?? [])`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, tags: UNIQUE(c.tags) }
+'''
+error = "Query execution error: UNIQUE: argument must be an array"

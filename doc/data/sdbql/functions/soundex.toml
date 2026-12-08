@@ -1,0 +1,123 @@
+name = "SOUNDEX"
+category = "matching"
+signature = "SOUNDEX(text, locale?)"
+summary = "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+see_also = ["METAPHONE", "NYSIIS", "COLOGNE", "SOUNDEX_FR", "UNACCENT"]
+
+description = '''
+Returns a code of four characters: the first letter of `text`, then three digits for the consonants that follow. Letters that sound alike share a digit (`b f p v` are 1, `c g j k q s x z` are 2, `d t` are 3, `l` is 4, `m n` are 5, `r` is 6), vowels and `h`, `w`, `y` are skipped, and a sound repeated without a vowel in between counts once. The code is cut at four characters, or padded with `0`. Two names match when their codes are equal: there is no score and no "closer".
+
+It is the coarsest of the phonetic functions. Only the first letter and the next three sounds count, so unrelated names share a code (`Robert` and `Rupert` are both `R163`), and the first letter must be the same (`Catherine` is `C365`, `Katherine` is `K365`). Use it to find candidates, then rank them with [[LEVENSHTEIN]] or [[SIMILARITY]]. [[METAPHONE]] knows the silent letters of English spelling, and [[NYSIIS]] keeps the whole name.
+
+Only the letters `a` to `z` are read. Digits, spaces, punctuation and accented letters are dropped, not folded: run [[UNACCENT]] first. The whole text is taken as one word, so encode each word of a full name on its own.
+
+`locale` switches to the rules of another language:
+
+| `locale` | Same as |
+|----------|---------|
+| `"en"`, or left out | English Soundex, as described above |
+| `"de"` | [[COLOGNE]] |
+| `"fr"` | [[SOUNDEX_FR]] |
+| `"es"` | [[SOUNDEX_ES]] |
+| `"it"` | [[SOUNDEX_IT]] |
+| `"pt"` | [[SOUNDEX_PT]] |
+| `"nl"` | [[SOUNDEX_NL]] |
+| `"el"` | [[SOUNDEX_EL]] |
+| `"ja"` | [[SOUNDEX_JA]] |
+'''
+
+notes = '''
+- `text` that is `null` or not a string gives `null`, never an error. So does a call with no argument at all; arguments after `locale` are ignored.
+- Text without a letter from `a` to `z` (empty, digits only, another script) gives an empty string. Two such values have equal codes: leave empty codes out before grouping duplicates.
+- An accented first letter is dropped like any other, and the next letter takes its place: `SOUNDEX("Éric")` is `R200`, `SOUNDEX("Eric")` is `E620`.
+- `locale` is case-sensitive. A value that is not in the table, `"FR"` included, gives the English code without an error.
+- `h` and `w` separate two consonants as a vowel does: `Ashcraft` is `A226`, where the variant used by the US census gives `A261`. Compare codes from this function with each other, not with codes computed elsewhere.
+- Case does not count.
+- The call runs for every document that reaches it. To look names up through an index, store the code in a field when the document is written.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The name to encode, read as a single word."
+
+[[params]]
+name = "locale"
+type = "string"
+optional = true
+default = '"en"'
+desc = "The language whose rules to apply: one of the codes in the table above, in lower case."
+
+[returns]
+type = "string | null"
+desc = "The code: a letter and three digits for English, the other algorithm's code with a `locale`. An empty string when `text` has no letter, `null` when `text` is not a string."
+
+[[examples]]
+title = "Three spellings, one code"
+query = '''
+RETURN [SOUNDEX("Smith"), SOUNDEX("Smyth"), SOUNDEX("Schmidt")]
+'''
+result = '''
+["S530", "S530", "S530"]
+'''
+
+[[examples]]
+title = "Find a customer from a last name heard on the phone"
+text = "The last word of the stored name is encoded and compared with the code of what was heard."
+query = '''
+FOR c IN customers
+  FILTER SOUNDEX(LAST(SPLIT(c.name, " "))) == SOUNDEX(@heard)
+  RETURN c.name
+'''
+bind = '{"heard": "Schmitt"}'
+result = '''
+["Emma Schmidt"]
+'''
+
+[[examples]]
+title = "Accented letters are dropped, not folded"
+text = "Without its `è`, `Lefèvre` is read as `Lefvre` and gets another code than `Lefevre`. `Éric` loses its first letter. [[UNACCENT]] first gives the expected codes."
+query = '''
+RETURN {
+  as_stored: [SOUNDEX("Lefèvre"), SOUNDEX("Éric")],
+  unaccented: [SOUNDEX(UNACCENT("Lefèvre")), SOUNDEX(UNACCENT("Éric"))],
+  typed: [SOUNDEX("Lefevre"), SOUNDEX("Eric")]
+}
+'''
+result = '''
+{
+  "as_stored": ["L160", "R200"],
+  "typed": ["L116", "E620"],
+  "unaccented": ["L116", "E620"]
+}
+'''
+
+[[examples]]
+title = "Another language with locale"
+text = "In French the final `t` of `Dupont` is silent, and `\"fr\"` gives both spellings one code. `\"de\"` returns the [[COLOGNE]] code. An unknown locale, here in upper case, falls back to English."
+query = '''
+RETURN {
+  english: [SOUNDEX("Dupont"), SOUNDEX("Dupon")],
+  french: [SOUNDEX("Dupont", "fr"), SOUNDEX("Dupon", "fr")],
+  german: SOUNDEX("Müller", "de"),
+  unknown: SOUNDEX("Dupont", "FR")
+}
+'''
+result = '''
+{
+  "english": ["D153", "D150"],
+  "french": ["D130", "D130"],
+  "german": "60507",
+  "unknown": "D153"
+}
+'''
+
+[[examples]]
+title = "What is not text, and text without letters"
+text = "`null` and a number give `null`. A string with no letter gives an empty code."
+query = '''
+RETURN [SOUNDEX(null), SOUNDEX(42), SOUNDEX("42"), SOUNDEX("")]
+'''
+result = '''
+[null, null, "", ""]
+'''

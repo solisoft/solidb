@@ -1,0 +1,129 @@
+{
+ "name": "HYPOT",
+ "slug": "hypot",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Returns the square root of the sum of the squares of its arguments.",
+ "summary_html": "Returns the square root of the sum of the squares of its arguments.",
+ "signatures": [
+  {
+   "text": "HYPOT(a, b…)",
+   "html": "<span class=\"sg-fn\">HYPOT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"b\">b</span><span class=\"sg-pt\">…</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The first length or coordinate."
+  },
+  {
+   "name": "b",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "More lengths or coordinates, any number of them."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The length, as a float that is zero or positive. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns √(a² + b² + …), as a float. With two arguments that is the hypotenuse of a right triangle, or the distance of the point (<code>a</code>, <code>b</code>) from the origin: <code>HYPOT(3, 4)</code> is <code>5.0</code>. With more it is the length of a vector in as many dimensions.</p>\n<p>It gives what <code>SQRT(POW(a, 2) + POW(b, 2))</code> gives, with one difference that matters on large values: the squares are never formed, so the computation cannot overflow halfway. Written by hand, the same formula silently answers <code>0.0</code> once a square is too large for a float.</p>",
+ "notes_html": "<ul><li><code>null</code>, text, booleans, arrays and objects fail with <code>HYPOT: argument must be a number</code>. A <code>null</code> is not skipped.</li><li>An array is not spread into arguments: <code>HYPOT([3, 4])</code> fails. For the distance between two vectors kept as arrays, use <code>VECTOR_DISTANCE(a, b, \"euclidean\")</code>.</li><li>Signs do not matter, and a single argument gives its absolute value: <code>HYPOT(-5)</code> is <code>5.0</code>.</li><li>At least one argument is required: <code>HYPOT()</code> fails with <code>HYPOT requires at least 1 argument</code>.</li><li>On coordinates in degrees, the flat-map distance of the second example holds over short ranges only. <a class=\"ref\" href=\"/docs/sdbql/functions/distance\"><code>DISTANCE</code></a> is exact on the sphere.</li></ul>",
+ "examples": [
+  {
+   "title": "Two sides, three dimensions, one value",
+   "text_html": "",
+   "query": "RETURN [HYPOT(3, 4), HYPOT(1, 2, 2), HYPOT(-5)]",
+   "bind": [],
+   "result": "[5.0, 3.0, 5.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Paris to Lyon on a flat map",
+   "text_html": "<p>North-south and east-west gaps in kilometres, then their hypotenuse, next to the distance on the sphere.</p>",
+   "query": "LET a = DOCUMENT(\"stores/paris\").location\nLET b = DOCUMENT(\"stores/lyon\").location\nLET north = (b.lat - a.lat) * 111.2\nLET east = (b.lon - a.lon) * 111.2 * COS(RADIANS((a.lat + b.lat) / 2))\nRETURN {\n  flat_km: ROUND(HYPOT(north, east), 1),\n  sphere_km: ROUND(DISTANCE(a.lat, a.lon, b.lat, b.lon) / 1000, 1)\n}",
+   "bind": [],
+   "result": "{\"flat_km\": 391.9, \"sphere_km\": 391.9}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "No overflow halfway",
+   "text_html": "<p><code>POW(1e200, 2)</code> is too large for a float and gives <code>null</code>; <code>null + null</code> is <code>0</code>; the formula written by hand answers zero.</p>",
+   "query": "RETURN [HYPOT(1e200, 1e200), SQRT(POW(1e200, 2) + POW(1e200, 2))]",
+   "bind": [],
+   "result": "[1.414213562373095e+200, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An array is not a list of arguments",
+   "text_html": "",
+   "query": "RETURN HYPOT([3, 4])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: HYPOT: argument must be a number",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SQRT",
+   "href": "/docs/sdbql/functions/sqrt",
+   "summary": "Returns the square root of a number that is zero or positive.",
+   "summary_html": "Returns the square root of a number that is zero or positive."
+  },
+  {
+   "name": "POW",
+   "href": "/docs/sdbql/functions/pow",
+   "summary": "Raises a number to a power, or returns null when the result is not a finite number.",
+   "summary_html": "Raises a number to a power, or returns <code>null</code> when the result is not a finite number."
+  },
+  {
+   "name": "ATAN2",
+   "href": "/docs/sdbql/functions/atan2",
+   "summary": "Returns the angle, in radians, of the point (x, y) seen from the origin.",
+   "summary_html": "Returns the angle, in radians, of the point (x, y) seen from the origin."
+  },
+  {
+   "name": "VECTOR_DISTANCE",
+   "href": "/docs/sdbql/functions/vector_distance",
+   "summary": "Returns the Euclidean distance, the cosine distance or the dot product of two vectors.",
+   "summary_html": "Returns the Euclidean distance, the cosine distance or the dot product of two vectors."
+  },
+  {
+   "name": "DISTANCE",
+   "href": "/docs/sdbql/functions/distance",
+   "summary": "Returns the distance in metres between two points given as four numbers, latitude first.",
+   "summary_html": "Returns the distance in metres between two points given as four numbers, latitude first."
+  }
+ ],
+ "prev": {
+  "name": "GREATEST",
+  "href": "/docs/sdbql/functions/greatest"
+ },
+ "next": {
+  "name": "IN_RANGE",
+  "href": "/docs/sdbql/functions/in_range"
+ }
+}

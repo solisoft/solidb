@@ -1,0 +1,106 @@
+name = "LEVENSHTEIN"
+category = "matching"
+signature = "LEVENSHTEIN(text1, text2)"
+summary = "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+aliases = ["LEVENSHTEIN_DISTANCE"]
+see_also = ["LEVENSHTEIN_MATCH", "FUZZY_MATCH", "SIMILARITY", "NGRAM_POSITIONAL_SIMILARITY", "UNACCENT"]
+
+description = '''
+Counts the insertions, deletions and substitutions of one character needed to turn `text1` into `text2`. `0` means the two strings are identical, and the largest possible answer is the length of the longer string. Lower is closer.
+
+The comparison is exact, character by character: upper and lower case differ, an accented letter differs from the plain one, and two swapped letters cost 2. To compare what a person typed with what is stored, lower-case both sides with [[LOWER]] and remove the accents with [[UNACCENT]] first.
+
+A distance is an absolute count, so it weighs more on short text: 2 edits are a typo in a 13-letter name and another word in a 3-letter one. Use it to rank candidates with [[sort]]. To keep or drop rows, [[LEVENSHTEIN_MATCH]] and [[FUZZY_MATCH]] answer `true` or `false` for a maximum distance; for a score between 0 and 1 that does not depend on the length, see [[SIMILARITY]].
+'''
+
+notes = '''
+- `null`, a number or any other value that is not a string is an error: `LEVENSHTEIN: first argument must be a string`. In a `RETURN` or a `LET` that stops the query. Written directly in a [[filter]], the error is not reported: the row is dropped and the query goes on. In a [[sort]] it is not reported either, and the row sorts first, as `null` does.
+- To get `null` for such rows instead, wrap the call: `TRY(LEVENSHTEIN(c.email, @typed))`. [[LEVENSHTEIN_MATCH]] answers `false` for them.
+- Lengths are counted in characters, not bytes: `é` for `e` is one edit.
+- There is no transposition rule (this is not Damerau-Levenshtein): `form` and `from` are 2 apart.
+- An input longer than 4096 characters fails with `inputs longer than 4096 characters are not supported`. The time taken grows with the product of the two lengths.
+- No index serves it. In a [[filter]] it is computed for every document that reaches it, and `EXPLAIN` reports a full scan.
+- `LEVENSHTEIN_DISTANCE` is the name AQL gives the same function.
+'''
+
+[[params]]
+name = "text1"
+type = "string"
+desc = "The first string."
+
+[[params]]
+name = "text2"
+type = "string"
+desc = "The string to compare it with. The order of the two does not change the answer."
+
+[returns]
+type = "number"
+desc = "The number of edits, a whole number from 0 up to the length of the longer string. Never `null`: a `null` argument is an error."
+
+[[examples]]
+title = "Count the edits between two words"
+text = "`k` becomes `s`, `e` becomes `i`, and a `g` is added."
+query = '''
+RETURN LEVENSHTEIN("kitten", "sitting")
+'''
+result = '''
+3
+'''
+
+[[examples]]
+title = "The customers closest to a name as it was typed"
+text = "Someone typed the name of Chloé Lefèvre without the `h`, without the accents and with a `b` too many. Ranking by distance still puts her first, far ahead of the others."
+query = '''
+FOR c IN customers
+  LET distance = LEVENSHTEIN(LOWER(c.name), LOWER(@typed))
+  SORT distance, c.name
+  LIMIT 3
+  RETURN { name: c.name, distance }
+'''
+bind = '{"typed": "Cloe Lefebvre"}'
+result = '''
+[
+  {"distance": 4, "name": "Chloé Lefèvre"},
+  {"distance": 11, "name": "Ada Morel"},
+  {"distance": 11, "name": "Ben Okafor"}
+]
+'''
+
+[[examples]]
+title = "Case, accents and swapped letters all count"
+text = "An accent is one edit, a capital is one edit, two swapped letters are two. Lower-casing and [[UNACCENT]] bring the third pair to 0."
+query = '''
+RETURN [
+  LEVENSHTEIN("Chloé", "Chloe"),
+  LEVENSHTEIN("Chloé", "chloé"),
+  LEVENSHTEIN(UNACCENT(LOWER("Chloé")), "chloe"),
+  LEVENSHTEIN("form", "from")
+]
+'''
+result = '''
+[1, 1, 0, 2]
+'''
+
+[[examples]]
+title = "The same distance on a short and on a long name"
+text = "Dividing by the length shows what a distance of 2 means: two thirds of `Ada` changed, against 15% of the long name. A fixed maximum distance suits text of similar length only."
+query = '''
+FOR pair IN [["Ada", "Eva"], ["Chloé Lefèvre", "Chloe Lefevre"]]
+  LET distance = LEVENSHTEIN(pair[0], pair[1])
+  RETURN { pair, distance, share: ROUND(distance / CHAR_LENGTH(pair[0]), 2) }
+'''
+result = '''
+[
+  {"distance": 2, "pair": ["Ada", "Eva"], "share": 0.67},
+  {"distance": 2, "pair": ["Chloé Lefèvre", "Chloe Lefevre"], "share": 0.15}
+]
+'''
+
+[[examples]]
+title = "A null field stops the query"
+text = "Farid has no email. Add `FILTER c.email != null` before the call, or wrap it in [[TRY]] to get `null` for his row."
+query = '''
+FOR c IN customers
+  RETURN LEVENSHTEIN(c.email, "ada@example.com")
+'''
+error = "Query execution error: LEVENSHTEIN: first argument must be a string"

@@ -1,0 +1,141 @@
+{
+ "name": "MAP_KEYS",
+ "slug": "map_keys",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Returns a copy of an object with each key renamed to the result of a function.",
+ "summary_html": "Returns a copy of an object with each key renamed to the result of a function.",
+ "signatures": [
+  {
+   "text": "MAP_KEYS(object, function)",
+   "html": "<span class=\"sg-fn\">MAP_KEYS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"function\">function</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to read. It is not modified."
+  },
+  {
+   "name": "function",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of a key, and of its value when a second parameter is declared, that returns the new key: <code>k -&gt; expression</code> or <code>(k, v) -&gt; expression</code>. <code>null</code> drops the entry."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "The values under their new keys. <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Calls <code>function</code> for each top-level entry of <code>object</code> and returns an object in which the entry sits under the name the function returned, its value unchanged. The function is a lambda that receives the key and, when it has a second parameter, the value: <code>k -&gt; expression</code> or <code>(k, v) -&gt; expression</code>. See <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p>Use it to rename by rule: lower-case the keys of an imported row, put a prefix on every key before merging two objects. For a fixed list of renames, <a class=\"ref\" href=\"/docs/sdbql/functions/rename_keys\"><code>RENAME_KEYS</code></a> takes a mapping and leaves the other keys alone.</p>\n<p>When the function returns <code>null</code>, the entry is dropped. When it returns the same name for several entries, one value survives: see the notes.</p>",
+ "notes_html": "<ul><li>The entries are read in the order of their keys, upper case before lower case, not in the order they were written. When two keys get the same new name, the one read last wins: <code>MAP_KEYS({ b: 1, B: 2 }, k -&gt; UPPER(k))</code> is <code>{ \"B\": 1 }</code>.</li><li>A new name that is not text is written as text: <code>7</code> becomes <code>\"7\"</code>, <code>true</code> becomes <code>\"true\"</code>.</li><li>A <code>null</code> object gives <code>null</code>. Any other value that is not an object fails with <code>MAP_KEYS expects an object as first argument, got array</code>.</li><li>Only the top level is renamed. The keys of a nested object are left as they are.</li><li>Without a lambda the call fails with <code>Unknown function: MAP_KEYS</code>.</li><li>In a pipeline it reads <code>object |&gt; MAP_KEYS(k -&gt; LOWER(k))</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Lower-case the keys of an imported row",
+   "text_html": "",
+   "query": "RETURN MAP_KEYS({ Name: \"Ada\", CITY: \"Lyon\" }, k -> LOWER(k))",
+   "bind": [],
+   "result": "{\"city\": \"Lyon\", \"name\": \"Ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A prefix before merging two documents",
+   "text_html": "<p>The customer's fields are renamed <code>customer_…</code> so that they cannot overwrite a field of the order.</p>",
+   "query": "FOR o IN orders\n  SORT o.placed_at\n  LIMIT 2\n  LET c = DOCUMENT(\"customers\", o.customer)\n  RETURN MERGE(\n    KEEP(o, \"_key\", \"total\"),\n    MAP_KEYS(KEEP(c, \"name\", \"city\"), k -> CONCAT(\"customer_\", k))\n  )",
+   "bind": [],
+   "result": "[\n  {\n    \"_key\": \"o1\",\n    \"customer_city\": \"Lyon\",\n    \"customer_name\": \"Ada Morel\",\n    \"total\": 32.3\n  },\n  {\n    \"_key\": \"o3\",\n    \"customer_city\": \"Berlin\",\n    \"customer_name\": \"Ben Okafor\",\n    \"total\": 21.4\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  },
+  {
+   "title": "Returning null drops the entry",
+   "text_html": "",
+   "query": "RETURN MAP_KEYS(\n  { id: 7, tmp_token: \"x\", name: \"Ada\" },\n  k -> STARTS_WITH(k, \"tmp_\") ? null : k\n)",
+   "bind": [],
+   "result": "{\"id\": 7, \"name\": \"Ada\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Two keys that get the same name",
+   "text_html": "<p>The entries are read as <code>B</code>, <code>a</code>, <code>b</code>. Both <code>B</code> and <code>b</code> become <code>B</code>, and the value of <code>b</code>, read last, stays.</p>",
+   "query": "RETURN MAP_KEYS({ b: 1, B: 2, a: 3 }, k -> UPPER(k))",
+   "bind": [],
+   "result": "{\"A\": 3, \"B\": 1}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "An array is not an object",
+   "text_html": "",
+   "query": "RETURN MAP_KEYS([\"a\", \"b\"], k -> UPPER(k))",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MAP_KEYS expects an object as first argument, got array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "RENAME_KEYS",
+   "href": "/docs/sdbql/functions/rename_keys",
+   "summary": "Returns a copy of an object with some of its top-level keys renamed.",
+   "summary_html": "Returns a copy of an object with some of its top-level keys renamed."
+  },
+  {
+   "name": "MAP_VALUES",
+   "href": "/docs/sdbql/functions/map_values",
+   "summary": "Returns a copy of an object with each value replaced by the result of a function.",
+   "summary_html": "Returns a copy of an object with each value replaced by the result of a function."
+  },
+  {
+   "name": "FILTER_KEYS",
+   "href": "/docs/sdbql/functions/filter_keys",
+   "summary": "Returns a copy of an object with only the entries for which a function answers true.",
+   "summary_html": "Returns a copy of an object with only the entries for which a function answers true."
+  },
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  }
+ ],
+ "prev": {
+  "name": "MAP",
+  "href": "/docs/sdbql/functions/map"
+ },
+ "next": {
+  "name": "MAP_VALUES",
+  "href": "/docs/sdbql/functions/map_values"
+ }
+}

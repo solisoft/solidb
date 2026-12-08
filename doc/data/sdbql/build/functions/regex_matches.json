@@ -1,0 +1,147 @@
+{
+ "name": "REGEX_MATCHES",
+ "slug": "regex_matches",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns every match of a regular expression in a text, as an array.",
+ "summary_html": "Returns every match of a regular expression in a text, as an array.",
+ "signatures": [
+  {
+   "text": "REGEX_MATCHES(text, pattern, caseInsensitive?)",
+   "html": "<span class=\"sg-fn\">REGEX_MATCHES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"pattern\">pattern</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"caseInsensitive\">caseInsensitive</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to search."
+  },
+  {
+   "name": "pattern",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The regular expression."
+  },
+  {
+   "name": "caseInsensitive",
+   "type": "boolean",
+   "optional": true,
+   "default": "false",
+   "desc_html": "<code>true</code> to ignore the difference between upper and lower case."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The matched texts in order, <code>[]</code> when there is none. <code>null</code> when <code>text</code> or <code>pattern</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the pieces of <code>text</code> that <code>pattern</code> matches, from left to right, as an array of texts. Matches do not overlap: the search resumes where the previous match ended. When nothing matches, the array is empty.</p>\n<p>Each member is a whole match. Capture groups in the pattern change nothing to what comes back; for one group of the first match, use <a class=\"ref\" href=\"/docs/sdbql/functions/regex_extract\"><code>REGEX_EXTRACT</code></a>. The pattern syntax is described on the page of <a class=\"ref\" href=\"/docs/sdbql/functions/regex_test\"><code>REGEX_TEST</code></a>.</p>\n<div class=\"ref-note\"><p>In AQL, <code>REGEX_MATCHES</code> returns the first match followed by its groups. Here it returns all the matches and no group.</p></div>",
+ "notes_html": "<ul><li><code>null</code> for <code>text</code> or <code>pattern</code> gives <code>null</code>, not an empty array.</li><li><code>text</code> must be a string: a number fails with <code>REGEX_MATCHES: argument 1 must be a string</code>.</li><li>A pattern that can match nothing, such as <code>\"\"</code> or <code>x*</code>, matches between every character and returns empty texts: <code>REGEX_MATCHES(\"ab\", \"x*\")</code> is <code>[\"\", \"\", \"\"]</code>.</li><li><code>LENGTH(REGEX_MATCHES(text, pattern))</code> counts the occurrences.</li><li>In a query string every backslash of the pattern is written twice: <code>\"\\\\d+\"</code>.</li><li>No look-around, no back-references, and a pattern of 1024 bytes at most: the limits are those of <a class=\"ref\" href=\"/docs/sdbql/functions/regex_test\"><code>REGEX_TEST</code></a>. Patterns are compiled once and cached.</li><li><code>caseInsensitive</code> counts only as the boolean <code>true</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Every number in a text",
+   "text_html": "",
+   "query": "RETURN REGEX_MATCHES(\"Call 555-0142 or 555-0199\", \"\\\\d{3}-\\\\d{4}\")",
+   "bind": [],
+   "result": "[\"555-0142\", \"555-0199\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The hashtags of a message",
+   "text_html": "",
+   "query": "RETURN REGEX_MATCHES(\"New in: #sale and #new-in, until #2024\", \"#[\\\\w-]+\")",
+   "bind": [],
+   "result": "[\"#sale\", \"#new-in\", \"#2024\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The long words of each book description",
+   "text_html": "<p>Words of ten letters or more. A description without one gives an empty array.</p>",
+   "query": "FOR b IN books\n  SORT b._key\n  LIMIT 4\n  RETURN { title: b.title, long_words: REGEX_MATCHES(b.description, \"\\\\w{10,}\") }",
+   "bind": [],
+   "result": "[\n  {\"long_words\": [\"understand\"], \"title\": \"Cosmos\"},\n  {\"long_words\": [\"interstellar\"], \"title\": \"Dune\"},\n  {\"long_words\": [], \"title\": \"A Wizard of Earthsea\"},\n  {\"long_words\": [\"mathematician\"], \"title\": \"Foundation\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "Groups are not returned, and matches do not overlap",
+   "text_html": "<p>The first pattern has two groups; each member is still the whole match. In <code>\"aaa\"</code>, <code>aa</code> matches once: the third <code>a</code> is all that is left after it.</p>",
+   "query": "RETURN [REGEX_MATCHES(\"a1b22\", \"([a-z])(\\\\d+)\"), REGEX_MATCHES(\"aaa\", \"aa\")]",
+   "bind": [],
+   "result": "[[\"a1\", \"b22\"], [\"aa\"]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "No match is an empty array, a null text is null",
+   "text_html": "",
+   "query": "RETURN [REGEX_MATCHES(\"abc\", \"\\\\d\"), REGEX_MATCHES(null, \"\\\\d\")]",
+   "bind": [],
+   "result": "[[], null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "REGEX_EXTRACT",
+   "href": "/docs/sdbql/functions/regex_extract",
+   "summary": "Returns the first match of a regular expression in a text, or one capture group of that match.",
+   "summary_html": "Returns the first match of a regular expression in a text, or one capture group of that match."
+  },
+  {
+   "name": "REGEX_TEST",
+   "href": "/docs/sdbql/functions/regex_test",
+   "summary": "Tells whether a regular expression matches somewhere in a text.",
+   "summary_html": "Tells whether a regular expression matches somewhere in a text."
+  },
+  {
+   "name": "REGEX_SPLIT",
+   "href": "/docs/sdbql/functions/regex_split",
+   "summary": "Cuts text wherever a regular expression matches and returns the parts as an array.",
+   "summary_html": "Cuts text wherever a regular expression matches and returns the parts as an array."
+  },
+  {
+   "name": "REGEX_REPLACE",
+   "href": "/docs/sdbql/functions/regex_replace",
+   "summary": "Replaces every match of a regular expression in a text.",
+   "summary_html": "Replaces every match of a regular expression in a text."
+  },
+  {
+   "name": "TOKENS",
+   "href": "/docs/sdbql/functions/tokens",
+   "summary": "Splits text into lowercase words and drops a few English stop words, as PHRASE compares them.",
+   "summary_html": "Splits text into lowercase words and drops a few English stop words, as PHRASE compares them."
+  }
+ ],
+ "prev": {
+  "name": "REGEX_EXTRACT",
+  "href": "/docs/sdbql/functions/regex_extract"
+ },
+ "next": {
+  "name": "REGEX_REPLACE",
+  "href": "/docs/sdbql/functions/regex_replace"
+ }
+}

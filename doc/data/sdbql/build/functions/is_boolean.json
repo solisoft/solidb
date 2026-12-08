@@ -1,0 +1,96 @@
+{
+ "name": "IS_BOOLEAN",
+ "slug": "is_boolean",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns true when the value is true or false, and false for anything else.",
+ "summary_html": "Returns true when the value is <code>true</code> or <code>false</code>, and false for anything else.",
+ "signatures": [
+  {
+   "text": "IS_BOOLEAN(value)",
+   "html": "<span class=\"sg-fn\">IS_BOOLEAN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [
+  "IS_BOOL"
+ ],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to test."
+  }
+ ],
+ "returns": {
+  "type": "bool",
+  "desc_html": "<code>true</code> when <code>value</code> is <code>true</code> or <code>false</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> for the two boolean values, <code>true</code> and <code>false</code>. Everything else gives <code>false</code>: <code>null</code>, the numbers <code>0</code> and <code>1</code>, and the texts <code>\"true\"</code> and <code>\"false\"</code> are not booleans.</p>\n<p>Use it to check a flag that a form or an import may have stored as text or as a number. To turn such a value into a boolean, use <a class=\"ref\" href=\"/docs/sdbql/functions/to_bool\"><code>TO_BOOL</code></a>, and read its table first: <code>TO_BOOL(\"false\")</code> is <code>true</code>.</p>",
+ "notes_html": "<ul><li>Exactly one argument: <code>IS_BOOLEAN()</code> fails with <code>IS_BOOLEAN requires 1 argument(s)</code>.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/typename\"><code>TYPENAME</code></a> names this type <code>\"bool\"</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Flags stored in several shapes",
+   "text_html": "",
+   "query": "FOR flag IN [true, false, \"true\", 1, 0, null]\n  RETURN {flag, is_boolean: IS_BOOLEAN(flag)}",
+   "bind": [],
+   "result": "[\n  {\"flag\": true, \"is_boolean\": true},\n  {\"flag\": false, \"is_boolean\": true},\n  {\"flag\": \"true\", \"is_boolean\": false},\n  {\"flag\": 1, \"is_boolean\": false},\n  {\"flag\": 0, \"is_boolean\": false},\n  {\"flag\": null, \"is_boolean\": false}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A comparison is a boolean",
+   "text_html": "",
+   "query": "FOR b IN books\n  FILTER b._key IN [\"dune\", \"foundation\"]\n  SORT b._key\n  RETURN {book: b._key, in_stock: b.stock > 0, checked: IS_BOOL(b.stock > 0), stock: IS_BOOL(b.stock)}",
+   "bind": [],
+   "result": "[\n  {\"book\": \"dune\", \"checked\": true, \"in_stock\": true, \"stock\": false},\n  {\"book\": \"foundation\", \"checked\": true, \"in_stock\": false, \"stock\": false}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TO_BOOL",
+   "href": "/docs/sdbql/functions/to_bool",
+   "summary": "Converts a value to true or false with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true.",
+   "summary_html": "Converts a value to <code>true</code> or <code>false</code> with the same rule as FILTER: null, false, 0 and empty text are false, everything else is true."
+  },
+  {
+   "name": "TYPENAME",
+   "href": "/docs/sdbql/functions/typename",
+   "summary": "Returns the JSON type of a value as text: null, bool, number, string, array or object.",
+   "summary_html": "Returns the JSON type of a value as text: null, bool, number, string, array or object."
+  },
+  {
+   "name": "IS_NUMBER",
+   "href": "/docs/sdbql/functions/is_number",
+   "summary": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included.",
+   "summary_html": "Returns true when the value is a number, integer or float, and false for anything else, numeric text included."
+  },
+  {
+   "name": "IS_STRING",
+   "href": "/docs/sdbql/functions/is_string",
+   "summary": "Returns true when the value is text, empty text included.",
+   "summary_html": "Returns true when the value is text, empty text included."
+  }
+ ],
+ "prev": {
+  "name": "IS_ARRAY",
+  "href": "/docs/sdbql/functions/is_array"
+ },
+ "next": {
+  "name": "IS_INTEGER",
+  "href": "/docs/sdbql/functions/is_integer"
+ }
+}

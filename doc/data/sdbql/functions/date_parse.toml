@@ -1,0 +1,142 @@
+name = "DATE_PARSE"
+category = "date"
+signature = "DATE_PARSE(text, format, timezone?)"
+summary = "Reads a date written in a given format, such as `24/09/2026`, and returns it in ISO 8601."
+since = "1.2.2"
+see_also = ["DATE_FORMAT", "DATE_ISO8601", "DATE_LOCALTOUTC", "TRY", "IS_DATESTRING"]
+
+description = '''
+Reads `text` according to `format` and returns the instant in ISO 8601, in UTC. It is the reverse of [[DATE_FORMAT]] and uses the same `%` specifiers. Use it for dates that are not ISO 8601 already: imports, spreadsheets, text typed by people. Text that is ISO 8601 needs no format: every date function reads it as it is.
+
+`format` can be an array of formats. They are tried in order and the first that fits wins, which handles a column that mixes `31/12/2024` and `2024-12-31`.
+
+A format with an offset (`%z`) gives that exact instant. One without an offset is a local time in `timezone`, UTC when there is none. A format with no time gives midnight. Text that fits no format fails the query; wrap the call in [[TRY]] to get a fallback instead.
+
+| Specifier | Reads | Meaning |
+|-----------|-------|---------|
+| `%Y` | `2026` | Year, as written: `26` is the year 26. |
+| `%y` | `26` | Year on two digits: 00 to 69 are 2000 to 2069, 70 to 99 are 1970 to 1999. |
+| `%m` | `09`, `9` | Month. |
+| `%d`, `%e` | `04`, `4` | Day of the month. |
+| `%B` | `September`, `Sep` | Month name in English, long or short, in any case. |
+| `%b` | `Sep` | Month name, short form only. |
+| `%A` | `Thursday`, `Thu` | Weekday name, long or short. It must be the weekday of the date. |
+| `%a` | `Thu` | Weekday name, short form only. |
+| `%j` | `267` | Day of the year, next to a year. |
+| `%G`, `%V`, `%u` | `2026`, `39`, `4` | ISO week date: all three are needed. |
+| `%H` | `14` | Hour, 0 to 23. Needs `%M` with it. |
+| `%I`, `%p` | `2`, `PM` | Hour on a 12-hour clock with `AM` or `PM`, in any case. |
+| `%M` | `05` | Minute. |
+| `%S` | `09` | Second. Optional in the format: without it the second is 0. |
+| `%.f` | `.123` | Fraction of a second with its dot. Matches nothing when the text has none. |
+| `%3f`, `%6f`, `%9f` | `123` | Fraction on exactly 3, 6 or 9 digits, without the dot. |
+| `%z`, `%:z` | `+0200`, `+02:00` | Offset from UTC, with or without the colon. |
+| `%#z` | `+02`, `+0200`, `Z` | Offset whose minutes may be missing. |
+| `%Z` | `CEST` | A zone name: read and ignored. |
+| `%s` | `1790258709` | Unix timestamp in seconds. |
+| `%F`, `%T`, `%R`, `%D`, `%r`, `%c`, `%+` | | The same shortcuts as in [[DATE_FORMAT]]. |
+| `%%` | `%` | A percent sign. |
+
+Any other character must be found as it is. A space in the format matches any number of spaces, also none, and numbers may be written without their leading zero.
+'''
+
+notes = '''
+- `null` for `text` gives `null`. Text that is not a string fails with `DATE_PARSE: text must be a string`: convert a number such as `20260924` with [[TO_STRING]] first.
+- Text that fits no format fails with `DATE_PARSE: '…' does not match format '…'`, or `does not match any of the 2 formats` for an array. A day that does not exist, such as 31 February, fails the same way.
+- The format must give a whole date: year, month and day. `"%Y"`, `"%m/%Y"` and `"%H:%M"` alone match nothing.
+- A time that is incomplete is dropped without an error. `DATE_PARSE("2026-09-24 14", "%Y-%m-%d %H")` gives midnight, and so does a 12-hour `%I:%M` without `%p`.
+- `%Z` skips a zone name without applying it: `"14:05 CEST"` is read as 14:05 in `timezone`. To apply a zone, pass it as `timezone` or parse an offset with `%z`.
+- `%z` does not read `Z`. Match it as a literal, `"%Y-%m-%dT%H:%M:%SZ"`, or use `%#z`.
+- `timezone` is ignored when the format has an offset.
+- A local time that does not exist, in the hour skipped when clocks go forward, moves forward by that hour. A local time that happens twice, when clocks go back, is the first of the two.
+- Digits of a fraction past the milliseconds are dropped.
+- A specifier that does not exist is not reported as such: the text does not match.
+- With several formats, the order decides for ambiguous text: `"03/04/2024"` is 3 April with `["%d/%m/%Y", "%m/%d/%Y"]`.
+- The whole text must be used: `"24/09/2026 extra"` does not match `"%d/%m/%Y"`. Spaces around the text are ignored.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The date as written."
+
+[[params]]
+name = "format"
+type = "string | array"
+desc = 'The pattern the text follows, such as `"%d/%m/%Y"`, or an array of patterns tried in order.'
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+default = '"UTC"'
+desc = 'An IANA time zone name, such as `"Europe/Paris"`: where the text is a local time, when the format has no offset.'
+
+[returns]
+type = "string | null"
+desc = "The date in ISO 8601, in UTC with milliseconds. `null` when `text` is `null`."
+
+[[examples]]
+title = "A date written day first"
+query = '''
+RETURN DATE_PARSE("24/09/2026", "%d/%m/%Y")
+'''
+result = '''
+"2026-09-24T00:00:00.000Z"
+'''
+
+[[examples]]
+title = "A local time, and a time with its offset"
+text = "14:05 in Paris in September is 12:05 UTC. The third text carries its own offset, so the time zone is not used."
+query = '''
+RETURN [
+  DATE_PARSE("24/09/2026 14:05", "%d/%m/%Y %H:%M"),
+  DATE_PARSE("24/09/2026 14:05", "%d/%m/%Y %H:%M", "Europe/Paris"),
+  DATE_PARSE("24/09/2026 14:05 +0200", "%d/%m/%Y %H:%M %z", "America/New_York")
+]
+'''
+result = '''
+[
+  "2026-09-24T14:05:00.000Z",
+  "2026-09-24T12:05:00.000Z",
+  "2026-09-24T12:05:00.000Z"
+]
+'''
+
+[[examples]]
+title = "A column that mixes several formats"
+text = "Each text is read by the first format that fits it."
+query = '''
+FOR written IN ["31/12/2024", "2024-12-31", "Dec 31, 2024 6:30 PM"]
+  RETURN DATE_PARSE(written, ["%d/%m/%Y", "%Y-%m-%d", "%b %d, %Y %I:%M %p"])
+'''
+result = '''
+[
+  "2024-12-31T00:00:00.000Z",
+  "2024-12-31T00:00:00.000Z",
+  "2024-12-31T18:30:00.000Z"
+]
+'''
+
+[[examples]]
+title = "A fallback for text that is not a date"
+text = "`TRY` returns its second argument when the parse fails."
+query = '''
+FOR written IN ["04/11/2024", "soon", null]
+  RETURN { written, date: TRY(DATE_PARSE(written, "%d/%m/%Y"), "unreadable") }
+'''
+result = '''
+[
+  {"date": "2024-11-04T00:00:00.000Z", "written": "04/11/2024"},
+  {"date": "unreadable", "written": "soon"},
+  {"date": null, "written": null}
+]
+'''
+
+[[examples]]
+title = "Text that does not match"
+text = "2026 is not a leap year."
+query = '''
+RETURN DATE_PARSE("29/02/2026", "%d/%m/%Y")
+'''
+error = "Query execution error: DATE_PARSE: '29/02/2026' does not match format '%d/%m/%Y'"

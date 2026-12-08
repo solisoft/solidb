@@ -1,0 +1,160 @@
+{
+ "name": "HAS",
+ "slug": "has",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether an object has a key, even when the value of that key is null.",
+ "summary_html": "Tells whether an object has a key, even when the value of that key is <code>null</code>.",
+ "signatures": [
+  {
+   "text": "HAS(object, path)",
+   "html": "<span class=\"sg-fn\">HAS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"path\">path</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to look into. Anything that is not an object or an array has no key: the answer is <code>false</code>."
+  },
+  {
+   "name": "path",
+   "type": "string | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A key name, a dotted path, or an array of segments (key names and array positions)."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when the key is present, also with a <code>null</code> value. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>object</code> has the key named by <code>path</code>, whatever its value: a field stored as <code>null</code> is there. That is what <code>doc.field != null</code> cannot tell you. A field that holds <code>null</code> and a field the document does not have both read as <code>null</code>, so the comparison is <code>false</code> for both; <code>HAS</code> is <code>true</code> for the first and <code>false</code> for the second.</p>\n<p><code>path</code> takes three shapes:</p>\n<ul><li>a key name, <code>\"email\"</code>;</li><li>a dotted path, <code>\"address.city\"</code>, which goes through nested objects and array positions (<code>\"items.0.sku\"</code>) as <a class=\"ref\" href=\"/docs/sdbql/functions/get\"><code>GET</code></a> does;</li><li>an array of segments, <code>[\"meta\", \"v1.2\"]</code>, for keys that hold a dot themselves.</li></ul>\n<p><a class=\"ref\" href=\"/docs/sdbql/functions/exists\"><code>EXISTS</code></a> asks the same question with the field written as an expression, <code>EXISTS(doc.email)</code>. <code>HAS</code> takes the name as a value, so it can come from a bind variable or a column of a row.</p>",
+ "notes_html": "<ul><li>The answer is <code>false</code>, not an error, when <code>object</code> is <code>null</code>, a string or a number, and when a parent on the path is missing or is not an object.</li><li>An array position is there when it is inside the array: <code>HAS(order, \"items.1\")</code> is <code>true</code> for an order with two lines or more.</li><li>A top-level key that itself holds a dot is found before the path is split: <code>HAS({\"a.b\": 1}, \"a.b\")</code> is <code>true</code>. <a class=\"ref\" href=\"/docs/sdbql/functions/get\"><code>GET</code></a> does not do that.</li><li>With a plain key and an array of objects, it is <code>true</code> when any of the objects has the key: <code>HAS([{a: 1}, {b: 2}], \"b\")</code>.</li><li><code>path</code> must be a string or an array of strings and non-negative whole numbers. A number, a boolean or <code>null</code> fails with <code>HAS: second argument must be a key, a dotted path or an array of segments</code>; an empty array with <code>HAS: path is empty</code>.</li><li>Dotted paths and arrays of segments are accepted since 3.2.0. Before that, <code>path</code> was one top-level key.</li></ul>",
+ "examples": [
+  {
+   "title": "A field that is null is there; a field that is absent is not",
+   "text_html": "<p>Dmitri's <code>phone</code> is stored as <code>null</code>; no customer has a <code>fax</code> field. Compared with <code>null</code>, the two cases look the same. <code>HAS</code> tells them apart.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"ada\", \"dmitri\"]\n  SORT c._key\n  RETURN {\n    key: c._key,\n    has_phone: HAS(c, \"phone\"),\n    phone_not_null: c.phone != null,\n    has_fax: HAS(c, \"fax\"),\n    fax_not_null: c.fax != null\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"fax_not_null\": false,\n    \"has_fax\": false,\n    \"has_phone\": true,\n    \"key\": \"ada\",\n    \"phone_not_null\": true\n  },\n  {\n    \"fax_not_null\": false,\n    \"has_fax\": false,\n    \"has_phone\": true,\n    \"key\": \"dmitri\",\n    \"phone_not_null\": false\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Documents that lack a field, named by a bind variable",
+   "text_html": "",
+   "query": "FOR e IN events\n  FILTER NOT HAS(e, @field)\n  SORT e._key\n  RETURN { key: e._key, type: e.type }",
+   "bind": [
+    {
+     "name": "field",
+     "value": "\"sku\""
+    }
+   ],
+   "result": "[\n  {\"key\": \"e10\", \"type\": \"checkout\"},\n  {\"key\": \"e3\", \"type\": \"checkout\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "A path through an array: orders with a second line",
+   "text_html": "",
+   "query": "FOR o IN orders\n  FILTER HAS(o, \"items.1\")\n  SORT o._key\n  RETURN { order: o._key, lines: LENGTH(o.items) }",
+   "bind": [],
+   "result": "[\n  {\"lines\": 4, \"order\": \"o1\"},\n  {\"lines\": 2, \"order\": \"o3\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A key that holds a dot",
+   "text_html": "<p>At the top level the dotted key is found as it is. Below, <code>\"meta.v1.2\"</code> is split into three segments and finds nothing; the array names the two real ones.</p>",
+   "query": "LET doc = { \"v1.2\": true, meta: { \"v1.2\": \"beta\" } }\nRETURN [HAS(doc, \"v1.2\"), HAS(doc, \"meta.v1.2\"), HAS(doc, [\"meta\", \"v1.2\"])]",
+   "bind": [],
+   "result": "[true, false, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Nothing to look into",
+   "text_html": "<p><code>null</code>, text, and a path that goes through a number: <code>false</code> each time, no error.</p>",
+   "query": "RETURN [HAS(null, \"a\"), HAS(\"text\", \"a\"), HAS({ a: 1 }, \"a.b\")]",
+   "bind": [],
+   "result": "[false, false, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A path that is not a name",
+   "text_html": "",
+   "query": "RETURN HAS({ a: 1 }, 5)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: HAS: second argument must be a key, a dotted path or an array of segments",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "EXISTS",
+   "href": "/docs/sdbql/functions/exists",
+   "summary": "Tells whether a field is present on a document, even with the value null, and optionally of a given type.",
+   "summary_html": "Tells whether a field is present on a document, even with the value <code>null</code>, and optionally of a given type."
+  },
+  {
+   "name": "GET",
+   "href": "/docs/sdbql/functions/get",
+   "summary": "Reads a nested value by a dotted path, with a default for a path that leads nowhere.",
+   "summary_html": "Reads a nested value by a dotted path, with a default for a path that leads nowhere."
+  },
+  {
+   "name": "KEYS",
+   "href": "/docs/sdbql/functions/keys",
+   "summary": "Returns the names of the top-level keys of an object, as an array.",
+   "summary_html": "Returns the names of the top-level keys of an object, as an array."
+  },
+  {
+   "name": "IS_NULL",
+   "href": "/docs/sdbql/functions/is_null",
+   "summary": "Returns true when the value is null, which includes a field the document does not have.",
+   "summary_html": "Returns true when the value is null, which includes a field the document does not have."
+  },
+  {
+   "name": "COALESCE",
+   "href": "/docs/sdbql/functions/coalesce",
+   "summary": "Returns the first argument that is not null, or null when they all are.",
+   "summary_html": "Returns the first argument that is not null, or null when they all are."
+  }
+ ],
+ "prev": {
+  "name": "GET",
+  "href": "/docs/sdbql/functions/get"
+ },
+ "next": {
+  "name": "IS_KEY",
+  "href": "/docs/sdbql/functions/is_key"
+ }
+}

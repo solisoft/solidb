@@ -1,0 +1,98 @@
+name = "ZIP_OBJECT"
+category = "array"
+signature = "ZIP_OBJECT(keys, values)"
+summary = "Builds an object from an array of attribute names and an array of values."
+since = "1.0.0"
+see_also = ["ZIP", "FROM_ENTRIES", "KEY_BY", "OBJECT_AGG", "MERGE"]
+
+description = '''
+Returns an object in which the member of `keys` at each position is an attribute name and the member of `values` at the same position is its value.
+
+It stops at the end of the shorter array: a key without a value is not added, and a value without a key is dropped. A key that occurs twice keeps the value of its last occurrence.
+
+Use it when the attribute names are data: column headers sent as a bind variable, names and values read from two parallel arrays. [[ZIP]] builds the same object, but only when every key happens to be a string, and returns pairs otherwise; `ZIP_OBJECT` always returns an object. For names known when the query is written, an object literal is clearer, and it takes a computed name between brackets: `{ [name]: value }`.
+'''
+
+notes = '''
+- Both arguments must be arrays, and `null` is not one: `ZIP_OBJECT(null, [1])` fails with `ZIP_OBJECT: keys must be an array`, `ZIP_OBJECT(["a"], null)` with `ZIP_OBJECT: values must be an array`.
+- A key that is not a string is skipped together with its value, without an error. Numbers, booleans and `null` are not converted: `ZIP_OBJECT([1, 2], ["a", "b"])` is `{}`. Convert the keys first, `ZIP_OBJECT(MAP(keys, k -> TO_STRING(k)), values)`.
+- The attributes are listed in alphabetical order, as in every object, not in the order of `keys`.
+- An object literal with a computed name, `{ [expr]: value }`, is built by this function. There the name is converted to text first, so `{ [5]: 1 }` is `{"5": 1}`.
+- From an array of `[key, value]` pairs, use [[FROM_ENTRIES]]. To index an array of objects by one of their attributes, use [[KEY_BY]]. Over the rows of a `COLLECT` group, use [[OBJECT_AGG]].
+'''
+
+[[params]]
+name = "keys"
+type = "array"
+desc = "The attribute names, as strings. A member that is not a string is skipped, and the value at its position with it."
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The values, in the order of `keys`. They can be of any type."
+
+[returns]
+type = "object"
+desc = "An object with one attribute per usable key. `{}` when either array is empty. Never `null`."
+
+[[examples]]
+title = "Names and values from two arrays"
+query = '''
+RETURN ZIP_OBJECT(["title", "year"], ["Dune", 1965])
+'''
+result = '''
+{"title": "Dune", "year": 1965}
+'''
+
+[[examples]]
+title = "A price lookup by book key"
+text = "The keys and the prices of the fantasy books, read from the same rows, become one object."
+query = '''
+LET fantasy = (FOR b IN books FILTER b.genre == "fantasy" SORT b._key RETURN b)
+RETURN ZIP_OBJECT(fantasy[*]._key, fantasy[*].price)
+'''
+result = '''
+{"earthsea": 8.9, "hobbit": 10.5}
+'''
+
+[[examples]]
+title = "Column headers sent by the caller"
+text = "The attribute names come from a bind variable, so the same query serves every language."
+query = '''
+FOR b IN books
+  SORT b.year
+  LIMIT 2
+  RETURN ZIP_OBJECT(@labels, [b.title, b.year])
+'''
+bind = '{"labels": ["Titre", "Année"]}'
+result = '''
+[
+  {"Année": 1937, "Titre": "The Hobbit"},
+  {"Année": 1951, "Titre": "Foundation"}
+]
+'''
+
+[[examples]]
+title = "Unequal lengths, a repeated key, keys that are not text"
+text = "The shorter array sets the length. Of two values for one key the last is kept. The keys `1` and `null` are skipped with their values, `2` and `3`."
+query = '''
+RETURN {
+  shorter_values: ZIP_OBJECT(["a", "b", "c"], [1, 2]),
+  repeated_key: ZIP_OBJECT(["a", "a"], [1, 2]),
+  not_text: ZIP_OBJECT(["a", 1, null, "b"], [1, 2, 3, 4])
+}
+'''
+result = '''
+{
+  "not_text": {"a": 1, "b": 4},
+  "repeated_key": {"a": 2},
+  "shorter_values": {"a": 1, "b": 2}
+}
+'''
+
+[[examples]]
+title = "null is not an array"
+query = '''
+RETURN ZIP_OBJECT(null, [1])
+'''
+error = "Query execution error: ZIP_OBJECT: keys must be an array"

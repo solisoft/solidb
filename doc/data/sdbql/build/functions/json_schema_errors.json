@@ -1,0 +1,134 @@
+{
+ "name": "JSON_SCHEMA_ERRORS",
+ "slug": "json_schema_errors",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Lists where and why a value breaks a JSON Schema, as {path, message} objects; [] when it follows it.",
+ "summary_html": "Lists where and why a value breaks a JSON Schema, as <code>{path, message}</code> objects; <code>[]</code> when it follows it.",
+ "signatures": [
+  {
+   "text": "JSON_SCHEMA_ERRORS(value, schema)",
+   "html": "<span class=\"sg-fn\">JSON_SCHEMA_ERRORS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"schema\">schema</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The value to check: a document, an object, an array or a scalar."
+  },
+  {
+   "name": "schema",
+   "type": "object | boolean | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The JSON Schema, as an object, or <code>true</code> or <code>false</code>."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "One <code>{path, message}</code> object per broken rule, at most 100; <code>[]</code> when <code>value</code> follows <code>schema</code>. <code>null</code> when <code>schema</code> is <code>null</code>."
+ },
+ "description_html": "<p>Checks <code>value</code> against <code>schema</code> as <a class=\"ref\" href=\"/docs/sdbql/functions/json_schema_valid\"><code>JSON_SCHEMA_VALID</code></a> does, and returns what is wrong: an array with one object per broken rule. <code>path</code> is a JSON Pointer to the part of <code>value</code> at fault (<code>\"/items/1/qty\"</code>, or <code>\"\"</code> for the value itself, as when a required property is missing); <a class=\"ref\" href=\"/docs/sdbql/functions/json_pointer\"><code>JSON_POINTER</code></a> reads it back. <code>message</code> says what is wrong, in English, as the validator writes it. A value that follows the schema gives <code>[]</code>.</p>\n<p><code>schema</code> is a JSON Schema written as an SDBQL object, or <code>true</code> or <code>false</code>. Without a <code>$schema</code> key it is read as draft 2020-12; a <code>$schema</code> naming an older draft is honoured.</p>\n<p>Use it to report the problems of a document to whoever has to fix it, or to count stored documents by the rule they break. To keep only the faulty documents, <code>FILTER LENGTH(errors) &gt; 0</code>; when only the yes-or-no answer matters, <a class=\"ref\" href=\"/docs/sdbql/functions/json_schema_valid\"><code>JSON_SCHEMA_VALID</code></a> does less work: it builds no list.</p>",
+ "notes_html": "<ul><li>At most 100 errors are listed. A value that breaks more rules gives the first 100.</li><li>A <code>null</code> schema gives <code>null</code>. A <code>null</code> value is checked like any other value.</li><li>A <code>$ref</code> or <code>$dynamicRef</code> may only point inside the schema (<code>\"#/$defs/price\"</code>). A reference to a URL or a file is refused and never fetched: the query fails with <code>JSON_SCHEMA_ERRORS: the $ref '…' points outside the schema; only references inside it (\"#/$defs/…\") are followed, nothing is fetched</code>. A <code>$ref</code> key inside <code>enum</code>, <code>const</code>, <code>default</code> or <code>examples</code> is data and is accepted. The specification's meta-schemas (<code>https://json-schema.org/…</code>) are the exception: the library holds them, so they are read without a fetch.</li><li>A schema that is neither an object nor <code>true</code> or <code>false</code> fails with <code>JSON_SCHEMA_ERRORS: the schema is an object (or true or false)</code>; one the validator cannot read fails with <code>JSON_SCHEMA_ERRORS: the schema is not valid:</code> and the reason.</li><li><code>pattern</code> runs on a linear-time regular expression engine, without look-around or backreferences: a schema that uses them fails with <code>\"…\" is not a \"regex\"</code>.</li><li><code>format</code> is checked, for text only: <code>\"ada@\"</code> against <code>{format: \"email\"}</code> gives <code>\"\\\"ada@\\\" is not a \\\"email\\\"\"</code>. A format the validator does not know gives no error.</li><li>A stored document carries <code>_key</code>, <code>_id</code>, <code>_rev</code>, <code>_created_at</code> and <code>_updated_at</code>: with <code>additionalProperties: false</code> they are reported as unexpected unless the schema allows them, for instance with <code>patternProperties: {\"^_\": true}</code>.</li><li>Compiled schemas are kept by the server, keyed by their text (64 of them; the cache is emptied when a 65th arrives), so a query over a whole collection compiles its schema once.</li><li>It takes exactly two arguments; otherwise the query fails with <code>JSON_SCHEMA_ERRORS requires 2 arguments: value, schema</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "What is wrong, and where",
+   "text_html": "",
+   "query": "LET schema = {\n  type: \"object\",\n  required: [\"name\", \"age\"],\n  properties: {\n    name: { type: \"string\", minLength: 1 },\n    age: { type: \"integer\", minimum: 0 },\n    email: { type: \"string\", format: \"email\" },\n    tags: { type: \"array\", items: { type: \"string\" } }\n  }\n}\nRETURN JSON_SCHEMA_ERRORS({ name: \"\", age: -1, email: \"ada@\", tags: [\"vip\", 3] }, schema)",
+   "bind": [],
+   "result": "[\n  {\"message\": \"-1 is less than the minimum of 0\", \"path\": \"/age\"},\n  {\"message\": \"\\\"ada@\\\" is not a \\\"email\\\"\", \"path\": \"/email\"},\n  {\"message\": \"\\\"\\\" is shorter than 1 character\", \"path\": \"/name\"},\n  {\"message\": \"3 is not of type \\\"string\\\"\", \"path\": \"/tags/1\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A missing property is reported on the whole value",
+   "text_html": "<p>Its <code>path</code> is <code>\"\"</code>: the object that lacks it.</p>",
+   "query": "RETURN JSON_SCHEMA_ERRORS({ name: \"Ben\" }, { type: \"object\", required: [\"name\", \"age\"] })",
+   "bind": [],
+   "result": "[{\"message\": \"\\\"age\\\" is a required property\", \"path\": \"\"}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Customers whose record must be completed",
+   "text_html": "<p>Dmitri has no phone, Farid no email and no tags. Customers without errors are left out.</p>",
+   "query": "LET schema = {\n  type: \"object\",\n  required: [\"name\", \"email\", \"tags\"],\n  properties: {\n    name: { type: \"string\" },\n    email: { type: \"string\" },\n    phone: { type: \"string\" },\n    tags: { type: \"array\", items: { type: \"string\" } }\n  }\n}\nFOR c IN customers\n  LET errors = JSON_SCHEMA_ERRORS(c, schema)\n  FILTER LENGTH(errors) > 0\n  SORT c._key\n  RETURN { customer: c._key, at: errors[*].path }",
+   "bind": [],
+   "result": "[\n  {\"at\": [\"/phone\"], \"customer\": \"dmitri\"},\n  {\"at\": [\"/email\", \"/tags\"], \"customer\": \"farid\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "No error, and at most 100",
+   "text_html": "<p>A valid value gives <code>[]</code>. An array of 150 numbers checked against <code>items: {type: \"string\"}</code> breaks the rule 150 times; 100 are listed.</p>",
+   "query": "RETURN {\n  valid: JSON_SCHEMA_ERRORS({ a: 1 }, { type: \"object\" }),\n  listed: LENGTH(JSON_SCHEMA_ERRORS(1..150, { items: { type: \"string\" } })),\n  null_schema: JSON_SCHEMA_ERRORS({ a: 1 }, null)\n}",
+   "bind": [],
+   "result": "{\"listed\": 100, \"null_schema\": null, \"valid\": []}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A pattern with look-ahead is refused",
+   "text_html": "",
+   "query": "RETURN JSON_SCHEMA_ERRORS(\"guest\", { type: \"string\", pattern: \"^(?!admin)\" })",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: JSON_SCHEMA_ERRORS: the schema is not valid: \"^(?!admin)\" is not a \"regex\"",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "JSON_SCHEMA_VALID",
+   "href": "/docs/sdbql/functions/json_schema_valid",
+   "summary": "Tells whether a value follows a JSON Schema.",
+   "summary_html": "Tells whether a value follows a JSON Schema."
+  },
+  {
+   "name": "JSON_POINTER",
+   "href": "/docs/sdbql/functions/json_pointer",
+   "summary": "Reads the part of a value that an RFC 6901 JSON Pointer such as /lines/0/sku designates.",
+   "summary_html": "Reads the part of a value that an RFC 6901 JSON Pointer such as <code>/lines/0/sku</code> designates."
+  },
+  {
+   "name": "JSON_PATCH",
+   "href": "/docs/sdbql/functions/json_patch",
+   "summary": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value.",
+   "summary_html": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value."
+  },
+  {
+   "name": "LENGTH",
+   "href": "/docs/sdbql/functions/length",
+   "summary": "Counts the members of an array, the attributes of an object or the characters of a text.",
+   "summary_html": "Counts the members of an array, the attributes of an object or the characters of a text."
+  }
+ ],
+ "prev": {
+  "name": "JSON_POINTER",
+  "href": "/docs/sdbql/functions/json_pointer"
+ },
+ "next": {
+  "name": "JSON_SCHEMA_VALID",
+  "href": "/docs/sdbql/functions/json_schema_valid"
+ }
+}

@@ -1,0 +1,98 @@
+name = "VECTOR_DISTANCE"
+category = "vector"
+signature = "VECTOR_DISTANCE(a, b, metric?)"
+summary = "Returns the Euclidean distance, the cosine distance or the dot product of two vectors."
+see_also = ["VECTOR_SIMILARITY", "VECTOR_SEARCH", "VECTOR_NORMALIZE", "DISTANCE"]
+
+description = '''
+Compares two vectors with the `metric` you name. The three metrics do not read the same way:
+
+| `metric` | Returns | Range | Closer means |
+|---|---|---|---|
+| `"euclidean"` (default), `"l2"` | The straight-line distance, `sqrt(sum((a[i] - b[i])^2))` | 0 and up | smaller |
+| `"cosine"`, `"cosine_distance"`, `"cosineSimilarity"` | `1 - VECTOR_SIMILARITY(a, b)` | 0 to 2 | smaller |
+| `"dot"`, `"dot_product"`, `"inner_product"` | The dot product `sum(a[i] * b[i])` | any number | **larger** |
+
+`"dot"` is a similarity, not a distance: sort it `DESC`. The metric name is not case-sensitive.
+
+Use the metric your vector index was created with, so that what you compute in a query agrees with the scores [[VECTOR_SEARCH]] returns. For unit-length vectors (see [[VECTOR_NORMALIZE]]) all three rank in the same order. The arithmetic is in single precision, so results carry float noise past the seventh digit.
+'''
+
+notes = '''
+- An unknown metric fails: `VECTOR_DISTANCE: unknown metric 'manhattan' (expected euclidean, cosine or dot)`. A metric that is not a string fails too; `null` means the default, Euclidean.
+- `null` or a non-array for `a` or `b` fails with `VECTOR_DISTANCE must be an array`; vectors of different lengths fail with `VECTOR_DISTANCE: vectors must have the same dimension (2 vs 3)`.
+- With `"cosine"`, a zero vector gives `0`, the distance of two identical vectors, not an error.
+- An array of arrays is read as one vector, its members end to end.
+- The `<=>` operator is the cosine distance: `a <=> b` equals `VECTOR_DISTANCE(a, b, "cosine")`. See [[operators]].
+- [[DISTANCE]] is something else: the distance in metres between two points on Earth.
+'''
+
+[[params]]
+name = "a"
+type = "array"
+desc = "A vector: an array of numbers."
+
+[[params]]
+name = "b"
+type = "array"
+desc = "A vector of the same length as `a`."
+
+[[params]]
+name = "metric"
+type = "string"
+optional = true
+default = '"euclidean"'
+desc = "`\"euclidean\"`, `\"cosine\"` or `\"dot\"`, or one of their other spellings in the table above."
+
+[returns]
+type = "number"
+desc = "The distance, or the dot product for `\"dot\"`. Never `null`."
+
+[[examples]]
+title = "One pair of vectors, three metrics"
+text = "A 3-4-5 triangle, two vectors at right angles, two pointing in opposite directions."
+query = '''
+RETURN {
+  euclidean: VECTOR_DISTANCE([0, 0], [3, 4]),
+  cosine_right_angle: VECTOR_DISTANCE([1, 0], [0, 1], "cosine"),
+  cosine_opposite: VECTOR_DISTANCE([1, 0], [-1, 0], "cosine"),
+  dot: VECTOR_DISTANCE([0.6, 0.8], [1, 0], "dot"),
+  dot_negative: VECTOR_DISTANCE([1, 0], [-2, 0], "dot")
+}
+'''
+result = '''
+{
+  "cosine_opposite": 2.0,
+  "cosine_right_angle": 1.0,
+  "dot": 0.6000000238418579,
+  "dot_negative": -2.0,
+  "euclidean": 5.0
+}
+'''
+
+[[examples]]
+title = "The books nearest to Dune, by cosine distance"
+text = "Smaller is closer, so the sort is ascending. Dune itself comes first, at distance 0."
+query = '''
+LET dune = DOCUMENT("books/dune").embedding
+FOR b IN books
+  LET d = VECTOR_DISTANCE(dune, b.embedding, "cosine")
+  SORT d
+  LIMIT 4
+  RETURN { book: b._key, cosine: ROUND(d, 4), euclidean: ROUND(VECTOR_DISTANCE(dune, b.embedding), 4) }
+'''
+result = '''
+[
+  {"book": "dune", "cosine": 0.0, "euclidean": 0.0},
+  {"book": "foundation", "cosine": 0.031, "euclidean": 0.2739},
+  {"book": "cosmos", "cosine": 0.2977, "euclidean": 0.8337},
+  {"book": "gene", "cosine": 0.4921, "euclidean": 0.9644}
+]
+'''
+
+[[examples]]
+title = "A metric it does not know"
+query = '''
+RETURN VECTOR_DISTANCE([1, 2], [3, 4], "manhattan")
+'''
+error = "Query execution error: VECTOR_DISTANCE: unknown metric 'manhattan' (expected euclidean, cosine or dot)"

@@ -26,7 +26,8 @@ describe("Not found page") do
   test("it carries every docs page for Did you mean") do
     body = res_body(get("/docs/vectr-search"))
     expect(body.include?("{\"path\":\"/docs/vector-search\",\"label\":\"Vector Search\"}")).to_equal(true)
-    expect(body.include?("\"label\":\"SDBQL Reference: Date Functions\"")).to_equal(true)
+    expect(body.include?("{\"path\":\"/docs/sdbql/functions\",\"label\":\"SDBQL Functions\"}")).to_equal(true)
+    expect(body.include?("{\"path\":\"/docs/sdbql/filter\",\"label\":\"FILTER (SDBQL)\"}")).to_equal(true)
   end
 
   test("an unknown post renders it with the posts as candidates") do

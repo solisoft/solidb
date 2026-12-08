@@ -1,0 +1,187 @@
+name = "NUMBER_FORMAT"
+category = "string"
+signature = "NUMBER_FORMAT(number, decimals?, locale?, currency?)"
+summary = "Writes a number as display text, with thousands grouped and a fixed number of decimals."
+since = "1.2.2"
+see_also = ["DEC_FORMAT", "ROUND", "TO_STRING", "HUMAN_BYTES", "PAD_LEFT"]
+
+description = '''
+Returns `number` as text made for reading: its digits grouped by three and exactly `decimals` digits after the decimal separator. Without `decimals` the number is rounded to a whole number. Without `locale` the thousands are separated by a comma and the decimals by a point, as in English.
+
+`locale` chooses the two separators. It is a language tag from the table below, or an object `{decimal, thousands}` holding the separators you want.
+
+| Locale | Between thousands | Before the decimals |
+|--------|-------------------|---------------------|
+| `"en"` | comma | point |
+| `"fr"` | narrow no-break space | comma |
+| `"de"`, `"es"`, `"it"`, `"nl"`, `"pt"` | point | comma |
+| `"de-CH"` | apostrophe `’` | point |
+
+Tags are not case-sensitive, and `_` is read as `-`. A tag with a region that the table does not list falls back to its language: `"fr-CA"` formats as `"fr"`, `"pt_BR"` as `"pt"`.
+
+`number` can also be a decimal written as text, such as `"19.90"`. It is then formatted from its own digits, with no float in between, which keeps every digit of an amount that a float would round.
+
+`currency` adds a currency to the amount, where the language of `locale` puts it. It is an ISO 4217 code such as `"EUR"`, case ignored. The codes below are written as their symbol; any other three-letter code is written in capitals, as it is (`CHF`, `SEK`).
+
+| Code | `EUR` | `USD` | `GBP` | `JPY`, `CNY` | `INR` | `KRW` | `BRL` | `ILS` | `PLN` | `TRY` | `UAH` | `VND` |
+|------|-------|-------|-------|--------------|-------|-------|-------|-------|-------|-------|-------|-------|
+| Symbol | `€` | `$` | `£` | `¥` | `₹` | `₩` | `R$` | `₪` | `zł` | `₺` | `₴` | `₫` |
+
+| Locale | `-1234.5`, 2 decimals, `"EUR"` | `"CHF"` |
+|--------|------------------------------|---------|
+| `"en"`, or none | `-€1,234.50` | `CHF 1,234.50` |
+| `"fr"` | `-1 234,50 €` | `1 234,50 CHF` |
+| `"de"`, `"es"`, `"it"`, `"pt"`, `"pt-PT"` | `-1.234,50 €` | `1.234,50 CHF` |
+| `"nl"`, `"pt-BR"` | `-€ 1.234,50` | `CHF 1.234,50` |
+| `"de-CH"` | `-€ 1’234.50` | `CHF 1’234.50` |
+
+The space between the amount and the currency is a no-break space (U+00A0), so that the two stay on one line. In English a symbol touches the number and a code of letters does not; the minus sign comes before the currency. Brazilian Portuguese, `"pt-BR"` or `"pt_BR"`, writes the currency first, `R$ 1.234,50`, where other Portuguese tags write it after.
+'''
+
+notes = '''
+- `null` for `number` gives `null`. A `null` `decimals` or `locale` means its default.
+- Rounding is half away from zero, on the digits the number is written with: `2.675` gives `"2.68"` and `-2.5` gives `"-3"`.
+- A value that rounds to zero loses its minus sign: `-0.001` with two decimals is `"0.00"`.
+- `decimals` must be a whole number from 0 to 20. Anything else fails with `NUMBER_FORMAT: decimals must be an integer from 0 to 20`.
+- Text that is not a decimal fails the query: `"abc"`, an empty string, or `"1,234.5"` with its comma. An exponent is accepted (`"1e5"`), and so are spaces around the number. A decimal written as text holds up to 28 significant digits.
+- A boolean, an array or an object as `number` fails with `NUMBER_FORMAT: first argument must be a number or a decimal as text`.
+- French groups thousands with the narrow no-break space (U+202F), as browsers do. It is not equal to an ordinary space when texts are compared; pass `{decimal: ",", thousands: " "}` for a plain one.
+- In the object form a missing key keeps its default, `.` for `decimal` and `,` for `thousands`. `{thousands: ""}` removes the grouping.
+- `currency` does not change the number of decimals: `JPY` with `decimals` 2 still shows two. Pass the decimals the currency uses.
+- With an object as `locale`, the currency is placed as in English, before the number: `{decimal: ",", thousands: "."}` with `"EUR"` gives `"€1.234,50"`.
+- `currency` that is not text, or is empty or only spaces, fails with `NUMBER_FORMAT: the currency is a code as text, such as "EUR" (or null for none)`. `null` means no currency. Spaces around a code are ignored. Text that is not a code is written as given: `"€"` gives `€1,234.50`.
+- Add a percent sign or a unit with [[CONCAT]].
+- [[DEC_FORMAT]] formats decimals written as text with a rounding mode of your choice.
+'''
+
+[[params]]
+name = "number"
+type = "number | string"
+desc = "The number to write, or a decimal written as text (`\"12345.60\"`)."
+
+[[params]]
+name = "decimals"
+type = "number"
+optional = true
+default = "0"
+desc = "How many digits to write after the decimal separator, from 0 to 20. Missing digits are filled with zeros."
+
+[[params]]
+name = "locale"
+type = "string | object"
+optional = true
+default = '"en"'
+desc = "A language tag from the table, or an object `{decimal, thousands}` with the two separators."
+
+[[params]]
+name = "currency"
+type = "string"
+optional = true
+default = "none"
+desc = 'A currency code (`"EUR"`, `"USD"`, `"CHF"`), written before or after the amount as the locale does.'
+
+[returns]
+type = "string | null"
+desc = "The formatted number. `null` when `number` is `null`."
+
+[[examples]]
+title = "Group thousands and keep two decimals"
+query = '''
+RETURN NUMBER_FORMAT(1234567.891, 2)
+'''
+result = '''
+"1,234,567.89"
+'''
+
+[[examples]]
+title = "Other locales, and separators of your own"
+text = "French, German, Swiss German, then two objects: a plain space between thousands, and no grouping at all."
+query = '''
+RETURN [
+  NUMBER_FORMAT(1234567.891, 2, "fr"),
+  NUMBER_FORMAT(1234567.891, 2, "de"),
+  NUMBER_FORMAT(1234567.891, 2, "de-CH"),
+  NUMBER_FORMAT(1234567.891, 2, {decimal: ",", thousands: " "}),
+  NUMBER_FORMAT(1234567.891, 2, {thousands: ""})
+]
+'''
+result = '''
+[
+  "1 234 567,89",
+  "1.234.567,89",
+  "1’234’567.89",
+  "1 234 567,89",
+  "1234567.89"
+]
+'''
+
+[[examples]]
+title = "Order totals for a French reader"
+text = "`total` is a number and has lost its last zero. Two decimals put it back, and `\"EUR\"` adds the euro sign after the amount, as French writes it."
+query = '''
+FOR o IN orders
+  SORT o.total DESC
+  LIMIT 3
+  RETURN { order: o._key, total: o.total, shown: NUMBER_FORMAT(o.total, 2, "fr", "EUR") }
+'''
+result = '''
+[
+  {"order": "o5", "shown": "47,60 €", "total": 47.6},
+  {"order": "o1", "shown": "32,30 €", "total": 32.3},
+  {"order": "o7", "shown": "25,80 €", "total": 25.8}
+]
+'''
+
+[[examples]]
+title = "An amount with its currency"
+text = "The same amount in euros for an English, a French and a Dutch reader, in Swiss francs for a Swiss reader, in reais for a Brazilian one, then with separators given as an object, where the currency goes first. The spaces next to the currency are no-break spaces."
+query = '''
+RETURN [
+  NUMBER_FORMAT(1234.5, 2, "en", "EUR"),
+  NUMBER_FORMAT(1234.5, 2, "fr", "EUR"),
+  NUMBER_FORMAT(1234.5, 2, "nl", "EUR"),
+  NUMBER_FORMAT(1234.5, 2, "de-CH", "CHF"),
+  NUMBER_FORMAT(1234.5, 2, "pt-BR", "BRL"),
+  NUMBER_FORMAT(1234.5, 2, {decimal: ",", thousands: "."}, "EUR")
+]
+'''
+result = '''
+[
+  "€1,234.50",
+  "1 234,50 €",
+  "€ 1.234,50",
+  "CHF 1’234.50",
+  "R$ 1.234,50",
+  "€1.234,50"
+]
+'''
+
+[[examples]]
+title = "Rounding, and a decimal written as text"
+text = "No decimals rounds to a whole number, `2.675` rounds up, and a tiny negative value is not shown as minus zero. The last two calls format the same amount: as a number it has already lost its last digits, as text it keeps them."
+query = '''
+RETURN [
+  NUMBER_FORMAT(1234567.891),
+  NUMBER_FORMAT(2.675, 2),
+  NUMBER_FORMAT(-0.001, 2),
+  NUMBER_FORMAT(98765432109876543.21, 2),
+  NUMBER_FORMAT("98765432109876543.21", 2)
+]
+'''
+result = '''
+[
+  "1,234,568",
+  "2.68",
+  "0.00",
+  "98,765,432,109,876,540.00",
+  "98,765,432,109,876,543.21"
+]
+'''
+
+[[examples]]
+title = "A locale it does not know"
+text = "The message lists the tags that are accepted."
+query = '''
+RETURN NUMBER_FORMAT(1234.5, 2, "ja")
+'''
+error = "Query execution error: NUMBER_FORMAT: unknown locale 'ja' (known: en, fr, de, es, it, nl, pt, de-CH; or pass {decimal, thousands})"

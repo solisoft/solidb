@@ -1,0 +1,58 @@
+name = "IS_BOOLEAN"
+category = "type"
+signature = "IS_BOOLEAN(value)"
+summary = "Returns true when the value is `true` or `false`, and false for anything else."
+aliases = ["IS_BOOL"]
+see_also = ["TO_BOOL", "TYPENAME", "IS_NUMBER", "IS_STRING"]
+
+description = '''
+Returns `true` for the two boolean values, `true` and `false`. Everything else gives `false`: `null`, the numbers `0` and `1`, and the texts `"true"` and `"false"` are not booleans.
+
+Use it to check a flag that a form or an import may have stored as text or as a number. To turn such a value into a boolean, use [[TO_BOOL]], and read its table first: `TO_BOOL("false")` is `true`.
+'''
+
+notes = '''
+- Exactly one argument: `IS_BOOLEAN()` fails with `IS_BOOLEAN requires 1 argument(s)`.
+- [[TYPENAME]] names this type `"bool"`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to test."
+
+[returns]
+type = "bool"
+desc = "`true` when `value` is `true` or `false`."
+
+[[examples]]
+title = "Flags stored in several shapes"
+query = '''
+FOR flag IN [true, false, "true", 1, 0, null]
+  RETURN {flag, is_boolean: IS_BOOLEAN(flag)}
+'''
+result = '''
+[
+  {"flag": true, "is_boolean": true},
+  {"flag": false, "is_boolean": true},
+  {"flag": "true", "is_boolean": false},
+  {"flag": 1, "is_boolean": false},
+  {"flag": 0, "is_boolean": false},
+  {"flag": null, "is_boolean": false}
+]
+'''
+
+[[examples]]
+title = "A comparison is a boolean"
+query = '''
+FOR b IN books
+  FILTER b._key IN ["dune", "foundation"]
+  SORT b._key
+  RETURN {book: b._key, in_stock: b.stock > 0, checked: IS_BOOL(b.stock > 0), stock: IS_BOOL(b.stock)}
+'''
+result = '''
+[
+  {"book": "dune", "checked": true, "in_stock": true, "stock": false},
+  {"book": "foundation", "checked": true, "in_stock": false, "stock": false}
+]
+'''

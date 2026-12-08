@@ -1,0 +1,93 @@
+{
+ "name": "CURRENT_DATABASE",
+ "slug": "current_database",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the name of the database the query runs in.",
+ "summary_html": "Returns the name of the database the query runs in.",
+ "signatures": [
+  {
+   "text": "CURRENT_DATABASE()",
+   "html": "<span class=\"sg-fn\">CURRENT_DATABASE</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "string",
+  "desc_html": "The database's name, <code>\"_system\"</code> when none was selected."
+ },
+ "description_html": "<p>Returns the name of the database in the request's path (<code>/_api/database/{db}/cursor</code>), or <code>\"_system\"</code> when the query runs without one.</p>\n<p>Use it to label results that several databases feed (one database per tenant, say), or to build an <code>_id</code> that names its database. The examples here run in the sample database, <code>bookshop</code>.</p>",
+ "notes_html": "<ul><li>It takes no arguments: <code>CURRENT_DATABASE(\"x\")</code> fails with <code>CURRENT_DATABASE takes no arguments</code>.</li><li>Unlike <a class=\"ref\" href=\"/docs/sdbql/functions/current_user\"><code>CURRENT_USER</code></a>, the answer does not depend on who runs the query.</li></ul>",
+ "examples": [
+  {
+   "title": "Which database",
+   "text_html": "",
+   "query": "RETURN CURRENT_DATABASE()",
+   "bind": [],
+   "result": "\"bookshop\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Label rows with their database",
+   "text_html": "",
+   "query": "FOR s IN stores\n  SORT s._key\n  LIMIT 2\n  RETURN { database: CURRENT_DATABASE(), store: s._key }",
+   "bind": [],
+   "result": "[\n  {\"database\": \"bookshop\", \"store\": \"berlin\"},\n  {\"database\": \"bookshop\", \"store\": \"lyon\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "No arguments",
+   "text_html": "",
+   "query": "RETURN CURRENT_DATABASE(\"orders\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CURRENT_DATABASE takes no arguments",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CURRENT_USER",
+   "href": "/docs/sdbql/functions/current_user",
+   "summary": "Returns the name of the user the query runs as.",
+   "summary_html": "Returns the name of the user the query runs as."
+  },
+  {
+   "name": "COLLECTION_COUNT",
+   "href": "/docs/sdbql/functions/collection_count",
+   "summary": "Returns the number of documents in a collection, from its stored count, without reading them.",
+   "summary_html": "Returns the number of documents in a collection, from its stored count, without reading them."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  }
+ ],
+ "prev": {
+  "name": "CREATE_VIEW",
+  "href": "/docs/sdbql/functions/create_view"
+ },
+ "next": {
+  "name": "CURRENT_ROLES",
+  "href": "/docs/sdbql/functions/current_roles"
+ }
+}

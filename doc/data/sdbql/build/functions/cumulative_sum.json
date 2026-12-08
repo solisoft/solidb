@@ -1,0 +1,132 @@
+{
+ "name": "CUMULATIVE_SUM",
+ "slug": "cumulative_sum",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns the running total of a series: at each point, the sum of every value up to it.",
+ "summary_html": "Returns the running total of a series: at each point, the sum of every value up to it.",
+ "signatures": [
+  {
+   "text": "CUMULATIVE_SUM(series)",
+   "html": "<span class=\"sg-fn\">CUMULATIVE_SUM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers, decimals as text and <code>null</code>s, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and a value in <code>v</code> or <code>value</code>."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The series with each value replaced by the total up to it: integers, floats, or text in decimal mode. <code>null</code> when <code>series</code> is <code>null</code>."
+ },
+ "description_html": "<p>Replaces each value by the total so far: a balance line by line, revenue to date, a burn-up chart. A <code>null</code> point adds nothing and shows the total reached before it.</p>\n<p>The result has the shape of <code>series</code>: an array of numbers gives an array of numbers of the same length; an array of <code>{ t, v }</code> objects gives the same objects, other fields kept, with <code>v</code> (or <code>value</code>) replaced. Objects take their time from <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and are put in time order; a bare number's time is its position.</p>\n<p>The total keeps its exactness:</p>\n<ul><li>Integers add as integers: <code>[1, 2, 3]</code> gives <code>[1, 3, 6]</code>, not floats.</li><li>Floats add with a compensated sum, but each total is still a binary float (<code>0.30000000000000004</code>).</li><li>Decimals written as text (<code>\"19.90\"</code>) add exactly, as <a class=\"ref\" href=\"/docs/sdbql/functions/dec_sum\"><code>DEC_SUM</code></a> does, and every total is text. One text value in the series is enough to switch to this mode.</li></ul>\n<p><code>CUMULATIVE_SUM</code> works on an array. Over the rows of a collection, the window function <code>SUM(x) OVER (ORDER BY …)</code> gives a running total as the rows are read, but in floats. Use the function when the amounts are decimals as text, or when the series is already built; the window function on plain numbers in rows. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li><code>CUMULATIVE_SUM(null)</code> is <code>null</code>. Another value that is not an array fails with <code>CUMULATIVE_SUM: expects an array</code>.</li><li>In decimal mode, text that is not a decimal fails: <code>CUMULATIVE_SUM: 'abc' is not a decimal (like \"19.90\")</code>. A total past 28 significant digits fails as well. Numbers in the same series are read as decimals too.</li><li>Otherwise, items that are text or booleans fail with <code>CUMULATIVE_SUM: series items must be numbers or {t, v} objects</code>.</li><li>An integer total that no longer fits 64 bits goes on as a float.</li><li>For a running value other than a sum (a running maximum, a balance with interest), <a class=\"ref\" href=\"/docs/sdbql/functions/scan\"><code>SCAN</code></a> folds any expression and keeps every step.</li></ul>",
+ "examples": [
+  {
+   "title": "A running total",
+   "text_html": "<p>The <code>null</code> adds nothing: the third total repeats the second.</p>",
+   "query": "RETURN CUMULATIVE_SUM([1, 2, null, 3])",
+   "bind": [],
+   "result": "[1, 3, 3, 6]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Decimals as text stay exact",
+   "text_html": "",
+   "query": "RETURN { decimals: CUMULATIVE_SUM([\"100.00\", \"-30.10\", \"5.05\"]), floats: CUMULATIVE_SUM([0.1, 0.2, 0.3]) }",
+   "bind": [],
+   "result": "{\n  \"decimals\": [\"100.00\", \"69.90\", \"74.95\"],\n  \"floats\": [0.1, 0.30000000000000004, 0.6]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Revenue to date, to the cent",
+   "text_html": "<p>The paid orders of the sample shop keep their <code>amount</code> as decimal text. The running total ends at exactly <code>127.40</code>, where adding the float <code>total</code> gives <code>127.39999999999999</code>.</p>",
+   "query": "LET paid = (\n  FOR o IN orders\n    FILTER o.status == \"paid\"\n    SORT o.placed_at\n    RETURN { order: o._key, v: o.amount }\n)\nRETURN CUMULATIVE_SUM(paid)",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o1\", \"v\": \"32.30\"},\n  {\"order\": \"o3\", \"v\": \"53.70\"},\n  {\"order\": \"o5\", \"v\": \"101.30\"},\n  {\"order\": \"o7\", \"v\": \"127.10\"},\n  {\"order\": \"o9\", \"v\": \"127.20\"},\n  {\"order\": \"o10\", \"v\": \"127.40\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The same total with a window function",
+   "text_html": "<p><code>SUM … OVER</code> adds the floats row by row.</p>",
+   "query": "FOR o IN orders\n  FILTER o.status == \"paid\"\n  SORT o.placed_at\n  RETURN { order: o._key, to_date: SUM(o.total) OVER (ORDER BY o.placed_at) }",
+   "bind": [],
+   "result": "[\n  {\"order\": \"o1\", \"to_date\": 32.3},\n  {\"order\": \"o3\", \"to_date\": 53.699999999999996},\n  {\"order\": \"o5\", \"to_date\": 101.3},\n  {\"order\": \"o7\", \"to_date\": 127.1},\n  {\"order\": \"o9\", \"to_date\": 127.19999999999999},\n  {\"order\": \"o10\", \"to_date\": 127.39999999999999}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Text that is not a decimal",
+   "text_html": "",
+   "query": "RETURN CUMULATIVE_SUM([\"12.50\", \"n/a\"])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CUMULATIVE_SUM: 'n/a' is not a decimal (like \"19.90\")",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "DEC_SUM",
+   "href": "/docs/sdbql/functions/dec_sum",
+   "summary": "Adds up decimals written as text, exactly: the members of an array or the rows of a group.",
+   "summary_html": "Adds up decimals written as text, exactly: the members of an array or the rows of a group."
+  },
+  {
+   "name": "SCAN",
+   "href": "/docs/sdbql/functions/scan",
+   "summary": "Folds an array as REDUCE does and returns the accumulator after each element.",
+   "summary_html": "Folds an array as REDUCE does and returns the accumulator after each element."
+  },
+  {
+   "name": "MOVING_AVG",
+   "href": "/docs/sdbql/functions/moving_avg",
+   "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+   "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it."
+  },
+  {
+   "name": "DELTA",
+   "href": "/docs/sdbql/functions/delta",
+   "summary": "Returns the change between each point of a series and the one before it.",
+   "summary_html": "Returns the change between each point of a series and the one before it."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "DELTA",
+  "href": "/docs/sdbql/functions/delta"
+ }
+}

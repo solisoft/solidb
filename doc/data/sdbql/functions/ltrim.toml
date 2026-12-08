@@ -1,0 +1,86 @@
+name = "LTRIM"
+category = "string"
+signature = "LTRIM(text, chars?)"
+summary = "Removes whitespace, or the characters you name, from the start of a text."
+see_also = ["RTRIM", "TRIM", "PAD_LEFT", "STARTS_WITH"]
+
+description = '''
+Returns `text` without the whitespace at its start. The end of the text is left as it is. Whitespace is any Unicode white-space character: spaces, tabs, line breaks, the no-break space.
+
+With `chars`, it removes from the start every character that appears in `chars`, and stops at the first one that does not. Use it to drop leading zeros, a sign or a one-letter prefix.
+
+[[RTRIM]] does the same at the end of the text, [[TRIM]] at both ends.
+'''
+
+notes = '''
+- `null` for `text` or `chars` gives `null`.
+- `text` must be a string: a number fails with `LTRIM: argument 1 must be a string`.
+- `chars` is a set of characters, not a prefix: `LTRIM("banana", "ab")` is `"nana"`. To remove one exact prefix, test it with [[STARTS_WITH]] and cut it with [[SUBSTRING]].
+- `chars` that is not text is written as text: `LTRIM("0042", 0)` is `"42"`. [[TRIM]] reads a number differently, as the end to trim.
+- An empty `chars` removes nothing, not even whitespace.
+- A text made only of characters to remove becomes an empty string: `LTRIM("000", "0")` is `""`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The text to trim."
+
+[[params]]
+name = "chars"
+type = "string"
+optional = true
+desc = "The characters to remove, as a set. Without it, whitespace is removed."
+
+[returns]
+type = "string | null"
+desc = "The text without the removed characters at its start. `null` when `text` or `chars` is `null`."
+
+[[examples]]
+title = "Remove the spaces in front"
+text = "The two spaces at the end stay."
+query = '''
+RETURN LTRIM("  hello  ")
+'''
+result = '''
+"hello  "
+'''
+
+[[examples]]
+title = "Strip leading zeros"
+query = '''
+RETURN [LTRIM("000420", "0"), LTRIM("000", "0")]
+'''
+result = '''
+["420", ""]
+'''
+
+[[examples]]
+title = "Sort keys by the number after their prefix"
+text = "As text, `\"o9\"` sorts after `\"o10\"`. Without its prefix and read as a number, each key takes its numeric place."
+query = '''
+FOR o IN orders
+  SORT TO_NUMBER(LTRIM(o._key, "o")) DESC
+  LIMIT 3
+  RETURN o._key
+'''
+result = '''
+["o10", "o9", "o8"]
+'''
+
+[[examples]]
+title = "A set of characters, not a prefix"
+text = "Every leading `a`, `b` or `c` goes, however many times the three letters repeat."
+query = '''
+RETURN [LTRIM("abcabcz", "abc"), LTRIM("banana", "ab")]
+'''
+result = '''
+["z", "nana"]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN LTRIM(42)
+'''
+error = "Query execution error: LTRIM: argument 1 must be a string"

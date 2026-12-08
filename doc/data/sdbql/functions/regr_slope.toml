@@ -1,0 +1,112 @@
+name = "REGR_SLOPE"
+category = "statistics"
+signature = "REGR_SLOPE(ys, xs)"
+summary = "Returns the slope of the least-squares line through the pairs of numbers of two arrays or of the rows of a group."
+forms = ["function", "aggregate"]
+see_also = ["REGR_INTERCEPT", "REGR_R2", "CORR", "COVAR_POP", "COVAR_SAMP", "VARIANCE"]
+
+description = '''
+Fits the straight line `y = slope * x + intercept` that passes closest to the pairs (least squares) and returns its slope: by how much `y` changes, on average, when `x` grows by 1. A positive slope means that `y` rises with `x`, a negative one that it falls, and `0.0` that the best line is flat. [[REGR_INTERCEPT]] returns the other half of the line, and [[REGR_R2]] says how well the line fits.
+
+The order of the arguments matters. The dependent variable `y` comes first and the variable that explains it second, as in SQL. `REGR_SLOPE(xs, ys)` is the slope of another line, the one that predicts `x` from `y`, and it is not the inverse of the first.
+
+A pair counts only when both of its values are numbers: a pair with `null`, text or a boolean on either side is skipped. The result is `null` when no line can be drawn: no pair is left, or every `x` is the same, which is the case of a single pair. When every `y` is the same the line is flat and the slope is `0.0`.
+
+The slope is `COVAR_POP(ys, xs) / VARIANCE(xs)`.
+
+`REGR_SLOPE` comes in two forms:
+
+- **Function**: `REGR_SLOPE(ys, xs)`, on two arrays of the same length, paired by position. Each is a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE slope = REGR_SLOPE(d.y, d.x)`, two expressions evaluated on each row of the group. See [[collect]].
+'''
+
+notes = '''
+- `null` in place of either array gives `null`. Any other value that is not an array fails with `REGR_SLOPE: expects two arrays of numbers, y then x`.
+- Arrays of different lengths fail with `REGR_SLOPE: the two arrays must have the same length (2 and 1)`. The function pairs by position, so take both arrays from the same rows.
+- Both forms take two arguments. The function fails with `REGR_SLOPE requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length`; the aggregate is refused with `The aggregate REGR_SLOPE takes two arguments`.
+- In the aggregate form, a row where either expression is `null`, missing or not a number is skipped and does not fail.
+- The slope is in units of `y` per unit of `x`. It says nothing of how well the line fits: `REGR_SLOPE([4, 1, 0, 1, 4], [-2, -1, 0, 1, 2])` is `0.0` although each `y` is the square of its `x`. Read [[REGR_R2]] or [[CORR]] next to it, and the number of rows.
+- The result does not depend on the order of the pairs. The sums behind it are exact, so the aggregate, a `ROLLUP` subtotal and the function give the same digits for the same pairs. The aggregate keeps running sums for each group, not its rows.
+- When the squares of the values leave the range of a float (values around `1e200`), the result is `null`.
+- There is no window form: `REGR_SLOPE(a, b) OVER (…)` fails with `Unknown window function: REGR_SLOPE`.
+- Of SQL's regression aggregates, only `REGR_SLOPE`, [[REGR_INTERCEPT]] and [[REGR_R2]] exist. `REGR_COUNT`, `REGR_AVGX`, `REGR_AVGY`, `REGR_SXX`, `REGR_SYY` and `REGR_SXY` fail with `Unknown function`.
+'''
+
+[[params]]
+name = "ys"
+type = "array"
+desc = "The dependent values, `y`: what the line predicts. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[[params]]
+name = "xs"
+type = "array"
+desc = "The independent values, `x`: an array of the same length as `ys`, paired with it by position. In the aggregate form, an expression evaluated on each row."
+
+[returns]
+type = "number | null"
+desc = "The slope, as a float. `null` when an array is `null`, when no pair holds two numbers, or when every `x` is the same."
+
+[[examples]]
+title = "The slope of the line through four points"
+text = "`y` grows by 2.3 for each step of `x`, on average."
+query = '''
+RETURN REGR_SLOPE([2, 4, 6, 9], [1, 2, 3, 4])
+'''
+result = '''
+2.3
+'''
+
+[[examples]]
+title = "Which argument comes first"
+text = "The second call explains `x` by `y`. Its slope is not `1 / 2.3`, which would be 0.4348."
+query = '''
+RETURN [
+  REGR_SLOPE([2, 4, 6, 9], [1, 2, 3, 4]),
+  REGR_SLOPE([1, 2, 3, 4], [2, 4, 6, 9])
+]
+'''
+result = '''
+[2.3, 0.42990654205607476]
+'''
+
+[[examples]]
+title = "What one more article adds to an order, per status"
+text = "As an aggregate. `units` is how many articles an order holds. The two shipped orders hold one unit each: `x` never varies, so there is no slope, as for the statuses with a single order."
+query = '''
+FOR o IN orders
+  LET units = SUM(o.items[*].qty)
+  COLLECT status = o.status
+  AGGREGATE per_unit = REGR_SLOPE(o.total, units), orders = COUNT()
+  SORT status
+  RETURN { status, orders, per_unit }
+'''
+result = '''
+[
+  {"orders": 1, "per_unit": null, "status": "cancelled"},
+  {"orders": 6, "per_unit": 12.8, "status": "paid"},
+  {"orders": 1, "per_unit": null, "status": "pending"},
+  {"orders": 2, "per_unit": null, "status": "shipped"}
+]
+'''
+
+[[examples]]
+title = "No line, a flat line, and skipped pairs"
+text = "Every `x` the same, every `y` the same, then three pairs left of five: `(1, 3)`, `(3, 7)` and `(5, 11)`."
+query = '''
+RETURN [
+  REGR_SLOPE([1, 2, 3], [5, 5, 5]),
+  REGR_SLOPE([5, 5, 5], [1, 2, 3]),
+  REGR_SLOPE([3, null, 7, "9", 11], [1, 2, 3, 4, 5]),
+  REGR_SLOPE([], [])
+]
+'''
+result = '''
+[null, 0.0, 2.0, null]
+'''
+
+[[examples]]
+title = "One array is not enough"
+query = '''
+RETURN REGR_SLOPE([2, 4, 6, 9])
+'''
+error = "Query execution error: REGR_SLOPE requires 2 arguments: the dependent values (y) and the independent values (x), two arrays of the same length"

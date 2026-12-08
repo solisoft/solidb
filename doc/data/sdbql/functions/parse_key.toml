@@ -1,0 +1,74 @@
+name = "PARSE_KEY"
+category = "object"
+signature = "PARSE_KEY(id)"
+summary = "Returns the key part of a document id."
+since = "1.0.0"
+see_also = ["PARSE_COLLECTION", "PARSE_IDENTIFIER", "DOCUMENT", "IS_KEY"]
+
+description = '''
+Returns what stands after the first `/` of an id: `"ada"` for `"customers/ada"`. Given a document instead of text, it reads the document's `_id`. Nothing is looked up, so the document does not have to exist.
+
+The answer is the same for the short id an edge holds, `"customers/ada"`, and for the `_id` stored on a document, `"bookshop:customers/ada"`: the database prefix is in front of the slash.
+
+Use it to turn the `_from` or `_to` of an edge into a key you can compare with a `_key`, pass to `DOCUMENT(collection, key)`, or return to a client that does not need the collection.
+'''
+
+notes = '''
+- Text with no `/` is taken as a key already: `PARSE_KEY("ada")` is `"ada"`.
+- Only the first `/` splits: `"a/b/c"` gives `"b/c"`.
+- `null`, a number, a boolean, an array, and an object without a `_id` string give `null`. There is no error for a value that is not an id.
+- On a document, `doc._key` is the same value and costs nothing.
+- It is the `key` of [[PARSE_IDENTIFIER]]'s result.
+'''
+
+[[params]]
+name = "id"
+type = "string | object | null"
+desc = "A document id, short or with the database in front, or a document, whose `_id` is used."
+
+[returns]
+type = "string | null"
+desc = "The text after the first `/`, or the whole text when it has none. `null` when `id` is not text or a document with a `_id`."
+
+[[examples]]
+title = "The key of a short id"
+query = '''
+RETURN PARSE_KEY("customers/ada")
+'''
+result = '''
+"ada"
+'''
+
+[[examples]]
+title = "Who Ada follows, as keys"
+query = '''
+FOR f IN follows
+  FILTER f._from == "customers/ada"
+  SORT f._key
+  RETURN PARSE_KEY(f._to)
+'''
+result = '''
+["ben", "chloe"]
+'''
+
+[[examples]]
+title = "The same key from a stored _id, a document and a short id"
+query = '''
+FOR c IN customers
+  FILTER c._key == "ada"
+  RETURN [c._id, PARSE_KEY(c._id), PARSE_KEY(c), PARSE_KEY("customers/ada")]
+'''
+result = '''
+[
+  ["bookshop:customers/ada", "ada", "ada", "ada"]
+]
+'''
+
+[[examples]]
+title = "No slash, more than one slash, not an id"
+query = '''
+RETURN [PARSE_KEY("ada"), PARSE_KEY("a/b/c"), PARSE_KEY(42), PARSE_KEY(null)]
+'''
+result = '''
+["ada", "b/c", null, null]
+'''

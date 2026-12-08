@@ -1,0 +1,144 @@
+{
+ "name": "MAP_VALUES",
+ "slug": "map_values",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Returns a copy of an object with each value replaced by the result of a function.",
+ "summary_html": "Returns a copy of an object with each value replaced by the result of a function.",
+ "signatures": [
+  {
+   "text": "MAP_VALUES(object, function)",
+   "html": "<span class=\"sg-fn\">MAP_VALUES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"function\">function</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The object to read. It is not modified."
+  },
+  {
+   "name": "function",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "A function of a value, and of its key when a second parameter is declared, that returns the new value: <code>v -&gt; expression</code> or <code>(v, k) -&gt; expression</code>."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "The same keys with the new values. <code>null</code> when <code>object</code> is <code>null</code>."
+ },
+ "description_html": "<p>Calls <code>function</code> for each top-level entry of <code>object</code> and returns an object with the same keys, each holding what the function returned for it. The function is a lambda that receives the value and, when it has a second parameter, the key: <code>v -&gt; expression</code> or <code>(v, k) -&gt; expression</code>. See <a href=\"/docs/sdbql/lambdas\">Inline functions</a>.</p>\n<p>Use it to apply one change to every value of an object whose keys you do not know in advance: round every coordinate, turn counts into shares, mask some fields. To change the keys instead, use <a class=\"ref\" href=\"/docs/sdbql/functions/map_keys\"><code>MAP_KEYS</code></a>; to drop entries, <a class=\"ref\" href=\"/docs/sdbql/functions/filter_keys\"><code>FILTER_KEYS</code></a>. For the elements of an array, <a class=\"ref\" href=\"/docs/sdbql/functions/map\"><code>MAP</code></a>.</p>\n<p>Only the top level is visited. A value that is itself an object or an array is handed to the function whole.</p>",
+ "notes_html": "<ul><li>A <code>null</code> object gives <code>null</code>, where <a class=\"ref\" href=\"/docs/sdbql/functions/map\"><code>MAP</code></a> fails on a <code>null</code> array. Any other value that is not an object fails with <code>MAP_VALUES expects an object as first argument, got array</code>.</li><li>The value comes first here; in <a class=\"ref\" href=\"/docs/sdbql/functions/map_keys\"><code>MAP_KEYS</code></a> and <a class=\"ref\" href=\"/docs/sdbql/functions/filter_keys\"><code>FILTER_KEYS</code></a> the key does.</li><li>An error raised for one entry fails the whole call.</li><li>Without a lambda the call fails with <code>Unknown function: MAP_VALUES</code>.</li><li>An empty object gives an empty object. In a pipeline it reads <code>object |&gt; MAP_VALUES(v -&gt; v * 2)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Multiply every value",
+   "text_html": "",
+   "query": "RETURN MAP_VALUES({ a: 1, b: 2 }, v -> v * 10)",
+   "bind": [],
+   "result": "{\"a\": 10, \"b\": 20}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Round the coordinates of each store",
+   "text_html": "<p><code>location</code> holds a latitude and a longitude; the same rounding goes to both.</p>",
+   "query": "FOR s IN stores\n  SORT s._key\n  RETURN { store: s._key, location: MAP_VALUES(s.location, v -> ROUND(v, 1)) }",
+   "bind": [],
+   "result": "[\n  {\"location\": {\"lat\": 52.5, \"lon\": 13.4}, \"store\": \"berlin\"},\n  {\"location\": {\"lat\": 45.8, \"lon\": 4.8}, \"store\": \"lyon\"},\n  {\"location\": {\"lat\": 40.4, \"lon\": -3.7}, \"store\": \"madrid\"},\n  {\"location\": {\"lat\": 48.9, \"lon\": 2.4}, \"store\": \"paris\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Counts turned into shares",
+   "text_html": "<p><code>COUNT_BY</code> gives the number of orders per status; each count becomes a percentage of the whole.</p>",
+   "query": "LET statuses = (FOR o IN orders RETURN o.status)\nRETURN MAP_VALUES(\n  COUNT_BY(statuses),\n  n -> CONCAT(ROUND(100 * n / LENGTH(statuses)), \" %\")\n)",
+   "bind": [],
+   "result": "{\"cancelled\": \"10 %\", \"paid\": \"60 %\", \"pending\": \"10 %\", \"shipped\": \"20 %\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "Use the key to decide what to do with the value",
+   "text_html": "<p>The second parameter is the key. Contact fields that are filled in are masked; the others are left alone.</p>",
+   "query": "FOR c IN customers\n  FILTER c._key IN [\"ada\", \"dmitri\"]\n  SORT c._key\n  RETURN MAP_VALUES(\n    KEEP(c, \"name\", \"email\", \"phone\", \"city\"),\n    (v, k) -> k IN [\"email\", \"phone\"] AND v != null ? \"***\" : v\n  )",
+   "bind": [],
+   "result": "[\n  {\"city\": \"Lyon\", \"email\": \"***\", \"name\": \"Ada Morel\", \"phone\": \"***\"},\n  {\"city\": \"Madrid\", \"email\": \"***\", \"name\": \"Dmitri Petrov\", \"phone\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "An array is not an object",
+   "text_html": "",
+   "query": "RETURN MAP_VALUES([1, 2], v -> v * 10)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MAP_VALUES expects an object as first argument, got array",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MAP_KEYS",
+   "href": "/docs/sdbql/functions/map_keys",
+   "summary": "Returns a copy of an object with each key renamed to the result of a function.",
+   "summary_html": "Returns a copy of an object with each key renamed to the result of a function."
+  },
+  {
+   "name": "FILTER_KEYS",
+   "href": "/docs/sdbql/functions/filter_keys",
+   "summary": "Returns a copy of an object with only the entries for which a function answers true.",
+   "summary_html": "Returns a copy of an object with only the entries for which a function answers true."
+  },
+  {
+   "name": "MAP",
+   "href": "/docs/sdbql/functions/map",
+   "summary": "Returns a new array holding the result of a function for each element of an array.",
+   "summary_html": "Returns a new array holding the result of a function for each element of an array."
+  },
+  {
+   "name": "ENTRIES",
+   "href": "/docs/sdbql/functions/entries",
+   "summary": "Turns an object into an array of [key, value] pairs.",
+   "summary_html": "Turns an object into an array of <code>[key, value]</code> pairs."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  }
+ ],
+ "prev": {
+  "name": "MAP_KEYS",
+  "href": "/docs/sdbql/functions/map_keys"
+ },
+ "next": {
+  "name": "MAX_BY",
+  "href": "/docs/sdbql/functions/max_by"
+ }
+}

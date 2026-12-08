@@ -1,0 +1,116 @@
+{
+ "name": "SQRT",
+ "slug": "sqrt",
+ "category": "numeric",
+ "category_title": "Math",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the square root of a number that is zero or positive.",
+ "summary_html": "Returns the square root of a number that is zero or positive.",
+ "signatures": [
+  {
+   "text": "SQRT(number)",
+   "html": "<span class=\"sg-fn\">SQRT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"number\">number</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "number",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "A number that is zero or positive."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "The square root, as a float. Never <code>null</code>: <code>null</code> and negative arguments are errors."
+ },
+ "description_html": "<p>Returns the number that, multiplied by itself, gives <code>number</code>. The result is a float: <code>SQRT(16)</code> is <code>4.0</code>.</p>\n<p>A negative argument has no real square root, and <code>SQRT</code> fails the query on it instead of returning <code>null</code>. That is stricter than <a class=\"ref\" href=\"/docs/sdbql/functions/pow\"><code>POW</code></a>, where <code>POW(-4, 0.5)</code> is <code>null</code>. Guard the call when the value can be negative, as in the last example.</p>",
+ "notes_html": "<ul><li>A negative <code>number</code> fails with <code>SQRT: argument must be non-negative</code>.</li><li><code>null</code>, text, booleans, arrays and objects fail with <code>SQRT: argument must be a number</code>.</li><li>For the root of a sum of squares, <a class=\"ref\" href=\"/docs/sdbql/functions/hypot\"><code>HYPOT</code></a> does it in one call and does not overflow on large values.</li><li><a class=\"ref\" href=\"/docs/sdbql/functions/cbrt\"><code>CBRT</code></a> is the cube root. For any other root use <a class=\"ref\" href=\"/docs/sdbql/functions/pow\"><code>POW</code></a> with a fractional exponent: <code>POW(x, 1 / 4)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Square roots",
+   "text_html": "",
+   "query": "RETURN [SQRT(16), SQRT(2), SQRT(0.25)]",
+   "bind": [],
+   "result": "[4.0, 1.4142135623730951, 0.5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The standard deviation is the root of the variance",
+   "text_html": "<p>The spread of the customers' ages, computed both ways.</p>",
+   "query": "LET ages = (FOR c IN customers RETURN c.age)\nRETURN { variance: VARIANCE(ages), root: SQRT(VARIANCE(ages)), stddev: STDDEV(ages) }",
+   "bind": [],
+   "result": "{\n  \"root\": 9.190877119308158,\n  \"stddev\": 9.190877119308158,\n  \"variance\": 84.47222222222223\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A negative number fails the query",
+   "text_html": "",
+   "query": "RETURN SQRT(-1)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: SQRT: argument must be non-negative",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Guard a value that can be negative",
+   "text_html": "<p>The ternary evaluates only the branch it takes, so <code>SQRT</code> never sees the <code>-4</code>.</p>",
+   "query": "FOR x IN [9, -4, 0]\n  RETURN x >= 0 ? SQRT(x) : null",
+   "bind": [],
+   "result": "[3.0, null, 0.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "CBRT",
+   "href": "/docs/sdbql/functions/cbrt",
+   "summary": "Returns the cube root of a number, negative numbers included.",
+   "summary_html": "Returns the cube root of a number, negative numbers included."
+  },
+  {
+   "name": "POW",
+   "href": "/docs/sdbql/functions/pow",
+   "summary": "Raises a number to a power, or returns null when the result is not a finite number.",
+   "summary_html": "Raises a number to a power, or returns <code>null</code> when the result is not a finite number."
+  },
+  {
+   "name": "HYPOT",
+   "href": "/docs/sdbql/functions/hypot",
+   "summary": "Returns the square root of the sum of the squares of its arguments.",
+   "summary_html": "Returns the square root of the sum of the squares of its arguments."
+  },
+  {
+   "name": "STDDEV",
+   "href": "/docs/sdbql/functions/stddev",
+   "summary": "Returns the population standard deviation of the numbers of an array or of the rows of a group.",
+   "summary_html": "Returns the population standard deviation of the numbers of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "SIN",
+  "href": "/docs/sdbql/functions/sin"
+ },
+ "next": {
+  "name": "TAN",
+  "href": "/docs/sdbql/functions/tan"
+ }
+}

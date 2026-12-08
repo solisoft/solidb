@@ -1,0 +1,86 @@
+name = "SHUFFLE"
+category = "array"
+signature = "SHUFFLE(array)"
+summary = "Returns the members of an array in random order."
+since = "1.3.0"
+see_also = ["RANDOM", "RANDOM_INT", "TAKE", "FIRST", "SORTED"]
+
+description = '''
+Returns a copy of `array` with the same members in a random order. Every call draws a new order: in a `FOR` loop each row gets its own, two calls in one query draw separately, and running the query again gives another answer.
+
+There is no seed. A query that must return the same order twice has to sort by something stored instead.
+
+Use it to pick at random from a list the query already holds: `FIRST(SHUFFLE(candidates))` for one member, `TAKE(SHUFFLE(candidates), 3)` for three different ones. To pick random documents from a collection, the [[sample]] clause does it without building an array of the whole collection first.
+'''
+
+notes = '''
+- `SHUFFLE(null)` is `null`. Any other value that is not an array fails with `SHUFFLE: the argument must be an array`.
+- It takes one argument. A second one, such as a seed, is refused with `SHUFFLE requires 1 argument(s)`.
+- An empty array comes back empty, and an array of one member as it is.
+- Only positions change: repeated values stay repeated, and `null` members stay.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The array to shuffle. It is not modified."
+
+[returns]
+type = "array | null"
+desc = "A new array with the same members in random order. `null` when `array` is `null`."
+
+[[examples]]
+title = "A random order"
+text = "The answer changes on every run."
+query = '''
+RETURN SHUFFLE([1, 2, 3, 4, 5])
+'''
+volatile = true
+result = '''
+[4, 1, 3, 2, 5]
+'''
+
+[[examples]]
+title = "What a shuffle never changes"
+text = "The length and the members are those of the input, whatever the order drawn."
+query = '''
+LET cards = ["A", "K", "Q", "J", "10"]
+LET mixed = SHUFFLE(cards)
+RETURN { length: LENGTH(mixed), same_members: SORTED(mixed) == SORTED(cards) }
+'''
+result = '''
+{"length": 5, "same_members": true}
+'''
+
+[[examples]]
+title = "Three books picked at random"
+text = "`TAKE` after `SHUFFLE` never returns the same member twice. On a large collection, `FOR b IN books SAMPLE 3 RETURN b.title` does not build the array of every title."
+query = '''
+RETURN TAKE(SHUFFLE(FOR b IN books RETURN b.title), 3)
+'''
+volatile = true
+result = '''
+["Sapiens", "The Hobbit", "Foundation"]
+'''
+
+[[examples]]
+title = "Each row draws its own order"
+query = '''
+FOR i IN 1..3
+  RETURN SHUFFLE(["a", "b", "c"])
+'''
+volatile = true
+result = '''
+[
+  ["c", "b", "a"],
+  ["b", "c", "a"],
+  ["b", "a", "c"]
+]
+'''
+
+[[examples]]
+title = "There is no seed"
+query = '''
+RETURN SHUFFLE([1, 2, 3], 42)
+'''
+error = "Query execution error: SHUFFLE requires 1 argument(s)"

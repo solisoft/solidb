@@ -1,0 +1,91 @@
+name = "DECODE_URI"
+category = "string"
+signature = "DECODE_URI(text)"
+summary = "Decodes the percent-encoded characters of a text."
+aliases = ["DECODE_URI_COMPONENT"]
+see_also = ["URL_DECODE", "ENCODE_URI", "PARSE_URL", "QUERY_STRING"]
+
+description = '''
+Returns `text` with every `%` followed by two hexadecimal digits replaced by the byte they write. The bytes are then read as UTF-8, so `%C3%A9` gives `é`. It is the reverse of [[ENCODE_URI]].
+
+A `+` stays a `+`, as with JavaScript's `decodeURIComponent`. Values that come from an HTML form or a query string, where a space travels as `+`, need [[URL_DECODE]]: the plus sign is the only difference between the two functions.
+'''
+
+notes = '''
+- `null` gives `null`.
+- A value that is not text fails with `DECODE_URI requires a string argument`.
+- A text that is not well encoded never fails. A `%` that is not followed by two hexadecimal digits is kept as it is: `"100%"` and `"%zz"` come back unchanged.
+- Bytes that are not valid UTF-8 come out as the replacement character `�`. That is what a text encoded in Latin-1 gives: `DECODE_URI("%E9")`.
+- The hexadecimal digits may be in either case: `%c3%a9` and `%C3%A9` are the same.
+- Every escape is decoded, those of `/`, `?` and `&` included. JavaScript's `decodeURI` leaves these; this function behaves as `decodeURIComponent` under both names.
+- Decoding happens once: `%2541` gives `%41`, not `A`.
+- To take a whole URL apart, [[PARSE_URL]] returns its pieces with the parameters already decoded.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "The percent-encoded text."
+
+[returns]
+type = "string | null"
+desc = "The decoded text. `null` when `text` is `null`."
+
+[[examples]]
+title = "A space and accented letters"
+query = '''
+RETURN [DECODE_URI("hello%20world"), DECODE_URI("%C3%A9t%C3%A9"), DECODE_URI("caf%c3%a9")]
+'''
+result = '''
+["hello world", "été", "café"]
+'''
+
+[[examples]]
+title = "There and back with customer names"
+query = '''
+FOR c IN customers
+  FILTER c.country == "FR"
+  SORT c._key
+  LET encoded = ENCODE_URI(c.name)
+  RETURN { encoded, decoded: DECODE_URI(encoded) }
+'''
+result = '''
+[
+  {"decoded": "Ada Morel", "encoded": "Ada%20Morel"},
+  {"decoded": "Chloé Lefèvre", "encoded": "Chlo%C3%A9%20Lef%C3%A8vre"},
+  {"decoded": "Farid Haddad", "encoded": "Farid%20Haddad"}
+]
+'''
+
+[[examples]]
+title = "A plus sign stays a plus sign"
+text = "The same form value read by the two functions."
+query = '''
+RETURN {
+  decode_uri: DECODE_URI("science+fiction+%26+fantasy"),
+  url_decode: URL_DECODE("science+fiction+%26+fantasy")
+}
+'''
+result = '''
+{
+  "decode_uri": "science+fiction+&+fantasy",
+  "url_decode": "science fiction & fantasy"
+}
+'''
+
+[[examples]]
+title = "Badly encoded text is not an error"
+text = "A lone `%` and a `%` before letters that are not hexadecimal are kept. `%E9` is the Latin-1 byte of `é`, which is not UTF-8."
+query = '''
+RETURN [DECODE_URI("100%"), DECODE_URI("%zz"), DECODE_URI("%E9")]
+'''
+result = '''
+["100%", "%zz", "�"]
+'''
+
+[[examples]]
+title = "A number is not text"
+query = '''
+RETURN DECODE_URI(42)
+'''
+error = "Query execution error: DECODE_URI requires a string argument"

@@ -1,0 +1,109 @@
+name = "NTH_VALUE"
+category = "window"
+signature = "NTH_VALUE(value, n) OVER (PARTITION BY …? ORDER BY …? frame?)"
+summary = "Returns `value` from the n-th row of the partition, counted from 1, or of the window frame when one is given."
+forms = ["window"]
+see_also = ["FIRST_VALUE", "LAST_VALUE", "LAG", "NTH", "ROW_NUMBER"]
+
+description = '''
+`NTH_VALUE(value, 2) OVER (ORDER BY …)` puts on every row the `value` of the partition's second row in window order: the runner-up's score next to every score, each customer's second order. `n` counts from `1`: `NTH_VALUE(x, 1)` is [[FIRST_VALUE]]. When the partition has fewer than `n` rows, the result is `null`.
+
+Without a frame, the whole partition is read, so every row gets the n-th value, the first rows included. In SQL, a window with `ORDER BY` and no frame ends at the current row, and the rows before the n-th one get `NULL`. To get that, write the frame `ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`.
+
+With a frame, `n` counts from the start of the frame, and a frame shorter than `n` rows gives `null`. The n-th row's `value` is returned as it is, `null` included. See [[window-functions]] for frames.
+'''
+
+notes = '''
+- `n` is read once per partition, on its first row: a constant or a bind variable. It must be a whole number from 1: `NTH_VALUE(x, 0)` and `NTH_VALUE(x)` fail with `NTH_VALUE: position must be a positive integer (1-based)`, `NTH_VALUE(x, "2")` with `NTH_VALUE: argument 2 must be an integer`.
+- There is no `FROM LAST` and no `IGNORE NULLS`. For the second-to-last row, reverse the `ORDER BY`.
+- `NTH_VALUE` exists only with `OVER`. For the n-th member of an array, use [[NTH]] or `array[n - 1]`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to read on the n-th row."
+
+[[params]]
+name = "n"
+type = "number"
+desc = "Which row, counted from `1`. A positive whole number, constant across the partition."
+
+[returns]
+type = "any"
+desc = "`value` on the n-th row of the partition or frame. `null` when it has fewer than `n` rows."
+
+[[examples]]
+title = "The second most expensive book of each genre"
+text = "Every row gets it, the most expensive book included."
+query = '''
+FOR b IN books
+  FILTER b.genre IN ["history", "science"]
+  SORT b.genre, b.price DESC
+  RETURN {
+    genre: b.genre,
+    title: b.title,
+    runner_up: NTH_VALUE(b.title, 2) OVER (PARTITION BY b.genre ORDER BY b.price DESC)
+  }
+'''
+result = '''
+[
+  {"genre": "history", "runner_up": "Sapiens", "title": "SPQR"},
+  {"genre": "history", "runner_up": "Sapiens", "title": "Sapiens"},
+  {"genre": "science", "runner_up": "The Selfish Gene", "title": "Cosmos"},
+  {
+    "genre": "science",
+    "runner_up": "The Selfish Gene",
+    "title": "The Selfish Gene"
+  }
+]
+'''
+
+[[examples]]
+title = "SQL's behaviour needs the frame"
+text = "With the frame up to the current row, the first row has no second row yet: `null`."
+query = '''
+FOR c IN customers
+  SORT c.age
+  LIMIT 3
+  RETURN {
+    name: c.name,
+    whole: NTH_VALUE(c.name, 2) OVER (ORDER BY c.age),
+    so_far: NTH_VALUE(c.name, 2) OVER (ORDER BY c.age ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+  }
+'''
+result = '''
+[
+  {"name": "Emma Schmidt", "so_far": null, "whole": "Chloé Lefèvre"},
+  {
+    "name": "Chloé Lefèvre",
+    "so_far": "Chloé Lefèvre",
+    "whole": "Chloé Lefèvre"
+  },
+  {"name": "Ada Morel", "so_far": "Chloé Lefèvre", "whole": "Chloé Lefèvre"}
+]
+'''
+
+[[examples]]
+title = "Fewer rows than n"
+text = "Lyon has two orders: there is no third."
+query = '''
+FOR o IN orders
+  FILTER o.store == "lyon"
+  SORT o.placed_at
+  RETURN { order: o._key, third: NTH_VALUE(o._key, 3) OVER (ORDER BY o.placed_at) }
+'''
+result = '''
+[
+  {"order": "o1", "third": null},
+  {"order": "o2", "third": null}
+]
+'''
+
+[[examples]]
+title = "Counting starts at 1"
+query = '''
+FOR c IN customers
+  RETURN NTH_VALUE(c.name, 0) OVER (ORDER BY c.age)
+'''
+error = "Query execution error: NTH_VALUE: position must be a positive integer (1-based)"

@@ -1,0 +1,141 @@
+{
+ "name": "GEO_BBOX",
+ "slug": "geo_bbox",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the bounding box of a geometry as [min_lon, min_lat, max_lon, max_lat].",
+ "summary_html": "Returns the bounding box of a geometry as <code>[min_lon, min_lat, max_lon, max_lat]</code>.",
+ "signatures": [
+  {
+   "text": "GEO_BBOX(geometry)",
+   "html": "<span class=\"sg-fn\">GEO_BBOX</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"geometry\">geometry</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "geometry",
+   "type": "object | array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A GeoJSON geometry or Feature, a <code>{lat, lon}</code> object, a <code>[lon, lat]</code> pair, or a ring of pairs."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "Four floats, <code>[min_lon, min_lat, max_lon, max_lat]</code>. <code>null</code> when <code>geometry</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the smallest box, with its sides along meridians and parallels, that holds every vertex of <code>geometry</code>. The box is an array of four numbers, <code>[min_lon, min_lat, max_lon, max_lat]</code>: west, south, east, north, the order of the <code>bbox</code> member of GeoJSON. A point gives a box of no size, its coordinates twice.</p>\n<p><code>geometry</code> is GeoJSON (a geometry or a Feature), a <code>{lat, lon}</code> object, a bare <code>[lon, lat]</code> pair, or a bare ring of pairs. For the box of a list of stored points, build the geometry with <a class=\"ref\" href=\"/docs/sdbql/functions/geo_multipoint\"><code>GEO_MULTIPOINT</code></a>.</p>\n<p>Use the box as the extent to fit a map to, or as the corners of a rectangle to search in. It is four numbers, not a geometry: to pass it to <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a>, build a polygon from its corners with <a class=\"ref\" href=\"/docs/sdbql/functions/geo_polygon\"><code>GEO_POLYGON</code></a>, as the third example does.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>.</li><li>A value that is not a geometry fails the query: <code>GEO_BBOX: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)</code>. An empty array is refused the same way, and <a class=\"ref\" href=\"/docs/sdbql/functions/geo_multipoint\"><code>GEO_MULTIPOINT</code></a> refuses an empty list before that: the box of no point at all is an error, not <code>null</code>.</li><li>A <code>GEO_*</code> function given the box reads it as a single point, <code>[min_lon, min_lat]</code>, and ignores the last two numbers: <code>GEO_AREA(GEO_BBOX(shape))</code> is <code>0</code>.</li><li>The box is not split at the antimeridian, and <code>min_lon</code> is never above <code>max_lon</code>: a line from longitude 170 to -170 gives a box 340 degrees wide. GeoJSON writes such a box with its west edge at 170 and its east edge at -170.</li><li>Only the border of a polygon is read, not its holes.</li><li>Coordinates are not checked against their ranges: <code>GEO_BBOX([200, 95])</code> returns <code>[200.0, 95.0, 200.0, 95.0]</code>.</li><li>A third number in a position (an altitude) is ignored: the box always has four numbers.</li></ul>",
+ "examples": [
+  {
+   "title": "The box around a route",
+   "text_html": "<p>Paris, Lyon, Marseille. West, south, east, north.</p>",
+   "query": "RETURN GEO_BBOX(GEO_LINESTRING([[2.3522, 48.8566], [4.8357, 45.7640], [5.3698, 43.2965]]))",
+   "bind": [],
+   "result": "[2.3522, 43.2965, 5.3698, 48.8566]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The box that holds every store",
+   "text_html": "",
+   "query": "RETURN GEO_BBOX(GEO_MULTIPOINT(FOR s IN stores RETURN [s.location.lon, s.location.lat]))",
+   "bind": [],
+   "result": "[-3.7038, 40.4168, 13.405, 52.5245]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "Stores inside the box of a route",
+   "text_html": "<p>The box becomes a polygon, corner by corner, and <a class=\"ref\" href=\"/docs/sdbql/functions/geo_contains\"><code>GEO_CONTAINS</code></a> tests each store against it. The Paris store is a little north of the route's first point, so outside the box.</p>",
+   "query": "LET box = GEO_BBOX(GEO_LINESTRING([[2.3522, 48.8566], [4.8357, 45.7640], [5.3698, 43.2965]]))\nLET zone = GEO_POLYGON([[\n  [box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]], [box[0], box[1]]\n]])\nFOR s IN stores\n  FILTER GEO_CONTAINS(zone, s.location)\n  SORT s.name\n  RETURN s.name",
+   "bind": [],
+   "result": "[\"Lyon Bellecour\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "stores"
+   ]
+  },
+  {
+   "title": "A line across the antimeridian",
+   "text_html": "<p>The line is 20 degrees long; its box covers the 340 degrees the other way round.</p>",
+   "query": "RETURN GEO_BBOX(GEO_LINESTRING([[170, 10], [-170, 12]]))",
+   "bind": [],
+   "result": "[-170.0, 10.0, 170.0, 12.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not a geometry",
+   "text_html": "",
+   "query": "RETURN GEO_BBOX(\"Paris\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: GEO_BBOX: invalid geometry (expected [lon, lat], {lat, lon}, a ring array, or GeoJSON)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_CENTROID",
+   "href": "/docs/sdbql/functions/geo_centroid",
+   "summary": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points.",
+   "summary_html": "Returns the centre of a geometry as a GeoJSON Point: the centre of mass of a polygon, the middle of a line, the mean of a set of points."
+  },
+  {
+   "name": "GEO_LENGTH",
+   "href": "/docs/sdbql/functions/geo_length",
+   "summary": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, 0 for a point.",
+   "summary_html": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, <code>0</code> for a point."
+  },
+  {
+   "name": "GEOHASH_DECODE",
+   "href": "/docs/sdbql/functions/geohash_decode",
+   "summary": "Returns the cell a geohash stands for: its centre as lat and lon, and its bounding box.",
+   "summary_html": "Returns the cell a geohash stands for: its centre as <code>lat</code> and <code>lon</code>, and its bounding box."
+  },
+  {
+   "name": "GEO_MULTIPOINT",
+   "href": "/docs/sdbql/functions/geo_multipoint",
+   "summary": "Builds a GeoJSON MultiPoint from an array of [lon, lat] positions.",
+   "summary_html": "Builds a GeoJSON MultiPoint from an array of <code>[lon, lat]</code> positions."
+  },
+  {
+   "name": "GEO_POLYGON",
+   "href": "/docs/sdbql/functions/geo_polygon",
+   "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
+   "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes."
+  },
+  {
+   "name": "GEO_CONTAINS",
+   "href": "/docs/sdbql/functions/geo_contains",
+   "summary": "Tells whether the first geometry contains the whole of the second.",
+   "summary_html": "Tells whether the first geometry contains the whole of the second."
+  }
+ ],
+ "prev": {
+  "name": "GEO_AREA",
+  "href": "/docs/sdbql/functions/geo_area"
+ },
+ "next": {
+  "name": "GEO_BEARING",
+  "href": "/docs/sdbql/functions/geo_bearing"
+ }
+}

@@ -1,0 +1,149 @@
+{
+ "name": "DATE_TRUNC",
+ "slug": "date_trunc",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+ "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+ "signatures": [
+  {
+   "text": "DATE_TRUNC(date, unit, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_TRUNC</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"unit\">unit</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "An ISO 8601 date (<code>\"2024-03-10\"</code>, <code>\"2024-03-10T08:00:00Z\"</code>) or a Unix timestamp in milliseconds."
+  },
+  {
+   "name": "unit",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "One of the units in the table above."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": "\"UTC\"",
+   "desc_html": "An IANA time zone name, such as <code>\"Europe/Paris\"</code>. The period is then the local one in that zone."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "The start of the period in ISO 8601, in UTC with milliseconds. <code>null</code> when <code>date</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the first instant of the <code>unit</code> that holds <code>date</code>: the 1st of the month at midnight for <code>\"month\"</code>, the top of the hour for <code>\"hour\"</code>. Every date of the same month then gives the same value, which makes it the usual key to group rows per day, per week or per month in <a href=\"/docs/sdbql/collect\">COLLECT</a>.</p>\n<p>A week starts on Monday. With a <code>timezone</code>, the period is the local one: the start of the day is midnight in that zone, returned as a UTC instant like every other date.</p>\n<table><thead><tr><th>Unit</th><th>Accepted spellings</th><th>Start of</th></tr></thead><tbody><tr><td>year</td><td><code>\"y\"</code>, <code>\"year\"</code>, <code>\"years\"</code></td><td>1 January, 00:00</td></tr><tr><td>month</td><td><code>\"m\"</code>, <code>\"month\"</code>, <code>\"months\"</code></td><td>the 1st of the month, 00:00</td></tr><tr><td>week</td><td><code>\"w\"</code>, <code>\"week\"</code>, <code>\"weeks\"</code></td><td>Monday, 00:00</td></tr><tr><td>day</td><td><code>\"d\"</code>, <code>\"day\"</code>, <code>\"days\"</code></td><td>00:00</td></tr><tr><td>hour</td><td><code>\"h\"</code>, <code>\"hour\"</code>, <code>\"hours\"</code></td><td>minute 0 of the hour</td></tr><tr><td>minute</td><td><code>\"i\"</code>, <code>\"minute\"</code>, <code>\"minutes\"</code></td><td>second 0 of the minute</td></tr><tr><td>second</td><td><code>\"s\"</code>, <code>\"second\"</code>, <code>\"seconds\"</code></td><td>millisecond 0 of the second</td></tr><tr><td>millisecond</td><td><code>\"f\"</code>, <code>\"ms\"</code>, <code>\"millisecond\"</code>, <code>\"milliseconds\"</code></td><td>the date itself</td></tr></tbody></table>\n<p>Units are not case-sensitive. <code>\"m\"</code> is a month; a minute is <code>\"i\"</code>.</p>\n<p>For the other end of the period use <a class=\"ref\" href=\"/docs/sdbql/functions/date_end_of\"><code>DATE_END_OF</code></a>. For buckets of several units, such as 15 minutes, use <a class=\"ref\" href=\"/docs/sdbql/functions/date_round\"><code>DATE_ROUND</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/time_bucket\"><code>TIME_BUCKET</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>date</code> gives <code>null</code>. <code>null</code> for <code>unit</code> fails with <code>DATE_TRUNC: unit must be a string</code>; <code>null</code> for <code>timezone</code> is UTC.</li><li>A date that cannot be read fails the query: <code>Invalid date string 'nope'</code>.</li><li>There is no quarter unit, although <a class=\"ref\" href=\"/docs/sdbql/functions/date_end_of\"><code>DATE_END_OF</code></a> has one. <code>TIME_BUCKET(date, \"3mo\")</code> gives the start of the quarter.</li><li>The result is always written in UTC with milliseconds, <code>\"2024-11-01T00:00:00.000Z\"</code>, whatever the form of the input. To group by it and show a short label, cut the text: <code>LEFT(month, 7)</code> is <code>\"2024-11\"</code>.</li><li><code>&lt;</code>, <code>&gt;</code> and <code>==</code> compare dates as text. Stored dates written without milliseconds (<code>\"2024-11-01T00:00:00Z\"</code>) are not equal to the result as text: compare <code>DATE_TRUNC</code> with <code>DATE_TRUNC</code>, or both sides with <a class=\"ref\" href=\"/docs/sdbql/functions/date_timestamp\"><code>DATE_TIMESTAMP</code></a>.</li><li>An hour is cut on the local clock: in a zone with a half-hour offset such as <code>\"Asia/Kolkata\"</code>, the start of the hour falls on minute 30 in UTC.</li><li>A number below 10,000,000,000 in absolute value is read as seconds, not milliseconds.</li><li><code>DATE_ROUND(date, unit, timezone?)</code>, with a unit in second place, does the same thing.</li></ul>",
+ "examples": [
+  {
+   "title": "The start of the month, of the week and of the hour",
+   "text_html": "<p>21 November 2024 is a Thursday; its week starts on Monday the 18th.</p>",
+   "query": "LET d = \"2024-11-21T12:34:56.789Z\"\nRETURN {\n  month: DATE_TRUNC(d, \"month\"),\n  week: DATE_TRUNC(d, \"week\"),\n  hour: DATE_TRUNC(d, \"hour\")\n}",
+   "bind": [],
+   "result": "{\n  \"hour\": \"2024-11-21T12:00:00.000Z\",\n  \"month\": \"2024-11-01T00:00:00.000Z\",\n  \"week\": \"2024-11-18T00:00:00.000Z\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Orders and revenue per month",
+   "text_html": "<p>Every order of a month has the same truncated date, so it serves as the group key.</p>",
+   "query": "FOR o IN orders\n  COLLECT month = DATE_TRUNC(o.placed_at, \"month\")\n  AGGREGATE n = COUNT(1), revenue = SUM(o.total)\n  RETURN { month: LEFT(month, 7), orders: n, revenue }",
+   "bind": [],
+   "result": "[\n  {\"month\": \"2024-11\", \"orders\": 5, \"revenue\": 131.8},\n  {\"month\": \"2024-12\", \"orders\": 5, \"revenue\": 44.5}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "The day in another time zone",
+   "text_html": "<p>At 23:30 UTC it is already 00:30 the next day in Paris. The start of that local day is 23:00 UTC.</p>",
+   "query": "RETURN {\n  utc: DATE_TRUNC(\"2024-11-21T23:30:00Z\", \"day\"),\n  paris: DATE_TRUNC(\"2024-11-21T23:30:00Z\", \"day\", \"Europe/Paris\")\n}",
+   "bind": [],
+   "result": "{\"paris\": \"2024-11-21T23:00:00.000Z\", \"utc\": \"2024-11-21T00:00:00.000Z\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Events per hour, from timestamps in milliseconds",
+   "text_html": "<p><code>events.ts</code> is a number of milliseconds. The result is a date as text all the same.</p>",
+   "query": "FOR e IN events\n  COLLECT hour = DATE_TRUNC(e.ts, \"hour\") WITH COUNT INTO n\n  RETURN { hour, events: n }",
+   "bind": [],
+   "result": "[\n  {\"events\": 7, \"hour\": \"2024-12-06T10:00:00.000Z\"},\n  {\"events\": 1, \"hour\": \"2024-12-06T11:00:00.000Z\"},\n  {\"events\": 2, \"hour\": \"2024-12-06T12:00:00.000Z\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "events"
+   ]
+  },
+  {
+   "title": "There is no quarter",
+   "text_html": "",
+   "query": "RETURN DATE_TRUNC(\"2024-11-21\", \"quarter\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: DATE_TRUNC: unknown unit 'quarter' (y, m, w, d, h, i, s, f)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_END_OF",
+   "href": "/docs/sdbql/functions/date_end_of",
+   "summary": "Returns the last millisecond of the year, quarter, month, week, day, hour, minute or second that holds a date.",
+   "summary_html": "Returns the last millisecond of the year, quarter, month, week, day, hour, minute or second that holds a date."
+  },
+  {
+   "name": "DATE_ROUND",
+   "href": "/docs/sdbql/functions/date_round",
+   "summary": "Rounds a date down to a multiple of a unit, such as 15 minutes or 6 hours.",
+   "summary_html": "Rounds a date down to a multiple of a unit, such as 15 minutes or 6 hours."
+  },
+  {
+   "name": "TIME_BUCKET",
+   "href": "/docs/sdbql/functions/time_bucket",
+   "summary": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month.",
+   "summary_html": "Rounds a time down to the start of the interval it falls in, to group points by 5 minutes, by hour, by day or by month."
+  },
+  {
+   "name": "DATE_SERIES",
+   "href": "/docs/sdbql/functions/date_series",
+   "summary": "Returns every date from a start to an end, one per day, week, month or other unit.",
+   "summary_html": "Returns every date from a start to an end, one per day, week, month or other unit."
+  },
+  {
+   "name": "DATE_FORMAT",
+   "href": "/docs/sdbql/functions/date_format",
+   "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
+   "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>."
+  }
+ ],
+ "prev": {
+  "name": "DATE_TIMEZONES",
+  "href": "/docs/sdbql/functions/date_timezones"
+ },
+ "next": {
+  "name": "DATE_UTCTOLOCAL",
+  "href": "/docs/sdbql/functions/date_utctolocal"
+ }
+}

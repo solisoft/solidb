@@ -1,0 +1,125 @@
+{
+ "name": "PARSE_URL",
+ "slug": "parse_url",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment.",
+ "summary_html": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment.",
+ "signatures": [
+  {
+   "text": "PARSE_URL(url)",
+   "html": "<span class=\"sg-fn\">PARSE_URL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"url\">url</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "url",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An absolute URL, scheme included."
+  }
+ ],
+ "returns": {
+  "type": "object | null",
+  "desc_html": "An object with the keys <code>scheme</code>, <code>username</code>, <code>password</code>, <code>host</code>, <code>port</code>, <code>path</code>, <code>query</code>, <code>params</code> and <code>fragment</code>. <code>null</code> when <code>url</code> is not an absolute URL."
+ },
+ "description_html": "<p>Returns an object describing <code>url</code>, or <code>null</code> when <code>url</code> is not an absolute URL. The object always has the same nine keys:</p>\n<table><thead><tr><th>Key</th><th>Holds</th></tr></thead><tbody><tr><td><code>scheme</code></td><td>The scheme, in lower case: <code>\"https\"</code>.</td></tr><tr><td><code>username</code>, <code>password</code></td><td>The credentials before <code>@</code>, or <code>null</code>.</td></tr><tr><td><code>host</code></td><td>The host name in lower case, or <code>null</code> for a URL without one (<code>mailto:</code>).</td></tr><tr><td><code>port</code></td><td>The port as a number. When the URL gives none: 80 for <code>http</code> and <code>ws</code>, 443 for <code>https</code> and <code>wss</code>, 21 for <code>ftp</code>, <code>null</code> for any other scheme.</td></tr><tr><td><code>path</code></td><td>The path, <code>\"/\"</code> at least for a web URL.</td></tr><tr><td><code>query</code></td><td>The text after <code>?</code>, as written, or <code>null</code>.</td></tr><tr><td><code>params</code></td><td>The query as an object, decoded. A key given several times holds an array. <code>{}</code> without a query.</td></tr><tr><td><code>fragment</code></td><td>The text after <code>#</code>, or <code>null</code>.</td></tr></tbody></table>\n<p>The URL is read the way a browser reads it, and the parts come back normalised: the host is lower-cased, a host with non-ASCII letters is given in its <code>xn--</code> form, <code>..</code> and <code>.</code> segments of the path are resolved, and a space in the path becomes <code>%20</code>. Only <code>params</code> is decoded; <code>path</code>, <code>query</code>, <code>username</code> and <code>password</code> keep their percent-encoding.</p>\n<p>Use it to group visits by host or by campaign parameter, or to take one value out of a link. To test a value without needing its parts, <code>PARSE_URL(x) != null</code> reads the whole URL where <a class=\"ref\" href=\"/docs/sdbql/functions/is_url\"><code>IS_URL</code></a> looks at its first characters, and it accepts any scheme. To read a query string that comes without a URL, use <a class=\"ref\" href=\"/docs/sdbql/functions/query_string\"><code>QUERY_STRING</code></a>.</p>",
+ "notes_html": "<ul><li><code>null</code>, a number or any value that is not text gives <code>null</code>, never an error. So does text without a scheme: a relative link (<code>/books/dune</code>) or a bare host (<code>example.com/books</code>).</li><li>A host followed by a port and no scheme is read wrongly, not refused: in <code>localhost:3000/books</code> the scheme is <code>localhost</code> and the path <code>3000/books</code>. Check <code>scheme</code> when the input may lack one.</li><li>Any scheme is accepted, <code>mailto:</code>, <code>file:</code> and <code>javascript:</code> included. To accept web links only, test <code>scheme IN [\"http\", \"https\"]</code>.</li><li>The values of <code>params</code> are always text: <code>?page=2</code> gives <code>\"2\"</code>. A key without <code>=</code> holds an empty string.</li><li>Reading a key of the result when the URL did not parse gives <code>null</code>: <code>PARSE_URL(\"oops\").host</code> is <code>null</code>, not an error.</li><li>White space around the URL is ignored. A port above 65535 makes the URL invalid.</li><li>It takes exactly one argument; otherwise the query fails with <code>PARSE_URL requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Every part of a URL",
+   "text_html": "",
+   "query": "RETURN PARSE_URL(\"https://ada:s3cret@shop.example:8443/books/dune?ref=mail&tag=classic&tag=desert#reviews\")",
+   "bind": [],
+   "result": "{\n  \"fragment\": \"reviews\",\n  \"host\": \"shop.example\",\n  \"params\": {\"ref\": \"mail\", \"tag\": [\"classic\", \"desert\"]},\n  \"password\": \"s3cret\",\n  \"path\": \"/books/dune\",\n  \"port\": 8443,\n  \"query\": \"ref=mail&tag=classic&tag=desert\",\n  \"scheme\": \"https\",\n  \"username\": \"ada\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Visits per campaign source",
+   "text_html": "<p>The rows are written in the query; a collection works the same way. Links without the parameter, and the value that is not a link, fall in the <code>null</code> group.</p>",
+   "query": "LET visits = [\n  { landing: \"https://shop.example/books/dune?utm_source=newsletter&utm_campaign=winter\" },\n  { landing: \"https://shop.example/?utm_source=search\" },\n  { landing: \"https://shop.example/books/hobbit?utm_source=newsletter\" },\n  { landing: \"https://shop.example/cart\" },\n  { landing: \"not a link\" }\n]\nFOR v IN visits\n  COLLECT source = PARSE_URL(v.landing).params.utm_source WITH COUNT INTO visits_count\n  SORT visits_count DESC, source\n  RETURN { source, visits_count }",
+   "bind": [],
+   "result": "[\n  {\"source\": null, \"visits_count\": 2},\n  {\"source\": \"newsletter\", \"visits_count\": 2},\n  {\"source\": \"search\", \"visits_count\": 1}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "What is normalised, and what stays encoded",
+   "text_html": "<p>The host is lower-cased and the default port filled in. The path and the query keep their percent-encoding; <code>params</code> is decoded.</p>",
+   "query": "LET u = PARSE_URL(\"HTTPS://Shop.Example/a b/../books?q=science+fiction&author=Le%20Guin\")\nRETURN KEEP(u, \"scheme\", \"host\", \"port\", \"path\", \"query\", \"params\")",
+   "bind": [],
+   "result": "{\n  \"host\": \"shop.example\",\n  \"params\": {\"author\": \"Le Guin\", \"q\": \"science fiction\"},\n  \"path\": \"/books\",\n  \"port\": 443,\n  \"query\": \"q=science+fiction&author=Le%20Guin\",\n  \"scheme\": \"https\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Change one parameter and build the link again",
+   "text_html": "",
+   "query": "LET u = PARSE_URL(\"https://shop.example/books?genre=fantasy&page=2\")\nRETURN CONCAT(u.scheme, \"://\", u.host, u.path, \"?\", QUERY_STRING(MERGE(u.params, { page: 3 })))",
+   "bind": [],
+   "result": "\"https://shop.example/books?genre=fantasy&page=3\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Not an absolute URL",
+   "text_html": "<p>The first three give <code>null</code>. The fourth parses, with the host taken for a scheme.</p>",
+   "query": "RETURN {\n  relative: PARSE_URL(\"/books/dune\"),\n  no_scheme: PARSE_URL(\"shop.example/books\"),\n  not_text: PARSE_URL(42),\n  host_and_port: KEEP(PARSE_URL(\"localhost:3000/books\"), \"scheme\", \"host\", \"path\")\n}",
+   "bind": [],
+   "result": "{\n  \"host_and_port\": {\n    \"host\": null,\n    \"path\": \"3000/books\",\n    \"scheme\": \"localhost\"\n  },\n  \"no_scheme\": null,\n  \"not_text\": null,\n  \"relative\": null\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "QUERY_STRING",
+   "href": "/docs/sdbql/functions/query_string",
+   "summary": "Builds a URL query string from an object, or parses a query string into an object.",
+   "summary_html": "Builds a URL query string from an object, or parses a query string into an object."
+  },
+  {
+   "name": "IS_URL",
+   "href": "/docs/sdbql/functions/is_url",
+   "summary": "Tells whether a value is text that looks like an http:// or https:// link.",
+   "summary_html": "Tells whether a value is text that looks like an <code>http://</code> or <code>https://</code> link."
+  },
+  {
+   "name": "DECODE_URI",
+   "href": "/docs/sdbql/functions/decode_uri",
+   "summary": "Decodes the percent-encoded characters of a text.",
+   "summary_html": "Decodes the percent-encoded characters of a text."
+  },
+  {
+   "name": "ENCODE_URI",
+   "href": "/docs/sdbql/functions/encode_uri",
+   "summary": "Percent-encodes a text so that it can be placed inside a URL.",
+   "summary_html": "Percent-encodes a text so that it can be placed inside a URL."
+  }
+ ],
+ "prev": {
+  "name": "NORMALIZE_PHONE",
+  "href": "/docs/sdbql/functions/normalize_phone"
+ },
+ "next": {
+  "name": "PARSE_USER_AGENT",
+  "href": "/docs/sdbql/functions/parse_user_agent"
+ }
+}

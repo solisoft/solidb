@@ -1,0 +1,129 @@
+name = "UNSHIFT"
+category = "array"
+signatures = ["UNSHIFT(array, value, unique?)", "UNSHIFT(array, value, more…)"]
+summary = "Adds one or more values at the start of an array."
+see_also = ["PUSH", "SHIFT", "APPEND", "FIRST", "REPLACE_NTH"]
+
+description = '''
+Returns a new array: `value`, then the members of `array`. It is [[PUSH]] at the other end. The value is added as one member, whatever it is: an array is not opened, it becomes a single nested member.
+
+With `unique` set to `true`, the array comes back as it was when it already holds `value`. The existing member is not moved to the front.
+
+With more arguments, all of them are added in front, in the order written: `UNSHIFT([3], 1, 2)` is `[1, 2, 3]`.
+'''
+
+notes = '''
+- Only a boolean in third position is the `unique` flag. Any other third argument is a second value to add: `UNSHIFT([1, 2], 1, 1)` is `[1, 1, 1, 2]`. [[PUSH]] is looser and reads `1` as `true`.
+- A boolean in third position is always the flag, never a second value. With four arguments or more there is no flag, and a boolean among them is added as a value.
+- `null` for `array` fails with `UNSHIFT: first argument must be an array`, as does a text. On an attribute that may be `null`, fall back to an empty array: `UNSHIFT(NOT_NULL(doc.tags, []), "new")`.
+- Members are compared whole, with their type: `1` equals `1.0`, but `1` does not equal `"1"`.
+- A `null` value is added like any other: `UNSHIFT([], null)` is `[null]`.
+- To put the members of another array in front, swap the arguments of [[APPEND]]: `APPEND(front, array)`.
+- `UNSHIFT` changes nothing that is stored: write the result back with [[update]] to keep it.
+- The form that adds several values is SoliDB's own; AQL's `UNSHIFT` takes one value.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "The array to add to. `null` is refused."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "The value to put first, as one member."
+
+[[params]]
+name = "unique"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to leave the array unchanged when it already holds `value`. Read as a flag only when it is the third and last argument, and a boolean."
+
+[[params]]
+name = "more"
+type = "any"
+optional = true
+desc = "Further values, added after `value` and before the members of `array`."
+
+[returns]
+type = "array"
+desc = "A new array with the value or values in front. Never `null`."
+
+[[examples]]
+title = "One value in front"
+query = '''
+RETURN UNSHIFT([2, 3], 1)
+'''
+result = '''
+[1, 2, 3]
+'''
+
+[[examples]]
+title = "Only if it is not there yet"
+text = "`\"b\"` is already a member: with the flag the array is returned unchanged, and `\"b\"` stays in second place."
+query = '''
+RETURN [UNSHIFT(["a", "b"], "b", true), UNSHIFT(["a", "b"], "z", true), UNSHIFT(["a", "b"], "b")]
+'''
+result = '''
+[["a", "b"], ["z", "a", "b"], ["b", "a", "b"]]
+'''
+
+[[examples]]
+title = "A most-recent-first list, capped at three"
+text = "Remove the article if it is already in the list, put it in front, keep three. The same expression handles an article seen before and a new one."
+query = '''
+LET recent = ["dune", "hobbit", "sapiens"]
+RETURN {
+  seen_again: TAKE(UNSHIFT(REMOVE_VALUE(recent, "hobbit"), "hobbit"), 3),
+  seen_new: TAKE(UNSHIFT(REMOVE_VALUE(recent, "cosmos"), "cosmos"), 3)
+}
+'''
+result = '''
+{
+  "seen_again": ["hobbit", "dune", "sapiens"],
+  "seen_new": ["cosmos", "dune", "hobbit"]
+}
+'''
+
+[[examples]]
+title = "Put a tag first for the gold customers"
+query = '''
+FOR c IN customers
+  FILTER c.tier == "gold"
+  SORT c._key
+  RETURN { name: c.name, tags: UNSHIFT(c.tags, "priority", true) }
+'''
+result = '''
+[
+  {"name": "Ada Morel", "tags": ["priority", "vip", "newsletter"]},
+  {"name": "Chloé Lefèvre", "tags": ["priority", "vip"]}
+]
+'''
+
+[[examples]]
+title = "Several values, and an array as one value"
+text = "Two values keep the order written. An array goes in front as one member; `APPEND` with the arguments swapped opens it."
+query = '''
+RETURN [UNSHIFT([3], 1, 2), UNSHIFT([3], [1, 2]), APPEND([1, 2], [3])]
+'''
+result = '''
+[[1, 2, 3], [[1, 2], 3], [1, 2, 3]]
+'''
+
+[[examples]]
+title = "Only a boolean is the flag"
+text = "With `true`, the `1` already there blocks the addition. With `1` in third place, two values are added."
+query = '''
+RETURN [UNSHIFT([1, 2], 1, true), UNSHIFT([1, 2], 1, 1)]
+'''
+result = '''
+[[1, 2], [1, 1, 1, 2]]
+'''
+
+[[examples]]
+title = "A null array is refused"
+query = '''
+RETURN UNSHIFT(null, 1)
+'''
+error = "Query execution error: UNSHIFT: first argument must be an array"

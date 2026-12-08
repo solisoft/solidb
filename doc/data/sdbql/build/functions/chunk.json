@@ -1,0 +1,142 @@
+{
+ "name": "CHUNK",
+ "slug": "chunk",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "1.0.0",
+ "summary": "Splits an array into consecutive pieces of at most size members.",
+ "summary_html": "Splits an array into consecutive pieces of at most <code>size</code> members.",
+ "signatures": [
+  {
+   "text": "CHUNK(array, size)",
+   "html": "<span class=\"sg-fn\">CHUNK</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"size\">size</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array | null",
+   "optional": false,
+   "default": null,
+   "desc_html": "The array to split."
+  },
+  {
+   "name": "size",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "How many members each piece holds: a whole number, 1 or more."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "An array of arrays, each of <code>size</code> members except possibly the last. <code>null</code> when <code>array</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns an array of arrays. The first holds the first <code>size</code> members of <code>array</code>, the second the next <code>size</code>, and so on to the end. Nothing is dropped and nothing is repeated: the last piece holds whatever is left, so it can be shorter than the others, and <a class=\"ref\" href=\"/docs/sdbql/functions/flatten\"><code>FLATTEN</code></a> of the result gives the original array back.</p>\n<p>Use it to lay a list out in rows or pages (books three to a shelf, the lines of an invoice ten to a page) or to cut a long list of keys into batches. For one page only, <a class=\"ref\" href=\"/docs/sdbql/functions/slice\"><code>SLICE</code></a> reads it without building the others. For runs that overlap, or to leave out a last piece that is not complete, use <a class=\"ref\" href=\"/docs/sdbql/functions/sliding_window\"><code>SLIDING_WINDOW</code></a>.</p>\n<p><code>CHUNK</code> cuts by position. To split an array by a condition instead, see <a class=\"ref\" href=\"/docs/sdbql/functions/partition\"><code>PARTITION</code></a>; by a key, <a class=\"ref\" href=\"/docs/sdbql/functions/group_by\"><code>GROUP_BY</code></a>.</p>",
+ "notes_html": "<ul><li><code>CHUNK(null, size)</code> is <code>null</code>. Any other first argument that is not an array fails with <code>CHUNK: first argument must be an array</code>; text is not cut into pieces of characters.</li><li><code>size</code> must be a whole number of at least 1. <code>0</code>, a negative number, a fraction, text or <code>null</code> fails with <code>CHUNK: size must be a positive integer</code>. A whole number that arithmetic produced as a float, such as <code>4 / 2</code>, is accepted.</li><li>A <code>size</code> at least as large as the array gives one piece that holds everything. An empty array gives <code>[]</code>, not <code>[[]]</code>.</li><li>A piece past the last one reads as <code>null</code>, like any index out of range: <code>CHUNK([1, 2, 3, 4, 5], 2)[5]</code>.</li><li>Every piece is a copy, so the result takes about as much memory as <code>array</code> again.</li></ul>",
+ "examples": [
+  {
+   "title": "Pieces of two",
+   "text_html": "<p>Five members make two full pieces and one of what is left.</p>",
+   "query": "RETURN CHUNK([1, 2, 3, 4, 5], 2)",
+   "bind": [],
+   "result": "[[1, 2], [3, 4], [5]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The catalogue, three books to a row",
+   "text_html": "",
+   "query": "RETURN CHUNK(FOR b IN books SORT b.title RETURN b.title, 3)",
+   "bind": [],
+   "result": "[\n  [\"A Wizard of Earthsea\", \"Cosmos\", \"Dune\"],\n  [\"Foundation\", \"SPQR\", \"Sapiens\"],\n  [\"The Hobbit\", \"The Selfish Gene\"]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "books"
+   ]
+  },
+  {
+   "title": "The lines of an order, three to a page",
+   "text_html": "<p>Order <code>o1</code> has four lines. The position of a piece, plus one, is its page number.</p>",
+   "query": "LET lines = DOCUMENT(\"orders/o1\").items\nLET pages = CHUNK(lines[*].sku, 3)\nFOR i IN 0..LENGTH(pages) - 1\n  RETURN { page: i + 1, skus: pages[i] }",
+   "bind": [],
+   "result": "[\n  {\"page\": 1, \"skus\": [\"dune\", \"foundation\", \"earthsea\"]},\n  {\"page\": 2, \"skus\": [\"bookmark\"]}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "orders"
+   ]
+  },
+  {
+   "title": "A size larger than the array, an empty array, null",
+   "text_html": "",
+   "query": "RETURN {\n  larger_than_the_array: CHUNK([1, 2, 3], 10),\n  empty_array: CHUNK([], 2),\n  null_array: CHUNK(null, 2)\n}",
+   "bind": [],
+   "result": "{\n  \"empty_array\": [],\n  \"larger_than_the_array\": [[1, 2, 3]],\n  \"null_array\": null\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A size of zero",
+   "text_html": "",
+   "query": "RETURN CHUNK([1, 2, 3], 0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: CHUNK: size must be a positive integer",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SLIDING_WINDOW",
+   "href": "/docs/sdbql/functions/sliding_window",
+   "summary": "Returns every run of size consecutive members of an array.",
+   "summary_html": "Returns every run of <code>size</code> consecutive members of an array."
+  },
+  {
+   "name": "SLICE",
+   "href": "/docs/sdbql/functions/slice",
+   "summary": "Returns a run of consecutive members of an array, from a start position and for a given length.",
+   "summary_html": "Returns a run of consecutive members of an array, from a start position and for a given length."
+  },
+  {
+   "name": "TAKE",
+   "href": "/docs/sdbql/functions/take",
+   "summary": "Returns the first n members of an array.",
+   "summary_html": "Returns the first <code>n</code> members of an array."
+  },
+  {
+   "name": "FLATTEN",
+   "href": "/docs/sdbql/functions/flatten",
+   "summary": "Replaces the arrays inside an array by their members, down to a given depth.",
+   "summary_html": "Replaces the arrays inside an array by their members, down to a given depth."
+  },
+  {
+   "name": "PARTITION",
+   "href": "/docs/sdbql/functions/partition",
+   "summary": "Splits an array in two: the elements that pass a test and those that fail it.",
+   "summary_html": "Splits an array in two: the elements that pass a test and those that fail it."
+  }
+ ],
+ "prev": {
+  "name": "APPEND",
+  "href": "/docs/sdbql/functions/append"
+ },
+ "next": {
+  "name": "COMPACT",
+  "href": "/docs/sdbql/functions/compact"
+ }
+}

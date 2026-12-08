@@ -1,0 +1,116 @@
+name = "CONTAINS_ANY"
+category = "array"
+signature = "CONTAINS_ANY(haystack, values)"
+summary = "Tells whether an array holds at least one of several values, or a text at least one of several pieces of text."
+see_also = ["CONTAINS_ALL", "CONTAINS_ARRAY", "INTERSECTION", "CONTAINS", "POSITION"]
+
+description = '''
+Returns `true` when `haystack` holds one or more of the `values`, and `false` when it holds none of them. What "holds" means depends on the first argument:
+
+- **An array**: one of its members equals one of the `values`. Members are compared whole, as `==` compares them.
+- **A text**: one of the `values` occurs somewhere in it. Each value is then a piece of text to find, in the same case.
+
+The usual place for it is a tag filter: `FILTER CONTAINS_ANY(doc.tags, @wanted)` keeps the documents that carry at least one of the wanted tags. It says in one call what `LENGTH(INTERSECTION(doc.tags, @wanted)) > 0` says in two, and builds no array on the way. To ask for every value instead of one of them, use [[CONTAINS_ALL]].
+
+`values` is always an array, even for a single value. When it is empty, nothing is looked for and the answer is `false`.
+
+On arrays, the operator `doc.tags ANY IN @wanted` asks the same question; see [[operators]]. The two differ on `null`: the operator answers `false`, the function `null`.
+'''
+
+notes = '''
+- `null` for `haystack` or `values` gives `null`, not `false`. A [[filter]] drops a `null` row, but `NOT CONTAINS_ANY(…)` keeps it: `NOT null` is `true`.
+- `values` must be an array: `CONTAINS_ANY(doc.tags, "vip")` fails with `CONTAINS_ANY: the values to look for must be an array`. Inside a [[filter]] that error does not stop the query: every row is dropped and the query returns nothing.
+- A number, a boolean or an object as `haystack` fails, and the message ends with the type it got: `CONTAINS_ANY: the first argument must be an array or a text, not number`.
+- In a text only texts can be looked for: a number or a `null` among the `values` fails with `CONTAINS_ANY: in a text only texts can be looked for, not number`, or `not null`.
+- In an array, `1` equals `1.0`, but `1` does not equal `"1"` and `"a"` does not equal `"A"`. Arrays and objects are equal when their contents are, and `null` can be looked for. A piece of a member is not a member: `CONTAINS_ANY(["hello world"], ["wor"])` is `false`.
+- In a text, case and accents count, and the empty text `""` is found in every text. To ignore case, lower both sides with [[LOWER]].
+- No index serves `CONTAINS_ANY` in a `FILTER`: every document of the collection is read, and [[explain|EXPLAIN]] reports `can_use_index: false` for the condition.
+- A few values are compared one by one. When `LENGTH(haystack) * LENGTH(values)` is above 64, the members of `haystack` are hashed once per call and each value is looked up, so the cost grows with the two lengths added, not multiplied.
+- It takes exactly two arguments: `CONTAINS_ANY requires 2 arguments: an array or a text, and the values to look for`.
+'''
+
+[[params]]
+name = "haystack"
+type = "array | string | null"
+desc = "The array whose members are tested, or the text to search."
+
+[[params]]
+name = "values"
+type = "array | null"
+desc = "The values to look for. With a text as `haystack`, each of them must be text."
+
+[returns]
+type = "boolean | null"
+desc = "`true` when at least one value is found, `false` when none is or `values` is empty. `null` when `haystack` or `values` is `null`."
+
+[[examples]]
+title = "Is one of the values there"
+text = "One value found, none found, and an empty list of values."
+query = '''
+RETURN [CONTAINS_ANY([1, 2, 3], [3, 9]), CONTAINS_ANY([1, 2, 3], [8, 9]), CONTAINS_ANY([1, 2, 3], [])]
+'''
+result = '''
+[true, false, false]
+'''
+
+[[examples]]
+title = "Books that carry one of the wanted tags"
+text = "The wanted tags come as a bind variable, the way a search form sends them."
+query = '''
+FOR b IN books
+  FILTER CONTAINS_ANY(b.tags, @wanted)
+  SORT b.title
+  RETURN { title: b.title, tags: b.tags }
+'''
+bind = '{"wanted": ["empire", "dragon"]}'
+result = '''
+[
+  {"tags": ["classic", "empire"], "title": "Foundation"},
+  {"tags": ["rome", "empire"], "title": "SPQR"},
+  {"tags": ["classic", "dragon", "adventure"], "title": "The Hobbit"}
+]
+'''
+
+[[examples]]
+title = "In a text, the values are pieces of it"
+text = "A test on pieces of text, not on words: \"empires\" in the description of Sapiens matches too."
+query = '''
+FOR b IN books
+  FILTER CONTAINS_ANY(b.description, ["empire", "dragon"])
+  SORT b.title
+  RETURN b.title
+'''
+result = '''
+["Foundation", "SPQR", "Sapiens", "The Hobbit"]
+'''
+
+[[examples]]
+title = "A null array, next to the ANY IN operator"
+text = "Farid's `tags` is `null`: the function answers `null`, the operator `false`."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN {
+    name: c.name,
+    function: CONTAINS_ANY(c.tags, ["vip", "student"]),
+    operator: c.tags ANY IN ["vip", "student"]
+  }
+'''
+result = '''
+[
+  {"function": true, "name": "Ada Morel", "operator": true},
+  {"function": false, "name": "Ben Okafor", "operator": false},
+  {"function": true, "name": "Chloé Lefèvre", "operator": true},
+  {"function": false, "name": "Dmitri Petrov", "operator": false},
+  {"function": true, "name": "Emma Schmidt", "operator": true},
+  {"function": null, "name": "Farid Haddad", "operator": false}
+]
+'''
+
+[[examples]]
+title = "One value still goes in an array"
+text = "Write `CONTAINS_ANY(tags, [\"vip\"])`, or `\"vip\" IN tags`."
+query = '''
+RETURN CONTAINS_ANY(["vip", "newsletter"], "vip")
+'''
+error = "Query execution error: CONTAINS_ANY: the values to look for must be an array"

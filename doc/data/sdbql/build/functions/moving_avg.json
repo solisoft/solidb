@@ -1,0 +1,136 @@
+{
+ "name": "MOVING_AVG",
+ "slug": "moving_avg",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "3.3.0",
+ "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+ "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+ "signatures": [
+  {
+   "text": "MOVING_AVG(series, window, min_points?)",
+   "html": "<span class=\"sg-fn\">MOVING_AVG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"window\">window</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"min_points\">min_points</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers and <code>null</code>s, or objects with a time in <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and a value in <code>v</code> or <code>value</code>."
+  },
+  {
+   "name": "window",
+   "type": "number | string",
+   "optional": false,
+   "default": null,
+   "desc_html": "How far back the window reaches: a count of points, or an interval such as <code>\"2h\"</code> or <code>\"7d\"</code>."
+  },
+  {
+   "name": "min_points",
+   "type": "number",
+   "optional": true,
+   "default": "1",
+   "desc_html": "The fewest values a window must hold to give an average; below that the point is <code>null</code>."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "The series with each value replaced by its moving average, <code>null</code> where the window holds fewer than <code>min_points</code> values. <code>null</code> when <code>series</code> is <code>null</code>."
+ },
+ "description_html": "<p>Smooths a series: each point gets the average of the values in a window that ends at it. The window is the last <code>window</code> points when <code>window</code> is a whole number, or the points of the last stretch of time when it is an interval: with <code>\"2h\"</code>, the points after <code>t</code> minus two hours, up to <code>t</code>.</p>\n<p>The result has the shape of <code>series</code>: an array of numbers gives an array of numbers of the same length; an array of <code>{ t, v }</code> objects gives the same objects, other fields kept, with <code>v</code> (or <code>value</code>) replaced by the average. Objects take their time from <code>t</code>, <code>ts</code> or <code>time</code> (milliseconds) and are put in time order; a bare number's time is its position.</p>\n<p><code>null</code> values are skipped in the average but still take a place in a window counted in points. A point whose window holds fewer than <code>min_points</code> values gets <code>null</code>: <code>MOVING_AVG(s, 7, 7)</code> starts at the seventh point instead of averaging the first points over a shorter window.</p>\n<p><code>MOVING_AVG</code> works on an array. To smooth the rows of a collection as they are read, a window function does the same: <code>AVG(f.visitors) OVER (ORDER BY f.ts ROWS BETWEEN 2 PRECEDING AND CURRENT ROW)</code> for a count of points, a <code>RANGE</code> frame for a span of time. Use the function on a series you have already built (the output of a <code>COLLECT</code> per day, the points of a sensor), the window function on rows. See <a href=\"/docs/sdbql/window-functions\">Window functions</a>.</p>",
+ "notes_html": "<ul><li><code>MOVING_AVG(null, …)</code> is <code>null</code>. A first argument that is not an array fails with <code>MOVING_AVG: expects an array of numbers or of {t, v} objects</code>; text or booleans in it fail with <code>MOVING_AVG: series items must be numbers or {t, v} objects</code>.</li><li><code>window</code> is a whole number of at least 1 or an interval with a unit (<code>\"30m\"</code>, <code>\"7d\"</code>): <code>0</code> and <code>2.5</code> fail with <code>MOVING_AVG: the window must be a count &gt;= 1 or an interval like '7d'</code>. Months and years are refused.</li><li>An interval window leaves out the point exactly <code>window</code> before: with <code>\"2h\"</code> on hourly points, a window holds two points.</li><li>The averages are floats. The running sum is compensated, so a long series does not drift.</li><li><code>min_points</code> must be a whole number of at least 1.</li></ul>",
+ "examples": [
+  {
+   "title": "Average of the last three points",
+   "text_html": "<p>The fifth point is <code>null</code>: its window averages 90 and 150. The sixth averages 150 and 130.</p>",
+   "query": "RETURN MOVING_AVG([100, 120, 90, 150, null, 130], 3)",
+   "bind": [],
+   "result": "[100.0, 110.0, 103.33333333333333, 120.0, 120.0, 140.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Only full windows",
+   "text_html": "<p>With <code>min_points</code> at 3, a point whose window holds fewer than three values is <code>null</code>.</p>",
+   "query": "RETURN MOVING_AVG([100, 120, 90, 150, null, 130], 3, 3)",
+   "bind": [],
+   "result": "[null, null, 103.33333333333333, 120.0, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Lyon footfall over the last two hours",
+   "text_html": "<p>A window of time: each hour averages itself and the hour before. The 11:00 reading is missing, so 11:00 shows 10:00's count and 12:00 its own.</p>",
+   "query": "LET series = (\n  FOR f IN footfall\n    FILTER f.store == \"lyon\"\n    RETURN { t: DATE_TIMESTAMP(f.ts), v: f.visitors, hour: SUBSTRING(f.ts, 11, 5) }\n)\nFOR p IN MOVING_AVG(series, \"2h\")\n  RETURN { hour: p.hour, avg_2h: p.v }",
+   "bind": [],
+   "result": "[\n  {\"avg_2h\": 12.0, \"hour\": \"09:00\"},\n  {\"avg_2h\": 15.0, \"hour\": \"10:00\"},\n  {\"avg_2h\": 18.0, \"hour\": \"11:00\"},\n  {\"avg_2h\": 31.0, \"hour\": \"12:00\"},\n  {\"avg_2h\": 29.0, \"hour\": \"13:00\"},\n  {\"avg_2h\": 24.5, \"hour\": \"14:00\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "footfall"
+   ]
+  },
+  {
+   "title": "A window of zero points",
+   "text_html": "",
+   "query": "RETURN MOVING_AVG([1, 2, 3], 0)",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: MOVING_AVG: the window must be a count >= 1 or an interval like '7d'",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "EMA",
+   "href": "/docs/sdbql/functions/ema",
+   "summary": "Returns the exponential moving average of a series, which weighs recent values more than old ones.",
+   "summary_html": "Returns the exponential moving average of a series, which weighs recent values more than old ones."
+  },
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "CUMULATIVE_SUM",
+   "href": "/docs/sdbql/functions/cumulative_sum",
+   "summary": "Returns the running total of a series: at each point, the sum of every value up to it.",
+   "summary_html": "Returns the running total of a series: at each point, the sum of every value up to it."
+  },
+  {
+   "name": "PCT_CHANGE",
+   "href": "/docs/sdbql/functions/pct_change",
+   "summary": "Returns, for each point of a series, its change in percent from the point periods before.",
+   "summary_html": "Returns, for each point of a series, its change in percent from the point <code>periods</code> before."
+  },
+  {
+   "name": "FILL",
+   "href": "/docs/sdbql/functions/fill",
+   "summary": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant.",
+   "summary_html": "Replaces the missing values of a series with the previous value, the next one, a straight line between them, or a constant."
+  }
+ ],
+ "prev": {
+  "name": "MATCH_SEQ",
+  "href": "/docs/sdbql/functions/match_seq"
+ },
+ "next": {
+  "name": "PCT_CHANGE",
+  "href": "/docs/sdbql/functions/pct_change"
+ }
+}

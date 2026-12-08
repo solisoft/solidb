@@ -1,0 +1,93 @@
+name = "MEDIAN"
+category = "statistics"
+signature = "MEDIAN(values)"
+summary = "Returns the middle value of the numbers of an array or of the rows of a group."
+forms = ["function", "aggregate"]
+see_also = ["AVG", "PERCENTILE", "PERCENTILES", "APPROX_PERCENTILE", "MODE"]
+
+description = '''
+Sorts the numbers in `values` and returns the one in the middle. With an even count there is no middle value, and the result is the mean of the two around it: `MEDIAN([4, 1, 3, 2])` is `2.5`. The result is always a float.
+
+Only numbers count: `null`, text and booleans are skipped. With no number at all the result is `null`.
+
+Half of the values lie on each side of the median, so a few very large or very small values do not move it. That is why it describes a typical order, response time or salary better than [[AVG]] does.
+
+`MEDIAN` comes in two forms:
+
+- **Function**: `MEDIAN(array)`, on a literal, an array attribute or a subquery.
+- **Aggregate**: `COLLECT … AGGREGATE m = MEDIAN(o.total)`, the median over the rows of each group. See [[collect]].
+'''
+
+notes = '''
+- The function form takes an array and nothing else: `MEDIAN(null)` and `MEDIAN(5)` fail with `MEDIAN: not applicable to (…)`.
+- There is no window form: `MEDIAN(x) OVER (…)` fails with `Unknown window function: MEDIAN`.
+- `MEDIAN(x)` is `PERCENTILE(x, 50, "interpolation")`. The plain `PERCENTILE(x, 50)` picks one of the values instead of averaging two, so it differs on an even count.
+- The aggregate keeps every number of the group until the group is complete. A `MEDIAN`, a [[PERCENTILE]] and a [[PERCENTILES]] of the same expression in one `COLLECT` keep them once. When groups are very large and memory matters, `APPROX_PERCENTILE(x, 50)` answers within 1 % from a sketch of bounded size.
+- The median is found by selection, without sorting the whole array.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "The array to read. In the aggregate form, an expression evaluated on each row instead, such as `o.total`."
+
+[returns]
+type = "number | null"
+desc = "The median, as a float. `null` when `values` holds no number."
+
+[[examples]]
+title = "An odd and an even count"
+text = "With four values, the result is halfway between the second and the third."
+query = '''
+RETURN [MEDIAN([5, 1, 3]), MEDIAN([4, 1, 3, 2])]
+'''
+result = '''
+[3.0, 2.5]
+'''
+
+[[examples]]
+title = "Median and mean order value per store"
+text = "As an aggregate. In Paris one large order lifts the mean well above the median."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE median = MEDIAN(o.total), mean = AVG(o.total), orders = COUNT()
+  SORT store
+  RETURN { store, orders, median, mean: ROUND(mean, 2) }
+'''
+result = '''
+[
+  {"mean": 14.23, "median": 15.45, "orders": 4, "store": "berlin"},
+  {"mean": 23.15, "median": 23.15, "orders": 2, "store": "lyon"},
+  {"mean": 8.9, "median": 8.9, "orders": 1, "store": "madrid"},
+  {"mean": 21.4, "median": 16.5, "orders": 3, "store": "paris"}
+]
+'''
+
+[[examples]]
+title = "The median price of the catalogue"
+text = "As a function on a subquery."
+query = '''
+RETURN MEDIAN(FOR b IN books RETURN b.price)
+'''
+result = '''
+11.4
+'''
+
+[[examples]]
+title = "What is skipped, and nothing to read"
+text = "Text is not converted: `\"9\"` is skipped like `null`."
+query = '''
+RETURN [MEDIAN([1, null, "9", 3]), MEDIAN([]), MEDIAN(["a", "b"])]
+'''
+result = '''
+[2.0, null, null]
+'''
+
+[[examples]]
+title = "Not a window function"
+query = '''
+FOR o IN orders
+  RETURN { order: o._key, median: MEDIAN(o.total) OVER (PARTITION BY o.store) }
+'''
+error = "Query execution error: Unknown window function: MEDIAN"

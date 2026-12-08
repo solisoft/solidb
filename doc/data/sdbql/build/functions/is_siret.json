@@ -1,0 +1,114 @@
+{
+ "name": "IS_SIRET",
+ "slug": "is_siret",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment.",
+ "summary_html": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment.",
+ "signatures": [
+  {
+   "text": "IS_SIRET(value)",
+   "html": "<span class=\"sg-fn\">IS_SIRET</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "string | number",
+   "optional": false,
+   "default": null,
+   "desc_html": "The SIRET to test, with or without spaces."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when <code>value</code> holds fourteen digits that pass the check, <code>false</code> otherwise. Never <code>null</code>."
+ },
+ "description_html": "<p>Returns <code>true</code> when <code>value</code> holds exactly fourteen digits and they pass the <a class=\"ref\" href=\"/docs/sdbql/functions/luhn\"><code>LUHN</code></a> check. A SIRET is the nine digits of the company's SIREN followed by five digits that number one of its establishments (the NIC), the last being the check digit. Spaces are ignored, so <code>732 829 320 00074</code> is tested as it is usually written.</p>\n<p>One company is checked differently. La Poste (SIREN <code>356 000 000</code>) has more establishments than the Luhn rule leaves numbers for, so its SIRETs are valid when the sum of their fourteen digits is a multiple of 5. Its head office, <code>356 000 000 00048</code>, follows the ordinary rule.</p>\n<p>The check catches a mistyped digit and nothing else. The Sirene register is not consulted: a number that passes may name no establishment, or one that has closed.</p>",
+ "notes_html": "<ul><li><code>null</code>, a boolean, an array or an object gives <code>false</code>, never an error.</li><li>Only white space is removed. Dots, hyphens or a prefix give <code>false</code>. A nine-digit SIREN is not a SIRET.</li><li>The fourteen digits are checked together. The first nine are not checked as a SIREN on their own, and a made-up number can pass one test and fail the other: <code>73282932100015</code> is <code>true</code> here while <code>732829321</code> is not a SIREN. Test both, <code>IS_SIRET(s) AND IS_SIREN(LEFT(s, 9))</code>, when it matters.</li><li>For La Poste the sum rule replaces Luhn: <code>35600000012340</code> passes Luhn and is <code>false</code>.</li><li>A whole number is read as its digits. A SIRET that starts with a zero has fewer than fourteen digits once stored as a number and is then <code>false</code>: keep it as text.</li><li>Fourteen zeros pass.</li><li>It takes exactly one argument; otherwise the query fails with <code>IS_SIRET requires 1 argument(s)</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Check one SIRET",
+   "text_html": "",
+   "query": "RETURN IS_SIRET(\"732 829 320 00074\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Shops whose SIRET is wrong",
+   "text_html": "<p>The rows are written in the query; a collection works the same way. A SIREN alone is too short, and the missing one comes back too.</p>",
+   "query": "LET shops = [\n  { name: \"Lyon Bellecour\", siret: \"732 829 320 00074\" },\n  { name: \"Paris Marais\", siret: \"732 829 320 00075\" },\n  { name: \"Lille Centre\", siret: \"732 829 320\" },\n  { name: \"Nantes Graslin\", siret: null }\n]\nFOR s IN shops\n  FILTER NOT IS_SIRET(s.siret)\n  RETURN s",
+   "bind": [],
+   "result": "[\n  {\"name\": \"Paris Marais\", \"siret\": \"732 829 320 00075\"},\n  {\"name\": \"Lille Centre\", \"siret\": \"732 829 320\"},\n  {\"name\": \"Nantes Graslin\", \"siret\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "La Poste follows its own rule",
+   "text_html": "<p>The post office's SIRET does not pass Luhn; the sum of its digits, 45, is a multiple of 5. The head office passes Luhn.</p>",
+   "query": "RETURN {\n  post_office: IS_SIRET(\"356 000 000 49837\"),\n  post_office_luhn: LUHN(\"356 000 000 49837\"),\n  head_office: IS_SIRET(\"356 000 000 00048\"),\n  wrong_digit: IS_SIRET(\"356 000 000 49838\")\n}",
+   "bind": [],
+   "result": "{\n  \"head_office\": true,\n  \"post_office\": true,\n  \"post_office_luhn\": false,\n  \"wrong_digit\": false\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The company behind an establishment",
+   "text_html": "<p>The first nine digits are the SIREN. Checking it as well catches numbers that pass as a whole by chance.</p>",
+   "query": "FOR siret IN [\"732 829 320 00074\", \"732 829 321 00015\"]\n  LET digits = SUBSTITUTE(siret, \" \", \"\")\n  RETURN {\n    siret,\n    siret_ok: IS_SIRET(digits),\n    siren: LEFT(digits, 9),\n    siren_ok: IS_SIREN(LEFT(digits, 9))\n  }",
+   "bind": [],
+   "result": "[\n  {\n    \"siren\": \"732829320\",\n    \"siren_ok\": true,\n    \"siret\": \"732 829 320 00074\",\n    \"siret_ok\": true\n  },\n  {\n    \"siren\": \"732829321\",\n    \"siren_ok\": false,\n    \"siret\": \"732 829 321 00015\",\n    \"siret_ok\": true\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_SIREN",
+   "href": "/docs/sdbql/functions/is_siren",
+   "summary": "Tells whether a value is a well-formed SIREN, the nine-digit number of a French company.",
+   "summary_html": "Tells whether a value is a well-formed SIREN, the nine-digit number of a French company."
+  },
+  {
+   "name": "LUHN",
+   "href": "/docs/sdbql/functions/luhn",
+   "summary": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers.",
+   "summary_html": "Tells whether a string of digits passes the Luhn check used by card numbers, IMEIs and many identifiers."
+  },
+  {
+   "name": "IS_IBAN",
+   "href": "/docs/sdbql/functions/is_iban",
+   "summary": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum.",
+   "summary_html": "Tells whether a value is a well-formed IBAN: known country, right length, and a correct checksum."
+  },
+  {
+   "name": "SUBSTITUTE",
+   "href": "/docs/sdbql/functions/substitute",
+   "summary": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements.",
+   "summary_html": "Replaces one or several texts in a single pass, with an optional limit on the number of replacements."
+  }
+ ],
+ "prev": {
+  "name": "IS_SIREN",
+  "href": "/docs/sdbql/functions/is_siren"
+ },
+ "next": {
+  "name": "IS_URL",
+  "href": "/docs/sdbql/functions/is_url"
+ }
+}

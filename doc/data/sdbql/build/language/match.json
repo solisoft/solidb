@@ -1,0 +1,60 @@
+{
+ "slug": "match",
+ "title": "MATCH",
+ "summary": "Writes a traversal as a Cypher-style pattern: a start vertex, an edge collection, a depth and a direction.",
+ "summary_html": "Writes a traversal as a Cypher-style pattern: a start vertex, an edge collection, a depth and a direction.",
+ "group": "Graphs",
+ "order": 62,
+ "syntax": "MATCH (alias:collection {_key: key})-[:edges*min..max]->(vertex)",
+ "html": "<p><code>MATCH</code> is another way to write a <a href=\"/docs/sdbql/traversals\">traversal</a>. The pattern names a start vertex by its collection and key, an edge collection to follow, and a variable for the vertices reached.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {_key: \"ada\"})-[:follows]-&gt;(b)\n  SORT b.name\n  RETURN b.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"Ben Okafor\", \"Chloé Lefèvre\"]</code></pre></div>\n<p>These are the customers Ada follows, as <code>FOR b IN OUTBOUND \"customers/ada\" follows</code> returns them. The pattern is a small subset of Cypher: one start vertex, one edge, one direction. The rest of this page says exactly what is read.</p>\n<h2 id=\"pattern\">What the pattern is made of</h2>\n<table><thead><tr><th>Part</th><th>Read as</th><th>Rules</th></tr></thead><tbody><tr><td><code>(a:customers {_key: \"ada\"})</code></td><td>the start vertex, <code>customers/ada</code></td><td>The collection and <code>_key</code> are required. The alias <code>a</code> may be left out.</td></tr><tr><td><code>-[:follows]-&gt;</code></td><td>the edge collection, followed outbound</td><td>A colon, then the name of an edge collection or of a named graph. No alias before the colon.</td></tr><tr><td><code>*2</code>, <code>*1..3</code></td><td>the depth, after the edge collection</td><td>Whole numbers. Without it, or with <code>*</code> alone, the depth is 1.</td></tr><tr><td><code>&lt;-[:follows]-</code></td><td>the same edges, followed inbound</td><td>The arrow head is written on the left, before the dash.</td></tr><tr><td><code>(b)</code></td><td>the variable bound to each vertex reached</td><td>A bare name: no collection, no properties.</td></tr></tbody></table>\n<p>The key is an expression: a text, a <a href=\"/docs/sdbql/bind-variables\">bind variable</a>, or a field of a variable bound earlier in the query.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {_key: @key})-[:follows*1..2]-&gt;(b)\n  RETURN b.name</code></pre><div class=\"ex-bind\"><span class=\"ex-bind-label\">Bind variables</span><code>@key = \"ada\"</code></div><pre class=\"ex-r\"><code class=\"language-json\">[\"Ben Okafor\", \"Chloé Lefèvre\", \"Emma Schmidt\", \"Farid Haddad\"]</code></pre></div>\n<h2 id=\"depth\">Depth</h2>\n<p><code>*1..2</code> above walks one and two edges; <code>*2</code> walks exactly two. As in a traversal, depth 0 is the start vertex itself:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {_key: \"ada\"})-[:follows*0..1]-&gt;(b)\n  RETURN b.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"Ada Morel\", \"Ben Okafor\", \"Chloé Lefèvre\"]</code></pre></div>\n<h2 id=\"direction\">Direction</h2>\n<p>The arrow on the right is outbound. The arrow on the left is inbound, and gives Ada's followers:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {_key: \"ada\"})&lt;-[:follows]-(b)\n  SORT b.name\n  RETURN b.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"Chloé Lefèvre\", \"Emma Schmidt\"]</code></pre></div>\n<p>There is no pattern for <code>ANY</code>. A pattern without an arrow is not read as \"either way\": it is outbound.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {_key: \"ada\"})-[:follows]-(b)\n  SORT b.name\n  RETURN b.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"Ben Okafor\", \"Chloé Lefèvre\"]</code></pre></div>\n<h2 id=\"traversal\">What it compiles to</h2>\n<p>The parser turns the pattern into the traversal <code>FOR b, _e, _p IN min..max OUTBOUND \"collection/key\" edges</code>, with the default options: breadth-first, each vertex once. The edge and the path are bound too, under the fixed names <code>_e</code> and <code>_p</code>:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {_key: \"ada\"})-[:follows*1..2]-&gt;(b)\n  RETURN { name: b.name, since: _e.since, path: _p.vertices[*]._key }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"name\": \"Ben Okafor\", \"path\": [\"ada\", \"ben\"], \"since\": 2023},\n  {\"name\": \"Chloé Lefèvre\", \"path\": [\"ada\", \"chloe\"], \"since\": 2023},\n  {\"name\": \"Emma Schmidt\", \"path\": [\"ada\", \"ben\", \"emma\"], \"since\": 2024},\n  {\"name\": \"Farid Haddad\", \"path\": [\"ada\", \"chloe\", \"farid\"], \"since\": 2024}\n]</code></pre></div>\n<p>Everything <a href=\"/docs/sdbql/traversals\">Graph traversals</a> says about depth, cycles and cost holds for <code>MATCH</code>.</p>\n<h2 id=\"clauses\">After the pattern</h2>\n<p><code>MATCH</code> takes the place of a <code>FOR</code>. The clauses that follow are SDBQL's, not Cypher's: <a href=\"/docs/sdbql/filter\">FILTER</a>, <a href=\"/docs/sdbql/sort\">SORT</a>, <a href=\"/docs/sdbql/limit\">LIMIT</a>, <a href=\"/docs/sdbql/collect\">COLLECT</a>, <a href=\"/docs/sdbql/return\">RETURN</a>.</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {_key: \"ada\"})-[:follows*1..3]-&gt;(b)\n  FILTER b.tier != \"gold\"\n  SORT b.name\n  LIMIT 2\n  RETURN b.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"Ben Okafor\", \"Dmitri Petrov\"]</code></pre></div>\n<p>There is no <code>WHERE</code>:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {_key: \"ada\"})-[:follows]-&gt;(b)\n  WHERE b.tier == \"gold\"\n  RETURN b.name</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Unexpected token: Identifier(\"WHERE\"). Expected FOR, LET, FILTER, QUALIFY, RETURN, INSERT, UPDATE, or REMOVE</code></pre></div>\n<h2 id=\"several\">One pattern per MATCH</h2>\n<p>A pattern has one edge. A chain <code>(a)-[…]-&gt;(b)-[…]-&gt;(c)</code> and a list of patterns separated by commas are parse errors. For a longer way, raise the depth, or write a second <code>MATCH</code> that starts from what the first one found:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {_key: \"ada\"})-[:follows]-&gt;(b)\nMATCH (:customers {_key: b._key})-[:follows]-&gt;(c)\n  RETURN { via: b.name, reached: c.name }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"reached\": \"Emma Schmidt\", \"via\": \"Ben Okafor\"},\n  {\"reached\": \"Ada Morel\", \"via\": \"Chloé Lefèvre\"},\n  {\"reached\": \"Farid Haddad\", \"via\": \"Chloé Lefèvre\"}\n]</code></pre></div>\n<p>The same way, a <code>MATCH</code> after a <code>FOR</code> runs once per row:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">FOR c IN customers\n  FILTER c.tier == \"gold\"\n  MATCH (:customers {_key: c._key})-[:follows]-&gt;(b)\n  SORT c.name, b.name\n  RETURN { customer: c.name, follows: b.name }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"customer\": \"Ada Morel\", \"follows\": \"Ben Okafor\"},\n  {\"customer\": \"Ada Morel\", \"follows\": \"Chloé Lefèvre\"},\n  {\"customer\": \"Chloé Lefèvre\", \"follows\": \"Ada Morel\"},\n  {\"customer\": \"Chloé Lefèvre\", \"follows\": \"Farid Haddad\"}\n]</code></pre></div>\n<h2 id=\"alias\">The start alias is not a variable</h2>\n<p>The alias of the start vertex is read and dropped. Using it fails the query:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {_key: \"ada\"})-[:follows]-&gt;(b)\n  RETURN { from: a.name, to: b.name }</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">Query execution error: Variable 'a' not found</code></pre></div>\n<p>Bind the start document yourself, before the pattern:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">LET a = DOCUMENT(\"customers/ada\")\nMATCH (:customers {_key: a._key})-[:follows]-&gt;(b)\n  SORT b.name\n  RETURN { from: a.name, to: b.name }</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\n  {\"from\": \"Ada Morel\", \"to\": \"Ben Okafor\"},\n  {\"from\": \"Ada Morel\", \"to\": \"Chloé Lefèvre\"}\n]</code></pre></div>\n<h2 id=\"key-only\">Only <code>_key</code> is read from the start vertex</h2>\n<p>The braces look like a Cypher property map, but the pattern does not search the collection: it takes <code>_key</code> and builds the id of the start vertex. Any other property is ignored. Ada is not a silver customer, and this still starts from her:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {_key: \"ada\", tier: \"silver\"})-[:follows]-&gt;(b)\n  SORT b.name\n  RETURN b.name</code></pre><pre class=\"ex-r\"><code class=\"language-json\">[\"Ben Okafor\", \"Chloé Lefèvre\"]</code></pre></div>\n<p>Without <code>_key</code> there is nothing to start from:</p>\n<div class=\"ex-io\"><pre class=\"ex-q\"><code class=\"language-sdbql\">MATCH (a:customers {name: \"Ada Morel\"})-[:follows]-&gt;(b)\n  RETURN b.name</code></pre><pre class=\"ex-r is-error\"><code class=\"language-json\">MATCH start node requires {_key: ...}</code></pre></div>\n<p>To start from the customers that match a condition, find them with a <code>FOR</code> and a <code>FILTER</code>, then write the <code>MATCH</code>, as in the gold customers example above.</p>\n<h2 id=\"or-for\">When to write FOR … OUTBOUND instead</h2>\n<p><code>MATCH</code> reads well for the plain case: from one known document, along one edge collection. Write the <a href=\"/docs/sdbql/traversals\">traversal</a> itself when you need:</p>\n<ul><li><code>ANY</code>, or a start vertex given as a document or as an id rather than as a collection and a key;</li><li><code>PRUNE</code> or <code>OPTIONS</code>: <code>MATCH</code> accepts neither;</li><li>your own names for the edge and the path;</li><li>a traversal inside a <a href=\"/docs/sdbql/subqueries\">subquery</a>: <code>(MATCH … RETURN …)</code> in parentheses is a parse error;</li><li>the fastest walk: <code>MATCH</code> always builds the path <code>_p</code>, which a <code>FOR</code> that names no path variable does not.</li></ul>\n<p>For the way between two given vertices, see <a href=\"/docs/sdbql/shortest-path\">Shortest paths</a>.</p>",
+ "headings": [
+  {
+   "id": "pattern",
+   "title": "What the pattern is made of",
+   "level": 2
+  },
+  {
+   "id": "depth",
+   "title": "Depth",
+   "level": 2
+  },
+  {
+   "id": "direction",
+   "title": "Direction",
+   "level": 2
+  },
+  {
+   "id": "traversal",
+   "title": "What it compiles to",
+   "level": 2
+  },
+  {
+   "id": "clauses",
+   "title": "After the pattern",
+   "level": 2
+  },
+  {
+   "id": "several",
+   "title": "One pattern per MATCH",
+   "level": 2
+  },
+  {
+   "id": "alias",
+   "title": "The start alias is not a variable",
+   "level": 2
+  },
+  {
+   "id": "key-only",
+   "title": "Only _key is read from the start vertex",
+   "level": 2
+  },
+  {
+   "id": "or-for",
+   "title": "When to write FOR … OUTBOUND instead",
+   "level": 2
+  }
+ ],
+ "uses": [
+  "customers"
+ ]
+}

@@ -1,0 +1,121 @@
+{
+ "name": "DOUBLE_METAPHONE",
+ "slug": "double_metaphone",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns an array of two phonetic codes for a word, a primary and a secondary one.",
+ "summary_html": "Returns an array of two phonetic codes for a word, a primary and a secondary one.",
+ "signatures": [
+  {
+   "text": "DOUBLE_METAPHONE(text)",
+   "html": "<span class=\"sg-fn\">DOUBLE_METAPHONE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The word to encode, read as a single word."
+  }
+ ],
+ "returns": {
+  "type": "array | null",
+  "desc_html": "An array of two strings, <code>[primary, secondary]</code>, the second equal to the first. <code>null</code> when <code>text</code> is not a string."
+ },
+ "description_html": "<p>Returns <code>[primary, secondary]</code>, two codes for the sound of <code>text</code>. In SoliDB 3.4.0 both hold the <a class=\"ref\" href=\"/docs/sdbql/functions/metaphone\"><code>METAPHONE</code></a> code of the word: the secondary code is always equal to the primary one. Names that the Double Metaphone algorithm gives a second pronunciation, such as <code>Schmidt</code> or <code>Jose</code>, get the same code twice here.</p>\n<p>The function gives queries the shape Double Metaphone has elsewhere: compare the primary codes with <code>DOUBLE_METAPHONE(a)[0] == DOUBLE_METAPHONE(b)[0]</code>, or ask whether a code is <code>IN</code> the array. The matches are those of <a class=\"ref\" href=\"/docs/sdbql/functions/metaphone\"><code>METAPHONE</code></a>, which returns the code as a plain string and is the simpler call.</p>\n<p>The rules are those of <a class=\"ref\" href=\"/docs/sdbql/functions/metaphone\"><code>METAPHONE</code></a>: English spelling, letters <code>a</code> to <code>z</code> only, the whole text as one word, six letters at most.</p>",
+ "notes_html": "<ul><li><code>text</code> that is <code>null</code> or not a string gives <code>null</code>, not an array. So does a call with no argument.</li><li>Text without a letter from <code>a</code> to <code>z</code> gives <code>[\"\", \"\"]</code>.</li><li>Accented letters are dropped: run <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> first.</li><li>Case does not count.</li></ul>",
+ "examples": [
+  {
+   "title": "The two codes of a name",
+   "text_html": "",
+   "query": "RETURN DOUBLE_METAPHONE(\"Smith\")",
+   "bind": [],
+   "result": "[\"SM0\", \"SM0\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The secondary code repeats the primary one",
+   "text_html": "<p>Three names with two pronunciations each. Both entries are the <a class=\"ref\" href=\"/docs/sdbql/functions/metaphone\"><code>METAPHONE</code></a> code.</p>",
+   "query": "FOR name IN [\"Schmidt\", \"Jose\", \"Michael\"]\n  RETURN { name, codes: DOUBLE_METAPHONE(name), metaphone: METAPHONE(name) }",
+   "bind": [],
+   "result": "[\n  {\"codes\": [\"SXMTT\", \"SXMTT\"], \"metaphone\": \"SXMTT\", \"name\": \"Schmidt\"},\n  {\"codes\": [\"JS\", \"JS\"], \"metaphone\": \"JS\", \"name\": \"Jose\"},\n  {\"codes\": [\"MXL\", \"MXL\"], \"metaphone\": \"MXL\", \"name\": \"Michael\"}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Find a customer by the primary code of a last name",
+   "text_html": "",
+   "query": "FOR c IN customers\n  LET last_name = LAST(SPLIT(c.name, \" \"))\n  FILTER DOUBLE_METAPHONE(last_name)[0] == DOUBLE_METAPHONE(@heard)[0]\n  RETURN c.name",
+   "bind": [
+    {
+     "name": "heard",
+     "value": "\"Petroff\""
+    }
+   ],
+   "result": "[\"Dmitri Petrov\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "What is not text, and text without letters",
+   "text_html": "<p><code>null</code> and a number give <code>null</code>, so <code>[0]</code> on the result is <code>null</code> too. A string without letters gives two empty codes.</p>",
+   "query": "RETURN [DOUBLE_METAPHONE(null), DOUBLE_METAPHONE(42), DOUBLE_METAPHONE(\"42\")]",
+   "bind": [],
+   "result": "[null, null, [\"\", \"\"]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "METAPHONE",
+   "href": "/docs/sdbql/functions/metaphone",
+   "summary": "Returns the Metaphone code of a word: its consonant sounds, as English spelling pronounces them.",
+   "summary_html": "Returns the Metaphone code of a word: its consonant sounds, as English spelling pronounces them."
+  },
+  {
+   "name": "SOUNDEX",
+   "href": "/docs/sdbql/functions/soundex",
+   "summary": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English.",
+   "summary_html": "Returns the Soundex code of a name: its first letter and three digits, shared by names that sound alike in English."
+  },
+  {
+   "name": "NYSIIS",
+   "href": "/docs/sdbql/functions/nysiis",
+   "summary": "Returns the NYSIIS code of a name: a phonetic spelling in capital letters, as long as the name needs.",
+   "summary_html": "Returns the NYSIIS code of a name: a phonetic spelling in capital letters, as long as the name needs."
+  },
+  {
+   "name": "COLOGNE",
+   "href": "/docs/sdbql/functions/cologne",
+   "summary": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German.",
+   "summary_html": "Returns the Cologne phonetic code of a name: a string of digits shared by names that sound alike in German."
+  }
+ ],
+ "prev": {
+  "name": "COLOGNE",
+  "href": "/docs/sdbql/functions/cologne"
+ },
+ "next": {
+  "name": "FUZZY_MATCH",
+  "href": "/docs/sdbql/functions/fuzzy_match"
+ }
+}

@@ -1,0 +1,91 @@
+name = "MAX_IF"
+category = "aggregate"
+signature = "MAX_IF(value, condition)"
+summary = "Returns the largest `value` among the rows of a group where a condition is truthy."
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["MAX", "MIN_IF", "ARG_MAX", "SUM_IF"]
+
+description = '''
+In `COLLECT … AGGREGATE high = MAX_IF(value, condition)`, returns the largest `value` among the rows of the group whose `condition` is truthy, as [[MAX]] would over those rows alone. `null` values are skipped; the result is `null` when no row passes or every value that passes is `null`.
+
+Values are compared in the type order of [[sort]]: numbers with numbers, ISO 8601 dates as text in date order, and across kinds a text is larger than a number and an array larger than a text.
+
+Use it for "the latest paid order", "the largest refund" next to other figures of the group, in one `COLLECT`. To get another field of that row, use [[ARG_MAX]]. See [[collect]].
+'''
+
+notes = '''
+- `MAX_IF` exists only in `COLLECT … AGGREGATE`: as a function it fails with `Unknown function: MAX_IF`, and there is no window form.
+- It takes exactly two arguments, both read on every row: one alone is refused with `The aggregate MAX_IF takes two arguments`.
+- The value is returned as it is stored, not converted.
+- `MAX(condition ? value : null)` gives the same result. PostgreSQL writes it `MAX(value) FILTER (WHERE condition)`.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "What to compare, read on each row. `null` is skipped."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Read on the same row. The row is considered when it is truthy."
+
+[returns]
+type = "any"
+desc = "The largest value that passes, as stored. `null` when there is none."
+
+[[examples]]
+title = "Latest paid order and largest paid amount, per store"
+text = "Madrid's only order is pending: both are `null`."
+query = '''
+FOR o IN orders
+  COLLECT store = o.store
+  AGGREGATE last_paid = MAX_IF(o.placed_at, o.status == "paid"),
+            largest_paid = MAX_IF(o.total, o.status == "paid")
+  SORT store
+  RETURN { store, last_paid, largest_paid }
+'''
+result = '''
+[
+  {
+    "largest_paid": 25.8,
+    "last_paid": "2024-12-06T13:20:00Z",
+    "store": "berlin"
+  },
+  {
+    "largest_paid": 32.3,
+    "last_paid": "2024-11-04T10:12:00Z",
+    "store": "lyon"
+  },
+  {"largest_paid": null, "last_paid": null, "store": "madrid"},
+  {
+    "largest_paid": 47.6,
+    "last_paid": "2024-12-06T11:45:00Z",
+    "store": "paris"
+  }
+]
+'''
+
+[[examples]]
+title = "Values of different kinds"
+text = "An array sorts after a text, a text after a number."
+query = '''
+FOR r IN [{ x: "b" }, { x: 2 }, { x: [1] }, { x: null }, { x: { a: 1 }, skip: true }]
+  COLLECT AGGREGATE high = MAX_IF(r.x, !r.skip)
+  RETURN high
+'''
+result = '''
+[
+  [1]
+]
+'''
+
+[[examples]]
+title = "Two arguments, always"
+query = '''
+FOR o IN orders
+  COLLECT AGGREGATE high = MAX_IF(o.total)
+  RETURN high
+'''
+error = "The aggregate MAX_IF takes two arguments"

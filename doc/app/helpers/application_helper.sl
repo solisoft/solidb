@@ -39,7 +39,11 @@ def doc_group_active(item, current)
     subs.each do |sub|
         found = true if sub["slug"] == current
     end
-    return found
+    return true if found
+
+    # A function's or a category's page (current is "sdbql/functions") and
+    # every other page under a group's address belong to the group.
+    return current.starts_with(item["slug"] + "/")
 end
 
 # Truncate text to a maximum length with ellipsis

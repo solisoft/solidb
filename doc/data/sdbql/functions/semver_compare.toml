@@ -1,0 +1,118 @@
+name = "SEMVER_COMPARE"
+category = "validation"
+signature = "SEMVER_COMPARE(a, b)"
+summary = "Compares two semantic versions and returns -1, 0 or 1."
+since = "3.3.0"
+see_also = ["SEMVER_SATISFIES", "REDUCE", "PAD_LEFT"]
+
+description = '''
+Returns `-1` when version `a` comes before `b`, `0` when they have the same precedence and `1` when `a` comes after `b`, by the rules of Semantic Versioning 2.0.0. The parts are compared as numbers, so `1.10.0` is after `1.9.0`; compared as text it would come before.
+
+A version is `MAJOR.MINOR.PATCH`, optionally followed by a pre-release (`-rc.1`) and by build metadata (`+build.5`). A pre-release comes before its release: `1.0.0-rc.1` is lower than `1.0.0`. Its identifiers are compared one by one, numbers as numbers (`beta.2` before `beta.11`) and before words, words in ASCII order. Build metadata is ignored. A leading `v` or `=` and spaces around the text are accepted.
+
+When either argument is not a full version, the result is `null`. To test a version against a range such as `^1.2.0`, use [[SEMVER_SATISFIES]].
+'''
+
+notes = '''
+- `null`, a number, or text that is not a full version gives `null`, never an error. `"1.0"` is not a full version; neither is `"01.2.3"` (a leading zero), `"1.2.3.4"` or `"1.2.3-"`.
+- A `null` is lower than every number, so `SEMVER_COMPARE(d.version, "2.5.0") < 0` is `true` for a document whose version cannot be read. Write `== -1` to keep only real versions that come before.
+- Words in a pre-release are compared with their case: `1.0.0-Beta` comes before `1.0.0-beta`.
+- It compares two values and is not a sort key: `SORT d.version` sorts as text. To find the highest version of an array, fold it with [[REDUCE]].
+- It takes exactly two arguments; otherwise the query fails with `SEMVER_COMPARE requires 2 versions`.
+'''
+
+[[params]]
+name = "a"
+type = "string"
+desc = "A version, such as `\"1.4.2\"`, `\"v2.0.0-rc.1\"` or `\"1.0.0+build.5\"`."
+
+[[params]]
+name = "b"
+type = "string"
+desc = "The version to compare it with."
+
+[returns]
+type = "number | null"
+desc = "`-1`, `0` or `1`. `null` when `a` or `b` is not a full semantic version."
+
+[[examples]]
+title = "Numbers, not text"
+text = "Text order puts `\"1.10.0\"` before `\"1.9.0\"`, because `1` sorts before `9`."
+query = '''
+RETURN { semver: SEMVER_COMPARE("1.10.0", "1.9.0"), as_text: "1.10.0" > "1.9.0" }
+'''
+result = '''
+{"as_text": false, "semver": 1}
+'''
+
+[[examples]]
+title = "Devices running an app older than 2.5.0"
+text = "The rows are written in the query; a collection works the same way. A beta of 2.5.0 comes before 2.5.0. The device whose version is `dev` compares as `null` and is left out by `== -1`; `< 0` would have returned it."
+query = '''
+LET devices = [
+  { id: "kiosk-lyon", app: "2.4.1" },
+  { id: "kiosk-paris", app: "2.10.0" },
+  { id: "till-madrid", app: "2.5.0-beta.2" },
+  { id: "till-test", app: "dev" }
+]
+FOR d IN devices
+  FILTER SEMVER_COMPARE(d.app, "2.5.0") == -1
+  RETURN d
+'''
+result = '''
+[
+  {"app": "2.4.1", "id": "kiosk-lyon"},
+  {"app": "2.5.0-beta.2", "id": "till-madrid"}
+]
+'''
+
+[[examples]]
+title = "Pre-releases and build metadata"
+query = '''
+RETURN {
+  rc_before_release: SEMVER_COMPARE("1.0.0-rc.1", "1.0.0"),
+  beta_2_before_beta_11: SEMVER_COMPARE("1.0.0-beta.2", "1.0.0-beta.11"),
+  build_is_ignored: SEMVER_COMPARE("1.0.0+build.5", "1.0.0"),
+  v_prefix: SEMVER_COMPARE("v1.2.3", "1.2.3")
+}
+'''
+result = '''
+{
+  "beta_2_before_beta_11": -1,
+  "build_is_ignored": 0,
+  "rc_before_release": -1,
+  "v_prefix": 0
+}
+'''
+
+[[examples]]
+title = "The highest version of a list"
+text = "`MAX` and `SORT` would compare the versions as text. [[REDUCE]] keeps the higher of each pair."
+query = '''
+LET versions = ["1.10.0", "1.9.0", "2.0.0-rc.1", "2.0.0", "1.9.0-beta"]
+RETURN REDUCE(versions, (best, v) -> SEMVER_COMPARE(v, best) == 1 ? v : best, "0.0.0")
+'''
+result = '''
+"2.0.0"
+'''
+
+[[examples]]
+title = "Not a full version"
+query = '''
+RETURN {
+  two_parts: SEMVER_COMPARE("1.0", "1.0.0"),
+  leading_zero: SEMVER_COMPARE("01.2.3", "1.2.3"),
+  four_parts: SEMVER_COMPARE("1.2.3.4", "1.2.3"),
+  a_number: SEMVER_COMPARE(1, "1.0.0"),
+  missing: SEMVER_COMPARE(null, "1.0.0")
+}
+'''
+result = '''
+{
+  "a_number": null,
+  "four_parts": null,
+  "leading_zero": null,
+  "missing": null,
+  "two_parts": null
+}
+'''

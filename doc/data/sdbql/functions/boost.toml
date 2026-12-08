@@ -1,0 +1,83 @@
+name = "BOOST"
+category = "search"
+signature = "BOOST(value, factor)"
+summary = "Turns a condition or a score into a weighted number, to add up several criteria in a SEARCH clause."
+since = "1.0.0"
+see_also = ["SEARCH_SCORE", "PHRASE", "BM25"]
+
+description = '''
+Returns `value × factor`, where `true` counts as 1 and `false` as 0. It gives each criterion of a [[search]] clause its weight: the sum of several `BOOST` terms is the row's score, a row with a sum of zero is dropped, and [[SEARCH_SCORE]] reads the sum back to sort the best rows first.
+
+`BOOST` is plain arithmetic and works in any expression; it has no link to an index. `BOOST(PHRASE(t, "x"), 2)` is `PHRASE(t, "x") ? 2 : 0`.
+'''
+
+notes = '''
+- A `value` that is neither a boolean nor a number (`null`, text, an array) counts as `0`.
+- A `factor` that is not a number counts as `1`.
+- The result is always a float: `BOOST(true, 2)` is `2.0`.
+- A negative `factor` makes a criterion count against a row; a row whose total is zero or less is dropped by [[search]].
+- Not exactly two arguments fail with `BOOST requires 2 argument(s)`.
+'''
+
+[[params]]
+name = "value"
+type = "boolean | number"
+desc = "A condition, or a score such as one from [[BM25]]."
+
+[[params]]
+name = "factor"
+type = "number"
+desc = "The weight to multiply by."
+
+[returns]
+type = "number"
+desc = "`value × factor`, with `true` as 1 and anything else that is not a number as 0."
+
+[[examples]]
+title = "Weigh a condition"
+query = '''
+RETURN [BOOST(true, 2), BOOST(false, 2), BOOST(1.5, 2)]
+'''
+result = '''
+[2.0, 0.0, 3.0]
+'''
+
+[[examples]]
+title = "Rank books by several criteria"
+text = "A description that says *empire* is worth 2, a book published since 2000 is worth 1. The books that meet neither are dropped."
+query = '''
+FOR b IN books
+  SEARCH BOOST(PHRASE(b.description, "empire"), 2) + BOOST(b.year >= 2000, 1)
+  SORT SEARCH_SCORE() DESC, b.title
+  RETURN { title: b.title, year: b.year, score: SEARCH_SCORE() }
+'''
+result = '''
+[
+  {"score": 3.0, "title": "SPQR", "year": 2015},
+  {"score": 2.0, "title": "Foundation", "year": 1951},
+  {"score": 1.0, "title": "Sapiens", "year": 2011}
+]
+'''
+
+[[examples]]
+title = "Weigh a relevance score"
+text = "The title counts three times as much as the description."
+query = '''
+FOR b IN books
+  SEARCH BOOST(BM25(b.title, "gene"), 3) + BM25(b.description, "gene")
+  RETURN { title: b.title, score: ROUND(SEARCH_SCORE(), 3) }
+'''
+result = '''
+[
+  {"score": 5.959, "title": "The Selfish Gene"}
+]
+'''
+
+[[examples]]
+title = "Values that are not numbers"
+query = '''
+RETURN [BOOST(null, 3), BOOST("yes", 3), BOOST(2, "x")]
+'''
+result = '''
+[0.0, 0.0, 2.0]
+'''

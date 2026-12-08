@@ -1,0 +1,144 @@
+{
+ "name": "QUERY_STRING",
+ "slug": "query_string",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "1.3.0",
+ "summary": "Builds a URL query string from an object, or parses a query string into an object.",
+ "summary_html": "Builds a URL query string from an object, or parses a query string into an object.",
+ "signatures": [
+  {
+   "text": "QUERY_STRING(object)",
+   "html": "<span class=\"sg-fn\">QUERY_STRING</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">)</span>"
+  },
+  {
+   "text": "QUERY_STRING(text)",
+   "html": "<span class=\"sg-fn\">QUERY_STRING</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "The parameters to encode. Values may be text, numbers, booleans, <code>null</code>, arrays or objects."
+  },
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A query string to parse, with or without its leading <code>?</code>."
+  }
+ ],
+ "returns": {
+  "type": "string | object | null",
+  "desc_html": "The query string when given an object, the object when given text. <code>null</code> when the argument is <code>null</code>."
+ },
+ "description_html": "<p>The direction depends on the argument. Given an object, it returns the pairs as <code>key=value</code> joined by <code>&amp;</code>, encoded the way an HTML form sends them: a space becomes <code>+</code>, and every other character that is not a letter, a digit or one of <code>* - . _</code> is percent-encoded as UTF-8. Given text, it does the reverse and returns an object.</p>\n<p>When building, the keys come out in alphabetical order. An array repeats its key once per member (<code>tag=new&amp;tag=sale</code>), a <code>null</code> value is left out, numbers and booleans are written as they print, and a nested object is sent as its JSON text. The result has no leading <code>?</code>: add it when you join it to a path.</p>\n<p>When parsing, one leading <code>?</code> is dropped, <code>+</code> and <code>%XX</code> are decoded, and a key that appears several times holds an array of its values in order. Every value comes back as text. The text must be the query alone: for a whole URL, read <code>PARSE_URL(url).params</code>, which gives the same object.</p>",
+ "notes_html": "<ul><li><code>null</code> gives <code>null</code>. A number, a boolean or an array fails the query with <code>QUERY_STRING: argument must be an object (to encode) or a string (to parse)</code>.</li><li>A round trip does not give the object back: numbers and booleans return as text, <code>null</code> values are gone, and an array of one member returns as a plain value.</li><li>An empty object gives <code>\"\"</code>, and so does an object whose values are all <code>null</code> or empty arrays. An empty string or <code>\"?\"</code> gives <code>{}</code>.</li><li>When parsing, a key without <code>=</code> holds <code>\"\"</code>. Only <code>&amp;</code> separates pairs, not <code>;</code>. A <code>#fragment</code> is not removed and stays in the last value.</li><li>A <code>%</code> that is not followed by two hexadecimal digits is kept as written. Bytes that are not valid UTF-8 come back as the replacement character.</li><li>Passing a whole URL as text does not fail: everything up to the first <code>=</code> becomes one key.</li></ul>",
+ "examples": [
+  {
+   "title": "Build a query string",
+   "text_html": "<p>Keys are written in alphabetical order, whatever their order in the object.</p>",
+   "query": "RETURN QUERY_STRING({ q: \"science fiction\", page: 2, in_stock: true })",
+   "bind": [],
+   "result": "\"in_stock=true&page=2&q=science+fiction\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A personal link for each gold customer",
+   "text_html": "<p>Accents and spaces in the stored names are encoded.</p>",
+   "query": "FOR c IN customers\n  FILTER c.tier == \"gold\"\n  SORT c._key\n  RETURN CONCAT(\"https://shop.example/welcome?\", QUERY_STRING({ name: c.name, city: c.city }))",
+   "bind": [],
+   "result": "[\n  \"https://shop.example/welcome?city=Lyon&name=Ada+Morel\",\n  \"https://shop.example/welcome?city=Paris&name=Chlo%C3%A9+Lef%C3%A8vre\"\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Parse what a browser sent",
+   "text_html": "<p>The repeated <code>tag</code> becomes an array. <code>page</code> is text, not a number.</p>",
+   "query": "RETURN QUERY_STRING(\"?q=science+fiction&tag=classic&tag=desert&page=2\")",
+   "bind": [],
+   "result": "{\"page\": \"2\", \"q\": \"science fiction\", \"tag\": [\"classic\", \"desert\"]}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Arrays, null, nested objects, and the way back",
+   "text_html": "<p><code>ref</code> is left out and <code>filter</code> travels as JSON. Parsed again, the number is text and <code>filter</code> is the JSON text, which <a class=\"ref\" href=\"/docs/sdbql/functions/json_parse\"><code>JSON_PARSE</code></a> would read.</p>",
+   "query": "LET sent = { tag: [\"new\", \"sale\"], ref: null, page: 2, filter: { max: 20 } }\nLET text = QUERY_STRING(sent)\nRETURN { text, parsed_again: QUERY_STRING(text) }",
+   "bind": [],
+   "result": "{\n  \"parsed_again\": {\n    \"filter\": \"{\\\"max\\\":20}\",\n    \"page\": \"2\",\n    \"tag\": [\"new\", \"sale\"]\n  },\n  \"text\": \"filter=%7B%22max%22%3A20%7D&page=2&tag=new&tag=sale\"\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Neither an object nor text",
+   "text_html": "",
+   "query": "RETURN QUERY_STRING([\"page\", 2])",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: QUERY_STRING: argument must be an object (to encode) or a string (to parse)",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_URL",
+   "href": "/docs/sdbql/functions/parse_url",
+   "summary": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment.",
+   "summary_html": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment."
+  },
+  {
+   "name": "ENCODE_URI",
+   "href": "/docs/sdbql/functions/encode_uri",
+   "summary": "Percent-encodes a text so that it can be placed inside a URL.",
+   "summary_html": "Percent-encodes a text so that it can be placed inside a URL."
+  },
+  {
+   "name": "DECODE_URI",
+   "href": "/docs/sdbql/functions/decode_uri",
+   "summary": "Decodes the percent-encoded characters of a text.",
+   "summary_html": "Decodes the percent-encoded characters of a text."
+  },
+  {
+   "name": "IS_URL",
+   "href": "/docs/sdbql/functions/is_url",
+   "summary": "Tells whether a value is text that looks like an http:// or https:// link.",
+   "summary_html": "Tells whether a value is text that looks like an <code>http://</code> or <code>https://</code> link."
+  },
+  {
+   "name": "MERGE",
+   "href": "/docs/sdbql/functions/merge",
+   "summary": "Merges objects into one; when a key is in several of them, the last one wins.",
+   "summary_html": "Merges objects into one; when a key is in several of them, the last one wins."
+  }
+ ],
+ "prev": {
+  "name": "PHONE_COUNTRY",
+  "href": "/docs/sdbql/functions/phone_country"
+ },
+ "next": {
+  "name": "SEMVER_COMPARE",
+  "href": "/docs/sdbql/functions/semver_compare"
+ }
+}

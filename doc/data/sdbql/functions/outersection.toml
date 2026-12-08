@@ -1,0 +1,114 @@
+name = "OUTERSECTION"
+category = "array"
+signature = "OUTERSECTION(array, others…)"
+summary = "Returns the values that occur exactly once across several arrays."
+aliases = ["SYMDIFF"]
+since = "1.0.0"
+see_also = ["MINUS", "INTERSECTION", "UNION", "UNIQUE", "COUNT_BY"]
+
+description = '''
+Counts how many times each value occurs in all the arrays taken together, and returns the values that occur exactly once, in the order in which they are first met.
+
+For two arrays without repeats that is the symmetric difference: what each one has and the other lacks, the same list as `UNION(MINUS(a, b), MINUS(b, a))`. With three or more arrays it is the values that a single array holds. A value shared by two of them is left out, and so is a value shared by all.
+
+Occurrences are counted, not arrays. A value that one array holds twice has two occurrences and is left out, even when no other array holds it. When the arrays may repeat values and the question is which values belong to one list only, pass each array through [[UNIQUE]] first.
+
+Values are compared as `==` compares them: `1` and `1.0` are one value, `1` and `"1"` are two, text is case-sensitive, and arrays and objects are compared by content.
+'''
+
+notes = '''
+- A `null` argument, in any position, makes the result `null`. This differs from [[UNION]], [[INTERSECTION]] and [[MINUS]], which refuse `null`.
+- Any other argument that is not an array fails with `OUTERSECTION: every argument must be an array`.
+- It needs at least two arguments: `OUTERSECTION([1, 2])` fails with `OUTERSECTION requires at least 2 array arguments`.
+- `SYMDIFF` is the same function. With three or more arrays the result is not the symmetric difference of set theory, which would keep a value held by all three: `OUTERSECTION([1, 2, 3], [1, 2], [1])` is `[3]`.
+- An empty result is `[]`: two arrays that hold the same values, each once, have no outersection.
+- Values are hashed, so the cost grows in step with the total number of members.
+'''
+
+[[params]]
+name = "array"
+type = "array | null"
+desc = "The first array."
+
+[[params]]
+name = "others"
+type = "array | null"
+desc = "One or more further arrays. All the arrays are treated alike; their order only decides the order of the result."
+
+[returns]
+type = "array | null"
+desc = "The values with a single occurrence, in order of first appearance. `null` when an argument is `null`."
+
+[[examples]]
+title = "What each array has and the other lacks"
+query = '''
+RETURN OUTERSECTION([1, 2, 3], [2, 3, 4])
+'''
+result = '''
+[1, 4]
+'''
+
+[[examples]]
+title = "Tags that only one of two books carries"
+text = "Dune and Foundation share `classic`. `INTERSECTION` returns it, `OUTERSECTION` returns the rest."
+query = '''
+LET dune = DOCUMENT("books/dune").tags
+LET foundation = DOCUMENT("books/foundation").tags
+RETURN {
+  shared: INTERSECTION(dune, foundation),
+  not_shared: OUTERSECTION(dune, foundation)
+}
+'''
+result = '''
+{"not_shared": ["desert", "politics", "empire"], "shared": ["classic"]}
+'''
+
+[[examples]]
+title = "Three arrays"
+text = "A value is kept when it has one occurrence in all. `1`, which every array of the last call holds, is left out."
+query = '''
+RETURN {
+  three: OUTERSECTION([1, 2], [2, 3], [3, 4]),
+  in_all_three: OUTERSECTION([1, 2, 3], [1, 2], [1])
+}
+'''
+result = '''
+{"in_all_three": [3], "three": [1, 4]}
+'''
+
+[[examples]]
+title = "A value repeated inside one array"
+text = "Ada ordered a bookmark twice and Emma never did. Two occurrences are not one, so the bookmark is missing from the first answer. `UNIQUE` on each list brings it back."
+query = '''
+LET ada = FLATTEN(FOR o IN orders FILTER o.customer == "ada" SORT o.placed_at RETURN o.items[*].sku)
+LET emma = FLATTEN(FOR o IN orders FILTER o.customer == "emma" SORT o.placed_at RETURN o.items[*].sku)
+RETURN {
+  as_is: OUTERSECTION(ada, emma),
+  unique_first: OUTERSECTION(UNIQUE(ada), UNIQUE(emma))
+}
+'''
+result = '''
+{
+  "as_is": ["earthsea", "sapiens"],
+  "unique_first": ["earthsea", "bookmark", "sapiens"]
+}
+'''
+
+[[examples]]
+title = "null gives null"
+text = "How each customer's tags differ from a reference list. Farid's `tags` are `null`, and so is his answer; the query does not fail."
+query = '''
+FOR c IN customers
+  SORT c._key
+  RETURN { name: c.name, differs: OUTERSECTION(c.tags, ["vip", "newsletter"]) }
+'''
+result = '''
+[
+  {"differs": [], "name": "Ada Morel"},
+  {"differs": ["vip"], "name": "Ben Okafor"},
+  {"differs": ["newsletter"], "name": "Chloé Lefèvre"},
+  {"differs": ["vip", "newsletter"], "name": "Dmitri Petrov"},
+  {"differs": ["student", "vip"], "name": "Emma Schmidt"},
+  {"differs": null, "name": "Farid Haddad"}
+]
+'''

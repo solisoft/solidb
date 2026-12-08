@@ -1,0 +1,156 @@
+{
+ "name": "FUZZY_MATCH",
+ "slug": "fuzzy_match",
+ "category": "matching",
+ "category_title": "Fuzzy and phonetic matching",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise.",
+ "summary_html": "Tells whether two strings are within an edit distance of each other, 2 unless you say otherwise.",
+ "signatures": [
+  {
+   "text": "FUZZY_MATCH(text, pattern, max_distance?)",
+   "html": "<span class=\"sg-fn\">FUZZY_MATCH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"pattern\">pattern</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"max_distance\">max_distance</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to test, usually a field of the document."
+  },
+  {
+   "name": "pattern",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "The text to compare it with, taken literally."
+  },
+  {
+   "name": "max_distance",
+   "type": "number",
+   "optional": true,
+   "default": "2",
+   "desc_html": "The largest edit distance that still matches, a whole number of 0 or more. <code>0</code> is plain equality."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "<code>true</code> when the edit distance is at most <code>max_distance</code>. Never <code>null</code>: a <code>null</code> argument is an error."
+ },
+ "description_html": "<p>Returns <code>true</code> when the <a class=\"ref\" href=\"/docs/sdbql/functions/levenshtein\"><code>edit distance</code></a> between <code>text</code> and <code>pattern</code> is at most <code>max_distance</code>: that many single-character insertions, deletions or substitutions, or fewer, turn one into the other.</p>\n<p>Despite its name, <code>pattern</code> is plain text with no wildcards, and the two strings are compared whole: <code>FUZZY_MATCH</code> does not look for <code>pattern</code> inside a longer <code>text</code>. Case and accents count as edits, so lower-case both sides and fold accents with <a class=\"ref\" href=\"/docs/sdbql/functions/unaccent\"><code>UNACCENT</code></a> when the text comes from a person.</p>\n<p><code>text ~= pattern</code> is the same test at distance 2, written as an operator (see <a href=\"/docs/sdbql/operators\">Operators</a>). <a class=\"ref\" href=\"/docs/sdbql/functions/levenshtein_match\"><code>LEVENSHTEIN_MATCH</code></a> is the stricter sibling: its distance is required and limited to 4, and it answers <code>false</code> for a <code>null</code> field where <code>FUZZY_MATCH</code> fails. The default of 2 is meant for text of some length: on short words it matches too much, as the third example shows.</p>",
+ "notes_html": "<ul><li><code>text</code> or <code>pattern</code> that is <code>null</code> or not a string is an error: <code>FUZZY_MATCH: first argument must be a string</code>. In a <code>RETURN</code> or a <code>LET</code> it stops the query. Written directly in a <a href=\"/docs/sdbql/filter\">FILTER</a> it is not reported: the row is dropped, and it is dropped under <code>NOT FUZZY_MATCH(…)</code> as well, so a document without the field is in neither result.</li><li>The <code>~=</code> operator and <a class=\"ref\" href=\"/docs/sdbql/functions/levenshtein_match\"><code>LEVENSHTEIN_MATCH</code></a> give <code>false</code> for such values, in any clause.</li><li>A <code>max_distance</code> that is not a whole number of 0 or more is not refused: it is replaced by 2. That covers <code>-1</code>, <code>1.5</code>, <code>\"1\"</code>, <code>null</code>, and also <code>0.0</code>, which does not mean an exact match as <code>0</code> does.</li><li>An input longer than 4096 characters never matches, not even an identical one, and no error is raised.</li><li>Two swapped letters are 2 edits.</li><li>No index serves it: the test runs on every document that reaches the <code>FILTER</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "A name typed without its accents",
+   "text_html": "<p>Two accents are two edits, within the default distance.</p>",
+   "query": "RETURN FUZZY_MATCH(\"Chloé Lefèvre\", \"Chloe Lefevre\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A wider distance for a worse misspelling",
+   "text_html": "<p><code>Cloe Lefebvre</code> is four edits away from the stored name: the default of 2 misses it, 4 finds it.</p>",
+   "query": "FOR c IN customers\n  FILTER FUZZY_MATCH(c.name, @typed, 4)\n  RETURN c.name",
+   "bind": [
+    {
+     "name": "typed",
+     "value": "\"Cloe Lefebvre\""
+    }
+   ],
+   "result": "[\"Chloé Lefèvre\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Distance 2 is too wide for short words",
+   "text_html": "<p>Nobody here is called Eva, yet two first names are within two edits of it. Pass 1 for short text, or rank with <a class=\"ref\" href=\"/docs/sdbql/functions/similarity\"><code>SIMILARITY</code></a>.</p>",
+   "query": "FOR c IN customers\n  LET first_name = FIRST(SPLIT(c.name, \" \"))\n  FILTER FUZZY_MATCH(first_name, \"Eva\")\n  SORT first_name\n  RETURN first_name",
+   "bind": [],
+   "result": "[\"Ada\", \"Emma\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A distance that is not a whole number becomes 2",
+   "text_html": "<p><code>abc</code> and <code>abd</code> are one edit apart. <code>0</code> asks for equality and gets <code>false</code>; <code>0.0</code> and <code>-1</code> are read as the default 2 and match.</p>",
+   "query": "RETURN [\n  FUZZY_MATCH(\"abc\", \"abd\", 0),\n  FUZZY_MATCH(\"abc\", \"abd\", 0.0),\n  FUZZY_MATCH(\"abc\", \"abd\", -1)\n]",
+   "bind": [],
+   "result": "[false, true, true]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A null field is an error",
+   "text_html": "<p>Farid has no email, and the call fails on his row. The operator form <code>c.email ~= \"ada@exemple.com\"</code> answers <code>false</code> for it. As a <code>FILTER</code> condition the same call would report nothing and drop his row.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  RETURN { customer: c._key, matches: FUZZY_MATCH(c.email, \"ada@exemple.com\") }",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: FUZZY_MATCH: first argument must be a string",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LEVENSHTEIN_MATCH",
+   "href": "/docs/sdbql/functions/levenshtein_match",
+   "summary": "Tells whether two strings are within a given edit distance of each other.",
+   "summary_html": "Tells whether two strings are within a given edit distance of each other."
+  },
+  {
+   "name": "LEVENSHTEIN",
+   "href": "/docs/sdbql/functions/levenshtein",
+   "summary": "Returns the edit distance between two strings: how many single-character changes turn one into the other.",
+   "summary_html": "Returns the edit distance between two strings: how many single-character changes turn one into the other."
+  },
+  {
+   "name": "SIMILARITY",
+   "href": "/docs/sdbql/functions/similarity",
+   "summary": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common.",
+   "summary_html": "Returns how alike two strings are, from 0 to 1, as the share of three-character sequences they have in common."
+  },
+  {
+   "name": "NGRAM_MATCH",
+   "href": "/docs/sdbql/functions/ngram_match",
+   "summary": "Tells whether two strings share enough n-grams: whether their n-gram similarity reaches a threshold.",
+   "summary_html": "Tells whether two strings share enough n-grams: whether their n-gram similarity reaches a threshold."
+  },
+  {
+   "name": "UNACCENT",
+   "href": "/docs/sdbql/functions/unaccent",
+   "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
+   "summary_html": "Removes the accents from Latin letters and leaves everything else as it is."
+  }
+ ],
+ "prev": {
+  "name": "DOUBLE_METAPHONE",
+  "href": "/docs/sdbql/functions/double_metaphone"
+ },
+ "next": {
+  "name": "JACCARD",
+  "href": "/docs/sdbql/functions/jaccard"
+ }
+}

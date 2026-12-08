@@ -1,0 +1,140 @@
+{
+ "name": "UUIDV5",
+ "slug": "uuidv5",
+ "category": "id",
+ "category_title": "Identifiers",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the name-based UUID, version 5, of a name in a namespace: the same UUID for the same inputs on every call and every server.",
+ "summary_html": "Returns the name-based UUID, version 5, of a name in a namespace: the same UUID for the same inputs on every call and every server.",
+ "signatures": [
+  {
+   "text": "UUIDV5(namespace, name)",
+   "html": "<span class=\"sg-fn\">UUIDV5</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"namespace\">namespace</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"name\">name</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "namespace",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "<code>\"dns\"</code>, <code>\"url\"</code>, <code>\"oid\"</code>, <code>\"x500\"</code>, or a UUID."
+  },
+  {
+   "name": "name",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "The name to identify. Text is hashed as it is; any other value as its JSON text."
+  }
+ ],
+ "returns": {
+  "type": "string | null",
+  "desc_html": "A version 5 UUID, 36 characters, lower case. <code>null</code> when <code>namespace</code> or <code>name</code> is <code>null</code>."
+ },
+ "description_html": "<p>Returns the version 5 UUID (RFC 9562) of <code>name</code> in <code>namespace</code>, in the 36-character lower-case form. It is a SHA-1 hash of the namespace and the name, cut to 128 bits and marked as version 5: nothing random goes in, so the same namespace and name always give the same UUID, here or anywhere else that follows the RFC.</p>\n<p>Use it for a key that can be computed again: an import that runs twice writes the same <code>_key</code> for the same source row, and two systems that agree on the namespace give the same entity the same id without talking to each other.</p>\n<p><code>namespace</code> is one of the four namespaces the RFC names, <code>\"dns\"</code>, <code>\"url\"</code>, <code>\"oid\"</code> and <code>\"x500\"</code>, or any UUID of your own. Pick your own UUID once (with <a class=\"ref\" href=\"/docs/sdbql/functions/uuid\"><code>UUID</code></a>, say) and keep it in the application's settings to give your ids a namespace no one else uses.</p>",
+ "notes_html": "<ul><li><code>null</code> for <code>namespace</code> or <code>name</code> gives <code>null</code>.</li><li>A <code>name</code> that is not text is hashed as its JSON text: <code>42</code> and <code>\"42\"</code> give the same UUID, and an object gives the UUID of its JSON form.</li><li>The namespace names are read in any case. A UUID namespace may be written with or without hyphens, in upper or lower case, or between braces.</li><li>A namespace that is neither a UUID nor one of the four names fails with <code>UUIDV5: the namespace 'nope' is neither a UUID nor dns, url, oid or x500</code>. One that is not text fails with <code>UUIDV5: the namespace is a UUID as text, or \"dns\", \"url\", \"oid\", \"x500\"</code>.</li><li>The UUID tells nothing about when it was made, unlike <a class=\"ref\" href=\"/docs/sdbql/functions/uuidv7\"><code>UUIDV7</code></a>. Anyone who knows the namespace and guesses the name can compute it: it is an identifier, not a secret.</li><li>The name is hashed as it is: <code>\"Ada@example.com\"</code> and <code>\"ada@example.com\"</code> give two UUIDs. Normalise the name first (with <a class=\"ref\" href=\"/docs/sdbql/functions/lower\"><code>LOWER</code></a>, <a class=\"ref\" href=\"/docs/sdbql/functions/trim\"><code>TRIM</code></a>) when spellings may differ.</li><li>It takes exactly two arguments; otherwise the query fails with <code>UUIDV5 requires 2 arguments: namespace (a UUID, or \"dns\", \"url\", \"oid\", \"x500\"), name</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "The UUID of a domain name",
+   "text_html": "<p>The value RFC 9562 gives for <code>www.example.com</code> in the DNS namespace.</p>",
+   "query": "RETURN UUIDV5(\"dns\", \"www.example.com\")",
+   "bind": [],
+   "result": "\"2ed6657d-e927-568b-95e1-2665a8aea6a2\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "The same inputs, the same UUID",
+   "text_html": "<p>The DNS namespace given by name and by its UUID; the version digit is <code>5</code>.</p>",
+   "query": "LET a = UUIDV5(\"dns\", \"www.example.com\")\nLET b = UUIDV5(\"6ba7b810-9dad-11d1-80b4-00c04fd430c8\", \"www.example.com\")\nRETURN { same: a == b, version: SUBSTRING(a, 14, 1), is_uuid: IS_UUID(a) }",
+   "bind": [],
+   "result": "{\"is_uuid\": true, \"same\": true, \"version\": \"5\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A key that an import can compute again",
+   "text_html": "<p>Each customer's id comes from their email in a namespace of the application's own. Run again, the query gives the same ids. Farid has no email, so no id.</p>",
+   "query": "FOR c IN customers\n  SORT c._key\n  LIMIT 4, 2\n  RETURN {\n    customer: c._key,\n    id: UUIDV5(\"1b4e28ba-2fa1-4d2e-a3d5-0f3c5c1e9a27\", LOWER(c.email))\n  }",
+   "bind": [],
+   "result": "[\n  {\"customer\": \"emma\", \"id\": \"aff3deb7-67d4-5602-b87a-ccd5029a2944\"},\n  {\"customer\": \"farid\", \"id\": null}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "A number and its text give the same UUID",
+   "text_html": "",
+   "query": "RETURN UUIDV5(\"url\", 42) == UUIDV5(\"url\", \"42\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A namespace that is not one",
+   "text_html": "",
+   "query": "RETURN UUIDV5(\"example.com\", \"dune\")",
+   "bind": [],
+   "result": "",
+   "error": "Query execution error: UUIDV5: the namespace 'example.com' is neither a UUID nor dns, url, oid or x500",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UUID",
+   "href": "/docs/sdbql/functions/uuid",
+   "summary": "Returns a new random UUID, version 4, in its 36-character lower-case form.",
+   "summary_html": "Returns a new random UUID, version 4, in its 36-character lower-case form."
+  },
+  {
+   "name": "UUIDV7",
+   "href": "/docs/sdbql/functions/uuidv7",
+   "summary": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits.",
+   "summary_html": "Returns a new time-ordered UUID, version 7: the creation time in milliseconds, then random bits."
+  },
+  {
+   "name": "IS_UUID",
+   "href": "/docs/sdbql/functions/is_uuid",
+   "summary": "Tells whether a value is text written as a UUID: 32 hexadecimal digits in five hyphenated groups.",
+   "summary_html": "Tells whether a value is text written as a UUID: 32 hexadecimal digits in five hyphenated groups."
+  },
+  {
+   "name": "SHA1",
+   "href": "/docs/sdbql/functions/sha1",
+   "summary": "Returns the SHA-1 digest of a value as 40 lower-case hexadecimal characters.",
+   "summary_html": "Returns the SHA-1 digest of a value as 40 lower-case hexadecimal characters."
+  },
+  {
+   "name": "ULID",
+   "href": "/docs/sdbql/functions/ulid",
+   "summary": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits.",
+   "summary_html": "Returns a new ULID: 26 characters of Crockford Base32, the creation time in milliseconds followed by 80 random bits."
+  }
+ ],
+ "prev": {
+  "name": "UUID",
+  "href": "/docs/sdbql/functions/uuid"
+ },
+ "next": {
+  "name": "UUIDV7",
+  "href": "/docs/sdbql/functions/uuidv7"
+ }
+}

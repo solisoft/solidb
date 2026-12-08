@@ -1,0 +1,145 @@
+name = "STRING_AGG"
+category = "aggregate"
+signature = "STRING_AGG(expr, separator?, distinct? ORDER BY key? DESC?, … LIMIT n?)"
+summary = "Joins the values of a group into one text, with a separator, in row order or in the order of its own ORDER BY."
+aliases = ["GROUP_CONCAT"]
+forms = ["aggregate"]
+since = "3.2.0"
+see_also = ["ARRAY_AGG", "CONCAT_SEPARATOR", "JOIN", "OBJECT_AGG"]
+
+description = '''
+In `COLLECT … AGGREGATE names = STRING_AGG(expr, ", ")`, writes `expr` of every row of the group as text and joins the texts with `separator`, a comma by default. Rows where `expr` is `null` are skipped; a group where it is always `null` gives `null`, not `""`.
+
+A value that is not text is written as it would be in a result: `34` as `"34"`, an array as `["vip"]`. With `distinct` set to `true`, a text that already appeared is left out, so each text comes once, at its first place.
+
+Without `ORDER BY` the texts come in the order the rows reach `COLLECT`, which for a collection is the order of its keys. `ORDER BY key [DESC], …` inside the call, after the options, orders them by keys read on the same row, and `LIMIT n` keeps the first `n` rows in that order. The same clause on [[ARRAY_AGG]] gives an array instead of a text. See [[collect]].
+'''
+
+notes = '''
+- `STRING_AGG` exists only in `COLLECT … AGGREGATE`: `RETURN STRING_AGG(["a", "b"])` fails with `Unknown function: STRING_AGG`, and there is no window form. To join an array, use [[JOIN]] or [[CONCAT_SEPARATOR]].
+- `GROUP_CONCAT` is the same aggregate, the name MySQL uses. Unlike MySQL, the default separator is `","` with no space.
+- `separator` and `distinct` are read once per query, not per row: a constant or a bind variable. An expression of the row is refused with `The aggregate STRING_AGG takes a constant or a bind variable after its first argument`, a fourth argument with `The aggregate STRING_AGG takes an expression, optionally a separator and whether to keep distinct values only`.
+- A `null` separator is the default comma. A separator that is not text is written as text: `5` joins with `"5"`.
+- With `LIMIT n` and `distinct`, the first `n` rows are taken, then the repeated texts removed: the text can hold fewer than `n` values.
+- `distinct` compares the texts, so `1` and `"1"` are the same value.
+- Unlike SQL's `string_agg`, the separator is optional, and the values need not be text.
+'''
+
+[[params]]
+name = "expr"
+type = "any"
+desc = "The value to write, read on each row. `null` is skipped."
+
+[[params]]
+name = "separator"
+type = "string"
+optional = true
+default = '","'
+desc = "What goes between two texts. A constant or a bind variable."
+
+[[params]]
+name = "distinct"
+type = "boolean"
+optional = true
+default = "false"
+desc = "`true` to keep each text once. A constant or a bind variable."
+
+[[params]]
+name = "key"
+type = "any"
+optional = true
+desc = "A sort key, read on the same row. Several keys are separated by commas, each followed by `ASC` (the default) or `DESC`."
+
+[[params]]
+name = "n"
+type = "number"
+optional = true
+desc = "How many rows to join, from the first in `ORDER BY` order. A whole number from 1, written in the query."
+
+[returns]
+type = "string | null"
+desc = "The joined text. `null` when every value of the group is `null`."
+
+[[examples]]
+title = "The customers of each tier, in one line"
+query = '''
+FOR c IN customers
+  COLLECT tier = c.tier
+  AGGREGATE names = STRING_AGG(c.name, ", " ORDER BY c.name)
+  SORT tier
+  RETURN { tier, names }
+'''
+result = '''
+[
+  {"names": "Dmitri Petrov, Farid Haddad", "tier": "bronze"},
+  {"names": "Ada Morel, Chloé Lefèvre", "tier": "gold"},
+  {"names": "Ben Okafor, Emma Schmidt", "tier": "silver"}
+]
+'''
+
+[[examples]]
+title = "Where each customer bought, each store once"
+text = "Ada ordered twice in Lyon and once in Paris. `distinct` keeps one `lyon`; `ORDER BY` puts the latest store first."
+query = '''
+FOR o IN orders
+  COLLECT customer = o.customer
+  AGGREGATE all_orders = STRING_AGG(o.store, " / "),
+            stores = STRING_AGG(o.store, " / ", true ORDER BY o.placed_at DESC)
+  SORT customer
+  LIMIT 3
+  RETURN { customer, all_orders, stores }
+'''
+result = '''
+[
+  {
+    "all_orders": "lyon / lyon / paris",
+    "customer": "ada",
+    "stores": "paris / lyon"
+  },
+  {"all_orders": "berlin / berlin", "customer": "ben", "stores": "berlin"},
+  {"all_orders": "paris / paris", "customer": "chloe", "stores": "paris"}
+]
+'''
+
+[[examples]]
+title = "Null is skipped, other values are written as text"
+text = "Farid has no email, so the bronze tier lists one address. A group with no value at all would give `null`."
+query = '''
+FOR c IN customers
+  COLLECT tier = c.tier
+  AGGREGATE emails = STRING_AGG(c.email), ages = STRING_AGG(c.age, "-"), tags = STRING_AGG(c.tags, " ")
+  SORT tier
+  RETURN { tier, emails, ages, tags }
+'''
+result = '''
+[
+  {
+    "ages": "52-38",
+    "emails": "dmitri@example.net",
+    "tags": "[]",
+    "tier": "bronze"
+  },
+  {
+    "ages": "34-29",
+    "emails": "ada@example.com,chloe@example.com",
+    "tags": "[\"vip\",\"newsletter\"] [\"vip\"]",
+    "tier": "gold"
+  },
+  {
+    "ages": "41-23",
+    "emails": "ben@example.org,emma@example.org",
+    "tags": "[\"newsletter\"] [\"newsletter\",\"student\"]",
+    "tier": "silver"
+  }
+]
+'''
+
+[[examples]]
+title = "The separator is a constant"
+query = '''
+FOR c IN customers
+  COLLECT tier = c.tier
+  AGGREGATE names = STRING_AGG(c.name, c.city)
+  RETURN names
+'''
+error = "The aggregate STRING_AGG takes a constant or a bind variable after its first argument"
