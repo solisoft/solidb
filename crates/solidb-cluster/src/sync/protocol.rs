@@ -94,6 +94,10 @@ pub enum Operation {
     /// a reader there sees the transaction whole or not at all, and a pull
     /// never ends inside them (card #1076). Applies nothing itself.
     TransactionBegin,
+    /// A database renamed (card #1334): `database` is its old name, the
+    /// payload `{"name": new}`. Only the catalog moves; the grants naming it
+    /// travel as ordinary `_system` updates.
+    RenameDatabase,
 }
 
 /// How many document writes follow a [`Operation::TransactionBegin`] entry

@@ -446,6 +446,72 @@ pub fn drop_database_keyspaces(db: &Arc<DB>, db_name: &str) -> DbResult<Option<u
     Ok(Some(db_id))
 }
 
+/// Rename database `from` to `to` in the catalog: its `db:` key, its id and
+/// every collection record move to the new name, in one write. Nothing in
+/// the shared column family names a database (keys carry its numeric id), so
+/// no document moves. Caller holds [`catalog_lock`] and has checked that
+/// `from` exists, `to` does not, and every collection of `from` lives in the
+/// shared keyspace ([`legacy_collections`] is empty).
+pub fn rename_database(db: &DB, from: &str, to: &str) -> DbResult<()> {
+    let meta_cf = db
+        .cf_handle(META_CF)
+        .ok_or_else(|| DbError::InternalError("_meta column family missing".to_string()))?;
+    let mut batch = KvBatch::default();
+    let moves = [
+        (format!("db:{}", from), format!("db:{}", to)),
+        (
+            format!("{}{}", DB_ID_PREFIX, from),
+            format!("{}{}", DB_ID_PREFIX, to),
+        ),
+    ];
+    for (old, new) in moves {
+        if let Some(value) = db
+            .get_cf(&meta_cf, old.as_bytes())
+            .map_err(|e| DbError::InternalError(format!("Failed to read {old}: {e}")))?
+        {
+            batch.put_cf(&meta_cf, new.as_bytes(), value);
+            batch.delete_cf(&meta_cf, old.as_bytes());
+        }
+    }
+    let old_prefix = database_prefix(from);
+    let new_prefix = database_prefix(to);
+    for item in db.prefix_iterator_cf(&meta_cf, old_prefix.as_bytes()) {
+        let (key, value) =
+            item.map_err(|e| DbError::InternalError(format!("Failed to list collections: {e}")))?;
+        let Some(name) = key.strip_prefix(old_prefix.as_bytes()) else {
+            break;
+        };
+        let mut new_key = new_prefix.as_bytes().to_vec();
+        new_key.extend_from_slice(name);
+        batch.put_cf(&meta_cf, &new_key, value);
+        batch.delete_cf(&meta_cf, &key);
+    }
+    db.write(batch)
+        .map_err(|e| DbError::InternalError(format!("Failed to rename database: {e}")))
+}
+
+/// Collections of `db_name` that do not live in the shared keyspace yet: a
+/// 1.x column family (its name is the database's) or one the startup
+/// migration is still copying. A database holding one cannot be renamed.
+pub fn legacy_collections(db: &DB, db_name: &str) -> Vec<String> {
+    let Some(meta_cf) = db.cf_handle(META_CF) else {
+        return Vec::new();
+    };
+    let prefix = database_prefix(db_name);
+    let mut out = Vec::new();
+    for item in db.prefix_iterator_cf(&meta_cf, prefix.as_bytes()) {
+        let Ok((key, value)) = item else { break };
+        let Some(name) = key.strip_prefix(prefix.as_bytes()) else {
+            break;
+        };
+        let record: Option<CollectionRecord> = serde_json::from_slice(&value).ok();
+        if record.is_none_or(|r| r.ks.is_none() || r.migrating_to.is_some()) {
+            out.push(String::from_utf8_lossy(name).into_owned());
+        }
+    }
+    out
+}
+
 /// Pending `dead_ks:` markers: `(marker key, lo, hi)`.
 pub fn dead_ranges(db: &DB) -> Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> {
     let Some(meta_cf) = db.cf_handle(META_CF) else {

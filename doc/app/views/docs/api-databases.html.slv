@@ -110,6 +110,41 @@
                  </div>
                </div>
             </div>
+
+            <!-- PUT /_api/database/:name/rename -->
+            <div class="p-6 hover:bg-white/5 transition-colors">
+              <div class="flex items-center gap-3 mb-2">
+                <span class="px-2 py-1 bg-amber-500/20 text-amber-400 text-xs font-bold rounded">PUT</span>
+                <code class="text-gray-300">/_api/database/:name/rename</code>
+              </div>
+              <p class="text-sm text-gray-400 mb-3">Rename a database. Only the catalog changes: no document is copied, so the rename takes the same time whatever the database holds, and its collections, indexes and documents are there under the new name as soon as it answers. Requires a global admin.</p>
+              <ul class="text-sm text-gray-400 mb-4 list-disc pl-5 space-y-1">
+                <li>The grants naming the database follow it: database permissions of custom roles, role assignments limited to it, and API keys scoped to it.</li>
+                <li>A token already issued with a database scope keeps the old name and loses access until it is issued again.</li>
+                <li>Queries, scripts and views that name the database in their text (cross-database reads) are not rewritten.</li>
+                <li>In a cluster the rename replicates to every node.</li>
+                <li>Refused with <code>409</code> when the new name is taken and <code>404</code> when the database does not exist. Refused with <code>400</code> for <code>_system</code>, for a name that is empty or contains <code>:</code>, for a database with a sharded collection, and for one that still has a collection in the 1.x layout (restart the server to finish its migration).</li>
+              </ul>
+
+              <div class="bg-gray-950/50 p-3 rounded border border-white/5 font-mono text-xs text-gray-300">
+                {"name": "my_new_db"}
+              </div>
+
+              <div class="mt-4 mb-4">
+                 <h4 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Response</h4>
+                 <div class="bg-gray-950/50 p-3 rounded border border-white/5 font-mono text-xs text-gray-300">
+                   <div class="flex items-center gap-2 mb-2 border-b border-white/5 pb-2">
+                      <span class="text-emerald-400 font-bold">200 OK</span>
+                      <span class="text-gray-500 text-[10px] uppercase tracking-wider">application/json</span>
+                   </div>
+                   {
+                     "name": "my_new_db",
+                     "previous_name": "my_db",
+                     "status": "renamed"
+                   }
+                 </div>
+               </div>
+            </div>
           </div>
         </div>
       </section>

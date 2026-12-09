@@ -378,6 +378,7 @@ pub fn create_router(
         .route("/_api/database", post(create_database))
         .route("/_api/databases", get(list_databases))
         .route("/_api/database/{name}", delete(delete_database))
+        .route("/_api/database/{name}/rename", put(rename_database))
         // Physical backup (whole instance). Admin is enforced in the handler:
         // this route has no {db} segment, so the path-based authz middleware
         // cannot scope it to a database.

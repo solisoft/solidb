@@ -496,6 +496,12 @@ const GLOBAL: &[(&str, &str, Level, &str)] = &[
     ("PUT", "/_api/cursor/{id}", Level::Read, r#"{}"#),
     ("POST", "/_api/database", Level::Admin, r#"{"name":"zz"}"#),
     ("DELETE", "/_api/database/{name}", Level::Admin, r#"{}"#),
+    (
+        "PUT",
+        "/_api/database/{name}/rename",
+        Level::Admin,
+        r#"{"name":"zz2"}"#,
+    ),
     ("GET", "/_api/databases", Level::Read, r#"{}"#),
     ("GET", "/_api/livequery/token", Level::Read, r#"{}"#),
     ("GET", "/_api/scripts/stats", Level::Admin, r#"{}"#),

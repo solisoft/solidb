@@ -583,6 +583,98 @@ impl StorageEngine {
         dropped.map(|_| ())
     }
 
+    /// Rename database `from` to `to`.
+    ///
+    /// Collections keep their keyspaces (keys carry the database's numeric
+    /// id, not its name), so this is one `_meta` write: the database's key,
+    /// its id and its collection records move to the new name. Handles and
+    /// cached results under the old name are then forgotten; a write already
+    /// holding a handle lands in the same keyspace, so it is not lost.
+    ///
+    /// Refused for `_system`, an invalid or taken `to`, and a database that
+    /// still has a collection outside the shared keyspace (a 1.x column
+    /// family is named after its database). Grants naming the database live
+    /// in `_system` and are the server's to move.
+    pub fn rename_database(&self, from: &str, to: &str) -> DbResult<()> {
+        if from == "_system" || to == "_system" {
+            return Err(DbError::InvalidDocument(
+                "Cannot rename the _system database".to_string(),
+            ));
+        }
+        if to.is_empty() || to.contains(':') {
+            return Err(DbError::InvalidDocument(
+                "Invalid database name".to_string(),
+            ));
+        }
+        if from == to {
+            return Err(DbError::BadRequest(
+                "The new name is the database's current name".to_string(),
+            ));
+        }
+
+        {
+            let _catalog = super::collection_registry::catalog_lock();
+            let databases = self.list_databases();
+            if !databases.iter().any(|db| db == from) {
+                return Err(DbError::CollectionNotFound(format!(
+                    "Database '{}' not found",
+                    from
+                )));
+            }
+            if databases.iter().any(|db| db == to) {
+                return Err(DbError::CollectionAlreadyExists(format!(
+                    "Database '{}' already exists",
+                    to
+                )));
+            }
+            let prefix = format!("{}:", from);
+            let mut legacy = super::collection_registry::legacy_collections(&self.db, from);
+            legacy.extend(
+                self.db
+                    .cf_names()
+                    .into_iter()
+                    .filter(|cf| cf.starts_with(&prefix) && !self.pending_cf_drops.contains(cf))
+                    .filter_map(|cf| cf.strip_prefix(&prefix).map(str::to_string)),
+            );
+            legacy.sort();
+            legacy.dedup();
+            if !legacy.is_empty() {
+                return Err(DbError::BadRequest(format!(
+                    "Database '{}' cannot be renamed: collection(s) {} still use the 1.x layout \
+                     (restart the server to finish the keyspace migration)",
+                    from,
+                    legacy.join(", ")
+                )));
+            }
+            // Leftover column families of an earlier database of the new name,
+            // still being dropped, would be taken for collections of this one.
+            let to_prefix = format!("{}:", to);
+            if self
+                .db
+                .cf_names()
+                .iter()
+                .any(|cf| cf.starts_with(&to_prefix))
+            {
+                return Err(DbError::BadRequest(format!(
+                    "Database '{}' was dropped and is still being removed; try again shortly",
+                    to
+                )));
+            }
+            super::collection_registry::rename_database(&self.db, from, to)?;
+        }
+
+        self.databases.remove(from);
+        self.databases.remove(to);
+        let prefix = format!("{}:", from);
+        self.collections
+            .retain(|cf_name, _| !cf_name.starts_with(&prefix));
+        super::foreign_keys::forget_database(&self.db, from);
+        super::foreign_keys::forget_database(&self.db, to);
+        super::query_cache::invalidate_database(from);
+        super::query_cache::invalidate_database(to);
+        Ok(())
+    }
+
     /// List all databases
     pub fn list_databases(&self) -> Vec<String> {
         // Lock-free read - the engine is thread-safe

@@ -31,6 +31,7 @@ mod cov_sync_filter_tests;
 mod cov_websocket_more_tests;
 mod cov_websocket_tests;
 mod cursor_pagination_tests;
+mod database_rename_tests;
 mod db_authorization_tests;
 mod driver_wire_tests;
 mod dump_restore_roundtrip_tests;

@@ -1152,6 +1152,14 @@ impl ClusterManager {
                     // Ignore error if database doesn't exist (idempotency)
                     let _ = storage.delete_database(&entry.database);
                 }
+                Operation::RenameDatabase => {
+                    // Ignore error if already renamed (idempotency)
+                    if let Some(to) =
+                        crate::sync::worker::renamed_to(entry.document_data.as_deref())
+                    {
+                        let _ = storage.rename_database(&entry.database, &to);
+                    }
+                }
                 Operation::CreateIndex => {
                     // Index definitions replicate like any other schema change.
                     // The entry may name a physical shard this node does not
@@ -1604,9 +1612,29 @@ mod message_tests {
                     "x",
                     Some(json!("not an index ref")),
                 ),
+                entry(
+                    "peer",
+                    50,
+                    "moving",
+                    "",
+                    Operation::CreateDatabase,
+                    "",
+                    None,
+                ),
+                entry(
+                    "peer",
+                    51,
+                    "moving",
+                    "",
+                    Operation::RenameDatabase,
+                    "",
+                    Some(json!({"name": "moved"})),
+                ),
             ],
         )
         .await;
+        assert!(f.storage.get_database("moving").is_err());
+        assert!(f.storage.get_database("moved").is_ok());
         assert!(!c.list_indexes().iter().any(|i| i.name == "by_n"));
         assert!(c.foreign_keys().is_empty());
         assert!(c.get_json_schema().is_none());

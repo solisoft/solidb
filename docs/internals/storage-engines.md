@@ -26,6 +26,16 @@ Rules for code that touches storage:
   (`storage/keyspace_migration.rs`, resumable; `--migrate-only` runs it and
   exits). One that fails stays *legacy* — its own column family, empty prefix —
   and is served as before until the next start retries it.
+- Nothing under a keyspace prefix names its database, so renaming a database
+  (`StorageEngine::rename_database`, card #1334) is one `_meta` batch moving
+  `db:{name}`, `dbid:{name}` and every `coll:{name}:…` record; the id
+  counters (`ks:next_coll:{id}`) are keyed by id and stay. Keep it that way: a
+  new `_meta` key or global cache keyed by *database name* must be moved or
+  evicted there too (today: the engine's `databases` / `collections` caches,
+  the query cache and the foreign-key links). A database still holding a
+  legacy column family (named after it) is refused. Grants in `_system`
+  are moved by the HTTP handler, which logs them as ordinary updates; the
+  catalog change replicates as `Operation::RenameDatabase`.
 
 ### Storage & Runtime Tuning Variables
 

@@ -1336,6 +1336,11 @@ impl SyncWorker {
             Operation::DeleteDatabase => {
                 let _ = self.storage.delete_database(&entry.database);
             }
+            Operation::RenameDatabase => {
+                if let Some(to) = renamed_to(entry.document_data.as_deref()) {
+                    let _ = self.storage.rename_database(&entry.database, &to);
+                }
+            }
             Operation::CreateCollection => {
                 if let Ok(db) = self.storage.get_database(&entry.database) {
                     // Parse metadata from entry.document_data
@@ -2837,6 +2842,12 @@ fn collect_local_stats(system: &mut sysinfo::System, storage: &StorageEngine) ->
 /// (`SyncState::raise_snapshot_floor`) these are not applied again. Blob
 /// chunks are not in a full sync and are still replayed; columnar
 /// collections have their own floor (`columnar_in_full_sync`).
+/// The new name a `RenameDatabase` entry carries (`{"name": …}`).
+pub fn renamed_to(data: Option<&[u8]>) -> Option<String> {
+    let payload: serde_json::Value = serde_json::from_slice(data?).ok()?;
+    payload.get("name")?.as_str().map(str::to_string)
+}
+
 fn in_full_sync(operation: Operation) -> bool {
     matches!(
         operation,
@@ -2845,6 +2856,7 @@ fn in_full_sync(operation: Operation) -> bool {
             | Operation::Delete
             | Operation::CreateDatabase
             | Operation::DeleteDatabase
+            | Operation::RenameDatabase
             | Operation::CreateCollection
             | Operation::DeleteCollection
             | Operation::TruncateCollection
@@ -2926,6 +2938,7 @@ mod tests {
             Operation::DeleteCollection,
             Operation::TruncateCollection,
             Operation::DeleteDatabase,
+            Operation::RenameDatabase,
             Operation::CreateCollection,
             Operation::DropIndex,
             Operation::DropForeignKey,
@@ -3632,6 +3645,14 @@ mod replay_tests {
             op("d", "c", Operation::TruncateCollection, "", None),
             op("d", "doomed", Operation::DeleteCollection, "", None),
             op("gone", "", Operation::DeleteDatabase, "", None),
+            op("moving", "", Operation::CreateDatabase, "", None),
+            op(
+                "moving",
+                "",
+                Operation::RenameDatabase,
+                "",
+                Some(json!({"name": "moved"})),
+            ),
         ] {
             log.append(e);
         }
@@ -3645,6 +3666,8 @@ mod replay_tests {
         assert_eq!(db.get_collection("sh_s0").unwrap().count(), 0);
         assert!(db.get_collection("doomed").is_err());
         assert!(target.storage.get_database("gone").is_err());
+        assert!(target.storage.get_database("moving").is_err());
+        assert!(target.storage.get_database("moved").is_ok());
 
         // An unreadable index definition stops the replay with the error.
         let bad = last + 1_000;

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **A database can be renamed** (card #1334): `PUT /_api/database/{name}/rename` with `{"name": "new_name"}`, for a global admin. Collections are stored under the database's numeric id, so only the catalog changes: the rename is one write whatever the database holds, and its collections, indexes and documents answer under the new name as soon as it returns. The grants naming the database follow it (database permissions of custom roles, role assignments limited to it, API keys scoped to it); a token already issued with a database scope keeps the old name and loses access until it is issued again. In a cluster the rename replicates to every node (a new `RenameDatabase` sync operation, appended at the end of the enum, which a node on an older build refuses to decode). Refused for `_system`, a taken or invalid name, a database with a sharded collection, and one that still has a collection in the 1.x layout. Query, script and view texts naming the database are not rewritten.
+
 ### Fixed
 
 - **`FILTER … SORT … LIMIT` through a compound index no longer holds every match in memory** when the SORT is not the index's order. `FOR j IN _jobs FILTER j.state IN ["pending", "scheduled", "failed"] AND j.run_at <= @now SORT j.priority DESC, j.run_at ASC LIMIT 4`, the claim query of Soli's job queue over its index `[state, run_at, priority]`, read every due job, decoded each into a row and only then kept four: with a few hundred thousand failed jobs, each poll took gigabytes, and a worker polling every couple of seconds stacked those reads until the server was killed for its memory. The documents the index names are now decoded one at a time, checked against every FILTER and compared with the worst row kept: at most twice `offset + count` rows are held, and a match no longer counts against `SOLIDB_MAX_INTERMEDIATE_ROWS`. The rows returned are the same, ties included (they are broken by the index read's order, as before). Served when the SORT reads only the loop variable; an `indexHint` is honoured as by the ordinary read.

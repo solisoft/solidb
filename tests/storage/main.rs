@@ -11,6 +11,7 @@ mod collection_properties_test;
 mod columnar_coverage_tests;
 mod counter_tests;
 mod cuckoo_filter_tests;
+mod database_rename_tests;
 mod document_edge_case_tests;
 mod document_operations_tests;
 mod document_workload_tests;
