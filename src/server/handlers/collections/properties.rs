@@ -198,12 +198,14 @@ pub async fn update_collection_properties(
         config.replication_factor = rf;
     }
 
-    tracing::info!("Saving config: {:?}", config);
-
-    // Save updated config
-    collection.set_shard_config(&config)?;
-
-    tracing::info!("Config saved successfully");
+    // Saved only when the request is about sharding: a request that set the
+    // type (solidb-restore sends one for every blob, edge and timeseries
+    // collection) left a config of 0 shards behind, which made the database
+    // refuse a rename as "sharded".
+    if payload.num_shards.is_some() || payload.replication_factor.is_some() {
+        tracing::info!("Saving config: {:?}", config);
+        collection.set_shard_config(&config)?;
+    }
 
     // Trigger rebalance if shard count changed
     if shard_count_changed {

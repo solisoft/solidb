@@ -20,6 +20,7 @@ struct App {
     admin: String,
     alice: String,
     user: String,
+    engine: StorageEngine,
     _tmp: TempDir,
 }
 
@@ -54,6 +55,7 @@ fn app() -> App {
         admin,
         alice,
         user,
+        engine,
         _tmp: tmp,
     }
 }
@@ -202,6 +204,57 @@ async fn refused_renames_say_why() {
     let (status, body) = rename(&app, &app.admin, "tenant_b", "tenant_z").await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(databases(&app).await.contains(&"tenant_b".to_string()));
+}
+
+// solidb-restore creates a blob collection, then sets its type with
+// `PUT .../properties`; that stored a config of 0 shards, and the rename
+// took the collection for a sharded one.
+#[tokio::test]
+async fn a_restored_blob_collection_does_not_pin_its_database() {
+    let app = app();
+    let (status, _) = call(
+        &app,
+        &app.admin,
+        "POST",
+        "/_api/database/tenant_a/collection",
+        Some(json!({"name": "files", "type": "blob"})),
+    )
+    .await;
+    assert!(status.is_success());
+    let (status, body) = call(
+        &app,
+        &app.admin,
+        "PUT",
+        "/_api/database/tenant_a/collection/files/properties",
+        Some(json!({"type": "blob"})),
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    let files = app
+        .engine
+        .get_database("tenant_a")
+        .unwrap()
+        .get_collection("files")
+        .unwrap();
+    assert!(files.get_shard_config().is_none());
+
+    let (status, body) = rename(&app, &app.admin, "tenant_a", "tenant_c").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // A database restored before the fix still carries the 0-shard config.
+    files_with_empty_config(&app, "tenant_b");
+    let (status, body) = rename(&app, &app.admin, "tenant_b", "tenant_d").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+fn files_with_empty_config(app: &App, db: &str) {
+    let db = app.engine.get_database(db).unwrap();
+    db.create_collection("files".to_string(), Some("blob".to_string()))
+        .unwrap();
+    db.get_collection("files")
+        .unwrap()
+        .set_shard_config(&Default::default())
+        .unwrap();
 }
 
 #[tokio::test]

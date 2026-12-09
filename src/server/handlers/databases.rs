@@ -171,14 +171,17 @@ pub async fn rename_database(
     }
 
     // A sharded collection is spread over nodes whose shard tables name it
-    // by database; moving those is not done here.
+    // by database; moving those is not done here. Sharded means at least one
+    // shard, as everywhere else: `PUT .../properties` used to store a config
+    // of 0 shards on any collection whose type it set, which solidb-restore
+    // does for every blob collection.
     if let Ok(db) = state.storage.get_database(&name) {
         let sharded: Vec<String> = db
             .list_collections()
             .into_iter()
             .filter(|c| {
                 db.get_collection(c)
-                    .is_ok_and(|coll| coll.get_shard_config().is_some())
+                    .is_ok_and(|coll| coll.get_shard_config().is_some_and(|c| c.num_shards > 0))
             })
             .collect();
         if !sharded.is_empty() {
