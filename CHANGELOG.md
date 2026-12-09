@@ -5,6 +5,7 @@
 ### Upgrading from 3.5
 
 - **In a cluster, upgrade every node before renaming a database**: the rename replicates as a new sync operation, which a 3.5 node refuses to decode.
+- **Building from source needs Rust 1.94** (was 1.91): `h3o` 0.11, behind the H3 functions added in 3.5.0, calls `f64::mul_add` in a `const fn`, stable since 1.94. 3.5.0 already needed it, and its release was stopped by the MSRV check.
 
 ### Added
 

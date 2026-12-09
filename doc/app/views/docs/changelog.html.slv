@@ -19,6 +19,7 @@
       <p class="text-white text-sm font-semibold mb-2">Upgrading from 3.5</p>
       <ul class="space-y-2 text-gray-300 text-sm leading-relaxed list-disc pl-5">
         <li>In a cluster, upgrade every node before renaming a database: the rename replicates as a new sync operation, which a 3.5 node refuses to decode.</li>
+        <li>Building from source needs Rust 1.94 (was 1.91), for the H3 library behind the geography functions.</li>
       </ul>
     </div>
     <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">

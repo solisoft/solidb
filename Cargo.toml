@@ -20,7 +20,7 @@ edition = "2021"
 # The oldest toolchain the workspace builds with (it was rust-rocksdb 0.53's
 # floor until RocksDB was removed after 3.3.0). Enforced by the `msrv` CI
 # job, which builds with exactly this toolchain.
-rust-version = "1.91"
+rust-version = "1.94"
 default-run = "solidb"
 description = "A lightweight, high-performance structured database server written in Rust."
 license-file = "LICENCE.md"
