@@ -441,6 +441,12 @@ impl<'a> QueryExecutor<'a> {
             if let Some(result) = self.try_index_sort_limit(query, &initial_bindings)? {
                 return Ok(result);
             }
+            // The same through a compound index whose order is not the
+            // SORT's: streamed, holding only the rows the LIMIT can keep
+            // (see `index_top_k`).
+            if let Some(result) = self.try_index_top_k(query, &initial_bindings)? {
+                return Ok(result);
+            }
         }
 
         // Optimization: Use index for SORT (without LIMIT) if available

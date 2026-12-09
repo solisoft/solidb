@@ -370,9 +370,22 @@ impl QueryExecutor<'_> {
         target: &SortedTarget<'_>,
         rows: Vec<Context>,
     ) -> DbResult<Vec<serde_json::Value>> {
-        let lets: Vec<&LetClause> = target
-            .plan
-            .lets
+        self.limited_rows_out(query, &target.plan.lets, target.offset, rows)
+    }
+
+    /// The RETURN of each of `rows` past `offset`, `body_lets` (the LETs
+    /// between the FILTERs and the SORT) and the post-LIMIT LETs bound
+    /// first: the end of a pipeline whose SORT and LIMIT were applied by
+    /// the read. A `LET v = DOCUMENT(id)` the rest of the row reads only as
+    /// `v.field` fetches those fields alone ([`document_projections`]).
+    pub(super) fn limited_rows_out(
+        &self,
+        query: &Query,
+        body_lets: &[&LetClause],
+        offset: usize,
+        rows: Vec<Context>,
+    ) -> DbResult<Vec<serde_json::Value>> {
+        let lets: Vec<&LetClause> = body_lets
             .iter()
             .copied()
             .chain(&query.post_limit_lets)
@@ -380,7 +393,7 @@ impl QueryExecutor<'_> {
         let projections = document_projections(&lets, query.return_clause.as_ref());
         // Collections DOCUMENT read, resolved once for all the rows.
         let mut handles: Vec<(String, Collection)> = Vec::new();
-        let mut rows: Vec<Context> = rows.into_iter().skip(target.offset).collect();
+        let mut rows: Vec<Context> = rows.into_iter().skip(offset).collect();
         // One LET at a time over all the rows, so that a projected DOCUMENT
         // reads the rows' documents as one batch instead of one get a row.
         for (let_clause, projection) in lets.iter().zip(&projections) {

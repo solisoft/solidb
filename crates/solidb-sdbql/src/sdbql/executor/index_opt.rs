@@ -492,6 +492,34 @@ pub(super) enum PlannedRead {
 /// `[start, end)` that start with `prefix`.
 pub(super) type KeyRange = (Vec<u8>, Vec<u8>, Vec<u8>);
 
+/// The key ranges `plan` reads, as `(prefix, start, end)`, in the order
+/// [`QueryExecutor::run_composite`] reads them: one per combination of the
+/// fixed fields' values (the last one varying fastest) and interval of the
+/// next field. `None` when the index declines one of them.
+fn composite_plan_ranges(collection: &Collection, plan: &CompositePlan) -> Option<Vec<KeyRange>> {
+    let unbounded = [(None, None)];
+    let intervals: &[(IntervalBound, IntervalBound)] = match &plan.next {
+        Some(intervals) => intervals,
+        None => &unbounded,
+    };
+    let mut out = Vec::new();
+    if plan.eq_lists.iter().any(|l| l.is_empty()) {
+        return Some(out);
+    }
+    for combo in combinations(&plan.eq_lists) {
+        for (lo, hi) in intervals {
+            out.push(collection.composite_key_range(
+                &plan.index,
+                &combo,
+                lo.as_ref().map(|(v, inc)| (v, *inc)),
+                hi.as_ref().map(|(v, inc)| (v, *inc)),
+                plan.nulls_rejected,
+            )?);
+        }
+    }
+    Some(out)
+}
+
 /// One way to read a FILTER's candidate rows from indexes, chosen before
 /// anything is read. The rows are a superset of the matches; the FILTER is
 /// re-checked on each.
@@ -2032,27 +2060,30 @@ impl<'a> QueryExecutor<'a> {
         else {
             return None;
         };
-        let unbounded = [(None, None)];
-        let intervals: &[(IntervalBound, IntervalBound)] = match &plan.next {
-            Some(intervals) => intervals,
-            None => &unbounded,
-        };
-        let mut out = Vec::new();
-        if plan.eq_lists.iter().any(|l| l.is_empty()) {
-            return Some(out);
+        composite_plan_ranges(collection, &plan)
+    }
+
+    /// The key ranges a hint naming the compound index `name` reads for
+    /// `filter`, in the order it reads them: what
+    /// [`Self::lookup_with_hint`] runs for that index. `None` when it would
+    /// not serve the FILTER.
+    pub(super) fn hinted_composite_read(
+        &self,
+        collection: &Collection,
+        filter: &Expression,
+        var_name: &str,
+        ctx: &Context,
+        name: &str,
+    ) -> Option<Vec<KeyRange>> {
+        if collection
+            .get_shard_config()
+            .is_some_and(|c| c.num_shards > 0)
+        {
+            return None;
         }
-        for combo in combinations(&plan.eq_lists) {
-            for (lo, hi) in intervals {
-                out.push(collection.composite_key_range(
-                    &plan.index,
-                    &combo,
-                    lo.as_ref().map(|(v, inc)| (v, *inc)),
-                    hi.as_ref().map(|(v, inc)| (v, *inc)),
-                    plan.nulls_rejected,
-                )?);
-            }
-        }
-        Some(out)
+        let terms = self.composite_terms(filter, var_name, ctx);
+        let plan = best_composite_plan(collection, &terms, Some(name), 1)?;
+        composite_plan_ranges(collection, &plan)
     }
 
     /// The entries of the single-field index

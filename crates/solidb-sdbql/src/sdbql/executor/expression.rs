@@ -234,7 +234,11 @@ impl<'a> QueryExecutor<'a> {
     /// function, a bind variable not sent) fails it (card #1191), before
     /// any later UPDATE or REMOVE could act on the rows: it used to sort
     /// every row by null and answer in storage order.
-    fn sort_key(&self, expr: &Expression, ctx: &Context) -> DbResult<Value> {
+    pub(in crate::sdbql::executor) fn sort_key(
+        &self,
+        expr: &Expression,
+        ctx: &Context,
+    ) -> DbResult<Value> {
         match self.evaluate_expr_with_context(expr, ctx) {
             Ok(v) => Ok(v),
             Err(DbError::ExecutionError(message)) if is_query_mistake(&message) => {

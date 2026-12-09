@@ -31,6 +31,7 @@ mod guards;
 pub(super) mod hash_probe;
 mod index_count;
 mod index_sort;
+mod index_top_k;
 mod mutations;
 mod par_rows;
 mod paths;

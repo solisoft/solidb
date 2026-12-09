@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **`FILTER … SORT … LIMIT` through a compound index no longer holds every match in memory** when the SORT is not the index's order. `FOR j IN _jobs FILTER j.state IN ["pending", "scheduled", "failed"] AND j.run_at <= @now SORT j.priority DESC, j.run_at ASC LIMIT 4`, the claim query of Soli's job queue over its index `[state, run_at, priority]`, read every due job, decoded each into a row and only then kept four: with a few hundred thousand failed jobs, each poll took gigabytes, and a worker polling every couple of seconds stacked those reads until the server was killed for its memory. The documents the index names are now decoded one at a time, checked against every FILTER and compared with the worst row kept: at most twice `offset + count` rows are held, and a match no longer counts against `SOLIDB_MAX_INTERMEDIATE_ROWS`. The rows returned are the same, ties included (they are broken by the index read's order, as before). Served when the SORT reads only the loop variable; an `indexHint` is honoured as by the ordinary read.
+
 ## [3.5.0](https://github.com/solisoft/solidb/compare/v3.4.0...v3.5.0) (2026-12-08)
 
 ### Upgrading from 3.4

@@ -19,6 +19,7 @@ mod sdbql_function_contract_tests;
 mod sdbql_function_tests;
 mod sdbql_functions_test;
 mod sdbql_fuzzy_tests;
+mod sdbql_index_top_k_tests;
 mod sdbql_join_tests;
 mod sdbql_killer_features_tests;
 mod sdbql_language_features_tests;

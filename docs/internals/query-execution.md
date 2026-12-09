@@ -137,6 +137,29 @@ paths they replace by `tests/document_workload_tests.rs`:
   aside at the guards of `scan_collect_source`, for a row policy, a
   transaction, OPTIONS, `OLD`, and a sharded target.
 
+### SORT + LIMIT through a compound index, streamed
+
+`execution/index_top_k.rs`, tried right after `try_index_sort_limit`: `FOR v
+IN c [OPTIONS { indexHint }] FILTER … [LET …]* SORT … LIMIT …` whose FILTER a
+compound index serves but whose SORT is not that index's order (several sort
+fields, or a field the index does not end on). The documents of the index
+ranges are decoded one by one (`for_each_indexed_doc_bytes`), checked against
+every FILTER, and kept only while among the first `offset + count`: at most
+twice that many rows are held, cut back with `select_nth_unstable` and the
+worst kept row used to drop later ones early. The ordinary index read
+materialised every match first (`run_composite` up to the row ceiling), which
+is how a job queue's claim query (`state IN […] AND run_at <= now SORT
+priority DESC, run_at ASC LIMIT 4` over `[state, run_at, priority]`) took
+gigabytes per poll once failed jobs piled up, and got the server OOM-killed
+(Dec 2026). Invariants: the ranges are the ordinary read's, in its order
+(`composite_read_ranges` for the planner's first choice,
+`hinted_composite_read` for the first hinted index, as `lookup_with_hint`),
+and the read position breaks ties, so the rows match the ordinary path's
+exactly; the SORT may read only the loop variable (the LETs are bound on the
+kept rows only). Covered by `tests/sdbql/sdbql_index_top_k_tests.rs` (a row
+ceiling below the match count proves nothing is materialised) and by the
+differential harness.
+
 `Collection::delete_batch_checked` reads its documents with `multi_get`, and
 from 64 documents decodes only `IndexMetaSnapshot::read_fields` of each when
 the collection keeps no versions and has no change subscriber: a new thing
