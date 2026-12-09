@@ -19,7 +19,7 @@ engine-solistore = []
 [dependencies]
 bytes = "1"
 solidb-types = { path = "../solidb-types" }
-solistore = "0.4.2"
+solistore = "0.4.3"
 sysinfo = "0.38"
 tracing = "0.1"
 

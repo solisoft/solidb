@@ -5187,9 +5187,9 @@ dependencies = [
 
 [[package]]
 name = "solistore"
-version = "0.4.2"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d76289897d3e5b34b8921c2d2be6fee97e4ab8d593d29d43cfc170069d0ff0d6"
+checksum = "73d7974ef0b9466fb60f7bfde3a20642423f6f0e6e356346d0c8e19ef77b0711"
 dependencies = [
  "arc-swap",
  "bytes",
