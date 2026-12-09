@@ -183,7 +183,7 @@ impl QueryExecutor<'_> {
                 }
                 self.hinted_composite_read(&collection, &filter, var, bindings, first)
             }
-            None => self.composite_read_ranges(&collection, &filter, var, bindings),
+            None => self.composite_read_ranges(&collection, &filter, var, bindings, false),
         };
         let Some(ranges) = ranges else {
             return Ok(None);

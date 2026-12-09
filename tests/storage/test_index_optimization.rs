@@ -2737,8 +2737,9 @@ fn test_planner_ties_keep_the_old_order() {
 
 /// A trigram read that would step aside (its rarest trigram is in more
 /// than a quarter of the collection) is never the cheapest, though it
-/// counts fewer entries: "SARL" is in two thirds of the names, so the
-/// status is read, and EXPLAIN's plan says so too.
+/// counts fewer entries: "SARL" is in two thirds of the names. The status
+/// names 2,990 of the 3,000 rows, past a quarter too: the collection is
+/// scanned, and EXPLAIN's plan says so too.
 #[test]
 fn test_planner_passes_over_a_trigram_read_that_steps_aside() {
     let (engine, _tmp) = create_cost_engine();
@@ -2746,18 +2747,14 @@ fn test_planner_passes_over_a_trigram_read_that_steps_aside() {
     let (expected, rows, e) = run_cost(&engine, filter);
     assert_eq!(rows, expected);
     assert_eq!(rows.len(), 1993);
-    assert_eq!(e.collections[0].index_used.as_deref(), Some("idx_status"));
-    assert_eq!(e.collections[0].estimated_rows, Some(2990));
+    assert_eq!(e.collections[0].access_type, "full_scan");
+    assert_eq!(e.collections[0].index_used, None);
 
     let ex = QueryExecutor::with_database(&engine, "costdb".to_string());
     let plan = ex
         .explain_plan(&parse(&format!("FOR d IN indexed FILTER {filter} RETURN d")).unwrap())
         .unwrap();
-    assert_eq!(
-        plan.collections[0].index_used.as_deref(),
-        Some("idx_status")
-    );
-    assert_eq!(plan.collections[0].estimated_rows, Some(2990));
+    assert_eq!(plan.collections[0].index_used, None);
 }
 
 /// A plan-only EXPLAIN counts nothing for a placeholder: in a correlated
@@ -2881,7 +2878,9 @@ fn test_explain_hint_edge_cases() {
     assert_eq!(ex.execute(&parse(q).unwrap()).unwrap().len(), 1993);
     let (ran, plan) = explain_both(&engine, q);
     for e in [ran.unwrap(), plan.unwrap()] {
-        assert_eq!(e.collections[0].index_used.as_deref(), Some("idx_status"));
+        // The planner's own choice: the status names nearly every row, so
+        // the collection is scanned.
+        assert_eq!(e.collections[0].index_used, None);
         assert!(
             e.warnings
                 .iter()

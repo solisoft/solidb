@@ -1096,7 +1096,12 @@ impl<'a> QueryExecutor<'a> {
         let ordered = if limit.is_some() {
             candidates
         } else {
-            self.rank_reads(collection, candidates, var_name, ctx)
+            let ranked = self.rank_with_estimates(collection, candidates, var_name, ctx);
+            if self.scan_beats_reads(collection, &ranked, var_name, ctx) {
+                Vec::new()
+            } else {
+                ranked.into_iter().map(|(_, c)| c).collect()
+            }
         };
         for plan in ordered {
             if let Some(hit) = self.execute_read(collection, plan, var_name, ctx, limit) {
@@ -1112,13 +1117,15 @@ impl<'a> QueryExecutor<'a> {
     /// What [`Self::lookup_index_for_filter_limited`] would read for
     /// `filter`, step by step in the same order, without reading. A step the
     /// planner cannot decide without the data (a geo radius) is
-    /// [`PlannedRead::Maybe`].
+    /// [`PlannedRead::Maybe`]. `limited`: the read is given a LIMIT, so it
+    /// keeps the index however much it would read without one.
     pub(super) fn plan_index_read(
         &self,
         collection: &Collection,
         filter: &Expression,
         var_name: &str,
         ctx: &Context,
+        limited: bool,
     ) -> PlannedRead {
         if collection
             .get_shard_config()
@@ -1132,12 +1139,10 @@ impl<'a> QueryExecutor<'a> {
         {
             return PlannedRead::Maybe;
         }
-        match self
-            .rank_reads(collection, candidates, var_name, ctx)
-            .into_iter()
-            .next()
-        {
-            Some(plan) => self.read_name(collection, &plan, var_name, ctx),
+        let ranked = self.rank_with_estimates(collection, candidates, var_name, ctx);
+        let scan = !limited && self.scan_beats_reads(collection, &ranked, var_name, ctx);
+        match ranked.into_iter().next().filter(|_| !scan) {
+            Some((_, plan)) => self.read_name(collection, &plan, var_name, ctx),
             None if self.geo_may_serve(collection, filter, var_name, ctx) => PlannedRead::Maybe,
             None => PlannedRead::Scan,
         }
@@ -1261,29 +1266,44 @@ impl<'a> QueryExecutor<'a> {
             || self.geo_may_serve(collection, filter, var_name, ctx)
     }
 
+    /// Whether reading the whole collection in order costs less than the
+    /// cheapest of `ranked` (as [`Self::rank_with_estimates`] ranked them):
+    /// past a quarter of the collection, fetching the matches one by one
+    /// from an index loses to the scan (`FILTER d.state IN @s` matching
+    /// 40 % of 300,000 rows: 547 ms through the index, 271 ms scanned).
+    /// The rule of `index_trigram_candidates`, and the same floor of 1,024
+    /// entries. Only for a read without a LIMIT, which may stop early.
+    fn scan_beats_reads(
+        &self,
+        collection: &Collection,
+        ranked: &[(Option<usize>, ReadPlan)],
+        var_name: &str,
+        ctx: &Context,
+    ) -> bool {
+        let Some((estimate, plan)) = ranked.first() else {
+            return false;
+        };
+        let worthwhile = (collection.count() / 4).max(1024);
+        if collection.count() <= worthwhile {
+            return false;
+        }
+        let entries = match estimate {
+            Some(estimate) => *estimate,
+            None => self.estimate_read(collection, plan, worthwhile, var_name, ctx),
+        };
+        entries > worthwhile
+    }
+
     /// `candidates`, cheapest first by the index entries each would read,
     /// counted without fetching a document; ties keep their order. Each
     /// candidate is counted only as far as it takes to beat the cheapest one
     /// so far, under a bound that starts at 1,024 and grows ×8 until some
     /// candidate fits — so ranking costs about one cheapest read per
     /// candidate, and a cheap read beside a large one costs no more than
-    /// the cheap one. A lone candidate is not counted.
-    fn rank_reads(
-        &self,
-        collection: &Collection,
-        candidates: Vec<ReadPlan>,
-        var_name: &str,
-        ctx: &Context,
-    ) -> Vec<ReadPlan> {
-        self.rank_with_estimates(collection, candidates, var_name, ctx)
-            .into_iter()
-            .map(|(_, c)| c)
-            .collect()
-    }
-
-    /// [`Self::rank_reads`], each read with what it was counted at: the
+    /// the cheap one. Each read comes with what it was counted at: the
     /// first one's count is exact unless every candidate passed the row
-    /// ceiling, the others' are lower bounds. `None` for a lone candidate.
+    /// ceiling, the others' are lower bounds. A lone candidate is not
+    /// counted (`None`).
     fn rank_with_estimates(
         &self,
         collection: &Collection,
@@ -1658,7 +1678,7 @@ impl<'a> QueryExecutor<'a> {
             ReadPlan::Union(branches) => {
                 let mut names: Vec<String> = Vec::new();
                 for branch in branches {
-                    match self.plan_index_read(collection, branch, var_name, ctx) {
+                    match self.plan_index_read(collection, branch, var_name, ctx, false) {
                         PlannedRead::Index(name) => {
                             if !names.contains(&name) {
                                 names.push(name);
@@ -2039,12 +2059,18 @@ impl<'a> QueryExecutor<'a> {
     /// the order it reads them, as `(prefix, start, end)`; `None` when its
     /// first choice is anything else, or declines. For a caller that reads
     /// the candidates' stored bytes itself and re-checks the FILTER on each.
+    ///
+    /// `whole` is a caller that reads every match (a COLLECT folded into
+    /// the read): it declines, as the lookup does, when the scan costs
+    /// less. A caller that keeps a few rows as it streams (SORT + LIMIT)
+    /// reads the index whatever its size, for memory's sake.
     pub(super) fn composite_read_ranges(
         &self,
         collection: &Collection,
         filter: &Expression,
         var_name: &str,
         ctx: &Context,
+        whole: bool,
     ) -> Option<Vec<KeyRange>> {
         if collection
             .get_shard_config()
@@ -2053,11 +2079,11 @@ impl<'a> QueryExecutor<'a> {
             return None;
         }
         let candidates = self.read_candidates(collection, filter, var_name, ctx);
-        let Some(ReadPlan::Composite(plan)) = self
-            .rank_reads(collection, candidates, var_name, ctx)
-            .into_iter()
-            .next()
-        else {
+        let ranked = self.rank_with_estimates(collection, candidates, var_name, ctx);
+        if whole && self.scan_beats_reads(collection, &ranked, var_name, ctx) {
+            return None;
+        }
+        let Some((_, ReadPlan::Composite(plan))) = ranked.into_iter().next() else {
             return None;
         };
         composite_plan_ranges(collection, &plan)
@@ -2106,11 +2132,11 @@ impl<'a> QueryExecutor<'a> {
             return None;
         }
         let candidates = self.read_candidates(collection, filter, var_name, ctx);
-        let Some(ReadPlan::Single(cond, name, _)) = self
-            .rank_reads(collection, candidates, var_name, ctx)
-            .into_iter()
-            .next()
-        else {
+        let ranked = self.rank_with_estimates(collection, candidates, var_name, ctx);
+        if self.scan_beats_reads(collection, &ranked, var_name, ctx) {
+            return None;
+        }
+        let Some((_, ReadPlan::Single(cond, name, _))) = ranked.into_iter().next() else {
             return None;
         };
         // `<` and `<=` are read from the bound down: another order of rows,
@@ -2173,9 +2199,10 @@ impl<'a> QueryExecutor<'a> {
         var_name: &str,
         ctx: &Context,
         hint: Option<&IndexHint>,
+        limited: bool,
     ) -> DbResult<PlannedRead> {
         let Some(hint) = hint.filter(|h| !h.names.is_empty()) else {
-            return Ok(self.plan_index_read(collection, filter, var_name, ctx));
+            return Ok(self.plan_index_read(collection, filter, var_name, ctx, limited));
         };
         if let Some(read) = self.plan_with_hint(collection, filter, var_name, ctx, hint) {
             return Ok(read);
@@ -2183,7 +2210,7 @@ impl<'a> QueryExecutor<'a> {
         if hint.force {
             return Err(hint.unserved_error(collection));
         }
-        Ok(self.plan_index_read(collection, filter, var_name, ctx))
+        Ok(self.plan_index_read(collection, filter, var_name, ctx, limited))
     }
 
     /// [`Self::lookup_with_hint`], planned: each hinted index in turn, by
@@ -3525,7 +3552,7 @@ mod planning_tests {
             };
             let ctx = Context::default();
             let read = exec.lookup_index_for_filter_limited(&c, &f.expression, "d", &ctx, None);
-            let plan = exec.plan_index_read(&c, &f.expression, "d", &ctx);
+            let plan = exec.plan_index_read(&c, &f.expression, "d", &ctx, false);
             match (&plan, &read) {
                 (PlannedRead::Index(name), Some((_, used, _))) => {
                     assert_eq!(name, used, "{filter}")

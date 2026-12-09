@@ -160,6 +160,27 @@ kept rows only). Covered by `tests/sdbql/sdbql_index_top_k_tests.rs` (a row
 ceiling below the match count proves nothing is materialised) and by the
 differential harness.
 
+### An index read past a quarter of the collection scans
+
+`scan_beats_reads` (`index_opt.rs`): before an index read without a LIMIT,
+the planner's first choice (ranked by `rank_with_estimates`, which counts
+index keys without fetching a document) is counted up to `max(count / 4,
+1024)` entries; past that, `lookup_index_for_filter_limited` reads nothing
+and the scan runs. Fetching the matches one by one by primary key loses to
+reading the collection in order from about a quarter of it (200,000 rows of
+~0.5 KB: index ahead 4× at 5 %, even at 20–30 %, 1.4–2.2× behind at 50 %;
+`state IN @s` matching 40 % of 300,000 jobs, 547 ms against 56 ms
+scanned). It is the rule a trigram read already followed
+(`index_trigram_candidates`). Invariants: `plan_index_read` (EXPLAIN) applies
+the same rule, so EXPLAIN and the run agree (`full_scan`); the folded COLLECT
+reads (`composite_read_ranges(.., whole = true)`, `single_range_read`)
+decline with it, so they read rows in the same order as the ordinary path;
+`index_top_k` passes `whole = false` and keeps the index whatever its size,
+for memory; a LIMIT pushed into the read, and any `indexHint`
+(`lookup_with_hint`), keep the index. Covered by
+`tests/sdbql/sdbql_index_share_tests.rs`. Tests that need the index read
+itself on a broad range hint it (`range_through_index_returns_every_match_past_1000`).
+
 `Collection::delete_batch_checked` reads its documents with `multi_get`, and
 from 64 documents decodes only `IndexMetaSnapshot::read_fields` of each when
 the collection keeps no versions and has no change subscriber: a new thing

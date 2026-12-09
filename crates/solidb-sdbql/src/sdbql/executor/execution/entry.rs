@@ -651,20 +651,10 @@ impl<'a> QueryExecutor<'a> {
         // and the FILTER is fully satisfied by the index condition (that last
         // part is checked per-row in the index branch, where the row context
         // needed for condition extraction is available).
-        let indexed_filter_limit = if query.sort_clause.is_none()
-            && query.body_clauses.len() == 2
-            && matches!(query.body_clauses[0], BodyClause::For(_))
-            && matches!(query.body_clauses[1], BodyClause::Filter(_))
-            && !has_windows
-            && !full_pipeline
-        {
-            query.limit_clause.as_ref().and_then(|l| {
-                let (offset, count) = self.eval_limit(l, &initial_bindings);
-                // Fetch offset+count — the LIMIT below still applies the offset
-                offset.checked_add(count?)
-            })
-        } else {
+        let indexed_filter_limit = if has_windows || full_pipeline {
             None
+        } else {
+            self.indexed_filter_limit(query, &initial_bindings)
         };
 
         // Process body_clauses in order (supports correlated subqueries)
@@ -1000,6 +990,32 @@ impl<'a> QueryExecutor<'a> {
 /// Window functions need every row that reaches them, so they rule out the
 /// fast paths that stop reading early or skip the pipeline. They may sit in
 /// RETURN, in a body LET, or in a LET after SORT/LIMIT.
+impl<'a> QueryExecutor<'a> {
+    /// The LIMIT pushed into the loop's index read of `FOR … FILTER …
+    /// LIMIT` (no SORT, nothing else in the body): `offset + count`, the
+    /// LIMIT itself still applying the offset. The caller rules out window
+    /// functions and the full pipeline (QUALIFY, SAMPLE), and the read
+    /// takes it only when the FILTER is wholly the index condition
+    /// (`filter_fully_covered_by_index`). EXPLAIN asks the same.
+    pub(in crate::sdbql::executor) fn indexed_filter_limit(
+        &self,
+        query: &Query,
+        bindings: &Context,
+    ) -> Option<usize> {
+        if query.sort_clause.is_some()
+            || query.body_clauses.len() != 2
+            || !matches!(query.body_clauses[0], BodyClause::For(_))
+            || !matches!(query.body_clauses[1], BodyClause::Filter(_))
+        {
+            return None;
+        }
+        query.limit_clause.as_ref().and_then(|l| {
+            let (offset, count) = self.eval_limit(l, bindings);
+            offset.checked_add(count?)
+        })
+    }
+}
+
 pub(in crate::sdbql::executor) fn has_window_functions(query: &Query) -> bool {
     query
         .return_clause

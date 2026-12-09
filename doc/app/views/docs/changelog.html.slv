@@ -18,6 +18,7 @@
     <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
       <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
         <li><strong class="text-white"><code>FILTER &hellip; SORT &hellip; LIMIT</code> through a compound index holds only what the LIMIT keeps</strong> &mdash; when the SORT is not the index&rsquo;s order (the claim query of a job queue: <code>state IN [&hellip;] AND run_at &lt;= @now SORT priority DESC, run_at ASC LIMIT 4</code> over <code>[state, run_at, priority]</code>), every match was read into memory before the four rows were kept: a queue with a few hundred thousand failed jobs took gigabytes per poll, until the server was killed for its memory. The matches are now streamed and compared with the worst row kept; the rows returned are the same, ties included, and they no longer count against <code>SOLIDB_MAX_INTERMEDIATE_ROWS</code>.</li>
+        <li><strong class="text-white">An index read that would fetch more than a quarter of the collection gives way to the scan</strong> &mdash; <code>FILTER d.state IN @s</code> matching 40&nbsp;% of 300,000 jobs fetched every match from the index one document at a time: 547&nbsp;ms, twice a scan (<code>POSITION</code>, which no index serves, was faster than <code>IN</code>). The planner now counts the index entries first and scans past a quarter of the collection: 56&nbsp;ms. Narrower reads, a <code>LIMIT</code> and an <code>indexHint</code> keep the index; EXPLAIN says <code>full_scan</code> when the scan is taken.</li>
       </ul>
     </div>
   </section>

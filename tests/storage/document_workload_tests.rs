@@ -405,10 +405,15 @@ fn explain_says_which_way_a_range_collect_reads() {
             .any(|w| w.contains("COLLECT folded into the index read of 'mv'")),
         "{few:?}"
     );
-    // However much of the collection the range names: a scan would read
-    // in another order.
+    // A range past a quarter of the collection is scanned, by the ordinary
+    // read as by this one: both read the rows in the same order.
     let most = warnings(&engine, &q, &binds(&[("f", json!(1010))]));
-    assert_eq!(few, most);
+    assert!(
+        !most
+            .iter()
+            .any(|w| w.contains("COLLECT folded into the index read")),
+        "{most:?}"
+    );
 }
 
 // ---------- a filtered REMOVE ----------

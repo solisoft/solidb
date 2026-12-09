@@ -350,12 +350,26 @@ impl<'a> QueryExecutor<'a> {
                     if !self.row_policy_applies(&for_clause.collection) =>
                 {
                     let filter = with_placeholder_values(&filter, &for_clause.variable);
+                    // The query's own loop given its LIMIT, as the run
+                    // gives it.
+                    let limited = label.is_none()
+                        && !super::execution::has_window_functions(sub)
+                        && !sub.needs_full_pipeline()
+                        && self
+                            .indexed_filter_limit(sub, &Context::default())
+                            .is_some()
+                        && self.filter_fully_covered_by_index(
+                            &filter,
+                            &for_clause.variable,
+                            &Context::default(),
+                        );
                     let plan = match self.plan_index_read_hinted(
                         &collection,
                         &filter,
                         &for_clause.variable,
                         &Context::default(),
                         hint.as_ref(),
+                        limited,
                     ) {
                         Ok(plan) => plan,
                         // A forced hint that cannot serve: the run fails at
@@ -613,6 +627,14 @@ impl<'a> QueryExecutor<'a> {
             None
         };
 
+        // The LIMIT the run pushes into the loop's index read.
+        let index_limit =
+            if super::execution::has_window_functions(query) || query.needs_full_pipeline() {
+                None
+            } else {
+                self.indexed_filter_limit(query, &initial_bindings)
+            };
+
         // Iterate through body clauses (FOR, FILTER, etc.)
         let clauses = if !query.body_clauses.is_empty() {
             &query.body_clauses
@@ -709,13 +731,20 @@ impl<'a> QueryExecutor<'a> {
                                 // first, and a forced one that cannot serve
                                 // fails here as it fails there.
                                 let hint = IndexHint::of(for_clause);
+                                let lookup_limit = index_limit.filter(|_| {
+                                    self.filter_fully_covered_by_index(
+                                        &index_filter,
+                                        &for_clause.variable,
+                                        &probe_ctx,
+                                    )
+                                });
                                 if let Some((docs, name, ty)) = self
                                     .lookup_index_for_filter_hinted(
                                         &collection,
                                         &index_filter,
                                         &for_clause.variable,
                                         &probe_ctx,
-                                        None,
+                                        lookup_limit,
                                         hint.as_ref(),
                                     )?
                                 {

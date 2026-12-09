@@ -447,7 +447,7 @@ impl QueryExecutor<'_> {
         // cannot serve sends them all to the ordinary path.
         let reads = rows
             .iter()
-            .map(|outer| self.composite_read_ranges(&collection, filter, var, outer))
+            .map(|outer| self.composite_read_ranges(&collection, filter, var, outer, true))
             .collect::<Option<Vec<_>>>()?;
         Some(IndexCollect {
             plan,

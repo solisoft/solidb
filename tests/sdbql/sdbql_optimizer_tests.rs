@@ -513,30 +513,32 @@ fn range_through_index_returns_every_match_past_1000() {
             .unwrap();
     }
     index(&engine, "points", "n_idx", "n", IndexType::Persistent);
+    // Most of these ranges hold more than a quarter of the collection, which
+    // the planner scans instead: the hint keeps them on the index read.
 
     for (fast, slow, expected) in [
         (
-            "FOR d IN points FILTER d.n >= 500 RETURN d._key",
+            "FOR d IN points OPTIONS { indexHint: \"n_idx\" } FILTER d.n >= 500 RETURN d._key",
             "FOR d IN points FILTER d.n + 0 >= 500 RETURN d._key",
             2500,
         ),
         (
-            "FOR d IN points FILTER d.n > 500 RETURN d._key",
+            "FOR d IN points OPTIONS { indexHint: \"n_idx\" } FILTER d.n > 500 RETURN d._key",
             "FOR d IN points FILTER d.n + 0 > 500 RETURN d._key",
             2499,
         ),
         (
-            "FOR d IN points FILTER d.n < 2500 RETURN d._key",
+            "FOR d IN points OPTIONS { indexHint: \"n_idx\" } FILTER d.n < 2500 RETURN d._key",
             "FOR d IN points FILTER d.n + 0 < 2500 RETURN d._key",
             2500,
         ),
         (
-            "FOR d IN points FILTER d.n <= 2500 RETURN d._key",
+            "FOR d IN points OPTIONS { indexHint: \"n_idx\" } FILTER d.n <= 2500 RETURN d._key",
             "FOR d IN points FILTER d.n + 0 <= 2500 RETURN d._key",
             2501,
         ),
         (
-            "FOR d IN points FILTER d.n >= 500 FILTER d.tenant == 0 RETURN d._key",
+            "FOR d IN points OPTIONS { indexHint: \"n_idx\" } FILTER d.n >= 500 FILTER d.tenant == 0 RETURN d._key",
             "FOR d IN points FILTER d.n + 0 >= 500 FILTER d.tenant == 0 RETURN d._key",
             1250,
         ),
@@ -549,7 +551,10 @@ fn range_through_index_returns_every_match_past_1000() {
         assert_eq!(a, b, "{fast}");
     }
 
-    let e = explain_access(&engine, "FOR d IN points FILTER d.n >= 500 RETURN d");
+    let e = explain_access(
+        &engine,
+        "FOR d IN points OPTIONS { indexHint: \"n_idx\" } FILTER d.n >= 500 RETURN d",
+    );
     assert_eq!(e.collections[0].access_type, "index_lookup");
     assert_eq!(e.collections[0].index_used.as_deref(), Some("n_idx"));
 
@@ -557,7 +562,7 @@ fn range_through_index_returns_every_match_past_1000() {
     assert_eq!(
         run(
             &engine,
-            "FOR d IN points FILTER d.n >= 500 LIMIT 10 RETURN d._key"
+            "FOR d IN points OPTIONS { indexHint: \"n_idx\" } FILTER d.n >= 500 LIMIT 10 RETURN d._key"
         )
         .len(),
         10
