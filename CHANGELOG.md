@@ -1,6 +1,10 @@
 # Changelog
 
-## [Unreleased]
+## [3.6.0](https://github.com/solisoft/solidb/compare/v3.5.0...v3.6.0) (2026-12-09)
+
+### Upgrading from 3.5
+
+- **In a cluster, upgrade every node before renaming a database**: the rename replicates as a new sync operation, which a 3.5 node refuses to decode.
 
 ### Added
 
