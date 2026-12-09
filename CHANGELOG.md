@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [3.6.1](https://github.com/solisoft/solidb/compare/v3.6.0...v3.6.1) (2026-12-09)
+
+### Fixed
+
+- **A database restored by `solidb-restore` can be renamed.** The rename refused it with `400 "collection(s) files are sharded"` when it held a blob collection, even on a server without a cluster. solidb-restore sets the type of every blob, edge and time-series collection it creates with `PUT …/properties`, and that request stored a sharding config of 0 shards whatever it changed; the rename counted any config as sharding. `PUT …/properties` now stores the sharding config only when the request sets `numShards` or `replicationFactor`, and the rename, like the rest of the server, counts a collection as sharded when it has at least one shard, so a database restored by 3.6.0 renames too.
+
 ### Security
 
 - **serde_json 1.0.157** (was 1.0.149), for RUSTSEC-2026-0650 (parsing a `Value` from untrusted input could overflow the stack; every request body is parsed this way) and RUSTSEC-2026-0649 (deserializing a `RawValue` from a map skipped JSON validation). The `audit` CI job is green again.

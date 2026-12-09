@@ -9,14 +9,15 @@
     </p>
   </div>
 
-  <!-- Unreleased -->
-  <section id="unreleased" class="mb-16 scroll-mt-24">
+  <!-- 3.6.1 -->
+  <section id="v3-6-1" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
-      <h2 class="text-3xl font-bold text-white">Unreleased</h2>
-      <span class="text-sm font-medium text-gray-400">on <code>main</code></span>
+      <h2 class="text-3xl font-bold text-white">v3.6.1</h2>
+      <span class="text-sm font-medium text-gray-400">December 9, 2026</span>
     </div>
     <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
       <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
+        <li><strong class="text-white">A database restored by <code>solidb-restore</code> can be renamed</strong> &mdash; the rename refused one holding a blob collection as &ldquo;sharded&rdquo;, even on a server without a cluster: setting a collection&rsquo;s type through <code>PUT &hellip;/properties</code>, as the restore does, stored a sharding config of 0 shards. That request now stores one only when it sets <code>numShards</code> or <code>replicationFactor</code>, and a collection counts as sharded from one shard, so databases restored by 3.6.0 rename too.</li>
         <li><strong class="text-white">serde_json 1.0.157</strong> &mdash; fixes two advisories of the JSON library: a deeply nested request body could overflow the server&rsquo;s stack while being parsed (RUSTSEC-2026-0650), and a raw JSON value read from a map skipped validation (RUSTSEC-2026-0649).</li>
       </ul>
     </div>
