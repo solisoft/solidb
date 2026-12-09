@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Security
+
+- **serde_json 1.0.157** (was 1.0.149), for RUSTSEC-2026-0650 (parsing a `Value` from untrusted input could overflow the stack; every request body is parsed this way) and RUSTSEC-2026-0649 (deserializing a `RawValue` from a map skipped JSON validation). The `audit` CI job is green again.
+
 ## [3.6.0](https://github.com/solisoft/solidb/compare/v3.5.0...v3.6.0) (2026-12-09)
 
 ### Upgrading from 3.5
