@@ -34,7 +34,7 @@ describe("Share metadata") do
   test("an API page without a lead is described by its endpoints") do
     body = res_body(get("/docs/api-databases"))
     description = share_meta(body, "og:description")
-    expect(description.starts_with("Databases — 3 SoliDB HTTP API endpoints.")).to_equal(true)
+    expect(description.starts_with("Databases — 4 SoliDB HTTP API endpoints.")).to_equal(true)
     expect(description.include?("Create a new database.")).to_equal(true)
   end
 
