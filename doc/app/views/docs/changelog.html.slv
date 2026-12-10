@@ -9,6 +9,19 @@
     </p>
   </div>
 
+  <!-- Unreleased -->
+  <section id="unreleased" class="mb-16 scroll-mt-24">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
+      <h2 class="text-3xl font-bold text-white">Unreleased</h2>
+      <span class="text-sm font-medium text-gray-400">on <code>main</code></span>
+    </div>
+    <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
+      <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
+        <li><strong class="text-white">A scan that reads members of a document&rsquo;s objects decodes only those members</strong> &mdash; <code>RETURN {k: d._key, t: d.listing.sort_identifier}</code> decoded all of <code>listing</code> for one string of it; each member read is now decoded alone, and so is <code>f.kind</code> after <code>LET f = d.listing ?? {}</code>. Over 40,000 documents of about 1&nbsp;KB: three fields 117 &rarr; 71 ms, a row of twelve fields with three LETs 292 &rarr; 178 ms, the same rows sorted and cut to a page 244 &rarr; 128 ms.</li>
+      </ul>
+    </div>
+  </section>
+
   <!-- 3.6.1 -->
   <section id="v3-6-1" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">

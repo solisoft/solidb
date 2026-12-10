@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Performance
+
+- **A scan that reads members of a document's objects decodes only those members.** `RETURN {k: d._key, s: d.status, t: d.listing.sort_identifier}` decoded all of `listing` (its search texts, its names in every language) for one string of it; each member read is now decoded alone, and the same goes for `f.kind` after `LET f = d.listing ?? {}`. Over 40,000 documents of about 1 KB of one customer (`benchmarks/scan_fields.py`, the list page of a Soli app): three fields 117 → 71 ms, three LETs and a row of twelve fields 292 → 178 ms, the same rows sorted and cut to a page 244 → 128 ms. Any other read of the object (the object itself, `LENGTH()`, a computed key) decodes it whole, as before.
+
 ## [3.6.1](https://github.com/solisoft/solidb/compare/v3.6.0...v3.6.1) (2026-12-09)
 
 ### Fixed

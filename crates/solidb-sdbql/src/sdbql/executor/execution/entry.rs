@@ -237,6 +237,9 @@ impl<'a> QueryExecutor<'a> {
         {
             self.record_scan_projection(for_clause, fields);
         }
+        if let Some((for_clause, paths)) = crate::sdbql::executor::projection::scan_paths(query) {
+            self.record_scan_paths(for_clause, paths);
+        }
         if let Some((traversal, fields)) =
             crate::sdbql::executor::projection::traversal_projection(query)
         {

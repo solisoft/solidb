@@ -317,6 +317,34 @@ impl<'a> QueryExecutor<'a> {
         );
     }
 
+    /// Remember that the documents `for_clause` scans are read only through
+    /// `paths` (`projection::scan_paths`), under the address two past the
+    /// clause's (the address one past is a traversal's edges).
+    pub(super) fn record_scan_paths(&self, for_clause: &ForClause, paths: Vec<String>) {
+        self.caches.scan_projections.lock().insert(
+            for_clause as *const ForClause as usize + 2,
+            (format!("{}#paths", for_clause.collection), paths.into()),
+        );
+    }
+
+    /// What decodes `for_clause`'s documents reads of them: its paths when
+    /// some were recorded, its fields otherwise.
+    pub(super) fn scan_decode_projection_for(
+        &self,
+        for_clause: &ForClause,
+    ) -> Option<std::sync::Arc<[String]>> {
+        let paths = self
+            .caches
+            .scan_projections
+            .lock()
+            .get(&(for_clause as *const ForClause as usize + 2))
+            .filter(|(collection, _)| {
+                collection.strip_suffix("#paths") == Some(for_clause.collection.as_str())
+            })
+            .map(|(_, paths)| paths.clone());
+        paths.or_else(|| self.scan_projection_for(for_clause))
+    }
+
     /// Remember that the vertices of `traversal` are read only through
     /// `fields`.
     pub(super) fn record_traversal_projection(
@@ -573,7 +601,7 @@ impl<'a> QueryExecutor<'a> {
         if !filtered {
             let cap = self.max_intermediate_rows.saturating_add(1);
             let limit = Some(limit.map_or(cap, |n| n.min(cap)));
-            if let Some(fields) = self.scan_projection_for(for_clause) {
+            if let Some(fields) = self.scan_decode_projection_for(for_clause) {
                 return Ok(collection.scan_values_projected(limit, &fields));
             }
             return Ok(collection.scan_values(limit));

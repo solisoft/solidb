@@ -242,6 +242,12 @@ pub fn deserialize_doc_projected(bytes: &[u8], fields: &[String]) -> DbResult<se
     if let Some(value) = super::raw_rows::project(bytes, fields) {
         return Ok(value);
     }
+    // Paths (`raw_rows::PATH_SEP`) are followed by the pass above only: the
+    // decodes below read their top-level fields whole.
+    if fields.iter().any(|f| f.contains(super::raw_rows::PATH_SEP)) {
+        let heads = super::raw_rows::PathTree::new(fields).heads();
+        return deserialize_doc_projected(bytes, &heads);
+    }
     if bytes.first() == Some(&2) {
         if let Ok(stored) = bincode::deserialize::<StoredDocRef>(&bytes[1..]) {
             let mut de = rmp_serde::Deserializer::from_read_ref(stored.data);

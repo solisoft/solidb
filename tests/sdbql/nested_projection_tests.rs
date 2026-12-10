@@ -1,0 +1,115 @@
+//! A scan that reads only members of a document's objects decodes only those
+//! members (`projection::scan_paths`, `raw_rows::PathTree`):
+//! `d.listing.sort_identifier` no longer decodes all of `listing`, and
+//! neither does `f.kind` after `LET f = d.listing ?? {}`. Every query here is
+//! run as written and with the loop variable read whole (`LET w = d`, after
+//! which the scan decodes whole documents): the rows, their order and the
+//! errors must be the same, whatever shape the documents have.
+
+use serde_json::{json, Value};
+use solidb::sdbql::{parse, QueryExecutor};
+use solidb::storage::StorageEngine;
+use tempfile::TempDir;
+
+fn engine() -> (StorageEngine, TempDir) {
+    let tmp = TempDir::new().expect("temp dir");
+    let engine = StorageEngine::new(tmp.path().to_str().unwrap()).expect("engine");
+    engine.create_collection("acts".to_string(), None).unwrap();
+    let acts = engine.get_collection("acts").unwrap();
+    let mut docs: Vec<Value> = (0..300)
+        .map(|i| {
+            let status = ["TODO", "DONE", "ONGOING"][i % 3];
+            let kind = ["ACTION", "RISK"][i % 2];
+            json!({
+                "_key": format!("a{i:04}"),
+                "status": status,
+                "listing": {
+                    "kind": kind,
+                    "sort_identifier": format!("ac{}", (i * 7) % 300),
+                    "names": {"fr": format!("action {i}"), "en": format!("action {i}")},
+                    "search": {"fr": "long text ".repeat(8)},
+                    "a.b": i,
+                    "a": {"b": -(i as i64)},
+                },
+                "tasks": [{"name": "one", "done": i % 2 == 0}],
+            })
+        })
+        .collect();
+    // Objects that are not objects, or not there.
+    docs.extend([
+        json!({"_key": "odd-missing", "status": "TODO"}),
+        json!({"_key": "odd-null", "status": "TODO", "listing": null}),
+        json!({"_key": "odd-string", "status": "TODO", "listing": "flat"}),
+        json!({"_key": "odd-array", "status": "TODO", "listing": [{"kind": "ACTION"}]}),
+        json!({"_key": "odd-empty", "status": "TODO", "listing": {}}),
+        json!({"_key": "odd-names", "status": "TODO", "listing": {"names": "x", "kind": 7}}),
+    ]);
+    acts.insert_batch(docs).unwrap();
+    (engine, tmp)
+}
+
+fn run(engine: &StorageEngine, q: &str) -> Result<Vec<Value>, String> {
+    let query = parse(q).unwrap_or_else(|e| panic!("parse failed for {q}: {e:?}"));
+    QueryExecutor::new(engine)
+        .execute(&query)
+        .map_err(|e| e.to_string())
+}
+
+/// `FOR d IN acts <body>`, and the same with `d` read whole.
+fn same(engine: &StorageEngine, body: &str) {
+    let projected = format!("FOR d IN acts {body}");
+    let whole = format!("FOR w IN acts LET d = w {body}");
+    assert_eq!(run(engine, &projected), run(engine, &whole), "{body}");
+}
+
+#[test]
+fn nested_reads_answer_what_whole_documents_answer() {
+    let (engine, _tmp) = engine();
+    for body in [
+        "RETURN {k: d._key, s: d.status, t: d.listing.sort_identifier}",
+        "FILTER d.status != 'DONE' RETURN [d._key, d.listing.kind, d.listing.names.fr]",
+        "RETURN [d._key, d.listing.missing, d.listing.names.en.deeper]",
+        "SORT d.listing.sort_identifier RETURN d._key",
+        "FILTER d.listing.kind == 'RISK' RETURN d._key",
+        "RETURN [d._key, d.listing['a.b'], d.listing.a.b]",
+        "RETURN [d._key, d.tasks[0].name, d.listing.kind]",
+        "RETURN [d._key, d.listing?.names?.fr, d.listing.kind]",
+        "RETURN [d._key, d.listing.kind, d.listing]",
+        "RETURN [d._key, HAS(d.listing, 'kind'), d.listing.kind]",
+    ] {
+        same(&engine, body);
+    }
+}
+
+#[test]
+fn aliases_answer_what_whole_documents_answer() {
+    let (engine, _tmp) = engine();
+    for body in [
+        "LET f = d.listing ?? {} RETURN {k: d._key, kind: f.kind, t: f.sort_identifier}",
+        "LET f = d.listing ?? {} LET v = f.sort_identifier == '' ? null : f.sort_identifier \
+         RETURN [d._key, v, v == null ? 1 : 0]",
+        "LET f = d.listing LET n = f.names RETURN [d._key, n.fr]",
+        "LET f = d.listing ?? {} RETURN [d._key, f]",
+        "LET f = d.listing ?? {} RETURN [d._key, LENGTH(f), f.kind]",
+        "LET f = d.listing.kind RETURN d._key",
+        "LET f = d.listing ?? d.tasks RETURN [d._key, f.kind]",
+        "LET f = d.listing FILTER f.kind == 'ACTION' SORT f.sort_identifier LIMIT 5 RETURN d._key",
+        "LET f = d.listing LET f = 1 RETURN [d._key, f, d.listing.kind]",
+    ] {
+        same(&engine, body);
+    }
+}
+
+#[test]
+fn the_shape_of_the_benchmark_query() {
+    let (engine, _tmp) = engine();
+    same(
+        &engine,
+        "FILTER d.status != 'x' \
+         LET f = d.listing ?? {} \
+         LET late = d.target_date != null AND d.target_date < '2026-06-01' \
+         LET v = f.sort_identifier == '' ? null : f.sort_identifier \
+         RETURN {k: d._key, s: d.status, a: late, kd: f.kind, f: v == null ? 1 : 0, v, \
+                 t: f.sort_identifier, l: d.label_ids ?? []}",
+    );
+}

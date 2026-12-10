@@ -397,7 +397,14 @@ pub fn write_row(bytes: &[u8], shape: &RawShape, out: &mut Vec<u8>) -> Option<()
 /// document that is not one map, a key or system string that is not UTF-8, a
 /// value that does not decode); the caller then takes the serde path, which
 /// decides what those mean.
+///
+/// A field may also be a path, its steps joined by [`PATH_SEP`]: of that
+/// top-level object only the members the paths name are decoded (see
+/// [`PathTree`]).
 pub fn project(bytes: &[u8], fields: &[String]) -> Option<serde_json::Value> {
+    if fields.iter().any(|f| f.contains(PATH_SEP)) {
+        return project_paths(bytes, &PathTree::new(fields));
+    }
     let doc = StoredDocRef::parse(bytes)?;
     let mut map = serde_json::Map::new();
     let mut readable = true;
@@ -430,6 +437,124 @@ pub fn project(bytes: &[u8], fields: &[String]) -> Option<serde_json::Value> {
                 return None;
             };
             map.insert(field.clone(), serde_json::Value::String(text));
+        }
+    }
+    Some(serde_json::Value::Object(map))
+}
+
+/// Joins the steps of a path in a projection's field: `"listing\u{1f}kind"`
+/// reads `kind` of the object `listing`. A query reading a name that holds
+/// this character is never projected by path (`projection::scan_paths`).
+pub const PATH_SEP: char = '\u{1f}';
+
+/// The paths of a projection as a tree: a node read whole, or the members of
+/// an object, each a node. A path and one of its prefixes read the prefix
+/// whole.
+#[derive(Debug, Default)]
+pub struct PathTree<'f> {
+    whole: bool,
+    members: Vec<(&'f str, PathTree<'f>)>,
+}
+
+impl<'f> PathTree<'f> {
+    pub fn new(fields: &'f [String]) -> Self {
+        let mut root = PathTree::default();
+        for field in fields {
+            let mut node = &mut root;
+            for step in field.split(PATH_SEP) {
+                let at = match node.members.iter().position(|(name, _)| *name == step) {
+                    Some(at) => at,
+                    None => {
+                        node.members.push((step, PathTree::default()));
+                        node.members.len() - 1
+                    }
+                };
+                node = &mut node.members[at].1;
+            }
+            node.whole = true;
+        }
+        root
+    }
+
+    fn member(&self, key: &[u8]) -> Option<&PathTree<'f>> {
+        self.members
+            .iter()
+            .find(|(name, _)| name.as_bytes() == key)
+            .map(|(_, node)| node)
+    }
+
+    /// The names at the top, which is what a decode that cannot follow the
+    /// paths reads whole.
+    pub fn heads(&self) -> Vec<String> {
+        self.members
+            .iter()
+            .map(|(name, _)| name.to_string())
+            .collect()
+    }
+}
+
+/// One stored value as `node` reads it: whole, or, for an object, only the
+/// members the node names (a member missing from the stored object is
+/// missing from the result too). Anything else than an object with string
+/// keys is decoded whole, which is what a read of its members would see.
+fn decode_node(value: &[u8], node: &PathTree) -> Option<serde_json::Value> {
+    if node.whole || !matches!(value.first(), Some(0x80..=0x8f | 0xde | 0xdf)) {
+        return rmp_serde::from_slice(value).ok();
+    }
+    let mut map = serde_json::Map::new();
+    let mut readable = true;
+    let walked = visit_map(value, |k, v| {
+        if !readable {
+            return;
+        }
+        let Some(member) = node.member(k) else {
+            return;
+        };
+        match (std::str::from_utf8(k), decode_node(v, member)) {
+            // A repeated key keeps its last value, as a map decode does.
+            (Ok(key), Some(decoded)) => {
+                map.insert(key.to_owned(), decoded);
+            }
+            _ => readable = false,
+        }
+    });
+    if walked.is_none() {
+        // Keys that are not strings: the serde decode decides what they mean.
+        return rmp_serde::from_slice(value).ok();
+    }
+    readable.then_some(serde_json::Value::Object(map))
+}
+
+/// [`project`] for fields among which some are paths.
+fn project_paths(bytes: &[u8], tree: &PathTree) -> Option<serde_json::Value> {
+    let doc = StoredDocRef::parse(bytes)?;
+    let mut map = serde_json::Map::new();
+    let mut readable = true;
+    visit_map(doc.data, |k, v| {
+        if !readable {
+            return;
+        }
+        let Some(node) = tree.member(k) else {
+            return;
+        };
+        match (std::str::from_utf8(k), decode_node(v, node)) {
+            (Ok(key), Some(value)) => {
+                map.insert(key.to_owned(), value);
+            }
+            _ => readable = false,
+        }
+    })?;
+    if !readable {
+        return None;
+    }
+    // System fields last, whole (they are strings), overriding a same-named
+    // data field, as the full decode does.
+    for (name, _) in &tree.members {
+        if SYSTEM_FIELDS.contains(name) {
+            let Out::Str(text) = system_value(&doc, name)? else {
+                return None;
+            };
+            map.insert((*name).to_owned(), serde_json::Value::String(text));
         }
     }
     Some(serde_json::Value::Object(map))
@@ -541,6 +666,62 @@ mod tests {
         // Left to the serde path: not a map, not this format.
         assert_eq!(project(&stored(json!([1, 2])), &["a".into()]), None);
         assert_eq!(project(b"{\"a\":1}", &["a".into()]), None);
+    }
+
+    /// What a read of `path` gives on `value`, as the evaluator walks it.
+    fn walk<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
+        path.split(PATH_SEP).try_fold(value, |v, step| v.get(step))
+    }
+
+    #[test]
+    fn a_path_projection_reads_the_same_values() {
+        let sep = PATH_SEP;
+        let data = json!({
+            "status": "ONGOING",
+            "listing": {"kind": "ACTION", "sort_identifier": "ac7",
+                        "search": {"fr": "long text", "en": "long text"},
+                        "names": {"fr": "a", "en": "b"}},
+            "odd": "not an object",
+            "empty": {},
+            "n": null
+        });
+        let bytes = stored(data.clone());
+        let fields: Vec<String> = [
+            "status".to_string(),
+            format!("listing{sep}sort_identifier"),
+            format!("listing{sep}kind"),
+            format!("listing{sep}names{sep}fr"),
+            format!("listing{sep}missing"),
+            format!("odd{sep}x"),
+            format!("empty{sep}x"),
+            format!("n{sep}x"),
+            format!("absent{sep}x"),
+            format!("_key{sep}x"),
+        ]
+        .into();
+        let row = project(&bytes, &fields).unwrap();
+        assert_eq!(
+            row,
+            json!({
+                "status": "ONGOING",
+                "listing": {"kind": "ACTION", "sort_identifier": "ac7", "names": {"fr": "a"}},
+                "odd": "not an object",
+                "empty": {},
+                "n": null,
+                "_key": "k1"
+            })
+        );
+        let full = deserialize_doc_as_value(&bytes).unwrap();
+        for field in &fields {
+            assert_eq!(walk(&row, field), walk(&full, field), "{field:?}");
+        }
+        // A path and its prefix: the prefix whole.
+        let both = vec![format!("listing{sep}kind"), "listing".to_string()];
+        assert_eq!(project(&bytes, &both).unwrap()["listing"], data["listing"]);
+        // `deserialize_doc_projected` answers the same.
+        let projected =
+            crate::storage::serializer::deserialize_doc_projected(&bytes, &fields).unwrap();
+        assert_eq!(projected, row);
     }
 
     #[test]

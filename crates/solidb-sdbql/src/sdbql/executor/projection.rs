@@ -16,6 +16,7 @@
 use crate::sdbql::ast::{
     BodyClause, Expression, ForClause, GraphTraversalClause, Query, TemplateStringPart,
 };
+use crate::storage::raw_rows::PATH_SEP;
 
 /// The collection `FOR` whose documents `query` only reads through top-level
 /// field accesses, and those fields (sorted, deduplicated). `None` when the
@@ -207,55 +208,113 @@ fn traversal_fields(
 /// Record the fields of `var` read by `expr`; `None` if `expr` uses `var` in
 /// any other way, or contains something this walk does not understand.
 pub(super) fn collect(expr: &Expression, var: &str, out: &mut Vec<String>) -> Option<()> {
+    let mut paths = Vec::new();
+    collect_paths(expr, var, &Aliases::new(), &mut paths)?;
+    out.extend(paths.into_iter().filter_map(|path| path.into_iter().next()));
+    Some(())
+}
+
+/// The names that stand for a path of the scanned document: `f` after
+/// `LET f = d.listing ?? {}` is `["listing"]`.
+type Aliases = std::collections::HashMap<String, Vec<String>>;
+
+/// [`collect`] keeping the whole path of each read: `d.listing.kind` reads
+/// `["listing", "kind"]`, `d.listing` alone `["listing"]`, and a name of
+/// `aliases` reads the path it stands for. The steps of a path are field
+/// names; a step holding a dot ends the path before it (the parent is read
+/// whole, `get_field_ref` deciding what the dotted name means), and a name
+/// holding [`PATH_SEP`] gives up.
+fn collect_paths(
+    expr: &Expression,
+    var: &str,
+    aliases: &Aliases,
+    out: &mut Vec<Vec<String>>,
+) -> Option<()> {
     use Expression as E;
+    let mut walk = |e: &Expression| collect_paths(e, var, aliases, out);
     match expr {
-        E::Variable(name) => (name != var).then_some(()),
-        E::FieldAccess(base, field) | E::OptionalFieldAccess(base, field) => {
-            if matches!(base.as_ref(), E::Variable(name) if name == var) {
-                out.push(field.clone());
-                // `doc["a.b"]` is a field access on "a.b", which reads that
-                // key when the document has it and the path `a` → `b` when
-                // it does not (`get_field_ref`): both must be decoded.
-                if let Some((head, _)) = field.split_once('.') {
-                    out.push(head.to_string());
-                }
-                Some(())
-            } else {
-                collect(base, var, out)
+        E::Variable(name) if name == var => None,
+        E::Variable(name) => {
+            if let Some(path) = aliases.get(name) {
+                out.push(path.clone());
             }
+            Some(())
+        }
+        E::FieldAccess(..) | E::OptionalFieldAccess(..) => {
+            // The chain of names down to what it starts from.
+            let mut names = Vec::new();
+            let mut base = expr;
+            while let E::FieldAccess(inner, field) | E::OptionalFieldAccess(inner, field) = base {
+                names.push(field.as_str());
+                base = inner;
+            }
+            names.reverse();
+            if names.iter().any(|n| n.contains(PATH_SEP)) {
+                return None;
+            }
+            let prefix: Vec<String> = match base {
+                E::Variable(name) if name == var => {
+                    // `doc["a.b"]` reads the key "a.b" when the document has
+                    // it and the path `a` → `b` when it does not: both whole.
+                    if let Some((head, _)) = names[0].split_once('.') {
+                        out.push(vec![names[0].to_string()]);
+                        out.push(vec![head.to_string()]);
+                        return Some(());
+                    }
+                    Vec::new()
+                }
+                E::Variable(name) if aliases.contains_key(name) => aliases[name].clone(),
+                _ => return walk(base),
+            };
+            let mut path = prefix;
+            for name in names {
+                if name.contains('.') {
+                    break;
+                }
+                path.push(name.to_string());
+            }
+            if path.is_empty() {
+                // An alias read through a dotted name: the alias whole.
+                return None;
+            }
+            out.push(path);
+            Some(())
         }
         E::BindVariable(_) | E::Literal(_) => Some(()),
         E::DynamicFieldAccess(a, b) | E::ArrayAccess(a, b) | E::Range(a, b) => {
-            collect(a, var, out)?;
-            collect(b, var, out)
+            walk(a)?;
+            walk(b)
         }
         E::Pipeline { left, right }
         | E::BinaryOp { left, right, .. }
         | E::ArrayComparison { left, right, .. } => {
-            collect(left, var, out)?;
-            collect(right, var, out)
+            walk(left)?;
+            walk(right)
         }
-        E::ArraySpreadAccess(base, _) => collect(base, var, out),
-        E::UnaryOp { operand, .. } => collect(operand, var, out),
-        E::Object(pairs) => pairs.iter().try_for_each(|(_, e)| collect(e, var, out)),
+        E::ArraySpreadAccess(base, _) => walk(base),
+        E::UnaryOp { operand, .. } => walk(operand),
+        E::Object(pairs) => pairs.iter().try_for_each(|(_, e)| walk(e)),
         E::FunctionCall { name, args } => {
-            let before = out.len();
-            args.iter().try_for_each(|e| collect(e, var, out))?;
-            // BM25 finds its corpus through the document's `_id` (card #1199).
-            if name.eq_ignore_ascii_case("BM25") && out.len() > before {
-                out.push("_id".to_string());
+            let mut read = Vec::new();
+            for arg in args {
+                collect_paths(arg, var, aliases, &mut read)?;
             }
+            // BM25 finds its corpus through the document's `_id` (card #1199).
+            if name.eq_ignore_ascii_case("BM25") && !read.is_empty() {
+                read.push(vec!["_id".to_string()]);
+            }
+            out.extend(read);
             Some(())
         }
-        E::Array(items) => items.iter().try_for_each(|e| collect(e, var, out)),
+        E::Array(items) => items.iter().try_for_each(walk),
         E::Ternary {
             condition,
             true_expr,
             false_expr,
         } => {
-            collect(condition, var, out)?;
-            collect(true_expr, var, out)?;
-            collect(false_expr, var, out)
+            walk(condition)?;
+            walk(true_expr)?;
+            walk(false_expr)
         }
         E::Case {
             operand,
@@ -263,26 +322,142 @@ pub(super) fn collect(expr: &Expression, var: &str, out: &mut Vec<String>) -> Op
             else_clause,
         } => {
             if let Some(op) = operand {
-                collect(op, var, out)?;
+                walk(op)?;
             }
             for (when, then) in when_clauses {
-                collect(when, var, out)?;
-                collect(then, var, out)?;
+                walk(when)?;
+                walk(then)?;
             }
             match else_clause {
-                Some(e) => collect(e, var, out),
+                Some(e) => walk(e),
                 None => Some(()),
             }
         }
         E::TemplateString { parts } => parts.iter().try_for_each(|p| match p {
             TemplateStringPart::Literal(_) => Some(()),
-            TemplateStringPart::Expression(e) => collect(e, var, out),
+            TemplateStringPart::Expression(e) => walk(e),
         }),
         E::Subquery(_)
         | E::Lambda { .. }
         | E::WindowFunctionCall { .. }
         | E::ArrayInline { .. } => None,
     }
+}
+
+/// The path `expr` stands for when a LET binds it to a name: a chain of
+/// field names from `var` or from an alias, optionally `?? <fallback>` (the
+/// fallback's own reads are recorded in `out`). Reading the name through
+/// further fields then reads only those of the path. `??` keeps its left
+/// side unless it is null, and a projected object is null exactly when the
+/// stored one is.
+fn alias_path(
+    expr: &Expression,
+    var: &str,
+    aliases: &Aliases,
+    out: &mut Vec<Vec<String>>,
+) -> Option<Vec<String>> {
+    use Expression as E;
+    if let E::BinaryOp {
+        left,
+        op: crate::sdbql::ast::BinaryOperator::NullCoalesce,
+        right,
+    } = expr
+    {
+        let path = alias_path(left, var, aliases, out)?;
+        let mut fallback = Vec::new();
+        collect_paths(right, var, aliases, &mut fallback)?;
+        out.extend(fallback);
+        return Some(path);
+    }
+    if !matches!(expr, E::FieldAccess(..) | E::OptionalFieldAccess(..)) {
+        return None;
+    }
+    let mut paths = Vec::new();
+    collect_paths(expr, var, aliases, &mut paths)?;
+    match paths.as_slice() {
+        [path] => Some(path.clone()),
+        _ => None,
+    }
+}
+
+/// [`scan_projection`] with paths: the fields of the scanned documents the
+/// query reads, each as a path whose steps are joined by [`PATH_SEP`] when
+/// only some members of a top-level object are read (`d.listing.kind`, or
+/// `f.kind` after `LET f = d.listing ?? {}`). Only what decodes documents
+/// takes these (`deserialize_doc_projected`); what reads columns by name
+/// keeps [`scan_projection`]. `None` when it would read the same as
+/// [`scan_projection`], or the walk cannot tell.
+///
+/// Every LET still runs: one whose name is never read is evaluated on a
+/// document that lacks what it reads, which nothing can see.
+pub fn scan_paths(query: &Query) -> Option<(&ForClause, Vec<String>)> {
+    let (for_clause, fields) = scan_projection(query)?;
+    let var = for_clause.variable.as_str();
+    let mut aliases = Aliases::new();
+    let mut paths: Vec<Vec<String>> = Vec::new();
+    let bind = |name: &str,
+                expr: &Expression,
+                aliases: &mut Aliases,
+                paths: &mut Vec<Vec<String>>|
+     -> Option<()> {
+        if name == var {
+            return None;
+        }
+        match alias_path(expr, var, aliases, paths) {
+            Some(path) => {
+                aliases.insert(name.to_string(), path);
+            }
+            None => {
+                collect_paths(expr, var, aliases, paths)?;
+                aliases.remove(name);
+            }
+        }
+        Some(())
+    };
+    for clause in &query.body_clauses[1..] {
+        match clause {
+            BodyClause::Filter(f) => collect_paths(&f.expression, var, &aliases, &mut paths)?,
+            BodyClause::Let(l) => bind(&l.variable, &l.expression, &mut aliases, &mut paths)?,
+            _ => return None,
+        }
+    }
+    let mut reads: Vec<&Expression> = Vec::new();
+    if let Some(qualify) = &query.qualify {
+        reads.push(qualify);
+    }
+    if let Some(sort) = &query.sort_clause {
+        reads.extend(sort.fields.iter().map(|(e, _)| e));
+    }
+    if let Some(limit) = &query.limit_clause {
+        reads.push(&limit.offset);
+        reads.extend(limit.count.as_ref());
+    }
+    for expr in reads {
+        collect_paths(expr, var, &aliases, &mut paths)?;
+    }
+    for l in &query.post_limit_lets {
+        bind(&l.variable, &l.expression, &mut aliases, &mut paths)?;
+    }
+    collect_paths(
+        &query.return_clause.as_ref()?.expression,
+        var,
+        &aliases,
+        &mut paths,
+    )?;
+
+    // A path whose prefix is read too is read whole with it.
+    paths.sort();
+    paths.dedup();
+    let mut kept: Vec<Vec<String>> = Vec::new();
+    for path in paths {
+        if !kept.iter().any(|k| path.starts_with(k)) {
+            kept.push(path);
+        }
+    }
+    let sep = PATH_SEP.to_string();
+    let kept: Vec<String> = kept.into_iter().map(|p| p.join(&sep)).collect();
+    // An alias never read leaves its object out altogether.
+    (kept != fields).then_some((for_clause, kept))
 }
 
 #[cfg(test)]
@@ -363,5 +538,98 @@ mod tests {
         ] {
             assert_eq!(fields(q), None, "{q}");
         }
+    }
+
+    fn paths(q: &str) -> Option<Vec<String>> {
+        let query = parse(q).unwrap();
+        scan_paths(&query).map(|(_, p)| p.into_iter().map(|p| p.replace(PATH_SEP, ">")).collect())
+    }
+
+    #[test]
+    fn nested_reads_are_projected_by_path() {
+        assert_eq!(
+            paths("FOR d IN c FILTER d.c == 1 RETURN {k: d._key, t: d.listing.sort_identifier}"),
+            Some(vec![
+                "_key".into(),
+                "c".into(),
+                "listing>sort_identifier".into()
+            ])
+        );
+        // Deeper, and two members of one object.
+        assert_eq!(
+            paths("FOR d IN c RETURN [d.a.b.c, d.a.x]"),
+            Some(vec!["a>b>c".into(), "a>x".into()])
+        );
+        // Nothing nested: the plain projection already says it.
+        assert_eq!(paths("FOR d IN c RETURN [d.a, d.b]"), None);
+    }
+
+    #[test]
+    fn a_read_of_the_object_itself_reads_it_whole() {
+        assert_eq!(
+            paths("FOR d IN c RETURN [d.listing.kind, d.listing, d.x.y]"),
+            Some(vec!["listing".into(), "x>y".into()])
+        );
+        assert_eq!(
+            paths("FOR d IN c RETURN [d.listing.kind, LENGTH(d.listing)]"),
+            None
+        );
+    }
+
+    #[test]
+    fn an_alias_reads_the_path_it_stands_for() {
+        assert_eq!(
+            paths(
+                "FOR d IN c LET f = d.listing ?? {} LET v = f.sort_identifier \
+                 RETURN {k: f.kind, v, s: d.status}"
+            ),
+            Some(vec![
+                "listing>kind".into(),
+                "listing>sort_identifier".into(),
+                "status".into()
+            ])
+        );
+        // An alias of an alias.
+        assert_eq!(
+            paths("FOR d IN c LET l = d.listing LET n = l.names RETURN n.fr"),
+            Some(vec!["listing>names>fr".into()])
+        );
+        // The alias read as a value: its path whole.
+        assert_eq!(
+            paths("FOR d IN c LET f = d.listing RETURN {f, s: d.x.y}"),
+            Some(vec!["listing".into(), "x>y".into()])
+        );
+        // The fallback's own reads count.
+        assert_eq!(
+            paths("FOR d IN c LET f = d.a.b ?? d.c.e RETURN f.z"),
+            Some(vec!["a>b>z".into(), "c>e".into()])
+        );
+        // An alias never read: its object is not decoded at all.
+        assert_eq!(
+            paths("FOR d IN c LET f = d.listing.kind RETURN d._key"),
+            Some(vec!["_key".into()])
+        );
+        // A LET that rebinds the name ends the alias.
+        assert_eq!(
+            paths("FOR d IN c LET f = d.l LET f = 1 RETURN [f, d.m.n]"),
+            Some(vec!["m>n".into()])
+        );
+    }
+
+    #[test]
+    fn dotted_names_and_odd_shapes_stop_the_path() {
+        // A dotted step reads its parent whole.
+        assert_eq!(
+            paths("FOR d IN c RETURN [d.a[\"x.y\"], d.b.c]"),
+            Some(vec!["a".into(), "b>c".into()])
+        );
+        // An index or a spread reads what it starts from whole.
+        assert_eq!(
+            paths("FOR d IN c RETURN [d.t[0].name, d.u[*].v, d.w.z]"),
+            Some(vec!["t".into(), "u".into(), "w>z".into()])
+        );
+        // A name holding the separator gives up.
+        let query = format!("FOR d IN c RETURN d.a[\"x{PATH_SEP}y\"]");
+        assert_eq!(paths(&query), None);
     }
 }

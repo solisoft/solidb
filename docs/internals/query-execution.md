@@ -19,6 +19,45 @@ FOR doc IN users
   RETURN {name: doc.name, age: doc.age}
 ```
 
+## Scan projection by path (3.6.2)
+
+A scan whose query reads its loop variable only through field accesses
+decodes only those fields (`projection::scan_projection`). Since 3.6.2 it
+also follows them into objects: `d.listing.sort_identifier` decodes
+`sort_identifier` of `listing`, not all of `listing` (`projection::scan_paths`,
+`raw_rows::PathTree`). Measured by `benchmarks/scan_fields.py`, 40,000
+documents of about 1 KB: three fields 117 → 71 ms, a row of twelve 292 →
+178 ms.
+
+- The paths are a second projection, recorded next to the first under the
+  `ForClause` address + 2 and read only where documents are decoded
+  (`scan_decode_projection_for`: the block scan, the plain scan). Columnar
+  reads, the hash probe and the sorted index walks keep the top-level names:
+  they read columns by name. The steps of a path are joined by
+  `raw_rows::PATH_SEP` (U+001F); a query naming a field that holds it is not
+  projected by path.
+- A projected object holds only the members read, and the members missing
+  from the stored object are missing from it; a value that is not an object
+  (null, a string, an array) is decoded whole. Any read of the object
+  itself (`d.listing`, `LENGTH(d.listing)`, `d.listing[@k]`) reads it whole.
+  A step holding a dot ends the path before it, the parent read whole, since
+  `get_field_ref` reads `a["x.y"]` as the key or as the path.
+- A LET that names a path (`LET f = d.listing`, `LET f = d.listing ?? {}`)
+  is an alias: `f.kind` reads `listing.kind`. `??` keeps its left side
+  unless it is null, and a projected object is null exactly when the stored
+  one is. The LET still runs: an alias never read is evaluated on a document
+  that lacks what it names, which nothing can see. A LET that rebinds the
+  name ends the alias.
+- `tests/sdbql/nested_projection_tests.rs` runs each shape as written and
+  with the document read whole (`LET d = w`), over documents whose objects
+  are missing, null, strings, arrays or empty.
+
+What is left of the twelve-field row is the evaluator's: about 130 ns per
+field of a returned object (the value copied, the key allocated, the map
+insert), and a LET that reads the document costs 0.3 to 0.6 µs a row
+whether its clauses run row by row or clause by clause (measured: running
+them as each document is read changed nothing).
+
 ## Raw rows: driver reads that never decode (2.0.5)
 
 `FOR v IN c [FILTER v.f == x] [LIMIT …] RETURN v | v.f | {k: v.f, …}` over a
