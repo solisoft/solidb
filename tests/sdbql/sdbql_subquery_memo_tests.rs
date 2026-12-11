@@ -1130,3 +1130,26 @@ fn hash_probe_nests() {
     let (scans, _) = probe_counted(&engine, target2);
     assert!(scans <= 5, "{scans}");
 }
+
+/// A subquery nested in a FILTER is held twice by its query (in the body and
+/// in `filter_clauses`), so the tree the memo serializes to analyse it doubled
+/// at every level: this fuzzed chain of 3.6 KB of nested `LET`s serialized
+/// 23 MB per level and took 4 s before the query ran (50 ms once the analysis
+/// stops at 1 MiB and leaves such a subquery unremembered). Other walks still
+/// grow with the nesting (card in the soliDB backlog); this bounds the one
+/// the fuzzer found.
+#[test]
+fn a_deeply_nested_fuzz_input_is_analysed_in_bounded_time() {
+    let (engine, _dir) = engine();
+    let text = std::str::from_utf8(include_bytes!("fixtures/nested_let_chain.sdbql")).unwrap();
+    let started = std::time::Instant::now();
+    for reuse in [true, false] {
+        let err = outcome(&engine, &binds(), text, reuse).unwrap_err();
+        assert!(err.contains("not found"), "{err}");
+    }
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "{:?}",
+        started.elapsed()
+    );
+}

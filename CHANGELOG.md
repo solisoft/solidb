@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A deeply nested query no longer spends seconds before it runs.** The subquery memo serialized each subquery's tree to find the names it reads; a subquery inside a FILTER is held twice by its query, so that tree doubled at every level of nesting. A fuzzed chain of 3.6 KB of nested `LET`s serialized 23 MB per level and took 4 s before failing on an unknown variable (the `sdbql_exec` fuzz target timed out on the v3.6.4 release run). The analysis now stops at 1 MiB, and such a subquery is evaluated without being remembered: 50 ms.
+
 ### Performance
 
 - **`FOR … FILTER … LIMIT n` stops at the n-th row kept, without an index too.** A FILTER no index serves read the whole collection and cut the result to n afterwards: `FILTER d.code != null LIMIT 5` took 45–52 ms over 50,000 documents, `FILTER d.facts.code != null LIMIT 5` 59–64 ms, `FILTER NOT_NULL(…)` 56 ms, against 0.15 ms for an indexed `==`. The scan now evaluates the FILTER as it reads and stops at the `offset + count`-th document it keeps: 0.11–0.14 ms for each (1.1 ms for `!= null` on an indexed field, which the planner counts first). Found by explaining the slow-query logs of the local Soli apps (card #1359); `FILTER d.order_id != null LIMIT ?` and `FILTER d.sold == true AND d.in_address != null LIMIT ?` were among them.

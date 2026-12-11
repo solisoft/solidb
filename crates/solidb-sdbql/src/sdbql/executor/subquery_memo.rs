@@ -139,8 +139,35 @@ fn collect_strings(v: &Value, out: &mut Vec<String>) {
     }
 }
 
+/// The most bytes [`strings_of`] serializes. A query's tree repeats its
+/// body's FORs and FILTERs in `for_clauses` and `filter_clauses`, so a
+/// subquery nested in one is written twice, and twice again at every level
+/// below: a fuzzed text of 3.6 KB of nested `LET`s serialized to 23 MB per
+/// level, 4 s before the query ran. Past this the subquery is not
+/// remembered, as when it cannot be analysed.
+const MAX_SERIALIZED: usize = 1 << 20;
+
+/// A writer that refuses to grow past [`MAX_SERIALIZED`].
+struct Capped(Vec<u8>);
+
+impl std::io::Write for Capped {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.0.len() + buf.len() > MAX_SERIALIZED {
+            return Err(std::io::Error::other("subquery too large to analyse"));
+        }
+        self.0.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn strings_of(v: &impl serde::Serialize) -> Option<Vec<String>> {
-    let ast = serde_json::to_value(v).ok()?;
+    let mut text = Capped(Vec::new());
+    serde_json::to_writer(&mut text, v).ok()?;
+    let ast: Value = serde_json::from_slice(&text.0).ok()?;
     let mut out = Vec::new();
     collect_strings(&ast, &mut out);
     Some(out)
