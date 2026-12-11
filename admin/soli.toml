@@ -2,3 +2,4 @@
 name = "admin"
 version = "0.1.0"
 main = "app.sl"
+soli_version = "3.3.2"
