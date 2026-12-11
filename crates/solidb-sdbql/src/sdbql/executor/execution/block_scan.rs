@@ -187,6 +187,7 @@ impl QueryExecutor<'_> {
         filters: &[&Expression],
         ctx: &Context,
         scan_limit: Option<usize>,
+        kept_limit: Option<usize>,
     ) -> DbResult<Option<PrunedScan>> {
         // The guards of the ordinary scan: anything it filters or overlays
         // itself stays with it.
@@ -218,7 +219,13 @@ impl QueryExecutor<'_> {
             .rev()
             .filter(|_| self.scan.typed)
             .find_map(|n| TypedFilters::compile_unsorted(self, var, &filters[..n]));
-        if blocks.is_none() && typed.is_none() {
+        // `kept_limit`: the LIMIT of `FOR … FILTER … LIMIT` (nothing else in
+        // the body). The FILTERs are then evaluated here, on each document
+        // read, and the scan stops at the `kept_limit`-th they keep: the
+        // FILTER clauses that follow keep exactly those, in read order, and
+        // the LIMIT takes its rows from them. Without it a FILTER no index
+        // serves read the whole collection to keep five rows (card #1359).
+        if blocks.is_none() && typed.is_none() && kept_limit.is_none() {
             return Ok(None);
         }
 
@@ -254,10 +261,21 @@ impl QueryExecutor<'_> {
                     Some(fields) => deserialize_doc_projected(bytes, fields),
                     None => deserialize_doc_as_value(bytes),
                 };
-                if let Ok(doc) = decoded {
+                let Ok(doc) = decoded else {
+                    return true;
+                };
+                let Some(want) = kept_limit else {
                     docs.push(doc);
+                    return docs.len() < cap;
+                };
+                let mut row = ctx.clone();
+                row.insert(var.to_string(), doc);
+                if filters.iter().all(|f| self.filter_row(f, &row)) {
+                    if let Some(doc) = row.remove(var) {
+                        docs.push(doc);
+                    }
                 }
-                docs.len() < cap
+                docs.len() < want.min(cap)
             })
         };
         let Some((set, bounds)) = blocks else {

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Performance
+
+- **`FOR … FILTER … LIMIT n` stops at the n-th row kept, without an index too.** A FILTER no index serves read the whole collection and cut the result to n afterwards: `FILTER d.code != null LIMIT 5` took 45–52 ms over 50,000 documents, `FILTER d.facts.code != null LIMIT 5` 59–64 ms, `FILTER NOT_NULL(…)` 56 ms, against 0.15 ms for an indexed `==`. The scan now evaluates the FILTER as it reads and stops at the `offset + count`-th document it keeps: 0.11–0.14 ms for each (1.1 ms for `!= null` on an indexed field, which the planner counts first). Found by explaining the slow-query logs of the local Soli apps (card #1359); `FILTER d.order_id != null LIMIT ?` and `FILTER d.sold == true AND d.in_address != null LIMIT ?` were among them.
+
 ## [3.6.4](https://github.com/solisoft/solidb/compare/v3.6.3...v3.6.4) (2026-12-11)
 
 ### Performance

@@ -971,9 +971,13 @@ impl<'a> QueryExecutor<'a> {
                             // Measure iterator creation/fetching time as part of scan.
                             // A time series with column blocks is read as the
                             // run reads it: only the blocks that may hold a row.
-                            let docs = match self
-                                .block_pruned_docs(for_clause, &filters, ctx, scan_limit)?
-                            {
+                            let docs = match self.block_pruned_docs(
+                                for_clause,
+                                &filters,
+                                ctx,
+                                scan_limit,
+                                index_limit.filter(|_| i == 0 && rows.len() == 1),
+                            )? {
                                 Some(scan) => {
                                     by_blocks |= scan.by_blocks;
                                     on_bytes |= scan.on_bytes;

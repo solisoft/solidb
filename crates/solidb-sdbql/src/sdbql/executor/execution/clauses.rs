@@ -556,16 +556,21 @@ impl<'a> QueryExecutor<'a> {
                         continue;
                     }
 
-                    // Normal FOR processing (no index)
+                    // Normal FOR processing (no index). `FOR … FILTER …
+                    // LIMIT n` (`indexed_filter_limit`, the FOR first in the
+                    // body, so one row in) stops the scan at the n-th row the
+                    // FILTERs keep.
+                    let kept_limit = indexed_filter_limit.filter(|_| i == 0 && rows.len() == 1);
                     let mut new_rows = Vec::new();
                     for ctx in &rows {
                         // A time series with column blocks: only the key
                         // ranges whose block may hold a row the FILTERs keep.
-                        let docs =
-                            match self.block_pruned_docs(for_clause, &filters, ctx, scan_limit)? {
-                                Some(scan) => scan.docs,
-                                None => self.get_for_source_docs(for_clause, ctx, scan_limit)?,
-                            };
+                        let docs = match self
+                            .block_pruned_docs(for_clause, &filters, ctx, scan_limit, kept_limit)?
+                        {
+                            Some(scan) => scan.docs,
+                            None => self.get_for_source_docs(for_clause, ctx, scan_limit)?,
+                        };
                         for doc in docs {
                             let mut new_ctx = ctx.clone();
                             new_ctx.insert(for_clause.variable.clone(), doc);

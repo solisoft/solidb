@@ -291,16 +291,19 @@ Unexpected token: Filter. Expected FOR, LET, FILTER, QUALIFY, RETURN, INSERT, UP
 
 `LIMIT` always shortens the answer. It shortens the work in these cases:
 
-- **One `FOR` over a collection, no `FILTER`, no `SORT`.** The scan stops
-  after `offset + count` documents. [[explain]] reports the read as
-  `limited_scan`.
+- **One `FOR` over a collection, no `SORT`.** Without a `FILTER`, the scan
+  stops after `offset + count` documents, and [[explain]] reports the read
+  as `limited_scan`. With a `FILTER` (and nothing else between `FOR` and
+  `LIMIT`), it stops at the `offset + count`-th document the `FILTER`
+  keeps, through an index or not.
 - **`SORT` on `_key` or on an indexed field.** The documents are read in the
   order of the index and reading stops after `offset + count`.
 - **Any other `SORT`.** Every row is still read, but only the first
   `offset + count` are kept and put in order.
 
-A `FILTER` that no index serves reads the whole collection, whatever the
-limit: the server cannot know where the matching rows are.
+A `FILTER` that no index serves still reads every document up to the last
+row kept: when the matching rows are rare, or at the end of the collection,
+that can be most of it. An index on the filtered field avoids that.
 
 `EXPLAIN ANALYZE` runs the query and counts. Two rows are returned, six
 documents were read: the four that were skipped, and the two that were kept.
@@ -332,13 +335,13 @@ FOR c IN customers
     "limit": {"count": 2, "offset": 4},
     "sort": null,
     "timing": {
-      "collection_scan_us": 396,
+      "collection_scan_us": 35,
       "filter_us": 0,
       "let_clauses_us": 0,
-      "limit_us": 3,
+      "limit_us": 2,
       "return_projection_us": 0,
       "sort_us": 0,
-      "total_us": 715
+      "total_us": 56
     },
     "warnings": []
   }
