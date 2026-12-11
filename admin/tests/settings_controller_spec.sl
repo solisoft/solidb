@@ -41,14 +41,14 @@ describe("SettingsController") do
     test("sets the cookie and redirects back") do
       response = post("/settings/theme", { "theme": "arangodb" })
       assert(res_redirect?(response))
-      assert_contains(res_header(response, "Set-Cookie"), "admin_theme=arangodb")
+      assert_contains(res_header(response, "Set-Cookie"), "admin_theme=arangodb; Path=/")
       assert_contains(res_location(response), "/settings")
     end
 
     test("whitelists unknown presets back to solidb") do
       response = post("/settings/theme", { "theme": "\"><script>alert(1)</script>" })
       assert(res_redirect?(response))
-      assert_contains(res_header(response, "Set-Cookie"), "admin_theme=solidb")
+      assert_contains(res_header(response, "Set-Cookie"), "admin_theme=solidb; Path=/")
     end
   end
 
@@ -66,13 +66,13 @@ describe("SettingsController") do
     test("POST sets the cookie and redirects back") do
       response = post("/settings/font", { "font": "inter" })
       assert(res_redirect?(response))
-      assert_contains(res_header(response, "Set-Cookie"), "admin_font=inter")
+      assert_contains(res_header(response, "Set-Cookie"), "admin_font=inter; Path=/")
     end
 
     test("whitelists unknown fonts back to grotesk") do
       response = post("/settings/font", { "font": "comic-sans\"><script>" })
       assert(res_redirect?(response))
-      assert_contains(res_header(response, "Set-Cookie"), "admin_font=grotesk")
+      assert_contains(res_header(response, "Set-Cookie"), "admin_font=grotesk; Path=/")
     end
 
     test("body carries data-font and loads only that preset's fonts") do

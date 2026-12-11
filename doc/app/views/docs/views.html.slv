@@ -175,9 +175,11 @@ FOR u IN users
             </p>
             <ul class="list-disc list-inside text-gray-400 text-sm space-y-2 ml-4">
               <li>Navigate to <strong>Data > Materialized Views</strong> in the sidebar.</li>
-              <li>View all existing views and their definitions.</li>
+              <li>Inspect the original SDBQL for new views. Older views may only have a stored query tree.</li>
               <li>Trigger a <strong>Refresh</strong> with a single click.</li>
-              <li><strong>Delete</strong> views when they are no longer needed.</li>
+              <li><strong>Delete</strong> removes both the view definition and its stored results.
+                <code>DELETE /_api/database/{db}/materialized-view/{name}</code> requires Admin permission
+                on the database and returns <code>204</code>. Source collections stay intact.</li>
             </ul>
           </div>
         </div>

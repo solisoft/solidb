@@ -263,6 +263,33 @@ pub async fn create_collection(
     }))
 }
 
+/// Admin-only. A generic document DELETE must never write the protected
+/// catalog. Check the kind before touching a same-named collection.
+pub async fn delete_materialized_view(
+    State(state): State<AppState>,
+    Path((db, name)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, DbError> {
+    if name.contains(':') || crate::storage::is_write_denied_collection(&name) {
+        return Err(DbError::CollectionNotFound(name));
+    }
+    let database = state.storage.get_database(&db)?;
+    let views = database.system_collection("_views")?;
+    let definition = views.get(&name)?;
+    if definition.get("type").as_ref().and_then(|v| v.as_str()) != Some("materialized") {
+        return Err(DbError::CollectionNotFound(name));
+    }
+    // A foreign key can veto a drop. Leave the definition intact on failure.
+    // If the backing collection was already removed, clean up its stale row.
+    match delete_collection(State(state), Path((db.clone(), name.clone())), headers).await {
+        Ok(_) | Err(DbError::CollectionNotFound(_)) => {}
+        Err(error) => return Err(error),
+    }
+    views.delete(&name)?;
+    query_cache::invalidate_collection(&db, "_views");
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn delete_collection(
     State(state): State<AppState>,
     Path((db_name, coll_name)): Path<(String, String)>,

@@ -280,7 +280,7 @@ fn is_collection_drop(path: &str) -> bool {
         return false;
     };
     match rest.split_once('/') {
-        Some(("collection", tail)) | Some(("columnar", tail)) => !tail.contains('/'),
+        Some(("collection" | "columnar" | "materialized-view", tail)) => !tail.contains('/'),
         _ => false,
     }
 }

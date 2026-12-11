@@ -527,6 +527,11 @@ const GLOBAL: &[(&str, &str, Level, &str)] = &[
 const DB_EXCEPTIONS: &[(&str, &str, Level)] = &[
     (
         "DELETE",
+        "/_api/database/{db}/materialized-view/{name}",
+        Level::Admin,
+    ),
+    (
+        "DELETE",
         "/_api/database/{db}/collection/{name}",
         Level::Admin,
     ),

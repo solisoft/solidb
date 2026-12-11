@@ -128,6 +128,7 @@ impl<'a> QueryExecutor<'a> {
             "_key": view_name,
             "type": "materialized",
             "query": query_json,
+            "query_text": clause.query_text,
             // Optional auto-refresh cadence read by the background MV worker.
             "refresh_schedule": clause.refresh_schedule,
             // Who the background refresh runs as.
@@ -135,6 +136,7 @@ impl<'a> QueryExecutor<'a> {
             "created_at": chrono::Utc::now().to_rfc3339()
         });
         views_coll.upsert_batch(vec![(view_name.to_string(), metadata)])?;
+        crate::storage::query_cache::invalidate_collection(db_name, "_views");
 
         // 6. Bulk insert results into the view collection
         let target_coll = self.storage.get_collection(&full_view_name)?;

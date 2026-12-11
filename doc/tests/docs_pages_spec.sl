@@ -3,6 +3,12 @@
 # feature, fails here instead of shipping silently.
 
 describe("Docs pages") do
+  test("views document the admin-only drop route") do
+    response = get("/docs/views")
+    expect(res_status(response)).to_equal(200)
+    expect(res_body(response).include?("DELETE /_api/database/{db}/materialized-view/{name}")).to_equal(true)
+  end
+
   test("monitoring describes the index advisor") do
     response = get("/docs/api-monitoring")
     expect(res_status(response)).to_equal(200)

@@ -30,6 +30,7 @@ describe("SolidbEndpoints") do
   test("collection paths") do
     assert_eq(SolidbEndpoints.collections("app"), "/_api/database/app/collection")
     assert_eq(SolidbEndpoints.collection("app", "users"), "/_api/database/app/collection/users")
+    assert_eq(SolidbEndpoints.materialized_view("app", "active"), "/_api/database/app/materialized-view/active")
     assert_eq(SolidbEndpoints.collection_stats("app", "users"), "/_api/database/app/collection/users/stats")
     assert_eq(SolidbEndpoints.collection_truncate("app", "users"), "/_api/database/app/collection/users/truncate")
     assert_eq(SolidbEndpoints.columnar("app"), "/_api/database/app/columnar")

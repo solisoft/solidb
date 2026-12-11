@@ -23,8 +23,7 @@ describe("SolidbClient") do
 
   describe("public_ws_url") do
     test("derives from SOLIDB_HOST when no override is set") do
-      # .env.test points SOLIDB_HOST at http://127.0.0.1:6745 and sets no override.
-      assert_eq(SolidbClient.public_ws_url(), "ws://127.0.0.1:6745")
+      assert_eq(SolidbClient.public_ws_url(), getenv("SOLIDB_HOST").replace("http", "ws"))
     end
   end
 
@@ -99,8 +98,8 @@ describe("SolidbClient") do
 
   describe("env accessors") do
     test("host/username come from the .env") do
-      assert_eq(SolidbClient.host(), "http://127.0.0.1:6745")
-      assert_eq(SolidbClient.username(), "admin")
+      assert_eq(SolidbClient.host(), getenv("SOLIDB_HOST"))
+      assert_eq(SolidbClient.username(), getenv("SOLIDB_USERNAME"))
     end
 
     test("credentials are configured when SOLIDB_USERNAME is set") do
@@ -194,7 +193,7 @@ describe("SolidbClient") do
 
     test("tokens are cached per host|username connection") do
       SolidbClient.cached_tokens["http://other:6745|admin"] = "other.jwt"
-      assert_ne(SolidbClient.token() ?? "", "other.jwt")
+      assert_ne(SolidbClient.token().to_s, "other.jwt")
     end
   end
 

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The admin and doc apps now require Soli 3.3.6. Blob downloads send one `nosniff` header. Admin tests use the configured test host and credentials, check individual cookies, and cover Lua-enabled and Lua-disabled servers.
+- Newly created materialized views keep the defining SDBQL text for display. The admin drops them through `DELETE /_api/database/{db}/materialized-view/{name}` (Admin) without requesting direct writes to the protected `_views` collection.
+
 ## [3.7.0](https://github.com/solisoft/solidb/compare/v3.6.5...v3.7.0) (2026-12-12)
 
 ### Added

@@ -151,6 +151,8 @@ pub struct Lexer {
     /// token alone does not say how it was spelled (`SORT` and `ORDER` are
     /// one token).
     word: Option<String>,
+    /// Text after the header of a CREATE MATERIALIZED VIEW, for display only.
+    pub(super) view_source: Option<String>,
 }
 
 impl Lexer {
@@ -163,6 +165,7 @@ impl Lexer {
             position: 0,
             current_char,
             word: None,
+            view_source: None,
         }
     }
 
@@ -736,6 +739,16 @@ impl Lexer {
         loop {
             self.word = None;
             let token = self.next_token()?;
+            // Capture the source before whitespace and comments are discarded.
+            // Only the AS in the header matters (the body can have its own AS).
+            if token == Token::As
+                && matches!(tokens.len(), 4 | 6)
+                && tokens.starts_with(&[Token::Create, Token::Materialized, Token::View])
+                && self.view_source.is_none()
+            {
+                let text: String = self.input[self.position..].iter().collect();
+                self.view_source = Some(text.trim().to_owned());
+            }
             words.push(self.word.take());
             if token == Token::Eof {
                 tokens.push(token);

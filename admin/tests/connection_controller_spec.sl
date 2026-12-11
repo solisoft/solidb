@@ -60,7 +60,8 @@ describe("ConnectionController") do
 
     test("connects, overrides the session, and resets back") do
       response = post("/connection",
-                      { "host": SolidbClient.host(), "username": "admin", "password": "admin" })
+                      { "host": SolidbClient.host(), "username": SolidbClient.username(),
+                        "password": SolidbClient.password() })
       assert(res_redirect?(response))
       assert_contains(res_location(response), "/databases")
 
@@ -80,7 +81,8 @@ describe("ConnectionController") do
     test("rewrites localhost to 127.0.0.1 so IPv4 SoliDB is reachable") do
       env_host = SolidbClient.host()
       local_url = env_host.replace("127.0.0.1", "localhost")
-      response = post("/connection", { "host": local_url, "username": "admin", "password": "admin" })
+      response = post("/connection", { "host": local_url, "username": SolidbClient.username(),
+                        "password": SolidbClient.password() })
       assert(res_redirect?(response))
       response = get("/connection")
       assert_contains(res_body(response), env_host)
@@ -91,7 +93,8 @@ describe("ConnectionController") do
     test("a bare host:port is normalized to http://") do
       env_host = SolidbClient.host()
       bare_host = env_host.replace("http://", "")
-      response = post("/connection", { "host": bare_host + "/", "username": "admin", "password": "admin" })
+      response = post("/connection", { "host": bare_host + "/", "username": SolidbClient.username(),
+                        "password": SolidbClient.password() })
       assert(res_redirect?(response))
       response = get("/connection")
       assert_contains(res_body(response), env_host)

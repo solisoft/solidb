@@ -761,6 +761,9 @@ pub struct CreateStreamClause {
 /// CREATE MATERIALIZED VIEW name [REFRESH "<interval>"] AS ...
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateMaterializedViewClause {
+    /// Display only. Refresh always executes the stored query tree.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_text: Option<String>,
     pub name: String,
     /// The query definition
     pub query: Box<Query>,

@@ -114,6 +114,7 @@ impl Parser {
         let query = self.parse_query(false)?;
 
         Ok(CreateMaterializedViewClause {
+            query_text: self.view_source.take(),
             name,
             query: Box::new(query),
             refresh_schedule,

@@ -32,7 +32,7 @@ class DocumentsController < Controller
     if document.nil?
       return this._respond({ "ok": false, "status": 422, "error": "document must be a JSON object" }, "")
     end
-    key = params["key"] ?? ""
+    key = params["key"].to_s
     result = SolidbClient.put_api(SolidbEndpoints.document(@db, @collection_name, key), document)
     return this._respond(result, "document " + key + " updated")
   end
@@ -49,7 +49,7 @@ class DocumentsController < Controller
   # collection's JSON schema and validation mode.
   def update_schema
     this._ctx()
-    schema = JSON.parse((params["schema"] ?? "").trim()) rescue nil
+    schema = JSON.parse(params["schema"].to_s.trim()) rescue nil
     if schema.nil? || type(schema) != "hash"
       return this._respond({ "ok": false, "status": 422, "error": "schema must be a valid JSON object" }, "")
     end
@@ -76,7 +76,7 @@ class DocumentsController < Controller
   # bytes arrive exactly as sent.
   def upload
     this._ctx()
-    wants_json = (req["headers"]["accept"] ?? "").includes?("application/json")
+    wants_json = req["headers"]["accept"].to_s.includes?("application/json")
     file = find_uploaded_file(req, "file")
     if file.nil?
       return render_json({ "ok": false, "error": "no file selected" }) if wants_json
@@ -93,14 +93,14 @@ class DocumentsController < Controller
       return this._respond({ "ok": false, "status": 500, "error": str(upload_error) }, "")
     end
     return render_json({ "ok": true, "blob_id": blob_id }) if wants_json
-    return this._respond({ "ok": true }, "file " + (file["filename"] ?? "") + " uploaded (" + str(blob_id) + ")")
+    return this._respond({ "ok": true }, "file " + (file["filename"].to_s) + " uploaded (" + str(blob_id) + ")")
   end
 
   # GET /databases/:db/collections/:name/docs/:key/blob - stream a blob back
   # (inline for preview, attachment with ?download=1).
   def blob
     this._ctx()
-    key = params["key"] ?? ""
+    key = params["key"].to_s
     meta = nil
     data_base64 = nil
     try
@@ -111,7 +111,7 @@ class DocumentsController < Controller
       meta = nil
     end
     # The driver returns null (rather than raising) for unknown keys.
-    if meta == nil || data_base64 == nil
+    if meta.nil? || data_base64.nil?
       return { "status": 404, "headers": { "Content-Type": "text/plain" }, "body": "blob not found" }
     end
     # Blob metadata fields vary by upload path: `name`/`type` are canonical,
@@ -139,7 +139,7 @@ class DocumentsController < Controller
       "headers": {
         "Content-Type": content_type,
         "Content-Disposition": disposition + "; filename=\"" + filename + "\"",
-        "X-Content-Type-Options": "nosniff",
+        # Soli supplies X-Content-Type-Options once on every response.
         # Belt and braces: even for an allowlisted image type, deny the
         # response any ability to execute or load anything.
         "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; sandbox",
@@ -209,16 +209,16 @@ class DocumentsController < Controller
   # DELETE /databases/:db/collections/:name/docs/:key
   def delete
     this._ctx()
-    key = params["key"] ?? ""
+    key = params["key"].to_s
     result = SolidbClient.delete_api(SolidbEndpoints.document(@db, @collection_name, key))
     return this._respond(result, "document " + key + " deleted")
   end
 
   def _ctx
-    @db = params["db"] ?? ""
-    @collection_name = params["name"] ?? ""
+    @db = params["db"].to_s
+    @collection_name = params["name"].to_s
     @databases = AdminContext.database_names()
-    @filter = (params["filter"] ?? "").trim()
+    @filter = params["filter"].to_s.trim()
     @filter_rejected = false
     # The filter is spliced into query text that runs with the admin JWT this
     # app holds, on a GET route -- and the framework's CSRF gate exempts safe
@@ -273,7 +273,7 @@ class DocumentsController < Controller
 
   # nil when the document textarea holds invalid JSON.
   def _parse_document
-    document = JSON.parse((params["document"] ?? "").trim()) rescue nil
+    document = JSON.parse(params["document"].to_s.trim()) rescue nil
     return document
   end
 
@@ -283,7 +283,7 @@ class DocumentsController < Controller
   # import API validates line by line. Every return path ends with "\n":
   # the streaming importer silently drops a final unterminated line.
   def _to_jsonl(content)
-    text = (content ?? "").trim()
+    text = content.to_s.trim()
     return "" if text.blank?
     parsed = JSON.parse(text) rescue nil
     return text + "\n" if parsed.nil?

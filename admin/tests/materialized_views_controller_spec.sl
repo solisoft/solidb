@@ -51,7 +51,7 @@ describe("MaterializedViewsController") do
       body = res_body(response)
       assert_contains(body, "view active_people created")
       assert_contains(body, "active_people")
-      # the original SDBQL source is annotated onto the metadata and displayed
+      # The server records the definition without a client write to _views.
       assert_contains(body, "FILTER p.active == true")
 
       response = put("/databases/admin_spec_views/views/active_people/refresh", {})
@@ -63,9 +63,11 @@ describe("MaterializedViewsController") do
       body = res_body(response)
       assert_contains(body, "view active_people dropped")
 
+      assert_not(body.includes?("FILTER p.active == true"))
+
       # backing collection is gone too
-      coll_result = SolidbClient.get_api(SolidbEndpoints.collection("admin_spec_views", "active_people"))
-      assert_not(coll_result["ok"])
+      coll_result = SolidbClient.get_api(SolidbEndpoints.collection_stats("admin_spec_views", "active_people"))
+      assert_eq(coll_result["status"], 404)
     end
 
     test("rejects a blank or invalid view name") do

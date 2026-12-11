@@ -20,6 +20,7 @@ pub struct Parser {
     pub position: usize,
     pub allow_in_operator: bool,
     depth: usize,
+    view_source: Option<String>,
 }
 
 const MAX_PARSE_DEPTH: usize = 64;
@@ -36,6 +37,7 @@ impl Parser {
             position: 0,
             allow_in_operator: true,
             depth: 0,
+            view_source: lexer.view_source,
         })
     }
 

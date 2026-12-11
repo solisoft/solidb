@@ -81,6 +81,10 @@ class SolidbEndpoints
     return "/_api/database/" + db + "/collection"
   end
 
+  static def materialized_view(db, name)
+    return "/_api/database/" + db + "/materialized-view/" + name
+  end
+
   static def collection(db, name)
     return "/_api/database/" + db + "/collection/" + name
   end

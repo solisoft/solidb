@@ -43,6 +43,10 @@ fn test_create_materialized_view_basic() {
     let meta = views.get("older_users").unwrap();
     assert_eq!(meta.get("_key").unwrap(), "older_users");
     assert_eq!(meta.get("type").unwrap(), "materialized");
+    assert_eq!(
+        meta.get("query_text").unwrap(),
+        "FOR u IN users FILTER u.age >= 30 RETURN u"
+    );
 
     // Verify View Data
     // View creation uses _system prefix if no DB.

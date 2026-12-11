@@ -1,11 +1,7 @@
 # Materialized views - list / create / refresh / drop per database.
 #
-# SoliDB manages these through SDBQL statements (CREATE/REFRESH MATERIALIZED
-# VIEW) run on the cursor API. Metadata lives in the per-db `_views` system
-# collection; the server stores the view query as a serialized AST, so on
-# create we annotate the metadata doc with the original SDBQL source
-# (query_text) to keep definitions readable in the UI. There is no DROP
-# statement: dropping = delete the metadata doc + drop the backing collection.
+# CREATE stores both the executable tree and the source. Only the server
+# writes the protected _views catalog, including when a view is dropped.
 
 class MaterializedViewsController < Controller
   static {
@@ -23,8 +19,8 @@ class MaterializedViewsController < Controller
   # POST /databases/:db/views
   def create
     this._ctx()
-    name = (params["name"] ?? "").trim()
-    query_text = (params["query"] ?? "").trim()
+    name = params["name"].to_s.trim()
+    query_text = params["query"].to_s.trim()
     if !this._valid_view_name(name)
       return this._respond({ "ok": false, "status": 422,
                              "error": "view name must be an identifier (letters, digits, underscore)" }, "")
@@ -34,14 +30,13 @@ class MaterializedViewsController < Controller
     end
     statement = "CREATE MATERIALIZED VIEW " + name + " AS " + query_text
     result = SolidbClient.post_api(SolidbEndpoints.cursor(@db), { "query": statement })
-    this._annotate_query_text(name, query_text) if result["ok"]
     return this._respond(result, "view " + name + " created")
   end
 
   # PUT /databases/:db/views/:name/refresh
   def refresh
     this._ctx()
-    name = params["name"] ?? ""
+    name = params["name"].to_s
     if !this._valid_view_name(name)
       return this._respond({ "ok": false, "status": 422, "error": "invalid view name" }, "")
     end
@@ -54,14 +49,11 @@ class MaterializedViewsController < Controller
   # DELETE /databases/:db/views/:name
   def delete
     this._ctx()
-    name = params["name"] ?? ""
-    result = SolidbClient.delete_api(SolidbEndpoints.document(@db, "_views", name))
-    if !result["ok"]
-      return this._respond(result, "")
+    name = params["name"].to_s
+    if !this._valid_view_name(name)
+      return this._respond({ "ok": false, "status": 422, "error": "invalid view name" }, "")
     end
-    # Backing collection may already be gone - the metadata doc was the
-    # source of truth, so a miss here is not an error worth surfacing.
-    SolidbClient.delete_api(SolidbEndpoints.collection(@db, name))
+    result = SolidbClient.delete_api(SolidbEndpoints.materialized_view(@db, name))
     return this._respond(result, "view " + name + " dropped")
   end
 
@@ -75,30 +67,24 @@ class MaterializedViewsController < Controller
     return !"0123456789".includes?(first_char)
   end
 
-  # Best-effort: PUT merges fields into the metadata doc, preserving the
-  # stored AST. A failure here only loses the pretty definition display.
-  def _annotate_query_text(name, query_text)
-    SolidbClient.put_api(SolidbEndpoints.document(@db, "_views", name), { "query_text": query_text })
-  end
-
   # Route context: set explicitly per action (before_action hooks are wired
   # by a startup-time scan and are unreliable under dev hot-reload).
   def _ctx
-    @db = params["db"] ?? ""
+    @db = params["db"].to_s
     @databases = AdminContext.database_names()
   end
 
   def _load
     list_query = "FOR v IN _views FILTER v.type == \"materialized\" SORT v._key ASC " +
                  "RETURN { name: v._key, created_at: v.created_at, query_text: v.query_text }"
-    result = SolidbClient.post_api(SolidbEndpoints.cursor(@db), { "query": list_query })
+    result = SolidbClient.post_api(SolidbEndpoints.cursor(@db), { "query": list_query, "cache": false })
     # No _views collection yet just means no views were ever created.
     @views = result["ok"] ? ((result["data"] ?? {})["result"] ?? []) : []
     counts = {}
     names = []
     collections_result = SolidbClient.get_api(SolidbEndpoints.collections(@db))
     for coll in ((collections_result["data"] ?? {})["collections"] ?? [])
-      coll_name = coll["name"] ?? ""
+      coll_name = coll["name"].to_s
       counts[coll_name] = coll["count"] ?? 0
       names.push(coll_name) unless coll_name.blank?
     end

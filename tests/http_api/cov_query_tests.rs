@@ -217,3 +217,34 @@ async fn index_advisor_groups_slow_reads_and_checks_live_indexes() {
     assert_eq!(v["result"].as_array().unwrap().len(), 1, "{v}");
     assert_eq!(v["result"][0]["fields"], json!(["price"]));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn materialized_view_lifecycle_preserves_source_and_protects_other_collections() {
+    let app = App::new();
+    app.db("d", &["people"]).await;
+    app.insert("d", "people", &[json!({"active":true})]).await;
+    let source = "FOR p IN people FILTER p.active == true RETURN p";
+    app.query(
+        "d",
+        &format!("CREATE MATERIALIZED VIEW active_people REFRESH \"5m\" AS {source}"),
+    )
+    .await;
+    app.query(
+        "d",
+        "RETURN CREATE_VIEW('people_alias', {collection: 'people'})",
+    )
+    .await;
+    let list = "FOR v IN _views FILTER v.type == 'materialized' RETURN v.query_text";
+    assert_eq!(app.query("d", list).await, vec![json!(source)]);
+    app.assert_rows(vec![
+        delete(&format!("{D}/materialized-view/people"), 404, ""),
+        delete(&format!("{D}/materialized-view/people_alias"), 404, ""),
+        get(&format!("{D}/document/_views/people_alias"), 200, "search"),
+        get(&format!("{D}/collection/people/stats"), 200, ""),
+        delete(&format!("{D}/materialized-view/active_people"), 204, ""),
+        get(&format!("{D}/collection/active_people/stats"), 404, ""),
+        delete(&format!("{D}/materialized-view/active_people"), 404, ""),
+    ])
+    .await;
+    assert!(app.query("d", list).await.is_empty());
+}
