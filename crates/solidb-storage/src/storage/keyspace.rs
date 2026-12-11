@@ -670,6 +670,16 @@ impl Iterator for KsIter<'_> {
 impl std::iter::FusedIterator for KsIter<'_> {}
 
 /// Read options bounded to the keyspace, optionally narrowed by logical bounds.
+/// The first key after every key that starts with `prefix`: its last byte
+/// below 0xff incremented, the rest dropped. `None` when there is none (an
+/// empty prefix or one of 0xff bytes only): the keyspace's own end bounds it.
+fn prefix_successor(prefix: &[u8]) -> Option<Vec<u8>> {
+    let last = prefix.iter().rposition(|b| *b != 0xff)?;
+    let mut upper = prefix[..=last].to_vec();
+    upper[last] += 1;
+    Some(upper)
+}
+
 fn bounded_opts(prefix: KsPrefix, lower: Option<&[u8]>, upper: Option<&[u8]>) -> KvReadOptions {
     let mut opts = KvReadOptions::default();
     match (lower, prefix.is_legacy()) {
@@ -857,8 +867,19 @@ impl KsDbExt for Kv {
         found
     }
 
+    /// Bounded to the prefix: without an upper bound, a prefix with no live
+    /// key left walks every deleted key after it until the next live one in
+    /// the keyspace (a `_jobs` index whose entries churn: 100–300 ms for an
+    /// empty lookup). Callers still stop on the first key outside it.
     fn prefix_iterator_ks<P: AsRef<[u8]>>(&self, cf: &KsCf, prefix: P) -> KsIter<'_> {
-        self.iterator_ks(cf, IterMode::From(prefix.as_ref(), Direction::Forward))
+        let prefix = prefix.as_ref();
+        let upper = prefix_successor(prefix);
+        self.iterator_ks_bounded(
+            cf,
+            IterMode::From(prefix, Direction::Forward),
+            None,
+            upper.as_deref(),
+        )
     }
 
     fn iterator_ks(&self, cf: &KsCf, mode: IterMode) -> KsIter<'_> {
@@ -1016,6 +1037,17 @@ mod tests {
         assert_eq!(last.upper().unwrap(), vec![0, 0, 0, 8, 0, 0, 0, 0]);
         assert!(KsPrefix::LEGACY.upper().is_none());
         assert_eq!(KsPrefix::LEGACY.key(b"doc:a"), b"doc:a".to_vec());
+    }
+
+    #[test]
+    fn a_prefix_successor_follows_every_key_of_the_prefix() {
+        assert_eq!(prefix_successor(b"idx:a:"), Some(b"idx:a;".to_vec()));
+        assert_eq!(prefix_successor(&[1, 0xff, 0xff]), Some(vec![2]));
+        assert_eq!(prefix_successor(&[0xff, 0xff]), None);
+        assert_eq!(prefix_successor(b""), None);
+        let upper = prefix_successor(b"idx:a:").unwrap();
+        assert!(b"idx:a:\xff\xff".as_slice() < upper.as_slice());
+        assert!(b"idx:a;".as_slice() >= upper.as_slice());
     }
 
     mod properties {

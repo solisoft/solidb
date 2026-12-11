@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Performance
+
+- **An index lookup no longer walks the deleted entries after its value.** A prefix walk over the keyspace (index lookups, index counts, blob and TTL listings) stopped at the first live key past its prefix, so a value with no entry left, or one whose entries had all been deleted, walked every deleted key that followed. Soli's job engine, which moves each job's state from `pending` to `running` to `done`, polled `_jobs` by `state` every second in each app: 100–300 ms a poll, five to six cores busy on a workstation with a dozen apps. The walk is now bounded to its prefix: 76 ms → 2.7 ms for `state == "running"`, 173 ms → 0.13 ms for a value with no entry.
+
 ## [3.6.2](https://github.com/solisoft/solidb/compare/v3.6.1...v3.6.2) (2026-12-10)
 
 ### Performance
