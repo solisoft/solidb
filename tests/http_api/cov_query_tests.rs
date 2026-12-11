@@ -158,3 +158,62 @@ async fn explain_and_a_read_through_a_shard_coordinator() {
     ])
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn index_advisor_groups_slow_reads_and_checks_live_indexes() {
+    let app = App::new();
+    app.db("d", &["orders"]).await;
+    let path = format!("{D}/query/advisor");
+    let (status, empty) = app.json("GET", &path, Value::Null).await;
+    assert_eq!(status, 200, "{empty}");
+    assert_eq!(empty["result"], json!([]));
+    let (status, body) = app
+        .json(
+            "POST",
+            "/_api/database/d/collection",
+            json!({"name":"_slow_queries"}),
+        )
+        .await;
+    assert!(matches!(status, 200 | 201), "{body}");
+    let entry = |query: &str, ms: usize| json!({"query":query,"execution_time_ms":ms,"timestamp":"2026-12-11T12:00:00Z"});
+    app.insert("d","_slow_queries",&[
+        entry("FOR d IN orders FILTER d.tenant == @t SORT d.facts.created DESC LIMIT 25 RETURN d", 220),
+        entry("FOR x IN orders FILTER x.tenant == 3 SORT x.facts.created LIMIT 5 RETURN x", 180),
+        entry("FOR x IN orders FILTER x.price >= 25 AND x.price < 80 RETURN x", 350),
+        entry("FOR x IN orders FILTER x.a == 1 AND x.b == 2 RETURN x", 100),
+        entry("FOR x IN orders FILTER x._key == @key RETURN x", 500),
+        entry("FOR x IN orders FILTER x.a == 2 OR x.b == 1 RETURN x", 500),
+        entry("FOR x IN orders FILTER x.c == 1 REMOVE x IN orders", 500),
+        entry("FOR x IN orders FILTER x.c == 1 RETURN x", 50),
+        entry("FOR x IN gone FILTER x.a == 1 RETURN x", 500),
+        entry("malformed", 500),
+        json!({"query":"FOR x IN orders FILTER x.c == 1 RETURN x","execution_time_ms":500,"cf_ops_during":1}),
+    ]).await;
+    let (status, v) = app.json("GET", &path, Value::Null).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["sample_size"], 11);
+    let rows = &v["result"];
+    assert_eq!(rows.as_array().unwrap().len(), 3, "{v}");
+    assert_eq!(rows[0]["fields"], json!(["tenant", "facts.created"]));
+    assert_eq!(rows[0]["total_ms"], 400.0);
+    assert_eq!(rows[0]["executions"], 2);
+    assert_eq!(rows[0]["reason"], "sort_limit");
+    assert_eq!(rows[1]["reason"], "range");
+    assert_eq!(rows[2]["reason"], "equality");
+    for (name, fields) in [
+        ("page", json!(["tenant", "facts.created"])),
+        ("reverse", json!(["b", "a", "other"])),
+    ] {
+        let (s, v) = app
+            .json(
+                "POST",
+                &format!("{D}/index/orders"),
+                json!({"name":name,"fields":fields,"type":"persistent","sparse":false}),
+            )
+            .await;
+        assert_eq!(s, 200, "{v}");
+    }
+    let (_, v) = app.json("GET", &path, Value::Null).await;
+    assert_eq!(v["result"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["result"][0]["fields"], json!(["price"]));
+}

@@ -61,6 +61,7 @@ describe("SolidbEndpoints") do
 
   test("query paths") do
     assert_eq(SolidbEndpoints.cursor("app"), "/_api/database/app/cursor")
+    assert_eq(SolidbEndpoints.index_advisor("app"), "/_api/database/app/query/advisor")
     assert_eq(SolidbEndpoints.explain("app"), "/_api/database/app/explain")
   end
 

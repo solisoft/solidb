@@ -515,6 +515,7 @@ pub fn create_router(
         // Query routes
         .route("/_api/database/{db}/cursor", post(execute_query))
         .route("/_api/database/{db}/query/current", get(current_queries))
+        .route("/_api/database/{db}/query/advisor", get(index_advisor))
         .route("/_api/database/{db}/query/{id}", delete(kill_query))
         .route("/_api/cursor/{id}", put(get_next_batch))
         .route("/_api/cursor/{id}", delete(delete_cursor))

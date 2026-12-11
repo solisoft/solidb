@@ -127,6 +127,7 @@ get("/databases/:db/query", "query#show", name: "db_query")
 post("/databases/:db/query/run", "query#run")
 post("/databases/:db/query/explain", "query#explain")
 get("/databases/:db/query/slow", "query#slow", name: "db_slow_queries")
+post("/databases/:db/query/slow/index", "query#apply_index", name: "db_apply_index")
 get("/databases/:db/query/slow/count", "query#slow_count")
 put("/databases/:db/query/slow/clear", "query#clear_slow")
 

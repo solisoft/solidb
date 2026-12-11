@@ -16,6 +16,7 @@
 //! - mutations: per-row INSERT / UPDATE / REPLACE / REMOVE with OPTIONS, OLD / NEW
 //! - array_ops: array comparison operators and inline array expressions
 
+mod advisor;
 mod array_ops;
 mod array_subquery;
 mod block_scan;

@@ -186,6 +186,10 @@ class SolidbEndpoints
     return "/_api/database/" + db + "/cursor"
   end
 
+  static def index_advisor(db)
+    return "/_api/database/" + db + "/query/advisor"
+  end
+
   static def explain(db)
     return "/_api/database/" + db + "/explain"
   end

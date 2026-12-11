@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [3.7.0](https://github.com/solisoft/solidb/compare/v3.6.5...v3.7.0) (2026-12-12)
+
+### Added
+
+- **Autopilot index advisor.** The admin’s Slow queries page and `GET /_api/database/{db}/query/advisor` rank missing persistent indexes by cumulative execution time in the latest 200 HTTP slow-query entries. Review a sample query and confirm creation in the admin. Reading the report never runs a logged statement or creates an index.
+
 ## [3.6.5](https://github.com/solisoft/solidb/compare/v3.6.4...v3.6.5) (2026-12-11)
 
 ### Fixed

@@ -3,6 +3,12 @@
 # feature, fails here instead of shipping silently.
 
 describe("Docs pages") do
+  test("monitoring describes the index advisor") do
+    response = get("/docs/api-monitoring")
+    expect(res_status(response)).to_equal(200)
+    expect(res_body(response).include?("/query/advisor")).to_equal(true)
+  end
+
   test("the home page carries the version Cargo.toml declares") do
     # Read from the manifest, not written here: a literal went stale at the
     # next release and failed unnoticed from 2.4.2 to 2.7.1.

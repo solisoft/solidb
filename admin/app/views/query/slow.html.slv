@@ -4,29 +4,61 @@
   <div class="flex flex-wrap items-end justify-between gap-4">
     <div>
       <p class="console-label">
-        <a href="<%= attr(db_query_path(@db)) %>" class="hover:text-teal-400 transition-colors">Query</a>
+        <a href="<%= db_query_path(@db) %>" class="hover:text-teal-400 transition-colors">Query</a>
         / <%= @db %>
       </p>
       <h2 class="mt-1">Slow queries <span class="font-mono text-sm text-zinc-500">(<%= @slow_queries.length() %>)</span></h2>
       <p class="mt-1 max-w-2xl console-help">
-        every query slower than 100ms is logged here automatically — use Explain on the query console
-        to find the missing index or full scan behind it. a non-zero <span class="text-zinc-400">cf churn</span>
-        means the query queued behind collection create/drop operations (e.g. a running test suite)
-        rather than doing slow work itself
+        The log records completed HTTP queries that took at least 100 ms. A non-zero
+        <span class="text-zinc-400">cf churn</span> means that collection creation or deletion
+        overlapped the query and may have contributed to its duration.
       </p>
     </div>
     <div class="flex gap-2">
-      <a href="<%= attr(db_query_path(@db)) %>" class="btn-ghost">← Query console</a>
+      <a href="<%= db_query_path(@db) %>" class="btn-ghost">← Query console</a>
       <% if @slow_queries.length() > 0 %>
         <button class="btn-danger"
-                hx-put="<%= attr(db_slow_queries_path(@db)) %>/clear"
+                hx-put="<%= db_slow_queries_path(@db) %>/clear"
                 hx-target="#content" hx-swap="innerHTML show:top"
-                hx-confirm="Clear the slow query log for '<%= attr(@db) %>'?">
+                hx-confirm="Clear the slow query log for '<%= @db %>'?">
           Clear log
         </button>
       <% end %>
     </div>
   </div>
+
+  <section class="console-card p-5 space-y-3">
+    <p class="console-label text-teal-400">Autopilot / Index advisor</p>
+    <% if !@advisor_available %>
+      <p class="console-help">Advisor unavailable. Check the connection and server version (3.7 or later).</p>
+    <% elsif @suggestions.length() == 0 %>
+      <p class="console-help">No missing indexes found for supported reads in the latest 200 log entries.</p>
+    <% else %>
+      <p class="console-help">Ranked by total time in the latest 200 log entries. Timings include all work in each query. Check the example with Explain before creating an index.</p>
+      <% for suggestion in @suggestions %>
+        <% fields = suggestion["fields"].join(", ") %>
+        <% collection = suggestion["collection"] %>
+        <div class="border-t border-zinc-800 pt-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <code class="text-sm text-teal-400"><%= collection %> [<%= fields %>]</code>
+              <p class="console-help"><%= suggestion["reason"].replace("_", " + ") %> · <%= suggestion["executions"] %> slow reads · <%= fmt_ms(suggestion["total_ms"]) %> total</p>
+            </div>
+            <form hx-disabled-elt="find button" hx-post="<%= db_apply_index_path(@db) %>" hx-target="#content" hx-swap="innerHTML show:top"
+                  hx-confirm="Create a non-sparse persistent index on <%= collection %> [<%= fields %>]? Building it reads the collection and adds storage and write costs.">
+              <input type="hidden" name="collection" value="<%= collection %>">
+              <input type="hidden" name="fields" value="<%= suggestion["fields"].join(",") %>">
+              <button type="submit" class="btn-ghost">Create index</button>
+            </form>
+          </div>
+          <details class="mt-2 text-xs text-zinc-400">
+            <summary class="cursor-pointer">Example query</summary>
+            <code class="break-all"><%= suggestion["example"] %></code>
+          </details>
+        </div>
+      <% end %>
+    <% end %>
+  </section>
 
   <div class="console-card">
     <div class="overflow-x-auto"><table class="console-table">
@@ -43,9 +75,10 @@
       </thead>
       <tbody>
         <% for slow_query in @slow_queries %>
-          <% timestamp = str(slow_query["timestamp"] ?? "") %>
+          <% timestamp = slow_query["timestamp"].to_s %>
           <% duration_ms = slow_query["execution_time_ms"] ?? 0 %>
-          <% writes = (slow_query["documents_inserted"] ?? 0) + (slow_query["documents_updated"] ?? 0) + (slow_query["documents_removed"] ?? 0) %>
+          <% updates = (slow_query["documents_inserted"] ?? 0) + (slow_query["documents_updated"] ?? 0) %>
+          <% writes = updates + (slow_query["documents_removed"] ?? 0) %>
           <% cf_ops = slow_query["cf_ops_during"] ?? 0 %>
           <% cf_ops_ms = slow_query["cf_ops_ms_during"] ?? 0 %>
           <tr>
@@ -53,7 +86,7 @@
             <td class="w-px whitespace-nowrap text-right font-mono text-xs <%= duration_ms >= 1000 ? "text-red-400" : "text-amber-400" %>">
               <%= fmt_ms(duration_ms) %>
             </td>
-            <td><code class="break-all font-mono text-xs text-zinc-300"><%= slow_query["query"] ?? "" %></code></td>
+            <td><code class="break-all font-mono text-xs text-zinc-300"><%= slow_query["query"].to_s %></code></td>
             <td class="w-px whitespace-nowrap font-mono text-xs text-zinc-400"><%= slow_query["origin"] ?? "–" %></td>
             <td class="text-right font-mono text-xs text-zinc-400"><%= slow_query["results_count"] ?? 0 %></td>
             <td class="text-right font-mono text-xs text-zinc-400"><%= writes %></td>

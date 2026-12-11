@@ -1,3 +1,4 @@
+mod advisor;
 pub mod ai;
 pub mod auth;
 pub mod backup;
@@ -23,6 +24,7 @@ pub mod system;
 pub mod websocket;
 
 // Re-export all handlers to maintain compatibility with routes.rs
+pub use advisor::index_advisor;
 pub use ai::*;
 pub use auth::*;
 pub use backup::*;

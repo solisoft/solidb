@@ -43,7 +43,7 @@ pub(super) struct SortPlan<'q> {
 /// `v.a.b.c` as the index field `a.b.c`, when `expr` is a chain of field
 /// reads on `var`. A segment that itself holds a dot (`` v.`a.b`.c ``) could
 /// not be told from a deeper path, so it is not served.
-fn sort_path(expr: &Expression, var: &str) -> Option<String> {
+pub(super) fn sort_path(expr: &Expression, var: &str) -> Option<String> {
     let mut segments = Vec::new();
     let mut at = expr;
     loop {

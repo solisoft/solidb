@@ -16,7 +16,7 @@ class QueryController < Controller
     @solidb_down = false
     collections_result = SolidbClient.get_api(SolidbEndpoints.collections(@db))
     raw_collections = (collections_result["data"] ?? {})["collections"] ?? []
-    @collection_names = raw_collections.map do |coll| coll["name"] ?? "" end
+    @collection_names = raw_collections.map do |coll| coll["name"].to_s end
   end
 
   # POST /databases/:db/query/run - returns the results fragment (HTMX)
@@ -51,6 +51,32 @@ class QueryController < Controller
     this._load_slow()
   end
 
+  # Only accept a suggestion still present in the current database.
+  def apply_index
+    this._ctx()
+    @title = "Slow queries · " + @db
+    @solidb_down = false
+    @flash_notice = ""
+    @flash_error = "Suggestion unavailable. Review the current list."
+    this._load_advisor()
+    for suggestion in @suggestions
+      fields = suggestion["fields"]
+      collection = suggestion["collection"]
+      if collection == params["collection"] && fields.join(",") == params["fields"]
+        result = SolidbClient.post_api(
+          SolidbEndpoints.collection_indexes(@db, collection),
+          { "name": "advisor_" + fields.join("_").replace(".", "_"), "type": "persistent",
+            "fields": fields, "unique": false, "sparse": false }
+        )
+        @flash_error = result["ok"] ? "" : (result["error"] ?? "Index creation failed")
+        @flash_notice = result["ok"] ? "Index created on " + collection : ""
+        break
+      end
+    end
+    this._load_slow()
+    return render("query/slow", { "layout": false })
+  end
+
   # GET /databases/:db/query/slow/count - sidebar badge fragment (HTMX)
   def slow_count
     this._ctx(false)
@@ -79,13 +105,13 @@ class QueryController < Controller
   # load_databases:false skips a wasted GET /databases round-trip to SoliDB on
   # every query run/explain.
   def _ctx(load_databases = true)
-    @db = params["db"] ?? ""
+    @db = params["db"].to_s
     @databases = load_databases ? AdminContext.database_names() : []
   end
 
   # nil when the bind-vars textarea holds invalid JSON.
   def _build_payload
-    bind_text = (params["bind_vars"] ?? "").trim()
+    bind_text = (params["bind_vars"].to_s).trim()
     bind_vars = {}
     if !bind_text.blank?
       bind_vars = JSON.parse(bind_text) rescue nil
@@ -93,7 +119,7 @@ class QueryController < Controller
     end
     # cache: false -- the console is for inspecting live data and measuring
     # real execution time; a cached result would silently lie about both.
-    return { "query": params["query"] ?? "", "bindVars": bind_vars, "batchSize": 200, "cache": false }
+    return { "query": params["query"].to_s, "bindVars": bind_vars, "batchSize": 200, "cache": false }
   end
 
   def _render_results(result)
@@ -110,7 +136,19 @@ class QueryController < Controller
     return render("query/_explain", { "layout": false })
   end
 
+  def _load_advisor
+    advice = SolidbClient.get_api(SolidbEndpoints.index_advisor(@db))
+    @advisor_available = advice["ok"]
+    @sample_size = (advice["data"] ?? {})["sample_size"]
+    @suggestions = (advice["data"] ?? {})["result"] ?? []
+  end
+
   def _load_slow
+    this._load_advisor()
+    if @advisor_available && @sample_size == 0
+      @slow_queries = []
+      return
+    end
     statement = "FOR q IN _slow_queries SORT q.timestamp DESC LIMIT 200 RETURN q"
     result = SolidbClient.post_api(SolidbEndpoints.cursor(@db), { "query": statement })
     @slow_queries = (result["data"] ?? {})["result"] ?? []

@@ -156,12 +156,39 @@ solidb_cpu_usage_percent 15.50</pre>
             <div>
               <h4 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Overview</h4>
               <p class="text-sm text-gray-300">
-                SoliDB automatically logs queries that exceed <code class="text-orange-400">100ms</code> execution time to a special
+                SoliDB automatically logs queries that take at least <code class="text-orange-400">100ms</code> execution time to a special
                 <code class="text-orange-400">_slow_queries</code> collection in each database. This helps identify performance
                 bottlenecks and queries that need optimization.
                 The same threshold increments <code class="text-orange-400">solidb_slow_queries_total</code> on <code>/metrics</code>,
                 which also counts driver queries, failures and timeouts. The collection only receives finished HTTP queries.
               </p>
+            </div>
+
+            <div id="index-advisor" class="space-y-3 text-sm text-gray-300">
+              <h3 class="font-bold text-white">Autopilot index advisor</h3>
+              <p>Open <strong>Query → Slow queries</strong> in the admin or call
+                <code class="text-orange-400">GET /_api/database/{db}/query/advisor</code> with Read permission.
+                SoliDB parses the latest 200 log entries without running the stored queries.
+                It groups reads by the persistent index they could use and ranks them by cumulative elapsed time.</p>
+              <pre class="overflow-x-auto rounded bg-gray-950/50 p-4"><code>{
+  "sample_size": 2,
+  "result": [{
+    "collection": "orders",
+    "fields": ["tenant", "created"],
+    "reason": "sort_limit",
+    "executions": 2,
+    "total_ms": 400.0,
+    "example": "FOR d IN orders FILTER d.tenant == @t SORT d.created DESC LIMIT 25 RETURN d"
+  }]
+}</code></pre>
+              <p>Equality fields come first, followed by one range or sort field. Reasons are
+                <code>equality</code>, <code>range</code> and <code>sort_limit</code>. The advisor checks
+                current hash and persistent indexes. It skips writes, joins, OR, system and sharded collections,
+                collection churn, statements over 8 KiB and suggestions over four fields.</p>
+              <p>Time includes all work in those executions. Selectivity and bind values are unknown.
+                Check Explain with representative values. <strong>Create index</strong> asks for confirmation
+                and uses the existing index API to build a non-unique, non-sparse persistent index.
+                Each additional index costs disk space and slows writes. Refresh to see the remaining suggestions.</p>
             </div>
 
             <div>
