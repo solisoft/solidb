@@ -340,6 +340,29 @@ fn next_field_intervals(
     Some(intervals)
 }
 
+/// Every composite read [`composite_plan`] makes of `terms`, one per index,
+/// in [`best_composite_plan`]'s order of preference: most fields used, then
+/// the shorter index, then the later index (`max_by_key` keeps the last of
+/// equals), so that the first is the one it picks.
+fn composite_plans(
+    collection: &Collection,
+    terms: &[(String, CompositeTerm)],
+) -> Vec<CompositePlan> {
+    if terms.is_empty() {
+        return Vec::new();
+    }
+    let mut plans: Vec<CompositePlan> = collection
+        .get_all_indexes()
+        .into_iter()
+        .rev()
+        .filter_map(|i| composite_plan(i, terms))
+        .collect();
+    plans.sort_by_key(|p| {
+        std::cmp::Reverse((p.fields_used(), std::cmp::Reverse(p.index.fields.len())))
+    });
+    plans
+}
+
 /// The composite read [`composite_plan`] makes of `terms` with the index
 /// using the most fields (at least `min_fields`), the shorter index on a tie;
 /// only the index named `only` when given.
@@ -1172,11 +1195,16 @@ impl<'a> QueryExecutor<'a> {
     ) -> Vec<ReadPlan> {
         let terms = self.composite_terms(filter, var_name, ctx);
         let mut out = Vec::new();
-        let compound = best_composite_plan(collection, &terms, None, 2);
-        let had_compound = compound.is_some();
-        if let Some(plan) = compound {
-            out.push(ReadPlan::Composite(plan));
-        }
+        // Every index the FILTER can read, not only the best by shape: two
+        // indexes using as many fields each (`(customer_id, perimeter_id)`
+        // and `(campaign_id, …)` under `customer_id == @c AND campaign_id
+        // == @k`) went to the shorter one without counting, even when the
+        // other read 8,000 times fewer entries. The counts decide; on a tie
+        // the shape's order (the old choice) stands.
+        let (compounds, prefixes): (Vec<_>, Vec<_>) = composite_plans(collection, &terms)
+            .into_iter()
+            .partition(|p| p.fields_used() >= 2);
+        out.extend(compounds.into_iter().map(ReadPlan::Composite));
         let (equalities, others): (Vec<_>, Vec<_>) = self
             .ordered_index_candidates(filter, var_name, ctx)
             .into_iter()
@@ -1189,11 +1217,7 @@ impl<'a> QueryExecutor<'a> {
         for cond in equalities {
             single(cond, &mut out);
         }
-        if !had_compound {
-            if let Some(plan) = best_composite_plan(collection, &terms, None, 1) {
-                out.push(ReadPlan::Composite(plan));
-            }
-        }
+        out.extend(prefixes.into_iter().map(ReadPlan::Composite));
         let mut intervals_listed = false;
         for cond in others {
             // Each field's ranges merged into one interval come before the

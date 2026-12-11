@@ -6,6 +6,7 @@ mod explain_analyze_tests;
 mod explain_columnar_test;
 mod filter_limit_scan_tests;
 mod filter_on_bytes_tests;
+mod index_choice_tests;
 mod nested_projection_tests;
 mod paginated_list_tests;
 mod query_cache_invalidation_tests;
