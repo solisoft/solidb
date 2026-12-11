@@ -13,6 +13,10 @@
 
 - **Autopilot index advisor.** The admin’s Slow queries page and `GET /_api/database/{db}/query/advisor` rank missing persistent indexes by cumulative execution time in the latest 200 HTTP slow-query entries. Review a sample query and confirm creation in the admin. Reading the report never runs a logged statement or creates an index.
 
+### Performance
+
+- **Of two indexes the FILTER can read, the one that reads less is chosen.** The planner put a single composite index forward, picked by shape (the one using the most fields of the FILTER, the shorter on a tie) without counting its entries. `customer_id == @c AND campaign_id == @k` over `(customer_id, perimeter_id)` and `(campaign_id, perimeter_id, requirement_id)` therefore read every answer of the customer, or the whole collection once that passed a quarter of it, even where the campaign index read 8,000 times fewer: on a seeded base of 75 M answers per customer the query ran past 10 s. Every composite index the FILTER can read is now counted, as the other reads were, and the cheapest is read; on equal counts the previous choice stands. 200,000 answers of one customer: 32–94 ms → 1.6 ms (500 index entries), 0.57 ms with `perimeter_id IN @p` (card #1364).
+
 ## [3.6.5](https://github.com/solisoft/solidb/compare/v3.6.4...v3.6.5) (2026-12-11)
 
 ### Fixed

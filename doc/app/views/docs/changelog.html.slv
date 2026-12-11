@@ -31,6 +31,11 @@
       on matching slow queries. Review an example and confirm creation from the admin's Slow queries page.
       See <a class="text-cyan-400 hover:underline" href="/docs/api-monitoring#index-advisor">Monitoring</a>.
     </div>
+    <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
+      <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
+        <li><strong class="text-white">Of two indexes the FILTER can read, the one that reads less is chosen</strong> &mdash; the planner picked one composite index by its shape, without counting: <code>customer_id == @c AND campaign_id == @k</code> read every answer of the customer even where the campaign index read 8,000 times fewer. Every candidate is now counted: 32&ndash;94 ms &rarr; 1.6 ms over 200,000 answers of one customer.</li>
+      </ul>
+    </div>
   </section>
 
   <!-- 3.6.5 -->
