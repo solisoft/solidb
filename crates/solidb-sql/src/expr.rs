@@ -859,10 +859,13 @@ fn bind_param(name: &str) -> DbResult<Tx> {
     }
 }
 
-/// A number as SDBQL writes it: `.5` is `0.5`.
+/// A number as SDBQL writes it: `.5` is `0.5`. One too large for a double
+/// (`1e5411` reads as infinity) is refused, as the SDBQL parser refuses it.
 pub(crate) fn number_text(n: &str) -> DbResult<String> {
-    if n.parse::<f64>().is_err() {
-        return Err(err(format!("'{n}' is not a number")));
+    match n.parse::<f64>() {
+        Ok(v) if v.is_finite() => {}
+        Ok(_) => return Err(err(format!("'{n}' is out of range"))),
+        Err(_) => return Err(err(format!("'{n}' is not a number"))),
     }
     let mut s = n.to_string();
     if s.starts_with('.') {

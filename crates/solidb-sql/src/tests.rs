@@ -241,3 +241,13 @@ fn grouping_names_the_keys_a_set_leaves_out() {
     );
     fails("SELECT GROUPING(city) FROM orders", "GROUPING(key");
 }
+
+/// Fuzz find (sql_translate): `1e5411` reads as infinity, which no SDBQL
+/// literal can hold; the translation is refused instead of producing a
+/// query the SDBQL parser refuses.
+#[test]
+fn a_number_too_large_for_a_double_is_refused() {
+    fails("SELECT * FROM t WHERE 1e5411", "out of range");
+    fails("SELECT -1e400 FROM t", "out of range");
+    assert!(ok("SELECT 1e300 FROM t").contains("1e300"));
+}
