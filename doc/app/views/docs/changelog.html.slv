@@ -18,6 +18,7 @@
     <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
       <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
         <li><strong class="text-white">A deeply nested query no longer spends seconds before it runs</strong> &mdash; the subquery memo serialized a tree that doubled at every level of nesting: 4 s for a fuzzed chain of 3.6&nbsp;KB of nested <code>LET</code>s, 50 ms now.</li>
+        <li><strong class="text-white">Subqueries nested in FILTERs no longer cost twice as much at every level</strong> &mdash; two walks of the parsed query read each FILTER twice: 28 nested subqueries took 148 s, 0.06 s now.</li>
         <li><strong class="text-white"><code>FOR &hellip; FILTER &hellip; LIMIT n</code> stops at the n-th row kept, without an index too</strong> &mdash; a FILTER no index serves read the whole collection before the LIMIT cut it: <code>FILTER d.code != null LIMIT 5</code> took 45&ndash;52 ms over 50,000 documents. The scan now stops at the <code>offset + count</code>-th document the FILTER keeps: about 0.12 ms. See <a href="/docs/sdbql/limit" class="text-cyan-400 hover:underline">LIMIT</a>.</li>
       </ul>
     </div>

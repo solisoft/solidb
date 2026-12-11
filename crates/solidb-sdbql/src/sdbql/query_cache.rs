@@ -226,13 +226,18 @@ impl CollectionWalk {
             self.bound.insert(l.variable.clone());
             self.expr(&l.expression);
         }
-        for f in &q.for_clauses {
+        // `for_clauses` and `filter_clauses` repeat the body's FORs and
+        // FILTERs: read them only for a query built without a body. Read
+        // twice, a subquery nested in a FILTER was walked twice, and twice
+        // again at every level below it (card #1363).
+        let legacy = q.body_clauses.is_empty();
+        for f in q.for_clauses.iter().filter(|_| legacy) {
             self.for_clause(f);
         }
         for j in &q.join_clauses {
             self.join(j);
         }
-        for f in &q.filter_clauses {
+        for f in q.filter_clauses.iter().filter(|_| legacy) {
             self.expr(&f.expression);
         }
         if let Some(sort) = &q.sort_clause {

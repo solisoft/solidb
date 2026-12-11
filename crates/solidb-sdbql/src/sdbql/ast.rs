@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// A single Common Table Expression (CTE)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CteClause {
     /// CTE name (e.g., "temp" in "WITH temp AS (...)")
     pub name: String,
@@ -15,13 +15,13 @@ pub struct CteClause {
 }
 
 /// WITH clause containing one or more CTEs
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WithClause {
     pub ctes: Vec<CteClause>,
 }
 
 /// Set operation combining two query blocks: `a UNION b`, `a INTERSECT c`, ...
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SetOperator {
     /// UNION - concatenates and removes duplicates
     Union,
@@ -34,7 +34,7 @@ pub enum SetOperator {
 }
 
 /// One operand on the right-hand side of a set operation
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SetOperationClause {
     pub op: SetOperator,
     pub query: Box<Query>,
@@ -48,7 +48,7 @@ impl SetOperator {
 }
 
 /// AST node for a complete SDBQL query
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Query {
     /// Optional WITH clause for CTEs (Common Table Expressions)
     pub with_clause: Option<WithClause>,
@@ -561,7 +561,7 @@ pub fn expression_any(expr: &Expression, pred: &mut dyn FnMut(&Expression) -> bo
 }
 
 /// A clause that can appear in the query body (preserves order for correlated subqueries)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BodyClause {
     For(ForClause),
     Let(LetClause),
@@ -580,7 +580,7 @@ pub enum BodyClause {
 }
 
 /// Edge direction for graph traversals
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EdgeDirection {
     /// Follow edges where start_vertex == _from
     Outbound,
@@ -591,7 +591,7 @@ pub enum EdgeDirection {
 }
 
 /// FOR vertex[, edge] IN [depth..depth] OUTBOUND|INBOUND|ANY start_vertex edge_collection
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphTraversalClause {
     /// Variable for the visited vertices
     pub vertex_var: String,
@@ -659,7 +659,7 @@ pub struct TraversalOptions {
 }
 
 /// FOR vertex[, edge] IN SHORTEST_PATH start_vertex TO end_vertex OUTBOUND|INBOUND|ANY edge_collection
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShortestPathClause {
     /// Variable for the vertices in the path
     pub vertex_var: String,
@@ -690,7 +690,7 @@ pub struct ShortestPathClause {
     pub limit: Option<usize>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum PathFindMode {
     #[default]
     Shortest,
@@ -700,13 +700,13 @@ pub enum PathFindMode {
 }
 
 /// CREATE STREAM name AS ...
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateStreamClause {
     pub name: String,
 }
 
 /// CREATE MATERIALIZED VIEW name [REFRESH "<interval>"] AS ...
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateMaterializedViewClause {
     pub name: String,
     /// The query definition
@@ -719,12 +719,12 @@ pub struct CreateMaterializedViewClause {
 }
 
 /// REFRESH MATERIALIZED VIEW name
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefreshMaterializedViewClause {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WindowType {
     /// TUMBLING (SIZE "1m") - Fixed non-overlapping windows
     Tumbling,
@@ -733,7 +733,7 @@ pub enum WindowType {
 }
 
 /// WINDOW TUMBLING (SIZE "1m")
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowClause {
     pub window_type: WindowType,
     /// Duration string (e.g., "1m", "30s", "1h")
@@ -741,14 +741,14 @@ pub struct WindowClause {
 }
 
 /// LET variable = expression (can be a subquery)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LetClause {
     pub variable: String,
     pub expression: Expression,
 }
 
 /// FOR variable IN collection/expression
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForClause {
     pub variable: String,
     pub collection: String,
@@ -775,7 +775,7 @@ pub struct ForClause {
 ///
 /// `Count` is a uniform sample of at most that many distinct rows.
 /// `Percent` keeps each row independently with that probability.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SampleSpec {
     Count(Expression),
     Percent(Expression),
@@ -801,14 +801,14 @@ pub struct ForOptions {
     pub tag: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ValidTimeSpec {
     AsOf(Expression),
     Range { from: Expression, to: Expression },
 }
 
 /// FILTER expression
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilterClause {
     pub expression: Expression,
 }
@@ -861,7 +861,7 @@ impl MutationOptions {
 }
 
 /// INSERT document INTO|IN collection [OPTIONS {...}]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InsertClause {
     pub document: Expression,
     pub collection: String,
@@ -880,7 +880,7 @@ pub struct InsertClause {
 ///
 /// Without `WITH`, `changes` is a copy of `selector`: the document names its
 /// own `_key` and is the patch (or the replacement).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateClause {
     /// The document or key to update (usually a variable like `doc` or `doc._key`)
     pub selector: Expression,
@@ -902,7 +902,7 @@ pub struct UpdateClause {
 }
 
 /// UPSERT search INSERT insert UPDATE|REPLACE update IN collection [OPTIONS {...}]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpsertClause {
     pub search: Expression,
     pub insert: Expression,
@@ -917,7 +917,7 @@ pub struct UpsertClause {
 }
 
 /// REMOVE document IN collection [OPTIONS {...}]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoveClause {
     /// The document or key to remove (usually a variable like `doc` or `doc._key`)
     pub selector: Expression,
@@ -931,7 +931,7 @@ pub struct RemoveClause {
 }
 
 /// JOIN type (INNER vs LEFT/RIGHT/FULL)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JoinType {
     Inner,
     Left,
@@ -941,14 +941,14 @@ pub enum JoinType {
 }
 
 /// As-of join time alignment
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AsofStrategy {
     Backward,
     Forward,
     Nearest,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AsofSpec {
     pub left_time: Expression,
     pub right_time: Expression,
@@ -957,7 +957,7 @@ pub struct AsofSpec {
 }
 
 /// JOIN variable IN collection ON condition
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinClause {
     /// Type of join (INNER, LEFT, etc.)
     pub join_type: JoinType,
@@ -972,7 +972,7 @@ pub struct JoinClause {
 }
 
 /// COLLECT var = expr [INTO group [KEEP var1, var2]] [WITH COUNT INTO count] [AGGREGATE ...]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CollectClause {
     /// Group variables: (variable_name, expression) pairs
     pub group_vars: Vec<(String, Expression)>,
@@ -1022,7 +1022,7 @@ pub enum CollectMethod {
 }
 
 /// Aggregate expression: var = FUNC(expr)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AggregateExpr {
     /// Variable to store the result
     pub variable: String,
@@ -1087,7 +1087,7 @@ impl AggregateExpr {
 
 /// SORT expression [ASC|DESC]
 /// Supports both field-based sorting (SORT doc.age) and function-based sorting (SORT BM25(doc.content, "query"))
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SortClause {
     pub fields: Vec<(Expression, bool)>, // (expression, ascending)
     /// `SORT expr @dir`: the field's position and the bind variable naming
@@ -1101,7 +1101,7 @@ pub struct SortClause {
 }
 
 /// LIMIT [offset,] count -- or a standalone OFFSET, which has no count
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LimitClause {
     pub offset: Expression,
     /// Row count. `None` means "no upper bound" (`OFFSET n` without `LIMIT`):
@@ -1111,7 +1111,7 @@ pub struct LimitClause {
 }
 
 /// RETURN [DISTINCT] expression
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReturnClause {
     pub expression: Expression,
     /// RETURN DISTINCT - remove duplicate result rows (first occurrence wins)
@@ -1120,7 +1120,7 @@ pub struct ReturnClause {
 }
 
 /// Part of a template string (used in AST after parsing)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TemplateStringPart {
     /// Static text between interpolations
     Literal(String),
@@ -1129,7 +1129,7 @@ pub enum TemplateStringPart {
 }
 
 /// Expression types
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Expression {
     /// Variable reference (e.g., doc)
     Variable(String),
@@ -1268,7 +1268,7 @@ pub enum Expression {
 }
 
 /// Quantifier of an [`Expression::ArrayComparison`].
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArrayQuantifier {
     Any,
     All,
@@ -1390,7 +1390,7 @@ impl Expression {
 
 /// Window specification (the OVER clause)
 /// Example: OVER (PARTITION BY doc.region ORDER BY doc.date ASC)
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowSpec {
     /// PARTITION BY expressions (optional) - groups rows into partitions
     pub partition_by: Vec<Expression>,
@@ -1405,7 +1405,7 @@ pub struct WindowSpec {
 }
 
 /// The rows a window aggregate reads for each row (card #1141).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowFrame {
     /// `RANGE`: bounds are distances on the (single) ORDER BY key, a number
     /// or a date (an interval like `"7d"` for a date); `ROWS`: counts of
@@ -1417,7 +1417,7 @@ pub struct WindowFrame {
 
 /// One end of a [`WindowFrame`]. The offsets are constants (a literal or a
 /// bind variable).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FrameBound {
     UnboundedPreceding,
     Preceding(Box<Expression>),
@@ -1447,7 +1447,7 @@ impl FrameBound {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BinaryOperator {
     // Comparison
     Equal,
@@ -1496,7 +1496,7 @@ pub enum BinaryOperator {
     LogicalOr,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UnaryOperator {
     Not,
     Negate,
