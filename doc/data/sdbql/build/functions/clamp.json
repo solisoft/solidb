@@ -44,7 +44,7 @@
   "desc_html": "<code>value</code>, <code>min</code> or <code>max</code>, as a float. <code>null</code> when any argument is <code>null</code>."
  },
  "description_html": "<p>Returns <code>value</code> when it lies between <code>min</code> and <code>max</code>, and the nearest of the two bounds when it does not.</p>\n<p>The result is always a float, whatever was passed: <code>CLAMP(15, 0, 10)</code> is <code>10.0</code>, and a value that is already inside the range comes back as a float too.</p>\n<p>The two bounds may be written in either order: the smaller one is the floor, the larger one the ceiling. To limit a value on one side only, use <a class=\"ref\" href=\"/docs/sdbql/functions/greatest\"><code>GREATEST</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/least\"><code>LEAST</code></a>, which also keep an integer an integer.</p>",
- "notes_html": "<ul><li><code>null</code> for any of the three arguments gives <code>null</code>. A <code>null</code> bound does not mean \"no limit on this side\".</li><li>Text is not converted: <code>CLAMP(\"15\", 0, 10)</code> fails with <code>CLAMP: argument must be a number</code>. Convert it first with <a class=\"ref\" href=\"/docs/sdbql/functions/to_number\"><code>TO_NUMBER</code></a>.</li><li>Because the result is a float, it cannot be the count of a <a href=\"/docs/sdbql/limit\">LIMIT</a>: <code>LIMIT CLAMP(@n, 1, 100)</code> returns no rows and no error. Write <code>LIMIT GREATEST(1, LEAST(@n, 100))</code> instead. Functions that take a length, such as <a class=\"ref\" href=\"/docs/sdbql/functions/slice\"><code>SLICE</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/range\"><code>RANGE</code></a>, accept it.</li><li>Integers past 9007199254740992 (2 to the power 53) lose their last digits on the way through: <code>CLAMP(9007199254740993, 0, 9223372036854775807)</code> is <code>9007199254740992.0</code>.</li></ul>",
+ "notes_html": "<ul><li><code>null</code> for any of the three arguments gives <code>null</code>. A <code>null</code> bound does not mean \"no limit on this side\".</li><li>Text is not converted: <code>CLAMP(\"15\", 0, 10)</code> fails with <code>CLAMP: argument must be a number</code>. Convert it first with <a class=\"ref\" href=\"/docs/sdbql/functions/to_number\"><code>TO_NUMBER</code></a>.</li><li>The result is a float, <code>3.0</code> for 3. A <a href=\"/docs/sdbql/limit\">LIMIT</a> takes a whole float as its integer, so <code>LIMIT CLAMP(@n, 1, 100)</code> is a page of at most 100 rows (before 3.6.4 it returned no rows and no error). Functions that take a length, such as <a class=\"ref\" href=\"/docs/sdbql/functions/slice\"><code>SLICE</code></a> or <a class=\"ref\" href=\"/docs/sdbql/functions/range\"><code>RANGE</code></a>, accept it too.</li><li>Integers past 9007199254740992 (2 to the power 53) lose their last digits on the way through: <code>CLAMP(9007199254740993, 0, 9223372036854775807)</code> is <code>9007199254740992.0</code>.</li></ul>",
  "examples": [
   {
    "title": "Above, below and inside the range",
@@ -82,8 +82,8 @@
    "uses": []
   },
   {
-   "title": "The float result is not a LIMIT count",
-   "text_html": "<p>A page size sent by a client, kept between 1 and 3. <code>CLAMP</code> answers <code>3.0</code>, and <code>LIMIT 3.0</code> returns nothing. <code>GREATEST</code> and <code>LEAST</code> keep the integer.</p>",
+   "title": "A page size kept in bounds",
+   "text_html": "<p>A page size sent by a client, kept between 1 and 3. <code>CLAMP</code> answers <code>3.0</code>, which <code>LIMIT</code> reads as 3; <code>GREATEST</code> and <code>LEAST</code> keep the integer.</p>",
    "query": "LET clamped = (FOR c IN customers SORT c.name LIMIT CLAMP(@per_page, 1, 3) RETURN c.name)\nLET bounded = (FOR c IN customers SORT c.name LIMIT GREATEST(1, LEAST(@per_page, 3)) RETURN c.name)\nRETURN { clamped, bounded }",
    "bind": [
     {
@@ -91,7 +91,7 @@
      "value": "500"
     }
    ],
-   "result": "{\"bounded\": [\"Ada Morel\", \"Ben Okafor\", \"Chloé Lefèvre\"], \"clamped\": []}",
+   "result": "{\"bounded\": [\"Ada Morel\", \"Ben Okafor\", \"Chloé Lefèvre\"], \"clamped\": [\"Ada Morel\", \"Ben Okafor\", \"Chloé Lefèvre\"]}",
    "error": "",
    "volatile": false,
    "not_run": "",

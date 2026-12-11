@@ -169,6 +169,24 @@ FOR c IN customers
 ["Ada Morel", "Ben Okafor"]
 ```
 
+After a `SORT` key, a bind variable is the direction, `"ASC"` or `"DESC"`
+in any case ([[sort]]):
+
+```sdbql
+FOR c IN customers
+  SORT c.age @direction
+  LIMIT 2
+  RETURN c.name
+```
+
+```bind
+{"direction": "DESC"}
+```
+
+```result
+["Dmitri Petrov", "Ben Okafor"]
+```
+
 A bind variable can also be the key of an object, between brackets, and it
 is visible inside inline functions and template strings:
 
@@ -248,24 +266,7 @@ RETURN [DOCUMENT(@collection, @key).name, COLLECTION_COUNT(@collection)]
 ["Ada Morel", 6]
 ```
 
-A sort direction is a keyword:
-
-```sdbql
-FOR c IN customers
-  SORT c.age @direction
-  LIMIT 2
-  RETURN c.name
-```
-
-```bind
-{"direction": "DESC"}
-```
-
-```error
-Unexpected token: BindVar("direction"). Expected FOR, LET, FILTER, QUALIFY, RETURN, INSERT, UPDATE, or REMOVE
-```
-
-And a field name after a dot is a name, not a value. Use the brackets
+A field name after a dot is a name, not a value. Use the brackets
 shown above:
 
 ```sdbql
@@ -371,7 +372,7 @@ FOR c IN customers
 []
 ```
 
-A `LIMIT` given a string keeps no row, and reports nothing either:
+A `LIMIT` given a string fails the query:
 
 ```sdbql
 FOR c IN customers
@@ -384,8 +385,8 @@ FOR c IN customers
 {"count": "2"}
 ```
 
-```result
-[]
+```error
+Query execution error: LIMIT count must be a whole number of at least 0, not "2"
 ```
 
 Convert the value in your program before sending it, or in the query with

@@ -154,6 +154,10 @@ impl QueryExecutor<'_> {
     }
 
     fn raw_msgpack(&self, query: &Query, small: Option<usize>) -> DbResult<SmallRaw> {
+        // Planned on the copy with bind-dependent parts resolved, as the
+        // ordinary path does (`bound_plan_copy`).
+        let bound = self.bound_plan_copy(query)?;
+        let query = bound.as_ref().unwrap_or(query);
         let Some((for_clause, filter, shape)) = raw_plan(query) else {
             return match raw_sorted_shape(query) {
                 Some(shape) => self.raw_sorted(query, &shape, small),
@@ -192,7 +196,7 @@ impl QueryExecutor<'_> {
         }
 
         let (offset, count) = match &query.limit_clause {
-            Some(limit) => self.eval_limit(limit, &Context::default()),
+            Some(limit) => self.eval_limit(limit, &Context::default())?,
             None => (0, None),
         };
         let ceiling = self.max_intermediate_rows.saturating_add(1);
@@ -266,6 +270,12 @@ impl QueryExecutor<'_> {
             Some(cap) => (cap.saturating_mul(4), SmallRaw::NotSmall),
             None => (self.max_intermediate_rows(), SmallRaw::Ordinary),
         };
+        // A nested sort field (`SORT d.facts.code`) is read in index order
+        // by the ordinary walk, which builds rows; this one checks the stored
+        // bytes by top-level field.
+        if plan.sort_field.contains('.') {
+            return Ok(SmallRaw::Ordinary);
+        }
         let mut fields = vec![plan.sort_field.to_string()];
         for filter in &plan.filters {
             if super::super::projection::collect(filter, var, &mut fields).is_none() {
@@ -278,7 +288,7 @@ impl QueryExecutor<'_> {
         // compared with a constant or bind variable, AND / OR / NOT …), with
         // no row built; any document that cannot be read that way, and any
         // query whose FILTERs do not compile, the ordinary way below.
-        let typed = TypedFilters::compile(self, var, &plan.filters, plan.sort_field);
+        let typed = TypedFilters::compile(self, var, &plan.filters, &plan.sort_field);
 
         let mut out = Vec::new();
         let mut kept = 0usize;
@@ -308,7 +318,7 @@ impl QueryExecutor<'_> {
                 let row = crate::storage::raw_rows::project(bytes, &fields)?;
                 // The ordinary walk gives up on these too.
                 if matches!(
-                    row.get(plan.sort_field),
+                    row.get(plan.sort_field.as_str()),
                     Some(serde_json::Value::Array(_) | serde_json::Value::Object(_))
                 ) {
                     return None;

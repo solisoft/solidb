@@ -1559,6 +1559,7 @@ impl Parser {
         self.expect(Token::Sort)?;
 
         let mut fields = Vec::new();
+        let mut bound_directions = Vec::new();
 
         loop {
             // Parse expression (could be field path, function call like BM25(...), etc.)
@@ -1570,6 +1571,13 @@ impl Parser {
                     false
                 }
                 Token::Asc => {
+                    self.advance();
+                    true
+                }
+                // `SORT expr @dir`: an expression cannot be followed by a
+                // bind variable, so this is the direction, read at run time.
+                Token::BindVar(name) => {
+                    bound_directions.push((fields.len(), name.clone()));
                     self.advance();
                     true
                 }
@@ -1585,7 +1593,10 @@ impl Parser {
             }
         }
 
-        Ok(SortClause { fields })
+        Ok(SortClause {
+            fields,
+            bound_directions,
+        })
     }
 
     pub fn parse_limit_clause(&mut self) -> DbResult<LimitClause> {

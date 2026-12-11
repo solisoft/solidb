@@ -46,6 +46,9 @@ pub use self::vector::QuantizationStats;
 
 /// Key prefixes for different data types
 pub const DOC_PREFIX: &str = "doc:";
+/// The name `explain` gives the documents read in `_key` order
+/// (`Collection::primary_index`).
+pub const PRIMARY_INDEX: &str = "primary key";
 pub const IDX_PREFIX: &str = "idx:";
 pub const IDX_META_PREFIX: &str = "idx_meta:";
 pub const GEO_PREFIX: &str = "geo:";

@@ -16,7 +16,7 @@ The two bounds may be written in either order: the smaller one is the floor, the
 notes = '''
 - `null` for any of the three arguments gives `null`. A `null` bound does not mean "no limit on this side".
 - Text is not converted: `CLAMP("15", 0, 10)` fails with `CLAMP: argument must be a number`. Convert it first with [[TO_NUMBER]].
-- Because the result is a float, it cannot be the count of a [[limit]]: `LIMIT CLAMP(@n, 1, 100)` returns no rows and no error. Write `LIMIT GREATEST(1, LEAST(@n, 100))` instead. Functions that take a length, such as [[SLICE]] or [[RANGE]], accept it.
+- The result is a float, `3.0` for 3. A [[limit]] takes a whole float as its integer, so `LIMIT CLAMP(@n, 1, 100)` is a page of at most 100 rows (before 3.6.4 it returned no rows and no error). Functions that take a length, such as [[SLICE]] or [[RANGE]], accept it too.
 - Integers past 9007199254740992 (2 to the power 53) lose their last digits on the way through: `CLAMP(9007199254740993, 0, 9223372036854775807)` is `9007199254740992.0`.
 '''
 
@@ -78,8 +78,8 @@ result = '''
 '''
 
 [[examples]]
-title = "The float result is not a LIMIT count"
-text = "A page size sent by a client, kept between 1 and 3. `CLAMP` answers `3.0`, and `LIMIT 3.0` returns nothing. `GREATEST` and `LEAST` keep the integer."
+title = "A page size kept in bounds"
+text = "A page size sent by a client, kept between 1 and 3. `CLAMP` answers `3.0`, which `LIMIT` reads as 3; `GREATEST` and `LEAST` keep the integer."
 bind = '{"per_page": 500}'
 query = '''
 LET clamped = (FOR c IN customers SORT c.name LIMIT CLAMP(@per_page, 1, 3) RETURN c.name)
@@ -87,7 +87,7 @@ LET bounded = (FOR c IN customers SORT c.name LIMIT GREATEST(1, LEAST(@per_page,
 RETURN { clamped, bounded }
 '''
 result = '''
-{"bounded": ["Ada Morel", "Ben Okafor", "Chloé Lefèvre"], "clamped": []}
+{"bounded": ["Ada Morel", "Ben Okafor", "Chloé Lefèvre"], "clamped": ["Ada Morel", "Ben Okafor", "Chloé Lefèvre"]}
 '''
 
 [[examples]]

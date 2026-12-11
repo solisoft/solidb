@@ -66,6 +66,31 @@ FOR c IN customers
 ["Ada Morel", "Ben Okafor", "Farid Haddad"]
 ```
 
+### A condition the caller can switch off
+
+`(@all OR condition)` keeps every row when `@all` is true and applies the
+condition when it is false: one query for a filter the user may leave
+unset. `LENGTH(@ids) == 0 OR c._key IN @ids` does the same with a list.
+
+```sdbql
+FOR c IN customers
+  FILTER (@all OR c.country == "FR")
+  SORT c.name
+  RETURN c.name
+```
+
+```bind
+{"all": false}
+```
+
+```result
+["Ada Morel", "Chloé Lefèvre", "Farid Haddad"]
+```
+
+The bind variables are known before the query is planned: the switched-off
+part is removed first, so the query is read as if it had been written
+without it, with the same indexes and the same plan.
+
 ## Truthy and falsy
 
 The condition does not have to be a comparison. `null`, `false`, `0` and

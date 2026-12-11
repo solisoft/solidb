@@ -122,7 +122,19 @@ text, the least recently used quarter evicted past either, texts over 16 KiB
 never stored. That is only right while parsing stays a pure function of the
 text and nothing mutates a parsed tree: bind variables stay `@name` nodes
 resolved by the executor, and anything that rewrites a tree (constant
-folding, for EXPLAIN) works on a clone. Hand the shared `Arc` to a blocking
+folding) works on a clone.
+
+A plan that depends on a bind variable's value is the exception that
+proves it: `SORT e @dir` (the direction is a value) and a condition with a
+row-free side (`@show OR …`, `LENGTH(@ids) == 0 OR …`). For those, and only
+those (`const_fold.rs` `plan_depends_on_binds`), `bound_plan_copy` clones the
+shared tree and folds it with this run's binds (`fold_for_plan`: directions
+resolved, `AND`/`OR` with a decided side simplified in FILTER, SEARCH,
+QUALIFY, JOIN ON and PRUNE only, since outside a condition `false OR e` is
+`TO_BOOL(e)`, not `e`). It runs at the top of `execute_with_stats`,
+`raw_msgpack` and `execute_small_sorted`, before any fast path looks at the
+tree; EXPLAIN calls `fold_for_plan` on its own clone. Any new entry point
+that plans a tree must do the same, or a bound direction stays ascending. Hand the shared `Arc` to a blocking
 task rather than cloning the tree. `/metrics` reports it as
 `solidb_query_parse_cache_{hits,misses}_total` and
 `solidb_query_parse_cache_entries`.
@@ -198,6 +210,21 @@ exactly; the SORT may read only the loop variable (the LETs are bound on the
 kept rows only). Covered by `tests/sdbql/sdbql_index_top_k_tests.rs` (a row
 ceiling below the match count proves nothing is materialised) and by the
 differential harness.
+
+### Index-ordered reads of nested fields and of `_key` (3.6.3+)
+
+`index_sort.rs` `sort_path` joins a `FieldAccess` chain into the index's
+dotted field name (`d.facts.code` → `facts.code`); a segment that itself
+holds a dot is refused, since `facts.code` would then name two paths. The
+raw msgpack path (`raw_sorted`) still takes only top-level fields.
+
+`_key` has no index entry: `Collection::primary_index()` is a pseudo-index
+named `primary key` that `plan_sorted_read` offers when the SORT is on
+`_key`, no user index starts with `_key`, and the bounds are strings.
+`index_sorted_range_by` hands it to `primary_sorted_range_by`, a bounded walk
+of `doc:` keys (stored in byte order, which is SDBQL's string order) from the
+bound, forward or reverse, stopping at the LIMIT. A non-string bound (a
+number sorts before every key) keeps the scan.
 
 ### An index read past a quarter of the collection scans
 

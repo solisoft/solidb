@@ -83,29 +83,42 @@ FOR c IN customers
 ```
 
 They are computed once, before the rows exist. A `LIMIT` cannot read the loop
-variable: `LIMIT c.age` counts as `LIMIT 0`.
+variable: `LIMIT c.age` fails.
 
-## A value that is not a whole number returns nothing
+## The count and the offset are whole numbers
 
-The count and the offset must be whole numbers, zero or more. Anything else
-counts as 0 and the query succeeds with no rows: a negative number, a
-fraction, `2.0`, the text `"2"`, `null`. A bind variable that was not given
-does the same, where it fails the query in a `FILTER`, a `SORT` or a
-`RETURN`:
+The count and the offset must be whole numbers, zero or more. A decimal with
+nothing after the point counts as the whole number, which matters because
+`/`, `CEIL` and `FLOOR` return decimals: the offset of the last page of 45
+rows by 20, computed in the query, is `40.0`.
+
+```sdbql
+LET skip = (CEIL(45 / 20) - 1) * 20
+FOR i IN 1..100
+  LIMIT skip, 3
+  RETURN i
+```
+
+```result
+[41, 42, 43]
+```
+
+Anything else fails the query: a fraction, a negative number, the text
+`"2"`, `null`, a bind variable that was not given.
 
 ```sdbql
 FOR c IN customers
   SORT c.name
-  LIMIT @size
+  LIMIT 2.5, 2
   RETURN c.name
 ```
 
-```result
-[]
+```error
+Query execution error: LIMIT offset must be a whole number of at least 0, not 2.5
 ```
 
-An empty page where rows were expected is worth a look at what the program
-sent: a number read from a URL is often still a text.
+A number read from a URL is often still a text: convert it with
+[[TO_NUMBER]] before sending it.
 
 ## Without SORT
 
@@ -319,13 +332,13 @@ FOR c IN customers
     "limit": {"count": 2, "offset": 4},
     "sort": null,
     "timing": {
-      "collection_scan_us": 20,
+      "collection_scan_us": 396,
       "filter_us": 0,
       "let_clauses_us": 0,
-      "limit_us": 1,
+      "limit_us": 3,
       "return_projection_us": 0,
       "sort_us": 0,
-      "total_us": 30
+      "total_us": 715
     },
     "warnings": []
   }

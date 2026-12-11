@@ -138,7 +138,7 @@ impl<'a> QueryExecutor<'a> {
     /// read when its term is too common.
     pub fn explain_plan(&self, query: &Query) -> DbResult<QueryExplain> {
         let mut folded_query = query.clone();
-        self.fold_constants(&mut folded_query);
+        self.fold_for_plan(&mut folded_query)?;
         let query = &folded_query;
         let bindings = Context::default();
         let mut warnings = vec![
@@ -189,10 +189,14 @@ impl<'a> QueryExecutor<'a> {
                 _ => None,
             })
             .collect();
-        let limit = query.limit_clause.as_ref().map(|l| {
-            let (offset, count) = self.eval_limit(l, &bindings);
-            LimitInfo { offset, count }
-        });
+        let limit = query
+            .limit_clause
+            .as_ref()
+            .map(|l| {
+                let (offset, count) = self.eval_limit(l, &bindings)?;
+                Ok::<_, crate::error::DbError>(LimitInfo { offset, count })
+            })
+            .transpose()?;
         warnings.extend(clause_notes(query));
         Ok(QueryExplain {
             collections,
@@ -493,7 +497,7 @@ impl<'a> QueryExecutor<'a> {
 
         // Plan what execution runs: the constant-folded tree.
         let mut folded_query = query.clone();
-        let folded = self.fold_constants(&mut folded_query);
+        let folded = self.fold_for_plan(&mut folded_query)?;
         let query = &folded_query;
         // Reuse as execution does, so the plan and its timings are the work
         // the query actually does. A subquery's plan keeps the caches of the
@@ -616,7 +620,7 @@ impl<'a> QueryExecutor<'a> {
                 && !super::execution::has_collect(&query.body_clauses)
             {
                 query.limit_clause.as_ref().and_then(|l| {
-                    let (offset, count) = self.eval_limit(l, &initial_bindings);
+                    let (offset, count) = self.eval_limit(l, &initial_bindings).ok()?;
                     // No count means no upper bound: nothing to push down.
                     offset.checked_add(count?)
                 })
@@ -1156,7 +1160,7 @@ impl<'a> QueryExecutor<'a> {
         let mut limit_count_val: Option<usize> = None;
         if let Some(limit) = &query.limit_clause {
             let limit_start = Instant::now();
-            let (offset, count) = self.eval_limit(limit, &initial_bindings);
+            let (offset, count) = self.eval_limit(limit, &initial_bindings)?;
             limit_offset_val = offset;
             limit_count_val = count;
 

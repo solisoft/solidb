@@ -70,6 +70,49 @@ FOR c IN customers
 ]
 ```
 
+## A direction chosen by the caller
+
+The direction can be a [[bind-variables|bind variable]] holding `"ASC"` or
+`"DESC"`, in any case. A list that the user sorts both ways is then one
+query:
+
+```sdbql
+FOR o IN orders
+  SORT o.total @dir
+  LIMIT 3
+  RETURN { order: o._key, total: o.total }
+```
+
+```bind
+{"dir": "desc"}
+```
+
+```result
+[
+  {"order": "o5", "total": 47.6},
+  {"order": "o1", "total": 32.3},
+  {"order": "o7", "total": 25.8}
+]
+```
+
+The value is read before the query is planned, so an index serves the sort
+in both directions as it does with `ASC` or `DESC` written out. Any other
+value fails the query:
+
+```sdbql
+FOR o IN orders
+  SORT o.total @dir
+  RETURN o._key
+```
+
+```bind
+{"dir": "down"}
+```
+
+```error
+Query execution error: SORT direction @dir must be "ASC" or "DESC", not "down"
+```
+
 ## Sorting by a computed value
 
 A key is any expression: a calculation, a function call, a variable set by
@@ -286,7 +329,7 @@ FOR c IN customers
 ```
 
 ```volatile
-["Ada Morel", "Emma Schmidt"]
+["Ada Morel", "Ben Okafor"]
 ```
 
 To draw a few rows from a large collection, [[sample]] does it without
@@ -359,7 +402,12 @@ avoid that work:
 - A single key that is `_key` or a field with an [index](/docs/indexes), on
   a query that is one `FOR` over a collection: the documents are read in the
   order of the index and never sorted. With a `LIMIT`, reading stops after
-  the rows asked for.
+  the rows asked for. The field can be nested: an index on `facts.code`
+  serves `SORT d.facts.code`. A `FILTER` on equality with the fields before
+  it in the index, or a range on `_key` itself, keeps the read in order:
+  `FILTER d._key > @last SORT d._key LIMIT 1000`, the next batch of a walk
+  through a collection, reads the 1,000 documents after `@last` whatever
+  the size of the collection.
 - Any `SORT` followed by a `LIMIT`: only the first `offset + count` rows are
   kept while sorting, the rest are never put in order.
 

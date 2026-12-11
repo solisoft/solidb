@@ -6,6 +6,7 @@ mod explain_analyze_tests;
 mod explain_columnar_test;
 mod filter_on_bytes_tests;
 mod nested_projection_tests;
+mod paginated_list_tests;
 mod query_cache_invalidation_tests;
 mod sdbql_advanced_tests;
 mod sdbql_analytics_functions_tests;

@@ -34,8 +34,33 @@ pub(super) struct SortPlan<'q> {
     pub(super) for_clause: &'q ForClause,
     pub(super) filters: Vec<&'q Expression>,
     pub(super) lets: Vec<&'q LetClause>,
-    pub(super) sort_field: &'q str,
+    /// The sorted field as an index names it: `code`, or `facts.code` for
+    /// `SORT d.facts.code`.
+    pub(super) sort_field: String,
     pub(super) ascending: bool,
+}
+
+/// `v.a.b.c` as the index field `a.b.c`, when `expr` is a chain of field
+/// reads on `var`. A segment that itself holds a dot (`` v.`a.b`.c ``) could
+/// not be told from a deeper path, so it is not served.
+fn sort_path(expr: &Expression, var: &str) -> Option<String> {
+    let mut segments = Vec::new();
+    let mut at = expr;
+    loop {
+        match at {
+            Expression::FieldAccess(base, field) => {
+                segments.push(field.as_str());
+                at = base;
+            }
+            Expression::Variable(v) if v == var => break,
+            _ => return None,
+        }
+    }
+    if segments.len() > 1 && segments.iter().any(|s| s.contains('.')) {
+        return None;
+    }
+    segments.reverse();
+    Some(segments.join("."))
 }
 
 fn sort_plan(query: &Query) -> Option<SortPlan<'_>> {
@@ -56,12 +81,7 @@ fn sort_plan(query: &Query) -> Option<SortPlan<'_>> {
     if !super::guards::is_plain_collection_loop(for_clause, super::guards::ForLoopAllow::PLAIN) {
         return None;
     }
-    let Expression::FieldAccess(base, sort_field) = sort_expr else {
-        return None;
-    };
-    if !matches!(base.as_ref(), Expression::Variable(v) if v == &for_clause.variable) {
-        return None;
-    }
+    let sort_field = sort_path(sort_expr, &for_clause.variable)?;
 
     // FILTERs straight after the FOR, then LETs only: a LET evaluated per row
     // can then wait until after LIMIT, as in the plain SORT + LIMIT path.
@@ -297,7 +317,10 @@ impl QueryExecutor<'_> {
             return None;
         }
 
-        let (offset, Some(count)) = self.eval_limit(query.limit_clause.as_ref()?, bindings) else {
+        let (offset, Some(count)) = self
+            .eval_limit(query.limit_clause.as_ref()?, bindings)
+            .ok()?
+        else {
             return None;
         };
         let want = offset.checked_add(count)?;
@@ -311,7 +334,7 @@ impl QueryExecutor<'_> {
             &filter,
             &plan.for_clause.variable,
             bindings,
-            plan.sort_field,
+            &plan.sort_field,
         )?;
         Some(SortedTarget {
             plan,
@@ -339,6 +362,8 @@ impl QueryExecutor<'_> {
         }
         self.reset_query_caches();
         crate::sdbql::executor::builtins::crypto::reset_query_budget();
+        let bound = self.bound_plan_copy(query)?;
+        let query = bound.as_ref().unwrap_or(query);
         let bindings = Context::default();
         let Some(target) = self.sorted_read_target(query, &bindings) else {
             return Ok(None);
@@ -534,7 +559,7 @@ impl QueryExecutor<'_> {
             &mut |bytes| {
                 let row = crate::storage::raw_rows::project(bytes, fields)?;
                 if matches!(
-                    row.get(plan.sort_field),
+                    crate::sdbql::executor::helpers::get_field_ref(&row, &plan.sort_field),
                     Some(serde_json::Value::Array(_) | serde_json::Value::Object(_))
                 ) {
                     return None;

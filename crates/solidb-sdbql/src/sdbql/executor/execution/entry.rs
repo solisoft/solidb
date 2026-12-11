@@ -32,6 +32,11 @@ impl<'a> QueryExecutor<'a> {
         self.caches
             .enable_reuse(self.reuse_within_query && !query.has_mutations());
         crate::sdbql::executor::builtins::crypto::reset_query_budget();
+        // A plan that depends on bind values (`SORT x @dir`, `@show OR …`)
+        // is chosen from a copy with them resolved; the shared tree stays as
+        // parsed.
+        let bound = self.bound_plan_copy(query)?;
+        let query = bound.as_ref().unwrap_or(query);
         self.note_columnar_tags(query)?;
         // Handle CREATE MATERIALIZED VIEW
         if let Some(ref clause) = query.create_materialized_view_clause {
@@ -166,19 +171,33 @@ impl<'a> QueryExecutor<'a> {
     /// Evaluate a LIMIT clause to `(offset, count)`. A `None` count means the
     /// query has no upper bound (`OFFSET n` without `LIMIT`) — callers must not
     /// stand in a maximum, because the count reaches storage as a scan size.
+    ///
+    /// Each must be a whole number at least 0. A double that is whole counts
+    /// as its integer (`CEIL`, `FLOOR` and `/` return doubles: `LIMIT
+    /// (CEIL(n / 20) - 1) * 20, 20`); anything else is an error. It used to
+    /// read as 0, which turned an offset of `40.0` into the first page.
+    /// A fast path that cannot use the clause declines (`.ok()?`) and leaves
+    /// the error to the general path.
     pub(in crate::sdbql::executor) fn eval_limit(
         &self,
         limit: &LimitClause,
         ctx: &Context,
-    ) -> (usize, Option<usize>) {
-        let eval = |expr| {
-            self.evaluate_expr_with_context(expr, ctx)
-                .ok()
-                .and_then(|v| v.as_u64())
-                .map(|n| n as usize)
-                .unwrap_or(0)
+    ) -> DbResult<(usize, Option<usize>)> {
+        let eval = |expr, what: &str| -> DbResult<usize> {
+            let value = self.evaluate_expr_with_context(expr, ctx)?;
+            limit_number(&value).ok_or_else(|| {
+                DbError::ExecutionError(format!(
+                    "LIMIT {what} must be a whole number of at least 0, not {}",
+                    value.to_string().chars().take(60).collect::<String>()
+                ))
+            })
         };
-        (eval(&limit.offset), limit.count.as_ref().map(eval))
+        let offset = eval(&limit.offset, "offset")?;
+        let count = match &limit.count {
+            Some(expr) => Some(eval(expr, "count")?),
+            None => None,
+        };
+        Ok((offset, count))
     }
 
     /// Execute the optimization + body-clause + sort/limit/return pipeline against a
@@ -339,7 +358,7 @@ impl<'a> QueryExecutor<'a> {
                             // Evaluate limit expressions. An unbounded count
                             // (`OFFSET n` with no `LIMIT`) fetches everything.
                             let (limit_offset, limit_count) =
-                                self.eval_limit(limit, &initial_bindings);
+                                self.eval_limit(limit, &initial_bindings)?;
 
                             // Check for overflow in limit_offset + limit_count
                             let max_fetch = match limit_count {
@@ -560,7 +579,8 @@ impl<'a> QueryExecutor<'a> {
                                     let scan_limit = query
                                         .limit_clause
                                         .as_ref()
-                                        .map(|l| self.eval_limit(l, &initial_bindings));
+                                        .map(|l| self.eval_limit(l, &initial_bindings))
+                                        .transpose()?;
 
                                     // This fast path bypasses `get_for_source_docs`,
                                     // so it needs its own columnar check —
@@ -638,7 +658,7 @@ impl<'a> QueryExecutor<'a> {
                 && !super::has_collect(&query.body_clauses)
             {
                 query.limit_clause.as_ref().and_then(|l| {
-                    let (offset, count) = self.eval_limit(l, &initial_bindings);
+                    let (offset, count) = self.eval_limit(l, &initial_bindings).ok()?;
                     // No count means no upper bound: nothing to push down.
                     offset.checked_add(count?)
                 })
@@ -676,7 +696,7 @@ impl<'a> QueryExecutor<'a> {
                         Some(BodyClause::Collect(c)) if c.grouping == Grouping::None
                     ) =>
             {
-                let (offset, count) = self.eval_limit(limit, &initial_bindings);
+                let (offset, count) = self.eval_limit(limit, &initial_bindings)?;
                 match (
                     sort.fields.first(),
                     count.and_then(|c| offset.checked_add(c)),
@@ -735,7 +755,7 @@ impl<'a> QueryExecutor<'a> {
                 if return_has_windows || late_lets_have_windows {
                     return None;
                 }
-                let (offset, count) = self.eval_limit(limit, &initial_bindings);
+                let (offset, count) = self.eval_limit(limit, &initial_bindings).ok()?;
                 // Unbounded: every row survives, so top-k buys nothing.
                 let k = offset.checked_add(count?)?;
                 (k.saturating_mul(4) < rows.len()).then_some(k)
@@ -780,7 +800,7 @@ impl<'a> QueryExecutor<'a> {
 
         // Apply LIMIT (and/or a standalone OFFSET, which has no count)
         if let Some(limit) = &query.limit_clause {
-            let (offset, count) = self.eval_limit(limit, &initial_bindings);
+            let (offset, count) = self.eval_limit(limit, &initial_bindings)?;
 
             let start = offset.min(rows.len());
             if start > 0 {
@@ -1013,7 +1033,7 @@ impl<'a> QueryExecutor<'a> {
             return None;
         }
         query.limit_clause.as_ref().and_then(|l| {
-            let (offset, count) = self.eval_limit(l, bindings);
+            let (offset, count) = self.eval_limit(l, bindings).ok()?;
             offset.checked_add(count?)
         })
     }
@@ -1161,7 +1181,7 @@ impl QueryExecutor<'_> {
             // As `complete_index_sorted` decides it, from the entry count
             // instead of the rows read: descending, enough indexed rows.
             let wanted = query.limit_clause.as_ref().and_then(|l| {
-                let (offset, count) = self.eval_limit(l, bindings);
+                let (offset, count) = self.eval_limit(l, bindings).ok()?;
                 offset.checked_add(count?)
             });
             let descending = !sort.fields[0].1;
@@ -1213,4 +1233,15 @@ impl QueryExecutor<'_> {
 pub(super) fn dedupe_values(values: Vec<Value>) -> Vec<Value> {
     let mut seen = ValueSet::with_capacity(values.len());
     values.into_iter().filter(|v| seen.insert(v)).collect()
+}
+
+/// A LIMIT offset or count: a whole number at least 0, as an integer or as a
+/// double with no fraction.
+fn limit_number(value: &serde_json::Value) -> Option<usize> {
+    let n = value.as_number()?;
+    if let Some(u) = n.as_u64() {
+        return usize::try_from(u).ok();
+    }
+    let f = n.as_f64()?;
+    (f.is_finite() && f >= 0.0 && f.fract() == 0.0 && f < usize::MAX as f64).then_some(f as usize)
 }

@@ -387,6 +387,14 @@ impl SortedReadPlan {
     /// "at least that many").
     pub(super) fn entries(&self, collection: &Collection, bound: usize) -> usize {
         let (lower, upper) = self.bounds();
+        if Collection::is_primary_index(&self.index) {
+            return match Collection::primary_key_range(lower, upper) {
+                Some((prefix, start, end)) => {
+                    collection.count_key_range(&prefix, &start, &end, bound)
+                }
+                None => usize::MAX,
+            };
+        }
         let (prefix, start, end) = Collection::index_key_range(
             &self.index.name,
             self.index.fields.len(),
@@ -1445,9 +1453,23 @@ impl<'a> QueryExecutor<'a> {
         let bounds = range_bounds(sort_field, &terms);
         // From the cached definitions, and only the index chosen is copied.
         let meta = collection.index_meta()?;
+        // `SORT d._key`: the documents themselves, in key order, when no
+        // index on `_key` is defined (one that is would be read the same
+        // way). Every document has a key, so the walk holds them all.
+        let primary = (sort_field == "_key"
+            && !meta
+                .indexes
+                .iter()
+                .any(|i| i.fields.len() == 1 && i.fields[0] == "_key")
+            && bounds.as_ref().is_none_or(|(lo, hi)| {
+                lo.as_ref().is_none_or(|(v, _)| v.is_string())
+                    && hi.as_ref().is_none_or(|(v, _)| v.is_string())
+            }))
+        .then(Collection::primary_index);
         let (index, eq_values) = meta
             .indexes
             .iter()
+            .chain(primary.iter())
             .filter(|index| matches!(index.index_type, IndexType::Persistent | IndexType::Hash))
             .filter_map(|index| {
                 let (last, leading) = index.fields.split_last()?;

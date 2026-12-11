@@ -152,7 +152,7 @@ impl QueryExecutor<'_> {
         let Some(limit) = query.limit_clause.as_ref() else {
             return Ok(None);
         };
-        let (offset, Some(count)) = self.eval_limit(limit, bindings) else {
+        let Ok((offset, Some(count))) = self.eval_limit(limit, bindings) else {
             return Ok(None);
         };
         let Some(want) = offset.checked_add(count) else {

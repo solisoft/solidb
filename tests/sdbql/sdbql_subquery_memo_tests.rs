@@ -222,7 +222,7 @@ const SHAPES: &[&str] = &[
     "FOR m IN comments LET cs = (FOR c IN cards LIMIT 3 RETURN c._key) SORT m._key LIMIT 5 LET more = (FOR c IN cards FILTER c.n == m.n RETURN c._key) RETURN [cs, more]",
     // The ORM names every loop variable `doc`.
     "FOR doc IN comments FILTER doc.card_id IN (FOR doc IN cards FILTER doc.column_id == @col RETURN doc._key) RETURN doc._key",
-    "FOR doc IN cards RETURN (FOR doc IN cards SORT doc._key LIMIT doc.n RETURN doc._key)",
+    "FOR doc IN cards RETURN (FOR doc IN cards SORT doc._key LIMIT doc.n ?? 0 RETURN doc._key)",
     "FOR doc IN comments FILTER doc.n < 3 RETURN (FOR doc IN cards FILTER doc.n == 1 RETURN doc._key UNION FOR c IN cards FILTER c._key == doc.card_id RETURN c._key)",
     "FOR doc IN cards RETURN (FOR doc IN doc.items RETURN doc)",
     "FOR x IN [[1, 2], [3], []] LET doc = x RETURN (FOR doc IN doc RETURN doc)",

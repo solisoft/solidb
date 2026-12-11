@@ -2683,6 +2683,13 @@ impl Collection {
     ) -> Option<(Vec<T>, usize)> {
         const BATCH: usize = 256;
 
+        if Self::is_primary_index(index) {
+            if !eq_values.is_empty() {
+                return None;
+            }
+            return self.primary_sorted_range_by(lower, upper, ascending, want, max_scan, take);
+        }
+
         let complex = is_complex;
         let (_, leading) = index.fields.split_last()?;
         if !matches!(index.index_type, IndexType::Persistent | IndexType::Hash)
@@ -2773,6 +2780,130 @@ impl Collection {
                 if let Some(t) = take(&bytes)? {
                     kept.push(t);
                 }
+                if kept.len() == want {
+                    break;
+                }
+            }
+        }
+        Some((kept, scanned))
+    }
+
+    /// The primary index: the documents themselves, stored under
+    /// `doc:<key>` and so in the byte order of `_key`, which is the order
+    /// SDBQL sorts strings in. It is not in the index list; the planner offers
+    /// it for `SORT d._key` (`FILTER d._key > @k SORT d._key LIMIT n`, the
+    /// key pagination of Soli's `in_batches`), and a read of it walks the
+    /// documents from the bound instead of sorting the collection.
+    pub fn primary_index() -> crate::storage::index::Index {
+        crate::storage::index::Index {
+            name: PRIMARY_INDEX.to_string(),
+            fields: vec!["_key".to_string()],
+            index_type: IndexType::Persistent,
+            unique: true,
+            sparse: false,
+            codec: crate::storage::codec::CODEC_VERSION,
+        }
+    }
+
+    /// Whether `index` is [`Self::primary_index`].
+    pub fn is_primary_index(index: &crate::storage::index::Index) -> bool {
+        index.name == PRIMARY_INDEX && index.fields.len() == 1 && index.fields[0] == "_key"
+    }
+
+    /// The document keys between two bounds on `_key`, as `(prefix, start,
+    /// end)` for [`Self::count_key_range`]: `start` inclusive, `end`
+    /// exclusive. `None` when a bound is not a string (a number sorts before
+    /// every key, but the walk is kept to what it can read exactly).
+    #[allow(clippy::type_complexity)]
+    pub fn primary_key_range(
+        lower: Option<(&Value, bool)>,
+        upper: Option<(&Value, bool)>,
+    ) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>)> {
+        let text = |b: Option<(&Value, bool)>| -> Option<Option<(String, bool)>> {
+            match b {
+                None => Some(None),
+                Some((Value::String(s), inclusive)) => Some(Some((s.clone(), inclusive))),
+                Some(_) => None,
+            }
+        };
+        let prefix = DOC_PREFIX.as_bytes().to_vec();
+        let start = match text(lower)? {
+            None => prefix.clone(),
+            Some((key, true)) => Self::doc_key(&key),
+            // The first key after `key` is `key` followed by a 0 byte.
+            Some((key, false)) => {
+                let mut k = Self::doc_key(&key);
+                k.push(0);
+                k
+            }
+        };
+        let end = match text(upper)? {
+            None => {
+                let mut e = prefix.clone();
+                *e.last_mut()? += 1;
+                e
+            }
+            Some((key, false)) => Self::doc_key(&key),
+            Some((key, true)) => {
+                let mut k = Self::doc_key(&key);
+                k.push(0);
+                k
+            }
+        };
+        Some((prefix, start, end))
+    }
+
+    /// [`Self::index_sorted_range_by`] on [`Self::primary_index`]: the
+    /// documents from a bound on `_key`, in key order, read as they are
+    /// stored (one walk, no index entry to follow).
+    fn primary_sorted_range_by<T>(
+        &self,
+        lower: Option<(&Value, bool)>,
+        upper: Option<(&Value, bool)>,
+        ascending: bool,
+        want: usize,
+        max_scan: usize,
+        take: &mut dyn FnMut(&[u8]) -> Option<Option<T>>,
+    ) -> Option<(Vec<T>, usize)> {
+        let (_, start, end) = Self::primary_key_range(lower, upper)?;
+        if start >= end || want == 0 {
+            return Some((Vec::new(), 0));
+        }
+        let cf = self.ks.handle(&self.db)?;
+        let iter = if ascending {
+            self.db.iterator_ks_bounded(
+                &cf,
+                IterMode::From(&start, Direction::Forward),
+                Some(&start),
+                Some(&end),
+            )
+        } else {
+            self.db.iterator_ks_bounded(
+                &cf,
+                IterMode::From(&end, Direction::Reverse),
+                Some(&start),
+                Some(&end),
+            )
+        };
+        let mut kept = Vec::new();
+        let mut scanned = 0usize;
+        for (key, bytes) in iter.filter_map(|r| r.ok()) {
+            // Past the far end of the walk: stop. Before its near end
+            // (not expected of a bounded walk): skip.
+            let before = key.as_ref() < start.as_slice();
+            let after = key.as_ref() >= end.as_slice();
+            if (ascending && after) || (!ascending && before) {
+                break;
+            }
+            if before || after {
+                continue;
+            }
+            scanned += 1;
+            if scanned > max_scan {
+                return None;
+            }
+            if let Some(t) = take(&bytes)? {
+                kept.push(t);
                 if kept.len() == want {
                     break;
                 }

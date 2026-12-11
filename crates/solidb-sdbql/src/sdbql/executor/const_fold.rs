@@ -31,7 +31,9 @@
 
 use serde_json::Value;
 
+use super::helpers::to_bool;
 use super::QueryExecutor;
+use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::*;
 
 /// Cap on the JSON nodes of a folded literal.
@@ -171,20 +173,98 @@ impl<'a> QueryExecutor<'a> {
     /// Call it on a *clone* of a cached/parsed query: the folded tree bakes in
     /// the bind variables of this execution.
     pub fn fold_constants(&self, query: &mut Query) -> usize {
+        self.fold_for_plan(query).unwrap_or(0)
+    }
+
+    /// [`Self::fold_constants`], failing when a `SORT expr @dir` names a
+    /// direction that is missing or neither `"ASC"` nor `"DESC"`.
+    pub fn fold_for_plan(&self, query: &mut Query) -> DbResult<usize> {
         let mut folder = Folder {
             exec: self,
             empty: super::types::Context::default(),
             folded: 0,
+            error: None,
         };
         folder.query(query);
-        folder.folded
+        match folder.error {
+            Some(e) => Err(e),
+            None => Ok(folder.folded),
+        }
     }
+
+    /// The copy of `query` to plan and run, when its plan depends on its bind
+    /// variables: a `SORT expr @dir`, or an `AND` / `OR` in a condition with
+    /// a side that holds no row variable (`@show OR d.auto != true`,
+    /// `LENGTH(@ids) == 0 OR d._key IN @ids`). Those are simplified as the
+    /// values make them (`const_fold.rs`) before a plan is chosen, so the
+    /// optional filter does not cost the index or the stored-bytes read. The
+    /// parsed tree is shared by every request whatever its values (the parse
+    /// cache): it is never changed, and the copy lives for this run only.
+    /// `None` when nothing depends on them.
+    pub(in crate::sdbql::executor) fn bound_plan_copy(
+        &self,
+        query: &Query,
+    ) -> DbResult<Option<Query>> {
+        if !plan_depends_on_binds(query) {
+            return Ok(None);
+        }
+        let mut copy = query.clone();
+        self.fold_for_plan(&mut copy)?;
+        Ok(Some(copy))
+    }
+}
+
+/// Whether some part of the plan of `query` (subqueries, CTEs and set
+/// operands included) depends on the values of its bind variables: see
+/// [`QueryExecutor::bound_plan_copy`].
+fn plan_depends_on_binds(query: &Query) -> bool {
+    let has_bound_sort = |q: &Query| {
+        q.sort_clause
+            .as_ref()
+            .is_some_and(|s| !s.bound_directions.is_empty())
+    };
+    fn queries_any(q: &Query, pred: &dyn Fn(&Query) -> bool) -> bool {
+        pred(q)
+            || q.set_operations
+                .iter()
+                .any(|op| queries_any(&op.query, pred))
+            || q.with_clause
+                .as_ref()
+                .is_some_and(|w| w.ctes.iter().any(|c| queries_any(&c.query, pred)))
+            || query_any_expression(q, &mut |e| match e {
+                Expression::Subquery(sub) => pred(sub),
+                _ => false,
+            })
+    }
+    queries_any(query, &has_bound_sort)
+        || query_any_expression(query, &mut |e| match e {
+            Expression::BinaryOp {
+                left,
+                op: BinaryOperator::And | BinaryOperator::Or,
+                right,
+            } => is_row_free(left) || is_row_free(right),
+            _ => false,
+        })
+}
+
+/// An expression that reads no row variable: a literal, a bind variable, or
+/// a pure function or operator of those. Folding decides whether its value is
+/// known before the run.
+fn is_row_free(e: &Expression) -> bool {
+    !expression_any(e, &mut |x| {
+        matches!(
+            x,
+            Expression::Variable(_) | Expression::Subquery(_) | Expression::Lambda { .. }
+        )
+    })
 }
 
 struct Folder<'e, 'a> {
     exec: &'e QueryExecutor<'a>,
     empty: super::types::Context,
     folded: usize,
+    /// The first `SORT … @dir` that could not be resolved.
+    error: Option<DbError>,
 }
 
 impl Folder<'_, '_> {
@@ -213,12 +293,14 @@ impl Folder<'_, '_> {
         if legacy {
             for f in &mut q.filter_clauses {
                 self.expr(&mut f.expression);
+                self.simplify_condition(&mut f.expression);
             }
         }
         if let Some(s) = &mut q.sort_clause {
             for (e, _) in &mut s.fields {
                 self.expr(e);
             }
+            self.resolve_sort_directions(s);
         }
         if let Some(l) = &mut q.limit_clause {
             self.expr(&mut l.offset);
@@ -231,6 +313,7 @@ impl Folder<'_, '_> {
         }
         if let Some(qualify) = &mut q.qualify {
             self.expr(qualify);
+            self.simplify_condition(qualify);
         }
         for l in &mut q.post_limit_lets {
             self.expr(&mut l.expression);
@@ -298,8 +381,83 @@ impl Folder<'_, '_> {
         }
     }
 
+    /// `SORT expr @dir`: the direction from the bind variable, `"ASC"` or
+    /// `"DESC"` in any case. Anything else is an error rather than a guess.
+    fn resolve_sort_directions(&mut self, s: &mut SortClause) {
+        for (position, name) in std::mem::take(&mut s.bound_directions) {
+            let ascending = match self.exec.bind_vars.get(name.as_str()) {
+                Some(Value::String(dir)) if dir.eq_ignore_ascii_case("asc") => Ok(true),
+                Some(Value::String(dir)) if dir.eq_ignore_ascii_case("desc") => Ok(false),
+                Some(other) => Err(DbError::ExecutionError(format!(
+                    "SORT direction @{name} must be \"ASC\" or \"DESC\", not {}",
+                    other.to_string().chars().take(60).collect::<String>()
+                ))),
+                None => Err(DbError::ExecutionError(format!(
+                    "Bind variable '@{name}' not found. Did you forget to pass it in bindVars?"
+                ))),
+            };
+            match ascending {
+                Ok(ascending) => {
+                    if let Some(field) = s.fields.get_mut(position) {
+                        field.1 = ascending;
+                    }
+                }
+                Err(e) => {
+                    self.error.get_or_insert(e);
+                }
+            }
+        }
+    }
+
+    /// A condition (FILTER, SEARCH, QUALIFY, a JOIN's ON, PRUNE) read for its
+    /// truth only: an `AND` / `OR` with a side known before the run is
+    /// replaced by what that side leaves. `@show OR e` is `e` when `@show` is
+    /// false and `true` when it is true; `@x AND e` the reverse. Outside a
+    /// condition `false OR e` is `TO_BOOL(e)`, not `e`, so only conditions
+    /// are simplified.
+    fn simplify_condition(&mut self, e: &mut Expression) {
+        let Expression::BinaryOp { left, op, right } = e else {
+            return;
+        };
+        let and = match op {
+            BinaryOperator::And => true,
+            BinaryOperator::Or => false,
+            _ => return,
+        };
+        self.simplify_condition(left);
+        self.simplify_condition(right);
+        let known = |side: &Expression| -> Option<bool> {
+            match side {
+                Expression::Literal(v) => Some(to_bool(v)),
+                Expression::BindVariable(name) => {
+                    self.exec.bind_vars.get(name.as_str()).map(to_bool)
+                }
+                _ => None,
+            }
+        };
+        let (known_side, other) = match (known(left), known(right)) {
+            (Some(k), _) => (
+                k,
+                std::mem::replace(right.as_mut(), Expression::Literal(Value::Null)),
+            ),
+            (None, Some(k)) => (
+                k,
+                std::mem::replace(left.as_mut(), Expression::Literal(Value::Null)),
+            ),
+            (None, None) => return,
+        };
+        // AND with a false side, OR with a true one: the side decides.
+        *e = if known_side != and {
+            Expression::Literal(Value::Bool(known_side))
+        } else {
+            other
+        };
+        self.folded += 1;
+    }
+
     fn join(&mut self, j: &mut JoinClause) {
         self.expr(&mut j.condition);
+        self.simplify_condition(&mut j.condition);
         if let Some(asof) = &mut j.asof {
             self.expr(&mut asof.left_time);
             self.expr(&mut asof.right_time);
@@ -317,6 +475,7 @@ impl Folder<'_, '_> {
             }
             BodyClause::Filter(f) | BodyClause::Search(f) => {
                 self.expr(&mut f.expression);
+                self.simplify_condition(&mut f.expression);
             }
             BodyClause::Insert(i) => {
                 self.expr(&mut i.document);
@@ -338,6 +497,7 @@ impl Folder<'_, '_> {
                 self.expr(&mut g.start_vertex);
                 if let Some(p) = &mut g.prune {
                     self.expr(p);
+                    self.simplify_condition(p);
                 }
             }
             BodyClause::ShortestPath(s) => {

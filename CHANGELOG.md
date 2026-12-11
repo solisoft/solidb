@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Performance
+
+- **A walk through a collection by key reads one batch, not the collection.** `FILTER d._key > @last SORT d._key LIMIT 2000` (and `<` with `SORT … DESC`, `>=`, `<=`, both bounds) sorted every document after `@last` to keep 2,000; it now reads the documents in key order from `@last` and stops at the LIMIT. A batch over 1.2 million documents: 1.1–1.6 s → 1.0–1.8 ms for the keys, about 4 ms for whole documents, the same at 300,000 documents as at 1.2 million. With an extra equality filter (`AND d.customer_id == @c`), an index on `[customer_id, _key]` gives the same read (0.16 ms); without one the collection is scanned as before.
+- **An index on a nested field serves a SORT.** An index on `[tenant, facts.code]` served `FILTER d.tenant == @t` but never `SORT d.facts.code`, which sorted every document of the tenant: 50 ms → 0.13 ms for a page of 25 out of 25,000.
+- **A bind variable that switches a filter off is applied before the plan is chosen.** `FILTER d.tenant == @t AND (@show OR d.auto != true)` kept the `OR`, which no index and no fast path reads, whatever `@show` was. Bound booleans and conditions on bind variables only (`@x == false`, `LENGTH(@ids) == 0`) are now folded in FILTER, SEARCH, QUALIFY, JOIN ON and PRUNE before planning, as written constants were: the count over 25,000 documents 52 ms → 9–21 ms. The parse cache still shares one tree per query text; the folded copy is made per run, and only for a query that has such a condition.
+
+### Added
+
+- **`SORT expr @dir`.** The direction of a sort key can be a bind variable holding `"ASC"` or `"DESC"`, in any case; any other value fails the query. An index serves the sort in both directions, as with the direction written out.
+
+### Fixed
+
+- **`LIMIT` takes a whole double and refuses everything else.** `LIMIT 2.0, 2`, an offset computed with `/`, `CEIL` or `FLOOR` (`(CEIL(n / 20) - 1) * 20`), or a page size from `CLAMP` counted as 0: the offset was dropped, or the query returned no rows, with no error. A double with nothing after the point now counts as its integer, and a fraction, a negative number, a string, `null` or a missing bind variable fails the query with `LIMIT offset must be a whole number of at least 0, not …`. A query that relied on such a value returning nothing now fails.
+
 ## [3.6.3](https://github.com/solisoft/solidb/compare/v3.6.2...v3.6.3) (2026-12-11)
 
 ### Performance

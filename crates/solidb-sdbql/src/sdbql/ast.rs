@@ -1090,6 +1090,14 @@ impl AggregateExpr {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SortClause {
     pub fields: Vec<(Expression, bool)>, // (expression, ascending)
+    /// `SORT expr @dir`: the field's position and the bind variable naming
+    /// its direction (`"ASC"` or `"DESC"`, any case). The parsed tree is
+    /// shared by every request whatever its bind variables, so the field
+    /// holds `true` until the executor resolves it on its own copy, before
+    /// planning (`const_fold.rs`, `resolve_sort_directions`), and empties
+    /// this list there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bound_directions: Vec<(usize, String)>,
 }
 
 /// LIMIT [offset,] count -- or a standalone OFFSET, which has no count
@@ -1625,6 +1633,7 @@ mod tests {
                 ),
                 true,
             )],
+            bound_directions: Vec::new(),
         };
 
         assert_eq!(clause.fields.len(), 1);

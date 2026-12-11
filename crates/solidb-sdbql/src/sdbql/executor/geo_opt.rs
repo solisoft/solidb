@@ -436,7 +436,7 @@ impl<'a> QueryExecutor<'a> {
         if call.refs.len() != 1 {
             return None;
         }
-        let (offset, count) = self.eval_limit(limit, initial_bindings);
+        let (offset, count) = self.eval_limit(limit, initial_bindings).ok()?;
         let k = offset.checked_add(count?)?;
         if k == 0 {
             return None;
@@ -521,7 +521,7 @@ impl<'a> QueryExecutor<'a> {
             })
             .collect();
         let mut rows = self.sort_rows(rows, &sort.fields)?;
-        let (offset, count) = self.eval_limit(limit, initial_bindings);
+        let (offset, count) = self.eval_limit(limit, initial_bindings)?;
         let start = offset.min(rows.len());
         rows.drain(0..start);
         if let Some(count) = count {
