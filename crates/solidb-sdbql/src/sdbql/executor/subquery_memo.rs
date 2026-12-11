@@ -139,23 +139,22 @@ fn collect_strings(v: &Value, out: &mut Vec<String>) {
     }
 }
 
-/// The most bytes [`strings_of`] serializes. A query's tree repeats its
-/// body's FORs and FILTERs in `for_clauses` and `filter_clauses`, so a
-/// subquery nested in one is written twice, and twice again at every level
-/// below: a fuzzed text of 3.6 KB of nested `LET`s serialized to 23 MB per
-/// level, 4 s before the query ran. Past this the subquery is not
+/// The most bytes [`strings_of`] serializes. Before [`analyse`] left out the
+/// legacy lists, a fuzzed text of 3.6 KB of nested `LET`s serialized 23 MB
+/// per level, 4 s before the query ran; this stays as the bound for a tree
+/// that keeps them (built without a body). Past it the subquery is not
 /// remembered, as when it cannot be analysed.
 const MAX_SERIALIZED: usize = 1 << 20;
 
-/// A writer that refuses to grow past [`MAX_SERIALIZED`].
-struct Capped(Vec<u8>);
+/// A writer that counts, and refuses to go past [`MAX_SERIALIZED`].
+struct Capped(usize);
 
 impl std::io::Write for Capped {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if self.0.len() + buf.len() > MAX_SERIALIZED {
+        self.0 += buf.len();
+        if self.0 > MAX_SERIALIZED {
             return Err(std::io::Error::other("subquery too large to analyse"));
         }
-        self.0.extend_from_slice(buf);
         Ok(buf.len())
     }
 
@@ -165,9 +164,10 @@ impl std::io::Write for Capped {
 }
 
 fn strings_of(v: &impl serde::Serialize) -> Option<Vec<String>> {
-    let mut text = Capped(Vec::new());
-    serde_json::to_writer(&mut text, v).ok()?;
-    let ast: Value = serde_json::from_slice(&text.0).ok()?;
+    // Measured first, then built as a `Value`: reading the text back would
+    // stop at serde_json's 128 levels, which a nest of subqueries passes.
+    serde_json::to_writer(&mut Capped(0), v).ok()?;
+    let ast = serde_json::to_value(v).ok()?;
     let mut out = Vec::new();
     collect_strings(&ast, &mut out);
     Some(out)
@@ -270,10 +270,18 @@ fn analyse(query: &Query) -> Option<Arc<[String]>> {
     {
         return None;
     }
-    let mut names = strings_of(query)?;
-    if let Some(v) = rebound_first_for_var(query) {
-        names.retain(|n| n != v);
-    }
+    let read = || {
+        let mut names = strings_of(query)?;
+        if let Some(v) = rebound_first_for_var(query) {
+            names.retain(|n| n != v);
+        }
+        Some(names)
+    };
+    let mut names = if query.legacy_lists_only_copy_the_body() {
+        crate::sdbql::ast::serialize_without_legacy_lists(read)?
+    } else {
+        read()?
+    };
     names.sort_unstable();
     names.dedup();
     Some(names.into())
@@ -600,5 +608,31 @@ mod tests {
             };
             assert_eq!(got, json!([n]));
         }
+    }
+
+    /// The legacy lists are left out of the analysis of a parsed query, so a
+    /// deep nest of FILTER subqueries is analysed whole (before card #1363 it
+    /// doubled at every level and passed the 1 MiB bound: not remembered).
+    #[test]
+    fn a_deep_nest_is_analysed_without_the_legacy_copies() {
+        let mut q = "[@outer]".to_string();
+        for level in 0..28 {
+            q = format!("(FOR x{level} IN [1] FILTER {q} RETURN x{level})");
+        }
+        let names = names(&format!("RETURN {q}")).expect("analysed");
+        assert!(names.iter().any(|n| n == "@outer"), "{names:?}");
+    }
+
+    /// A tree built without a body keeps everything in the legacy lists:
+    /// those are read, or a name only they hold would be missed.
+    #[test]
+    fn a_query_without_a_body_is_read_from_its_legacy_lists() {
+        let mut sub = subquery("RETURN (FOR d IN c FILTER d.n == o RETURN d)");
+        sub.body_clauses.clear();
+        assert!(!sub.legacy_lists_only_copy_the_body());
+        let names = analyse(&sub).expect("analysed").to_vec();
+        assert!(names.iter().any(|n| n == "o"), "{names:?}");
+        let parsed = subquery("RETURN (FOR d IN c FILTER d.n == o RETURN d)");
+        assert!(parsed.legacy_lists_only_copy_the_body());
     }
 }

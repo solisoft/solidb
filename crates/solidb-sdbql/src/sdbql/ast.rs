@@ -47,6 +47,32 @@ impl SetOperator {
     }
 }
 
+thread_local! {
+    static SKIP_LEGACY_LISTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn legacy_lists_skipped<T>(_: &T) -> bool {
+    SKIP_LEGACY_LISTS.with(|s| s.get())
+}
+
+/// Runs `f` with `for_clauses`, `join_clauses` and `filter_clauses` left out
+/// of every [`Query`] serialized on this thread. The parser fills them with
+/// copies of the body's FORs, JOINs and FILTERs (sharing their subqueries),
+/// so a serialization of both repeated a subquery nested in a FILTER twice,
+/// and twice again at every level below (card #1363). Only for a tree in
+/// which every query that has them also has a body: see
+/// [`Query::legacy_lists_only_copy_the_body`].
+pub fn serialize_without_legacy_lists<R>(f: impl FnOnce() -> R) -> R {
+    struct Reset(bool);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            SKIP_LEGACY_LISTS.with(|s| s.set(self.0));
+        }
+    }
+    let _reset = Reset(SKIP_LEGACY_LISTS.with(|s| s.replace(true)));
+    f()
+}
+
 /// AST node for a complete SDBQL query
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Query {
@@ -55,10 +81,13 @@ pub struct Query {
     /// LET clauses for variable bindings (executed first, before any FOR)
     pub let_clauses: Vec<LetClause>,
     /// Multiple FOR clauses for JOINs (nested loops)
+    #[serde(skip_serializing_if = "legacy_lists_skipped")]
     pub for_clauses: Vec<ForClause>,
     /// JOIN clauses for cross-collection queries
+    #[serde(skip_serializing_if = "legacy_lists_skipped")]
     pub join_clauses: Vec<JoinClause>,
     /// Multiple FILTER clauses (can reference any FOR variable)
+    #[serde(skip_serializing_if = "legacy_lists_skipped")]
     pub filter_clauses: Vec<FilterClause>,
     pub sort_clause: Option<SortClause>,
     pub limit_clause: Option<LimitClause>,
@@ -192,6 +221,30 @@ impl Query {
     /// handles that by calling [`Self::has_mutations`] on subqueries — but it
     /// must cover every field that can carry an `Expression`, or a mutation
     /// parked in the uncovered one is invisible to authorization.
+    /// Whether this query and every query nested in it either has a body or
+    /// has no FOR, JOIN or FILTER in the legacy lists: the lists then only
+    /// repeat the body, and [`serialize_without_legacy_lists`] loses nothing.
+    /// False for a tree built by hand without a body (or stored that way).
+    pub fn legacy_lists_only_copy_the_body(&self) -> bool {
+        // This query, its set operands and CTEs, without their expressions:
+        // `query_any_expression` already reaches every subquery once.
+        fn shape(q: &Query) -> bool {
+            (!q.body_clauses.is_empty()
+                || (q.for_clauses.is_empty()
+                    && q.join_clauses.is_empty()
+                    && q.filter_clauses.is_empty()))
+                && q.set_operations.iter().all(|op| shape(&op.query))
+                && q.with_clause
+                    .as_ref()
+                    .is_none_or(|w| w.ctes.iter().all(|c| shape(&c.query)))
+        }
+        shape(self)
+            && !query_any_expression(self, &mut |e| match e {
+                Expression::Subquery(sub) => !shape(sub),
+                _ => false,
+            })
+    }
+
     fn expressions(&self) -> impl Iterator<Item = &Expression> {
         // `post_limit_lets` belong here too: a mutating subquery written after
         // LIMIT (`... LIMIT 1 LET x = (FOR d IN c REMOVE d IN c) RETURN x`)
