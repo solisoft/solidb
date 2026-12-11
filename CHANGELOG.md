@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [3.6.4](https://github.com/solisoft/solidb/compare/v3.6.3...v3.6.4) (2026-12-11)
+
 ### Performance
 
 - **A walk through a collection by key reads one batch, not the collection.** `FILTER d._key > @last SORT d._key LIMIT 2000` (and `<` with `SORT … DESC`, `>=`, `<=`, both bounds) sorted every document after `@last` to keep 2,000; it now reads the documents in key order from `@last` and stops at the LIMIT. A batch over 1.2 million documents: 1.1–1.6 s → 1.0–1.8 ms for the keys, about 4 ms for whole documents, the same at 300,000 documents as at 1.2 million. With an extra equality filter (`AND d.customer_id == @c`), an index on `[customer_id, _key]` gives the same read (0.16 ms); without one the collection is scanned as before.

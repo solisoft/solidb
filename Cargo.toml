@@ -15,7 +15,7 @@ exclude = ["fuzz", "benchmarks/compare", "faults", "tray"]
 
 [package]
 name = "solidb"
-version = "3.6.3"
+version = "3.6.4"
 edition = "2021"
 # The oldest toolchain the workspace builds with (it was rust-rocksdb 0.53's
 # floor until RocksDB was removed after 3.3.0). Enforced by the `msrv` CI
@@ -35,13 +35,13 @@ publish = false
 
 [dependencies]
 # Internal workspace crates
-solidb-types = { path = "crates/solidb-types", version = "3.6.3", features = ["http"] }
-solidb-kv = { path = "crates/solidb-kv", version = "3.6.3", default-features = false }
-solidb-storage = { path = "crates/solidb-storage", version = "3.6.3", default-features = false }
-solidb-cluster = { path = "crates/solidb-cluster", version = "3.6.3" }
-solidb-sdbql = { path = "crates/solidb-sdbql", version = "3.6.3" }
-solidb-sql = { path = "crates/solidb-sql", version = "3.6.3" }
-solidb-cli = { path = "crates/solidb-cli", version = "3.6.3" }
+solidb-types = { path = "crates/solidb-types", version = "3.6.4", features = ["http"] }
+solidb-kv = { path = "crates/solidb-kv", version = "3.6.4", default-features = false }
+solidb-storage = { path = "crates/solidb-storage", version = "3.6.4", default-features = false }
+solidb-cluster = { path = "crates/solidb-cluster", version = "3.6.4" }
+solidb-sdbql = { path = "crates/solidb-sdbql", version = "3.6.4" }
+solidb-sql = { path = "crates/solidb-sql", version = "3.6.4" }
+solidb-cli = { path = "crates/solidb-cli", version = "3.6.4" }
 
 # Async runtime
 tokio = { version = "1.35", features = ["full"] }
