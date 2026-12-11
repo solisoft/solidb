@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [3.6.5](https://github.com/solisoft/solidb/compare/v3.6.4...v3.6.5) (2026-12-11)
+
 ### Fixed
 
 - **A deeply nested query no longer spends seconds before it runs.** The subquery memo serialized each subquery's tree to find the names it reads; a subquery inside a FILTER is held twice by its query, so that tree doubled at every level of nesting. A fuzzed chain of 3.6 KB of nested `LET`s serialized 23 MB per level and took 4 s before failing on an unknown variable (the `sdbql_exec` fuzz target timed out on the v3.6.4 release run). The analysis now stops at 1 MiB, and such a subquery is evaluated without being remembered: 50 ms.

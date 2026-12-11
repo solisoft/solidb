@@ -9,14 +9,15 @@
     </p>
   </div>
 
-  <!-- Unreleased -->
-  <section id="unreleased" class="mb-16 scroll-mt-24">
+  <!-- 3.6.5 -->
+  <section id="v3-6-5" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
-      <h2 class="text-3xl font-bold text-white">Unreleased</h2>
-      <span class="text-sm font-medium text-gray-400">on <code>main</code></span>
+      <h2 class="text-3xl font-bold text-white">v3.6.5</h2>
+      <span class="text-sm font-medium text-gray-400">December 11, 2026</span>
     </div>
     <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
       <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
+        <li><strong class="text-white">A deeply nested query no longer spends seconds before it runs</strong> &mdash; the subquery memo serialized a tree that doubled at every level of nesting: 4 s for a fuzzed chain of 3.6&nbsp;KB of nested <code>LET</code>s, 50 ms now.</li>
         <li><strong class="text-white"><code>FOR &hellip; FILTER &hellip; LIMIT n</code> stops at the n-th row kept, without an index too</strong> &mdash; a FILTER no index serves read the whole collection before the LIMIT cut it: <code>FILTER d.code != null LIMIT 5</code> took 45&ndash;52 ms over 50,000 documents. The scan now stops at the <code>offset + count</code>-th document the FILTER keeps: about 0.12 ms. See <a href="/docs/sdbql/limit" class="text-cyan-400 hover:underline">LIMIT</a>.</li>
       </ul>
     </div>

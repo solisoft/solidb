@@ -1,6 +1,6 @@
 [package]
 name = "solidb-types"
-version = "3.6.4"
+version = "3.6.5"
 # Part of the solidb workspace, never published on its own: lets cargo-deny
 # accept its path dependencies (`allow-wildcard-paths` holds for unpublished
 # crates only).
