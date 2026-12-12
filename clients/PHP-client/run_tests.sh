@@ -98,6 +98,10 @@ else
     EXIT_CODE=1
 fi
 
+if ! php tests/transaction_test.php; then
+    EXIT_CODE=1
+fi
+
 # The cases every SDK replays (../conformance, card #1233).
 echo "Running the shared conformance cases..."
 if ! php tests/conformance.php; then

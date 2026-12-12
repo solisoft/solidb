@@ -383,6 +383,7 @@ $plan = $client->explain('mydb', 'FOR u IN users FILTER u.age > 25 RETURN u');</
       <!-- Transactions -->
       <section id="transactions" class="mb-12 scroll-mt-24">
         <h3 class="text-xl font-bold text-white mb-4">ACID Transactions</h3>
+        <p class="mb-4">On SoliDB 3.7, a query sees earlier writes in its transaction and stages its own changes. A separate client reads the committed value at read_committed isolation.</p>
         <div class="bg-gray-950 rounded-xl p-4 font-mono text-sm border border-white/5 mb-4">
           <pre><code class="language-php">// Begin a transaction
 $txId = $client->beginTransaction('mydb', 'read_committed');

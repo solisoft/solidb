@@ -9,10 +9,7 @@ from typing import Optional, Dict, Any, List
 from .exceptions import ConnectionError, ServerError, ProtocolError, AuthError, TransactionError
 
 
-# Inside a transaction the server stages these when they arrive wrapped in a
-# `transaction_command` on the connection that began it (a query reads
-# committed data; the writes of one that writes are staged too, on servers
-# since 2.9.2; 2.9.1 and earlier refuse it).
+# These commands run in the current transaction on its original connection.
 _STAGED_IN_TRANSACTION = {"insert", "update", "delete", "query"}
 # These cannot be staged: refused rather than applied outside the transaction.
 _REFUSED_IN_TRANSACTION = {"bulk_insert", "batch", "begin_transaction"}
@@ -261,12 +258,9 @@ class Client:
     def begin_transaction(self, database, isolation_level="read_committed"):
         """Open a transaction on one of the pool's sockets and return its id.
 
-        Until it is committed or rolled back, `insert`, `update` and `delete`
-        are staged in it and applied at commit, and a read-only `query` runs on
-        committed data (it does not see the transaction's own writes); a query
-        that writes and a second `begin_transaction` are refused. `get` is not
-        part of the transaction: it reads committed data. One transaction at a
-        time per client.
+        Writes are staged until commit. query sees earlier writes in this
+        transaction and stages its own changes. get reads committed data.
+        Only one transaction can be open per client.
         """
         if self._tx is not None:
             raise TransactionError("a transaction is already open on this client: commit or roll it back first")

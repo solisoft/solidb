@@ -2,6 +2,7 @@ package tests
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"testing"
 
@@ -128,7 +129,7 @@ func TestTransactions(t *testing.T) {
 		t.Fatalf("update in tx: %v", err)
 	}
 	rows, err := c.Query(txDB, "FOR d IN docs FILTER d._key == 'base' RETURN d.n", nil)
-	if err != nil || len(rows) != 1 {
+	if err != nil || len(rows) != 1 || fmt.Sprint(rows[0]) != "2" {
 		t.Fatalf("read-only query in tx: %v %v", rows, err)
 	}
 	if got := n(t, observer, "a"); got != -1 {

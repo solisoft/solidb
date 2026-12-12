@@ -9,9 +9,7 @@ module SoliDB
     MAX_MESSAGE_SIZE = 16 * 1024 * 1024
     DEFAULT_POOL_SIZE = 4
 
-    # Inside a transaction the server stages these when they arrive wrapped in
-    # a `transaction_command` on the connection that began it (a read-only
-    # query runs on committed data; a writing one is refused there).
+    # These commands run in the current transaction on its original connection.
     STAGED_IN_TRANSACTION = %w[insert update delete query].freeze
     # These cannot be staged: refused rather than applied outside the transaction.
     REFUSED_IN_TRANSACTION = %w[bulk_insert batch begin_transaction].freeze
@@ -243,13 +241,9 @@ module SoliDB
     
     # Open a transaction on one of the pool's connections and return its id.
     #
-    # Until it is committed or rolled back, insert, update and delete are
-    # staged in it and applied at commit. A query reads committed data (it
-    # does not see the transaction's own writes), and the writes of a query
-    # that writes are staged too (servers since 2.9.2). A second
-    # begin_transaction is refused. get is not part
-    # of the transaction: it reads committed data. One transaction at a time
-    # per client.
+    # Writes are staged until commit. query sees earlier writes in this
+    # transaction and stages its own changes. get reads committed data.
+    # Only one transaction can be open per client.
     def begin_transaction(database, isolation_level = "read_committed")
       raise TransactionError, "a transaction is already open on this client: commit or roll it back first" if @tx
       connect unless @connected && !@pool.empty?

@@ -74,13 +74,14 @@ def test_a_rollback_leaves_nothing_and_nothing_shows_before_it(clients):
 
 def test_a_commit_applies_every_write_at_once(clients):
     c, observer = clients
-    tx = c.begin_transaction(DB)
+    tx = c.begin_transaction(DB, isolation_level="read_committed")
     c.insert(DB, "docs", {"n": 3}, key="a")
     # Reads outside the transaction go out on the other pooled sockets.
     assert c.get(DB, "docs", "base")["n"] == 1
     c.update(DB, "docs", "base", {"n": 2})
     c.delete(DB, "docs", "gone")
-    assert c.query(DB, "FOR d IN docs FILTER d._key == 'base' RETURN d.n") == [1]
+    assert c.query(DB, "FOR d IN docs FILTER d._key == 'base' RETURN d.n") == [2]
+    assert n(observer, "base") == 1
     assert n(observer, "a") is None
     c.commit_transaction(tx)
     assert n(observer, "a") == 3

@@ -29,9 +29,7 @@ type Client struct {
 	tx interface{}
 }
 
-// Inside a transaction the server stages these when they arrive wrapped in a
-// `transaction_command` (a query reads committed data; the writes of one that
-// writes are staged too on servers since 2.9.2; 2.9.1 and earlier refuse it).
+// These commands run in the current transaction on its original connection.
 var stagedInTransaction = map[string]bool{"insert": true, "update": true, "delete": true, "query": true}
 
 // These cannot be staged: refused rather than applied outside the transaction.
@@ -381,11 +379,9 @@ func (c *Client) Query(database, sdbql string, bindVars map[string]interface{}) 
 
 // BeginTransaction opens a transaction and returns its id.
 //
-// Until it is committed or rolled back, Insert, Update and Delete are staged
-// in it and applied at commit. A Query reads committed data (it does not see
-// the transaction's own writes), and the writes of a query that writes are
-// staged too (servers since 2.9.2). A second BeginTransaction is refused. Get is not part of the transaction: it
-// reads committed data. One transaction at a time per client.
+// Writes are staged until commit. Query sees earlier writes in this
+// transaction and stages its own changes. Get reads committed data.
+// Only one transaction can be open per client.
 func (c *Client) BeginTransaction(database string, isolationLevel *string) (interface{}, error) {
 	args := map[string]interface{}{"database": database}
 	if isolationLevel != nil {

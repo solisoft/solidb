@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Driver transactions.** On SoliDB 3.7, a query sees earlier writes in its transaction and stages its own changes. A separate client reads the committed value at read_committed isolation. Python accepts isolation_level when starting a transaction.
 - **Zoned collection restore.** When creating a collection from a dump, solidb-restore forwards the routing field, zone map and optional default. Provision the target zones first. Existing collections retain their configuration.
 - **Sharded SDBQL INSERT.** A batch with rejected rows returns an execution error with the inserted and failed counts. Check the rows already stored before retrying. The batch does not roll back successful shards.
 - **Compose cluster startup.** The three-node manifest now passes each option directly to the server. Recreate containers using the updated manifest to apply the peer list. Verify the existing data volumes and node identities first.

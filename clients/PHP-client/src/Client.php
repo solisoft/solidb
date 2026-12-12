@@ -19,10 +19,7 @@ class Client
     private const MAX_MESSAGE_SIZE = 16777216;
 
     /**
-     * Inside a transaction the server stages these when they arrive wrapped in
-     * a `transaction_command` (a query reads committed data; the writes of one
-     * that writes are staged too, on servers since 2.9.2; 2.9.1 and earlier
-     * refuse it).
+     * These commands run in the current transaction on its original connection.
      */
     private const STAGED_IN_TRANSACTION = ['insert', 'update', 'delete', 'query'];
 
@@ -772,13 +769,9 @@ class Client
     /**
      * Open a transaction and return its id.
      *
-     * Until it is committed or rolled back, insert, update and delete are
-     * staged in it and applied at commit. A query reads committed data (it
-     * does not see the transaction's own writes), and the writes of a query
-     * that writes are staged too (servers since 2.9.2). A second
-     * beginTransaction is refused. get is not part
-     * of the transaction: it reads committed data. One transaction at a time
-     * per client.
+     * Writes are staged until commit. query sees earlier writes in this
+     * transaction and stages its own changes. get reads committed data.
+     * Only one transaction can be open per client.
      */
     public function beginTransaction(string $database, string $isolationLevel = 'read_committed'): string
     {
