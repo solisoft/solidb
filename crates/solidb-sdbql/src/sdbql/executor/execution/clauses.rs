@@ -776,6 +776,12 @@ impl<'a> QueryExecutor<'a> {
                                 result.0,
                                 result.1
                             );
+                            if result.1 != 0 {
+                                return Err(DbError::ExecutionError(format!(
+                                    "Sharded insert into {} partially failed ({} inserted, {} failed)",
+                                    insert_clause.collection, result.0, result.1
+                                )));
+                            }
                             stats.documents_inserted += result.0;
 
                             i += 1; // CRITICAL: Advance to next clause before continuing

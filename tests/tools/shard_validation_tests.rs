@@ -20,6 +20,12 @@ fn sharded_writes_track_live_schema_and_rules() {
         &schema,
         Some(json!({"schema":{"type":"object","required":["email"]},"validationMode":"strict"})),
     );
+    let (status, body) = s.send(
+        "POST",
+        &format!("{base}/cursor"),
+        Some(json!({"query":"FOR i IN 1..3 INSERT {n:i} INTO sales"})),
+    );
+    assert!(status >= 400, "{status} {body:?}");
     for i in 0..8 {
         assert_eq!(
             s.send("POST", &url, Some(json!({"_key":i.to_string()}))).0,
