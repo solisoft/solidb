@@ -107,6 +107,14 @@ fn fast_path_scan_is_filtered() {
 #[test]
 fn index_paths_are_filtered() {
     let (e, _t) = setup();
+    // The total and the offset are over visible rows only.
+    let page = "FOR d IN orders SORT d.n LIMIT 1 RETURN [d.n,FULL_COUNT()]";
+    assert_eq!(viewer(&e, page), vec![json!([1, 1])]);
+    assert_eq!(
+        run(&e, principal("root", true, true), page).unwrap(),
+        vec![json!([1, 2])]
+    );
+    assert!(viewer(&e, "FOR d IN orders SORT d.n LIMIT 1,1 RETURN d.n").is_empty());
     // Index-backed FILTER.
     assert!(viewer(&e, "FOR d IN orders FILTER d.n == 2 RETURN d").is_empty());
     assert_eq!(

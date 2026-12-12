@@ -686,7 +686,20 @@ async fn a_transaction_reads_its_own_writes_by_scan_and_by_index() {
     for level in ["read_committed", "repeatable_read", "serializable"] {
         let app = App::new().await;
         wards(&app).await;
-        let reads: [(&str, Value, Value); 15] = [
+        let (status, out) = app
+            .call(
+                "POST",
+                &format!("/_api/database/{DB}/index/doctors"),
+                json!({"name":"by_shift","type":"persistent","fields":["shifts"]}),
+            )
+            .await;
+        assert!(status.is_success(), "index: {out}");
+        let reads: [(&str, Value, Value); 16] = [
+            (
+                "FOR d IN doctors SORT d.shifts LIMIT 2,2 RETURN [d.shifts,FULL_COUNT()]",
+                json!([[1,6],[2,6]]),
+                json!([[2,6],[4,6]]),
+            ),
             // By key: read by key, not by a scan of the collection, and
             // still what the transaction staged (card #861).
             (
@@ -777,6 +790,8 @@ async fn a_transaction_reads_its_own_writes_by_scan_and_by_index() {
             "FOR d IN doctors FILTER d._key == 'emil' UPDATE d WITH {ward: 'a', shifts: 30} IN doctors",
         )
         .await;
+        let page = "FOR d IN doctors SORT d.shifts LIMIT 6,1 RETURN [d.shifts,FULL_COUNT()]";
+        assert_eq!(app.rows(&tx, page).await, json!([[30, 7]]));
         app.rows(&tx, "REMOVE 'carl' IN doctors").await;
 
         for (query, before, after) in &reads {

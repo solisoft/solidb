@@ -87,6 +87,11 @@ fn fields(rng: &mut Rng) -> serde_json::Map<String, Value> {
         let words = ["apple", "maple", "pineapple", "grape", "ape", ""];
         doc.insert("s".to_string(), json!(words[rng.below(6) as usize]));
     }
+    // Exercise arrays, repeated and missing tags without changing the
+    // random sequence used to reproduce old seeds.
+    let x = doc.get("x").cloned().unwrap_or(Value::Null);
+    let y = doc.get("y").cloned().unwrap_or(Value::Null);
+    doc.insert("tags".into(), json!([x, y, "shared", x]));
     // Vectors (card #1223): a list of 0 to 3 for the multivector index,
     // sometimes one of a wrong dimension; and the vector of the index
     // generated from `s`, which documents without it await.
@@ -119,9 +124,17 @@ fn setup(engine: &StorageEngine) -> Collection {
         )
         .unwrap();
     };
+    index("tag_idx", &["tags"], IndexType::Multikey, false);
+    c.create_index_with(
+        "h_y".into(),
+        vec!["y".into()],
+        IndexType::Hash,
+        false,
+        false,
+    )
+    .unwrap();
     index("p_x", &["x"], IndexType::Persistent, false);
     index("p_xy", &["x", "y"], IndexType::Persistent, false);
-    index("h_y", &["y"], IndexType::Hash, false);
     index("p_ab", &["a.b"], IndexType::Persistent, false);
     index("u_u", &["u"], IndexType::Persistent, true);
     index("t_s", &["s"], IndexType::Trigram, false);
@@ -245,6 +258,14 @@ fn check(engine: &StorageEngine, c: &Collection, rng: &mut Rng, when: &str) {
         "{when}: {}",
         serde_json::to_string_pretty(&report).unwrap()
     );
+    // An identity subquery is eligible for filter pushdown. Bind a storage
+    // snapshot so that the reference cannot read the index under test.
+    let snapshot = Value::Array(c.scan_values(None));
+    assert_eq!(
+        snapshot.as_array().unwrap().len(),
+        c.count(),
+        "{when}: document count"
+    );
     for (field, op) in [
         ("x", "=="),
         ("x", ">="),
@@ -256,14 +277,27 @@ fn check(engine: &StorageEngine, c: &Collection, rng: &mut Rng, when: &str) {
     ] {
         let v = value(rng);
         let via_index = format!("FOR d IN c FILTER d.{field} {op} @v RETURN d._key");
-        let via_rows =
-            format!("FOR d IN (FOR z IN c RETURN z) FILTER d.{field} {op} @v RETURN d._key");
-        let vars = json!({"v": v});
+        let via_rows = format!("FOR d IN @snapshot FILTER d.{field} {op} @v RETURN d._key");
+        let vars = json!({"v": v, "snapshot":snapshot});
         assert_eq!(
             sorted(run(engine, &via_index, vars.clone()).unwrap()),
             sorted(run(engine, &via_rows, vars).unwrap()),
             "{when}: d.{field} {op} {v}"
         );
+    }
+    for template in [
+        "FOR d IN SRC FILTER IS_ARRAY(d.tags) AND CONTAINS_ALL(d.tags,['shared',0]) SORT d._key RETURN d._key",
+        "FOR d IN SRC FILTER IS_ARRAY(d.tags) AND CONTAINS_ANY(d.tags,[null,0,1.0,0]) SORT d._key RETURN d._key",
+        "FOR d IN SRC SORT d.y LIMIT 3, 5 RETURN [d.y,FULL_COUNT()]",
+        "FOR d IN SRC SORT d.y LIMIT 2, 4 RETURN d.y",
+    ] {
+        let expected = run(
+            engine,
+            &template.replace("SRC", "@snapshot"),
+            json!({"snapshot":snapshot}),
+        ).unwrap();
+        let actual = run(engine, &template.replace("SRC", "c"), json!({})).unwrap();
+        assert_eq!(actual, expected, "{when}: {template}");
     }
     let via_index = sorted(
         run(
@@ -276,8 +310,8 @@ fn check(engine: &StorageEngine, c: &Collection, rng: &mut Rng, when: &str) {
     let via_rows = sorted(
         run(
             engine,
-            "FOR d IN (FOR z IN c RETURN z) FILTER d.s LIKE '%ple%' RETURN d._key",
-            json!({}),
+            "FOR d IN @snapshot FILTER d.s LIKE '%ple%' RETURN d._key",
+            json!({"snapshot":snapshot}),
         )
         .unwrap(),
     );

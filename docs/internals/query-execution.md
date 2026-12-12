@@ -390,3 +390,25 @@ links, three ways to count and return the first 50 sorted keys from 81,000
 documents, and ROW_NUMBER with ARG_MAX for 100,000 rows in 5,000 groups.
 The last case has distinct order keys within each group. It measures the
 selection step alone, without eligibility joins or application scoring.
+
+### Checking optimized reads against storage
+
+An identity subquery can be flattened into an indexed scan. A reference
+query of the form `FOR d IN (FOR z IN c RETURN z) FILTER …` can therefore
+exercise the same index as the query being checked. For an independent
+reference, read the documents with `scan_values(None)`, bind the resulting
+array to `@snapshot` and run the reference loop over that array.
+
+The generated-query and random-write suites run in the regular test
+harnesses. To repeat a longer local check, run
+
+```sh
+SOLIDB_DIFF_SEEDS=16 SOLIDB_DIFF_QUERIES=500 cargo test --profile ci --test sdbql generated_queries
+SOLIDB_WORKLOAD_SEEDS=20 SOLIDB_WORKLOAD_STEPS=1500 cargo test --profile ci --test storage index_workload
+```
+
+Set `SOLIDB_DIFF_SEED` or `SOLIDB_WORKLOAD_SEED` to replay a single seed
+with the same number of queries or steps. The write suite compares stored
+counts, multikey matches and ordered pages during writes and after reopening.
+Page totals also have separate checks for row policies and staged changes
+under the three transactional isolation levels with read-your-writes tests.

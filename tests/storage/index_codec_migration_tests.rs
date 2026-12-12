@@ -157,10 +157,15 @@ fn a_version_1_index_is_rebuilt_at_startup() {
         "FOR d IN c FILTER d.x > 'a' RETURN d._key",
         "FOR d IN c FILTER d.y >= 3 RETURN d._key",
     ] {
-        let via_rows = q.replace("FOR d IN c", "FOR d IN (FOR z IN c RETURN z)");
+        let via_rows = q.replace("FOR d IN c", "FOR d IN @snapshot");
+        let oracle = QueryExecutor::with_database_and_bind_vars(
+            &engine,
+            "d".to_string(),
+            [("snapshot".into(), Value::Array(c.scan_values(None)))].into(),
+        );
         assert_eq!(
             sorted(run(&engine, q)),
-            sorted(run(&engine, &via_rows)),
+            sorted(oracle.execute(&parse(&via_rows).unwrap()).unwrap()),
             "{q}"
         );
     }

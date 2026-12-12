@@ -9,8 +9,7 @@
 //! COLLECT / SORT / LIMIT / RETURN queries over documents of mixed types,
 //! and each is run:
 //!
-//! - as the oracle: over the materialised rows (`FOR d IN (FOR z IN c
-//!   RETURN z)`), with streaming, typed reads and threads off;
+//! - as the oracle: over the materialised rows (a binding read from storage), with streaming, typed reads and threads off;
 //! - over the collection without indexes and over a copy with indexes, each
 //!   in four modes: generic, typed, parallel (4 threads) and the defaults.
 //!
@@ -376,7 +375,20 @@ enum Mode {
 
 fn run(engine: &StorageEngine, q: &str, mode: Option<Mode>) -> Result<Vec<Value>, String> {
     let query = parse(q).map_err(|e| format!("parse: {e}"))?;
-    let base = QueryExecutor::with_database_and_bind_vars(engine, DB.to_string(), BindVars::new());
+    // An identity subquery can be flattened into an indexed scan. Keep the
+    // oracle independent of that rewrite by supplying a materialised array.
+    let mut vars = BindVars::new();
+    if mode.is_none() {
+        let collection = engine
+            .get_database(DB)
+            .unwrap()
+            .get_collection("c")
+            .unwrap();
+        let docs = collection.scan_values(None);
+        assert_eq!(docs.len(), DOCS);
+        vars.insert("snapshot".into(), Value::Array(docs));
+    }
+    let base = QueryExecutor::with_database_and_bind_vars(engine, DB.to_string(), vars);
     let exec = match mode {
         // The oracle: nothing but the row loop.
         None => base
@@ -433,11 +445,7 @@ fn differential(seed: u64, queries: usize) {
     let mut failures = Vec::new();
     for _ in 0..queries {
         let (template, ordered) = query(&mut rng);
-        let oracle = run(
-            &engine,
-            &template.replace("SRC", "(FOR z IN c RETURN z)"),
-            None,
-        );
+        let oracle = run(&engine, &template.replace("SRC", "@snapshot"), None);
         if let Err(e) = &oracle {
             assert!(
                 !e.starts_with("parse"),
