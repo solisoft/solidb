@@ -130,7 +130,13 @@ impl Collection {
             return Ok(staged.map(|value| Self::txn_document(&self.name, key, &value)));
         }
         lock_manager.acquire_shared(tx.id, &db_name, &coll_name, key)?;
-        match self.get(key) {
+        // Non-transactional writers do not take these shared locks. Record
+        // the committed revision (including a miss) just as a query does.
+        let result = match &tx.reads {
+            Some(reads) => reads.track(self).get(key),
+            None => self.get(key),
+        };
+        match result {
             Ok(doc) => Ok(Some(doc)),
             Err(DbError::DocumentNotFound(_)) => Ok(None),
             Err(e) => Err(e),

@@ -92,3 +92,7 @@ A staged document mutation pins the original keyspace in a ReadSet. Lower isolat
 ## Lua transactions read their own writes
 
 Lua collection handles resolve the live transaction before each get. The same get_tx_view path as the document API checks the pending operation list before reading storage.
+
+## Transactional document reads
+
+A shared transaction lock alone cannot detect an ordinary document write. After consulting staged operations, get_tx_view reads through the transaction tracker. The point check compares the stored revision or absence at commit. Read Committed retains its existing behavior.

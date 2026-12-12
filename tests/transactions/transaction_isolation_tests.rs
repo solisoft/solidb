@@ -900,3 +900,70 @@ async fn a_columnar_collection_read_in_a_transaction_is_checked_at_commit() {
     app.call("POST", &insert_url, insert(500)).await;
     assert_eq!(app.commit(&tx).await, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn document_reads_validate_revisions_and_absences_against_plain_writes() {
+    for level in ["read_committed", "repeatable_read", "serializable"] {
+        for missing in [false, true] {
+            let app = App::new().await;
+            let tx = app.begin(level).await;
+            let key = if missing { "new" } else { "alice" };
+            let (status, _) = app
+                .call(
+                    "GET",
+                    &format!("/_api/database/{DB}/transaction/{tx}/document/doctors/{key}"),
+                    Value::Null,
+                )
+                .await;
+            assert_eq!(
+                status,
+                if missing {
+                    StatusCode::NOT_FOUND
+                } else {
+                    StatusCode::OK
+                }
+            );
+            let (status, out) = if missing {
+                app.call(
+                    "POST",
+                    &format!("/_api/database/{DB}/document/doctors"),
+                    json!({"_key":key}),
+                )
+                .await
+            } else {
+                app.call(
+                    "PUT",
+                    &format!("/_api/database/{DB}/document/doctors/{key}"),
+                    json!({"shifts":1}),
+                )
+                .await
+            };
+            assert!(status.is_success(), "{out}");
+            app.rows(&tx, "INSERT {_key:'derived'} INTO log").await;
+            let tracked = level != "read_committed";
+            assert_eq!(
+                app.commit(&tx).await,
+                if tracked {
+                    StatusCode::CONFLICT
+                } else {
+                    StatusCode::OK
+                }
+            );
+            let (status, _) = app
+                .call(
+                    "GET",
+                    &format!("/_api/database/{DB}/document/log/derived"),
+                    Value::Null,
+                )
+                .await;
+            assert_eq!(
+                status,
+                if tracked {
+                    StatusCode::NOT_FOUND
+                } else {
+                    StatusCode::OK
+                }
+            );
+        }
+    }
+}
