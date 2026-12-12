@@ -244,7 +244,7 @@
               </div>
               <div class="mt-4 bg-cyan-900/20 border border-cyan-500/20 rounded-lg p-3">
                 <p class="text-sm text-cyan-200">
-                  <strong>Docker Compose:</strong> For production deployments, use docker-compose.yml from the repository.
+                  <strong>Docker Compose:</strong> Use docker-compose.yml for a single node. For three nodes, follow the setup in docker-compose-cluster.yml. Run <code>scripts/check_cluster_compose.sh</code> to verify the node and peer arguments without launching containers.
                 </p>
               </div>
             </div>
@@ -444,7 +444,7 @@ volumes:
                 </div>
                 <div class="flex">
                   <span class="text-cyan-400 mr-2">$</span>
-                  <span>docker-compose -f docker-compose-cluster.yml up -d</span>
+                  <span>docker compose -f docker-compose-cluster.yml up -d</span>
                 </div>
               </div>
               <div class="mt-4 grid grid-cols-3 gap-3 text-center text-xs">

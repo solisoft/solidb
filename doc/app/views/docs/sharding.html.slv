@@ -38,6 +38,7 @@
             <p class="mb-4"><strong>Explicit document keys.</strong> When the shard key is another field, nodes route competing inserts for the same _key to one primary for arbitration. A duplicate returns HTTP 409. An unavailable shard prevents confirmation of absence. Audit old duplicates separately before deleting records.</p>
             <p class="mb-4"><strong>Vector search across shards.</strong> VECTOR_SEARCH and the HTTP search endpoint query each primary, merge scores using the index metric and return the global top k candidates. A missing primary fails the search. Upgrade all peers before using filters.</p>
             <p class="mb-4"><strong>Truncating distributed data.</strong> Truncate checks assigned primaries and replicas and counts each primary once. An unreachable owner or failed deletion returns an error. A partial failure can leave some shards empty. Pause writes, check all owners and retry.</p>
+            <p class="mb-4"><strong>Compose cluster startup.</strong> The three-node manifest now passes each option directly to the server. Recreate containers using the updated manifest to apply the peer list. Verify the existing data volumes and node identities first.</p>
             <p class="text-gray-300 mb-8 leading-relaxed">
               SoliDB uses consistent hashing to partition data across a fixed number of "virtual shards" (default 256). These shards are then assigned to physical nodes in the cluster.
             </p>

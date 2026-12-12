@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Compose cluster startup.** The three-node manifest now passes each option directly to the server. Recreate containers using the updated manifest to apply the peer list. Verify the existing data volumes and node identities first.
 - **Auto-embedding example.** Create the index with POST /_api/database/{db}/vector/{collection}. The earlier example pointed to a route that returned HTTP 404.
 - **Restore batch acknowledgements.** solidb-restore requires the server to account for every document, blob chunk and columnar row. A missing or mismatched count or a blob header without a valid length fails the restore. Check the target before retrying because earlier batches can remain.
 - **Distributed JSONL export.** An unavailable primary or a failed shard stream interrupts the export. Check the HTTP status and consume the whole body successfully before keeping the file. Discard any partial download.

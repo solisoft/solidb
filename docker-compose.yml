@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   solidb:
     build: .
@@ -13,8 +11,7 @@ services:
       - SOLIDB_PORT=6745
       - SOLIDB_LOG_LEVEL=info
       - RUST_LOG=solidb=info,tower_http=info
-      # Uncomment for cluster mode:
-      # - SOLIDB_CLUSTER_PEERS=solidb-node2:6745,solidb-node3:6745
+      # For a cluster, follow the setup in docker-compose-cluster.yml.
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:6745/_api/health"]
       interval: 30s
