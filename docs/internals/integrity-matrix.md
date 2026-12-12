@@ -1,0 +1,41 @@
+# Integrity review
+
+Run `scripts/check_integrity_matrix.sh` from a checkout with Cargo dependencies cached.
+It names the local CI targets explicitly. Run `scripts/check_cluster_compose.sh` with
+Docker Compose and Python to inspect the effective process arguments without starting services.
+Use disposable data directories, distinct ports and disposable credentials for live checks.
+
+| Component | Independent check | Test location |
+| --- | --- | --- |
+| Storage, WAL, transactions | Compare acknowledged writes with reopened state, compare transaction visibility across clients | storage, transactions, counter_full_durability_tests, faults/ci.sh |
+| Sharding, replication, indexing | Race explicit keys, reorder DDL, change schemas after creation, count primary acknowledgements | cluster, tools/{integrity,shard_validation}_tests.rs |
+| SQL and SDBQL | Compare nullable predicates and aggregates to a reference, exercise mutations and planner changes | solidb-sql, sdbql, sdbql_auto_index_tests |
+| Columnar, Arrow, time series | Compare block and document results, vary partitions and pruning | arrow, columnar*, column_blocks_tests, stream_window_tests, timeseries_prune_tests |
+| Search, vectors, job queue | Compare global neighbours with per-shard results, race embedding updates with user writes | search, vector_text_search_tests, cluster, server library |
+| Backup and recovery | Read restored keys and metadata, interrupt export, reject incomplete acknowledgements | tools, cluster/coordinator_batch_tests.rs |
+| HTTP, metrics, scripts | Check response bodies and status, run Lua and metrics regression tests | http_api, lua, metrics_auth_tests |
+| Drivers, pools and SDKs | Check transaction ownership, failed connection cleanup and shared conformance cases | driver_*, clients/js-client/tests, clients/conformance |
+| Admin and documentation | Run Soli tests with coverage in isolated copies, replay changed examples, check changelog sync | admin, doc, scripts/check_docs_sync.sh |
+| Packaging | Check rendered cluster arguments and compare node identities with declared peers | scripts/check_cluster_compose.sh |
+
+A pass records what actually ran. Retain the failing example, fix it, test it,
+update the user guide and both changelogs, and commit separately. Restart the
+three-pass count for every confirmed defect. Vary inputs or paths between passes.
+An ignored test, an unavailable platform and a physical power cut remain outside
+the evidence until exercised.
+
+## Review log
+
+- Initial sweep, through `16dd98be`. Sixteen corrections cover distributed imports,
+  exports, truncation, validation, explicit keys, uniqueness, vector ranking, SDBQL
+  batch errors, stale embeddings, record framing, batch counts and zone routing during
+  restore, JavaScript transactions and connections, Compose and the vector example.
+  The tools suite passed all 30 cases after the final changes. A live rejected
+  three-row INSERT changed from HTTP 200 to HTTP 400 with counts of zero and three.
+  Compose rendered one executable and two peer flags for each of three nodes.
+  The vector example returned HTTP 200 after the route change.
+  Seed 121200 passed both process crash modes, corruption and five isolation
+  checks. Seven distributed scenarios reported zero violations, including
+  primary loss and process termination during resharding and rebalancing.
+  The initial 27 Rust targets ran during editing. Recheck the committed tree
+  before using any count as the result for this revision.
