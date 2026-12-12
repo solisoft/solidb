@@ -8,6 +8,7 @@
 #![cfg(unix)]
 
 mod dump_cli_tests;
+mod integrity_tests;
 mod mock_dump_tests;
 mod mock_restore_tests;
 mod repl_tests;

@@ -361,6 +361,14 @@ impl Collection {
                 "A trigram index covers exactly one field and cannot be unique".to_string(),
             ));
         }
+        // Serialize publication with Database::configure_shards. Physical
+        // indexes cannot arbitrate values held by another primary.
+        let catalog = unique.then(crate::storage::collection_registry::catalog_lock);
+        if unique && self.get_shard_config().is_some_and(|c| c.num_shards > 1) {
+            return Err(DbError::OperationNotSupported(
+                "Unique secondary indexes require a single shard".into(),
+            ));
+        }
         // Check if index already exists
         if self.get_index(&name).is_some() {
             return Err(DbError::InvalidDocument(format!(
@@ -389,6 +397,7 @@ impl Collection {
                 .map_err(|e| DbError::InternalError(format!("Failed to create index: {}", e)))?;
         }
         self.invalidate_index_meta();
+        drop(catalog);
         // A write that read the definitions before this one was published
         // may still be under way: it lands before the backfill starts
         // (card #1230).

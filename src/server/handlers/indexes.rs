@@ -232,6 +232,15 @@ pub async fn create_index(
     let database = state.storage.get_database(&db_name)?;
     let collection = database.get_collection(&coll_name)?;
 
+    if req.unique
+        && collection
+            .get_shard_config()
+            .is_some_and(|c| c.num_shards > 1)
+    {
+        return Err(DbError::OperationNotSupported(
+            "Unique secondary indexes require a single shard".into(),
+        ));
+    }
     let fields = if let Some(fields) = req.fields {
         fields
     } else if let Some(field) = req.field {

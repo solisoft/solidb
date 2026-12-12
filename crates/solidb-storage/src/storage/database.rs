@@ -97,6 +97,14 @@ impl Database {
         }
         let old = coll.get_shard_config().map_or(0, |c| c.num_shards);
         self.check_new_shard_names(name, old, config.num_shards)?;
+        if config.num_shards > 1
+            && config.num_shards != old
+            && coll.get_all_indexes().iter().any(|i| i.unique)
+        {
+            return Err(DbError::ConflictError(
+                "Unique secondary indexes require a single shard".into(),
+            ));
+        }
         if old == 0
             && config.num_shards > 0
             && (coll.count() != 0 || !coll.scan(Some(1)).is_empty())
