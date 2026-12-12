@@ -206,6 +206,23 @@ async fn a_collection_sharded_by_a_field_is_searched_on_every_node() {
         )
         .await
         .unwrap();
+    let left = key_with_primary(&table, "n0", "left");
+    let (one, two) = tokio::join!(
+        a.coord
+            .insert("d", "t", &cfg, json!({"_key":"race","tenant":left})),
+        b.coord
+            .insert("d", "t", &cfg, json!({"_key":"race","tenant":tenant})),
+    );
+    assert_ne!(one.is_ok(), two.is_ok(), "{one:?} {two:?}");
+    assert!(matches!(
+        one.err().or(two.err()),
+        Some(DbError::ConflictError(_))
+    ));
+    a.coord.delete("d", "t", &cfg, "race").await.unwrap();
+    assert!(matches!(
+        b.coord.get("d", "t", "race").await,
+        Err(DbError::DocumentNotFound(_))
+    ));
     let phys = physical(&table, &tenant);
     assert!(b.doc("d", &phys, "doc").is_some());
     // Found by key alone: every shard is asked.

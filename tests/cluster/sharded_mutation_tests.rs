@@ -308,6 +308,20 @@ async fn update_and_replace_find_documents_sharded_by_another_field() {
             .unwrap();
     }
     assert!(misrouted_by_key > 0, "fixture does not exercise the bug");
+    let other = (1..100)
+        .map(|i| i.to_string())
+        .find(|s| coord.route(s, 4) != coord.route("0", 4))
+        .unwrap();
+    let (a, b) = tokio::join!(
+        coord.insert("d", "c", &config, json!({"_key":"same","tenant":"0"})),
+        coord.insert("d", "c", &config, json!({"_key":"same","tenant":other}))
+    );
+    assert_ne!(a.is_ok(), b.is_ok());
+    coord.delete("d", "c", &config, "same").await.unwrap();
+    assert!(matches!(
+        coord.get("d", "c", "same").await,
+        Err(solidb::error::DbError::DocumentNotFound(_))
+    ));
 
     for key in &keys {
         let updated = coord

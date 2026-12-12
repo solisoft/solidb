@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Explicit document keys.** When the shard key is another field, nodes route competing inserts for the same _key to one primary for arbitration. A duplicate returns HTTP 409. An unavailable shard prevents confirmation of absence. Audit old duplicates separately before deleting records.
 - **JavaScript connection failures.** A refused connection now rejects connect and beginTransaction with ConnectionError. A retry opens a fresh pool. After a lost connection, close the client before starting a new transaction and check the outcome of any pending commit.
 - **Validation on physical shards.** Document writes check the JSON schema and field rules of the logical collection. A strict schema rejects missing required fields with HTTP 400. Updating or removing a rule affects subsequent writes on that node.
 - **Unique indexes and partitioning.** Creating a unique secondary index on multiple shards returns HTTP 501. Expanding a collection with a unique secondary index to multiple shards returns 409. Existing per-shard indexes do not guarantee global uniqueness. Check duplicates before migrating to a single shard.

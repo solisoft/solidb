@@ -248,15 +248,24 @@ pub async fn insert_document(
         );
         if shard_config.num_shards > 0 {
             if let Some(ref coordinator) = state.shard_coordinator {
-                // Check for direct shard access (prevention of infinite loops)
-                if !is_verified_shard_direct(&headers, claims.as_deref()) {
-                    tracing::info!(
-                        "[INSERT] Using ShardCoordinator for {}/{}",
-                        db_name,
-                        coll_name
-                    );
+                // A forwarded key claim targets the logical name, while
+                // the final primary write addresses the physical shard.
+                let direct = is_verified_shard_direct(&headers, claims.as_deref());
+                let forwarded = direct && headers.contains_key("X-Key-Claim");
+                if !direct || forwarded {
+                    let keep_times = forwarded
+                        && headers
+                            .get("X-Keep-Timestamps")
+                            .is_some_and(|v| v == "true");
                     let doc = coordinator
-                        .insert(&db_name, &coll_name, &shard_config, data)
+                        .insert_claimed(
+                            &db_name,
+                            &coll_name,
+                            &shard_config,
+                            data,
+                            keep_times,
+                            forwarded,
+                        )
                         .await?;
 
                     // NOTE: Don't add to replication log here!

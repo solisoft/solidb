@@ -44,12 +44,14 @@ impl<'a> BatchSender for CoordinatorBatchSender<'a> {
     }
 }
 
-/// Coordinator for managing shard assignments
 mod authority;
 #[cfg(test)]
 mod single_node_tests;
-
+/// Coordinator for managing shard assignments
 pub struct ShardCoordinator {
+    // A user key does not determine the target when routing by another
+    // field. Serialize the existence check and primary write on the primary selected by the document key.
+    custom_inserts: tokio::sync::Mutex<()>,
     storage: Arc<StorageEngine>,
     cluster_manager: Option<Arc<ClusterManager>>,
     shard_tables: RwLock<HashMap<String, ShardTable>>,
@@ -128,6 +130,7 @@ impl ShardCoordinator {
             shard_tables: RwLock::new(HashMap::new()),
             unstored: RwLock::new(std::collections::HashSet::new()),
             missed: RwLock::new(std::collections::HashSet::new()),
+            custom_inserts: tokio::sync::Mutex::new(()),
             refilled: RwLock::new(std::collections::HashSet::new()),
             removed_nodes: RwLock::new(std::collections::HashSet::new()),
             replication_log,
@@ -2332,13 +2335,99 @@ impl ShardCoordinator {
         database: &str,
         collection: &str,
         config: &CollectionShardConfig,
+        document: serde_json::Value,
+        keep_times: bool,
+    ) -> Result<serde_json::Value, crate::error::DbError> {
+        self.insert_claimed(database, collection, config, document, keep_times, false)
+            .await
+    }
+
+    pub async fn insert_claimed(
+        &self,
+        database: &str,
+        collection: &str,
+        config: &CollectionShardConfig,
         mut document: serde_json::Value,
         keep_times: bool,
+        forwarded: bool,
     ) -> Result<serde_json::Value, crate::error::DbError> {
         use crate::sharding::router::ShardRouter;
 
-        // 1. Determine Shard Key
+        let custom = config.shard_key != "_key" && document.get("_key").is_some();
         let key = Self::new_document_key(config, &mut document)?;
+        let _claim = if custom {
+            let table = self
+                .get_shard_table(database, collection)
+                .ok_or_else(|| DbError::Unavailable("Missing shard table".into()))?;
+            if table.frozen || table.num_shards == 0 {
+                return Err(DbError::Unavailable("Shard placement is changing".into()));
+            }
+            // A stable rendezvous for concurrent inserts arriving on different
+            // nodes, even if they propose different tenant values.
+            let slot = self.route(&key, table.num_shards);
+            let owner = &table
+                .assignments
+                .get(&slot)
+                .ok_or_else(|| DbError::Unavailable("Missing key owner".into()))?
+                .primary_node;
+            if owner != &self.my_node_id() && owner != "local" {
+                if forwarded {
+                    return Err(DbError::Unavailable(
+                        "Shard tables disagree on the key owner".into(),
+                    ));
+                }
+                let addr = self
+                    .get_node_api_address(owner)
+                    .ok_or_else(|| DbError::Unavailable("Missing key owner address".into()))?;
+                let mut url = reqwest::Url::parse(&crate::cluster::http::peer_url(&addr, "/"))
+                    .map_err(|e| DbError::InternalError(e.to_string()))?;
+                url.path_segments_mut()
+                    .map_err(|_| DbError::InternalError("Invalid peer URL".into()))?
+                    .extend(["_api", "database", database, "document", collection]);
+                let response = get_http_client()
+                    .post(url)
+                    .header("X-Cluster-Secret", self.cluster_secret())
+                    .header("X-Shard-Direct", "true")
+                    .header("X-Key-Claim", "true")
+                    .header(
+                        "X-Keep-Timestamps",
+                        if keep_times { "true" } else { "false" },
+                    )
+                    .timeout(std::time::Duration::from_secs(10))
+                    .json(&document)
+                    .send()
+                    .await
+                    .map_err(|e| DbError::Unavailable(e.to_string()))?;
+                if !response.status().is_success() {
+                    return Err(remote_failure("claim key", response).await);
+                }
+                return response
+                    .json()
+                    .await
+                    .map_err(|e| DbError::InternalError(e.to_string()));
+            }
+            let guard = self.custom_inserts.lock().await;
+            match self.get(database, collection, &key).await {
+                Ok(_) => {
+                    return Err(crate::error::DbError::ConflictError(format!(
+                        "Document '{key}' already exists in '{collection}'"
+                    )))
+                }
+                Err(crate::error::DbError::DocumentNotFound(_)) => (),
+                Err(e) => return Err(e),
+            }
+            if self
+                .get_shard_table(database, collection)
+                .is_none_or(|t| t.version != table.version || t.frozen)
+            {
+                return Err(crate::error::DbError::Unavailable(
+                    "Placement changed during key check".into(),
+                ));
+            }
+            Some(guard)
+        } else {
+            None
+        };
 
         let shard_key_value = if config.shard_key == "_key" {
             key.clone()
@@ -2975,53 +3064,61 @@ impl ShardCoordinator {
             "local".to_string()
         };
 
-        // Try each shard
-        for (shard_id, assignment) in &table.assignments {
-            let physical_coll = format!("{}_s{}", collection, shard_id);
-            let primary_node = &assignment.primary_node;
-
-            if primary_node == &local_id || primary_node == "local" {
-                // Try local first
-                if let Ok(db) = self.storage.get_database(database) {
-                    if let Ok(coll) = db.get_collection(&physical_coll) {
-                        if let Ok(doc) = coll.get(key) {
-                            return Ok(doc.to_value());
-                        }
-                    }
+        use crate::error::DbError;
+        // A missing primary or a failed read cannot certify absence.
+        for shard_id in 0..table.num_shards {
+            let assignment = table
+                .assignments
+                .get(&shard_id)
+                .ok_or_else(|| DbError::Unavailable(format!("No primary for shard {shard_id}")))?;
+            let physical = format!("{collection}_s{shard_id}");
+            let node = &assignment.primary_node;
+            if node == &local_id || node == "local" {
+                let coll = self
+                    .storage
+                    .get_database(database)?
+                    .get_collection(&physical)?;
+                match coll.get(key) {
+                    Ok(doc) => return Ok(doc.to_value()),
+                    Err(DbError::DocumentNotFound(_)) => continue,
+                    Err(e) => return Err(e),
                 }
-            } else {
-                // Try remote node
-                if let Some(mgr) = &self.cluster_manager {
-                    if let Some(addr) = mgr.get_node_api_address(primary_node) {
-                        let url = crate::cluster::http::peer_url(
-                            &addr,
-                            &format!(
-                                "/_api/database/{}/document/{}/{}",
-                                database, physical_coll, key
-                            ),
-                        );
-
-                        let res = client
-                            .get(&url)
-                            .header("X-Shard-Direct", "true")
-                            .header("X-Cluster-Secret", &secret)
-                            .timeout(std::time::Duration::from_secs(5))
-                            .send()
-                            .await;
-
-                        match res {
-                            Ok(r) if r.status().is_success() => {
-                                return r.json().await.map_err(|e| {
-                                    crate::error::DbError::InternalError(format!(
-                                        "Invalid response: {}",
-                                        e
-                                    ))
-                                });
-                            }
-                            _ => continue,
-                        }
-                    }
-                }
+            }
+            let addr = self
+                .cluster_manager
+                .as_ref()
+                .and_then(|m| m.get_node_api_address(node))
+                .ok_or_else(|| DbError::Unavailable(format!("Missing primary {node}")))?;
+            let mut url = reqwest::Url::parse(&crate::cluster::http::peer_url(&addr, "/"))
+                .map_err(|e| DbError::InternalError(e.to_string()))?;
+            url.path_segments_mut()
+                .map_err(|_| DbError::InternalError("Invalid peer URL".into()))?
+                .extend(["_api", "database", database, "document", &physical, key]);
+            let response = client
+                .get(url)
+                .header("X-Shard-Direct", "true")
+                .header("X-Cluster-Secret", &secret)
+                .timeout(std::time::Duration::from_secs(5))
+                .send()
+                .await
+                .map_err(|e| DbError::Unavailable(e.to_string()))?;
+            if response.status().is_success() {
+                return response
+                    .json()
+                    .await
+                    .map_err(|e| DbError::InternalError(e.to_string()));
+            }
+            if response.status() != reqwest::StatusCode::NOT_FOUND {
+                return Err(remote_failure("check document key", response).await);
+            }
+            let body: serde_json::Value = response
+                .json()
+                .await
+                .map_err(|e| DbError::Unavailable(e.to_string()))?;
+            if body["type"] != "DocumentNotFound" {
+                return Err(DbError::Unavailable(format!(
+                    "Cannot verify absence on {physical}"
+                )));
             }
         }
 
