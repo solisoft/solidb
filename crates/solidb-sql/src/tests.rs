@@ -249,5 +249,51 @@ fn grouping_names_the_keys_a_set_leaves_out() {
 fn a_number_too_large_for_a_double_is_refused() {
     fails("SELECT * FROM t WHERE 1e5411", "out of range");
     fails("SELECT -1e400 FROM t", "out of range");
+    // An integer past 64 bits: the SDBQL parser refuses it (found by the
+    // sql_translate fuzz target on the v3.7.0 release run).
+    fails(
+        "SELECT * FROM t WHERE a + 333333333333333333333333333333 > 1",
+        "out of range",
+    );
+    assert!(ok("SELECT * FROM t WHERE a > 9223372036854775807").contains("9223372036854775807"));
     assert!(ok("SELECT 1e300 FROM t").contains("1e300"));
+}
+
+/// Fuzz find (sql_translate, v3.7.0 release run): `- -7` became `(--7)`,
+/// and `--` starts a comment in SDBQL, so the rest of the line was lost.
+#[test]
+fn a_minus_before_a_negative_number_is_not_a_comment() {
+    for sql in [
+        "SELECT - -7 FROM t",
+        "SELECT a - - -7 FROM t",
+        "SELECT -(-a) FROM t",
+    ] {
+        let sdbql = ok(sql);
+        assert!(!sdbql.contains("--"), "{sql} -> {sdbql}");
+    }
+}
+
+/// Fuzz find (sql_translate, v3.7.0 release run): a field of a number,
+/// `33333.x`, read as a decimal point once translated.
+#[test]
+fn a_field_of_a_number_keeps_its_parentheses() {
+    let sdbql = ok("SELECT (33333).x FROM t");
+    assert!(sdbql.contains("(33333)."), "{sdbql}");
+}
+
+/// Fuzz find (sql_translate, v3.7.0 release run): NULL in, NULL out
+/// repeats each operand's text, so a chain of operators doubled the SDBQL
+/// at every level (953 bytes of SQL grew past 4 GB). The translation is
+/// refused past 1 MiB.
+#[test]
+fn a_chain_that_doubles_at_every_level_is_refused() {
+    let mut e = "a".to_string();
+    for i in 0..40 {
+        e = format!("({e} + b{i})");
+    }
+    let started = std::time::Instant::now();
+    fails(&format!("SELECT {e} FROM t"), "too complex");
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    // A shallow chain still translates.
+    ok("SELECT ((a + b) + c) + d FROM t");
 }

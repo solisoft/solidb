@@ -108,6 +108,22 @@ pub(crate) fn strict(x: &Tx, f: impl FnOnce(&str) -> String) -> Tx {
     }
 }
 
+/// The longest SDBQL text one expression may translate to. NULL in, NULL
+/// out repeats each operand's text in its test (`x == null ? null : (x +
+/// y)`), so a chain of operators doubles it at every level: a fuzzed 953
+/// bytes of SQL grew past 4 GB (v3.7.0 release run). Checked at every
+/// level, the text built stays within twice this before the refusal.
+const MAX_EXPR_TEXT: usize = 1 << 20;
+
+fn bounded(tx: Tx) -> DbResult<Tx> {
+    if tx.s.len() > MAX_EXPR_TEXT {
+        return Err(err(
+            "the expression is too complex to translate: its SDBQL would pass 1 MiB",
+        ));
+    }
+    Ok(tx)
+}
+
 /// `a op b` with NULL in, NULL out.
 pub(crate) fn null_propagating(parts: &[&Tx], core: String) -> Tx {
     let checks: Vec<String> = parts
@@ -139,7 +155,7 @@ impl Translator {
         if let Some(found) = self.grouped_lookup(e)? {
             return Ok(found);
         }
-        self.expr_inner(e)
+        bounded(self.expr_inner(e)?)
     }
 
     fn expr_inner(&mut self, e: &Expr) -> DbResult<Tx> {
@@ -148,6 +164,14 @@ impl Translator {
             Expr::CompoundIdentifier(ids) => self.column(ids),
             Expr::CompoundFieldAccess { root, access_chain } => {
                 let mut tx = self.expr(root)?;
+                // A number before `.field` would read as its decimal point
+                // (`33333.x`): the root goes in parentheses.
+                if tx
+                    .s
+                    .starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.')
+                {
+                    tx = tx.with(format!("({})", tx.s));
+                }
                 for access in access_chain {
                     tx = self.access(tx, access)?;
                 }
@@ -171,7 +195,10 @@ impl Translator {
                         return Ok(Tx::nonnull(format!("-{}", number_text(n)?)));
                     }
                     let x = self.expr(expr)?;
-                    Ok(null_propagating(&[&x], format!("(-{})", x.s)))
+                    // `--` starts a comment in SDBQL: `- -7` must not
+                    // become `--7`, which comments out the rest of the line.
+                    let gap = if x.s.starts_with('-') { " " } else { "" };
+                    Ok(null_propagating(&[&x], format!("(-{gap}{})", x.s)))
                 }
                 UnaryOperator::Not => self.cond(e, false),
                 _ => Err(unsupported(format!("the operator `{op}`"))),
@@ -451,6 +478,10 @@ impl Translator {
         if let Some(found) = self.grouped_lookup(e)? {
             return Ok(truth(found, negated));
         }
+        bounded(self.cond_inner(e, negated)?)
+    }
+
+    fn cond_inner(&mut self, e: &Expr, negated: bool) -> DbResult<Tx> {
         match e {
             Expr::Nested(inner) => self.cond(inner, negated),
             Expr::UnaryOp {
@@ -860,12 +891,16 @@ fn bind_param(name: &str) -> DbResult<Tx> {
 }
 
 /// A number as SDBQL writes it: `.5` is `0.5`. One too large for a double
-/// (`1e5411` reads as infinity) is refused, as the SDBQL parser refuses it.
+/// (`1e5411` reads as infinity), or an integer (no `.`, no exponent) too
+/// large for 64 bits, is refused, as the SDBQL parser refuses it.
 pub(crate) fn number_text(n: &str) -> DbResult<String> {
     match n.parse::<f64>() {
         Ok(v) if v.is_finite() => {}
         Ok(_) => return Err(err(format!("'{n}' is out of range"))),
         Err(_) => return Err(err(format!("'{n}' is not a number"))),
+    }
+    if n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<i64>().is_err() {
+        return Err(err(format!("'{n}' is out of range")));
     }
     let mut s = n.to_string();
     if s.starts_with('.') {
