@@ -600,11 +600,29 @@ fn write_value_hash(v: &Value, h: &mut impl Hasher) {
 
 /// Hash-set of JSON values. Expected O(1) insert/lookup; collisions fall
 /// back to `values_equal`.
+#[derive(Debug)]
 pub struct ValueSet {
     buckets: HashMap<u64, Vec<Value>>,
 }
 
 impl ValueSet {
+    pub(super) const MIN_HASH_LEN: usize = 16;
+
+    /// Hash borrowed MessagePack strings directly, preserving JSON equality.
+    pub(super) fn contains_datum(&self, d: &super::datum::Datum<'_>) -> bool {
+        use super::datum::Datum;
+        let hash = match d {
+            Datum::Str(s) => hash_str(s),
+            Datum::Num(n) => hash_value(&Value::Number(n.clone())),
+            Datum::Bool(b) => hash_value(&Value::Bool(*b)),
+            Datum::Null => hash_value(&Value::Null),
+            Datum::Val(v) => hash_value(v),
+        };
+        self.buckets
+            .get(&hash)
+            .is_some_and(|b| b.iter().any(|v| d.eq_value(v)))
+    }
+
     #[inline]
     pub fn with_capacity(n: usize) -> Self {
         Self {

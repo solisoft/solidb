@@ -91,7 +91,7 @@
      "value": "500"
     }
    ],
-   "result": "{\"bounded\": [\"Ada Morel\", \"Ben Okafor\", \"Chloé Lefèvre\"], \"clamped\": [\"Ada Morel\", \"Ben Okafor\", \"Chloé Lefèvre\"]}",
+   "result": "{\n  \"bounded\": [\"Ada Morel\", \"Ben Okafor\", \"Chloé Lefèvre\"],\n  \"clamped\": [\"Ada Morel\", \"Ben Okafor\", \"Chloé Lefèvre\"]\n}",
    "error": "",
    "volatile": false,
    "not_run": "",

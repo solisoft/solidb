@@ -305,3 +305,46 @@ searches expand a vertex through `EdgeExpander`
 ## Independent cursor pages
 
 The cache generation changes on writes across in-process test databases. The cache-hit pagination test runs against a separate server process so parallel tests cannot invalidate its first request. It checks the second page of both cursors as well as the cache-hit flag.
+
+### SDBQL 3.8 measurement protocol
+
+Run `python3 benchmarks/sdbql_38.py /path/to/before /path/to/after` with
+two local server binaries built with the same profile and features. The script
+starts each on loopback with fresh storage and a random administrator password.
+It alternates which binary runs first across four pairs. Each case warms up once,
+then records nine server-side `executionTimeMs` samples with the result cache
+disabled. The report takes the median of the four per-run medians and checks
+the entire result on every execution. Network and client JSON processing are
+outside the timer. These measurements describe a single client with warm data.
+
+The fixture has 30,000 documents and 50 groups. The typed scan uses linear
+comparison on lists shorter than 16 and a hash table with equality checks
+otherwise. The indexed cases run after creating a persistent index on x.
+Boolean POSITION and CONTAINS_ARRAY are eligible for IN planning when the
+first argument is a known array and the needle is a variable or field.
+POSITION with an index result retains its original evaluation.
+
+The scalar cases rank 50,000 numbers or 5,000 objects with a 512-byte
+payload. TOP_K borrows its input where possible and clones the selected
+values. PERCENTILES partitions around the required order statistics for up
+to eight ranks on 256 or more numbers. Interpolation also selects each
+upper neighbor. Larger rank lists use one sort.
+
+Local run against the pre-change 3.7 development binary, both builds using
+the optimized `ci` profile with Lua enabled. Times are milliseconds. Small
+deltas varied between runs. The script checked equal results in all 12 cases.
+
+| Case | Before | 3.8 development | Speedup |
+|---|---:|---:|---:|
+| `IN 8` | 3.224 | 3.312 | 0.97x |
+| `IN 64` | 13.841 | 3.262 | 4.24x |
+| `IN 512` | 97.609 | 3.315 | 29.44x |
+| `IN 2048` | 376.466 | 3.615 | 104.15x |
+| `group top 10` | 17.778 | 16.207 | 1.10x |
+| `group ranks` | 3.377 | 2.664 | 1.27x |
+| `indexed e.x IN @keys` | 2.860 | 2.758 | 1.04x |
+| `indexed CONTAINS_ARRAY(@keys,e.x)` | 153.891 | 2.981 | 51.62x |
+| `indexed POSITION(@keys,e.x)` | 152.839 | 2.987 | 51.17x |
+| `array ranks` | 1.330 | 0.596 | 2.23x |
+| `top 10 numbers` | 1.801 | 0.458 | 3.93x |
+| `top 10 objects` | 5.436 | 0.157 | 34.67x |

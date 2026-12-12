@@ -1,0 +1,42 @@
+name = "PERCENTILES_IF"
+category = "aggregate"
+signature = "PERCENTILES_IF(value, ranks, condition, method?)"
+summary = "Computes PERCENTILES on rows of a group where the condition is truthy."
+forms = ["aggregate"]
+since = "3.8.0"
+see_also = ["PERCENTILES", "COUNT_IF"]
+description = """Computes PERCENTILES on rows of a group where the condition is truthy. Other aggregates in the same [[collect]] still see all rows. The result follows [[PERCENTILES]], including its behavior on empty input. Supply constant ranks or bind variables."""
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Input expression for each row."
+
+[[params]]
+name = "ranks"
+type = "array"
+desc = "Percentages from 0 to 100 in output order."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Only truthy rows contribute."
+
+[[params]]
+name = "method"
+type = "string"
+optional = true
+desc = "Use rank (default) or interpolation."
+
+[returns]
+type = "array"
+desc = "Computes PERCENTILES on rows of a group where the condition is truthy."
+
+[[examples]]
+title = "Working with five numbers"
+query = "FOR i IN 1..5 COLLECT AGGREGATE result = PERCENTILES_IF(i, [50,100], i < 4) RETURN result"
+result = '''
+[
+  [2.0, 3.0]
+]
+'''

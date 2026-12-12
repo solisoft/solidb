@@ -1007,41 +1007,9 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
         }
         // TOP_K(arr, k, [key path | null], ["desc" | "asc"]); the lambda
         // form `TOP_K(arr, k, x -> key, order?)` is the executor's.
-        "TOP_K" => {
-            if args.len() < 2 || args.len() > 4 {
-                return Err(DbError::ExecutionError(
-                    "TOP_K requires 2-4 arguments: array, k, [key: a path or a lambda], \
-                     [order: \"desc\" (default) or \"asc\"]"
-                        .to_string(),
-                ));
-            }
-            if args[0].is_null() {
-                return Ok(Some(Value::Null));
-            }
-            let arr = array_arg(name, &args[0], "the first")?;
-            let path = match args.get(2) {
-                None | Some(Value::Null) => None,
-                Some(Value::String(p)) => Some(p.as_str()),
-                Some(_) => {
-                    return Err(DbError::ExecutionError(
-                        "TOP_K: the key is an attribute path or a lambda".to_string(),
-                    ))
-                }
-            };
-            let keyed = arr
-                .iter()
-                .map(|item| {
-                    let key = match path {
-                        Some(p) => super::misc::lookup_path(item, p)
-                            .cloned()
-                            .unwrap_or(Value::Null),
-                        None => item.clone(),
-                    };
-                    (key, item.clone())
-                })
-                .collect();
-            Ok(Some(top_k(keyed, &args[1], args.get(3))?))
-        }
+        "TOP_K" if (2..=4).contains(&args.len()) => Ok(Some(top_k_array(&args[0], &args[1..])?)),
+        "TOP_K" => Err(DbError::ExecutionError("TOP_K requires 2-4 arguments: array, k, [key: a path or a lambda], [order: \"desc\" (default) or \"asc\"]".into())),
+        "FILTER_MAP" => Err(DbError::ExecutionError("FILTER_MAP requires two lambdas".into())),
         "PAIRWISE" => {
             check_args(name, args, 1)?;
             if args[0].is_null() {
@@ -1132,14 +1100,40 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
     }
 }
 
-/// One step of `MIN_BY` / `MAX_BY`: replace `best` when `key` orders `want`
-/// relative to it. A null key is skipped, as `MIN`/`MAX` skip nulls, and on a
-/// tie the earlier element is kept.
+/// Keep the keys and rows borrowed until the winners have been selected.
+pub(crate) fn top_k_array(input: &Value, options: &[Value]) -> DbResult<Value> {
+    if input.is_null() {
+        return Ok(Value::Null);
+    }
+    let arr = array_arg("TOP_K", input, "the first")?;
+    let path = match options.get(1) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(p)) => Some(p.as_str()),
+        _ => {
+            return Err(DbError::ExecutionError(
+                "TOP_K: the key is an attribute path or a lambda".into(),
+            ))
+        }
+    };
+    let keyed = arr.iter().map(|item| {
+        let key = match path {
+            None => item,
+            Some(p) => super::misc::lookup_path(item, p).unwrap_or(&Value::Null),
+        };
+        (key, item)
+    });
+    top_k(keyed, &options[0], options.get(2))
+}
+
 /// The `k` items with the largest keys (`order` "desc", the default) or the
 /// smallest ("asc"), best first; of equal keys the earlier item. A
 /// selection then a sort of the `k` (card #1144): O(n + k log k), where
 /// sorting everything is O(n log n).
-pub fn top_k(keyed: Vec<(Value, Value)>, k: &Value, order: Option<&Value>) -> DbResult<Value> {
+pub fn top_k<T: std::borrow::Borrow<Value>>(
+    keyed: impl IntoIterator<Item = (T, T)>,
+    k: &Value,
+    order: Option<&Value>,
+) -> DbResult<Value> {
     let k = as_int(k)
         .filter(|k| *k >= 0)
         .ok_or_else(|| DbError::ExecutionError("TOP_K: k must be an integer >= 0".to_string()))?
@@ -1154,13 +1148,13 @@ pub fn top_k(keyed: Vec<(Value, Value)>, k: &Value, order: Option<&Value>) -> Db
             )))
         }
     };
-    let mut items: Vec<(Value, usize, Value)> = keyed
+    let mut items: Vec<(T, usize, T)> = keyed
         .into_iter()
         .enumerate()
         .map(|(i, (key, item))| (key, i, item))
         .collect();
-    let by = |a: &(Value, usize, Value), b: &(Value, usize, Value)| {
-        let o = compare_values(&a.0, &b.0);
+    let by = |a: &(T, usize, T), b: &(T, usize, T)| {
+        let o = compare_values(a.0.borrow(), b.0.borrow());
         (if desc { o.reverse() } else { o }).then(a.1.cmp(&b.1))
     };
     if k == 0 {
@@ -1172,7 +1166,10 @@ pub fn top_k(keyed: Vec<(Value, Value)>, k: &Value, order: Option<&Value>) -> Db
     }
     items.sort_by(by);
     Ok(Value::Array(
-        items.into_iter().map(|(_, _, item)| item).collect(),
+        items
+            .into_iter()
+            .map(|(_, _, item)| item.borrow().clone())
+            .collect(),
     ))
 }
 

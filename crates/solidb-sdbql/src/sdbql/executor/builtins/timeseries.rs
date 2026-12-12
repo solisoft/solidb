@@ -787,7 +787,7 @@ fn sessionize(args: &[Value]) -> DbResult<Value> {
 }
 
 /// A bucket edge as a document would hold it: `25`, not `25.0`.
-fn edge(f: f64) -> Value {
+pub(crate) fn edge(f: f64) -> Value {
     if f.fract() == 0.0 && f.abs() < 9e15 {
         Value::from(f as i64)
     } else {

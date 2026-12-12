@@ -179,7 +179,12 @@ impl<'a> QueryExecutor<'a> {
     /// [`Self::fold_constants`], failing when a `SORT expr @dir` names a
     /// direction that is missing or neither `"ASC"` nor `"DESC"`.
     pub fn fold_for_plan(&self, query: &mut Query) -> DbResult<usize> {
+        self.fold_plan_details(query).map(|(folded, _)| folded)
+    }
+
+    pub(super) fn fold_plan_details(&self, query: &mut Query) -> DbResult<(usize, usize)> {
         let mut folder = Folder {
+            memberships: 0,
             exec: self,
             empty: super::types::Context::default(),
             folded: 0,
@@ -188,7 +193,7 @@ impl<'a> QueryExecutor<'a> {
         folder.query(query);
         match folder.error {
             Some(e) => Err(e),
-            None => Ok(folder.folded),
+            None => Ok((folder.folded, folder.memberships)),
         }
     }
 
@@ -243,6 +248,9 @@ fn plan_depends_on_binds(query: &Query) -> bool {
                 op: BinaryOperator::And | BinaryOperator::Or,
                 right,
             } => is_row_free(left) || is_row_free(right),
+            Expression::FunctionCall { name, .. } => {
+                matches!(name.as_str(), "POSITION" | "CONTAINS_ARRAY")
+            }
             _ => false,
         })
 }
@@ -263,6 +271,7 @@ struct Folder<'e, 'a> {
     exec: &'e QueryExecutor<'a>,
     empty: super::types::Context,
     folded: usize,
+    memberships: usize,
     /// The first `SORT … @dir` that could not be resolved.
     error: Option<DbError>,
 }
@@ -577,6 +586,38 @@ impl Folder<'_, '_> {
                 let mut all = true;
                 for a in args.iter_mut() {
                     all &= self.expr(a);
+                }
+                // Only a known array can be moved behind the needle: missing
+                // binds, nulls and the index-returning POSITION keep their API.
+                let boolean = matches!(name.as_str(), "POSITION" | "CONTAINS_ARRAY")
+                    && (args.len() == 2
+                        || (name == "POSITION"
+                            && args.len() == 3
+                            && matches!(&args[2], Expression::Literal(Value::Bool(false)))));
+                if !all
+                    && boolean
+                    && match &args[0] {
+                        Expression::BindVariable(k) => {
+                            exec.bind_vars.get(k).is_some_and(Value::is_array)
+                        }
+                        Expression::Literal(Value::Array(_)) => true,
+                        _ => false,
+                    }
+                    && matches!(
+                        args[1],
+                        Expression::FieldAccess(..) | Expression::Variable(_)
+                    )
+                {
+                    let mut operands = std::mem::take(args).into_iter();
+                    let right = Box::new(operands.next().unwrap());
+                    let left = Box::new(operands.next().unwrap());
+                    *e = Expression::BinaryOp {
+                        left,
+                        op: BinaryOperator::In,
+                        right,
+                    };
+                    self.memberships += 1;
+                    return false;
                 }
                 all && is_pure_function(name, args.len())
             }

@@ -184,16 +184,14 @@ impl<'a> QueryExecutor<'a> {
 
     /// `ValueSet` for `x IN @var` when `@var` is a large array: built once per
     /// executor instead of scanning the array for every row (audit P9).
-    fn bind_var_set(&self, name: &str) -> Option<Arc<ValueSet>> {
-        /// Below this, a linear scan is as fast as hashing.
-        const MIN_SET_LEN: usize = 16;
+    pub(super) fn bind_var_set(&self, name: &str) -> Option<Arc<ValueSet>> {
         if let Some(set) = self.caches.in_sets.lock().get(name) {
             return Some(set.clone());
         }
         let Value::Array(items) = self.bind_vars.get(name)? else {
             return None;
         };
-        if items.len() < MIN_SET_LEN {
+        if items.len() < ValueSet::MIN_HASH_LEN {
             return None;
         }
         let set = Arc::new(ValueSet::from_values(items));
@@ -892,6 +890,29 @@ impl<'a> QueryExecutor<'a> {
         };
 
         match name {
+            "FILTER_MAP" => {
+                if lambdas.len() != 2
+                    || !extra.is_empty()
+                    || original_args.len() != 3
+                    || !matches!(original_args[1], Expression::Lambda { .. })
+                    || !matches!(original_args[2], Expression::Lambda { .. })
+                {
+                    return Err(DbError::ExecutionError(
+                        "FILTER_MAP requires an array, a predicate and a mapper".into(),
+                    ));
+                }
+                let (map_params, map_body) = lambdas[1];
+                let mut pred = LambdaScope::new(params, body, ctx);
+                let mut map = LambdaScope::new(map_params, map_body, ctx);
+                let mut out = Vec::new();
+                for item in arr {
+                    let (keep, item) = pred.eval_keep(self, body, item)?;
+                    if to_bool(&keep) {
+                        out.push(map.eval(self, map_body, item)?);
+                    }
+                }
+                Ok(Value::Array(out))
+            }
             "FILTER" => {
                 let mut scope = LambdaScope::new(params, body, ctx);
                 let mut out = Vec::with_capacity(arr.len());

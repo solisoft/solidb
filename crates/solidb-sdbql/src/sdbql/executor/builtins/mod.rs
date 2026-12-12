@@ -429,6 +429,7 @@ const ARRAY: &[&str] = &[
     "CONTAINS_ALL",
     // Lambda functions (`expression.rs`); here for the error that says so
     // when one is called without its lambda.
+    "FILTER_MAP",
     "TAKE_WHILE",
     "DROP_WHILE",
     "FIND_INDEX",

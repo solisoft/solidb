@@ -124,3 +124,62 @@ fn the_filter_still_fails_the_query_as_before() {
         run(&engine, whole, &json!({})).unwrap()[0]
     );
 }
+
+#[test]
+fn membership_preserves_values_and_position_mode() {
+    let (engine, _tmp) = engine();
+    let keys = json!({"keys":[0,1,1,2.0,4,8,16,32,64,128,256,512,1024,2048,4096,9007199254740993_u64,null]});
+    let reference = run(
+        &engine,
+        "FOR d IN items FILTER (d.n+0) IN @keys SORT d.n RETURN d.n",
+        &keys,
+    )
+    .unwrap();
+    for cond in [
+        "d.n IN @keys",
+        "POSITION(@keys,d.n,false)",
+        "CONTAINS_ARRAY(@keys,d.n)",
+    ] {
+        let q = format!("FOR d IN items FILTER {cond} SORT d.n RETURN d.n");
+        assert_eq!(run(&engine, &q, &keys).unwrap(), reference);
+        assert!(run(&engine, &q, &json!({"keys":[]})).unwrap().is_empty());
+    }
+    assert_eq!(
+        run(
+            &engine,
+            "FOR d IN items FILTER d.n NOT IN @keys RETURN d.n",
+            &keys
+        )
+        .unwrap()
+        .len(),
+        DOCS - reference.len()
+    );
+    assert_eq!(
+        run(
+            &engine,
+            "FOR i IN [1,2,3] RETURN POSITION(@keys,i,true)",
+            &keys
+        )
+        .unwrap(),
+        vec![json!(1), json!(3), json!(-1)]
+    );
+}
+
+#[test]
+fn grouped_statistics_and_filter_map() {
+    let (engine, _tmp) = engine();
+    let query = |s| run(&engine, s, &json!({})).unwrap();
+    assert_eq!(
+        query("RETURN FILTER_MAP([1,2,3], x -> x > 1, y -> y * 2)"),
+        vec![json!([4, 6])]
+    );
+    assert_eq!(query("FOR i IN 1..5 COLLECT AGGREGATE t=TOP_K_BY(i,i%2,2), h=HISTOGRAM(i,[1,3,5]) RETURN [t,h]"),vec![json!([[1,3],[{"min":1,"max":3,"count":2},{"min":3,"max":5,"count":3}]])]);
+    assert!(run(
+        &engine,
+        "FOR i IN 1..5 COLLECT AGGREGATE h=HISTOGRAM(i,[1,1]) RETURN h",
+        &json!({})
+    )
+    .is_err());
+    assert_eq!(query("FOR i IN 1..500 COLLECT AGGREGATE a=PERCENTILE_IF(i,50,i<=300),b=PERCENTILES_IF(i,[100,50,0,50],i<=300),c=APPROX_COUNT_DISTINCT_IF(i,i<=300),d=APPROX_PERCENTILES_IF(i,[50,100],i<=300) RETURN [a,b,c,d]"),
+    query("FOR i IN 1..300 COLLECT AGGREGATE a=PERCENTILE(i,50),b=PERCENTILES(i,[100,50,0,50]),c=APPROX_COUNT_DISTINCT(i),d=APPROX_PERCENTILES(i,[50,100]) RETURN [a,b,c,d]"));
+}

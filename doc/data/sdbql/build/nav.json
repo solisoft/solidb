@@ -1,5 +1,5 @@
 {
- "functions": 515,
+ "functions": 521,
  "categories": [
   {
    "slug": "string",
@@ -61,7 +61,7 @@
    "slug": "lambda",
    "title": "Functions that take a function",
    "icon": "fa-arrow-right-arrow-left",
-   "count": 28,
+   "count": 29,
    "href": "/docs/sdbql/functions/lambda"
   },
   {
@@ -152,7 +152,7 @@
    "slug": "aggregate",
    "title": "COLLECT aggregates",
    "icon": "fa-layer-group",
-   "count": 17,
+   "count": 22,
    "href": "/docs/sdbql/functions/aggregate"
   },
   {

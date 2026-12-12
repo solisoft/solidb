@@ -1,0 +1,29 @@
+name = "APPROX_COUNT_DISTINCT_IF"
+category = "aggregate"
+signature = "APPROX_COUNT_DISTINCT_IF(value, condition)"
+summary = "Computes APPROX_COUNT_DISTINCT on rows of a group where the condition is truthy."
+forms = ["aggregate"]
+since = "3.8.0"
+see_also = ["APPROX_COUNT_DISTINCT", "COUNT_IF"]
+description = """Computes APPROX_COUNT_DISTINCT on rows of a group where the condition is truthy. Other aggregates in the same [[collect]] still see all rows. The result follows [[APPROX_COUNT_DISTINCT]], including its behavior on empty input."""
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Input expression for each row."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Only truthy rows contribute."
+
+[returns]
+type = "number | null"
+desc = "Computes APPROX_COUNT_DISTINCT on rows of a group where the condition is truthy."
+
+[[examples]]
+title = "Working with five numbers"
+query = "FOR i IN 1..5 COLLECT AGGREGATE result = APPROX_COUNT_DISTINCT_IF(i, i < 4) RETURN result"
+result = '''
+[3.0]
+'''

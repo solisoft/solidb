@@ -1,6 +1,6 @@
 {
- "functions": 515,
- "names": 591,
+ "functions": 521,
+ "names": 597,
  "categories": [
   {
    "slug": "string",
@@ -1914,7 +1914,8 @@
      "summary_html": "Counts how many numbers of an array fall in each of a series of buckets.",
      "aliases": [],
      "forms": [
-      "function"
+      "function",
+      "aggregate"
      ]
     },
     {
@@ -2012,8 +2013,8 @@
      "name": "PERCENTILES",
      "href": "/docs/sdbql/functions/percentiles",
      "signature": "PERCENTILES(values, ranks, method?)",
-     "summary": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort.",
-     "summary_html": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort.",
+     "summary": "Returns several percentiles of the numbers of an array or of a group, as an array.",
+     "summary_html": "Returns several percentiles of the numbers of an array or of a group, as an array.",
      "aliases": [],
      "forms": [
       "function",
@@ -3344,7 +3345,7 @@
    "summary_html": "Map, filter, fold and test the members of an array with an inline function.",
    "icon": "fa-arrow-right-arrow-left",
    "href": "/docs/sdbql/functions/lambda",
-   "count": 28,
+   "count": 29,
    "functions": [
     {
      "name": "ALL",
@@ -3452,6 +3453,17 @@
      "signature": "FILTER_KEYS(object, predicate)",
      "summary": "Returns a copy of an object with only the entries for which a function answers true.",
      "summary_html": "Returns a copy of an object with only the entries for which a function answers true.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "FILTER_MAP",
+     "href": "/docs/sdbql/functions/filter_map",
+     "signature": "FILTER_MAP(array, predicate, mapper)",
+     "summary": "Filters an array and maps the retained elements in input order.",
+     "summary_html": "Filters an array and maps the retained elements in input order.",
      "aliases": [],
      "forms": [
       "function"
@@ -5779,7 +5791,7 @@
    "summary_html": "Functions that fold the rows of a group in COLLECT … AGGREGATE.",
    "icon": "fa-layer-group",
    "href": "/docs/sdbql/functions/aggregate",
-   "count": 17,
+   "count": 22,
    "functions": [
     {
      "name": "ANY_VALUE",
@@ -5787,6 +5799,28 @@
      "signature": "ANY_VALUE(expr)",
      "summary": "Returns the first value of a group that is not null.",
      "summary_html": "Returns the first value of a group that is not null.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "APPROX_COUNT_DISTINCT_IF",
+     "href": "/docs/sdbql/functions/approx_count_distinct_if",
+     "signature": "APPROX_COUNT_DISTINCT_IF(value, condition)",
+     "summary": "Computes APPROX_COUNT_DISTINCT on rows of a group where the condition is truthy.",
+     "summary_html": "Computes APPROX_COUNT_DISTINCT on rows of a group where the condition is truthy.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "APPROX_PERCENTILES_IF",
+     "href": "/docs/sdbql/functions/approx_percentiles_if",
+     "signature": "APPROX_PERCENTILES_IF(value, ranks, condition)",
+     "summary": "Computes APPROX_PERCENTILES on rows of a group where the condition is truthy.",
+     "summary_html": "Computes APPROX_PERCENTILES on rows of a group where the condition is truthy.",
      "aliases": [],
      "forms": [
       "aggregate"
@@ -5953,6 +5987,28 @@
      ]
     },
     {
+     "name": "PERCENTILES_IF",
+     "href": "/docs/sdbql/functions/percentiles_if",
+     "signature": "PERCENTILES_IF(value, ranks, condition, method?)",
+     "summary": "Computes PERCENTILES on rows of a group where the condition is truthy.",
+     "summary_html": "Computes PERCENTILES on rows of a group where the condition is truthy.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "PERCENTILE_IF",
+     "href": "/docs/sdbql/functions/percentile_if",
+     "signature": "PERCENTILE_IF(value, rank, condition, method?)",
+     "summary": "Computes PERCENTILE on rows of a group where the condition is truthy.",
+     "summary_html": "Computes PERCENTILE on rows of a group where the condition is truthy.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
      "name": "STRING_AGG",
      "href": "/docs/sdbql/functions/string_agg",
      "signature": "STRING_AGG(expr, separator?, distinct? ORDER BY key? DESC?, … LIMIT n?)",
@@ -5971,6 +6027,17 @@
      "signature": "SUM_IF(value, condition)",
      "summary": "Adds up value over the rows of a group where a condition is truthy.",
      "summary_html": "Adds up <code>value</code> over the rows of a group where a condition is truthy.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "TOP_K_BY",
+     "href": "/docs/sdbql/functions/top_k_by",
+     "signature": "TOP_K_BY(value, key, k)",
+     "summary": "Returns up to k values per group in descending key order.",
+     "summary_html": "Returns up to k values per group in descending key order.",
      "aliases": [],
      "forms": [
       "aggregate"
@@ -6120,8 +6187,10 @@
   "append": "append",
   "apply": "apply",
   "approx_count_distinct": "approx_count_distinct",
+  "approx_count_distinct_if": "approx_count_distinct_if",
   "approx_percentile": "approx_percentile",
   "approx_percentiles": "approx_percentiles",
+  "approx_percentiles_if": "approx_percentiles_if",
   "approx_top_k": "approx_top_k",
   "argon2_hash": "argon2_hash",
   "argon2_verify": "argon2_verify",
@@ -6300,6 +6369,7 @@
   "fill": "fill",
   "filter": "filter",
   "filter_keys": "filter_keys",
+  "filter_map": "filter_map",
   "find": "find_first",
   "find_first": "find_first",
   "find_index": "find_index",
@@ -6510,6 +6580,8 @@
   "pct_change": "pct_change",
   "percentile": "percentile",
   "percentiles": "percentiles",
+  "percentiles_if": "percentiles_if",
+  "percentile_if": "percentile_if",
   "percent_rank": "percent_rank",
   "phone_country": "phone_country",
   "phrase": "phrase",
@@ -6634,6 +6706,7 @@
   "tokens": "tokens",
   "tolower": "lower",
   "top_k": "top_k",
+  "top_k_by": "top_k_by",
   "toupper": "upper",
   "to_array": "to_array",
   "to_base64": "base64_encode",

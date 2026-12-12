@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### SDBQL 3.8.0 (in development)
+
+- Large constant and bound lists use hashed membership on typed scans. Eligible boolean POSITION and CONTAINS_ARRAY calls use IN and expose the rewrite in EXPLAIN.
+- TOP_K copies only winners from borrowed arrays. Ordered ARRAY_AGG with LIMIT trims candidates by selection. PERCENTILES selects sparse ranks together.
+- New functions and aggregate forms include [FILTER_MAP](https://solidb.solisoft.net/docs/sdbql/functions/filter_map), [TOP_K_BY](https://solidb.solisoft.net/docs/sdbql/functions/top_k_by), [PERCENTILE_IF](https://solidb.solisoft.net/docs/sdbql/functions/percentile_if), [PERCENTILES_IF](https://solidb.solisoft.net/docs/sdbql/functions/percentiles_if), [APPROX_PERCENTILES_IF](https://solidb.solisoft.net/docs/sdbql/functions/approx_percentiles_if), [APPROX_COUNT_DISTINCT_IF](https://solidb.solisoft.net/docs/sdbql/functions/approx_count_distinct_if), [HISTOGRAM](https://solidb.solisoft.net/docs/sdbql/functions/histogram).
+
 ### Release security
 
 - **[Workflow permissions.](https://solidb.solisoft.net/docs/security#workflow-permissions)** CI requests read access to repository contents by default. Only release creation, binary upload and publication request write access to contents.

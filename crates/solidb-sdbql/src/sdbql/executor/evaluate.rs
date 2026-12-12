@@ -108,6 +108,16 @@ impl<'a> QueryExecutor<'a> {
             return self.evaluate_hof_with_lambda(name, evaluated_args, args, ctx);
         }
 
+        if name == "TOP_K" && (2..=4).contains(&args.len()) {
+            if let Some(input) = self.resolve_ref(&args[0], ctx) {
+                let options = args[1..]
+                    .iter()
+                    .map(|a| self.evaluate_expr_with_context(a, ctx))
+                    .collect::<DbResult<Vec<_>>>()?;
+                return super::builtins::array::top_k_array(input, &options);
+            }
+        }
+
         // Lazy forms: evaluate only the arguments the result depends on, so
         // `IF(c, DOCUMENT(...), null)` does not read when `c` is false.
         match name {

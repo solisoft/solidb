@@ -1,0 +1,90 @@
+{
+ "name": "PERCENTILE_IF",
+ "slug": "percentile_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.8.0",
+ "summary": "Computes PERCENTILE on rows of a group where the condition is truthy.",
+ "summary_html": "Computes PERCENTILE on rows of a group where the condition is truthy.",
+ "signatures": [
+  {
+   "text": "PERCENTILE_IF(value, rank, condition, method?)",
+   "html": "<span class=\"sg-fn\">PERCENTILE_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"rank\">rank</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"method\">method</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Input expression for each row."
+  },
+  {
+   "name": "rank",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Percentage from 0 to 100."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Only truthy rows contribute."
+  },
+  {
+   "name": "method",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "Use rank (default) or interpolation."
+  }
+ ],
+ "returns": {
+  "type": "number | null",
+  "desc_html": "Computes PERCENTILE on rows of a group where the condition is truthy."
+ },
+ "description_html": "<p>Computes PERCENTILE on rows of a group where the condition is truthy. Other aggregates in the same <a href=\"/docs/sdbql/collect\">COLLECT</a> still see all rows. The result follows <a class=\"ref\" href=\"/docs/sdbql/functions/percentile\"><code>PERCENTILE</code></a>, including its behavior on empty input. Supply constant ranks or bind variables.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Working with five numbers",
+   "text_html": "",
+   "query": "FOR i IN 1..5 COLLECT AGGREGATE result = PERCENTILE_IF(i, 50, i < 4) RETURN result",
+   "bind": [],
+   "result": "[2.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PERCENTILE",
+   "href": "/docs/sdbql/functions/percentile",
+   "summary": "Returns the value that p percent of the numbers of an array or of a group do not exceed.",
+   "summary_html": "Returns the value that <code>p</code> percent of the numbers of an array or of a group do not exceed."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  }
+ ],
+ "prev": {
+  "name": "PERCENTILES_IF",
+  "href": "/docs/sdbql/functions/percentiles_if"
+ },
+ "next": {
+  "name": "STRING_AGG",
+  "href": "/docs/sdbql/functions/string_agg"
+ }
+}

@@ -107,5 +107,8 @@
   "name": "STRING_AGG",
   "href": "/docs/sdbql/functions/string_agg"
  },
- "next": null
+ "next": {
+  "name": "TOP_K_BY",
+  "href": "/docs/sdbql/functions/top_k_by"
+ }
 }

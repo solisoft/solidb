@@ -113,14 +113,14 @@ the wrong type, and with an empty group.
 
 | To compute | Functions |
 |---|---|
-| A count | [[COUNT]], [[COUNT_IF]], [[COUNT_DISTINCT]], [[COUNT_DISTINCT_IF]], [[APPROX_COUNT_DISTINCT]] |
+| A count | [[COUNT]], [[COUNT_IF]], [[COUNT_DISTINCT]], [[COUNT_DISTINCT_IF]], [[APPROX_COUNT_DISTINCT]], [[APPROX_COUNT_DISTINCT_IF]] |
 | A total, a mean | [[SUM]], [[SUM_IF]], [[AVG]], [[AVG_IF]] |
 | An extreme | [[MIN]], [[MAX]], [[MIN_IF]], [[MAX_IF]] |
 | The value of the row that holds an extreme | [[ARG_MIN]], [[ARG_MAX]] |
 | One value of the group | [[FIRST]], [[LAST]], [[ANY_VALUE]] |
-| The values, as an array | [[ARRAY_AGG]], [[UNIQUE]], [[SORTED_UNIQUE]] |
+| The values, as an array | [[ARRAY_AGG]], [[UNIQUE]], [[SORTED_UNIQUE]], [[TOP_K_BY]], [[HISTOGRAM]] |
 | The values, as text or as an object | [[STRING_AGG]], [[OBJECT_AGG]] |
-| A median, a percentile | [[MEDIAN]], [[PERCENTILE]], [[PERCENTILES]], [[APPROX_PERCENTILE]], [[APPROX_PERCENTILES]] |
+| A median, a percentile | [[MEDIAN]], [[PERCENTILE]], [[PERCENTILES]], [[APPROX_PERCENTILE]], [[APPROX_PERCENTILES]], [[PERCENTILE_IF]], [[PERCENTILES_IF]], [[APPROX_PERCENTILES_IF]] |
 | A spread | [[VARIANCE]], [[VARIANCE_SAMPLE]], [[STDDEV]], [[STDDEV_SAMPLE]] |
 | A truth | [[BOOL_AND]], [[BOOL_OR]] |
 | A bitwise fold | [[BIT_AND]], [[BIT_OR]], [[BIT_XOR]] |

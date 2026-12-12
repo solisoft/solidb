@@ -118,8 +118,8 @@
   {
    "name": "PERCENTILES",
    "href": "/docs/sdbql/functions/percentiles",
-   "summary": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort.",
-   "summary_html": "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort."
+   "summary": "Returns several percentiles of the numbers of an array or of a group, as an array.",
+   "summary_html": "Returns several percentiles of the numbers of an array or of a group, as an array."
   },
   {
    "name": "MEDIAN",

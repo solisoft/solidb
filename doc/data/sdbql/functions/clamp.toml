@@ -87,7 +87,10 @@ LET bounded = (FOR c IN customers SORT c.name LIMIT GREATEST(1, LEAST(@per_page,
 RETURN { clamped, bounded }
 '''
 result = '''
-{"bounded": ["Ada Morel", "Ben Okafor", "Chloé Lefèvre"], "clamped": ["Ada Morel", "Ben Okafor", "Chloé Lefèvre"]}
+{
+  "bounded": ["Ada Morel", "Ben Okafor", "Chloé Lefèvre"],
+  "clamped": ["Ada Morel", "Ben Okafor", "Chloé Lefèvre"]
+}
 '''
 
 [[examples]]

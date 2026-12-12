@@ -99,7 +99,7 @@
  ],
  "prev": null,
  "next": {
-  "name": "ARG_MAX",
-  "href": "/docs/sdbql/functions/arg_max"
+  "name": "APPROX_COUNT_DISTINCT_IF",
+  "href": "/docs/sdbql/functions/approx_count_distinct_if"
  }
 }

@@ -1,0 +1,36 @@
+name = "TOP_K_BY"
+category = "aggregate"
+signature = "TOP_K_BY(value, key, k)"
+summary = "Returns up to k values per group in descending key order."
+forms = ["aggregate"]
+since = "3.8.0"
+see_also = ["ARRAY_AGG", "TOP_K"]
+description = """Returns up to k values per group in descending key order. Ties keep input order. Equivalent to ARRAY_AGG(value ORDER BY key DESC LIMIT k) in [[collect]]. The accumulator periodically discards candidates outside the top k."""
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Expression to return."
+
+[[params]]
+name = "key"
+type = "any"
+desc = "Expression to rank by."
+
+[[params]]
+name = "k"
+type = "number"
+desc = "Positive integer literal."
+
+[returns]
+type = "array"
+desc = "Returns up to k values per group in descending key order."
+
+[[examples]]
+title = "Working with five numbers"
+query = "FOR i IN 1..5 COLLECT AGGREGATE result = TOP_K_BY(i, i % 2, 2) RETURN result"
+result = '''
+[
+  [1, 3]
+]
+'''

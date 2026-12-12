@@ -32,7 +32,7 @@ use std::cmp::Ordering;
 use serde_json::Value;
 
 use super::super::datum::{Datum, NULL};
-use super::super::QueryExecutor;
+use super::super::{QueryExecutor, ValueSet};
 use crate::sdbql::ast::{BinaryOperator, BodyClause, CollectClause, Expression, UnaryOperator};
 use crate::storage::serializer::StoredDocRef;
 
@@ -72,6 +72,11 @@ enum Pred {
         swapped: bool,
     },
     /// `field IN constant` (negated for NOT IN), membership as `IN` reads it.
+    HashedIn {
+        slot: usize,
+        set: std::sync::Arc<ValueSet>,
+        negated: bool,
+    },
     In {
         slot: usize,
         set: Value,
@@ -113,6 +118,7 @@ impl Pred {
                     }
                 }
             }
+            Pred::HashedIn { slot, set, negated } => set.contains_datum(&slots[*slot]) != *negated,
             Pred::In { slot, set, negated } => {
                 let d = &slots[*slot];
                 let found = match set {
@@ -243,11 +249,25 @@ impl Compiler<'_, '_> {
                         ))
                     }
                     BinaryOperator::In | BinaryOperator::NotIn => {
-                        return Some(Pred::In {
-                            slot: self.slot(left)?,
-                            set: self.constant(right)?,
-                            negated: matches!(op, BinaryOperator::NotIn),
-                        })
+                        let slot = self.slot(left)?;
+                        let negated = matches!(op, BinaryOperator::NotIn);
+                        let hashed = match right.as_ref() {
+                            Expression::BindVariable(name) => self.ex.bind_var_set(name),
+                            Expression::Literal(Value::Array(a))
+                                if a.len() >= ValueSet::MIN_HASH_LEN =>
+                            {
+                                Some(std::sync::Arc::new(ValueSet::from_values(a)))
+                            }
+                            _ => None,
+                        };
+                        return Some(match hashed {
+                            Some(set) => Pred::HashedIn { slot, set, negated },
+                            None => Pred::In {
+                                slot,
+                                set: self.constant(right)?,
+                                negated,
+                            },
+                        });
                     }
                     BinaryOperator::Equal => CmpOp::Eq,
                     BinaryOperator::NotEqual => CmpOp::Ne,
@@ -313,7 +333,9 @@ impl TypedPlan {
         }
         let mut args = Vec::with_capacity(collect.aggregates.len());
         for agg in &collect.aggregates {
-            super::super::aggregation::AggKind::resolve(&agg.function, agg.argument.is_some())?;
+            if agg.function != "HISTOGRAM" {
+                super::super::aggregation::AggKind::resolve(&agg.function, agg.argument.is_some())?;
+            }
             args.push(match &agg.argument {
                 Some(expr) => Some(c.slot(expr)?),
                 None => None,

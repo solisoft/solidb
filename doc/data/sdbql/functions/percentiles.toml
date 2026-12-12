@@ -1,7 +1,7 @@
 name = "PERCENTILES"
 category = "statistics"
 signature = "PERCENTILES(values, ranks, method?)"
-summary = "Returns several percentiles of the numbers of an array or of a group, as an array, from one sort."
+summary = "Returns several percentiles of the numbers of an array or of a group, as an array."
 forms = ["function", "aggregate"]
 since = "3.3.0"
 see_also = ["PERCENTILE", "MEDIAN", "APPROX_PERCENTILES", "HISTOGRAM"]
@@ -9,7 +9,7 @@ see_also = ["PERCENTILE", "MEDIAN", "APPROX_PERCENTILES", "HISTOGRAM"]
 description = '''
 Returns one value per rank in `ranks`, in the order the ranks are written: `PERCENTILES(times, [50, 95, 99])` is `[p50, p95, p99]`. Each value is what [[PERCENTILE]] returns for that rank and that `method`, as a float.
 
-The numbers are sorted once for all the ranks. Calling `PERCENTILE` three times gives the same three values and reads the array three times.
+For up to eight ranks on at least 256 numbers, the engine partitions the array around the requested positions. Other inputs use a single sort. Calling `PERCENTILE` three times gives the same three values and reads the array three times.
 
 `PERCENTILES` comes in two forms:
 

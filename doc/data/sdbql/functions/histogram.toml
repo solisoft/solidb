@@ -2,6 +2,7 @@ name = "HISTOGRAM"
 category = "statistics"
 signatures = ["HISTOGRAM(values, buckets, low?, high?)", "HISTOGRAM(values, edges)"]
 summary = "Counts how many numbers of an array fall in each of a series of buckets."
+forms = ["function", "aggregate"]
 since = "3.3.0"
 see_also = ["WIDTH_BUCKET", "PERCENTILES", "COUNT_BY", "APPROX_TOP_K"]
 
@@ -24,7 +25,7 @@ notes = '''
 - With a count and no range, an empty array gives `[]`, and values that are all equal give one bucket whose `min` and `max` are that value.
 - `low` above `high` fails with `HISTOGRAM: low must not be above high`. A `null` bound is taken from the values.
 - A bound that is a whole number is written as an integer (`10`, not `10.0`). Any other bound is a float with all its digits, such as `1.1666666666666665`.
-- It is a function only, not a `COLLECT` aggregate. To build one histogram per group, gather the values with `ARRAY_AGG` and pass the array.
+- Since 3.8, use `COLLECT AGGREGATE h = HISTOGRAM(value, edges)` with 2 to 1025 strictly increasing numeric edges. The aggregate counts rows per bucket without storing the input array. Use a constant array or a bind variable. The final bucket includes its upper edge.
 - To find the bucket of a single value, row by row, use [[WIDTH_BUCKET]].
 '''
 
@@ -117,3 +118,12 @@ query = '''
 RETURN HISTOGRAM([1, 2, 3], [10, 5])
 '''
 error = "Query execution error: HISTOGRAM: edges must be at least 2 increasing numbers"
+
+[[examples]]
+title = "Count rows without building an array"
+query = "FOR i IN 1..5 COLLECT AGGREGATE h = HISTOGRAM(i,[1,3,5]) RETURN h"
+result = '''
+[
+  [{"count": 2, "max": 3, "min": 1}, {"count": 3, "max": 5, "min": 3}]
+]
+'''

@@ -1,0 +1,80 @@
+{
+ "name": "TOP_K_BY",
+ "slug": "top_k_by",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.8.0",
+ "summary": "Returns up to k values per group in descending key order.",
+ "summary_html": "Returns up to k values per group in descending key order.",
+ "signatures": [
+  {
+   "text": "TOP_K_BY(value, key, k)",
+   "html": "<span class=\"sg-fn\">TOP_K_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"k\">k</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Expression to return."
+  },
+  {
+   "name": "key",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Expression to rank by."
+  },
+  {
+   "name": "k",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Positive integer literal."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Returns up to k values per group in descending key order."
+ },
+ "description_html": "<p>Returns up to k values per group in descending key order. Ties keep input order. Equivalent to ARRAY_AGG(value ORDER BY key DESC LIMIT k) in <a href=\"/docs/sdbql/collect\">COLLECT</a>. The accumulator periodically discards candidates outside the top k.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Working with five numbers",
+   "text_html": "",
+   "query": "FOR i IN 1..5 COLLECT AGGREGATE result = TOP_K_BY(i, i % 2, 2) RETURN result",
+   "bind": [],
+   "result": "[\n  [1, 3]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ARRAY_AGG",
+   "href": "/docs/sdbql/functions/array_agg",
+   "summary": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY.",
+   "summary_html": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY."
+  },
+  {
+   "name": "TOP_K",
+   "href": "/docs/sdbql/functions/top_k",
+   "summary": "Returns the k largest items of an array, or the k smallest, in order.",
+   "summary_html": "Returns the <code>k</code> largest items of an array, or the <code>k</code> smallest, in order."
+  }
+ ],
+ "prev": {
+  "name": "SUM_IF",
+  "href": "/docs/sdbql/functions/sum_if"
+ },
+ "next": null
+}

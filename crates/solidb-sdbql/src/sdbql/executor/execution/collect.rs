@@ -231,7 +231,7 @@ impl<'c> CollectFold<'c> {
         ordinal: u64,
     ) -> DbResult<()> {
         debug_assert!(self.collect.into_var.is_none());
-        self.fold_datums(key, args, ordinal)?;
+        self.fold_datums(ex, key, args, ordinal)?;
         self.tick(ex)
     }
 
@@ -252,7 +252,7 @@ impl<'c> CollectFold<'c> {
             return Ok(());
         }
         let ordinal = self.next_ordinal();
-        let gi = self.fold_datums(key, std::iter::empty(), ordinal)?;
+        let gi = self.fold_datums(ex, key, std::iter::empty(), ordinal)?;
         let group = &mut self.groups[gi];
         group.count += rows as i64 - 1;
         for (i, (acc, values)) in group.aggregates.iter_mut().zip(args).enumerate() {
@@ -330,7 +330,7 @@ impl<'c> CollectFold<'c> {
         }
 
         let ordinal = self.next_ordinal();
-        let gi = self.fold_datums(&key, args.drain(..), ordinal)?;
+        let gi = self.fold_datums(ex, &key, args.drain(..), ordinal)?;
         self.key_buf = relifetime(key);
         self.arg_buf = relifetime(args);
         Ok(gi)
@@ -340,6 +340,7 @@ impl<'c> CollectFold<'c> {
     #[inline]
     fn fold_datums<'r>(
         &mut self,
+        ex: &QueryExecutor<'_>,
         key: &[Datum<'r>],
         args: impl Iterator<Item = Option<Datum<'r>>>,
         ordinal: u64,
@@ -356,7 +357,13 @@ impl<'c> CollectFold<'c> {
             None => {
                 bucket.push(groups.len());
                 let key = key.iter().map(|d| d.clone().into_value()).collect();
-                groups.push(new_group(self.collect, key, ordinal)?);
+                let group = new_group(ex, self.collect, key, ordinal)?;
+                for acc in &group.aggregates {
+                    if let AggregateAccumulator::Histogram { edges, counts } = acc {
+                        self.numbers += edges.len() + counts.len();
+                    }
+                }
+                groups.push(group);
                 groups.len() - 1
             }
         };
@@ -441,8 +448,9 @@ impl<'c> CollectFold<'c> {
     pub(super) fn mergeable(collect: &CollectClause) -> bool {
         collect.into_var.is_none()
             && collect.aggregates.iter().all(|a| {
-                AggKind::resolve(&a.function, a.argument.is_some())
-                    .is_some_and(AggregateAccumulator::mergeable)
+                a.function == "HISTOGRAM"
+                    || AggKind::resolve(&a.function, a.argument.is_some())
+                        .is_some_and(AggregateAccumulator::mergeable)
             })
     }
 
@@ -493,7 +501,7 @@ impl<'c> CollectFold<'c> {
         // are their empty values, not an empty result. ROLLUP and CUBE of
         // no rows yield their grand total alone (`expand_grouping`).
         if collect.group_vars.is_empty() && self.groups.is_empty() {
-            self.groups.push(new_group(collect, Vec::new(), 0)?);
+            self.groups.push(new_group(ex, collect, Vec::new(), 0)?);
         }
 
         // Detail groups (mask 0) first, then each rolled mask, and within a
@@ -624,7 +632,7 @@ impl<'c> CollectFold<'c> {
         // an empty input is still one row: the grand total, every variable
         // rolled up, with a count of 0 and the empty value of each aggregate.
         if self.groups.is_empty() {
-            let mut total = new_group(self.collect, vec![Value::Null; n], 0)?;
+            let mut total = new_group(ex, self.collect, vec![Value::Null; n], 0)?;
             total.mask = ((1u64 << n) - 1) as u32;
             self.groups.push(total);
             return Ok(());
@@ -720,11 +728,16 @@ fn eval_cow<'v>(
     })
 }
 
-fn new_group(collect: &CollectClause, key: Vec<Value>, first: u64) -> DbResult<Group> {
+fn new_group(
+    ex: &QueryExecutor<'_>,
+    collect: &CollectClause,
+    key: Vec<Value>,
+    first: u64,
+) -> DbResult<Group> {
     let aggregates = collect
         .aggregates
         .iter()
-        .map(AggregateAccumulator::for_expr)
+        .map(|a| AggregateAccumulator::for_expr(a, ex))
         .collect::<DbResult<Vec<_>>>()?;
     Ok(Group {
         key,

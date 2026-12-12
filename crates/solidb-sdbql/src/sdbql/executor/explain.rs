@@ -497,7 +497,7 @@ impl<'a> QueryExecutor<'a> {
 
         // Plan what execution runs: the constant-folded tree.
         let mut folded_query = query.clone();
-        let folded = self.fold_for_plan(&mut folded_query)?;
+        let (folded, memberships) = self.fold_plan_details(&mut folded_query)?;
         let query = &folded_query;
         // Reuse as execution does, so the plan and its timings are the work
         // the query actually does. A subquery's plan keeps the caches of the
@@ -506,6 +506,11 @@ impl<'a> QueryExecutor<'a> {
             self.reset_query_caches();
             self.caches
                 .enable_reuse(self.reuse_within_query && !query.has_mutations());
+        }
+        if memberships > 0 {
+            warnings.push(format!(
+                "optimizer: rewrote {memberships} boolean array membership test(s) to IN"
+            ));
         }
         if folded > 0 {
             warnings.push(format!(

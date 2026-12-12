@@ -893,6 +893,42 @@ impl Parser {
                     Some(self.with_in_allowed(|p| p.parse_expression())?)
                 };
 
+                // Lower TOP_K_BY(value, key, k) to the bounded ordered
+                // aggregate, retaining its input-order tie breaking.
+                if func == "TOP_K_BY" {
+                    let value = arg.ok_or_else(|| {
+                        DbError::ParseError("TOP_K_BY needs a value, a key and k".into())
+                    })?;
+                    self.expect(Token::Comma)?;
+                    let key = self.with_in_allowed(|p| p.parse_expression())?;
+                    self.expect(Token::Comma)?;
+                    let limit = match self.current_token() {
+                        Token::Integer(k) if *k > 0 => *k as u64,
+                        _ => {
+                            return Err(DbError::ParseError(
+                                "TOP_K_BY requires a positive integer limit".into(),
+                            ))
+                        }
+                    };
+                    self.advance();
+                    self.expect(Token::RightParen)?;
+                    aggregates.push(AggregateExpr {
+                        variable: var,
+                        function: "ARRAY_AGG".into(),
+                        argument: Some(Expression::Array(vec![
+                            value,
+                            Expression::Array(vec![key]),
+                        ])),
+                        options: Vec::new(),
+                        order: vec![true],
+                        limit: Some(limit),
+                    });
+                    if matches!(self.current_token(), Token::Comma) {
+                        self.advance();
+                        continue;
+                    }
+                    break;
+                }
                 // Two arguments read on every row (`ARG_MAX(v, by)`,
                 // `SUM_IF(x, cond)`): folded as the array of the two, which
                 // every path evaluates as any other argument.
@@ -919,9 +955,38 @@ impl Parser {
                 // What some functions take after their argument: a number,
                 // a string or a bind variable, the same for every row.
                 let mut options = Vec::new();
+                let arg = if matches!(
+                    func.as_str(),
+                    "PERCENTILE_IF" | "PERCENTILES_IF" | "APPROX_PERCENTILES_IF"
+                ) {
+                    let value = arg.ok_or_else(|| {
+                        DbError::ParseError(format!("{func} needs a value, rank(s) and condition"))
+                    })?;
+                    self.expect(Token::Comma)?;
+                    let ranks = self.with_in_allowed(|p| p.parse_expression())?;
+                    let constant = |e: &Expression| {
+                        matches!(e, Expression::Literal(_) | Expression::BindVariable(_))
+                    };
+                    if !constant(&ranks)
+                        && !matches!(&ranks, Expression::Array(a) if a.iter().all(constant))
+                    {
+                        return Err(DbError::ParseError(format!(
+                            "{func} requires constant or bound ranks"
+                        )));
+                    }
+                    options.push(ranks);
+                    self.expect(Token::Comma)?;
+                    let cond = self.with_in_allowed(|p| p.parse_expression())?;
+                    Some(Expression::Array(vec![value, cond]))
+                } else {
+                    arg
+                };
                 while arg.is_some() && matches!(self.current_token(), Token::Comma) {
                     let most = match func.as_str() {
-                        "PERCENTILE" | "QUANTILE" | "PERCENTILES" => 2,
+                        "PERCENTILE" | "QUANTILE" | "PERCENTILES" | "PERCENTILE_IF"
+                        | "PERCENTILES_IF" => 2,
+                        "HISTOGRAM" => 1,
+                        "APPROX_PERCENTILES_IF" => 1,
                         "STRING_AGG" | "GROUP_CONCAT" => 2,
                         "DEC_AVG" => 2,
                         "APPROX_PERCENTILE" | "APPROX_PERCENTILES" => 1,

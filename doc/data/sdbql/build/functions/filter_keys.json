@@ -136,7 +136,7 @@
   "href": "/docs/sdbql/functions/filter"
  },
  "next": {
-  "name": "FIND_INDEX",
-  "href": "/docs/sdbql/functions/find_index"
+  "name": "FILTER_MAP",
+  "href": "/docs/sdbql/functions/filter_map"
  }
 }

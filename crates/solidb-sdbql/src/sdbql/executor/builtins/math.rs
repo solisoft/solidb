@@ -663,15 +663,50 @@ impl NumberSum {
     }
 }
 
-/// Several percentiles (ranks 0-100) of `nums` from one sort: each what
+/// Several percentiles (ranks 0-100) of `nums` by shared selection or sort: each what
 /// [`percentile_of`] gives for it, null for a rank that is not a number
 /// from 0 to 100. Reorders `nums`.
 pub fn percentiles_of(nums: &mut [f64], ranks: &Value, interpolate: bool) -> Value {
     let Some(ranks) = ranks.as_array() else {
         return Value::Null;
     };
-    nums.sort_unstable_by(f64::total_cmp);
     let n = nums.len();
+    // Partition only ranges containing requested order statistics. On dense
+    // rank lists a single sort is cheaper and needs no scratch storage.
+    fn select(xs: &mut [f64], base: usize, indices: &[usize]) {
+        if indices.is_empty() {
+            return;
+        }
+        let mid = indices.len() / 2;
+        let index = indices[mid];
+        let (left, _, right) = xs.select_nth_unstable_by(index - base, f64::total_cmp);
+        select(left, base, &indices[..mid]);
+        select(right, index + 1, &indices[mid + 1..]);
+    }
+    if n >= 256 && ranks.len() <= 8 {
+        let mut indices = Vec::with_capacity(ranks.len() * 2);
+        for p in ranks
+            .iter()
+            .filter_map(Value::as_f64)
+            .filter(|p| (0.0..=100.0).contains(p))
+        {
+            if interpolate {
+                let lo = ((p / 100.0) * (n - 1) as f64).floor() as usize;
+                indices.extend([lo, (lo + 1).min(n - 1)]);
+            } else {
+                indices.push(
+                    (((p / 100.0) * n as f64).ceil() as usize)
+                        .saturating_sub(1)
+                        .min(n - 1),
+                );
+            }
+        }
+        indices.sort_unstable();
+        indices.dedup();
+        select(nums, 0, &indices);
+    } else {
+        nums.sort_unstable_by(f64::total_cmp);
+    }
     let at = |p: f64| -> Option<f64> {
         if n == 0 {
             return None;
@@ -1274,6 +1309,22 @@ mod tests {
             .variance(false)
             .unwrap()
             .is_nan());
+    }
+
+    #[test]
+    fn sparse_percentiles_match_dense_sort() {
+        for n in [255, 256, 257, 4096] {
+            let input: Vec<f64> = (0..n).map(|i| ((i * 73) % 521) as f64).collect();
+            for interpolate in [true, false] {
+                let sparse = json!([100, 0, 0.1, 62.7, 62.7, 99.9, null, 101]);
+                let mut dense = sparse.clone();
+                dense.as_array_mut().unwrap().push(json!(25));
+                let actual = super::percentiles_of(&mut input.clone(), &sparse, interpolate);
+                let mut expected = super::percentiles_of(&mut input.clone(), &dense, interpolate);
+                expected.as_array_mut().unwrap().pop();
+                assert_eq!(actual, expected);
+            }
+        }
     }
 
     #[test]

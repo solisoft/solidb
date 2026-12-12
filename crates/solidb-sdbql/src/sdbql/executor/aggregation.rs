@@ -249,6 +249,10 @@ pub(super) enum AggKind {
     MinIf,
     MaxIf,
     CountDistinctIf,
+    ApproxDistinctIf,
+    PercentileIf,
+    PercentilesIf,
+    ApproxPercentilesIf,
     /// `ANY_VALUE(expr)`: the first value that is not null.
     AnyValue,
     /// `FIRST(expr)` / `LAST(expr)`: the value of the group's first or last
@@ -334,6 +338,10 @@ impl AggKind {
             "MIN_IF" => Self::MinIf,
             "MAX_IF" => Self::MaxIf,
             "COUNT_DISTINCT_IF" => Self::CountDistinctIf,
+            "APPROX_COUNT_DISTINCT_IF" => Self::ApproxDistinctIf,
+            "PERCENTILE_IF" => Self::PercentileIf,
+            "PERCENTILES_IF" => Self::PercentilesIf,
+            "APPROX_PERCENTILES_IF" => Self::ApproxPercentilesIf,
             "ANY_VALUE" => Self::AnyValue,
             "FIRST" => Self::First,
             "LAST" => Self::Last,
@@ -498,6 +506,20 @@ fn number_of(x: f64, int: bool) -> Option<serde_json::Number> {
     }
 }
 
+fn histogram_edges(value: &Value) -> DbResult<Vec<f64>> {
+    let boundaries = value
+        .as_array()
+        .filter(|a| (2..=1025).contains(&a.len()))
+        .and_then(|a| a.iter().map(Value::as_f64).collect::<Option<Vec<_>>>());
+    boundaries
+        .filter(|a| a.windows(2).all(|p| p[0] < p[1]))
+        .ok_or_else(|| {
+            DbError::ExecutionError(
+                "HISTOGRAM expects 2 to 1025 strictly increasing numeric edges".into(),
+            )
+        })
+}
+
 /// Running state of one `AGGREGATE` function inside one `COLLECT` group.
 ///
 /// `COLLECT` used to keep every row of every group alive until the end of the
@@ -512,6 +534,11 @@ fn number_of(x: f64, int: bool) -> Option<serde_json::Number> {
 /// does not depend on the order the rows arrive in — which is what lets a
 /// scan read on several threads ([`Self::merge`]) give the answer of one.
 pub(super) enum AggregateAccumulator {
+    // Explicit boundaries permit one pass with no retained observations.
+    Histogram {
+        edges: Vec<f64>,
+        counts: Vec<u64>,
+    },
     CountRows(i64),
     CountNonNull(i64),
     Sum(ExactSum),
@@ -828,7 +855,23 @@ impl AggregateAccumulator {
 
     /// The accumulator of one aggregate of a COLLECT: [`Self::new`], or an
     /// ordered list when the call has an `ORDER BY` (card #1136).
-    pub(super) fn for_expr(agg: &crate::sdbql::ast::AggregateExpr) -> DbResult<Self> {
+    pub(super) fn for_expr(
+        agg: &crate::sdbql::ast::AggregateExpr,
+        ex: &super::QueryExecutor<'_>,
+    ) -> DbResult<Self> {
+        if agg.function == "HISTOGRAM" {
+            let [bounds] = agg.options.as_slice() else {
+                return Err(DbError::ExecutionError(
+                    "HISTOGRAM needs explicit bucket edges".into(),
+                ));
+            };
+            let v = ex.evaluate_expr_with_context(bounds, &super::types::Context::default())?;
+            let edges = histogram_edges(&v)?;
+            return Ok(Self::Histogram {
+                counts: vec![0; edges.len() - 1],
+                edges,
+            });
+        }
         if agg.order.is_empty() {
             return Self::new(&agg.function, agg.argument.is_some());
         }
@@ -844,8 +887,13 @@ impl AggregateAccumulator {
     }
 
     /// `items` in their order (keys, then the row's), cut to `limit`.
-    fn order_items(items: &mut Vec<(Vec<Value>, u64, Value)>, desc: &[bool], limit: Option<usize>) {
-        items.sort_by(|a, b| {
+    fn order_items(
+        items: &mut Vec<(Vec<Value>, u64, Value)>,
+        desc: &[bool],
+        limit: Option<usize>,
+        finish: bool,
+    ) {
+        let by = |a: &(Vec<Value>, u64, Value), b: &(Vec<Value>, u64, Value)| {
             for (i, d) in desc.iter().enumerate() {
                 let x = a.0.get(i).unwrap_or(&Value::Null);
                 let y = b.0.get(i).unwrap_or(&Value::Null);
@@ -856,9 +904,15 @@ impl AggregateAccumulator {
                 }
             }
             a.1.cmp(&b.1)
-        });
-        if let Some(n) = limit {
+        };
+        // Intermediate reductions only need the survivors. The ordinal is
+        // part of the order, including when parallel partitions merge.
+        if let Some(n) = limit.filter(|&n| n < items.len()) {
+            items.select_nth_unstable_by(n, by);
             items.truncate(n);
+        }
+        if finish {
+            items.sort_unstable_by(by);
         }
     }
 
@@ -923,6 +977,12 @@ impl AggregateAccumulator {
             AggKind::MinIf => Self::conditional(AggKind::Min, false),
             AggKind::MaxIf => Self::conditional(AggKind::Max, false),
             AggKind::CountDistinctIf => Self::conditional(AggKind::CountDistinct, false),
+            AggKind::ApproxDistinctIf => Self::conditional(AggKind::ApproxDistinct, false),
+            AggKind::PercentileIf => Self::conditional(AggKind::Percentile, false),
+            AggKind::PercentilesIf => Self::conditional(AggKind::Percentiles, false),
+            AggKind::ApproxPercentilesIf => {
+                Self::conditional(AggKind::ApproxPercentile { many: true }, false)
+            }
             AggKind::AnyValue => Self::Pick {
                 kept: None,
                 pick: Pick::Any,
@@ -1056,6 +1116,16 @@ impl AggregateAccumulator {
                 }
                 false
             }
+            Self::Histogram { edges, counts } => {
+                if let Some(v) = value.as_ref().and_then(Datum::as_f64) {
+                    if v >= edges[0] && v <= edges[counts.len()] {
+                        let i = edges.partition_point(|e| *e <= v) - 1;
+                        let last = counts.len() - 1;
+                        counts[i.min(last)] += 1;
+                    }
+                }
+                false
+            }
             Self::Median(nums) | Self::Percentile(nums) | Self::Shape(_, nums) => {
                 match value.as_ref().and_then(Datum::as_f64) {
                     Some(n) => {
@@ -1167,8 +1237,8 @@ impl AggregateAccumulator {
                 }
                 items.push((keys, ordinal, v));
                 if let Some(n) = *limit {
-                    if items.len() >= 2 * n + 64 {
-                        Self::order_items(items, desc, Some(n));
+                    if items.len() >= n.saturating_mul(2).saturating_add(64) {
+                        Self::order_items(items, desc, Some(n), false);
                     }
                 }
                 true
@@ -1370,6 +1440,9 @@ impl AggregateAccumulator {
     /// `DEC_AVG` scale out of range is an error, not a null average.
     pub(super) fn check_options(function: &str, options: &[Value]) -> DbResult<()> {
         match function.to_ascii_uppercase().as_str() {
+            "HISTOGRAM" => {
+                histogram_edges(options.first().unwrap_or(&Value::Null))?;
+            }
             "DEC_AVG" => {
                 super::builtins::decimal::avg_rounding("DEC_AVG", options.first(), options.get(1))?;
             }
@@ -1383,7 +1456,7 @@ impl AggregateAccumulator {
                     "APPROX_PERCENTILE: the rank is a number from 0 to 100".to_string(),
                 ));
             }
-            "PERCENTILES" | "APPROX_PERCENTILES"
+            "PERCENTILES" | "APPROX_PERCENTILES" | "PERCENTILES_IF" | "APPROX_PERCENTILES_IF"
                 if !options.first().is_some_and(Value::is_array) =>
             {
                 return Err(DbError::ExecutionError(
@@ -1651,6 +1724,10 @@ impl AggregateAccumulator {
                 sqrt: *sqrt,
             },
             Self::Median(nums) => Self::Median(nums.clone()),
+            Self::Histogram { edges, counts } => Self::Histogram {
+                edges: edges.clone(),
+                counts: counts.clone(),
+            },
             Self::Shape(what, nums) => Self::Shape(*what, nums.clone()),
             Self::Percentile(nums) => Self::Percentile(nums.clone()),
             Self::ApproxDistinct(sketch) => Self::ApproxDistinct(sketch.clone()),
@@ -1758,6 +1835,10 @@ impl AggregateAccumulator {
                 | AggKind::MinIf
                 | AggKind::MaxIf
                 | AggKind::CountDistinctIf
+                | AggKind::ApproxDistinctIf
+                | AggKind::PercentileIf
+                | AggKind::PercentilesIf
+                | AggKind::ApproxPercentilesIf
                 | AggKind::AnyValue
                 | AggKind::First
                 | AggKind::Last
@@ -1842,6 +1923,12 @@ impl AggregateAccumulator {
             | (Self::Percentile(a), Self::Percentile(b))
             | (Self::Shape(_, a), Self::Shape(_, b)) => {
                 a.extend(b);
+                0
+            }
+            (Self::Histogram { counts, .. }, Self::Histogram { counts: other, .. }) => {
+                for (n, m) in counts.iter_mut().zip(other) {
+                    *n += m;
+                }
                 0
             }
             (Self::ApproxDistinct(a), Self::ApproxDistinct(b)) => {
@@ -1929,8 +2016,8 @@ impl AggregateAccumulator {
             ) => {
                 items.extend(other);
                 if let Some(n) = *limit {
-                    if items.len() >= 2 * n + 64 {
-                        Self::order_items(items, desc, Some(n));
+                    if items.len() >= n.saturating_mul(2).saturating_add(64) {
+                        Self::order_items(items, desc, Some(n), false);
                     }
                 }
                 0
@@ -2111,6 +2198,12 @@ impl AggregateAccumulator {
                 None => Value::Null,
             },
             Self::Median(mut nums) => Self::median(&mut nums),
+            Self::Histogram { edges, counts } => {
+                use super::builtins::timeseries::edge;
+                Value::Array(counts.into_iter().enumerate().map(|(i,count)|
+                    serde_json::json!({"min":edge(edges[i]),"max":edge(edges[i+1]),"count":count})
+                ).collect())
+            }
             Self::Shape(what, mut nums) => float_or_null(what.of(&mut nums)),
             Self::Percentile(mut nums) => Self::percentile(&mut nums, options),
             Self::ApproxDistinct(sketch) => float_value(sketch.estimate()),
@@ -2176,7 +2269,7 @@ impl AggregateAccumulator {
                 limit,
                 strings,
             } => {
-                Self::order_items(&mut items, &desc, limit);
+                Self::order_items(&mut items, &desc, limit, true);
                 if strings && items.is_empty() {
                     return Value::Null;
                 }

@@ -132,8 +132,8 @@
   }
  ],
  "prev": {
-  "name": "FILTER_KEYS",
-  "href": "/docs/sdbql/functions/filter_keys"
+  "name": "FILTER_MAP",
+  "href": "/docs/sdbql/functions/filter_map"
  },
  "next": {
   "name": "FLAT_MAP",

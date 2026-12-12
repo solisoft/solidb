@@ -1129,6 +1129,7 @@ impl AggregateExpr {
                 | "MIN_IF"
                 | "MAX_IF"
                 | "COUNT_DISTINCT_IF"
+                | "APPROX_COUNT_DISTINCT_IF"
                 | "DEC_SUM_IF"
                 | "OBJECT_AGG"
                 | "CORR"

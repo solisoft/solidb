@@ -1,0 +1,83 @@
+{
+ "name": "FILTER_MAP",
+ "slug": "filter_map",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Filters an array and maps the retained elements in input order.",
+ "summary_html": "Filters an array and maps the retained elements in input order.",
+ "signatures": [
+  {
+   "text": "FILTER_MAP(array, predicate, mapper)",
+   "html": "<span class=\"sg-fn\">FILTER_MAP</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"mapper\">mapper</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Input elements."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "Tests each element."
+  },
+  {
+   "name": "mapper",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "Transforms a retained element."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Filters an array and maps the retained elements in input order."
+ },
+ "description_html": "<p>Filters an array and maps the retained elements in input order. For each match the mapper runs before the next predicate. This avoids an intermediate filtered array. With functions that read mutable state the evaluation order can differ from MAP over FILTER.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Working with five numbers",
+   "text_html": "",
+   "query": "RETURN FILTER_MAP([1,2,3,4,5], x -> x % 2 == 1, y -> y * 2)",
+   "bind": [],
+   "result": "[2, 6, 10]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FILTER",
+   "href": "/docs/sdbql/functions/filter",
+   "summary": "Returns the elements of an array for which a function answers true.",
+   "summary_html": "Returns the elements of an array for which a function answers true."
+  },
+  {
+   "name": "MAP",
+   "href": "/docs/sdbql/functions/map",
+   "summary": "Returns a new array holding the result of a function for each element of an array.",
+   "summary_html": "Returns a new array holding the result of a function for each element of an array."
+  }
+ ],
+ "prev": {
+  "name": "FILTER_KEYS",
+  "href": "/docs/sdbql/functions/filter_keys"
+ },
+ "next": {
+  "name": "FIND_INDEX",
+  "href": "/docs/sdbql/functions/find_index"
+ }
+}
