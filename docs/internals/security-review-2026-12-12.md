@@ -6,6 +6,17 @@ CI policy, the local Rust dependency snapshot and selected existing test suites.
 It excludes live deployments, external branch rules, hosted dependency alerts,
 manual penetration testing and a line-by-line code review.
 
+## Follow-up
+
+The changes after this snapshot are described in the [release checks](../../doc/app/views/docs/security.html.slv).
+The CI workflow now restricts write grants and pins actions. Release creation
+requires both the workspace policy and the two binary dependency reports.
+The [exception register](../../.cargo/advisory-review.toml) assigns scope and a
+review deadline. The [client audit](../../.github/workflows/client-audit.yml)
+reports separately on ten inventories. A local scan after dependency updates
+covered eight inventories. The two Composer resolutions and hosted workflow
+execution still require CI. The original findings below describe the snapshot.
+
 ## Decisions for maintainers
 
 1. **High priority — isolate publishing permissions.** The top-level

@@ -8,6 +8,7 @@
 - **[RustSec exceptions.](https://solidb.solisoft.net/docs/security#rustsec-exceptions)** The audit checks the owner, review deadline and scope of each accepted exception. Five unused cargo-deny entries were removed.
 - **[Publication checks.](https://solidb.solisoft.net/docs/security#release-audit)** A release requires successful workspace checks and RustSec reports for both the server and Windows tray lockfiles. Missing or invalid reports stop publication.
 - **[Client and web dependencies.](https://solidb.solisoft.net/docs/security#client-dependencies)** Updated the dependency locks for the admin, documentation, JavaScript and Ruby clients and the VS Code extension. The Elixir lock now includes Jason.
+- **[Dependency reports for clients and web apps.](https://solidb.solisoft.net/docs/security#client-audit)** A daily GitHub Actions workflow scans ten dependency inventories, including both PHP projects. It also runs on main when a tracked inventory changes.
 
 ### Fixed
 

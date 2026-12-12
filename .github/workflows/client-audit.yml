@@ -1,0 +1,111 @@
+name: Client dependency audit
+
+on:
+  schedule:
+    - cron: "43 5 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "**/package-lock.json"
+      - "**/Gemfile.lock"
+      - "**/go.mod"
+      - "**/mix.lock"
+      - "**/requirements.txt"
+      - "**/composer.json"
+      - "**/composer.lock"
+      - ".github/workflows/client-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: admin, file: admin/package-lock.json }
+          - { name: docs, file: doc/package-lock.json }
+          - { name: javascript, file: clients/js-client/package-lock.json }
+          - { name: vscode, file: vscode-solidb/package-lock.json }
+          - { name: ruby, file: clients/Ruby-client/Gemfile.lock }
+          - { name: go, file: clients/go-client/go.mod }
+          - { name: elixir, file: clients/elixir_client/mix.lock }
+          - { name: python, file: resolved/requirements.txt }
+          - { name: php, file: clients/PHP-client/composer.lock }
+          - { name: laravel, file: clients/solidb-laravel-eloquent/composer.lock }
+    name: Audit ${{ matrix.name }}
+    env:
+      MANIFEST: ${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        if: matrix.name == 'python'
+        with:
+          python-version: "3.12"
+
+      - name: Resolve Python version ranges without executing package builds
+        if: matrix.name == 'python'
+        run: |
+          mkdir -p resolved
+          python -m pip install --dry-run --ignore-installed --only-binary=:all: \
+            -r clients/PYTHON-client/requirements.txt --report resolved/pip.json
+          python - <<'PY' > "$MANIFEST"
+          import json
+          with open("resolved/pip.json") as report:
+              for item in json.load(report)["install"]:
+                  package = item["metadata"]
+                  print(package["name"] + "==" + package["version"])
+          PY
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        if: matrix.name == 'php' || matrix.name == 'laravel'
+        with:
+          php-version: "8.3"
+          tools: composer
+
+      - name: Resolve Composer dependencies without running project code
+        if: matrix.name == 'php' || matrix.name == 'laravel'
+        run: |
+          if [ ! -f "$MANIFEST" ]; then
+            composer --working-dir="$(dirname "$MANIFEST")" update \
+              --no-plugins --no-scripts --no-interaction --no-install
+          fi
+
+      - name: Verify OSV-Scanner
+        run: |
+          set -eu
+          curl -fsSL --retry 3 https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 -o "$RUNNER_TEMP/osv-scanner"
+          echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+
+      - name: Compare dependencies locally with the public advisory database
+        run: |
+          test -s "$MANIFEST"
+          "$RUNNER_TEMP/osv-scanner" scan source --no-call-analysis=go --no-resolve \
+            --offline-vulnerabilities --download-offline-databases --all-packages \
+            --format json --lockfile "$MANIFEST" > report.json
+          python3 - <<'PY'
+          import json, os
+          with open("report.json") as report:
+              count = sum(len(r["packages"]) for r in json.load(report)["results"])
+          if not count:
+              raise SystemExit("Empty dependency report")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print(f'{os.environ["MANIFEST"]} — {count} packages checked.', file=summary)
+          PY
+
+      - name: Retain the report for investigation
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: osv-${{ matrix.name }}
+          path: report.json
+          retention-days: 14
+          if-no-files-found: error

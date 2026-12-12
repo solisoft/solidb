@@ -24,6 +24,7 @@
       <li><strong><a class="text-cyan-400 hover:underline" href="/docs/security#rustsec-exceptions">RustSec exceptions.</a></strong> The audit checks the owner, review deadline and scope of each accepted exception. Five unused cargo-deny entries were removed.</li>
       <li><strong><a class="text-cyan-400 hover:underline" href="/docs/security#release-audit">Publication checks.</a></strong> A release requires successful workspace checks and RustSec reports for both the server and Windows tray lockfiles. Missing or invalid reports stop publication.</li>
       <li><strong><a class="text-cyan-400 hover:underline" href="/docs/security#client-dependencies">Client and web dependencies.</a></strong> Updated the dependency locks for the admin, documentation, JavaScript and Ruby clients and the VS Code extension. The Elixir lock now includes Jason.</li>
+      <li><strong><a class="text-cyan-400 hover:underline" href="/docs/security#client-audit">Dependency reports for clients and web apps.</a></strong> A daily GitHub Actions workflow scans ten dependency inventories, including both PHP projects. It also runs on main when a tracked inventory changes.</li>
     </ul>
     <h3 id="data-integrity-and-operations" class="mt-8 mb-3 scroll-mt-24">Data integrity and operations</h3>
     <ul>
