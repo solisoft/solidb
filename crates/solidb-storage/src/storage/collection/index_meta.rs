@@ -196,9 +196,11 @@ impl Collection {
         load!(GEO_META_PREFIX, snapshot.geo);
         load!(TTL_META_PREFIX, snapshot.ttl);
         load!(VEC_META_PREFIX, snapshot.vector);
+        let parent = self.validation_parent();
+        let rules_cf = parent.as_ref().unwrap_or(&self.ks).handle(&self.db)?;
         if let Some(rules) = self
             .db
-            .get_ks(&cf, FIELD_RULES_KEY.as_bytes())
+            .get_ks(&rules_cf, FIELD_RULES_KEY.as_bytes())
             .ok()
             .flatten()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())

@@ -160,10 +160,26 @@ impl Collection {
         Ok(())
     }
 
+    // Physical rows follow the parent definition. Resolve only on metadata
+    // cache misses, and verify ownership before treating a suffix as a shard.
+    pub(super) fn validation_parent(&self) -> Option<crate::storage::keyspace::Keyspace> {
+        let (parent, suffix) = self.name.rsplit_once("_s")?;
+        let n = suffix.parse::<u16>().ok()?;
+        if suffix != n.to_string() {
+            return None;
+        }
+        let ks = crate::storage::collection_registry::keyspace_of(&self.db, parent, |_| false)?;
+        let cf = ks.handle(&self.db)?;
+        let raw = self.db.get_ks(&cf, SHARD_CONFIG_KEY.as_bytes()).ok()??;
+        let config: solidb_types::CollectionShardConfig = serde_json::from_slice(&raw).ok()?;
+        (n < config.num_shards).then_some(ks)
+    }
+
     /// Get JSON schema
     pub fn get_json_schema(&self) -> Option<CollectionSchema> {
         let db = &self.db;
-        let cf = self.ks.handle(&self.db)?;
+        let parent = self.validation_parent();
+        let cf = parent.as_ref().unwrap_or(&self.ks).handle(&self.db)?;
 
         db.get_ks(&cf, SCHEMA_KEY.as_bytes())
             .ok()
@@ -251,6 +267,11 @@ impl Collection {
         // After the write, as for an index: a snapshot read before it is
         // not served under the new epoch.
         self.invalidate_index_meta();
+        if let Some(config) = self.get_shard_config() {
+            for id in 0..config.num_shards {
+                super::index_meta::invalidate_index_meta(&self.db, &format!("{}_s{id}", self.name));
+            }
+        }
         written.map_err(|e| DbError::InternalError(format!("Failed to set field rules: {}", e)))
     }
 
