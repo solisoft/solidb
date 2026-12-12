@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Incomplete cursor pages.** solidb-dump requires an explicit final page for documents, graphs and views. A missing continuation ID or an invalid has_more flag fails the export even when the row count matches.
 - **Collection definitions in backups.** solidb-dump exits with an error if it cannot read collection constraints or counters, or receives an invalid index list. HTTP 404 on optional definition endpoints remains compatible with older servers.
 - **Safe dump replacement.** With -o, solidb-dump replaces a regular file only after the export passes its checks and the temporary file is flushed and synced. Symlinks and special files are rejected. Standard output still streams and can be partial.
 - **Enabling sharding.** Set numShards before loading documents. Enabling sharding on a populated collection returns HTTP 409. To migrate, pause writes, copy into a new sharded collection and verify the copy before switching clients.

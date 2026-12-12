@@ -485,3 +485,18 @@ fn unavailable_collection_definitions_cannot_produce_a_successful_dump() {
         assert!(!out.status.success(), "{route}: {:?}", text(&out));
     }
 }
+
+#[test]
+fn an_unfinished_cursor_fails_even_when_the_estimated_count_matches() {
+    for page in [
+        json!({"result":[{"_key":"a"}],"has_more":true}),
+        json!({"result":[{"_key":"a"}],"has_more":true,"id":""}),
+        json!({"result":[{"_key":"a"}],"has_more":"false"}),
+        json!({"result":[{"_key":"a"}]}),
+    ] {
+        let mock = world(vec![("POST /_api/database/m/cursor", j(page))]);
+        let out = dump(&mock, &["-d", "m"]);
+        assert!(!out.status.success(), "{:?}", text(&out));
+        assert!(text(&out).1.contains("export"));
+    }
+}

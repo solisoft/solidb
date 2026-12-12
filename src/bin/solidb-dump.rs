@@ -352,6 +352,19 @@ const CURSOR_BATCH_SIZE: usize = 10_000;
 /// the ordinary collection list but must be dumped through the /columnar API.
 const COLUMNAR_CF_PREFIX: &str = "_columnar_";
 
+// Only an explicit final page certifies that a logical export is complete.
+fn next_cursor(page: &Value) -> Result<Option<&str>, &'static str> {
+    match page["has_more"].as_bool() {
+        Some(false) => Ok(None),
+        Some(true) => page["id"]
+            .as_str()
+            .filter(|id| !id.trim().is_empty())
+            .map(Some)
+            .ok_or("Missing cursor id for unfinished export"),
+        None => Err("Invalid or missing has_more in export response"),
+    }
+}
+
 async fn get_indexes_or_warn(
     client: &reqwest::Client,
     url: &str,
@@ -528,10 +541,9 @@ async fn dump_database_jsonl(
                     "spec":{"collection":view["collection"],"fields":view["fields"],"analyzer":view["analyzer"]}})
                 )?;
             }
-            if page["has_more"] != true {
+            let Some(id) = next_cursor(&page)? else {
                 break;
-            }
-            let id = page["id"].as_str().ok_or("Missing views cursor")?;
+            };
             page = client
                 .put(format!("{base_url}/_api/cursor/{}", path_seg(id)))
                 .send()
@@ -938,15 +950,11 @@ async fn dump_collection_jsonl(
                 pb.inc(1);
             }
 
-            let has_more = query_result["has_more"].as_bool().unwrap_or(false);
-            let cursor_id = query_result["id"].as_str().map(String::from);
-
-            let cursor_id = match (has_more, cursor_id) {
-                (true, Some(id)) => id,
-                _ => break,
+            let Some(cursor_id) = next_cursor(&query_result)? else {
+                break;
             };
 
-            let next_url = format!("{}/_api/cursor/{}", base_url, path_seg(&cursor_id));
+            let next_url = format!("{}/_api/cursor/{}", base_url, path_seg(cursor_id));
             let response = client.put(&next_url).send().await?;
             if !response.status().is_success() {
                 pb.finish_with_message("Cursor failed");

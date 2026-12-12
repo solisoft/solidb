@@ -381,3 +381,7 @@ Use `solidb-dump -o latest.jsonl` to preserve the last successful file on export
 ## Collection definitions in backups
 
 A schema, field rule, foreign key or counter request that fails during export can leave a restored collection without validation or allocation state. Treat a nonzero exit as a failed backup even if stdout contains records. Optional definition routes returning HTTP 404 are treated as unsupported. Avoid dropping collections during a dump.
+
+## Incomplete cursor pages
+
+Only a Boolean `has_more` set to false ends a cursor successfully. When true, `id` must identify the next batch. A count is an estimate and cannot certify a complete dump. Retry the export after checking server and proxy responses.
