@@ -193,3 +193,49 @@ async fn test_enable_sharding() {
     assert_eq!(shards[0]["shard_id"], 0);
     assert_eq!(shards[0]["status"], "healthy"); // Local fallback logic
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn truncate_requires_every_assigned_shard() {
+    use crate::mini_cluster::{config, publish, shard, start, SECRET};
+    let nodes = start(2).await;
+    let a = &nodes[0];
+    let cfg = config(2, 1, "_key");
+    let mut table = shard(&nodes, "d", "items", &cfg, None).await;
+    let url = format!("http://{}/_api/database/d/collection/items/truncate", a.api);
+    let send = || {
+        reqwest::Client::new()
+            .put(&url)
+            .header("X-Cluster-Secret", SECRET)
+            .header("X-Shard-Direct", "true")
+            .send()
+    };
+    for i in 0..8 {
+        a.coord
+            .insert(
+                "d",
+                "items",
+                &cfg,
+                serde_json::json!({"_key":i.to_string()}),
+            )
+            .await
+            .unwrap();
+    }
+    let response = send().await.unwrap();
+    assert!(response.status().is_success(), "{response:?}");
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["deleted"],
+        8
+    );
+    table.version += 1;
+    table.assignments.get_mut(&1).unwrap().primary_node = "absent".into();
+    publish(&nodes, &table);
+    let result = send().await;
+    if let Ok(response) = result {
+        if response.status().is_success() {
+            assert!(
+                response.bytes().await.is_err(),
+                "a missing shard cannot be a success"
+            );
+        }
+    }
+}

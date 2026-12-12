@@ -43,80 +43,84 @@ pub async fn truncate_collection(
     )?;
 
     // Check if this is a direct shard truncate request (internal)
-    let is_shard_direct = headers.contains_key("X-Shard-Direct");
-
-    // Save shard config before truncating (truncate may clear it)
+    let is_shard_direct = headers.contains_key("X-Shard-Direct")
+        && claims
+            .as_deref()
+            .is_some_and(crate::server::auth::is_cluster_internal);
     let saved_shard_config = collection.get_shard_config();
-
-    // For sharded collections, also truncate all physical shards on this node
     let mut total_count = 0usize;
-    if let Some(ref shard_config) = saved_shard_config {
-        if shard_config.num_shards > 0 {
-            // Get nodes for remote truncation (only for non-direct requests)
-            let remote_nodes: Vec<(String, String)> = if !is_shard_direct {
-                if let Some(ref mgr) = state.cluster_manager {
-                    let my_id = mgr.local_node_id();
-                    mgr.state()
-                        .get_all_members()
-                        .into_iter()
-                        .filter(|m| m.node.id != my_id)
-                        .map(|m| (m.node.id.clone(), m.node.api_address.clone()))
-                        .collect()
+    if let Some(config) = saved_shard_config.as_ref().filter(|c| c.num_shards > 0) {
+        let coord = state
+            .shard_coordinator
+            .as_ref()
+            .ok_or_else(|| DbError::Unavailable("Missing shard coordinator".into()))?;
+        let table = coord
+            .get_shard_table(&db_name, &coll_name)
+            .filter(|t| !t.frozen && t.num_shards == config.num_shards)
+            .ok_or_else(|| DbError::Unavailable("Missing or changing shard table".into()))?;
+        // Resolve every assigned owner before starting the first deletion.
+        // An unassigned node is not required to hold a copy.
+        let local = coord.my_node_id();
+        let mut here = Vec::new();
+        let mut peers = Vec::new();
+        for id in 0..config.num_shards {
+            let name = format!("{coll_name}_s{id}");
+            let a = table
+                .assignments
+                .get(&id)
+                .ok_or_else(|| DbError::Unavailable(format!("Missing primary for {name}")))?;
+            for node in std::iter::once(&a.primary_node).chain(&a.replica_nodes) {
+                let primary = node == &a.primary_node;
+                if node == &local || node == "local" {
+                    here.push((database.get_collection(&name)?, primary));
                 } else {
-                    vec![]
-                }
-            } else {
-                vec![]
-            };
-
-            // Truncate physical shards locally
-            for shard_id in 0..shard_config.num_shards {
-                let physical_name = format!("{}_s{}", coll_name, shard_id);
-                if let Ok(shard_coll) = database.get_collection(&physical_name) {
-                    let c = shard_coll.clone();
-                    if let Ok(count) = tokio::task::spawn_blocking(move || c.truncate())
-                        .await
-                        .map_err(|e| DbError::InternalError(format!("Task error: {}", e)))?
-                    {
-                        total_count += count;
-                    }
+                    let addr = coord
+                        .get_node_api_address(node)
+                        .ok_or_else(|| DbError::Unavailable(format!("Missing owner {node}")))?;
+                    let mut url = reqwest::Url::parse(&crate::cluster::http::peer_url(&addr, "/"))
+                        .map_err(|e| DbError::InternalError(e.to_string()))?;
+                    url.path_segments_mut()
+                        .map_err(|_| DbError::InternalError("Invalid peer URL".into()))?
+                        .extend([
+                            "_api",
+                            "database",
+                            &db_name,
+                            "collection",
+                            &name,
+                            "truncate",
+                        ]);
+                    peers.push((url, primary));
                 }
             }
-
-            // Truncate physical shards on remote nodes
-            if !remote_nodes.is_empty() {
-                let client = get_http_client();
-                let secret = state.cluster_secret();
-                let auth_header = headers
-                    .get("authorization")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("")
-                    .to_string();
-
-                for shard_id in 0..shard_config.num_shards {
-                    let physical_name = format!("{}_s{}", coll_name, shard_id);
-
-                    for (_node_id, addr) in &remote_nodes {
-                        let url = format!(
-                            "{}://{}/_api/database/{}/collection/{}/truncate",
-                            crate::cluster::http::cluster_scheme(),
-                            addr,
-                            db_name,
-                            physical_name
-                        );
-                        let mut req = client
-                            .put(&url)
-                            .header("X-Shard-Direct", "true")
-                            .header("X-Cluster-Secret", &secret)
-                            .timeout(std::time::Duration::from_secs(10));
-
-                        if !auth_header.is_empty() {
-                            req = req.header("Authorization", &auth_header);
-                        }
-
-                        let _ = req.send().await;
-                    }
-                }
+        }
+        for (url, primary) in peers {
+            let reply = get_http_client()
+                .put(url)
+                .header("X-Shard-Direct", "true")
+                .header("X-Cluster-Secret", state.cluster_secret())
+                .timeout(std::time::Duration::from_secs(10))
+                .send()
+                .await
+                .and_then(reqwest::Response::error_for_status)
+                .map_err(|e| DbError::Unavailable(format!("Truncate may be partial: {e}")))?;
+            #[derive(Deserialize)]
+            struct Reply {
+                deleted: usize,
+            }
+            let result = reply
+                .json::<Reply>()
+                .await
+                .map_err(|e| DbError::Unavailable(format!("Unconfirmed truncate: {e}")))?;
+            if primary {
+                total_count += result.deleted;
+            }
+        }
+        for (shard, primary) in here {
+            let count = tokio::task::spawn_blocking(move || shard.truncate())
+                .await
+                .map_err(|e| DbError::InternalError(e.to_string()))??;
+            if primary {
+                total_count += count;
             }
         }
     }
@@ -130,7 +134,7 @@ pub async fn truncate_collection(
 
     // Restore shard config after truncating
     if let Some(config) = saved_shard_config.clone() {
-        let _ = collection.set_shard_config(&config);
+        collection.set_shard_config(&config)?;
     }
 
     // Invalidate query cache for this collection
