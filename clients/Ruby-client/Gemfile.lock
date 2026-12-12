@@ -8,7 +8,7 @@ GEM
   remote: https://rubygems.org/
   specs:
     diff-lcs (1.6.2)
-    msgpack (1.8.0)
+    msgpack (1.8.7)
     rake (13.3.1)
     rspec (3.13.2)
       rspec-core (~> 3.13.0)

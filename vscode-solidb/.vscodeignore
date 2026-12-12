@@ -1,0 +1,6 @@
+src/**
+out/**/*.map
+*.log
+tsconfig.json
+eslint.config.mjs
+.gitignore
