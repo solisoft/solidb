@@ -1,0 +1,83 @@
+{
+ "name": "ARRAY_DIFF_BY",
+ "slug": "array_diff_by",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Keeps rows whose key is absent from the excluded rows.",
+ "summary_html": "Keeps rows whose key is absent from the excluded rows.",
+ "signatures": [
+  {
+   "text": "ARRAY_DIFF_BY(rows, excluded, fields)",
+   "html": "<span class=\"sg-fn\">ARRAY_DIFF_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"rows\">rows</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"excluded\">excluded</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"fields\">fields</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "rows",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Rows for ARRAY_DIFF_BY."
+  },
+  {
+   "name": "excluded",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Excluded for ARRAY_DIFF_BY."
+  },
+  {
+   "name": "fields",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Fields for ARRAY_DIFF_BY."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Keeps rows whose key is absent from the excluded rows."
+ },
+ "description_html": "<p>Keeps rows whose key is absent from the excluded rows. Supply one field path or a nonempty array of paths. Preserves input order and repeated rows. Missing fields are null.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using ARRAY_DIFF_BY",
+   "text_html": "",
+   "query": "RETURN ARRAY_DIFF_BY([{k:1},{k:2}],[{k:1}],'k')",
+   "bind": [],
+   "result": "[{\"k\": 2}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MINUS",
+   "href": "/docs/sdbql/functions/minus",
+   "summary": "Returns the values of an array that none of the other arrays hold.",
+   "summary_html": "Returns the values of an array that none of the other arrays hold."
+  },
+  {
+   "name": "DISTINCT_BY",
+   "href": "/docs/sdbql/functions/distinct_by",
+   "summary": "Returns the first element of an array for each distinct key.",
+   "summary_html": "Returns the first element of an array for each distinct key."
+  }
+ ],
+ "prev": {
+  "name": "APPEND",
+  "href": "/docs/sdbql/functions/append"
+ },
+ "next": {
+  "name": "ARRAY_UNIQUE_BY",
+  "href": "/docs/sdbql/functions/array_unique_by"
+ }
+}

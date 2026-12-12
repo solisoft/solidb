@@ -1,0 +1,87 @@
+{
+ "name": "UNION_COUNT",
+ "slug": "union_count",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Counts distinct values present in at least one input array.",
+ "summary_html": "Counts distinct values present in at least one input array.",
+ "signatures": [
+  {
+   "text": "UNION_COUNT(first, second)",
+   "html": "<span class=\"sg-fn\">UNION_COUNT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"first\">first</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"second\">second</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "first",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "First for UNION_COUNT."
+  },
+  {
+   "name": "second",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Second for UNION_COUNT."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "Counts distinct values present in at least one input array."
+ },
+ "description_html": "<p>Counts distinct values present in at least one input array. Accepts two or more arrays. Repeated values count once and null counts as a value. No result array is built.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using UNION_COUNT",
+   "text_html": "",
+   "query": "RETURN UNION_COUNT([1,1,2,null],[2,null,3])",
+   "bind": [],
+   "result": "4",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for UNION_COUNT",
+   "text_html": "",
+   "query": "RETURN UNION_COUNT([], [1], [1,2])",
+   "bind": [],
+   "result": "2",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UNION",
+   "href": "/docs/sdbql/functions/union",
+   "summary": "Returns every different value found in any of several arrays.",
+   "summary_html": "Returns every different value found in any of several arrays."
+  },
+  {
+   "name": "UNIQUE",
+   "href": "/docs/sdbql/functions/unique",
+   "summary": "Removes the repeated values of an array, or collects the different values of a group.",
+   "summary_html": "Removes the repeated values of an array, or collects the different values of a group."
+  }
+ ],
+ "prev": {
+  "name": "UNION",
+  "href": "/docs/sdbql/functions/union"
+ },
+ "next": {
+  "name": "UNIQUE",
+  "href": "/docs/sdbql/functions/unique"
+ }
+}

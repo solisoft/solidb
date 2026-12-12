@@ -1,6 +1,6 @@
 {
- "functions": 521,
- "names": 597,
+ "functions": 530,
+ "names": 606,
  "categories": [
   {
    "slug": "string",
@@ -2869,7 +2869,7 @@
    "summary_html": "Pick, slice, sort, combine and reshape arrays.",
    "icon": "fa-list",
    "href": "/docs/sdbql/functions/array",
-   "count": 41,
+   "count": 48,
    "functions": [
     {
      "name": "APPEND",
@@ -2877,6 +2877,28 @@
      "signature": "APPEND(array, values, unique?)",
      "summary": "Adds the members of one or more arrays at the end of an array.",
      "summary_html": "Adds the members of one or more arrays at the end of an array.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "ARRAY_DIFF_BY",
+     "href": "/docs/sdbql/functions/array_diff_by",
+     "signature": "ARRAY_DIFF_BY(rows, excluded, fields)",
+     "summary": "Keeps rows whose key is absent from the excluded rows.",
+     "summary_html": "Keeps rows whose key is absent from the excluded rows.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "ARRAY_UNIQUE_BY",
+     "href": "/docs/sdbql/functions/array_unique_by",
+     "signature": "ARRAY_UNIQUE_BY(rows, key)",
+     "summary": "Keeps the first row for each distinct key in input order.",
+     "summary_html": "Keeps the first row for each distinct key in input order.",
      "aliases": [],
      "forms": [
       "function"
@@ -2938,6 +2960,17 @@
      ]
     },
     {
+     "name": "COUNT_DISTINCT_BY",
+     "href": "/docs/sdbql/functions/count_distinct_by",
+     "signature": "COUNT_DISTINCT_BY(rows, key)",
+     "summary": "Counts distinct keys.",
+     "summary_html": "Counts distinct keys.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "DROP",
      "href": "/docs/sdbql/functions/drop",
      "signature": "DROP(array, n)",
@@ -2968,6 +3001,17 @@
      "signature": "FLATTEN(array, depth?)",
      "summary": "Replaces the arrays inside an array by their members, down to a given depth.",
      "summary_html": "Replaces the arrays inside an array by their members, down to a given depth.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "INDEX_BY",
+     "href": "/docs/sdbql/functions/index_by",
+     "signature": "INDEX_BY(rows, fields)",
+     "summary": "Builds a lookup object from a field path or a nonempty list of paths.",
+     "summary_html": "Builds a lookup object from a field path or a nonempty list of paths.",
      "aliases": [],
      "forms": [
       "function"
@@ -3007,6 +3051,17 @@
      ]
     },
     {
+     "name": "INTERSECTION_COUNT",
+     "href": "/docs/sdbql/functions/intersection_count",
+     "signature": "INTERSECTION_COUNT(first, second)",
+     "summary": "Counts distinct values present in every input array.",
+     "summary_html": "Counts distinct values present in every input array.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "LAST",
      "href": "/docs/sdbql/functions/last",
      "signature": "LAST(array)",
@@ -3028,6 +3083,17 @@
      "forms": [
       "function",
       "aggregate"
+     ]
+    },
+    {
+     "name": "LOOKUP_BY",
+     "href": "/docs/sdbql/functions/lookup_by",
+     "signature": "LOOKUP_BY(index, key)",
+     "summary": "Finds a row in an INDEX_BY object or returns null.",
+     "summary_html": "Finds a row in an INDEX_BY object or returns null.",
+     "aliases": [],
+     "forms": [
+      "function"
      ]
     },
     {
@@ -3292,6 +3358,17 @@
      ]
     },
     {
+     "name": "UNION_COUNT",
+     "href": "/docs/sdbql/functions/union_count",
+     "signature": "UNION_COUNT(first, second)",
+     "summary": "Counts distinct values present in at least one input array.",
+     "summary_html": "Counts distinct values present in at least one input array.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "UNIQUE",
      "href": "/docs/sdbql/functions/unique",
      "signature": "UNIQUE(array)",
@@ -3345,7 +3422,7 @@
    "summary_html": "Map, filter, fold and test the members of an array with an inline function.",
    "icon": "fa-arrow-right-arrow-left",
    "href": "/docs/sdbql/functions/lambda",
-   "count": 29,
+   "count": 31,
    "functions": [
     {
      "name": "ALL",
@@ -3582,11 +3659,33 @@
      ]
     },
     {
+     "name": "OMIT_BY",
+     "href": "/docs/sdbql/functions/omit_by",
+     "signature": "OMIT_BY(object, predicate)",
+     "summary": "Drops entries whose predicate is truthy.",
+     "summary_html": "Drops entries whose predicate is truthy.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "PARTITION",
      "href": "/docs/sdbql/functions/partition",
      "signature": "PARTITION(array, predicate)",
      "summary": "Splits an array in two: the elements that pass a test and those that fail it.",
      "summary_html": "Splits an array in two: the elements that pass a test and those that fail it.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "PICK_BY",
+     "href": "/docs/sdbql/functions/pick_by",
+     "signature": "PICK_BY(object, predicate)",
+     "summary": "Keeps entries whose predicate is truthy.",
+     "summary_html": "Keeps entries whose predicate is truthy.",
      "aliases": [],
      "forms": [
       "function"
@@ -6197,6 +6296,8 @@
   "arg_max": "arg_max",
   "arg_min": "arg_min",
   "array_agg": "array_agg",
+  "array_diff_by": "array_diff_by",
+  "array_unique_by": "array_unique_by",
   "asin": "asin",
   "assert": "assert",
   "atan": "atan",
@@ -6260,6 +6361,7 @@
   "count": "count",
   "count_by": "count_by",
   "count_distinct": "count_distinct",
+  "count_distinct_by": "count_distinct_by",
   "count_distinct_if": "count_distinct_if",
   "count_if": "count_if",
   "count_unique": "count_distinct",
@@ -6437,10 +6539,12 @@
   "hybrid_search": "hybrid_search",
   "hypot": "hypot",
   "if": "if",
+  "index_by": "index_by",
   "index_of": "index_of",
   "initcap": "title_case",
   "interleave": "interleave",
   "intersection": "intersection",
+  "intersection_count": "intersection_count",
   "in_range": "in_range",
   "ipv4_from_number": "ipv4_from_number",
   "ipv4_to_number": "ipv4_to_number",
@@ -6512,6 +6616,7 @@
   "log": "log",
   "log10": "log10",
   "log2": "log2",
+  "lookup_by": "lookup_by",
   "lower": "lower",
   "lpad": "pad_left",
   "ltrim": "ltrim",
@@ -6565,6 +6670,7 @@
   "number_to_words": "number_to_words",
   "nysiis": "nysiis",
   "object_agg": "object_agg",
+  "omit_by": "omit_by",
   "outersection": "outersection",
   "pad_left": "pad_left",
   "pad_right": "pad_right",
@@ -6586,6 +6692,7 @@
   "phone_country": "phone_country",
   "phrase": "phrase",
   "pi": "pi",
+  "pick_by": "pick_by",
   "pop": "pop",
   "position": "position",
   "pow": "pow",
@@ -6738,6 +6845,7 @@
   "unaccent": "unaccent",
   "unflatten_object": "unflatten_object",
   "union": "union",
+  "union_count": "union_count",
   "union_distinct": "union",
   "unique": "unique",
   "unique_count": "count_distinct",

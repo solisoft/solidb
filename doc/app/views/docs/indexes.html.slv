@@ -697,6 +697,13 @@ FOR c IN cases FILTER c.due_at &lt;= @now RETURN c           // rows with no due
           <pre><code class="language-sdbql">FOR i IN indicators
   FILTER i.customer_id == @c AND @metric IN i.metric_ids
   RETURN i._key</code></pre>
+          <pre><code class="language-sdbql">FOR i IN indicators
+  FILTER i.customer_id == @c AND IS_ARRAY(i.metric_ids) AND CONTAINS_ANY(i.metric_ids, @metrics)
+  RETURN i._key</code></pre>
+          <p>With an IS_ARRAY guard, CONTAINS_ANY combines postings and CONTAINS_ALL intersects them.
+            INTERSECTION_COUNT(field, values) &gt; 0 and LENGTH(INTERSECTION(field, values)) &gt; 0 can use the same union.
+            Use a nonempty array of up to 10,000 scalar values. The guard excludes substring matches on text.
+            For arrays, NOT IS_EMPTY(field) can use the nonempty index with the same guard.</p>
           <p>Multikey stores each distinct scalar array element once per document. For objects it indexes the keys.
             Repeated values produce one match. Large arrays increase write and disk costs. Use a literal or bind variable
             on the left of IN. Complex needles and numbers with absolute value at least 2^53 fall back to ordinary evaluation.</p>

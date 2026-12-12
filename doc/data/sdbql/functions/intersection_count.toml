@@ -1,0 +1,35 @@
+name = "INTERSECTION_COUNT"
+category = "array"
+signature = "INTERSECTION_COUNT(first, second)"
+summary = "Counts distinct values present in every input array."
+since = "3.8.0"
+see_also = ["INTERSECTION", "UNIQUE"]
+description = "Counts distinct values present in every input array. Accepts two or more arrays. Repeated values count once and null counts as a value. No result array is built."
+
+[[params]]
+name = "first"
+type = "array"
+desc = "First for INTERSECTION_COUNT."
+
+[[params]]
+name = "second"
+type = "array"
+desc = "Second for INTERSECTION_COUNT."
+
+[returns]
+type = "number"
+desc = "Counts distinct values present in every input array."
+
+[[examples]]
+title = "Using INTERSECTION_COUNT"
+query = "RETURN INTERSECTION_COUNT([1,1,2,null],[2,null,3])"
+result = '''
+2
+'''
+
+[[examples]]
+title = "Another case for INTERSECTION_COUNT"
+query = "RETURN INTERSECTION_COUNT([], [1], [1,2])"
+result = '''
+0
+'''

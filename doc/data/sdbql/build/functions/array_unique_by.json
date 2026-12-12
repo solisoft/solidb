@@ -1,0 +1,87 @@
+{
+ "name": "ARRAY_UNIQUE_BY",
+ "slug": "array_unique_by",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Keeps the first row for each distinct key in input order.",
+ "summary_html": "Keeps the first row for each distinct key in input order.",
+ "signatures": [
+  {
+   "text": "ARRAY_UNIQUE_BY(rows, key)",
+   "html": "<span class=\"sg-fn\">ARRAY_UNIQUE_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"rows\">rows</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "rows",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Rows for ARRAY_UNIQUE_BY."
+  },
+  {
+   "name": "key",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Key for ARRAY_UNIQUE_BY."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Keeps the first row for each distinct key in input order."
+ },
+ "description_html": "<p>Keeps the first row for each distinct key in input order. Pass a field path or a lambda. Missing keys and null belong to the same group.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using ARRAY_UNIQUE_BY",
+   "text_html": "",
+   "query": "RETURN ARRAY_UNIQUE_BY([{k:1},{k:1},{k:2}],'k')",
+   "bind": [],
+   "result": "[{\"k\": 1}, {\"k\": 2}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for ARRAY_UNIQUE_BY",
+   "text_html": "",
+   "query": "RETURN ARRAY_UNIQUE_BY([1,2,3], x -> x % 2)",
+   "bind": [],
+   "result": "[1, 2]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DISTINCT_BY",
+   "href": "/docs/sdbql/functions/distinct_by",
+   "summary": "Returns the first element of an array for each distinct key.",
+   "summary_html": "Returns the first element of an array for each distinct key."
+  },
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  }
+ ],
+ "prev": {
+  "name": "ARRAY_DIFF_BY",
+  "href": "/docs/sdbql/functions/array_diff_by"
+ },
+ "next": {
+  "name": "CHUNK",
+  "href": "/docs/sdbql/functions/chunk"
+ }
+}

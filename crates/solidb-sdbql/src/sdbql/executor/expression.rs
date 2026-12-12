@@ -854,7 +854,10 @@ impl<'a> QueryExecutor<'a> {
         original_args: &[Expression],
         ctx: &Context,
     ) -> DbResult<Value> {
-        if matches!(name, "MAP_VALUES" | "MAP_KEYS" | "FILTER_KEYS") {
+        if matches!(
+            name,
+            "MAP_VALUES" | "MAP_KEYS" | "FILTER_KEYS" | "PICK_BY" | "OMIT_BY"
+        ) {
             return self.evaluate_object_hof(name, evaluated_args, original_args, ctx);
         }
         let mut values = evaluated_args.into_iter();
@@ -988,18 +991,26 @@ impl<'a> QueryExecutor<'a> {
                 }
                 Ok(Value::Object(out))
             }
-            "DISTINCT_BY" => {
+            "DISTINCT_BY" | "ARRAY_UNIQUE_BY" | "COUNT_DISTINCT_BY" => {
                 // The first element of each key, in order (card #1137).
                 let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut seen = ValueSet::with_capacity(arr.len());
                 let mut out = Vec::new();
+                let mut count = 0usize;
                 for item in arr {
                     let (key, item) = scope.eval_keep(self, item)?;
                     if seen.insert(&key) {
-                        out.push(item);
+                        count += 1;
+                        if name != "COUNT_DISTINCT_BY" {
+                            out.push(item);
+                        }
                     }
                 }
-                Ok(Value::Array(out))
+                Ok(if name == "COUNT_DISTINCT_BY" {
+                    Value::from(count)
+                } else {
+                    Value::Array(out)
+                })
             }
             "MIN_BY" | "MAX_BY" => {
                 let want = if name == "MIN_BY" {
@@ -1269,7 +1280,9 @@ impl<'a> QueryExecutor<'a> {
                 _ => {
                     scope.bind(0, key_value);
                     scope.bind(1, value.clone());
-                    if to_bool(&self.evaluate_expr_with_context(body, &scope.ctx)?) {
+                    if to_bool(&self.evaluate_expr_with_context(body, &scope.ctx)?)
+                        != (name == "OMIT_BY")
+                    {
                         out.insert(key, value);
                     }
                 }

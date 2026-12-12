@@ -171,7 +171,7 @@
  ],
  "prev": null,
  "next": {
-  "name": "CHUNK",
-  "href": "/docs/sdbql/functions/chunk"
+  "name": "ARRAY_DIFF_BY",
+  "href": "/docs/sdbql/functions/array_diff_by"
  }
 }

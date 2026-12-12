@@ -131,7 +131,7 @@
   "href": "/docs/sdbql/functions/transpose"
  },
  "next": {
-  "name": "UNIQUE",
-  "href": "/docs/sdbql/functions/unique"
+  "name": "UNION_COUNT",
+  "href": "/docs/sdbql/functions/union_count"
  }
 }

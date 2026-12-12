@@ -3418,3 +3418,50 @@ fn posting_indexes_track_membership_and_nonempty_writes() {
         3
     );
 }
+
+#[test]
+fn xl_array_posting_filters() {
+    let (engine, _tmp) = create_seeded_engine();
+    let db = engine.get_database("testdb").unwrap();
+    db.create_collection("postings".into(), None).unwrap();
+    let c = db.get_collection("postings").unwrap();
+    c.insert_batch(vec![
+        json!({"_key":"a","tags":["x","y"]}),
+        json!({"_key":"b","tags":["x"]}),
+        json!({"_key":"c","tags":"xy"}),
+        json!({"_key":"d","tags":[]}),
+    ])
+    .unwrap();
+    c.create_index(
+        "tags_idx".into(),
+        vec!["tags".into()],
+        IndexType::Multikey,
+        false,
+    )
+    .unwrap();
+    let ex = QueryExecutor::with_database(&engine, "testdb".into());
+    for (term, want) in [
+        (
+            "CONTAINS_ANY(d.tags,['y','x','x'])",
+            vec![json!("a"), json!("b")],
+        ),
+        ("CONTAINS_ALL(d.tags,['x','y'])", vec![json!("a")]),
+        ("LENGTH(INTERSECTION(d.tags,['y']))>0", vec![json!("a")]),
+        (
+            "INTERSECTION_COUNT(d.tags,['x'])>0",
+            vec![json!("a"), json!("b")],
+        ),
+    ] {
+        let q=parse(&format!("FOR d IN postings OPTIONS {{indexHint:'tags_idx',forceIndexHint:true}} FILTER IS_ARRAY(d.tags) AND {term} SORT d._key RETURN d._key")).unwrap();
+        assert_eq!(ex.execute(&q).unwrap(), want);
+    }
+    assert_eq!(
+        ex.execute(
+            &parse("FOR d IN postings FILTER CONTAINS_ANY(d.tags,['y']) SORT d._key RETURN d._key")
+                .unwrap()
+        )
+        .unwrap(),
+        vec![json!("a"), json!("c")]
+    );
+    assert_eq!(ex.execute(&parse("FOR d IN postings FILTER IS_ARRAY(d.tags) AND CONTAINS_ALL(d.tags,[]) RETURN d._key").unwrap()).unwrap().len(),3);
+}

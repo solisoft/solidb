@@ -1,0 +1,87 @@
+{
+ "name": "INDEX_BY",
+ "slug": "index_by",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Builds a lookup object from a field path or a nonempty list of paths.",
+ "summary_html": "Builds a lookup object from a field path or a nonempty list of paths.",
+ "signatures": [
+  {
+   "text": "INDEX_BY(rows, fields)",
+   "html": "<span class=\"sg-fn\">INDEX_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"rows\">rows</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"fields\">fields</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "rows",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Rows for INDEX_BY."
+  },
+  {
+   "name": "fields",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Fields for INDEX_BY."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "Builds a lookup object from a field path or a nonempty list of paths."
+ },
+ "description_html": "<p>Builds a lookup object from a field path or a nonempty list of paths. The last row wins for repeated keys. Keys use JSON serialization, so a scalar path takes a scalar key and a list of paths takes an array in the same order. Missing fields become null. Numeric representations such as 1 and 1.0 produce different serialized keys.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using INDEX_BY",
+   "text_html": "",
+   "query": "LET idx=INDEX_BY([{c:'a',p:2,v:3}],['c','p']) RETURN LOOKUP_BY(idx,['a',2])",
+   "bind": [],
+   "result": "{\"c\": \"a\", \"p\": 2, \"v\": 3}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for INDEX_BY",
+   "text_html": "",
+   "query": "RETURN LOOKUP_BY(INDEX_BY([{k:1}],'k'),2)",
+   "bind": [],
+   "result": "null",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LOOKUP_BY",
+   "href": "/docs/sdbql/functions/lookup_by",
+   "summary": "Finds a row in an INDEX_BY object or returns null.",
+   "summary_html": "Finds a row in an INDEX_BY object or returns null."
+  },
+  {
+   "name": "KEY_BY",
+   "href": "/docs/sdbql/functions/key_by",
+   "summary": "Turns an array into an object, each element stored under the key computed for it.",
+   "summary_html": "Turns an array into an object, each element stored under the key computed for it."
+  }
+ ],
+ "prev": {
+  "name": "FLATTEN",
+  "href": "/docs/sdbql/functions/flatten"
+ },
+ "next": {
+  "name": "INDEX_OF",
+  "href": "/docs/sdbql/functions/index_of"
+ }
+}

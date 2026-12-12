@@ -150,7 +150,7 @@
   "href": "/docs/sdbql/functions/min_by"
  },
  "next": {
-  "name": "PARTITION",
-  "href": "/docs/sdbql/functions/partition"
+  "name": "OMIT_BY",
+  "href": "/docs/sdbql/functions/omit_by"
  }
 }

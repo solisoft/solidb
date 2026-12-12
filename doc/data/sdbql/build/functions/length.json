@@ -159,7 +159,7 @@
   "href": "/docs/sdbql/functions/last"
  },
  "next": {
-  "name": "MINUS",
-  "href": "/docs/sdbql/functions/minus"
+  "name": "LOOKUP_BY",
+  "href": "/docs/sdbql/functions/lookup_by"
  }
 }

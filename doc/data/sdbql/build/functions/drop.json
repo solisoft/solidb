@@ -163,8 +163,8 @@
   }
  ],
  "prev": {
-  "name": "CONTAINS_ARRAY",
-  "href": "/docs/sdbql/functions/contains_array"
+  "name": "COUNT_DISTINCT_BY",
+  "href": "/docs/sdbql/functions/count_distinct_by"
  },
  "next": {
   "name": "FIRST",

@@ -1,5 +1,5 @@
 {
- "functions": 521,
+ "functions": 530,
  "categories": [
   {
    "slug": "string",
@@ -54,14 +54,14 @@
    "slug": "array",
    "title": "Arrays",
    "icon": "fa-list",
-   "count": 41,
+   "count": 48,
    "href": "/docs/sdbql/functions/array"
   },
   {
    "slug": "lambda",
    "title": "Functions that take a function",
    "icon": "fa-arrow-right-arrow-left",
-   "count": 29,
+   "count": 31,
    "href": "/docs/sdbql/functions/lambda"
   },
   {

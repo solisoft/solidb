@@ -1,0 +1,35 @@
+name = "ARRAY_UNIQUE_BY"
+category = "array"
+signature = "ARRAY_UNIQUE_BY(rows, key)"
+summary = "Keeps the first row for each distinct key in input order."
+since = "3.8.0"
+see_also = ["DISTINCT_BY", "COUNT_BY"]
+description = "Keeps the first row for each distinct key in input order. Pass a field path or a lambda. Missing keys and null belong to the same group."
+
+[[params]]
+name = "rows"
+type = "array"
+desc = "Rows for ARRAY_UNIQUE_BY."
+
+[[params]]
+name = "key"
+type = "any"
+desc = "Key for ARRAY_UNIQUE_BY."
+
+[returns]
+type = "array"
+desc = "Keeps the first row for each distinct key in input order."
+
+[[examples]]
+title = "Using ARRAY_UNIQUE_BY"
+query = "RETURN ARRAY_UNIQUE_BY([{k:1},{k:1},{k:2}],'k')"
+result = '''
+[{"k": 1}, {"k": 2}]
+'''
+
+[[examples]]
+title = "Another case for ARRAY_UNIQUE_BY"
+query = "RETURN ARRAY_UNIQUE_BY([1,2,3], x -> x % 2)"
+result = '''
+[1, 2]
+'''

@@ -1,0 +1,87 @@
+{
+ "name": "OMIT_BY",
+ "slug": "omit_by",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Drops entries whose predicate is truthy.",
+ "summary_html": "Drops entries whose predicate is truthy.",
+ "signatures": [
+  {
+   "text": "OMIT_BY(object, predicate)",
+   "html": "<span class=\"sg-fn\">OMIT_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "Object for OMIT_BY."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "Predicate for OMIT_BY."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "Drops entries whose predicate is truthy."
+ },
+ "description_html": "<p>Drops entries whose predicate is truthy. The lambda takes the key followed by the value. Only top-level entries are tested.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using OMIT_BY",
+   "text_html": "",
+   "query": "RETURN OMIT_BY({a:1,b:2},(k,v) -> v>1)",
+   "bind": [],
+   "result": "{\"a\": 1}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for OMIT_BY",
+   "text_html": "",
+   "query": "RETURN OMIT_BY({a:1,b:2},k -> k=='b')",
+   "bind": [],
+   "result": "{\"a\": 1}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FILTER_KEYS",
+   "href": "/docs/sdbql/functions/filter_keys",
+   "summary": "Returns a copy of an object with only the entries for which a function answers true.",
+   "summary_html": "Returns a copy of an object with only the entries for which a function answers true."
+  },
+  {
+   "name": "MAP_VALUES",
+   "href": "/docs/sdbql/functions/map_values",
+   "summary": "Returns a copy of an object with each value replaced by the result of a function.",
+   "summary_html": "Returns a copy of an object with each value replaced by the result of a function."
+  }
+ ],
+ "prev": {
+  "name": "NONE",
+  "href": "/docs/sdbql/functions/none"
+ },
+ "next": {
+  "name": "PARTITION",
+  "href": "/docs/sdbql/functions/partition"
+ }
+}

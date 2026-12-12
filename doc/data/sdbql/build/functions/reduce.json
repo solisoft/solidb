@@ -137,8 +137,8 @@
   }
  ],
  "prev": {
-  "name": "PARTITION",
-  "href": "/docs/sdbql/functions/partition"
+  "name": "PICK_BY",
+  "href": "/docs/sdbql/functions/pick_by"
  },
  "next": {
   "name": "SCAN",

@@ -1,0 +1,35 @@
+name = "UNION_COUNT"
+category = "array"
+signature = "UNION_COUNT(first, second)"
+summary = "Counts distinct values present in at least one input array."
+since = "3.8.0"
+see_also = ["UNION", "UNIQUE"]
+description = "Counts distinct values present in at least one input array. Accepts two or more arrays. Repeated values count once and null counts as a value. No result array is built."
+
+[[params]]
+name = "first"
+type = "array"
+desc = "First for UNION_COUNT."
+
+[[params]]
+name = "second"
+type = "array"
+desc = "Second for UNION_COUNT."
+
+[returns]
+type = "number"
+desc = "Counts distinct values present in at least one input array."
+
+[[examples]]
+title = "Using UNION_COUNT"
+query = "RETURN UNION_COUNT([1,1,2,null],[2,null,3])"
+result = '''
+4
+'''
+
+[[examples]]
+title = "Another case for UNION_COUNT"
+query = "RETURN UNION_COUNT([], [1], [1,2])"
+result = '''
+2
+'''

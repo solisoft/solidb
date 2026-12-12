@@ -132,8 +132,8 @@
   }
  ],
  "prev": {
-  "name": "APPEND",
-  "href": "/docs/sdbql/functions/append"
+  "name": "ARRAY_UNIQUE_BY",
+  "href": "/docs/sdbql/functions/array_unique_by"
  },
  "next": {
   "name": "COMPACT",

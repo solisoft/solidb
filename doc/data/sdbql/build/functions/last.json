@@ -141,8 +141,8 @@
   }
  ],
  "prev": {
-  "name": "INTERSECTION",
-  "href": "/docs/sdbql/functions/intersection"
+  "name": "INTERSECTION_COUNT",
+  "href": "/docs/sdbql/functions/intersection_count"
  },
  "next": {
   "name": "LENGTH",

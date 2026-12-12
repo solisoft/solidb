@@ -625,7 +625,23 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             }
             Ok(Some(Value::Array(result)))
         }
-        "INTERSECTION" => {
+        "UNION_COUNT" => {
+            if args.len() < 2 {
+                return Err(DbError::ExecutionError(
+                    "UNION_COUNT requires at least two arrays".into(),
+                ));
+            }
+            let mut seen = ValueSet::with_capacity(0);
+            let mut count = 0usize;
+            for a in args {
+                count += array_arg(name, a, "each")?
+                    .iter()
+                    .filter(|v| seen.insert(v))
+                    .count();
+            }
+            Ok(Some(Value::from(count)))
+        }
+        "INTERSECTION" | "INTERSECTION_COUNT" => {
             if args.len() < 2 {
                 return Err(DbError::ExecutionError(
                     "INTERSECTION requires at least 2 arguments".to_string(),
@@ -642,13 +658,16 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             let others = value_sets(name, &args[1..])?;
             // AQL: the result holds each common value once.
             let mut emitted = ValueSet::with_capacity(first.len());
-            let result: Vec<Value> = first
+            let common = first
                 .iter()
-                .filter(|item| others.iter().all(|s| s.contains(item)) && emitted.insert(item))
-                .cloned()
-                .collect();
-            Ok(Some(Value::Array(result)))
+                .filter(|item| others.iter().all(|s| s.contains(item)) && emitted.insert(item));
+            Ok(Some(if name == "INTERSECTION_COUNT" {
+                Value::from(common.count())
+            } else {
+                Value::Array(common.cloned().collect())
+            }))
         }
+
         "MINUS" | "DIFFERENCE" => {
             // AQL: values of the first array that are in none of the others,
             // each once.
@@ -830,7 +849,77 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
         // attribute path as GET's (`DISTINCT_BY(arr, x -> …)` is evaluated
         // by the executor's lambda dispatch). A missing key is null, and
         // the first element with a null key is kept, as one more key.
-        "DISTINCT_BY" => {
+        "INDEX_BY" | "LOOKUP_BY" | "ARRAY_DIFF_BY" => {
+            let arity = if name == "ARRAY_DIFF_BY" { 3 } else { 2 };
+            if args.len() != arity {
+                return Err(DbError::ExecutionError(format!(
+                    "{name} expects {arity} arguments"
+                )));
+            }
+            if args[0].is_null() {
+                return Ok(Some(Value::Null));
+            }
+            if name == "LOOKUP_BY" {
+                let obj = args[0]
+                    .as_object()
+                    .ok_or_else(|| DbError::ExecutionError("LOOKUP_BY expects an index".into()))?;
+                return Ok(Some(
+                    obj.get(&args[1].to_string())
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                ));
+            }
+            let rows = array_arg(name, &args[0], "first")?;
+            let fields = &args[arity - 1];
+            let paths = match fields {
+                Value::String(s) => vec![s.as_str()],
+                Value::Array(a) if !a.is_empty() => a
+                    .iter()
+                    .map(|k| {
+                        k.as_str().ok_or_else(|| {
+                            DbError::ExecutionError(format!("{name} expects field paths"))
+                        })
+                    })
+                    .collect::<DbResult<Vec<_>>>()?,
+                _ => {
+                    return Err(DbError::ExecutionError(format!(
+                        "{name} expects a field path or list of paths"
+                    )))
+                }
+            };
+            let key = |v: &Value| {
+                let get = |path: &str| {
+                    super::misc::lookup_path(v, path)
+                        .cloned()
+                        .unwrap_or(Value::Null)
+                };
+                if fields.is_string() {
+                    get(paths[0])
+                } else {
+                    Value::Array(paths.iter().map(|p| get(p)).collect())
+                }
+            };
+            if name == "INDEX_BY" {
+                let mut out = serde_json::Map::new();
+                for row in rows {
+                    out.insert(key(row).to_string(), row.clone());
+                }
+                Ok(Some(Value::Object(out)))
+            } else {
+                let omit = array_arg(name, &args[1], "second")?;
+                let mut set = ValueSet::with_capacity(omit.len());
+                for row in omit {
+                    set.insert(&key(row));
+                }
+                Ok(Some(Value::Array(
+                    rows.iter()
+                        .filter(|r| !set.contains(&key(r)))
+                        .cloned()
+                        .collect(),
+                )))
+            }
+        }
+        "DISTINCT_BY" | "ARRAY_UNIQUE_BY" | "COUNT_DISTINCT_BY" => {
             if args.len() != 2 {
                 return Err(DbError::ExecutionError(
                     "DISTINCT_BY requires 2 arguments: array, key (an attribute path or a lambda)"
@@ -848,18 +937,16 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 )
             })?;
             let mut seen = ValueSet::with_capacity(arr.len());
-            let out: Vec<Value> = arr
-                .iter()
-                .filter(|item| {
-                    let key = super::misc::lookup_path(item, path)
-                        .cloned()
-                        .unwrap_or(Value::Null);
-                    seen.insert(&key)
-                })
-                .cloned()
-                .collect();
-            Ok(Some(Value::Array(out)))
+            let unique = arr.iter().filter(|item| {
+                seen.insert(super::misc::lookup_path(item, path).unwrap_or(&Value::Null))
+            });
+            Ok(Some(if name == "COUNT_DISTINCT_BY" {
+                Value::from(unique.count())
+            } else {
+                Value::Array(unique.cloned().collect())
+            }))
         }
+
         // Path forms; `KEY_BY(arr, x -> …)` / `COUNT_BY(arr, x -> …)` are
         // evaluated by the executor's lambda dispatch with the same helpers.
         "KEY_BY" | "COUNT_BY" => {

@@ -1,0 +1,33 @@
+name = "ARRAY_DIFF_BY"
+category = "array"
+signature = "ARRAY_DIFF_BY(rows, excluded, fields)"
+summary = "Keeps rows whose key is absent from the excluded rows."
+since = "3.8.0"
+see_also = ["MINUS", "DISTINCT_BY"]
+description = "Keeps rows whose key is absent from the excluded rows. Supply one field path or a nonempty array of paths. Preserves input order and repeated rows. Missing fields are null."
+
+[[params]]
+name = "rows"
+type = "array"
+desc = "Rows for ARRAY_DIFF_BY."
+
+[[params]]
+name = "excluded"
+type = "array"
+desc = "Excluded for ARRAY_DIFF_BY."
+
+[[params]]
+name = "fields"
+type = "any"
+desc = "Fields for ARRAY_DIFF_BY."
+
+[returns]
+type = "array"
+desc = "Keeps rows whose key is absent from the excluded rows."
+
+[[examples]]
+title = "Using ARRAY_DIFF_BY"
+query = "RETURN ARRAY_DIFF_BY([{k:1},{k:2}],[{k:1}],'k')"
+result = '''
+[{"k": 2}]
+'''

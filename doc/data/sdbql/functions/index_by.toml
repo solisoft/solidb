@@ -1,0 +1,35 @@
+name = "INDEX_BY"
+category = "array"
+signature = "INDEX_BY(rows, fields)"
+summary = "Builds a lookup object from a field path or a nonempty list of paths."
+since = "3.8.0"
+see_also = ["LOOKUP_BY", "KEY_BY"]
+description = "Builds a lookup object from a field path or a nonempty list of paths. The last row wins for repeated keys. Keys use JSON serialization, so a scalar path takes a scalar key and a list of paths takes an array in the same order. Missing fields become null. Numeric representations such as 1 and 1.0 produce different serialized keys."
+
+[[params]]
+name = "rows"
+type = "array"
+desc = "Rows for INDEX_BY."
+
+[[params]]
+name = "fields"
+type = "any"
+desc = "Fields for INDEX_BY."
+
+[returns]
+type = "object"
+desc = "Builds a lookup object from a field path or a nonempty list of paths."
+
+[[examples]]
+title = "Using INDEX_BY"
+query = "LET idx=INDEX_BY([{c:'a',p:2,v:3}],['c','p']) RETURN LOOKUP_BY(idx,['a',2])"
+result = '''
+{"c": "a", "p": 2, "v": 3}
+'''
+
+[[examples]]
+title = "Another case for INDEX_BY"
+query = "RETURN LOOKUP_BY(INDEX_BY([{k:1}],'k'),2)"
+result = '''
+null
+'''

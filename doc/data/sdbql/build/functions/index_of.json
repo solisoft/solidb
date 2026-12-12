@@ -145,8 +145,8 @@
   }
  ],
  "prev": {
-  "name": "FLATTEN",
-  "href": "/docs/sdbql/functions/flatten"
+  "name": "INDEX_BY",
+  "href": "/docs/sdbql/functions/index_by"
  },
  "next": {
   "name": "INTERLEAVE",

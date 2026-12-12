@@ -33,6 +33,12 @@ use crate::sdbql::ast::*;
 use crate::storage::index::{IndexSpec, IndexType};
 use crate::storage::Collection;
 
+#[derive(Clone, Debug)]
+struct PostingKeys {
+    keys: Vec<Vec<Value>>,
+    all: bool,
+}
+
 pub(super) const AUTO_INDEX_CAP: usize = 16;
 
 /// Largest `IN` list turned into per-key index lookups; a longer list is
@@ -561,7 +567,7 @@ enum ReadPlan {
     /// and type EXPLAIN reports.
     Single(IndexableCondition, String, String),
     /// Exact posting lookup with an optional leading equality.
-    Posting(crate::storage::index::Index, Vec<Value>),
+    Posting(crate::storage::index::Index, PostingKeys),
     /// The documents holding a LIKE pattern's trigrams.
     Trigram(
         crate::storage::index::Index,
@@ -1191,7 +1197,7 @@ impl<'a> QueryExecutor<'a> {
         conjuncts: &[&Expression],
         terms: &[(String, CompositeTerm)],
         var: &str,
-    ) -> Option<Vec<Value>> {
+    ) -> Option<PostingKeys> {
         if !matches!(index.index_type, IndexType::Multikey | IndexType::NonEmpty) {
             return None;
         }
@@ -1206,7 +1212,87 @@ impl<'a> QueryExecutor<'a> {
             })?;
             values.push(value.clone());
         }
+        // Text uses substring matching and false has LENGTH 0 but is not
+        // empty. Require a type guard before narrowing either predicate.
+        let field = |e: &Expression| plain_field_path(e, var).as_ref() == Some(last);
+        let array=conjuncts.iter().any(|e|matches!(e,Expression::FunctionCall{name,args} if name=="IS_ARRAY" && args.len()==1 && field(&args[0])));
+        let safe =
+            |v: &Value| !complex(v) && !v.as_f64().is_some_and(|n| n.abs() >= 9007199254740992.0);
+        if array && index.index_type == IndexType::Multikey {
+            for e in conjuncts {
+                let (all, args) = match e {
+                    Expression::FunctionCall { name, args }
+                        if matches!(name.as_str(), "CONTAINS_ANY" | "CONTAINS_ALL") =>
+                    {
+                        (name == "CONTAINS_ALL", args)
+                    }
+                    Expression::BinaryOp {
+                        left,
+                        op: BinaryOperator::GreaterThan,
+                        right,
+                    } if matches!(right.as_ref(),Expression::Literal(v) if v.as_f64()==Some(0.0)) =>
+                    {
+                        let Expression::FunctionCall { name, args } = left.as_ref() else {
+                            continue;
+                        };
+                        if name == "INTERSECTION_COUNT" {
+                            (false, args)
+                        } else if name == "LENGTH" && args.len() == 1 {
+                            let Expression::FunctionCall { name, args } = &args[0] else {
+                                continue;
+                            };
+                            if name != "INTERSECTION" {
+                                continue;
+                            }
+                            (false, args)
+                        } else {
+                            continue;
+                        }
+                    }
+                    _ => continue,
+                };
+                if args.len() != 2 || !field(&args[0]) {
+                    continue;
+                }
+                let literal = |expr: &Expression| match expr {
+                    Expression::Literal(v) => Some(v.clone()),
+                    Expression::BindVariable(k) => self.bind_vars.get(k).cloned(),
+                    _ => None,
+                };
+                let wanted = match &args[1] {
+                    Expression::Array(items) => {
+                        items.iter().map(literal).collect::<Option<Vec<_>>>()?
+                    }
+                    other => match literal(other)? {
+                        Value::Array(a) => a,
+                        _ => continue,
+                    },
+                };
+                if wanted.is_empty()
+                    || wanted.len() > MAX_INDEXED_IN_KEYS
+                    || !wanted.iter().all(safe)
+                {
+                    continue;
+                }
+                let mut seen = HashSet::new();
+                let keys = wanted
+                    .into_iter()
+                    .filter(|v| seen.insert(v.clone()))
+                    .map(|v| {
+                        let mut key = values.clone();
+                        key.push(v);
+                        key
+                    })
+                    .collect();
+                return Some(PostingKeys { keys, all });
+            }
+        }
         let value = conjuncts.iter().find_map(|expr| {
+            if array && index.index_type==IndexType::NonEmpty {
+                if let Expression::UnaryOp{op:UnaryOperator::Not,operand}=expr {
+                    if matches!(operand.as_ref(),Expression::FunctionCall{name,args} if name=="IS_EMPTY" && args.len()==1 && field(&args[0])) {return Some(Value::Bool(true))}
+                }
+            }
             let Expression::BinaryOp { left, op, right } = expr else {
                 return None;
             };
@@ -1242,7 +1328,10 @@ impl<'a> QueryExecutor<'a> {
             }
         })?;
         values.push(value);
-        Some(values)
+        Some(PostingKeys {
+            keys: vec![values],
+            all: false,
+        })
     }
 
     /// The index reads that could serve `filter`, decided without reading,
@@ -1655,15 +1744,32 @@ impl<'a> QueryExecutor<'a> {
                 total
             }
             ReadPlan::Single(cond, name, _) => self.estimate_single(collection, cond, name, bound),
-            ReadPlan::Posting(index, values) => {
-                let (prefix, start, end) = Collection::index_key_range(
-                    &index.name,
-                    index.fields.len(),
-                    values,
-                    None,
-                    None,
-                );
-                collection.count_key_range(&prefix, &start, &end, bound)
+            ReadPlan::Posting(index, postings) => {
+                let mut count = if postings.all { bound } else { 0 };
+                for values in &postings.keys {
+                    let (prefix, start, end) = Collection::index_key_range(
+                        &index.name,
+                        index.fields.len(),
+                        values,
+                        None,
+                        None,
+                    );
+                    let n = collection.count_key_range(
+                        &prefix,
+                        &start,
+                        &end,
+                        if postings.all { count } else { bound - count },
+                    );
+                    count = if postings.all {
+                        n
+                    } else {
+                        count.saturating_add(n)
+                    };
+                    if (postings.all && count == 0) || (!postings.all && count >= bound) {
+                        break;
+                    }
+                }
+                count
             }
             ReadPlan::Trigram(index, grams) => {
                 let rarest = grams
@@ -1785,8 +1891,36 @@ impl<'a> QueryExecutor<'a> {
             }
             ReadPlan::Posting(index, values) => {
                 let cap = self.max_intermediate_rows().saturating_add(1);
-                let docs =
-                    collection.index_scan_composite(&index, &values, None, None, cap, true)?;
+                let mut keys = values.keys.iter();
+                let mut docs =
+                    collection.index_scan_composite(&index, keys.next()?, None, None, cap, true)?;
+                if !keys.as_slice().is_empty() {
+                    let mut seen = HashSet::new();
+                    if !values.all {
+                        seen.extend(docs.iter().map(|d| d.key.clone()));
+                    }
+                    for key in keys {
+                        if values.all && docs.is_empty() {
+                            break;
+                        }
+                        if docs.len() >= cap {
+                            return None;
+                        }
+                        let next =
+                            collection.index_scan_composite(&index, key, None, None, cap, true)?;
+                        if next.len() >= cap {
+                            return None;
+                        }
+                        if values.all {
+                            seen.clear();
+                            seen.extend(next.into_iter().map(|d| d.key));
+                            docs.retain(|d| seen.contains(&d.key));
+                        } else {
+                            docs.extend(next.into_iter().filter(|d| seen.insert(d.key.clone())));
+                        }
+                    }
+                    docs.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+                }
                 Some((docs, index.name, format!("{:?}", index.index_type)))
             }
             ReadPlan::Trigram(index, grams) => {

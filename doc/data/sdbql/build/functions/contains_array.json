@@ -130,7 +130,7 @@
   "href": "/docs/sdbql/functions/contains_any"
  },
  "next": {
-  "name": "DROP",
-  "href": "/docs/sdbql/functions/drop"
+  "name": "COUNT_DISTINCT_BY",
+  "href": "/docs/sdbql/functions/count_distinct_by"
  }
 }

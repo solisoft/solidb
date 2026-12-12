@@ -135,8 +135,8 @@
   }
  ],
  "prev": {
-  "name": "LENGTH",
-  "href": "/docs/sdbql/functions/length"
+  "name": "LOOKUP_BY",
+  "href": "/docs/sdbql/functions/lookup_by"
  },
  "next": {
   "name": "NTH",

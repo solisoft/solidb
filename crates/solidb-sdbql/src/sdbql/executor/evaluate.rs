@@ -82,6 +82,13 @@ impl<'a> QueryExecutor<'a> {
     ) -> DbResult<Value> {
         let name_upper = super::builtins::upper_name(name);
         let name: &str = &name_upper;
+        // Probe a LET index in place. Copying it for each input row is quadratic.
+        if name == "LOOKUP_BY" && args.len() == 2 {
+            if let Some(Value::Object(map)) = self.resolve_ref(&args[0], ctx) {
+                let key = self.evaluate_expr_with_context(&args[1], ctx)?;
+                return Ok(map.get(&key.to_string()).cloned().unwrap_or(Value::Null));
+            }
+        }
         // The argument is a group-variable name. Evaluating it first would
         // pass the group's value and lose the name.
         if name == "GROUPING" {

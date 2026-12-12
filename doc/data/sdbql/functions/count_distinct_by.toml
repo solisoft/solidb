@@ -1,0 +1,35 @@
+name = "COUNT_DISTINCT_BY"
+category = "array"
+signature = "COUNT_DISTINCT_BY(rows, key)"
+summary = "Counts distinct keys."
+since = "3.8.0"
+see_also = ["DISTINCT_BY", "COUNT_BY"]
+description = "Counts distinct keys. Pass a field path or a lambda. Missing keys and null belong to the same group."
+
+[[params]]
+name = "rows"
+type = "array"
+desc = "Rows for COUNT_DISTINCT_BY."
+
+[[params]]
+name = "key"
+type = "any"
+desc = "Key for COUNT_DISTINCT_BY."
+
+[returns]
+type = "number"
+desc = "Counts distinct keys."
+
+[[examples]]
+title = "Using COUNT_DISTINCT_BY"
+query = "RETURN COUNT_DISTINCT_BY([{k:1},{k:1},{k:2}],'k')"
+result = '''
+2
+'''
+
+[[examples]]
+title = "Another case for COUNT_DISTINCT_BY"
+query = "RETURN COUNT_DISTINCT_BY([1,2,3], x -> x % 2)"
+result = '''
+2
+'''

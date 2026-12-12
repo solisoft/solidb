@@ -128,8 +128,8 @@
   }
  ],
  "prev": {
-  "name": "UNION",
-  "href": "/docs/sdbql/functions/union"
+  "name": "UNION_COUNT",
+  "href": "/docs/sdbql/functions/union_count"
  },
  "next": {
   "name": "UNSHIFT",

@@ -828,3 +828,19 @@ fn top_k_sessions_patches_versions_and_keys() {
         ])
     );
 }
+
+#[test]
+fn xl_array_functions() {
+    let (engine, _tmp) = create_test_engine();
+    let q = |x: &str| execute_single(&engine, x);
+    assert_eq!(
+        q("RETURN [INTERSECTION_COUNT([1,1,2,null],[1.0,null]), UNION_COUNT([1,2],[2,3])]"),
+        json!([2, 3])
+    );
+    assert_eq!(q("LET a=[{k:1},{k:1},{k:2}] RETURN [COUNT_DISTINCT_BY(a,'k'), COUNT_DISTINCT_BY(a,x -> x.k), ARRAY_UNIQUE_BY(a,'k'), ARRAY_DIFF_BY(a,[{k:1}],'k')]"), json!([2,2,[{"k":1},{"k":2}],[{"k":2}]]));
+    assert_eq!(q("LET a=INDEX_BY([{c:'a|b',p:'c',x:1},{c:'a',p:'b|c',x:2}],['c','p']) RETURN [LOOKUP_BY(a,['a','b|c']).x,LOOKUP_BY(a,['a','b'])]"),json!([2,null]));
+    assert_eq!(
+        q("RETURN [PICK_BY({a:1,b:2}, (k,v) -> v>1),OMIT_BY({a:1,b:2}, k -> k=='b')]"),
+        json!([{"b":2},{"a":1}])
+    );
+}

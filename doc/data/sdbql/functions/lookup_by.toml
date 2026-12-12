@@ -1,0 +1,35 @@
+name = "LOOKUP_BY"
+category = "array"
+signature = "LOOKUP_BY(index, key)"
+summary = "Finds a row in an INDEX_BY object or returns null."
+since = "3.8.0"
+see_also = ["INDEX_BY", "KEY_BY"]
+description = "Finds a row in an INDEX_BY object or returns null. Bind the index once with LET for repeated lookups. Keys use JSON serialization, so a scalar path takes a scalar key and a list of paths takes an array in the same order. Missing fields become null. Numeric representations such as 1 and 1.0 produce different serialized keys."
+
+[[params]]
+name = "index"
+type = "object"
+desc = "Index for LOOKUP_BY."
+
+[[params]]
+name = "key"
+type = "any"
+desc = "Key for LOOKUP_BY."
+
+[returns]
+type = "any"
+desc = "Finds a row in an INDEX_BY object or returns null."
+
+[[examples]]
+title = "Using LOOKUP_BY"
+query = "LET idx=INDEX_BY([{c:'a',p:2,v:3}],['c','p']) RETURN LOOKUP_BY(idx,['a',2])"
+result = '''
+{"c": "a", "p": 2, "v": 3}
+'''
+
+[[examples]]
+title = "Another case for LOOKUP_BY"
+query = "RETURN LOOKUP_BY(INDEX_BY([{k:1}],'k'),2)"
+result = '''
+null
+'''

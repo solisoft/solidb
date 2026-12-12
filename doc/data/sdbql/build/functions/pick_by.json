@@ -1,0 +1,87 @@
+{
+ "name": "PICK_BY",
+ "slug": "pick_by",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Keeps entries whose predicate is truthy.",
+ "summary_html": "Keeps entries whose predicate is truthy.",
+ "signatures": [
+  {
+   "text": "PICK_BY(object, predicate)",
+   "html": "<span class=\"sg-fn\">PICK_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"predicate\">predicate</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "Object for PICK_BY."
+  },
+  {
+   "name": "predicate",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "Predicate for PICK_BY."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "Keeps entries whose predicate is truthy."
+ },
+ "description_html": "<p>Keeps entries whose predicate is truthy. The lambda takes the key followed by the value. Only top-level entries are tested.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using PICK_BY",
+   "text_html": "",
+   "query": "RETURN PICK_BY({a:1,b:2},(k,v) -> v>1)",
+   "bind": [],
+   "result": "{\"b\": 2}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for PICK_BY",
+   "text_html": "",
+   "query": "RETURN PICK_BY({a:1,b:2},k -> k=='b')",
+   "bind": [],
+   "result": "{\"b\": 2}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FILTER_KEYS",
+   "href": "/docs/sdbql/functions/filter_keys",
+   "summary": "Returns a copy of an object with only the entries for which a function answers true.",
+   "summary_html": "Returns a copy of an object with only the entries for which a function answers true."
+  },
+  {
+   "name": "MAP_VALUES",
+   "href": "/docs/sdbql/functions/map_values",
+   "summary": "Returns a copy of an object with each value replaced by the result of a function.",
+   "summary_html": "Returns a copy of an object with each value replaced by the result of a function."
+  }
+ ],
+ "prev": {
+  "name": "PARTITION",
+  "href": "/docs/sdbql/functions/partition"
+ },
+ "next": {
+  "name": "REDUCE",
+  "href": "/docs/sdbql/functions/reduce"
+ }
+}

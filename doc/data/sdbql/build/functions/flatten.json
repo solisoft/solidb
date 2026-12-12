@@ -136,7 +136,7 @@
   "href": "/docs/sdbql/functions/first"
  },
  "next": {
-  "name": "INDEX_OF",
-  "href": "/docs/sdbql/functions/index_of"
+  "name": "INDEX_BY",
+  "href": "/docs/sdbql/functions/index_by"
  }
 }

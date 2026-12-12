@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### SDBQL 3.8.0 (in development)
+- Guarded array filters can use multikey indexes. New functions for set counts, row lookups and object filters include [UNION_COUNT](https://solidb.solisoft.net/docs/sdbql/functions/union_count), [INTERSECTION_COUNT](https://solidb.solisoft.net/docs/sdbql/functions/intersection_count), [COUNT_DISTINCT_BY](https://solidb.solisoft.net/docs/sdbql/functions/count_distinct_by), [ARRAY_UNIQUE_BY](https://solidb.solisoft.net/docs/sdbql/functions/array_unique_by), [OMIT_BY](https://solidb.solisoft.net/docs/sdbql/functions/omit_by), [PICK_BY](https://solidb.solisoft.net/docs/sdbql/functions/pick_by), [ARRAY_DIFF_BY](https://solidb.solisoft.net/docs/sdbql/functions/array_diff_by), [INDEX_BY](https://solidb.solisoft.net/docs/sdbql/functions/index_by), [LOOKUP_BY](https://solidb.solisoft.net/docs/sdbql/functions/lookup_by).
 - [Multikey and partial indexes](https://solidb.solisoft.net/docs/indexes#posting-indexes) serve scalar membership and LENGTH(field) > 0, optionally scoped by a leading equality. Upgrade all nodes before creation.
 - [QUALIFY](https://solidb.solisoft.net/docs/sdbql/window-functions#qualify) selects the first row per partition without sorting all its members for simple ROW_NUMBER() == 1 predicates.
 

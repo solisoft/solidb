@@ -136,7 +136,7 @@
   "href": "/docs/sdbql/functions/interleave"
  },
  "next": {
-  "name": "LAST",
-  "href": "/docs/sdbql/functions/last"
+  "name": "INTERSECTION_COUNT",
+  "href": "/docs/sdbql/functions/intersection_count"
  }
 }

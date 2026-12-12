@@ -126,11 +126,11 @@
   }
  ],
  "prev": {
-  "name": "NONE",
-  "href": "/docs/sdbql/functions/none"
+  "name": "OMIT_BY",
+  "href": "/docs/sdbql/functions/omit_by"
  },
  "next": {
-  "name": "REDUCE",
-  "href": "/docs/sdbql/functions/reduce"
+  "name": "PICK_BY",
+  "href": "/docs/sdbql/functions/pick_by"
  }
 }

@@ -1,0 +1,87 @@
+{
+ "name": "COUNT_DISTINCT_BY",
+ "slug": "count_distinct_by",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Counts distinct keys.",
+ "summary_html": "Counts distinct keys.",
+ "signatures": [
+  {
+   "text": "COUNT_DISTINCT_BY(rows, key)",
+   "html": "<span class=\"sg-fn\">COUNT_DISTINCT_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"rows\">rows</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "rows",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Rows for COUNT_DISTINCT_BY."
+  },
+  {
+   "name": "key",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Key for COUNT_DISTINCT_BY."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "Counts distinct keys."
+ },
+ "description_html": "<p>Counts distinct keys. Pass a field path or a lambda. Missing keys and null belong to the same group.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using COUNT_DISTINCT_BY",
+   "text_html": "",
+   "query": "RETURN COUNT_DISTINCT_BY([{k:1},{k:1},{k:2}],'k')",
+   "bind": [],
+   "result": "2",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for COUNT_DISTINCT_BY",
+   "text_html": "",
+   "query": "RETURN COUNT_DISTINCT_BY([1,2,3], x -> x % 2)",
+   "bind": [],
+   "result": "2",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DISTINCT_BY",
+   "href": "/docs/sdbql/functions/distinct_by",
+   "summary": "Returns the first element of an array for each distinct key.",
+   "summary_html": "Returns the first element of an array for each distinct key."
+  },
+  {
+   "name": "COUNT_BY",
+   "href": "/docs/sdbql/functions/count_by",
+   "summary": "Counts the elements of an array per key and returns the counts as an object.",
+   "summary_html": "Counts the elements of an array per key and returns the counts as an object."
+  }
+ ],
+ "prev": {
+  "name": "CONTAINS_ARRAY",
+  "href": "/docs/sdbql/functions/contains_array"
+ },
+ "next": {
+  "name": "DROP",
+  "href": "/docs/sdbql/functions/drop"
+ }
+}

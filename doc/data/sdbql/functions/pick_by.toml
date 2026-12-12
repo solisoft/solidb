@@ -1,0 +1,35 @@
+name = "PICK_BY"
+category = "lambda"
+signature = "PICK_BY(object, predicate)"
+summary = "Keeps entries whose predicate is truthy."
+since = "3.8.0"
+see_also = ["FILTER_KEYS", "MAP_VALUES"]
+description = "Keeps entries whose predicate is truthy. The lambda takes the key followed by the value. Only top-level entries are tested."
+
+[[params]]
+name = "object"
+type = "object"
+desc = "Object for PICK_BY."
+
+[[params]]
+name = "predicate"
+type = "lambda"
+desc = "Predicate for PICK_BY."
+
+[returns]
+type = "object"
+desc = "Keeps entries whose predicate is truthy."
+
+[[examples]]
+title = "Using PICK_BY"
+query = "RETURN PICK_BY({a:1,b:2},(k,v) -> v>1)"
+result = '''
+{"b": 2}
+'''
+
+[[examples]]
+title = "Another case for PICK_BY"
+query = "RETURN PICK_BY({a:1,b:2},k -> k=='b')"
+result = '''
+{"b": 2}
+'''
