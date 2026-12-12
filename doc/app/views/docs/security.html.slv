@@ -446,6 +446,7 @@ export SOLIDB_REQUIRE_KEYFILE=true</code></pre>
         <h2 class="text-2xl font-bold">Release checks</h2>
         <p id="workflow-permissions" class="scroll-mt-24"><strong>Workflow permissions.</strong> CI requests read access to repository contents by default. Only release creation, binary upload and publication request write access to contents. The image job can publish packages. Actions are pinned to commits and Dependabot checks for updates weekly.</p>
         <p id="rustsec-exceptions" class="scroll-mt-24"><strong>RustSec exceptions.</strong> The audit checks the owner, review deadline and scope of each accepted exception. Five unused cargo-deny entries were removed. Maintainers review the list in .cargo/advisory-review.toml alongside the removal conditions in .cargo/audit.toml.</p>
+        <p id="release-audit" class="scroll-mt-24"><strong>Publication checks.</strong> A release requires successful workspace checks and RustSec reports for both the server and Windows tray lockfiles. Missing or invalid reports stop publication. Release builds use locked dependencies. Benchmark exceptions never apply to these binaries. The Windows tray accepts no exceptions.</p>
       </section>
 
     </main>

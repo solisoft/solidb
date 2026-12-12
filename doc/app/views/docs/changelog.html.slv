@@ -22,6 +22,7 @@
     <ul>
       <li><strong><a class="text-cyan-400 hover:underline" href="/docs/security#workflow-permissions">Workflow permissions.</a></strong> CI requests read access to repository contents by default. Only release creation, binary upload and publication request write access to contents.</li>
       <li><strong><a class="text-cyan-400 hover:underline" href="/docs/security#rustsec-exceptions">RustSec exceptions.</a></strong> The audit checks the owner, review deadline and scope of each accepted exception. Five unused cargo-deny entries were removed.</li>
+      <li><strong><a class="text-cyan-400 hover:underline" href="/docs/security#release-audit">Publication checks.</a></strong> A release requires successful workspace checks and RustSec reports for both the server and Windows tray lockfiles. Missing or invalid reports stop publication.</li>
     </ul>
     <h3 id="data-integrity-and-operations" class="mt-8 mb-3 scroll-mt-24">Data integrity and operations</h3>
     <ul>

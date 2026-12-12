@@ -49,7 +49,7 @@ jobs:
         uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
+        run: cargo install cargo-audit --version 0.23.0 --locked
 
       # Every lockfile, each to its own report; the job fails at the end if
       # any of them did, so one red lockfile does not hide the others.

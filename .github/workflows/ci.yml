@@ -353,6 +353,9 @@ jobs:
       - name: Check waiver scope and review date
         run: python3 .github/scripts/check_waivers.py
 
+      - name: Test release audit decisions
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
+
       - name: cargo-deny
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
         with:
@@ -397,6 +400,16 @@ jobs:
       - name: Check
         run: cargo check --all-targets
 
+  release-audit:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.23.0 --locked
+      - name: Check server and Windows tray lockfiles
+        run: python3 -B .github/scripts/release_audit.py
+
   release:
     permissions:
       contents: write
@@ -407,9 +420,8 @@ jobs:
     # mention it is how the site fell three versions behind.
     # `faults` gates it (card #1179): a release must survive being killed
     # while it writes, and keep its isolation.
-    # `audit` deliberately does not gate: an unfixable transitive advisory
-    # should raise a flag, not block a release.
-    needs: [test, clippy, fmt, msrv, docs-sync, faults]
+    # Verify both the workspace policy and the binaries being released.
+    needs: [test, clippy, fmt, msrv, docs-sync, faults, audit, release-audit]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -496,7 +508,7 @@ jobs:
       # directory is converted with the solidb-migrate-engine of 3.3 or
       # earlier before the upgrade.
       - name: Build
-        run: cargo build --release --target ${{ matrix.target }} --features engine-solistore
+        run: cargo build --locked --release --target ${{ matrix.target }} --features engine-solistore
 
       - name: Package binaries
         if: runner.os != 'Windows'
@@ -510,7 +522,7 @@ jobs:
       # root .cargo/config.toml and link their C runtime in, like the server.
       - name: Build the tray icon and the service (Windows)
         if: runner.os == 'Windows'
-        run: cargo build --release --manifest-path tray/Cargo.toml --target ${{ matrix.target }}
+        run: cargo build --locked --release --manifest-path tray/Cargo.toml --target ${{ matrix.target }}
 
       - name: Package binaries (Windows)
         if: runner.os == 'Windows'
