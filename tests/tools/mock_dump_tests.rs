@@ -434,3 +434,28 @@ fn clean_answers_exit_zero() {
     assert_eq!(docs, 2);
     assert!(mock.find("GET", "/_api/database/m/columnar").len() == 2);
 }
+
+#[test]
+fn failed_dumps_preserve_the_last_complete_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("latest.jsonl");
+    std::fs::write(&target, b"previous").unwrap();
+    let path = target.to_str().unwrap();
+    for (route, args) in [
+        ("POST /_api/database/m/cursor", vec!["-d", "m", "-o", path]),
+        (
+            "GET /_api/database/m/vector/docs",
+            vec!["--all-databases", "-o", path],
+        ),
+    ] {
+        let mock = world(vec![(route, status(500))]);
+        let out = dump(&mock, &args);
+        assert!(!out.status.success());
+        assert!(!text(&out).1.contains("Dump written to"));
+        assert_eq!(std::fs::read(&target).unwrap(), b"previous");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+    let out = dump(&world(vec![]), &["-d", "m", "-c", "docs", "-o", path]);
+    assert!(out.status.success(), "{:?}", text(&out));
+    assert!(std::fs::read_to_string(target).unwrap().contains("docs"));
+}

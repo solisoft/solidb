@@ -200,8 +200,8 @@ solidb-restore -i backup.json -H staging.local -P 6745 --create-database
 
 - Failed document insertions are counted and reported
 - First 5 errors are logged to stderr
-- Restore continues even if some documents fail
-- Exit code is 0 if dump completes, even with partial failures
+- A failed restore can leave successfully imported items in place.
+- Restore exits nonzero for failed items or for unroutable records skipped without `--allow-skipped`.
 
 ---
 
@@ -373,3 +373,7 @@ directory afterwards.
 
 The old column families are dropped in the background after the server has
 started; `solidb_column_families` on `/metrics` shows them draining.
+
+## Safe dump replacement
+
+Use `solidb-dump -o latest.jsonl` to preserve the last successful file on export errors. The directory must be writable and have room for both files until the rename. The new file has its own permissions. Do not redirect stdout over your only backup. Shell redirection can truncate it before the tool starts.

@@ -4,9 +4,10 @@ mod password;
 use clap::Parser;
 use serde_json::Value;
 use std::collections::HashSet;
-use std::fs::File;
 use std::io::{self, Write};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
+use tempfile::NamedTempFile;
 
 /// Non-fatal problems (failed index GETs, count mismatches, …). Non-zero at end
 /// makes the process exit with an error so DR pipelines notice incomplete dumps.
@@ -214,10 +215,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .default_headers(headers)
         .build()?;
 
-    let mut output: Box<dyn Write> = if let Some(output_file) = &args.output {
-        Box::new(File::create(output_file)?)
+    // Stage beside the destination so publication is a single rename.
+    // Never replace a symlink, device or pipe with a regular file.
+    let mut staged = if let Some(path) = args.output.as_deref().map(Path::new) {
+        match path.symlink_metadata() {
+            Ok(meta) if !meta.is_file() => {
+                return Err(format!("Expected a regular output file: {}", path.display()).into())
+            }
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        let dir = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        Some((NamedTempFile::new_in(dir)?, path))
     } else {
-        Box::new(io::stdout())
+        None
+    };
+    let mut stdout = io::stdout();
+    let output: &mut dyn Write = match &mut staged {
+        Some((file, _)) => file,
+        None => &mut stdout,
     };
 
     // `--all-databases` conflicts with both -d and -c (enforced by clap), so
@@ -244,13 +263,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let collections = fetch_collections(&client, &base_url, database)
                 .await
                 .map_err(|e| format!("database '{}': {}", database, e))?;
-            dump_database_jsonl(&client, &base_url, database, &mut output, &collections).await?;
+            dump_database_jsonl(&client, &base_url, database, output, &collections).await?;
         }
 
-        if let Some(output) = &args.output {
-            eprintln!("✓ Dump written to {}", output);
-        }
-        return finish();
+        output.flush()?;
+        return finish(staged);
     }
 
     // Present whenever --all-databases is not: clap enforces
@@ -284,37 +301,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .find(|c| c["name"] == collection_name.as_str())
         {
             Some(info) => {
-                dump_collection_jsonl(
-                    &client,
-                    &base_url,
-                    &database,
-                    collection_name,
-                    &mut output,
-                    info,
-                )
-                .await?;
+                dump_collection_jsonl(&client, &base_url, &database, collection_name, output, info)
+                    .await?;
             }
             None => {
-                dump_columnar_collection(
-                    &client,
-                    &base_url,
-                    &database,
-                    collection_name,
-                    &mut output,
-                )
-                .await
-                .map_err(|e| format!("Collection '{}' not found: {}", collection_name, e))?;
+                dump_columnar_collection(&client, &base_url, &database, collection_name, output)
+                    .await
+                    .map_err(|e| format!("Collection '{}' not found: {}", collection_name, e))?;
             }
         }
     } else {
-        dump_database_jsonl(&client, &base_url, &database, &mut output, &collections).await?;
+        dump_database_jsonl(&client, &base_url, &database, output, &collections).await?;
     }
 
-    if let Some(output) = &args.output {
-        eprintln!("✓ Dump written to {}", output);
-    }
-
-    finish()
+    output.flush()?;
+    finish(staged)
 }
 
 /// Exit status for a completed dump.
@@ -322,7 +323,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// Warnings (a failed index GET, a count mismatch) do not stop the dump, but
 /// they mean the output may be incomplete, so they must not exit 0 — a DR
 /// pipeline reads the status, not the log.
-fn finish() -> Result<(), Box<dyn std::error::Error>> {
+fn finish(staged: Option<(NamedTempFile, &Path)>) -> Result<(), Box<dyn std::error::Error>> {
     let warnings = DUMP_WARNINGS.load(Ordering::Relaxed);
     if warnings > 0 {
         return Err(format!(
@@ -330,6 +331,11 @@ fn finish() -> Result<(), Box<dyn std::error::Error>> {
             warnings
         )
         .into());
+    }
+    if let Some((file, path)) = staged {
+        file.as_file().sync_all()?;
+        file.persist(path)?;
+        eprintln!("✓ Dump written to {}", path.display());
     }
     Ok(())
 }
