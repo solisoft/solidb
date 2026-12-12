@@ -256,6 +256,26 @@ fn broken_answers_stop_the_dump() {
     type Case<'a> = (Vec<(&'a str, Resp)>, Vec<&'a str>, &'a str);
     let cases: Vec<Case> = vec![
         (
+            vec![("GET /_api/databases", j(json!({"databases":["m",null]})))],
+            vec!["--all-databases"],
+            "Invalid database name",
+        ),
+        (
+            vec![("GET /_api/database/m/columnar", j(json!({"collections":null})))],
+            vec!["-d","m"],
+            "Invalid columnar collection list",
+        ),
+        (
+            vec![("GET /_api/database/m/columnar", j(json!({"collections":[{"name":""}]})))],
+            vec!["-d","m"],
+            "Invalid columnar collection name",
+        ),
+        (
+            vec![columnar_list(),("GET /_api/database/m/columnar/c1", j(json!({"columns":[{"data_type":"int64"}]})))],
+            vec!["-d","m"],
+            "Invalid column name",
+        ),
+        (
             vec![("POST /auth/login", j(json!({"nothing": true})))],
             vec!["-d", "m", "-u", "a", "-p", "b"],
             "Authentication response missing token",

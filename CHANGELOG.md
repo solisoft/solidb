@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Backup catalog checks.** solidb-dump stops if a database, collection or column name is missing or empty. A malformed columnar collection list can no longer pass as an empty database.
 - **Incomplete cursor pages.** solidb-dump requires an explicit final page for documents, graphs and views. A missing continuation ID or an invalid has_more flag fails the export even when the row count matches.
 - **Collection definitions in backups.** solidb-dump exits with an error if it cannot read collection constraints or counters, or receives an invalid index list. HTTP 404 on optional definition endpoints remains compatible with older servers.
 - **Safe dump replacement.** With -o, solidb-dump replaces a regular file only after the export passes its checks and the temporary file is flushed and synced. Symlinks and special files are rejected. Standard output still streams and can be partial.

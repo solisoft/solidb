@@ -413,6 +413,11 @@ async fn get_indexes_or_warn(
     }
 }
 
+// Do not omit a catalog entry just because its name failed to decode.
+fn catalog_name(value: &Value) -> Option<&str> {
+    value.as_str().filter(|name| !name.is_empty())
+}
+
 /// List the databases the credentials can read.
 ///
 /// `GET /_api/databases` already filters by permission, so `--all-databases`
@@ -434,8 +439,12 @@ async fn fetch_databases(
         .as_array()
         .ok_or("Invalid databases response: no `databases` array")?
         .iter()
-        .filter_map(|v| v.as_str().map(String::from))
-        .collect())
+        .map(|v| {
+            catalog_name(v)
+                .map(String::from)
+                .ok_or("Invalid database name")
+        })
+        .collect::<Result<_, _>>()?)
 }
 
 async fn fetch_collections(
@@ -555,9 +564,7 @@ async fn dump_database_jsonl(
     }
 
     for collection in collections {
-        let collection_name = collection["name"]
-            .as_str()
-            .ok_or("Collection name missing")?;
+        let collection_name = catalog_name(&collection["name"]).ok_or("Collection name missing")?;
 
         if matches!(collection_name, "_views" | "_graphs") {
             continue;
@@ -652,14 +659,12 @@ async fn dump_columnar_collections(
     };
 
     let body: Value = response.json().await?;
-    let names: Vec<String> = body["collections"]
+    let names: Vec<&str> = body["collections"]
         .as_array()
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|c| c["name"].as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
+        .ok_or("Invalid columnar collection list")?
+        .iter()
+        .map(|c| catalog_name(&c["name"]).ok_or("Invalid columnar collection name"))
+        .collect::<Result<_, _>>()?;
 
     if names.is_empty() {
         return Ok(());
@@ -673,7 +678,7 @@ async fn dump_columnar_collections(
     );
 
     for name in names {
-        dump_columnar_collection(client, base_url, database, &name, output).await?;
+        dump_columnar_collection(client, base_url, database, name, output).await?;
     }
 
     Ok(())
@@ -712,6 +717,10 @@ async fn dump_columnar_collection(
     let detail_columns = detail["columns"]
         .as_array()
         .ok_or("Columnar collection has no column definitions")?;
+    let column_names: Vec<&str> = detail_columns
+        .iter()
+        .map(|c| catalog_name(&c["name"]).ok_or("Invalid column name"))
+        .collect::<Result<_, _>>()?;
     let columns = columnar_columns_for_dump(detail_columns);
 
     let declaration = serde_json::json!({
@@ -777,7 +786,6 @@ async fn dump_columnar_collection(
     }
 
     // Rows. The query endpoint returns everything when no limit is given.
-    let column_names: Vec<&str> = columns.iter().filter_map(|c| c["name"].as_str()).collect();
     let query_url = format!(
         "{}/_api/database/{}/columnar/{}/query",
         base_url,
