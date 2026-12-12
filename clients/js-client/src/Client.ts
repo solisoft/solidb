@@ -54,6 +54,8 @@ export class Client {
     private poolSize: number = DEFAULT_POOL_SIZE;
     private nextConnIndex: number = 0;
     private connected: boolean = false;
+    private connecting?: Promise<void>;
+    private generation = 0;
     private _database: string = '';
     // The open transaction and the pooled connection it lives on: the server
     // keeps a driver transaction per connection.
@@ -119,8 +121,9 @@ export class Client {
             socket.on('data', (data) => this.handleData(data, conn));
 
             socket.on('error', (err) => {
+                reject(new ConnectionError(err.message));
                 conn.inUse = false;
-                this.connected = false;
+                if (this.pool.includes(conn)) this.connected = false;
                 while (conn.requestQueue.length > 0) {
                     const req = conn.requestQueue.shift();
                     req?.reject(new ConnectionError(err.message));
@@ -128,8 +131,9 @@ export class Client {
             });
 
             socket.on('close', () => {
+                reject(new ConnectionError('Connection closed'));
                 conn.inUse = false;
-                this.connected = false;
+                if (this.pool.includes(conn)) this.connected = false;
                 while (conn.requestQueue.length > 0) {
                     const req = conn.requestQueue.shift();
                     req?.reject(new ConnectionError("Connection closed"));
@@ -143,15 +147,34 @@ export class Client {
     public async connect(): Promise<void> {
         if (this.connected && this.pool.length > 0) return;
 
-        this.pool = [];
-        const connections = await Promise.all(
-            Array.from({ length: this.poolSize }, () => this.createConnection())
-        );
-        this.pool = connections;
-        this.connected = true;
+        if (this.connecting) return this.connecting;
+        if (this.tx) throw new ConnectionError('connection lost during a transaction');
+        this.close();
+        const generation = this.generation;
+        const pending = Array.from({ length: this.poolSize }, () => this.createConnection());
+        this.connecting = Promise.all(pending).then(connections => {
+            if (generation !== this.generation || connections.some(c => c.socket.destroyed)) {
+                throw new ConnectionError('Connection closed while opening the pool');
+            }
+            this.pool = connections;
+            this.connected = true;
+        }).catch(error => {
+            // A sibling may still be connecting after the first rejection.
+            for (const promise of pending) {
+                void promise.then(c => c.socket.destroy(), () => {});
+            }
+            throw error;
+        }).finally(() => {
+            if (generation === this.generation) this.connecting = undefined;
+        });
+        return this.connecting;
     }
 
     public close(): void {
+        this.generation++;
+        this.connecting = undefined;
+        this.tx = null;
+        this.nextConnIndex = 0;
         for (const conn of this.pool) {
             conn.socket.destroy();
         }
@@ -301,6 +324,7 @@ export class Client {
     }
 
     private sendOn(conn: PooledConnection, command: Record<string, any>): Promise<any> {
+        if (conn.socket.destroyed) return Promise.reject(new ConnectionError("Connection closed"));
         conn.inUse = true;
         return new Promise((resolve, reject) => {
             try {

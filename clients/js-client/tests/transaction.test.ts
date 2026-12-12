@@ -6,7 +6,8 @@
 // at once and kept after a rollback — and its default pool of four
 // connections lost the transaction (and the login) on three of them.
 import * as assert from 'assert';
-import { Client, TransactionError } from '../src';
+import { Client, ConnectionError, TransactionError } from '../src';
+import { createServer } from 'net';
 
 const PORT = parseInt(process.env.SOLIDB_PORT || '6745');
 const USER = process.env.SOLIDB_USER || 'admin';
@@ -29,6 +30,21 @@ async function n(c: Client, key: string): Promise<number | null> {
 }
 
 async function run() {
+    // Reserve a free port, then close it so the initial handshake fails.
+    const listener = createServer();
+    await new Promise<void>(resolve => listener.listen(0, '127.0.0.1', resolve));
+    const addr = listener.address();
+    if (!addr || typeof addr === 'string') throw new Error('missing test address');
+    await new Promise<void>(resolve => listener.close(() => resolve()));
+    const offline = new Client('127.0.0.1', addr.port, 2);
+    const deadline = setTimeout(() => { throw new Error('connect remained pending'); }, 3000);
+    try {
+        await assert.rejects(offline.beginTransaction(DB), ConnectionError);
+        await assert.rejects(offline.beginTransaction(DB), ConnectionError);
+    } finally {
+        clearTimeout(deadline);
+        offline.close();
+    }
     const c = await client();
     const observer = await client();
     try { await c.deleteDatabase(DB); } catch { }

@@ -391,6 +391,7 @@ const plan = await client.explain('mydb', 'FOR u IN users FILTER u.age > 25 RETU
       <section id="transactions" class="mb-12 scroll-mt-24">
         <h3 class="text-xl font-bold text-white mb-4">ACID Transactions</h3>
         <p class="mb-4"><strong>JavaScript transactions.</strong> Await beginTransaction, commitTransaction and rollbackTransaction before issuing other commands. Concurrent transitions on the same client raise TransactionError. Use separate clients for independent transactions.</p>
+            <p class="mb-4"><strong>JavaScript connection failures.</strong> A refused connection now rejects connect and beginTransaction with ConnectionError. A retry opens a fresh pool. After a lost connection, close the client before starting a new transaction and check the outcome of any pending commit.</p>
             <div class="bg-gray-950 rounded-xl p-4 font-mono text-sm border border-white/5 mb-4">
           <pre><code class="language-typescript">// Begin a transaction
 const txId = await client.beginTransaction('mydb', 'read_committed');
