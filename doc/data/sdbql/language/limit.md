@@ -381,3 +381,15 @@ be the document key ascending. With an index on `["tenant", "at"]`,
 use `FILTER d.tenant == @t AND d.at >= @lastTime AND [d.at,d._key] > [@lastTime,@lastKey] SORT d.at, d._key LIMIT 50`.
 The leading lower bound starts the walk at the last timestamp and the pair
 comparison removes previously seen rows at that timestamp.
+
+## Reading only the page {#index-pages}
+
+For a single collection with an ascending SORT on a complete single-field
+persistent or hash index, a simple LIMIT with an offset can skip index
+entries before loading the page. An unpartitioned [FULL_COUNT()](/docs/sdbql/functions/full_count)
+in RETURN uses the same walk and reads to the end of the index to count
+the rows. Only the page needs document lookups. A deep offset still
+visits the preceding entries. A cursor can skip that work.
+
+Filters, row policies, grouped windows and sparse indexes missing rows
+require other plans. Use EXPLAIN to check which index supplies the order.

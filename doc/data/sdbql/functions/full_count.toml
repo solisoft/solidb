@@ -5,7 +5,7 @@ summary = "Counts rows before LIMIT in the current result."
 since = "3.8.0"
 see_also = ["COUNT", "ROW_NUMBER"]
 forms = ["window"]
-description = "Counts rows before LIMIT in the current result. The total is repeated on each returned row. An empty page has no row to carry it. Use OVER (PARTITION BY field) for per-group counts."
+description = "Counts rows before LIMIT in the current result. The total is repeated on each returned row. An empty page has no row to carry it. Use OVER (PARTITION BY field) for per-group counts. A plain ascending page over a complete single-field index can count entries and fetch only the documents on the page. Counting still visits the whole index."
 
 [returns]
 type = "number"

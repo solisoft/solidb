@@ -3582,3 +3582,41 @@ fn multikey_batches_preserve_scope_order_and_intersection() {
         );
     }
 }
+
+#[test]
+fn ordered_pages_match_scan_with_totals_offsets_and_other_windows() {
+    let (engine, _tmp) = create_seeded_engine();
+    let db = engine.get_database("testdb").unwrap();
+    let c = db.get_collection("users").unwrap();
+    let ex = QueryExecutor::with_database(&engine, "testdb".into());
+    let queries=[
+        "FOR d IN users SORT d.age LIMIT 80,20 RETURN [d.age,FULL_COUNT()]",
+        "FOR d IN users SORT d.age LIMIT 1 RETURN {a:d.age,total:FULL_COUNT(), again:FULL_COUNT()+1}",
+        "FOR d IN users SORT d.age LIMIT 99,5 RETURN d.age",
+        "FOR d IN users SORT d.age LIMIT 120,20 RETURN [d.age,FULL_COUNT()]",
+        "FOR d IN users SORT d.age LIMIT 0 RETURN FULL_COUNT()",
+        "FOR d IN users FILTER d.age>25 SORT d.age LIMIT 1 RETURN FULL_COUNT()",
+        "FOR d IN users SORT d.age LIMIT 5 RETURN FULL_COUNT() OVER (PARTITION BY d.city)",
+        "FOR d IN users SORT d.age LIMIT 2 RETURN [FULL_COUNT(),ROW_NUMBER() OVER (ORDER BY d.age DESC)]",
+    ].map(|q|parse(q).unwrap());
+    let before = queries.each_ref().map(|q| ex.execute(q).unwrap());
+    c.create_index(
+        "by_age".into(),
+        vec!["age".into()],
+        IndexType::Persistent,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        ex.explain(&queries[0]).unwrap().collections[0]
+            .index_used
+            .as_deref(),
+        Some("by_age")
+    );
+    for (q, expected) in queries.iter().zip(before) {
+        assert_eq!(ex.execute(q).unwrap(), expected);
+    }
+    c.insert(json!({"name":"missing"})).unwrap();
+    let q = parse("FOR d IN users SORT d.age LIMIT 1 RETURN [d.age,FULL_COUNT()]").unwrap();
+    assert_eq!(ex.execute(&q).unwrap(), vec![json!([null, 101])]);
+}

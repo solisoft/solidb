@@ -21,7 +21,7 @@
   "type": "number",
   "desc_html": "Counts rows before LIMIT in the current result."
  },
- "description_html": "<p>Counts rows before LIMIT in the current result. The total is repeated on each returned row. An empty page has no row to carry it. Use OVER (PARTITION BY field) for per-group counts.</p>",
+ "description_html": "<p>Counts rows before LIMIT in the current result. The total is repeated on each returned row. An empty page has no row to carry it. Use OVER (PARTITION BY field) for per-group counts. A plain ascending page over a complete single-field index can count entries and fetch only the documents on the page. Counting still visits the whole index.</p>",
  "notes_html": "",
  "examples": [
   {

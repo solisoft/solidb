@@ -103,7 +103,12 @@ impl<'a> QueryExecutor<'a> {
             .body_clauses
             .iter()
             .any(|c| matches!(c, BodyClause::For(f) if f.sample.is_some()));
-        if (samples || query.qualify.is_some()) && !query.has_mutations() {
+        if (samples
+            || query.qualify.is_some()
+            || (super::execution::has_window_functions(query)
+                && self.bare_sort_index(query, &Context::default()).is_some()))
+            && !query.has_mutations()
+        {
             return self.explain_by_running(query);
         }
         self.explain_in(query, &Context::default(), 0)
@@ -120,7 +125,7 @@ impl<'a> QueryExecutor<'a> {
         plan.documents_returned = returned;
         plan.timing.total_us = total_us;
         if let Some(first) = plan.warnings.first_mut() {
-            *first = "ANALYZE ran this query, which has SAMPLE or QUALIFY: documents_returned and \
+            *first = "ANALYZE ran this query: documents_returned and \
                       the total time are measured; each access is the planner's estimate and the \
                       steps are not timed"
                 .to_string();
@@ -159,7 +164,7 @@ impl<'a> QueryExecutor<'a> {
         // As the run decides it: a FILTER + SORT + LIMIT read in index order
         // (with the entries of the range it would walk), else a bare SORT.
         let (sort_index, sorted_entries) = if super::execution::has_window_functions(query) {
-            (None, None)
+            (self.bare_sort_index(query, &bindings), None)
         } else {
             match self.planned_sorted_read(query, &bindings) {
                 Some((name, entries)) => (Some(name), Some(entries)),

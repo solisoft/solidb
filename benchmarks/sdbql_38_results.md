@@ -52,3 +52,18 @@ execution time of four uncached queries after one warm-up.
 
 This distribution favors starting from the rare tag. Equally frequent
 tags may show smaller gains. The single-tag path is unchanged.
+
+## Pages in ascending order
+
+The same `--pages` run uses a non-sparse persistent index on the unique
+values 1 to 50,000. Each query checks every value returned. Figures are
+medians of four server times after a warm-up, with query caching disabled.
+
+| Page | Before (2a3c708c) | Index walk |
+|---|---:|---:|
+| First 20 values with FULL_COUNT() | 143.362 ms | 0.789 ms |
+| 20 values after offset 49,000 | 208.972 ms | 1.470 ms |
+
+Counting still visits every entry. The deep page skips 49,000 entries
+before loading documents. A cursor on the last unique value can seek
+directly to the next page (0.051 ms in the same run).

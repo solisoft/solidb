@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### SDBQL 3.8.0 (in development)
+- [Indexed pages](https://solidb.solisoft.net/docs/sdbql/limit#index-pages) can skip documents before an offset and compute [FULL_COUNT()](https://solidb.solisoft.net/docs/sdbql/functions/full_count) in the same ascending index walk.
 - [CONTAINS_ALL](https://solidb.solisoft.net/docs/sdbql/functions/contains_all) and [CONTAINS_ANY](https://solidb.solisoft.net/docs/sdbql/functions/contains_any) combine multikey entries before fetching documents.
 - [LATEST BY](https://solidb.solisoft.net/docs/sdbql/window-functions#latest) can select winning keys in a compound index. Ordered pages allow an ascending _key tie breaker. [COUNT()](https://solidb.solisoft.net/docs/sdbql/performance#count-and-filter) can use the index-only path. Identity subqueries can expose a collection filter to the planner. [Existence joins](https://solidb.solisoft.net/docs/sdbql/joins#existence) can hash multiple equalities together.
 - [Composite cursors](https://solidb.solisoft.net/docs/sdbql/limit#composite-cursors) resume an ordered page with a unique tie breaker.

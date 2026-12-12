@@ -14,6 +14,12 @@ use super::super::{QueryExecutor, ValueSet};
 use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::*;
 
+struct OrderedPage {
+    collection: crate::storage::Collection,
+    index: String,
+    total_key: Option<String>,
+}
+
 fn first_row_spec(expr: &Expression) -> Option<&WindowSpec> {
     fn simple(expr: &Expression) -> bool {
         match expr {
@@ -527,6 +533,10 @@ impl<'a> QueryExecutor<'a> {
                     mutations: MutationStats::new(),
                 });
             }
+        }
+
+        if let Some(page) = self.try_ordered_page(query, &initial_bindings)? {
+            return Ok(page);
         }
 
         // Optimization: Use index for SORT + LIMIT if available
@@ -1341,6 +1351,170 @@ impl QueryExecutor<'_> {
             .is_some_and(|c| c.num_shards > 0)
     }
 
+    /// A complete, single-field index has exactly one entry per row.
+    /// The same walk selects the page and counts rows before LIMIT.
+    fn ordered_page_plan(&self, query: &Query, bindings: &Context) -> Option<OrderedPage> {
+        use super::guards::*;
+        let [BodyClause::For(source)] = query.body_clauses.as_slice() else {
+            return None;
+        };
+        let [(Expression::FieldAccess(base, field), true)] =
+            query.sort_clause.as_ref()?.fields.as_slice()
+        else {
+            return None;
+        };
+        let ret = query.return_clause.as_ref()?;
+        let limit = query.limit_clause.as_ref()?;
+        if !matches!(base.as_ref(),Expression::Variable(v) if v==&source.variable)
+            || field.contains('.')
+            || ret.distinct
+            || query.has_mutations()
+            || !query_allows_fast_path(
+                query,
+                QueryAllow {
+                    sort: true,
+                    limit: true,
+                    ..QueryAllow::BARE
+                },
+            )
+            || !is_plain_collection_loop(source, ForLoopAllow::PLAIN)
+            || !self.collection_allows_fast_path(&source.collection, Some(bindings))
+        {
+            return None;
+        }
+        let mut total_key = None;
+        for (key, name, args, spec) in extract_window_functions(&ret.expression) {
+            if name != "FULL_COUNT"
+                || !args.is_empty()
+                || !spec.partition_by.is_empty()
+                || !spec.order_by.is_empty()
+                || spec.frame.is_some()
+            {
+                return None;
+            }
+            total_key = Some(key);
+        }
+        // Do not evaluate a dynamic LIMIT twice if the index read declines.
+        if !matches!(
+            limit.count.as_ref(),
+            Some(Expression::Literal(_) | Expression::BindVariable(_))
+        ) || !matches!(
+            limit.offset,
+            Expression::Literal(_) | Expression::BindVariable(_)
+        ) || (total_key.is_none()
+            && (matches!(&limit.offset,Expression::Literal(v) if v.as_u64()==Some(0))
+                || contains_window_functions(&ret.expression)))
+        {
+            return None;
+        }
+        let collection = self.scan_collect_source(source, std::slice::from_ref(bindings))?;
+        let index = collection.get_single_field_index_for_field(field)?;
+        if !matches!(
+            index.index_type,
+            crate::storage::index::IndexType::Persistent | crate::storage::index::IndexType::Hash
+        ) || index.codec != crate::storage::codec::CODEC_VERSION
+            || !collection.index_holds_every_document(&index)
+        {
+            return None;
+        }
+        Some(OrderedPage {
+            collection,
+            index: index.name,
+            total_key,
+        })
+    }
+
+    fn try_ordered_page(
+        &self,
+        query: &Query,
+        bindings: &Context,
+    ) -> DbResult<Option<QueryExecutionResult>> {
+        use crate::storage::{keyspace::KsDbExt, Collection};
+        let Some(OrderedPage {
+            collection,
+            index,
+            total_key,
+        }) = self.ordered_page_plan(query, bindings)
+        else {
+            return Ok(None);
+        };
+        let [BodyClause::For(source)] = query.body_clauses.as_slice() else {
+            return Ok(None);
+        };
+        let (offset, Some(count)) =
+            self.eval_limit(query.limit_clause.as_ref().unwrap(), bindings)?
+        else {
+            return Ok(None);
+        };
+        let Some(end) = offset.checked_add(count) else {
+            return Ok(None);
+        };
+        let Some(cf) = collection.ks.handle(&collection.db) else {
+            return Ok(None);
+        };
+        let (_, lo, hi) = Collection::index_key_range(&index, 1, &[], None, None);
+        let mut keys = Vec::new();
+        let mut seen: usize = 0;
+        let mut budget = Ok(());
+        let walked = collection.db.for_each_ks(&cf, &lo, &hi, 0, None, |_, v| {
+            if seen.is_multiple_of(4096) {
+                budget = self.check_budget(keys.len());
+                if budget.is_err() {
+                    return false;
+                }
+            }
+            if seen >= offset && seen < end {
+                keys.push(v.to_vec());
+            }
+            seen += 1;
+            total_key.is_some() || seen < end
+        });
+        budget?;
+        self.check_budget(keys.len())?;
+        if walked.is_err() {
+            return Ok(None);
+        }
+        let mut ctx = bindings.clone();
+        if let Some(key) = total_key {
+            ctx.insert(key, Value::from(seen));
+        }
+        let mut docs = Vec::with_capacity(keys.len());
+        for batch in keys.chunks(512) {
+            self.check_budget(keys.len())?;
+            let Some(ids) = batch
+                .iter()
+                .map(|k| std::str::from_utf8(k).ok().map(Collection::doc_key))
+                .collect::<Option<Vec<_>>>()
+            else {
+                return Ok(None);
+            };
+            for hit in collection
+                .db
+                .multi_get_ks(&cf, ids.iter().map(Vec::as_slice))
+            {
+                let Ok(Some(bytes)) = hit else {
+                    return Ok(None);
+                };
+                let Ok(doc) = crate::storage::serializer::deserialize_doc(&bytes) else {
+                    return Ok(None);
+                };
+                docs.push(doc);
+            }
+        }
+        let mut results = Vec::with_capacity(docs.len());
+        for doc in docs {
+            ctx.insert(source.variable.clone(), doc.into_value());
+            results.push(self.evaluate_expr_with_context(
+                &query.return_clause.as_ref().unwrap().expression,
+                &ctx,
+            )?);
+        }
+        Ok(Some(QueryExecutionResult {
+            results,
+            mutations: MutationStats::new(),
+        }))
+    }
+
     /// The index [`Self::execute_pipeline`] reads a bare `FOR v IN c [LET …]
     /// SORT v.f [LIMIT …]` from in sorted order (`"primary key"` for `_key`
     /// and `_id`), or `None` when that query takes another path. EXPLAIN
@@ -1351,6 +1525,9 @@ impl QueryExecutor<'_> {
         query: &Query,
         bindings: &Context,
     ) -> Option<String> {
+        if let Some(page) = self.ordered_page_plan(query, bindings) {
+            return Some(page.index);
+        }
         let sort = query.sort_clause.as_ref()?;
         if sort.fields.len() != 1
             || has_window_functions(query)

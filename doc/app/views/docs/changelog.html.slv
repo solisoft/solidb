@@ -19,6 +19,7 @@
     <p>Before using the new materialized view operations, upgrade all cluster nodes.
       Background index creation is optional and requires a database and a budget.</p>
     <h3 id="sdbql-38" class="mt-8 mb-3 scroll-mt-24">SDBQL 3.8.0 (in development)</h3>
+    <p><a href="/docs/sdbql/limit#index-pages">Indexed pages</a> can skip documents before an offset and compute <a href="/docs/sdbql/functions/full_count">FULL_COUNT()</a> in the same ascending index walk.</p>
     <p><a href="/docs/sdbql/functions/contains_all">CONTAINS_ALL</a> and <a href="/docs/sdbql/functions/contains_any">CONTAINS_ANY</a> combine multikey entries before fetching documents.</p>
     <p><a href="/docs/sdbql/window-functions#latest">LATEST BY</a> can select winning keys in a compound index. <a href="/docs/sdbql/limit#composite-cursors">Ordered pages</a> allow an ascending _key tie breaker. <a href="/docs/sdbql/performance#count-and-filter">COUNT()</a> can read the index alone. Filters through an identity subquery can use indexes. <a href="/docs/sdbql/joins#existence">Existence joins</a> can hash multiple equalities together.</p>
     <p><a href="/docs/sdbql/limit#composite-cursors">Composite cursors</a> resume an ordered page with a unique tie breaker.</p>
