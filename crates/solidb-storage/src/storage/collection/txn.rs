@@ -144,6 +144,7 @@ impl Collection {
         lock_manager: &Arc<LockManager>,
         mut data: Value,
     ) -> DbResult<Document> {
+        self.ensure_writable_rows()?;
         Self::ensure_tx_active(tx)?;
         self.refuse_sharded_in_tx()?;
         if self.collection_type.read().as_str() == "edge" {
@@ -249,6 +250,7 @@ impl Collection {
         data: Value,
         expected_rev: Option<&str>,
     ) -> DbResult<Option<Value>> {
+        self.ensure_writable_rows()?;
         Self::ensure_tx_active(tx)?;
         self.refuse_sharded_in_tx()?;
         if self.collection_type.read().as_str() == "timeseries" {
@@ -352,6 +354,7 @@ impl Collection {
         lock_manager: &Arc<LockManager>,
         key: &str,
     ) -> DbResult<()> {
+        self.ensure_writable_rows()?;
         Self::ensure_tx_active(tx)?;
         self.refuse_sharded_in_tx()?;
         let (db_name, coll_name) = self.parse_db_coll();
@@ -447,6 +450,7 @@ impl Collection {
         operations: Vec<Operation>,
         batch: &mut KvBatch,
     ) -> DbResult<StagedTransaction> {
+        self.ensure_writable_rows()?;
         let cf = self.ks.handle(&self.db).ok_or_else(|| {
             DbError::CollectionNotFound(format!(
                 "{} (column family dropped before commit)",

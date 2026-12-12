@@ -304,33 +304,28 @@ impl SyncManager {
             .collect())
     }
 
-    /// Subscribe to a collection
-    pub fn subscribe_collection(&self, collection: &str) {
-        let inner = self.inner.clone();
-        let collection = collection.to_string();
-        self.runtime.block_on(async {
-            inner.subscribe(&collection, None).await;
-        });
+    pub fn subscribe_collection(&self, collection: &str) -> Result<(), SyncError> {
+        self.runtime
+            .block_on(self.inner.set_local_subscription(collection, true))
+            .map_err(|e| SyncError::DatabaseError(e.to_string()))
     }
 
-    /// Unsubscribe from a collection
-    pub fn unsubscribe_collection(&self, collection: &str) {
-        let inner = self.inner.clone();
-        let collection = collection.to_string();
-        self.runtime.block_on(async {
-            inner.unsubscribe(&collection).await;
-        });
+    pub fn unsubscribe_collection(&self, collection: &str) -> Result<(), SyncError> {
+        self.runtime
+            .block_on(self.inner.set_local_subscription(collection, false))
+            .map_err(|e| SyncError::DatabaseError(e.to_string()))
     }
 
-    /// Get subscribed collections
-    pub fn get_subscriptions(&self) -> Vec<String> {
-        // Would need to track this in the manager
-        vec![]
+    pub fn get_subscriptions(&self) -> Result<Vec<String>, SyncError> {
+        self.runtime
+            .block_on(self.inner.local_subscriptions())
+            .map_err(|e| SyncError::DatabaseError(e.to_string()))
     }
 
-    /// Get conflicts (would need conflict tracking)
-    pub fn get_conflicts(&self) -> Vec<ConflictInfo> {
-        vec![]
+    pub fn get_conflicts(&self) -> Result<Vec<ConflictInfo>, SyncError> {
+        Err(SyncError::ConflictError(
+            "Offline conflict transport is unavailable".into(),
+        ))
     }
 
     /// Resolve a conflict
@@ -340,8 +335,9 @@ impl SyncManager {
         _resolution: &str,
         _merged_data: Option<String>,
     ) -> Result<(), SyncError> {
-        // Would implement conflict resolution here
-        Ok(())
+        Err(SyncError::ConflictError(
+            "Offline conflict transport is unavailable".into(),
+        ))
     }
 
     /// Get last sync time

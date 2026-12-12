@@ -439,6 +439,7 @@ impl Collection {
         update_indexes: bool,
         returning: Returning,
     ) -> DbResult<(String, Written)> {
+        self.ensure_writable_rows()?;
         // Validate edge documents
         if self.collection_type.read().as_str() == "edge" {
             self.validate_edge_document(&data)?;
@@ -616,6 +617,7 @@ impl Collection {
     /// `update` / `upsert_batch`, which merge, fields absent from `data` are
     /// removed; `_created_at` is kept, `_rev` and `_updated_at` renewed.
     pub fn insert_or_replace(&self, mut data: Value) -> DbResult<Document> {
+        self.ensure_writable_rows()?;
         if self.collection_type.read().as_str() == "edge" {
             self.validate_edge_document(&data)?;
         }
@@ -733,6 +735,7 @@ impl Collection {
         expected_rev: Option<&str>,
         mut data: Value,
     ) -> DbResult<Guarded> {
+        self.ensure_writable_rows()?;
         if self.collection_type.read().as_str() == "timeseries" {
             return Err(DbError::OperationNotSupported(
                 "Update operations are not allowed on timeseries collections".to_string(),
@@ -757,6 +760,7 @@ impl Collection {
     /// [`Self::replace_existing`] (no revision check) for a caller inside
     /// [`Self::with_write_lock`] on `key`.
     pub fn replace_while_locked(&self, key: &str, mut data: Value) -> DbResult<Document> {
+        self.ensure_writable_rows()?;
         if self.collection_type.read().as_str() == "timeseries" {
             return Err(DbError::OperationNotSupported(
                 "Update operations are not allowed on timeseries collections".to_string(),
@@ -870,6 +874,7 @@ impl Collection {
         data: Value,
         expected_rev: Option<&str>,
     ) -> DbResult<Guarded> {
+        self.ensure_writable_rows()?;
         if self.collection_type.read().as_str() == "timeseries" {
             return Err(DbError::OperationNotSupported(
                 "Update operations are not allowed on timeseries collections".to_string(),
@@ -894,6 +899,7 @@ impl Collection {
     /// [`Self::update`] for a caller inside [`Self::with_write_lock`] on
     /// `key`.
     pub fn update_while_locked(&self, key: &str, data: Value) -> DbResult<Document> {
+        self.ensure_writable_rows()?;
         match self.update_holding_lock(key, data, None)? {
             Guarded::Written(doc) => Ok(doc),
             Guarded::Moved(_) => unreachable!("an unguarded update always writes"),
@@ -957,6 +963,7 @@ impl Collection {
     /// diff reads only the indexed fields of the old version, and the old
     /// version is rebuilt whole only for a change subscriber.
     pub fn merge_update(&self, key: &str, changes: Value) -> DbResult<Value> {
+        self.ensure_writable_rows()?;
         self.with_key_locked(key, || {
             let mut doc = self.get(key)?;
             if self.collection_type.read().as_str() == "timeseries" {
@@ -1039,6 +1046,7 @@ impl Collection {
         expected_rev: &str,
         data: Value,
     ) -> DbResult<Document> {
+        self.ensure_writable_rows()?;
         if self.collection_type.read().as_str() == "timeseries" {
             return Err(DbError::OperationNotSupported(
                 "Update operations are not allowed on timeseries collections".to_string(),
@@ -1155,6 +1163,7 @@ impl Collection {
 
     /// Delete a document with atomic document + index removal
     pub fn delete(&self, key: &str) -> DbResult<()> {
+        self.ensure_writable_rows()?;
         if let Some(links) = self.referenced() {
             return self
                 .delete_referenced(&links, [key.to_string()], Vec::new(), true)
@@ -1191,6 +1200,28 @@ impl Collection {
         extra_deletes: Vec<Vec<u8>>,
         whole: bool,
     ) -> DbResult<usize> {
+        self.ensure_writable_rows()?;
+        self.commit_deletes(docs, extra_deletes, whole, KvBatch::default())
+    }
+
+    pub(crate) fn unpublish_view(&self, name: &str, id: u64, batch: KvBatch) -> DbResult<()> {
+        self.with_key_locked(name, || {
+            let row = self.get(name)?.to_value();
+            if row["type"] != "materialized" || row["backing_id"].as_u64() != Some(id) {
+                return Err(DbError::ConflictError("View definition has changed".into()));
+            }
+            self.commit_deletes(vec![(name.to_owned(), row)], vec![], true, batch)
+                .map(|_| ())
+        })
+    }
+
+    fn commit_deletes(
+        &self,
+        docs: Vec<(String, Value)>,
+        extra_deletes: Vec<Vec<u8>>,
+        whole: bool,
+        mut batch: KvBatch,
+    ) -> DbResult<usize> {
         if docs.is_empty() && extra_deletes.is_empty() {
             return Ok(0);
         }
@@ -1198,7 +1229,6 @@ impl Collection {
         let db = &self.db;
         let cf = self.live_cf()?;
         let versioned = self.is_versioned();
-        let mut batch = KvBatch::default();
 
         for (key, doc_value) in &docs {
             batch.delete_ks(&cf, Self::doc_key(key));
@@ -1284,6 +1314,7 @@ impl Collection {
     /// Existing documents are merged (`Document::update`), new ones created.
     /// Returns the number of documents written.
     pub fn upsert_batch(&self, documents: Vec<(String, Value)>) -> DbResult<usize> {
+        self.ensure_writable_rows()?;
         self.upsert_batch_as(documents, false)
     }
 
@@ -1512,6 +1543,7 @@ impl Collection {
     }
 
     fn delete_batch_checked(&self, keys: Vec<String>, must_exist: bool) -> DbResult<usize> {
+        self.ensure_writable_rows()?;
         if keys.is_empty() {
             return Ok(0);
         }
@@ -1677,6 +1709,7 @@ impl Collection {
         updates: &[(&str, &Value, Option<&str>)],
         replace: bool,
     ) -> DbResult<(Vec<Document>, Vec<usize>)> {
+        self.ensure_writable_rows()?;
         if updates.is_empty() {
             return Ok((Vec::new(), Vec::new()));
         }
@@ -1984,6 +2017,9 @@ impl Collection {
         refresh: bool,
         publication: Option<KvBatch>,
     ) -> DbResult<Vec<Document>> {
+        if !refresh {
+            self.ensure_writable_rows()?;
+        }
         if documents.is_empty() && !refresh {
             return Ok(Vec::new());
         }
@@ -2803,6 +2839,7 @@ impl Collection {
     /// single atomic batch, which is effectively constant-time regardless of
     /// document count.
     pub fn truncate(&self) -> DbResult<usize> {
+        self.ensure_writable_rows()?;
         // The children of a truncated collection would all be orphans, and
         // there is no walking them one parent at a time here.
         let _gate = self.enter_gate(self.referenced().is_some())?;

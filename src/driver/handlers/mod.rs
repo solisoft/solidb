@@ -1528,7 +1528,7 @@ impl DriverHandler {
         key: &str,
         data: Option<&serde_json::Value>,
     ) {
-        if crate::server::handlers::system::is_physical_shard_collection(collection) {
+        if self.storage.is_physical_shard(database, collection) {
             return;
         }
         if let Some(ref log) = self.replication {
@@ -1554,7 +1554,7 @@ impl DriverHandler {
         operation: crate::sync::protocol::Operation,
         docs: &[crate::storage::Document],
     ) {
-        if crate::server::handlers::system::is_physical_shard_collection(collection) {
+        if self.storage.is_physical_shard(database, collection) {
             return;
         }
         if let Some(ref log) = self.replication {

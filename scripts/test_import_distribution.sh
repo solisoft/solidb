@@ -12,13 +12,7 @@ BIN="./target/debug/solidb"
 echo "Building..."
 cargo build --quiet
 
-# Clean up any existing test data
-rm -rf /tmp/import_test_data
-mkdir -p /tmp/import_test_data/{n1,n2,n3}
-
-# Kill any existing instances
-pkill -f "solidb.*import_test" 2>/dev/null || true
-sleep 1
+source scripts/test_node_helpers.sh
 
 echo "Starting 3-node cluster..."
 
@@ -26,19 +20,23 @@ echo "Starting 3-node cluster..."
 export SOLIDB_ADMIN_PASSWORD="admin"
 
 # Start node 1 (bootstrap)
-$BIN --port 7001 --replication-port 8001 --data-dir /tmp/import_test_data/n1 > /tmp/import_test_data/n1.log 2>&1 &
+$BIN --host 127.0.0.1 --keyfile "$TEST_DIR/key" --port 7001 --replication-port 8001 --data-dir "$TEST_DIR"/n1 > "$TEST_DIR"/n1.log 2>&1 &
 PID1=$!
 sleep 2
+check_node "$PID1"
 
 # Start node 2
-$BIN --port 7002 --replication-port 8002 --peer 127.0.0.1:8001 --data-dir /tmp/import_test_data/n2 > /tmp/import_test_data/n2.log 2>&1 &
+$BIN --host 127.0.0.1 --keyfile "$TEST_DIR/key" --port 7002 --replication-port 8002 --peer 127.0.0.1:8001 --data-dir "$TEST_DIR"/n2 > "$TEST_DIR"/n2.log 2>&1 &
 PID2=$!
 sleep 2
 
 # Start node 3
-$BIN --port 7003 --replication-port 8003 --peer 127.0.0.1:8001 --data-dir /tmp/import_test_data/n3 > /tmp/import_test_data/n3.log 2>&1 &
+$BIN --host 127.0.0.1 --keyfile "$TEST_DIR/key" --port 7003 --replication-port 8003 --peer 127.0.0.1:8001 --data-dir "$TEST_DIR"/n3 > "$TEST_DIR"/n3.log 2>&1 &
 PID3=$!
 sleep 3
+check_node "$PID1"
+check_node "$PID2"
+check_node "$PID3"
 
 echo "Nodes started: $PID1, $PID2, $PID3"
 
@@ -64,15 +62,14 @@ sleep 2
 
 # Generate test data file
 echo "Generating 1000 test documents..."
-rm -f /tmp/import_test_data/test.jsonl
 for i in $(seq 1 1000); do
-    echo "{\"_key\": \"user$i\", \"name\": \"User $i\", \"email\": \"user$i@test.com\"}" >> /tmp/import_test_data/test.jsonl
+    echo "{\"_key\": \"user$i\", \"name\": \"User $i\", \"email\": \"user$i@test.com\"}" >> "$TEST_DIR"/test.jsonl
 done
 
 # Import to node 3
 echo "Importing 1000 docs to node 3..."
 IMPORT_RESULT=$(curl -s -X POST "http://admin:admin@127.0.0.1:7003/_api/database/testdb/collection/users/import" \
-    -F "file=@/tmp/import_test_data/test.jsonl")
+    -F "file=@$TEST_DIR/test.jsonl")
 echo "Import result: $IMPORT_RESULT"
 
 sleep 5
@@ -80,9 +77,9 @@ sleep 5
 # Check data folder sizes
 echo ""
 echo "=== Data folder sizes ==="
-du -sh /tmp/import_test_data/n1
-du -sh /tmp/import_test_data/n2
-du -sh /tmp/import_test_data/n3
+du -sh "$TEST_DIR"/n1
+du -sh "$TEST_DIR"/n2
+du -sh "$TEST_DIR"/n3
 
 # Check stats from each node
 echo ""
@@ -100,11 +97,10 @@ curl -s "http://admin:admin@127.0.0.1:7003/_api/database/testdb/collection/users
 # Check logs for import messages
 echo ""
 echo "=== Import log messages from node 3 ==="
-grep -E "\[IMPORT\]" /tmp/import_test_data/n3.log | tail -20
+grep -E "\[IMPORT\]" "$TEST_DIR"/n3.log | tail -20
 
 # Cleanup
 echo ""
 echo "Cleaning up..."
-kill $PID1 $PID2 $PID3 2>/dev/null || true
 
 echo "Done!"

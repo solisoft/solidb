@@ -143,12 +143,7 @@ impl Collection {
     pub fn set_json_schema(&self, schema: CollectionSchema) -> DbResult<()> {
         self.invalidate_schema_cache();
 
-        // Validate the schema itself if enabled
-        if schema.is_enabled() {
-            jsonschema::validator_for(&schema.schema)
-                .map_err(|e| DbError::InvalidDocument(format!("Invalid JSON Schema: {}", e)))?;
-        }
-
+        schema.validate_definition()?;
         let db = &self.db;
         let cf = self
             .ks

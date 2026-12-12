@@ -92,6 +92,9 @@ pub struct SyncSession {
     pub last_vector: VersionVector,
     /// Last synced sequence number (for sequence-based pull)
     pub last_sequence: u64,
+    /// High-water mark offered to, but not yet confirmed by, this device.
+    #[serde(default)]
+    pub pending_pull: Option<(u64, VersionVector)>,
     /// Optional filter query (SDBQL) for partial sync
     pub filter_query: Option<String>,
     /// Collections this device subscribes to
@@ -138,6 +141,7 @@ impl SyncSession {
             api_key: api_key.into(),
             last_vector: VersionVector::new(),
             last_sequence: 0,
+            pending_pull: None,
             filter_query: None,
             subscriptions: Vec::new(),
             created_at: now,
@@ -179,6 +183,7 @@ impl SyncSession {
             api_key,
             last_vector: VersionVector::new(),
             last_sequence: 0,
+            pending_pull: None,
             filter_query: None,
             subscriptions: Vec::new(),
             created_at: now,
@@ -428,10 +433,37 @@ impl SyncSessionManager {
     }
 
     /// Update the last synced sequence for a session
-    pub async fn update_session_sequence(&self, session_id: &str, sequence: u64) {
+    pub async fn offer_page(
+        &self,
+        id: &str,
+        start: u64,
+        end: u64,
+        vector: &VersionVector,
+        empty: bool,
+    ) {
         let mut sessions = self.sessions.write().await;
-        if let Some(session) = sessions.get_mut(session_id) {
-            session.update_sequence(sequence);
+        if let Some(s) = sessions.get_mut(id) {
+            if s.last_sequence != start || end <= start {
+                return;
+            }
+            if empty && s.pending_pull.is_none() {
+                s.update_sequence(end);
+            } else if !empty && s.pending_pull.as_ref().is_none_or(|(seq, _)| end <= *seq) {
+                s.pending_pull = Some((end, vector.clone()));
+            }
+        }
+    }
+
+    pub async fn acknowledge_page(&self, id: &str, applied: &VersionVector) {
+        let mut sessions = self.sessions.write().await;
+        if let Some(s) = sessions.get_mut(id) {
+            if let Some((end, offered)) = &s.pending_pull {
+                if applied.dominates(offered) {
+                    s.update_sequence(*end);
+                    s.pending_pull = None;
+                    s.update_vector(applied);
+                }
+            }
         }
     }
 
@@ -610,6 +642,22 @@ mod tests {
             max_inactive_ms,
             ..SyncSessionManager::new()
         }
+    }
+
+    #[tokio::test]
+    async fn unconfirmed_changes_replay_until_their_vector_is_acknowledged() {
+        let m = SyncSessionManager::new();
+        register(&m, SyncSession::new("id", "device", "key")).await;
+        let v = VersionVector::with_node("n", 7);
+        m.offer_page("id", 0, 8, &v, false).await;
+        m.acknowledge_page("id", &VersionVector::with_node("n", 6))
+            .await;
+        assert_eq!(m.get_session("id").await.unwrap().last_sequence, 0);
+        m.acknowledge_page("id", &v).await;
+        m.offer_page("id", 0, 2, &v, true).await;
+        assert_eq!(m.get_session("id").await.unwrap().last_sequence, 8);
+        m.offer_page("id", 8, 10, &VersionVector::new(), true).await;
+        assert_eq!(m.get_session("id").await.unwrap().last_sequence, 10);
     }
 
     #[tokio::test]

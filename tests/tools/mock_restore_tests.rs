@@ -55,6 +55,9 @@ fn handler(r: &Req) -> Resp {
             Some("badcoll") => status(500, "no"),
             _ => j(json!({"status": "created"})),
         },
+        ("PUT", "collection/i/properties" | "columnar/x/retention") | ("POST", "cursor") => {
+            j(json!({}))
+        }
         ("PUT", p) if p.ends_with("/properties") => status(500, "no"),
         ("GET", "collection/d/foreign-keys") => j(json!({
         "foreign_keys": [{"name": "fk_a", "field": "a", "references": "p"}],
@@ -91,10 +94,11 @@ fn handler(r: &Req) -> Resp {
 }
 
 const DUMP: &str = r#"{"_type":"collection","_database":"r","_collection":"d","_collectionType":"edge"}
-{"_type":"collection","_database":"r","_collection":"i"}
+{"_type":"collection","_database":"r","_collection":"i","versioning":true,"autoIndex":false}
+{"_type":"view","_database":"r","_collection":"social","kind":"graph","spec":{"vertices":["users"],"edges":[]}}
 {"_type":"document","_database":"r","_collection":"d","doc":{"_key":"1"}}
 {"_type":"foreign_key","_database":"r","_collection":"d","name":"fk_a","field":"a","references":"p","on_delete":"cascade"}
-{"_type":"index","_database":"r","_collection":"d","_index_kind":"hash","name":"h","fields":["a"],"field":"a","min_length":2,"fold_accents":null}
+{"_type":"index","_database":"r","_collection":"d","_index_kind":"hash","name":"h","fields":["a"],"field":"a","min_length":2,"fold_accents":null,"sparse":false}
 {"_type":"index","_database":"r","_collection":"g","_index_kind":"geo","name":"g1","field":"loc"}
 {"_type":"index","_database":"r","_collection":"g","_index_kind":"ttl","name":"t1","field":"exp","expire_after_seconds":5}
 {"_type":"index","_database":"r","_collection":"g","_index_kind":"vector","name":"v1","field":"v","dimension":2,"metric":"cosine","m":null,"ef_construction":null,"quantization":"none"}
@@ -108,7 +112,7 @@ abc
 {"_type":"counter","_database":"r","_collection":"d","start":1}
 {"_type":"field_rules","_database":"r","_collection":"d","rules":[]}
 {"_type":"schema","_database":"r","_collection":"d","schema":{},"validationMode":"off"}
-{"_type":"columnar","_database":"r","_collection":"x","columns":[{"name":"a"},{"name":"b","type":"int64","data_type":"string"}]}
+{"_type":"columnar","_database":"r","_collection":"x","retention_secs":86400,"columns":[{"name":"a"},{"name":"b","type":"int64","data_type":"string"}]}
 {"_type":"columnar","_database":"r","_collection":"x2","columns":5}
 {"_type":"columnar_index","_database":"r","_collection":"x","column":"a","index_type":"sorted"}
 {"_type":"columnar_row","_database":"r","_collection":"x","row":{"a":1}}
@@ -187,6 +191,17 @@ fn every_record_kind_becomes_the_right_request() {
     let hash = &body_of("POST", "/_api/database/r/index/d")[0];
     assert_eq!(hash["type"], "hash");
     assert_eq!(hash["min_length"], 2);
+    assert_eq!(hash["sparse"], false);
+    assert_eq!(
+        body_of("PUT", "/_api/database/r/collection/i/properties"),
+        [json!({"versioning":true,"autoIndex":false})]
+    );
+    assert_eq!(
+        body_of("PUT", "/_api/database/r/columnar/x/retention"),
+        [json!({"seconds":86400})]
+    );
+    // A failed import must not publish the graph.
+    assert!(body_of("POST", "/_api/database/r/cursor").is_empty());
     assert!(hash.get("fold_accents").is_none(), "{hash}");
     assert_eq!(body_of("POST", "/_api/database/r/geo/g")[0]["field"], "loc");
     assert_eq!(
@@ -313,4 +328,22 @@ fn refused_replacement_stops_before_import() {
             "{err}"
         );
     }
+}
+
+#[test]
+fn graph_is_recreated_after_a_successful_restore() {
+    let tmp = TempDir::new().unwrap();
+    let file = tmp.path().join("graph.jsonl");
+    let graph_record = DUMP
+        .lines()
+        .find(|line| line.contains(r#""kind":"graph""#))
+        .unwrap();
+    std::fs::write(&file, format!("{graph_record}\n")).unwrap();
+    let mock = Mock::start(handler);
+    let output = restore(&mock, &file, &["-u", "admin", "-p", "pw"]);
+    assert!(output.status.success(), "{}", text(&output).1);
+    let graph = &mock.exact("POST", "/_api/database/r/cursor")[0].json();
+    assert_eq!(graph["query"], "RETURN CREATE_GRAPH(@name, @spec)");
+    assert_eq!(graph["bindVars"]["name"], "social");
+    assert_eq!(graph["bindVars"]["spec"]["vertices"], json!(["users"]));
 }

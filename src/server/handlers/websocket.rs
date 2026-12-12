@@ -749,15 +749,17 @@ async fn forward_changes(
                     skipped
                 );
                 if let Some(client) = &lag_notice {
-                    let _ = client.try_send(Message::Text(
-                        serde_json::json!({
-                            "type": "lagged",
-                            "collection": source,
-                            "skipped": skipped,
-                        })
-                        .to_string()
-                        .into(),
-                    ));
+                    let _ = client
+                        .send(Message::Text(
+                            serde_json::json!({
+                                "type": "lagged",
+                                "collection": source,
+                                "skipped": skipped,
+                            })
+                            .to_string()
+                            .into(),
+                        ))
+                        .await;
                 }
             }
             Err(RecvError::Closed) => break,
@@ -772,14 +774,25 @@ async fn forward_remote_changes(
     coll_name: String,
     secret: String,
     out: tokio::sync::mpsc::Sender<crate::storage::collection::ChangeEvent>,
+    client: tokio::sync::mpsc::Sender<Message>,
 ) {
     use crate::cluster::ClusterWebsocketClient;
+    let notify = || {
+        let notice = serde_json::json!({
+            "type": "lagged", "collection": coll_name,
+            "resync_required": true, "reason": "peer stream interrupted"
+        });
+        client.send(Message::Text(notice.to_string().into()))
+    };
     let connect = ClusterWebsocketClient::connect(&node_addr, &db_name, &coll_name, true, &secret);
     let stream = tokio::select! {
         _ = out.closed() => return,
         stream = connect => match stream {
             Ok(stream) => stream,
-            Err(_) => return,
+            Err(_) => {
+                let _ = notify().await;
+                return;
+            }
         },
     };
     tokio::pin!(stream);
@@ -794,7 +807,10 @@ async fn forward_remote_changes(
                     break;
                 }
             }
-            _ => break,
+            _ => {
+                let _ = notify().await;
+                break;
+            }
         }
     }
 }
@@ -1046,6 +1062,7 @@ async fn handle_subscribe_request(
                                 coll_name.clone(),
                                 cluster_secret.clone(),
                                 sub_tx.clone(),
+                                tx.clone(),
                             ));
                         }
                     }
@@ -1318,6 +1335,7 @@ async fn handle_live_query_request(
                                             coll_name.clone(),
                                             cluster_secret.clone(),
                                             dep_tx.clone(),
+                                            tx.clone(),
                                         ));
                                     }
                                 }
@@ -1510,6 +1528,34 @@ async fn execute_live_query_step(
 mod tests {
     use super::*;
     use crate::server::auth::Claims;
+
+    #[tokio::test]
+    async fn interrupted_peer_subscription_requests_a_resync() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let (events, _receiver) = tokio::sync::mpsc::channel(1);
+        let (client, mut notices) = tokio::sync::mpsc::channel(1);
+        let peer = tokio::spawn(async move {
+            let _ = listener.accept().await.unwrap();
+        });
+        forward_remote_changes(
+            addr,
+            "db".into(),
+            "items".into(),
+            "secret".into(),
+            events,
+            client,
+        )
+        .await;
+        peer.await.unwrap();
+        let Message::Text(text) = notices.recv().await.unwrap() else {
+            panic!("expected a notice")
+        };
+        let notice: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(notice["type"], "lagged");
+        assert_eq!(notice["collection"], "items");
+        assert_eq!(notice["resync_required"], true);
+    }
 
     fn engine() -> (StorageEngine, tempfile::TempDir) {
         let tmp = tempfile::TempDir::new().expect("tempdir");

@@ -567,299 +567,49 @@ pub async fn execute_query(
         }
     }
 
-    // Check for transaction context
-    if let Some(tx_id) = get_transaction_id(&headers) {
-        // Execute transactional SDBQL query
-        use crate::sdbql::ast::BodyClause;
-
-        let prepared = crate::sdbql::get_prepared_statement_cache().parse_if_needed(&req.query)?;
-        let query = prepared.query.as_ref();
-
-        // Get transaction manager
-        let tx_manager = state.storage.transaction_manager()?;
-        let tx_arc = tx_manager.get(tx_id)?;
-        let mut tx = tx_arc
-            .write()
-            .map_err(|_| DbError::InternalError("Transaction lock poisoned".into()))?;
-        let wal = tx_manager.wal().clone();
-        let lock_manager = tx_manager.lock_manager().clone();
-
-        // Check if query contains mutation operations. `has_mutations()` also
-        // sees UPSERT and mutations nested in set-operation operands or CTE
-        // bodies — those must not take the read-only path, which bypasses the
-        // transaction's WAL and locks.
-        let has_mutations = query.has_mutations();
-
-        if !has_mutations {
-            // No mutations - just execute normally (read operations)
-            // No mutations - just execute normally (read operations)
-            let executor = if req.bind_vars.is_empty() {
-                QueryExecutor::with_database(&state.storage, db_name)
-            } else {
-                QueryExecutor::with_database_and_bind_vars(&state.storage, db_name, req.bind_vars)
-            }
-            .with_principal(principal_from_claims(&claims))
-            .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
-            // A sharded collection is read from its shards, as without a
-            // transaction: the logical collection holds none of its documents.
-            let executor = match state.shard_coordinator.clone() {
-                Some(coordinator) if !is_scatter_gather_subquery(&headers, &claims) => {
-                    executor.with_shard_coordinator(coordinator)
-                }
-                _ => executor,
-            };
-
-            let _observed = Observation::start(QueryKind::Read);
-            let results = executor.execute(query)?;
-            return Ok(ApiResponse::new(
-                ExecuteQueryResponse {
-                    count: results.len(),
-                    result: results.into(),
-                    has_more: false,
-                    id: None,
-                    cached: false,
-                    execution_time_ms: 0.0,
-                    documents_inserted: 0,
-                    documents_updated: 0,
-                    documents_removed: 0,
-                },
-                &headers,
-            ));
-        }
-
-        // The clauses below are run by hand, and know nothing of SAMPLE,
-        // QUALIFY or EXPLAIN ANALYZE: `FOR d IN logs SAMPLE 2 REMOVE d IN
-        // logs` staged every document. The transaction's own query endpoint
-        // runs the executor, which applies them.
-        if query.needs_full_pipeline() {
-            return Err(DbError::BadRequest(format!(
-                "SAMPLE, QUALIFY and EXPLAIN ANALYZE are not supported in a write sent to /cursor with X-Transaction-ID; \
-                 send it to /_api/database/{db_name}/transaction/{tx_id}/query"
-            )));
-        }
-
-        // For mutation operations, execute transactionally
-        let executor = if req.bind_vars.is_empty() {
-            QueryExecutor::with_database(&state.storage, db_name.clone())
+    if headers.contains_key("X-Transaction-ID") {
+        use crate::server::transaction_handlers::{
+            execute_transactional_sdbql, ExecuteSdbqlTransactionalRequest,
+        };
+        let tx_id = get_transaction_id(&headers)
+            .ok_or_else(|| DbError::BadRequest("Invalid transaction ID".into()))?;
+        let kind = if crate::sdbql::get_prepared_statement_cache()
+            .parse_if_needed(&req.query)?
+            .query
+            .has_mutations()
+        {
+            QueryKind::Write
         } else {
-            QueryExecutor::with_database_and_bind_vars(
-                &state.storage,
-                db_name.clone(),
-                req.bind_vars.clone(),
-            )
-        }
-        .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
-
-        // Drop records the write, including the `?` paths inside the loop.
-        let _observed = Observation::start(QueryKind::Write);
-
-        // Execute body clauses manually to intercept mutations
-        // Bind variables are read from the executor, never copied into this
-        // context: it is cloned once per row below, and a 3 MB `@rows` over
-        // 20k rows was 60 GB — the server was OOM-killed.
-        let mut initial_bindings = crate::sdbql::executor::types::Context::default();
-
-        // Process LET clauses
-        for let_clause in &query.let_clauses {
-            let value =
-                executor.evaluate_expr_with_context(&let_clause.expression, &initial_bindings)?;
-            initial_bindings.insert(let_clause.variable.clone(), value);
-        }
-
-        let mut rows: Vec<crate::sdbql::executor::types::Context> = vec![initial_bindings.clone()];
-        let mut mutation_count = 0;
-
-        // Process body clauses in order
-        for clause in &query.body_clauses {
-            match clause {
-                BodyClause::For(for_clause) => {
-                    let mut new_rows = Vec::new();
-                    for ctx in &rows {
-                        let docs = if let Some(ref expr) = for_clause.source_expression {
-                            let value = executor.evaluate_expr_with_context(expr, ctx)?;
-                            match value {
-                                Value::Array(arr) => arr,
-                                other => vec![other],
-                            }
-                        } else {
-                            let source_name = for_clause
-                                .source_variable
-                                .as_ref()
-                                .unwrap_or(&for_clause.collection);
-                            if let Some(value) = ctx.get(source_name) {
-                                match value {
-                                    Value::Array(arr) => arr.clone(),
-                                    other => vec![other.clone()],
-                                }
-                            } else {
-                                // Scan collection - check if sharded
-                                let full_coll_name =
-                                    format!("{}:{}", db_name, for_clause.collection);
-                                let collection = state.storage.get_collection(&full_coll_name)?;
-                                let shard_config = collection.get_shard_config();
-
-                                let sharded = shard_config
-                                    .filter(|c| c.num_shards > 0)
-                                    .and(state.shard_coordinator.as_ref());
-                                if let Some(coordinator) = sharded {
-                                    // A sharded collection's documents live in
-                                    // its shards, not in the logical
-                                    // collection: read them as a plain cursor
-                                    // does, through the executor's
-                                    // scatter-gather. (`scan_all_shards` read
-                                    // the logical collection, so a FOR over a
-                                    // sharded collection here found nothing.)
-                                    let scan = crate::sdbql::parser::parse(&format!(
-                                        "FOR d IN `{}` RETURN d",
-                                        for_clause.collection
-                                    ))?;
-                                    let reader = QueryExecutor::with_database(
-                                        &state.storage,
-                                        db_name.clone(),
-                                    )
-                                    .with_principal(principal_from_claims(&claims))
-                                    .with_shard_coordinator(coordinator.clone())
-                                    .with_timeout(std::time::Duration::from_secs(
-                                        QUERY_TIMEOUT_SECS,
-                                    ));
-                                    tokio::task::block_in_place(|| reader.execute(&scan))?
-                                } else {
-                                    // Non-sharded or no coordinator - local scan
-                                    collection.scan_values(executor.scan_cap())
-                                }
-                            }
-                        };
-
-                        for doc in docs {
-                            let mut new_ctx = ctx.clone();
-                            new_ctx.insert(for_clause.variable.clone(), doc);
-                            new_rows.push(new_ctx);
-                        }
-                        // This hand-rolled pipeline had no ceiling at all.
-                        executor.check_budget(new_rows.len())?;
-                    }
-                    rows = new_rows;
-                }
-                BodyClause::Let(let_clause) => {
-                    for ctx in &mut rows {
-                        let value =
-                            executor.evaluate_expr_with_context(&let_clause.expression, ctx)?;
-                        ctx.insert(let_clause.variable.clone(), value);
-                    }
-                }
-                BodyClause::Filter(filter_clause) | BodyClause::Search(filter_clause) => {
-                    rows.retain(|ctx| {
-                        executor
-                            .evaluate_filter_with_context(&filter_clause.expression, ctx)
-                            .unwrap_or(false)
-                    });
-                }
-                BodyClause::Insert(insert_clause) => {
-                    let full_coll_name = format!("{}:{}", db_name, insert_clause.collection);
-                    let collection = state.storage.get_collection(&full_coll_name)?;
-
-                    for ctx in &rows {
-                        let doc_value =
-                            executor.evaluate_expr_with_context(&insert_clause.document, ctx)?;
-                        collection.insert_tx(&mut tx, &wal, &lock_manager, doc_value)?;
-                        mutation_count += 1;
-                    }
-                }
-                BodyClause::Update(update_clause) => {
-                    let full_coll_name = format!("{}:{}", db_name, update_clause.collection);
-                    let collection = state.storage.get_collection(&full_coll_name)?;
-
-                    for ctx in &rows {
-                        let selector_value =
-                            executor.evaluate_expr_with_context(&update_clause.selector, ctx)?;
-                        let key = match &selector_value {
-                            Value::String(s) => s.clone(),
-                            Value::Object(obj) => obj.get("_key")
-                                .and_then(|v| v.as_str())
-                                .map(|s| s.to_string())
-                                .ok_or_else(|| DbError::ExecutionError(
-                                    "UPDATE: selector object must have a _key field".to_string()
-                                ))?,
-                            _ => return Err(DbError::ExecutionError(
-                                "UPDATE: selector must be a string key or an object with _key field".to_string()
-                            )),
-                        };
-
-                        let changes_value =
-                            executor.evaluate_expr_with_context(&update_clause.changes, ctx)?;
-                        // Computed from a document this query read: stage it
-                        // only over that revision (card #796).
-                        match crate::sdbql::executor::update_guard(
-                            &update_clause.selector,
-                            ctx,
-                            &key,
-                            &collection,
-                        ) {
-                            Some((_, rev)) => collection
-                                .update_tx_if_unchanged(
-                                    &mut tx,
-                                    &wal,
-                                    &lock_manager,
-                                    &key,
-                                    changes_value,
-                                    &rev,
-                                )?
-                                .ok_or_else(|| {
-                                    crate::storage::Collection::stale_write(&key, &rev)
-                                })?,
-                            None => collection.update_tx(
-                                &mut tx,
-                                &wal,
-                                &lock_manager,
-                                &key,
-                                changes_value,
-                            )?,
-                        };
-                        mutation_count += 1;
-                    }
-                }
-                BodyClause::Remove(remove_clause) => {
-                    let full_coll_name = format!("{}:{}", db_name, remove_clause.collection);
-                    let collection = state.storage.get_collection(&full_coll_name)?;
-
-                    for ctx in &rows {
-                        let selector_value =
-                            executor.evaluate_expr_with_context(&remove_clause.selector, ctx)?;
-                        let key = match &selector_value {
-                            Value::String(s) => s.clone(),
-                            Value::Object(obj) => obj.get("_key")
-                                .and_then(|v| v.as_str())
-                                .map(|s| s.to_string())
-                                .ok_or_else(|| DbError::ExecutionError(
-                                    "REMOVE: selector object must have a _key field".to_string()
-                                ))?,
-                            _ => return Err(DbError::ExecutionError(
-                                "REMOVE: selector must be a string key or an object with _key field".to_string()
-                            )),
-                        };
-
-                        collection.delete_tx(&mut tx, &wal, &lock_manager, &key)?;
-                        mutation_count += 1;
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        // Return mutation result
+            QueryKind::Read
+        };
+        let observed = Observation::start(kind);
+        let Json(mut response) = execute_transactional_sdbql(
+            State(state),
+            Path((db_name, tx_id.to_string())),
+            axum::Extension(claims),
+            Json(ExecuteSdbqlTransactionalRequest {
+                query: req.query,
+                bind_vars: req.bind_vars,
+            }),
+        )
+        .await?;
+        // Preserve the cursor's staging acknowledgement for mutations.
+        let rows = if response.get("mutationCount").is_some() {
+            vec![
+                serde_json::json!({"mutationCount": response["mutationCount"], "message": response["message"]}),
+            ]
+        } else {
+            serde_json::from_value::<Vec<Value>>(response["result"].take())?
+        };
         return Ok(ApiResponse::new(
             ExecuteQueryResponse {
-                result: vec![serde_json::json!({
-                    "mutationCount": mutation_count,
-                    "message": format!("{} operation(s) staged in transaction. Commit to apply changes.", mutation_count)
-                })]
-                .into(),
-                count: 1,
+                count: rows.len(),
+                result: rows.into(),
                 has_more: false,
                 id: None,
                 cached: false,
-                execution_time_ms: 0.0,
-                documents_inserted: 0, // Transactional mutations are not counted until commit
+                execution_time_ms: observed.finish().as_secs_f64() * 1000.,
+                documents_inserted: 0,
                 documents_updated: 0,
                 documents_removed: 0,
             },

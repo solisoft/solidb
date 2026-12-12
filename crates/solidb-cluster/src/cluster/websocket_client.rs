@@ -77,13 +77,12 @@ impl ClusterWebsocketClient {
             while let Some(msg) = read.next().await {
                 match msg {
                     Ok(Message::Text(text)) => {
-                        // Skip "subscribed" confirmation or errors for now, just try to parse event
-                        if let Ok(event) = serde_json::from_str::<ChangeEvent>(&text) {
-                            yield event;
-                        } else {
-                            // Might be a control message like {"type": "subscribed"}
-                             tracing::trace!("[CLUSTER-WS] Received non-event message: {}", text);
+                        let value: serde_json::Value = serde_json::from_str(&text)?;
+                        if value["type"] == "subscribed" {
+                            continue;
                         }
+                        // A gap or a remote error must invalidate the subscription.
+                        yield serde_json::from_value::<ChangeEvent>(value)?;
                     }
                     Ok(Message::Close(_)) => break,
                     Err(e) => Err(anyhow::anyhow!("WebSocket error: {}", e))?,

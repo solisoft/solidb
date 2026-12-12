@@ -45,6 +45,12 @@ new write path that renews `_updated_at` must do the same. A payload
 without `_updated_at` is applied as before. Deletes carry no time and
 are still applied in arrival order (no tombstones).
 
+## Materialized views
+
+Upgrade all peers before using the appended log operations. A publication carries the definition and rows together. Deletion checks the view identity and removes both the catalog row and the backing in a local atomic batch. Keyspace IDs are local to each node. A full sync sends the catalog first, validates the source identity and binds the definition to the receiver’s own keyspace. A namesake collection must never be adopted. Existing views collect a full replacement before changing their rows.
+
+Offline sessions retain a pending page boundary until the applied vector covers the offered vector. An empty filtered page can advance immediately. A WebSocket peer interruption requires a fresh subscription and snapshot.
+
 ## What a joining node replays after its full sync
 
 A node that joins asks one peer for a full sync, then pulls every peer's

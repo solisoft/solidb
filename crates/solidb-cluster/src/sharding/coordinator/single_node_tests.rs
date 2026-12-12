@@ -409,7 +409,10 @@ async fn alone_a_removed_node_changes_nothing_and_orphans_are_cleaned() {
         f.coord.get_collection_nodes(&cfg),
         vec!["local".to_string()]
     );
-    assert!(f.coord.get_replicas("k", &cfg).is_empty());
+    assert!(f
+        .coord
+        .document_replicas("db", "c", "k", &serde_json::Value::Null, &cfg)
+        .is_empty());
     // A table worked out here (version 0) never makes an orphan.
     assert_eq!(f.coord.cleanup_orphaned_shards().await.unwrap(), 0);
     // A published one that gives shard 1 to another node does.

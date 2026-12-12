@@ -145,7 +145,7 @@ pub fn handle_truncate_collection(
             Ok(_) => {
                 // Same rule as the HTTP handler: replicas must replay the
                 // truncate or they keep the old documents forever.
-                if !crate::server::handlers::system::is_physical_shard_collection(&collection) {
+                if !handler.storage.is_physical_shard(&database, &collection) {
                     if let Some(ref log) = handler.replication {
                         log.log_truncate(&database, &collection);
                     }

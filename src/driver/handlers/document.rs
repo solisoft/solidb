@@ -197,8 +197,8 @@ enum PreparedKind {
 
 /// Whether a write to `collection` must be logged for replication: the
 /// log then needs the decoded document.
-fn logs_writes(handler: &DriverHandler, collection: &str) -> bool {
-    !crate::server::handlers::system::is_physical_shard_collection(collection)
+fn logs_writes(handler: &DriverHandler, database: &str, collection: &str) -> bool {
+    !handler.storage.is_physical_shard(database, collection)
         && handler
             .replication
             .as_ref()
@@ -233,7 +233,7 @@ pub(crate) fn prepare_raw(handler: &DriverHandler, write: RawWrite<'_>) -> Optio
             ..
         } => (database.clone(), collection.clone()),
     };
-    if logs_writes(handler, &collection) {
+    if logs_writes(handler, &database, &collection) {
         return None;
     }
     let coll = handler
@@ -295,7 +295,7 @@ pub(crate) fn run_raw(handler: &DriverHandler, write: PreparedWrite) -> Option<R
     .ok()?;
     let actor = crate::storage::WriteActor::client(handler.query_principal(&database).can_admin);
     crate::storage::check_write_access(&collection, actor).ok()?;
-    if logs_writes(handler, &collection) {
+    if logs_writes(handler, &database, &collection) {
         return None;
     }
     let error =

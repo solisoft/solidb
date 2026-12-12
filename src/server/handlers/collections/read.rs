@@ -31,6 +31,12 @@ pub struct CollectionSummary {
     /// Whether query-driven auto-indexes are enabled.
     #[serde(default, rename = "autoIndex")]
     pub auto_index: bool,
+    #[serde(
+        default,
+        rename = "autoIndexOverride",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub auto_index_override: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -80,7 +86,7 @@ pub async fn list_collections(
         }
 
         // Skip internal physical shards (ending with _s{id})
-        let has_shard_suffix = solidb_types::shard::physical_shard_name(&name);
+        let has_shard_suffix = database.is_physical_shard(&name);
 
         if !is_protected_collection(&db_name, &name) && !has_shard_suffix {
             let coll = database.get_collection(&name)?;
@@ -274,6 +280,7 @@ pub async fn list_collections(
                 stats: Some(stats),
                 versioning,
                 auto_index,
+                auto_index_override: coll.auto_index_override(),
             });
         }
     }

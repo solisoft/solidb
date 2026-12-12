@@ -402,6 +402,23 @@ fn mark_range_dead(
 /// data and a compaction marker in one write. Every handle of the keyspace
 /// reports `CollectionNotFound` from here on.
 pub fn drop_shared(db: &Arc<DB>, full_name: &str, ks: KsNum) -> DbResult<()> {
+    if super::collection::Collection::is_view_backing(db, full_name, &Keyspace::shared(db, ks)) {
+        return Err(DbError::ConflictError(
+            "Use the materialized-view endpoint to delete this collection".into(),
+        ));
+    }
+    drop_shared_with(db, full_name, ks, |batch| {
+        db.write(batch)
+            .map_err(|e| DbError::InternalError(format!("Failed to delete collection: {e}")))
+    })
+}
+
+pub(crate) fn drop_shared_with(
+    db: &Arc<DB>,
+    full_name: &str,
+    ks: KsNum,
+    commit: impl FnOnce(KvBatch) -> DbResult<()>,
+) -> DbResult<()> {
     let meta_cf = db
         .cf_handle(META_CF)
         .ok_or_else(|| DbError::InternalError("_meta column family missing".to_string()))?;
@@ -416,8 +433,7 @@ pub fn drop_shared(db: &Arc<DB>, full_name: &str, ks: KsNum) -> DbResult<()> {
     batch.delete_cf(&meta_cf, entry_key(full_name).as_bytes());
     batch.delete_range_cf(&shared, &lo, &hi);
     mark_range_dead(&meta_cf, &mut batch, &lo, &hi);
-    db.write(batch)
-        .map_err(|e| DbError::InternalError(format!("Failed to delete collection: {e}")))?;
+    commit(batch)?;
 
     keyspace::mark_dead(db, &keyspace::KsId::Shared(ks));
     super::cf_ops::record_keyspace_drop();

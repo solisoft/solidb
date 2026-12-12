@@ -2,27 +2,54 @@
 
 ## [Unreleased]
 
-### Added
+### Index planning and Autopilot
 
-- Preview a persistent index with `virtualIndex` on HTTP Explain. The advisor reports latency regressions, unused index candidates and results of opt-in background builds. See [Monitoring](doc/app/views/docs/api-monitoring.html.slv) for thresholds, limits and budget accounting.
+- **Preview an index before building it.** In Slow queries, choose Preview plan or pass `virtualIndex` to `POST /_api/database/{db}/explain`. Compare the current plan with `virtual_plan`. A selected candidate appears as `__virtual`. The preview neither runs the query nor allocates an index.
+- **Spot latency regressions.** Global admins can compare the median of the last three reads with the previous eight in `regressions`. A warning requires both a threefold increase and at least 25 ms of additional latency. Check the bind values before attributing the slowdown to a plan change.
+- **Review unused indexes.** The advisor flags non-unique hash and persistent indexes after ten write batches without an observed seek. Counters reset on restart. Check infrequent workloads before removing an index. SoliDB never drops a candidate automatically.
+- **Opt in to background builds.** On a standalone server, set `SOLIDB_AUTOPILOT_DATABASE` and `SOLIDB_AUTOPILOT_BYTES`. Five consecutive qualifying uncached reads by a global admin can trigger a build. The default threshold is 100 ms. Explicit `autoIndex: false` survives creation and restore.
+- **Measure the gain.** After five more reads, validation requires at least a 20% median improvement and a seek on the new index in at least three reads. Unconfirmed indexes remain available for review. Completed trials can now leave the 1,024-entry history to make room for new queries.
+- **Plan disk space.** The budget counts encoded build batches and persists across restarts and index drops. Each build is capped at 16 MiB and holds write locks while staging entries. Reserve extra space for the write-ahead log, compaction and future writes.
 
-### Fixed
+### Transactions and collection creation
 
-- A materialized view is bound to its backing keyspace. Creation and refresh publish in atomic local batches. Logical database backups carry view definitions. Restore stops on failed replacements.
-- Replication recognizes canonical shard suffixes and reports failed catalog operations. Cursor batches must be positive.
-- The Rust HTTP client drains cursors and attaches its active transaction to document and query calls. Offline sync reports an unsupported transport and preserves queued changes.
-- The admin and doc apps now require Soli 3.3.6. Blob downloads send one `nosniff` header. Admin tests use the configured test host and credentials, check individual cookies, and cover Lua-enabled and Lua-disabled servers.
-- Newly created materialized views keep the defining SDBQL text for display. The admin drops them through `DELETE /_api/database/{db}/materialized-view/{name}` (Admin) without requesting direct writes to the protected `_views` collection.
+- **Transactional cursors.** A cursor sent with `X-Transaction-ID` uses the same executor as the transaction query endpoint. It stages mutations including `UPSERT`, reads pending writes and detects concurrent changes at serializable commit. Retry the transaction after HTTP 409.
+- **Schema validation.** Invalid active schemas and unknown validation modes return HTTP 400 before the collection is created. Correct the request and retry with the same name.
+- **Pagination.** Cursor batch sizes must be positive. The Rust HTTP client and terminal follow continuation pages, and the admin releases the cursor when it only displays the first page.
+
+### Materialized views and replication
+
+- **Upgrade every peer first.** View publication and deletion use new replication log operations. A refresh carries the definition and rows together so later writes can continue on replicas. Each node verifies the identity of the collection that stores the view.
+- **Atomic local changes.** Failed refreshes preserve the previous rows. Deleting a view removes both the catalog entry and the stored results in one local batch. Admins can use the dedicated materialized-view endpoint from the admin interface.
+- **Reproducible views.** New views keep their SDBQL source. Definitions with bind variables return HTTP 400 because scheduled refreshes cannot supply those values. Direct writes to view rows return HTTP 409. Change the source data and refresh the view.
+- **Shard recognition.** A collection such as `events_s1` remains in replication and backups unless its parent actually declares that shard. Catalog failures now surface during replication.
+- **Cluster diagnostics.** Document reads report the assigned replicas for the relevant shard. Blob distribution queries peers for chunk and byte counts. An unavailable peer produces an error instead of a misleading zero.
+
+### Backup and restore
+
+- **Logical backups.** Database dumps carry graph and view definitions. Restore recreates them after the source collections load successfully and stops if a requested replacement fails.
+- **Collection settings.** Restore preserves index sparsity, columnar retention, explicit auto-index preferences and the versioning flag. Use a physical backup to retain historical revisions or legacy views that depend on bind variables.
+
+### Clients and operations
+
+- **Offline sync.** A session replays unacknowledged changes. Apply a page locally before acknowledging its vector. The Rust client preserves queued writes when the offline transport is unavailable.
+- **WebSocket changefeeds.** A peer interruption now sends `lagged` with `resync_required`. Reconnect the subscription and reload the affected data.
+- **Rust and mobile.** The Rust HTTP client forwards its active transaction on document and query calls. Mobile subscriptions use the local store. Conflict listing and resolution return an explicit error while the transport is unavailable.
+- **Admin and documentation.** Both apps require Soli 3.3.6. Admin tests use the configured test host and credentials, check individual cookies and cover servers with and without Lua. Blob downloads send one `nosniff` header.
+- **Cluster test scripts.** Each run uses its own data directory and key. Cleanup stops only child processes from that run.
 
 ## [3.7.0](https://github.com/solisoft/solidb/compare/v3.6.5...v3.7.0) (2026-12-12)
 
-### Added
+### Autopilot index advisor
 
-- **Autopilot index advisor.** The admin’s Slow queries page and `GET /_api/database/{db}/query/advisor` rank missing persistent indexes by cumulative execution time in the latest 200 HTTP slow-query entries. Review a sample query and confirm creation in the admin. Reading the report never runs a logged statement or creates an index.
+- **Find expensive query patterns.** Open Query → Slow queries in the admin or call `GET /_api/database/{db}/query/advisor` with Read permission. The advisor groups the latest 200 HTTP slow-query entries by suggested persistent index and ranks them by cumulative elapsed time.
+- **Inspect the recommendation.** Each suggestion includes a sample query, candidate fields, execution count and total time. For a query filtering by tenant and sorting recent orders with a limit, the advisor can suggest `(tenant, created)`. It checks existing hash and persistent indexes and skips writes, joins, OR expressions and sharded collections.
+- **Confirm creation.** Reading the report never executes a logged query or creates an index. Check representative bind values in Explain, then confirm Create index to build a non-unique, non-sparse persistent index.
 
-### Performance
+### Query planner
 
-- **Of two indexes the FILTER can read, the one that reads less is chosen.** The planner put a single composite index forward, picked by shape (the one using the most fields of the FILTER, the shorter on a tie) without counting its entries. `customer_id == @c AND campaign_id == @k` over `(customer_id, perimeter_id)` and `(campaign_id, perimeter_id, requirement_id)` therefore read every answer of the customer, or the whole collection once that passed a quarter of it, even where the campaign index read 8,000 times fewer: on a seeded base of 75 M answers per customer the query ran past 10 s. Every composite index the FILTER can read is now counted, as the other reads were, and the cheapest is read; on equal counts the previous choice stands. 200,000 answers of one customer: 32–94 ms → 1.6 ms (500 index entries), 0.57 ms with `perimeter_id IN @p` (card #1364).
+- **Choose the more selective composite index.** For a filter on customer and campaign, the planner now counts entries for each usable index. Previously it could pick the customer index based on its shape and scan millions of answers even when the campaign matched a small fraction. Ties keep the previous choice.
+- **Measured impact.** In the 200,000-answer test for one customer, the query fell from 32–94 ms to 1.6 ms by reading 500 index entries. Adding `perimeter_id IN @p` brought it to 0.57 ms. The speedup depends on the data distribution (card #1364).
 
 ## [3.6.5](https://github.com/solisoft/solidb/compare/v3.6.4...v3.6.5) (2026-12-11)
 
@@ -3067,6 +3094,11 @@ Mostly a clustering release. Multi-machine replication could not work at all, an
 
 * Vector-index persistence is throttled to at most once per 5s behind a dirty flag, with a shutdown flush, instead of re-serializing the whole index (all vectors + HNSW graph) after every write batch. Bulk loads into embedding-bearing collections are no longer O(batches × index size).
 * Document updates that leave every vector index's embedding unchanged skip the delete+reinsert entirely, so an incremental sync that only rewrites metadata pays no HNSW churn.
+
+## [0.31.0] (2026-07-14)
+
+- Added opt-in document history and time-travel reads, scheduled materialized views and persistent stream window results.
+- Added a semantic query cache, filtered vector search, automatic embeddings, reranking, retrieval pipelines and graph analytics.
 
 ## [0.26.4](https://github.com/solisoft/solidb/compare/v0.26.3...v0.26.4) (2026-06-11)
 

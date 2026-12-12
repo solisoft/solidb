@@ -100,11 +100,15 @@ interface SyncManager {
     u64 get_pending_count();
 
     // Subscriptions
+    [Throws=SyncError]
     void subscribe_collection([ByRef] string collection);
+    [Throws=SyncError]
     void unsubscribe_collection([ByRef] string collection);
+    [Throws=SyncError]
     sequence<string> get_subscriptions();
 
     // Conflict resolution
+    [Throws=SyncError]
     sequence<ConflictInfo> get_conflicts();
     [Throws=SyncError]
     void resolve_conflict([ByRef] string document_key, [ByRef] string resolution, string? merged_data);

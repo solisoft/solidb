@@ -514,6 +514,8 @@
                       oldest events. The server then sends
                       <code>{"type": "lagged", "collection": "users", "skipped": 42}</code>
                       so the client knows to re-read the collection.
+                      When a peer stream fails, the server sends <code>lagged</code> with <code>resync_required</code> set to true.
+                      Reconnect the subscription and reload the affected data. The number of missed events may be unknown.
                     </p>
                   </div>
                 </li>

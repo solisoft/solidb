@@ -446,12 +446,15 @@ async fn dump_database_jsonl(
     // Never import a protected catalog through the generic document API.
     // Only omit derived rows when their identity matches the definition.
     let mut derived = std::collections::HashSet::new();
-    if collections.iter().any(|c| c["name"] == "_views") {
+    for catalog in ["_graphs", "_views"] {
+        if !collections.iter().any(|c| c["name"] == catalog) {
+            continue;
+        }
         let url = format!("{base_url}/_api/database/{}/cursor", path_seg(database));
         let mut page: Value = client
             .post(url)
             .json(&serde_json::json!({
-                "query":"FOR v IN _views SORT v.created_at RETURN v","cache":false
+                "query":format!("FOR v IN {catalog} SORT v.created_at RETURN v"),"cache":false
             }))
             .send()
             .await?
@@ -461,7 +464,28 @@ async fn dump_database_jsonl(
         loop {
             for view in page["result"].as_array().ok_or("Invalid view catalog")? {
                 let name = view["_key"].as_str().ok_or("Unnamed view")?;
+                if catalog == "_graphs" {
+                    writeln!(
+                        output,
+                        "{}",
+                        serde_json::json!({"_type":"view","_database":database,"_collection":name,
+                        "kind":"graph","spec":{"vertices":view["vertices"],"edges":view["edges"]}})
+                    )?;
+                    continue;
+                }
                 if view["type"] == "materialized" {
+                    if let Some(text) = view["query_text"].as_str() {
+                        if solidb::sdbql::lexer::Lexer::new(text)
+                            .tokenize()?
+                            .iter()
+                            .any(|t| matches!(t, solidb::sdbql::lexer::Token::BindVar(_)))
+                        {
+                            return Err(format!(
+                                "View '{name}' requires bind variables. Use a physical backup."
+                            )
+                            .into());
+                        }
+                    }
                     if view["query_text"].as_str().is_none()
                         || view["backing_id"].as_u64().is_none()
                         || !collections
@@ -502,7 +526,7 @@ async fn dump_database_jsonl(
             .as_str()
             .ok_or("Collection name missing")?;
 
-        if collection_name == "_views" || derived.contains(collection_name) {
+        if matches!(collection_name, "_views" | "_graphs") || derived.contains(collection_name) {
             continue;
         }
 
@@ -648,6 +672,7 @@ async fn dump_columnar_collection(
         "_type": "columnar",
         "_database": database,
         "_collection": collection,
+        "retention_secs": detail["retention_secs"],
         "columns": columns,
         "compression": detail.get("compression").cloned().unwrap_or(Value::Null),
     });
@@ -793,6 +818,12 @@ async fn dump_collection_jsonl(
         "_collection": collection,
         "_collectionType": collection_type,
     });
+    if collection_info["versioning"] == true {
+        declaration["versioning"] = Value::Bool(true);
+    }
+    if let Some(flag) = collection_info["autoIndexOverride"].as_bool() {
+        declaration["autoIndex"] = Value::Bool(flag);
+    }
     if let Some(shard_config) = collection_info.get("shardConfig") {
         declaration["_shardConfig"] = shard_config.clone();
     }
@@ -1143,7 +1174,7 @@ async fn dump_collection_indexes(
                     record["field"] = field.clone();
                 }
                 // Fulltext options; absent for other kinds and from older servers.
-                for key in ["min_length", "fold_accents"] {
+                for key in ["min_length", "fold_accents", "sparse"] {
                     if let Some(v) = idx.get(key).filter(|v| !v.is_null()) {
                         record[key] = v.clone();
                     }

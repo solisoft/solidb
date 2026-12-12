@@ -40,6 +40,20 @@ impl std::fmt::Debug for Database {
 }
 
 impl Database {
+    /// A suffix alone is not evidence that the collection belongs to a shard set.
+    pub fn is_physical_shard(&self, name: &str) -> bool {
+        if !solidb_types::shard::physical_shard_name(name) {
+            return false;
+        }
+        let Some((parent, suffix)) = name.rsplit_once("_s") else {
+            return false;
+        };
+        self.system_collection(parent)
+            .ok()
+            .and_then(|c| c.get_shard_config())
+            .is_some_and(|cfg| suffix.parse::<u16>().is_ok_and(|n| n < cfg.num_shards))
+    }
+
     /// Create a new database handle
     pub fn new(name: String, db: Arc<DB>, pending_cf_drops: Arc<PendingCfDrops>) -> Self {
         Self {
@@ -295,7 +309,14 @@ impl Database {
             ));
         }
         if let Some(ks) = current {
-            super::collection_registry::drop_shared(&self.db, &cf_name, ks)?;
+            if let Some(id) = expected {
+                let views = self.system_collection("_views")?;
+                super::collection_registry::drop_shared_with(&self.db, &cf_name, ks, |batch| {
+                    views.unpublish_view(collection_name, id, batch)
+                })?;
+            } else {
+                super::collection_registry::drop_shared(&self.db, &cf_name, ks)?;
+            }
             drop(catalog);
             self.evict_cached_collection(collection_name);
             super::collection::index_meta::invalidate_index_meta(&self.db, &cf_name);
@@ -439,7 +460,9 @@ impl Database {
         actor: crate::storage::WriteActor,
     ) -> DbResult<Collection> {
         crate::storage::check_write_access(collection_name, actor)?;
-        self.system_collection(collection_name)
+        let collection = self.system_collection(collection_name)?;
+        collection.ensure_writable_rows()?;
+        Ok(collection)
     }
 
     /// [`Self::get_or_create_collection`] with the write-tier guard, for write
@@ -450,7 +473,9 @@ impl Database {
         actor: crate::storage::WriteActor,
     ) -> DbResult<Collection> {
         crate::storage::check_write_access(collection_name, actor)?;
-        self.get_or_create_system_collection(collection_name)
+        let collection = self.get_or_create_system_collection(collection_name)?;
+        collection.ensure_writable_rows()?;
+        Ok(collection)
     }
 
     /// Unrestricted collection lookup, for server-side code that legitimately

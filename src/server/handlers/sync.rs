@@ -389,6 +389,7 @@ pub async fn register_sync_session(
 
     // Build capabilities response
     let capabilities = serde_json::json!({
+        "acknowledged_pull": true,
         "delta_sync": true,
         "crdt_types": true,
         "compression": true,
@@ -427,7 +428,7 @@ pub async fn pull_changes(
     }
 
     // Parse client vector (used for conflict detection)
-    let _client_vector: VersionVector = req
+    let client_vector: VersionVector = req
         .get("client_vector")
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .unwrap_or_else(VersionVector::new);
@@ -436,7 +437,11 @@ pub async fn pull_changes(
 
     // Get session's subscriptions and last sequence
     let subscriptions = &session.subscriptions;
-    let after_sequence = session.last_sequence;
+    session_manager
+        .acknowledge_page(&session_id, &client_vector)
+        .await;
+    let current = owned_session(&state, &session_id, &claims).await?;
+    let after_sequence = current.last_sequence;
 
     // Query sync log for entries after client's sequence
     let sync_log = state
@@ -445,12 +450,17 @@ pub async fn pull_changes(
         .ok_or_else(|| DbError::InternalError("Replication log not initialized".to_string()))?;
 
     sync_log.activate("offline-sync pull");
-    let log_entries = sync_log.get_entries_after(after_sequence, limit);
+    let mut log_entries = sync_log.get_entries_after(after_sequence, limit);
+    let mut has_more = log_entries.len() == limit;
+    if let Some((end, _)) = current.pending_pull {
+        has_more |= log_entries.last().is_some_and(|e| e.sequence > end);
+        log_entries.retain(|e| e.sequence <= end);
+    }
 
     // Cursor and paging come from what was *read*, not what survives the
     // filters below: otherwise a session whose filters drop a whole page
     // never advances past it.
-    let has_more = log_entries.len() == limit;
+
     let max_seq = log_entries
         .iter()
         .map(|e| e.sequence)
@@ -526,12 +536,14 @@ pub async fn pull_changes(
         server_vector.merge(&VersionVector::with_node(&entry.node_id, entry.sequence));
     }
 
-    // Update session with the new sequence
     session_manager
-        .update_session_sequence(&session_id, max_seq)
-        .await;
-    session_manager
-        .update_session_vector(&session_id, &server_vector)
+        .offer_page(
+            &session_id,
+            after_sequence,
+            max_seq,
+            &server_vector,
+            changes.is_empty(),
+        )
         .await;
 
     // Conflicts would be detected if client_vector has concurrent changes
@@ -890,7 +902,7 @@ pub async fn acknowledge_changes(
 
     // Update session vector to reflect acknowledged state
     get_session_manager(&state)?
-        .update_session_vector(&session_id, &applied_vector)
+        .acknowledge_page(&session_id, &applied_vector)
         .await;
 
     Ok(Json(serde_json::json!({

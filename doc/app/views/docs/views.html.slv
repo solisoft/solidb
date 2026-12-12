@@ -75,6 +75,9 @@
           <div class="p-5 space-y-4">
              <p class="text-sm text-gray-400">
                Use the <code class="text-indigo-300">CREATE MATERIALIZED VIEW</code> statement. Passing the <code class="text-indigo-300">AS</code> clause defines the query used to populate the view.
+               The query must run without bind variables. Creation rejects parameters with HTTP 400.
+               Direct writes to stored rows return HTTP 409. Update the source collections and refresh the view instead.
+               In a cluster, upgrade every node before creating, refreshing or dropping a view.
              </p>
              <div class="bg-gray-950/50 rounded-lg border border-white/5 p-4">
                <pre><code class="language-sql text-sm">CREATE MATERIALIZED VIEW high_value_customers AS

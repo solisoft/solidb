@@ -864,7 +864,7 @@ store.remove_subscription(collection)?;</code></pre>
             <span class="px-2 py-1 bg-blue-500/20 text-blue-400 text-xs font-mono rounded mr-3">POST</span>
             <code class="text-white font-mono">/_api/sync/ack</code>
           </div>
-          <p class="text-sm text-gray-400 mb-3">Acknowledge the changes the client has applied locally, recording its version vector on the session.</p>
+          <p class="text-sm text-gray-400 mb-3">After committing a page locally, send its <code>server_vector</code> as <code>applied_vector</code> or pass the applied vector as <code>client_vector</code> on the next pull. Within the session, retrying with the previous vector replays pending changes. Apply them idempotently. The mobile bridge saves subscriptions locally and returns an error for conflict listing and resolution until a conflict transport is available.</p>
           <div class="bg-gray-950/50 rounded-xl p-4 font-mono text-sm border border-white/5">
             <div class="text-gray-500 mb-2">// Request</div>
             <pre><code class="language-json">{

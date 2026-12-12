@@ -1034,7 +1034,9 @@ impl SyncWorker {
         let mut parts: Vec<ReplicatedWrites> = Vec::new();
         for entry in group {
             if is_node_local(&entry.collection)
-                || is_physical_shard(&entry.collection)
+                || self
+                    .storage
+                    .is_physical_shard(&entry.database, &entry.collection)
                 || self
                     .state
                     .is_duplicate_document(&entry.origin_node, entry.origin_sequence)
@@ -1127,7 +1129,7 @@ impl SyncWorker {
 
         // Skip physical shard collections - sharded data is partitioned, NOT replicated cluster-wide
         // Physical shards have names like "users_s0", "users_s1" etc.
-        if is_physical_shard(collection) {
+        if self.storage.is_physical_shard(database, collection) {
             debug!(
                 "apply_batch: Skipping physical shard collection {} (partitioned, not replicated)",
                 collection
@@ -1314,7 +1316,10 @@ impl SyncWorker {
         }
 
         // Skip physical shard collections - sharded data is partitioned, NOT replicated cluster-wide
-        if is_physical_shard(&entry.collection) {
+        if self
+            .storage
+            .is_physical_shard(&entry.database, &entry.collection)
+        {
             return Ok(());
         }
 
@@ -1342,6 +1347,9 @@ impl SyncWorker {
                 created(self.storage.create_database(entry.database.clone()))?
             }
             Operation::DeleteDatabase => dropped(self.storage.delete_database(&entry.database))?,
+            Operation::PublishView | Operation::DropView => {
+                apply_view(&self.storage, entry).map_err(failure)?
+            }
             Operation::RenameDatabase => {
                 let to = renamed_to(entry.document_data.as_deref()).ok_or_else(|| {
                     TransportError::DecodeError("Missing database rename target".into())
@@ -1719,11 +1727,29 @@ impl SyncWorker {
 
         // Whether the serving node sends its columnar collections.
         let mut columnar_included = false;
+        let mut view_defs = std::collections::HashMap::<(String, String), serde_json::Value>::new();
+
+        // A refresh is one replacement even when it spans several wire batches.
+        // Keep only the current view in memory, and never truncate on disconnect.
+        type PendingView = (String, String, serde_json::Value, Vec<serde_json::Value>);
+        let mut pending_view: Option<PendingView> = None;
 
         // Process full sync messages
         loop {
             let msg = self.pool.receive(peer_addr).await?;
 
+            if matches!(
+                msg,
+                SyncMessage::FullSyncCollection { .. }
+                    | SyncMessage::FullSyncDatabase { .. }
+                    | SyncMessage::FullSyncComplete { .. }
+                    | SyncMessage::FullSyncOrigins { .. }
+            ) {
+                if let Some((database, name, def, rows)) = pending_view.take() {
+                    publish_replica_view(&self.storage, &database, &name, def, rows)
+                        .map_err(|e| TransportError::DecodeError(e.to_string()))?;
+                }
+            }
             match msg {
                 SyncMessage::FullSyncStart {
                     total_databases,
@@ -1745,7 +1771,31 @@ impl SyncWorker {
                     shard_config,
                 } => {
                     if let Ok(db) = self.storage.get_database(&database) {
-                        let _ = db.create_collection(name.clone(), collection_type.clone());
+                        if let Some(def) = view_defs.remove(&(database.clone(), name.clone())) {
+                            // Reserve a new name before applying its index definitions.
+                            // Existing views keep their rows until the entire stream arrives.
+                            if db.system_collection(&name).is_err() {
+                                publish_replica_view(
+                                    &self.storage,
+                                    &database,
+                                    &name,
+                                    def.clone(),
+                                    Vec::new(),
+                                )
+                                .map_err(|e| TransportError::DecodeError(e.to_string()))?;
+                            } else if db
+                                .system_collection(&name)
+                                .and_then(|c| c.ensure_writable_rows())
+                                .is_ok()
+                            {
+                                return Err(TransportError::DecodeError(format!(
+                                    "View name collision: {database}.{name}"
+                                )));
+                            }
+                            pending_view = Some((database.clone(), name.clone(), def, Vec::new()));
+                        } else {
+                            let _ = db.create_collection(name.clone(), collection_type.clone());
+                        }
                         // The `CreateCollection` entries that used to bring
                         // the shard configuration are no longer replayed
                         // below the snapshot.
@@ -1786,7 +1836,7 @@ impl SyncWorker {
                     // A shard's documents come from its placement, not a
                     // full sync, even from an older peer that sends them
                     // (card #1130).
-                    if is_physical_shard(&collection) {
+                    if self.storage.is_physical_shard(&database, &collection) {
                         let _ = (database, data, compressed, doc_count);
                         continue;
                     }
@@ -1800,9 +1850,21 @@ impl SyncWorker {
                     let docs = super::protocol::decode_documents(&docs_data)
                         .map_err(TransportError::DecodeError)?;
 
+                    if let Some((db, name, _, rows)) = pending_view.as_mut() {
+                        if *db == database && *name == collection {
+                            rows.extend(docs);
+                            continue;
+                        }
+                    }
                     let keyed: Vec<(String, serde_json::Value)> = docs
                         .into_iter()
                         .filter_map(|doc| {
+                            if collection == "_views" && doc["type"] == "materialized" {
+                                if let Some(name) = doc["_key"].as_str() {
+                                    view_defs.insert((database.clone(), name.to_owned()), doc);
+                                }
+                                return None;
+                            }
                             let key = doc.get("_key").and_then(|k| k.as_str())?.to_string();
                             Some((key, doc))
                         })
@@ -1960,6 +2022,11 @@ impl SyncWorker {
                     self.state.persist();
                 }
                 SyncMessage::FullSyncComplete { final_sequence } => {
+                    if !view_defs.is_empty() {
+                        return Err(TransportError::DecodeError(
+                            "Missing materialized view backing in snapshot".into(),
+                        ));
+                    }
                     info!("Full sync complete, final sequence: {}", final_sequence);
                     break;
                 }
@@ -2197,7 +2264,10 @@ impl SyncWorker {
             let Ok(db) = storage.get_database(db_name) else {
                 continue;
             };
-            for coll_name in db.list_collections() {
+            let mut names = db.list_collections();
+            // The receiver needs a definition before it can create its local backing.
+            names.sort_by_key(|name| name != "_views");
+            for coll_name in names {
                 // Carry the collection's real type and shard config;
                 // recreating everything as an untyped document collection
                 // silently downgraded blob and timeseries collections on the
@@ -2291,8 +2361,8 @@ impl SyncWorker {
                     // the placement's copy (`/_api/cluster/shard-copy`),
                     // never to every node: a zoned shard would land outside
                     // its zone (card #1130).
-                    if !is_physical_shard(&coll_name) {
-                        stream_collection_documents(stream, db_name, &coll_name, coll).await?;
+                    if !db.is_physical_shard(&coll_name) {
+                        stream_collection_documents(stream, db_name, &coll_name, coll, &db).await?;
                     }
                 }
             }
@@ -2594,11 +2664,91 @@ where
 /// API keys the same on every node. `_env` is the exception: it holds
 /// per-deployment settings and secrets (LLM endpoints, API tokens) that one
 /// node's operator sets for that node.
+pub(crate) fn apply_view(storage: &StorageEngine, entry: &SyncEntry) -> crate::error::DbResult<()> {
+    use crate::error::DbError;
+    let database = &entry.database;
+    let name = &entry.collection;
+    if entry.operation != Operation::DropView {
+        let (def, rows) = serde_json::from_slice(
+            entry
+                .document_data
+                .as_deref()
+                .ok_or_else(|| DbError::ConflictError("Missing view definition".into()))?,
+        )?;
+        return publish_replica_view(storage, database, name, def, rows);
+    }
+    change_replica_view(storage, database, name, &entry.document_key, None)
+}
+
+fn publish_replica_view(
+    storage: &StorageEngine,
+    database: &str,
+    name: &str,
+    def: serde_json::Value,
+    rows: Vec<serde_json::Value>,
+) -> crate::error::DbResult<()> {
+    change_replica_view(storage, database, name, "", Some((def, rows)))
+}
+
+fn change_replica_view(
+    storage: &StorageEngine,
+    database: &str,
+    name: &str,
+    drop_token: &str,
+    publication: Option<(serde_json::Value, Vec<serde_json::Value>)>,
+) -> crate::error::DbResult<()> {
+    use crate::error::DbError;
+    use serde_json::Value;
+    let db = storage.get_database(database)?;
+    let full = format!("{database}:{name}");
+    let conflict = || DbError::ConflictError(format!("View identity mismatch for {full}"));
+    let token = |row: &Value| {
+        row.get("view_id")
+            .or_else(|| row.get("created_at"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    let existing = match db.system_collection("_views").and_then(|v| v.get(name)) {
+        Ok(row) => Some(row.to_value()),
+        Err(DbError::CollectionNotFound(_) | DbError::DocumentNotFound(_)) => None,
+        Err(e) => return Err(e),
+    };
+    if let Some((def, rows)) = publication {
+        if def["type"] != "materialized"
+            || def["_key"].as_str() != Some(name)
+            || token(&def).is_none()
+        {
+            return Err(conflict());
+        }
+        if let Some(old) = existing {
+            let target = db.system_collection(name)?;
+            if token(&old) != token(&def)
+                || old["backing_id"].as_u64() != Some(target.backing_id()?)
+            {
+                return Err(conflict());
+            }
+            target.replace_view_rows(rows)?;
+        } else {
+            if db.system_collection("_views").is_err() {
+                db.create_collection("_views".into(), None)?;
+            }
+            storage.create_materialized_view(&full, rows, def)?;
+        }
+    } else if let Some(row) = existing {
+        if row["type"] != "materialized" || token(&row).as_deref() != Some(drop_token) {
+            return Ok(());
+        }
+        let id = row["backing_id"].as_u64().ok_or_else(conflict)?;
+        db.delete_collection_if_current(name, Some(id))?;
+    }
+    crate::storage::query_cache::invalidate_collection(database, name);
+    crate::storage::query_cache::invalidate_collection(database, "_views");
+    Ok(())
+}
+
 fn is_node_local(collection: &str) -> bool {
     collection == "_env"
 }
-
-use solidb_types::shard::physical_shard_name as is_physical_shard;
 
 /// The most writes of one transaction a pull reads past its limit to send
 /// them together; a larger one goes in several batches, one by one.
@@ -2698,6 +2848,7 @@ async fn stream_collection_documents<W>(
     db_name: &str,
     coll_name: &str,
     coll: crate::storage::collection::Collection,
+    database: &crate::storage::Database,
 ) -> Result<(), TransportError>
 where
     W: tokio::io::AsyncWrite + Unpin,
@@ -2715,7 +2866,19 @@ where
         for doc in docs {
             // Not `unwrap_or_default()`: that turned an encoding failure into
             // an empty batch, so a sync reported success having sent nothing.
-            let json = DocumentBatchEncoder::encode_one(&doc.to_value())
+            let row = doc.to_value();
+            if coll_name == "_views" && row["type"] == "materialized" {
+                let owner = row["_key"]
+                    .as_str()
+                    .and_then(|name| database.system_collection(name).ok())
+                    .and_then(|coll| coll.backing_id().ok());
+                if owner.is_none() || owner != row["backing_id"].as_u64() {
+                    return Err(TransportError::EncodeError(
+                        "Stale materialized view backing".into(),
+                    ));
+                }
+            }
+            let json = DocumentBatchEncoder::encode_one(&row)
                 .map_err(|e| TransportError::EncodeError(format!("full sync aborted: {e}")))?;
 
             // The receiver refuses to decompress more than this, so such a
@@ -2854,6 +3017,8 @@ fn in_full_sync(operation: Operation) -> bool {
             | Operation::CreateDatabase
             | Operation::DeleteDatabase
             | Operation::RenameDatabase
+            | Operation::PublishView
+            | Operation::DropView
             | Operation::CreateCollection
             | Operation::DeleteCollection
             | Operation::TruncateCollection
@@ -3763,6 +3928,15 @@ mod replay_tests {
         // field rules, a schema, versioning and a tag, and an edge collection.
         source.storage.create_database("d".to_string()).unwrap();
         let db = source.storage.get_database("d").unwrap();
+        db.create_collection("_views".into(), None).unwrap();
+        source
+            .storage
+            .create_materialized_view(
+                "d:summary",
+                vec![json!({"_key":"one"})],
+                json!({"_key":"summary","type":"materialized","view_id":"v1"}),
+            )
+            .unwrap();
         db.create_collection("p".to_string(), None).unwrap();
         db.create_collection("c".to_string(), None).unwrap();
         db.create_collection("e".to_string(), Some("edge".to_string()))
@@ -3828,6 +4002,16 @@ mod replay_tests {
         w.request_full_sync(&addr).await.unwrap();
 
         let tdb = target.storage.get_database("d").unwrap();
+        let view = tdb.get_collection("summary").unwrap();
+        view.get("one").unwrap();
+        assert!(view.insert(json!({"_key":"manual"})).is_err());
+        let meta = tdb
+            .system_collection("_views")
+            .unwrap()
+            .get("summary")
+            .unwrap()
+            .to_value();
+        assert_eq!(meta["backing_id"], view.backing_id().unwrap());
         let tc = tdb.get_collection("c").unwrap();
         assert_eq!(tc.count(), 30);
         assert_eq!(tc.get("k7").unwrap().to_value()["n"], 7);

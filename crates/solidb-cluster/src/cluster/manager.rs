@@ -1152,6 +1152,9 @@ impl ClusterManager {
                     // Ignore error if database doesn't exist (idempotency)
                     let _ = storage.delete_database(&entry.database);
                 }
+                Operation::PublishView | Operation::DropView => {
+                    crate::sync::worker::apply_view(storage, entry)?
+                }
                 Operation::RenameDatabase => {
                     // Ignore error if already renamed (idempotency)
                     if let Some(to) =

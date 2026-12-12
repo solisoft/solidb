@@ -107,6 +107,16 @@ EOF
     status=1
 fi
 
+# Older sections can disappear even when both files mention the current release.
+if diff -u \
+    <(sed -nE 's/^## \[([0-9]+\.[0-9]+\.[0-9]+)\].*/\1/p' "$CHANGELOG_MD") \
+    <(sed -nE 's/.*<h2[^>]*>v([0-9]+\.[0-9]+\.[0-9]+)<\/h2>.*/\1/p' "$CHANGELOG_VIEW"); then
+    echo "  ok   same release history on the site and in $CHANGELOG_MD"
+else
+    echo "  FAIL align the release headings in $CHANGELOG_MD and $CHANGELOG_VIEW, newest first" >&2
+    status=1
+fi
+
 # --- 3. unreleased work must be described ---------------------------------
 # The two checks above are keyed off the version, so they pass unchanged while
 # feature after feature lands between releases — which is how the columnar

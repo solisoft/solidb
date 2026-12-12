@@ -1082,6 +1082,10 @@ pub fn create_router(
         // Internal cluster endpoints (use cluster secret, no user auth)
         .route("/_api/cluster/cleanup", post(cluster_cleanup))
         .route("/_api/cluster/reshard", post(cluster_reshard))
+        .route(
+            "/_internal/blob/stats",
+            get(super::handlers::cluster::local_blob_stats),
+        )
         // Internal Blob Replication endpoint
         .route(
             "/_internal/blob/replicate/{db}/{collection}/{key}",

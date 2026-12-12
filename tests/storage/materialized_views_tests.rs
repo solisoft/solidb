@@ -237,7 +237,10 @@ async fn a_scheduled_view_cut_short_is_refreshed_after_a_restart() {
         for i in 10..25 {
             readings.insert(json!({"n": i})).unwrap();
         }
-        db.get_collection("hourly").unwrap().truncate().unwrap();
+        let hourly = db.get_collection("hourly").unwrap();
+        assert!(hourly.truncate().is_err());
+        assert!(hourly.insert(json!({"n": 123})).is_err());
+        hourly.replace_view_rows(Vec::new()).unwrap();
         assert_eq!(count(&engine), json!(0));
         // No clean shutdown: the process is gone.
     }
@@ -291,7 +294,15 @@ fn failed_materialization_preserves_last_good_generation() {
     run("REFRESH MATERIALIZED VIEW summary").unwrap();
     assert!(target.all().is_empty());
     let db = engine.get_database("_system").unwrap();
-    db.delete_collection("summary").unwrap();
+    assert!(db.delete_collection("summary").is_err());
+    let views = db.system_collection("_views").unwrap();
+    let stale = views.get("summary").unwrap().to_value();
+    db.delete_collection_if_current("summary", Some(target.backing_id().unwrap()))
+        .unwrap();
+    assert!(views.get("summary").is_err());
+    assert!(db.get_collection("summary").is_err());
+    // Simulate an orphaned definition from an older database.
+    views.insert(stale).unwrap();
     db.create_collection("summary".into(), None).unwrap();
     let replacement = db.get_collection("summary").unwrap();
     replacement.insert(json!({"_key":"independent"})).unwrap();

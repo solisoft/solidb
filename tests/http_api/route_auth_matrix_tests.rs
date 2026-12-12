@@ -39,6 +39,10 @@ const PUBLIC: &[(&str, &str)] = &[
         "cluster-internal, checks the cluster secret",
     ),
     (
+        "/_internal/blob/stats",
+        "cluster-internal, checks the cluster secret",
+    ),
+    (
         "/_internal/blob/upload/{db}/{collection}",
         "cluster-internal, checks the cluster secret",
     ),
@@ -240,6 +244,7 @@ async fn cluster_internal_routes_refuse_a_request_without_the_secret() {
             "/_internal/blob/replicate/{db}/{collection}/{key}/chunk/{chunk_idx}",
             "GET",
         ),
+        ("/_internal/blob/stats", "GET"),
         ("/_internal/blob/upload/{db}/{collection}", "POST"),
     ] {
         for body in ["{}", "[]", ""] {

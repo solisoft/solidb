@@ -39,7 +39,10 @@ class QueryController < Controller
     end
     if !params["virtual_fields"].to_s.blank?
       payload["analyze"] = false
-      payload["virtualIndex"] = { "collection": params["collection"].to_s, "fields": params["virtual_fields"].to_s.split(",") }
+      payload["virtualIndex"] = {
+        "collection": params["collection"].to_s,
+        "fields": params["virtual_fields"].to_s.split(",")
+      }
     end
     result = SolidbClient.post_api(SolidbEndpoints.explain(@db), payload)
     return this._render_explain(result)
@@ -130,6 +133,9 @@ class QueryController < Controller
     @query_error = result["ok"] ? "" : (result["error"] ?? "request failed")
     data = result["data"] ?? {}
     @rows = data["result"] ?? []
+    if data["has_more"] && !data["id"].to_s.blank?
+      SolidbClient.delete_api("/_api/cursor/" + data["id"].to_s)
+    end
     @meta = data
     return render("query/_results", { "layout": false })
   end
@@ -157,7 +163,7 @@ class QueryController < Controller
 
   def _load_slow
     this._load_advisor(true)
-    if @advisor_available && @slow_queries != nil
+    if @advisor_available && !@slow_queries.nil?
       return
     end
     if @advisor_available && @sample_size == 0

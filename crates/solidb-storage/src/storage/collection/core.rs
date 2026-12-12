@@ -191,6 +191,9 @@ impl Collection {
             "document".to_string()
         };
 
+        if Self::is_view_backing(&db, &name, &ks) {
+            ks.state().view_backing.store(true, Ordering::Release);
+        }
         Self {
             name,
             db,
@@ -264,6 +267,38 @@ impl Collection {
                 "Materialized views require shared keyspaces".into(),
             )),
         }
+    }
+
+    pub(crate) fn is_view_backing(db: &Arc<DB>, name: &str, ks: &Keyspace) -> bool {
+        let view_backing = ks
+            .handle(db)
+            .is_some_and(|cf| db.get_ks(&cf, b"_sys:view").ok().flatten().is_some());
+        // Before the marker was persisted, only the catalog recorded ownership.
+        // Match the keyspace id so a namesake never inherits a stale definition.
+        let catalog_owner = || -> Option<bool> {
+            let KsId::Shared(id) = ks.id() else {
+                return None;
+            };
+            let (database, short) = name.split_once(':')?;
+            let views = crate::storage::collection_registry::keyspace_of(
+                db,
+                &format!("{database}:_views"),
+                |_| false,
+            )?;
+            let bytes = db.get_ks(&views.handle(db)?, Self::doc_key(short)).ok()??;
+            let row = crate::storage::serializer::deserialize_doc_as_value(&bytes).ok()?;
+            Some(row["type"] == "materialized" && row["backing_id"].as_u64() == Some(*id))
+        };
+        view_backing || catalog_owner() == Some(true)
+    }
+
+    pub fn ensure_writable_rows(&self) -> DbResult<()> {
+        if self.ks.state().view_backing.load(Ordering::Acquire) {
+            return Err(DbError::ConflictError(
+                "Materialized view rows are managed by REFRESH".into(),
+            ));
+        }
+        Ok(())
     }
 
     pub fn get_type(&self) -> String {

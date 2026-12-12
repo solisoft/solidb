@@ -9,9 +9,6 @@
 
 set -e
 
-# Trap to cleanup on exit
-trap 'cleanup_on_exit' EXIT INT TERM
-
 # Colors for output
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -24,7 +21,7 @@ SCRIPT_DIR=$(dirname "$0")
 cd "$SCRIPT_DIR/.."
 
 BIN="./target/debug/solidb"
-TEST_DIR="/tmp/cluster_full_test"
+
 export SOLIDB_ADMIN_PASSWORD="admin"
 AUTH="admin:admin"
 
@@ -58,28 +55,6 @@ log_success() {
 
 log_fail() {
     echo -e "${RED}[✗ FAIL]${NC} $1"
-}
-
-cleanup() {
-    log_info "Cleaning up processes and data..."
-    # Kill any solidb processes on our test ports
-    pkill -9 -f "port 7201" 2>/dev/null || true
-    pkill -9 -f "port 7202" 2>/dev/null || true
-    pkill -9 -f "port 7203" 2>/dev/null || true
-    # Also kill by PID if we have them
-    [ -n "${PID1:-}" ] && kill -9 $PID1 2>/dev/null || true
-    [ -n "${PID2:-}" ] && kill -9 $PID2 2>/dev/null || true
-    [ -n "${PID3:-}" ] && kill -9 $PID3 2>/dev/null || true
-    sleep 3
-    rm -rf "$TEST_DIR"
-    mkdir -p "$TEST_DIR"/{n1,n2,n3}
-}
-
-cleanup_on_exit() {
-    log_info "Cleaning up on exit..."
-    [ -n "${PID1:-}" ] && kill -9 $PID1 2>/dev/null || true
-    [ -n "${PID2:-}" ] && kill -9 $PID2 2>/dev/null || true
-    [ -n "${PID3:-}" ] && kill -9 $PID3 2>/dev/null || true
 }
 
 wait_for_node() {
@@ -125,8 +100,7 @@ echo ""
 log_info "Building project..."
 cargo build --quiet 2>/dev/null
 
-# Cleanup any previous test
-cleanup
+source scripts/test_node_helpers.sh
 
 # =============================================================================
 # START 3-NODE CLUSTER
@@ -134,21 +108,24 @@ cleanup
 log_header "STARTING 3-NODE CLUSTER"
 
 log_info "Starting Node 1 (bootstrap)..."
-$BIN --port 7201 --replication-port 8201 --data-dir "$TEST_DIR/n1" > "$TEST_DIR/n1.log" 2>&1 &
+$BIN --host 127.0.0.1 --keyfile "$TEST_DIR/key" --port 7201 --replication-port 8201 --data-dir "$TEST_DIR/n1" > "$TEST_DIR/n1.log" 2>&1 &
 PID1=$!
 wait_for_node 7201 || { log_error "Node 1 failed to start"; exit 1; }
+check_node "$PID1"
 log_success "Node 1 started (PID: $PID1)"
 
 log_info "Starting Node 2..."
-$BIN --port 7202 --replication-port 8202 --peer 127.0.0.1:8201 --data-dir "$TEST_DIR/n2" > "$TEST_DIR/n2.log" 2>&1 &
+$BIN --host 127.0.0.1 --keyfile "$TEST_DIR/key" --port 7202 --replication-port 8202 --peer 127.0.0.1:8201 --data-dir "$TEST_DIR/n2" > "$TEST_DIR/n2.log" 2>&1 &
 PID2=$!
 wait_for_node 7202 || { log_error "Node 2 failed to start"; exit 1; }
+check_node "$PID2"
 log_success "Node 2 started (PID: $PID2)"
 
 log_info "Starting Node 3..."
-$BIN --port 7203 --replication-port 8203 --peer 127.0.0.1:8201 --data-dir "$TEST_DIR/n3" > "$TEST_DIR/n3.log" 2>&1 &
+$BIN --host 127.0.0.1 --keyfile "$TEST_DIR/key" --port 7203 --replication-port 8203 --peer 127.0.0.1:8201 --data-dir "$TEST_DIR/n3" > "$TEST_DIR/n3.log" 2>&1 &
 PID3=$!
 wait_for_node 7203 || { log_error "Node 3 failed to start"; exit 1; }
+check_node "$PID3"
 log_success "Node 3 started (PID: $PID3)"
 
 # Wait for cluster formation
@@ -177,6 +154,7 @@ sleep 2
 
 # Insert documents
 log_info "Inserting $UNSHARDED_DOCS documents into non-sharded collection..."
+(
 for i in $(seq 1 $UNSHARDED_DOCS); do
     curl -s -X POST "http://$AUTH@127.0.0.1:7201/_api/database/testdb/document/unsharded_users" \
         -H "Content-Type: application/json" \
@@ -184,6 +162,7 @@ for i in $(seq 1 $UNSHARDED_DOCS); do
     if (( i % 10 == 0 )); then wait; fi
 done
 wait
+)
 
 # Wait for replication
 log_info "Waiting for replication..."
@@ -221,6 +200,7 @@ sleep 3
 
 # Insert documents
 log_info "Inserting $SHARDED_DOCS documents into sharded collection..."
+(
 for i in $(seq 1 $SHARDED_DOCS); do
     curl -s -X POST "http://$AUTH@127.0.0.1:7201/_api/database/testdb/document/sharded_users" \
         -H "Content-Type: application/json" \
@@ -228,6 +208,7 @@ for i in $(seq 1 $SHARDED_DOCS); do
     if (( i % 20 == 0 )); then wait; fi
 done
 wait
+)
 
 # Wait for sharding and replication
 log_info "Waiting for sharding and replication..."
@@ -287,7 +268,8 @@ done
 
 # Remove Node 3
 log_info "Stopping Node 3 (PID: $PID3)..."
-kill $PID3 2>/dev/null || true
+check_node "$PID3"
+kill "$PID3" 2>/dev/null || true
 sleep 2
 
 # Verify node is gone
@@ -383,6 +365,5 @@ echo ""
 
 # Cleanup
 log_info "Cleaning up remaining processes..."
-kill $PID1 $PID2 2>/dev/null || true
 
 log_success "Test complete!"

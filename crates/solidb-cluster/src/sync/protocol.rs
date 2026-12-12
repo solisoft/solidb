@@ -98,6 +98,9 @@ pub enum Operation {
     /// payload `{"name": new}`. Only the catalog moves; the grants naming it
     /// travel as ordinary `_system` updates.
     RenameDatabase,
+    /// One generation of a materialized view. The receiving node binds its own keyspace.
+    PublishView,
+    DropView,
 }
 
 /// How many document writes follow a [`Operation::TransactionBegin`] entry

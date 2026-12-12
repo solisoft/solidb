@@ -32,6 +32,15 @@ pub struct CollectionSchema {
 }
 
 impl CollectionSchema {
+    pub fn validate_definition(&self) -> crate::error::DbResult<()> {
+        if self.is_enabled() {
+            jsonschema::validator_for(&self.schema).map_err(|e| {
+                crate::error::DbError::InvalidDocument(format!("Invalid JSON Schema: {}", e))
+            })?;
+        }
+        Ok(())
+    }
+
     /// Create a new JSON schema
     pub fn new(name: String, schema: Value, validation_mode: SchemaValidationMode) -> Self {
         Self {

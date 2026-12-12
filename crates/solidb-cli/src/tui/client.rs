@@ -122,6 +122,10 @@ pub struct ClusterStatus {
 #[derive(Debug, Clone, Deserialize)]
 pub struct QueryResult {
     #[serde(default)]
+    pub has_more: bool,
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
     pub result: Vec<serde_json::Value>,
     #[serde(default)]
     pub count: Option<u64>,
@@ -348,7 +352,7 @@ impl TuiClient {
             return Err(format!("Query failed ({}): {}", status, text));
         }
 
-        let data: QueryResult = resp
+        let mut data: QueryResult = resp
             .json()
             .map_err(|e| format!("JSON parse failed: {}", e))?;
 
@@ -358,6 +362,35 @@ impl TuiClient {
                 .unwrap_or_else(|| "Unknown error".to_string()));
         }
 
+        while data.has_more {
+            let id = data
+                .id
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .ok_or("Missing cursor id")?;
+            let path = format!("/_api/cursor/{id}");
+            let page = self
+                .request(reqwest::Method::PUT, &path)
+                .send()
+                .and_then(|r| r.error_for_status())
+                .and_then(|r| r.json::<QueryResult>());
+            match page {
+                Ok(page) if !page.error && (!page.has_more || !page.result.is_empty()) => {
+                    data.result.extend(page.result);
+                    data.has_more = page.has_more;
+                    data.id = page.id;
+                }
+                failed => {
+                    let _ = self.request(reqwest::Method::DELETE, &path).send();
+                    return Err(match failed {
+                        Err(e) => e.to_string(),
+                        Ok(page) => page
+                            .error_message
+                            .unwrap_or_else(|| "Cursor made no progress".into()),
+                    });
+                }
+            }
+        }
         Ok(data)
     }
 
@@ -1095,6 +1128,24 @@ pub(crate) mod tests {
         }
         assert_eq!(excerpt("abc", 10), "abc");
         assert_eq!(excerpt("名前です", 2), "名前");
+    }
+
+    #[test]
+    fn query_collects_every_cursor_page() {
+        let mock = Mock::start(|req| match req.path.as_str() {
+            "/_api/database/shop/cursor" => {
+                (200, r#"{"result":[1],"has_more":true,"id":"abc"}"#.into())
+            }
+            "/_api/cursor/abc" => (200, r#"{"result":[2],"has_more":false}"#.into()),
+            _ => (404, String::new()),
+        });
+        let result = TuiClient::new(&mock.url, None)
+            .execute_query("shop", "FOR d IN c RETURN d")
+            .unwrap();
+        assert_eq!(
+            result.result,
+            vec![serde_json::json!(1), serde_json::json!(2)]
+        );
     }
 
     #[test]

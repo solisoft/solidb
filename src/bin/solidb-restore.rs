@@ -996,6 +996,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn view_request(name: &str, record: &Value) -> Result<Value, Box<dyn std::error::Error>> {
     match record["kind"].as_str() {
+        Some("graph") => Ok(
+            serde_json::json!({"query":"RETURN CREATE_GRAPH(@name, @spec)", "bindVars":{"name":name,"spec":record["spec"]},"cache":false}),
+        ),
         Some("search") => Ok(
             serde_json::json!({"query":"RETURN CREATE_VIEW(@name, @spec)", "bindVars":{"name":name,"spec":record["spec"]},"cache":false}),
         ),
@@ -1058,7 +1061,10 @@ async fn process_columnar_record(
             path_seg(&db),
             path_seg(&coll)
         );
-        let _ = client.delete(&url).send().await;
+        let response = client.delete(&url).send().await?;
+        if response.status().as_u16() != 404 {
+            response.error_for_status()?;
+        }
     }
 
     let url = format!("{}/_api/database/{}/columnar", base_url, path_seg(&db));
@@ -1076,7 +1082,16 @@ async fn process_columnar_record(
 
     let response = client.post(&url).json(&payload).send().await?;
     let status = response.status();
-    if !status.is_success() && status.as_u16() != 409 {
+    if status.is_success() {
+        if let Some(seconds) = record["retention_secs"].as_u64() {
+            client
+                .put(format!("{url}/{}/retention", path_seg(&coll)))
+                .json(&serde_json::json!({"seconds":seconds}))
+                .send()
+                .await?
+                .error_for_status()?;
+        }
+    } else if args.drop || status.as_u16() != 409 {
         let body = response.text().await.unwrap_or_default();
         eprintln!(
             "  {} failed to create columnar collection {}/{}: {} {}",
@@ -1223,6 +1238,24 @@ async fn process_collection_record(
     )
     .await?;
 
+    let mut settings = serde_json::json!({});
+    for flag in ["versioning", "autoIndex"] {
+        if let Some(v) = record[flag].as_bool() {
+            settings[flag] = Value::Bool(v);
+        }
+    }
+    if settings != serde_json::json!({}) {
+        client
+            .put(format!(
+                "{base_url}/_api/database/{}/collection/{}/properties",
+                path_seg(&db),
+                path_seg(&coll)
+            ))
+            .json(&settings)
+            .send()
+            .await?
+            .error_for_status()?;
+    }
     // POST /collection only honours `type` for blob collections, and does not
     // honour it at all when the collection already exists (409). Setting the
     // type explicitly is the only way "edge" and "timeseries" survive.
@@ -1363,7 +1396,7 @@ async fn process_index_record(
             }
             // Fulltext options; a dump made before they existed has neither,
             // and the index is recreated with the defaults as before.
-            for key in ["min_length", "fold_accents"] {
+            for key in ["min_length", "fold_accents", "sparse"] {
                 if let Some(v) = record.get(key).filter(|v| !v.is_null()) {
                     payload[key] = v.clone();
                 }

@@ -124,24 +124,40 @@ pub async fn create_collection(
     if let Some(zones) = &req.zones {
         check_zones(&state, &req, zones)?;
     }
-    database.create_collection(req.name.clone(), req.collection_type.clone())?;
 
-    let collection = database.get_collection(&req.name)?;
-
+    if let Some(count) = req.num_shards {
+        for name in database.list_collections() {
+            if let Some(number) = name.strip_prefix(&format!("{}_s", req.name)) {
+                if number
+                    .parse::<u16>()
+                    .is_ok_and(|n| n < count && n.to_string() == number)
+                {
+                    return Err(DbError::CollectionAlreadyExists(name));
+                }
+            }
+        }
+    }
     // Parse validation mode
     let validation_mode = match req.validation_mode.to_lowercase().as_str() {
         "strict" => crate::storage::schema::SchemaValidationMode::Strict,
         "lenient" => crate::storage::schema::SchemaValidationMode::Lenient,
-        _ => crate::storage::schema::SchemaValidationMode::Off,
+        "off" => crate::storage::schema::SchemaValidationMode::Off,
+        _ => {
+            return Err(DbError::BadRequest(
+                "validationMode must be strict, lenient or off".into(),
+            ))
+        }
     };
-
-    // Set schema if provided
-    if let Some(schema) = req.schema {
-        collection.set_json_schema(crate::storage::schema::CollectionSchema::new(
-            "default".to_string(),
-            schema,
-            validation_mode,
-        ))?;
+    let schema = req.schema.map(|value| {
+        crate::storage::schema::CollectionSchema::new("default".to_string(), value, validation_mode)
+    });
+    if let Some(schema) = &schema {
+        schema.validate_definition()?;
+    }
+    database.create_collection(req.name.clone(), req.collection_type.clone())?;
+    let collection = database.get_collection(&req.name)?;
+    if let Some(schema) = schema {
+        collection.set_json_schema(schema)?;
     }
 
     // Enable document versioning if requested at creation time
@@ -149,8 +165,12 @@ pub async fn create_collection(
         collection.enable_versioning()?;
     }
 
-    if req.auto_index == Some(true) {
-        collection.enable_auto_index()?;
+    if let Some(enabled) = req.auto_index {
+        if enabled {
+            collection.enable_auto_index()?;
+        } else {
+            collection.disable_auto_index()?;
+        }
     }
 
     // Store sharding configuration if specified
@@ -284,7 +304,7 @@ pub async fn delete_materialized_view(
         .and_then(|v| v.as_u64())
         .ok_or_else(|| DbError::ConflictError("Cannot verify legacy view ownership".into()))?;
     drop_collection(state, db.clone(), name.clone(), headers, Some(id)).await?;
-    views.delete(&name)?;
+
     query_cache::invalidate_collection(&db, "_views");
     Ok(StatusCode::NO_CONTENT)
 }
@@ -409,6 +429,19 @@ async fn drop_collection(
     }
 
     // Delete the logical collection
+    let view_token = if expected.is_some() {
+        let row = database
+            .system_collection("_views")?
+            .get(&coll_name)?
+            .to_value();
+        row["view_id"]
+            .as_str()
+            .or_else(|| row["created_at"].as_str())
+            .unwrap_or_default()
+            .to_owned()
+    } else {
+        String::new()
+    };
     database.delete_collection_if_current(&coll_name, expected)?;
 
     // Invalidate query cache for this collection
@@ -421,8 +454,12 @@ async fn drop_collection(
             node_id: "".to_string(), // Log assigns it
             database: db_name.clone(),
             collection: coll_name.clone(),
-            operation: Operation::DeleteCollection,
-            key: "".to_string(),
+            operation: if expected.is_some() {
+                Operation::DropView
+            } else {
+                Operation::DeleteCollection
+            },
+            key: view_token,
             data: None,
             timestamp: chrono::Utc::now().timestamp_millis() as u64,
             origin_sequence: None,

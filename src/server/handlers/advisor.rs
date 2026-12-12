@@ -137,6 +137,10 @@ struct Trial {
 }
 
 impl Trial {
+    fn active(&self) -> bool {
+        matches!(self.status, "building" | "validating")
+    }
+
     fn observe(&mut self, ms: f64, seek: Option<&str>) {
         if self.status == "validating" {
             self.after.push(ms);
@@ -252,7 +256,7 @@ impl Workload {
         if series.len() >= MAX_SERIES && !series.contains_key(&key) {
             let Some(victim) = series
                 .iter()
-                .filter(|(_, s)| s.trial.is_none())
+                .filter(|(_, s)| !s.trial.as_ref().is_some_and(Trial::active))
                 .min_by_key(|(_, s)| s.last)
                 .map(|(k, _)| k.clone())
             else {
@@ -360,7 +364,7 @@ impl Workload {
         let mut spent = 0usize;
         let mut current_ids = BTreeMap::new();
         for name in db.list_collections() {
-            if name.starts_with('_') || solidb_types::shard::physical_shard_name(&name) {
+            if name.starts_with('_') || db.is_physical_shard(&name) {
                 continue;
             }
             let Ok(coll) = db.get_collection(&name) else {
@@ -443,6 +447,7 @@ mod tests {
                 seeks: 0,
             };
             for i in 0..5 {
+                assert!(trial.active());
                 assert_eq!(trial.status, "validating");
                 trial.observe(
                     if i == 0 { 900. } else { elapsed },
@@ -450,6 +455,7 @@ mod tests {
                 );
             }
             assert_eq!(trial.status, expected);
+            assert!(!trial.active());
             trial.observe(999., None);
             assert_eq!(trial.after_ms, Some(elapsed));
             assert_eq!(trial.seeks, hits);

@@ -553,8 +553,7 @@ async fn blob_repair_pushes_the_chunks_a_peer_lacks() {
     let again = worker.repair_under_replicated().await.unwrap();
     assert_eq!((again.chunks_checked, again.replicas_missing), (2, 0));
 
-    // The full pass: repair, then the distribution (n0 holds two chunks,
-    // n1's figures are not asked for yet), then a plan with nothing to move.
+    // Count both physical copies after repair.
     worker.check_and_rebalance().await.unwrap();
     let stats = worker.collect_node_stats().await.unwrap();
     assert_eq!(stats.len(), 2);
@@ -562,8 +561,10 @@ async fn blob_repair_pushes_the_chunks_a_peer_lacks() {
     assert_eq!(local.chunk_count, 2);
     assert_eq!(local.total_bytes, 11);
     let metrics = worker.calculate_distribution_metrics(&stats).unwrap();
-    assert_eq!(metrics.total_chunks, 2);
-    assert_eq!(metrics.mean_chunks, 1.0);
+    let peer = stats.iter().find(|s| s.node_id == "n1").unwrap();
+    assert_eq!((peer.chunk_count, peer.total_bytes), (2, 11));
+    assert_eq!(metrics.total_chunks, 4);
+    assert_eq!(metrics.mean_chunks, 2.0);
 
     // A peer that does not answer: an unknown, not a missing copy.
     let ghost = mini_cluster::dead_address().await;

@@ -1,44 +1,85 @@
 <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
   <div class="mb-12">
-    <h1 class="text-4xl font-bold tracking-tight text-white sm:text-5xl mb-6">
-      <span class="bg-gradient-to-r from-lime-400 via-emerald-400 to-cyan-400 bg-clip-text text-transparent">Changelog</span>
-    </h1>
-    <p class="text-xl text-gray-300 leading-8">
-      Notable changes to SoliDB, newest first. For the full commit-level history see
-      <code class="text-cyan-400">CHANGELOG.md</code> in the repository.
-    </p>
+    <h1 class="text-4xl font-bold tracking-tight text-white sm:text-5xl mb-6">Changelog</h1>
+    <p>Start with the <a href="#v3-7-0">v3.7.0 release notes</a> for the index advisor and query planner.
+      The changes under <a href="#unreleased">Unreleased</a> are in development.</p>
+    <nav aria-label="Recent releases" class="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+      <a href="#unreleased">Unreleased</a>
+      <a href="#v3-7-0">v3.7.0</a>
+      <a href="#v3-6-5">v3.6.5</a>
+      <a href="#v3-6-4">v3.6.4</a>
+      <a href="#v3-6-0">v3.6.0</a>
+      <a href="https://github.com/solisoft/solidb/blob/main/CHANGELOG.md">Repository changelog ↗</a>
+    </nav>
   </div>
 
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
-    <div class="rounded-xl bg-white/5 border border-white/10 p-5 text-gray-400 text-sm">
-      <a href="/docs/api-monitoring#index-advisor" class="text-cyan-400">Autopilot</a> previews virtual indexes,
-      flags regressions and unused indexes, and can build and measure indexes within an explicit budget.
-      Failed materialized view refreshes retain their previous results. Database dumps carry view definitions.
-      The admin and docs now require Soli 3.3.6. New
-      <a href="/docs/views" class="text-cyan-400 hover:underline">materialized views</a>
-      retain their SDBQL source. Admins can drop a view and its stored results together.
-      Blob downloads send a single <code>nosniff</code> header.
-    </div>
+    <p>Before using the new materialized view operations, upgrade all cluster nodes.
+      Background index creation is optional and requires a database and a budget.</p>
+    <h3 id="index-planning-and-autopilot" class="mt-8 mb-3 scroll-mt-24">Index planning and Autopilot</h3>
+    <ul>
+      <li><strong>Preview an index before building it.</strong> In Slow queries, choose Preview plan or pass <code>virtualIndex</code> to <code>POST /_api/database/{db}/explain</code>. Compare the current plan with <code>virtual_plan</code>. A selected candidate appears as <code>__virtual</code>. The preview neither runs the query nor allocates an index.</li>
+      <li><strong>Spot latency regressions.</strong> Global admins can compare the median of the last three reads with the previous eight in <code>regressions</code>. A warning requires both a threefold increase and at least 25 ms of additional latency. Check the bind values before attributing the slowdown to a plan change.</li>
+      <li><strong>Review unused indexes.</strong> The advisor flags non-unique hash and persistent indexes after ten write batches without an observed seek. Counters reset on restart. Check infrequent workloads before removing an index. SoliDB never drops a candidate automatically.</li>
+      <li><strong>Opt in to background builds.</strong> On a standalone server, set <code>SOLIDB_AUTOPILOT_DATABASE</code> and <code>SOLIDB_AUTOPILOT_BYTES</code>. Five consecutive qualifying uncached reads by a global admin can trigger a build. The default threshold is 100 ms. Explicit <code>autoIndex: false</code> survives creation and restore.</li>
+      <li><strong>Measure the gain.</strong> After five more reads, validation requires at least a 20% median improvement and a seek on the new index in at least three reads. Unconfirmed indexes remain available for review. Completed trials can now leave the 1,024-entry history to make room for new queries.</li>
+      <li><strong>Plan disk space.</strong> The budget counts encoded build batches and persists across restarts and index drops. Each build is capped at 16 MiB and holds write locks while staging entries. Reserve extra space for the write-ahead log, compaction and future writes.</li>
+    </ul>
+    <a class="text-sm" href="/docs/api-monitoring#index-advisor">Advisor settings and limits →</a>
+    <h3 id="transactions-and-collection-creation" class="mt-8 mb-3 scroll-mt-24">Transactions and collection creation</h3>
+    <ul>
+      <li><strong>Transactional cursors.</strong> A cursor sent with <code>X-Transaction-ID</code> uses the same executor as the transaction query endpoint. It stages mutations including <code>UPSERT</code>, reads pending writes and detects concurrent changes at serializable commit. Retry the transaction after HTTP 409.</li>
+      <li><strong>Schema validation.</strong> Invalid active schemas and unknown validation modes return HTTP 400 before the collection is created. Correct the request and retry with the same name.</li>
+      <li><strong>Pagination.</strong> Cursor batch sizes must be positive. The Rust HTTP client and terminal follow continuation pages, and the admin releases the cursor when it only displays the first page.</li>
+    </ul>
+    <a class="text-sm" href="/docs/transactions">Transaction isolation →</a>
+    <h3 id="materialized-views-and-replication" class="mt-8 mb-3 scroll-mt-24">Materialized views and replication</h3>
+    <ul>
+      <li><strong>Upgrade every peer first.</strong> View publication and deletion use new replication log operations. A refresh carries the definition and rows together so later writes can continue on replicas. Each node verifies the identity of the collection that stores the view.</li>
+      <li><strong>Atomic local changes.</strong> Failed refreshes preserve the previous rows. Deleting a view removes both the catalog entry and the stored results in one local batch. Admins can use the dedicated materialized-view endpoint from the admin interface.</li>
+      <li><strong>Reproducible views.</strong> New views keep their SDBQL source. Definitions with bind variables return HTTP 400 because scheduled refreshes cannot supply those values. Direct writes to view rows return HTTP 409. Change the source data and refresh the view.</li>
+      <li><strong>Shard recognition.</strong> A collection such as <code>events_s1</code> remains in replication and backups unless its parent actually declares that shard. Catalog failures now surface during replication.</li>
+      <li><strong>Cluster diagnostics.</strong> Document reads report the assigned replicas for the relevant shard. Blob distribution queries peers for chunk and byte counts. An unavailable peer produces an error instead of a misleading zero.</li>
+    </ul>
+    <a class="text-sm" href="/docs/views">Creating and refreshing views →</a>
+    <h3 id="backup-and-restore" class="mt-8 mb-3 scroll-mt-24">Backup and restore</h3>
+    <ul>
+      <li><strong>Logical backups.</strong> Database dumps carry graph and view definitions. Restore recreates them after the source collections load successfully and stops if a requested replacement fails.</li>
+      <li><strong>Collection settings.</strong> Restore preserves index sparsity, columnar retention, explicit auto-index preferences and the versioning flag. Use a physical backup to retain historical revisions or legacy views that depend on bind variables.</li>
+    </ul>
+    <a class="text-sm" href="/docs/tooling">Backup tools →</a>
+    <h3 id="clients-and-operations" class="mt-8 mb-3 scroll-mt-24">Clients and operations</h3>
+    <ul>
+      <li><strong>Offline sync.</strong> A session replays unacknowledged changes. Apply a page locally before acknowledging its vector. The Rust client preserves queued writes when the offline transport is unavailable.</li>
+      <li><strong>WebSocket changefeeds.</strong> A peer interruption now sends <code>lagged</code> with <code>resync_required</code>. Reconnect the subscription and reload the affected data.</li>
+      <li><strong>Rust and mobile.</strong> The Rust HTTP client forwards its active transaction on document and query calls. Mobile subscriptions use the local store. Conflict listing and resolution return an explicit error while the transport is unavailable.</li>
+      <li><strong>Admin and documentation.</strong> Both apps require Soli 3.3.6. Admin tests use the configured test host and credentials, check individual cookies and cover servers with and without Lua. Blob downloads send one <code>nosniff</code> header.</li>
+      <li><strong>Cluster test scripts.</strong> Each run uses its own data directory and key. Cleanup stops only child processes from that run.</li>
+    </ul>
+    <a class="text-sm" href="/docs/offline-sync">Offline sync protocol →</a>
   </section>
 
   <!-- 3.7.0 -->
   <section id="v3-7-0" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
       <h2 class="text-3xl font-bold text-white">v3.7.0</h2>
-      <span class="text-sm font-medium text-gray-400">December 12, 2026</span>
+      <time datetime="2026-12-12">December 12, 2026</time>
+      <a class="text-sm" href="https://github.com/solisoft/solidb/compare/v3.6.5...v3.7.0">Compare with v3.6.5 ↗</a>
     </div>
-    <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10 text-gray-400 text-sm">
-      <strong class="text-white">Autopilot index advisor</strong> ranks missing indexes by the time spent
-      on matching slow queries. Review an example and confirm creation from the admin's Slow queries page.
-      See <a class="text-cyan-400 hover:underline" href="/docs/api-monitoring#index-advisor">Monitoring</a>.
-    </div>
-    <div class="rounded-xl bg-white/5 border border-white/10 p-5 mb-10">
-      <ul class="space-y-3 text-gray-400 text-sm leading-relaxed">
-        <li><strong class="text-white">Of two indexes the FILTER can read, the one that reads less is chosen</strong> &mdash; the planner picked one composite index by its shape, without counting: <code>customer_id == @c AND campaign_id == @k</code> read every answer of the customer even where the campaign index read 8,000 times fewer. Every candidate is now counted: 32&ndash;94 ms &rarr; 1.6 ms over 200,000 answers of one customer.</li>
-      </ul>
-    </div>
+    <h3 id="autopilot-index-advisor" class="mt-8 mb-3 scroll-mt-24">Autopilot index advisor</h3>
+    <ul>
+      <li><strong>Find expensive query patterns.</strong> Open Query → Slow queries in the admin or call <code>GET /_api/database/{db}/query/advisor</code> with Read permission. The advisor groups the latest 200 HTTP slow-query entries by suggested persistent index and ranks them by cumulative elapsed time.</li>
+      <li><strong>Inspect the recommendation.</strong> Each suggestion includes a sample query, candidate fields, execution count and total time. For a query filtering by tenant and sorting recent orders with a limit, the advisor can suggest <code>(tenant, created)</code>. It checks existing hash and persistent indexes and skips writes, joins, OR expressions and sharded collections.</li>
+      <li><strong>Confirm creation.</strong> Reading the report never executes a logged query or creates an index. Check representative bind values in Explain, then confirm Create index to build a non-unique, non-sparse persistent index.</li>
+    </ul>
+    <a class="text-sm" href="/docs/api-monitoring#index-advisor">Advisor API →</a>
+    <h3 id="query-planner" class="mt-8 mb-3 scroll-mt-24">Query planner</h3>
+    <ul>
+      <li><strong>Choose the more selective composite index.</strong> For a filter on customer and campaign, the planner now counts entries for each usable index. Previously it could pick the customer index based on its shape and scan millions of answers even when the campaign matched a small fraction. Ties keep the previous choice.</li>
+      <li><strong>Measured impact.</strong> In the 200,000-answer test for one customer, the query fell from 32–94 ms to 1.6 ms by reading 500 index entries. Adding <code>perimeter_id IN @p</code> brought it to 0.57 ms. The speedup depends on the data distribution (card #1364).</li>
+    </ul>
   </section>
 
   <!-- 3.6.5 -->
@@ -1510,55 +1551,27 @@
     </div>
   </section>
 
-  <!-- Older releases summary -->
-  <section class="mb-16">
-    <h2 class="text-2xl font-bold text-white mb-6">Previous Releases</h2>
-    <div class="space-y-8 text-sm text-gray-400">
-
-      <div>
-        <div class="flex items-baseline gap-3 mb-2">
-          <span class="font-semibold text-white">v0.21.2</span>
-          <span class="text-gray-500">(2026-03-24)</span>
-        </div>
-        <ul class="list-disc pl-5">
-          <li>SORT performance &amp; correctness improvements (stable sort, index optimization, pre-evaluation).</li>
-        </ul>
-      </div>
-
-      <div>
-        <div class="flex items-baseline gap-3 mb-2">
-          <span class="font-semibold text-white">v0.9.0 / v0.8.0</span>
-          <span class="text-gray-500">(2026-02)</span>
-        </div>
-        <ul class="list-disc pl-5">
-          <li>ACID transactions on node.</li>
-          <li>Columnar storage and indexes.</li>
-          <li>Vector quantization, HNSW, JOIN support, schema validation, many SDBQL enhancements.</li>
-          <li>Full list of features and fixes in <code>CHANGELOG.md</code>.</li>
-        </ul>
-      </div>
-
+  <section id="v0-21-2" class="mb-16 scroll-mt-24">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
+      <h2 class="text-3xl font-bold text-white">v0.21.2</h2>
+      <span class="text-sm text-gray-400">March 24, 2026</span>
     </div>
-    <p class="mt-8 text-xs text-gray-500">
-      For the complete detailed history including all minor commits, see the
-      <a href="https://github.com/solisoft/solidb/blob/main/CHANGELOG.md" class="text-cyan-400 hover:underline">CHANGELOG.md</a> file in the repository.
-    </p>
+    <p>Stable SORT preserves the input order for equal values. Queries can use an index for SORT without LIMIT. The executor evaluates sort expressions up front and compares arrays element by element.</p>
+  </section>
+
+  <section id="v0-9-0" class="mb-16 scroll-mt-24">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
+      <h2 class="text-3xl font-bold text-white">v0.9.0</h2>
+      <span class="text-sm text-gray-400">February 8, 2026</span>
+    </div>
+    <p>Script creation tests now supply the default service parameter.</p>
+  </section>
+
+  <section id="v0-8-0" class="mb-16 scroll-mt-24">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
+      <h2 class="text-3xl font-bold text-white">v0.8.0</h2>
+      <span class="text-sm text-gray-400">February 8, 2026</span>
+    </div>
+    <p>Introduced single-node ACID transactions, columnar index management, HNSW vector search and quantization. SDBQL gained JOIN operations and fuzzy string matching. Collection schemas and environment variables can be managed through the admin interface.</p>
   </section>
 </div>
-
-<script>
-  // Simple image zoom (if any future images are added)
-  document.querySelectorAll('.changelog-zoom').forEach(function (el) {
-    el.addEventListener('click', function () {
-      var overlay = document.createElement('div');
-      overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.9);display:flex;align-items:center;justify-content:center;z-index:9999;cursor:zoom-out';
-      var img = el.cloneNode(true);
-      img.style.maxWidth = '90vw';
-      img.style.maxHeight = '90vh';
-      img.style.border = 'none';
-      overlay.appendChild(img);
-      overlay.onclick = function () { document.body.removeChild(overlay); };
-      document.body.appendChild(overlay);
-    });
-  });
-</script>

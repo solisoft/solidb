@@ -253,6 +253,8 @@ async fn materialized_view_lifecycle_preserves_source_and_protects_other_collect
         delete(&format!("{D}/materialized-view/people_alias"), 404, ""),
         get(&format!("{D}/document/_views/people_alias"), 200, "search"),
         get(&format!("{D}/collection/people/stats"), 200, ""),
+        post(&format!("{D}/document/active_people"),json!({"_key":"manual"}),409,""),
+        post(&format!("{D}/cursor"),json!({"query":"CREATE MATERIALIZED VIEW bound AS FOR p IN people FILTER p.active == @v RETURN p","bindVars":{"v":true}}),400,"bind variables"),
         delete(&format!("{D}/collection/active_people"), 409, ""),
         get(&format!("{D}/collection/active_people/stats"), 200, ""),
         delete(&format!("{D}/materialized-view/active_people"), 204, ""),

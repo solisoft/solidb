@@ -372,6 +372,10 @@
           <ul class="space-y-4 text-gray-300">
             <li class="flex items-start">
               <span class="text-red-400 mr-3">•</span>
+              <span>Send <code>X-Transaction-ID</code> on <code>POST /_api/database/{db}/cursor</code> to use the transaction’s staged writes and read checks. A serializable read conflict at commit returns HTTP 409. Retry the whole transaction.</span>
+            </li>
+            <li class="flex items-start">
+              <span class="text-red-400 mr-3">•</span>
               <span><strong>OPTIONS and REPLACE:</strong> A transactional query cannot use <code>OPTIONS</code> or <code>REPLACE</code>; use plain <code>INSERT</code>, <code>UPDATE</code>, <code>REMOVE</code> or <code>UPSERT</code>. <code>PUT …?replace=true</code> with an <code>X-Transaction-ID</code> is refused for the same reason.</span>
             </li>
             <li class="flex items-start">

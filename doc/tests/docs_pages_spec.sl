@@ -47,6 +47,13 @@ describe("Docs pages") do
     response = get("/docs/changelog")
     expect(res_status(response)).to_equal(200)
     body = res_body(response)
+    version = File.read("../Cargo.toml").split("\nversion = \"")[1].split("\"")[0]
+    expect(body.include?(">v" + version + "</h2>")).to_equal(true)
+    release = body.split("id=\"v3-7-0\"")[1].split("</section>")[0]
+    expect(release.include?("query/advisor")).to_equal(true)
+    expect(release.include?("composite index")).to_equal(true)
+    expect(body.include?("virtualIndex")).to_equal(true)
+    expect(body.include?("X-Transaction-ID")).to_equal(true)
     expect(body.include?("v2.2.0")).to_equal(true)
     expect(body.include?("RocksDB 11.8.1")).to_equal(true)
     expect(body.include?("Minimum Rust 1.91")).to_equal(true)

@@ -793,6 +793,22 @@ pub struct BlobRebalanceConfigInfo {
     pub enabled: bool,
 }
 
+pub async fn local_blob_stats(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<crate::sharding::blob_rebalance::NodeBlobStats>, DbError> {
+    state.require_cluster_secret(&headers)?;
+    let worker = state
+        .blob_rebalance_worker
+        .as_ref()
+        .ok_or_else(|| DbError::BadRequest(NOT_A_CLUSTER.into()))?;
+    worker
+        .get_local_blob_stats()
+        .await
+        .map(Json)
+        .map_err(DbError::InternalError)
+}
+
 pub async fn blob_distribution(
     State(state): State<AppState>,
     Extension(claims): Extension<Claims>,

@@ -43,7 +43,7 @@ impl Default for RebalanceConfig {
 }
 
 /// Statistics for blob chunks on a single node
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct NodeBlobStats {
     pub node_id: String,
     pub chunk_count: usize,
@@ -52,7 +52,7 @@ pub struct NodeBlobStats {
 }
 
 /// Statistics for blob chunks in a collection
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct CollectionBlobStats {
     pub chunk_count: usize,
     pub total_bytes: u64,
@@ -446,11 +446,10 @@ impl BlobRebalanceWorker {
                     continue; // Already collected local stats
                 }
 
-                if let Some(addr) = mgr.get_node_api_address(&node_id) {
-                    if let Ok(remote_stats) = self.fetch_remote_stats(&node_id, &addr).await {
-                        all_stats.push(remote_stats);
-                    }
-                }
+                let addr = mgr
+                    .get_node_api_address(&node_id)
+                    .ok_or_else(|| format!("Missing address for {node_id}"))?;
+                all_stats.push(self.fetch_remote_stats(&node_id, &addr).await?);
             }
         }
 
@@ -458,7 +457,7 @@ impl BlobRebalanceWorker {
     }
 
     /// Get blob statistics from local storage
-    async fn get_local_blob_stats(&self) -> Result<NodeBlobStats, String> {
+    pub async fn get_local_blob_stats(&self) -> Result<NodeBlobStats, String> {
         let mut stats = NodeBlobStats {
             node_id: self
                 .cluster_manager
@@ -504,37 +503,22 @@ impl BlobRebalanceWorker {
     }
 
     /// Fetch blob stats from a remote node via HTTP
-    async fn fetch_remote_stats(
-        &self,
-        node_id: &str,
-        _addr: &str,
-    ) -> Result<NodeBlobStats, String> {
-        // This would query the remote node's stats endpoint
-        // For now, we return a placeholder - this would need to be implemented
-        // with an actual HTTP endpoint on the remote node
-
-        // Example endpoint: GET http://{addr}/_internal/stats/blobs
-        /*
-        let client = get_http_client();
-        let url = format!("http://{}/_internal/stats/blobs", addr);
-        match client.get(&url).send().await {
-            Ok(response) => {
-                if response.status().is_success() {
-                    let stats: NodeBlobStats = response.json().await?;
-                    Ok(stats)
-                } else {
-                    Err(format!("Failed to fetch stats from {}: {}", node_id, response.status()))
-                }
-            }
-            Err(e) => Err(format!("Failed to fetch stats from {}: {}", node_id, e)),
+    async fn fetch_remote_stats(&self, node_id: &str, addr: &str) -> Result<NodeBlobStats, String> {
+        let url = crate::cluster::http::peer_url(addr, "/_internal/blob/stats");
+        let stats = get_http_client()
+            .get(url)
+            .header("X-Cluster-Secret", self.coordinator.cluster_secret())
+            .send()
+            .await
+            .and_then(|r| r.error_for_status())
+            .map_err(|e| e.to_string())?
+            .json::<NodeBlobStats>()
+            .await
+            .map_err(|e| e.to_string())?;
+        if stats.node_id != node_id {
+            return Err(format!("Unexpected blob stats peer for {node_id}"));
         }
-        */
-
-        // Placeholder: return empty stats for now
-        Ok(NodeBlobStats {
-            node_id: node_id.to_string(),
-            ..Default::default()
-        })
+        Ok(stats)
     }
 }
 

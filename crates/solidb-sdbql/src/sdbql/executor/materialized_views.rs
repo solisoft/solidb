@@ -12,6 +12,39 @@ use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::{CreateMaterializedViewClause, Query, RefreshMaterializedViewClause};
 
 impl<'a> QueryExecutor<'a> {
+    fn view_snapshot(
+        &self,
+        db: &str,
+        name: &str,
+        definition: &Value,
+        rows: &mut [Value],
+    ) -> DbResult<Option<crate::sync::log::LogEntry>> {
+        if !self.replication.is_some_and(|log| log.is_active()) {
+            return Ok(None);
+        }
+        // Give keyless projections the same keys on every node. Serialize before
+        // committing, so a generation too large for the peer cannot strand its log.
+        for row in rows.iter_mut() {
+            if let Some(obj) = row.as_object_mut() {
+                obj.entry("_key")
+                    .or_insert_with(|| Value::String(uuid::Uuid::now_v7().to_string()));
+            }
+        }
+        let data = serde_json::to_vec(&(definition, rows))?;
+        if data.len() > 240 * 1024 * 1024 {
+            return Err(DbError::BadRequest(
+                "View exceeds replication entry limit".into(),
+            ));
+        }
+        Ok(Some(crate::sync::log::LogEntry::new_op(
+            db,
+            name,
+            crate::sync::protocol::Operation::PublishView,
+            "",
+            Some(data),
+        )))
+    }
+
     /// Validate a view name that came from query text.
     ///
     /// A view name is a collection name, and collections are column families
@@ -80,6 +113,18 @@ impl<'a> QueryExecutor<'a> {
     ) -> DbResult<QueryExecutionResult> {
         let view_name = self.view_target_name(&clause.name)?;
         Self::reject_mutating_view_query(view_name, &clause.query)?;
+        if let Some(text) = clause.query_text.as_deref() {
+            use crate::sdbql::lexer::{Lexer, Token};
+            if Lexer::new(text)
+                .tokenize()?
+                .iter()
+                .any(|t| matches!(t, Token::BindVar(_)))
+            {
+                return Err(DbError::BadRequest(
+                    "A materialized view must be refreshable without bind variables".into(),
+                ));
+            }
+        }
         let db_name = self.view_database();
 
         // The view collection always lives in this executor's own database.
@@ -103,7 +148,7 @@ impl<'a> QueryExecutor<'a> {
         // 2. Run the inner query first: a definition that fails for its
         // creator must leave nothing behind for the refresh worker to re-run
         // later (audit H4 — the `_views` row used to be saved first).
-        let results = self.execute_with_stats(&clause.query)?.results;
+        let mut results = self.execute_with_stats(&clause.query)?.results;
 
         // 3. Serialize the query for storage
         let query_json = serde_json::to_value(&clause.query).map_err(|e| {
@@ -127,6 +172,7 @@ impl<'a> QueryExecutor<'a> {
         let metadata = serde_json::json!({
             "_key": view_name,
             "type": "materialized",
+            "view_id":uuid::Uuid::new_v4().to_string(),
             "query": query_json,
             "query_text": clause.query_text,
             // Optional auto-refresh cadence read by the background MV worker.
@@ -135,8 +181,12 @@ impl<'a> QueryExecutor<'a> {
             "owner": self.view_owner(),
             "created_at": chrono::Utc::now().to_rfc3339()
         });
+        let snapshot = self.view_snapshot(db_name, view_name, &metadata, &mut results)?;
         self.storage
             .create_materialized_view(&full_view_name, results, metadata)?;
+        if let (Some(log), Some(entry)) = (self.replication, snapshot) {
+            log.append(entry);
+        }
         crate::storage::query_cache::invalidate_collection(db_name, "_views");
         crate::storage::query_cache::invalidate_collection(db_name, view_name);
 
@@ -199,7 +249,7 @@ impl<'a> QueryExecutor<'a> {
 
         // 3. Execute the query
         let execution_result = self.execute_with_stats(&inner_query)?;
-        let results = execution_result.results;
+        let mut results = execution_result.results;
 
         let target_coll = self
             .storage
@@ -209,36 +259,15 @@ impl<'a> QueryExecutor<'a> {
                 "Cannot verify view backing collection".into(),
             ));
         }
+        let snapshot =
+            self.view_snapshot(db_name, view_name, &metadata.to_value(), &mut results)?;
         let removed_count = target_coll.count();
         let inserted = target_coll.replace_view_rows(results)?;
         let inserted_count = inserted.len();
 
-        // Replicas only see this refresh through the replication log: log
-        // the truncate (or they keep the stale view contents) and the
-        // re-inserted rows.
-        let (log_db, log_coll) = (db_name, view_name);
-        if let Some(repl) = self.replication {
-            repl.log_truncate(log_db, log_coll);
+        if let (Some(log), Some(entry)) = (self.replication, snapshot) {
+            log.append(entry);
         }
-
-        if !inserted.is_empty() {
-            if let Some(repl) = self.replication {
-                let entries = inserted
-                    .iter()
-                    .map(|doc| {
-                        crate::sync::log::LogEntry::new_op(
-                            log_db,
-                            log_coll,
-                            crate::sync::protocol::Operation::Insert,
-                            doc.key.clone(),
-                            serde_json::to_vec(&doc.to_value()).ok(),
-                        )
-                    })
-                    .collect();
-                repl.append_batch(entries);
-            }
-        }
-
         crate::storage::query_cache::invalidate_collection(db_name, view_name);
 
         Ok(QueryExecutionResult {

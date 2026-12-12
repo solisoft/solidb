@@ -725,6 +725,13 @@ impl StorageEngine {
 
     // ==================== Legacy Collection Operations (for backward compatibility) ====================
 
+    pub fn is_physical_shard(&self, database: &str, name: &str) -> bool {
+        solidb_types::shard::physical_shard_name(name)
+            && self
+                .get_database(database)
+                .is_ok_and(|db| db.is_physical_shard(name))
+    }
+
     /// Publish the new keyspace, its complete contents and its protected
     /// catalog row atomically. No cleanup by name on an error.
     pub fn create_materialized_view(
@@ -760,6 +767,7 @@ impl StorageEngine {
             };
             metadata["backing_id"] = serde_json::json!(id);
             let cf = ks.live(&self.db, name)?;
+            batch.put_ks(&cf, b"_sys:view", b"1");
             for (key, value) in data {
                 batch.put_ks(&cf, key, value);
             }

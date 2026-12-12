@@ -596,9 +596,7 @@ impl ShardCoordinator {
             for db_name in self.storage.list_databases() {
                 if let Ok(db) = self.storage.get_database(&db_name) {
                     for coll_name in db.list_collections() {
-                        if coll_name.starts_with('_')
-                            || solidb_types::shard::physical_shard_name(&coll_name)
-                        {
+                        if coll_name.starts_with('_') || db.is_physical_shard(&coll_name) {
                             continue;
                         }
                         if let Ok(coll) = db.get_collection(&coll_name) {
@@ -3005,21 +3003,26 @@ impl ShardCoordinator {
         Err(crate::error::DbError::DocumentNotFound(key.to_string()))
     }
 
-    /// Get replica nodes for a given key
-    pub fn get_replicas(&self, key: &str, config: &CollectionShardConfig) -> Vec<String> {
-        use crate::sharding::router::ShardRouter;
-        let _shard_id = ShardRouter::route_zoned(key, config.num_shards, config.zones.as_ref());
-        if let Some(_table) = self.get_shard_table("", "") {
-            // Context missing db/coll - this API is flawed
-            // Try to look up assignment from cached tables?
-            // But we don't know db/coll here.
-            // Logic needs db/coll.
-            vec![]
-        } else {
-            // Fallback: calculate theoretical replicas
-            // This method is used by `handlers.rs` to decorate response.
-            vec![] // Stub for now
-        }
+    pub fn document_replicas(
+        &self,
+        database: &str,
+        collection: &str,
+        key: &str,
+        doc: &serde_json::Value,
+        config: &CollectionShardConfig,
+    ) -> Vec<String> {
+        let value = doc
+            .get(&config.shard_key)
+            .and_then(|v| v.as_str())
+            .unwrap_or(key);
+        let id = crate::sharding::router::ShardRouter::route_zoned(
+            value,
+            config.num_shards,
+            config.zones.as_ref(),
+        );
+        self.get_shard_table(database, collection)
+            .and_then(|t| t.assignments.get(&id).map(|a| a.replica_nodes.clone()))
+            .unwrap_or_default()
     }
 
     /// Update a document with shard coordination

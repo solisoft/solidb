@@ -269,6 +269,32 @@ impl SyncManager {
         *self.is_online.read().await
     }
 
+    #[cfg(feature = "mobile")]
+    pub(crate) async fn local_subscriptions(&self) -> rusqlite::Result<Vec<String>> {
+        Ok(self
+            .local_store
+            .lock()
+            .await
+            .get_subscriptions()?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect())
+    }
+
+    #[cfg(feature = "mobile")]
+    pub(crate) async fn set_local_subscription(
+        &self,
+        collection: &str,
+        enabled: bool,
+    ) -> rusqlite::Result<()> {
+        let mut store = self.local_store.lock().await;
+        if enabled {
+            store.subscribe_collection(collection, None)
+        } else {
+            store.unsubscribe_collection(collection)
+        }
+    }
+
     /// Subscribe to a collection
     pub async fn subscribe(&self, collection: &str, filter: Option<&str>) {
         if let Some(tx) = self.command_tx.read().await.clone() {
@@ -449,6 +475,26 @@ mod tests {
         let store = LocalStore::open(dir.path().join("sync.db"), "dev-1".to_string()).unwrap();
         let client = HttpClient::new("http://127.0.0.1:1");
         (dir, SyncManager::new(store, client, config))
+    }
+
+    #[cfg(feature = "mobile")]
+    #[tokio::test]
+    async fn mobile_subscriptions_are_visible_without_a_background_task() {
+        let (_dir, m) = manager(manual());
+        m.set_local_subscription("articles", true).await.unwrap();
+        assert!(m
+            .local_subscriptions()
+            .await
+            .unwrap()
+            .iter()
+            .any(|s| s == "articles"));
+        m.set_local_subscription("articles", false).await.unwrap();
+        assert!(!m
+            .local_subscriptions()
+            .await
+            .unwrap()
+            .iter()
+            .any(|s| s == "articles"));
     }
 
     fn manual() -> SyncConfig {

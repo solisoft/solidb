@@ -546,3 +546,82 @@ async fn every_read_shape_of_a_sharded_collection_finds_its_documents() {
     ])
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cursor_reads_its_writes_and_validates_serializable_reads() {
+    let app = App::new();
+    app.db("d", &["c"]).await;
+    app.insert(
+        "d",
+        "c",
+        &[json!({"_key":"a","n":1}), json!({"_key":"b","n":2})],
+    )
+    .await;
+    let (status, v) = app
+        .json(
+            "POST",
+            &format!("{D}/transaction/begin"),
+            json!({"isolationLevel":"serializable"}),
+        )
+        .await;
+    assert_eq!(status, 200);
+    let id = v["id"].as_str().unwrap();
+    let cur = format!("{D}/cursor");
+    let tx = |q: &str, code, frag: &str| {
+        post(&cur, json!({"query":q}), code, frag).h("X-Transaction-ID", id)
+    };
+    app.assert_rows(vec![
+        tx("FOR d IN c FILTER d._key=='a' RETURN d.n", 200, "[1]"),
+        tx(
+            "UPSERT {_key:'b'} INSERT {_key:'b'} UPDATE {n:55} IN c",
+            200,
+            r#""mutationCount":1"#,
+        ),
+        tx("FOR d IN c FILTER d._key=='b' RETURN d.n", 200, "[55]"),
+        tx("FOR d IN c FILTER d.n > @v REMOVE d IN c", 400, "@v"),
+        put(&format!("{D}/document/c/a"), json!({"n":3}), 200, ""),
+        post(
+            &format!("{D}/transaction/{id}/commit"),
+            Value::Null,
+            409,
+            "",
+        ),
+    ])
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn collection_creation_validates_before_publishing_and_preserves_false() {
+    let app = App::new();
+    app.db("d", &[]).await;
+    let collections = format!("{D}/collection");
+    app.assert_rows(vec![
+        post(
+            &collections,
+            json!({"name":"events_s1","validationMode":"strict","schema":{"type":"wrong"}}),
+            400,
+            "Invalid JSON Schema",
+        ),
+        post(
+            &collections,
+            json!({"name":"events_s1","validationMode":"strcit"}),
+            400,
+            "validationMode",
+        ),
+        post(
+            &collections,
+            json!({"name":"events_s1","autoIndex":false}),
+            200,
+            "",
+        ),
+        get(&collections, 200, "events_s1"),
+        get(&collections, 200, r#""autoIndexOverride":false"#),
+        post(
+            &collections,
+            json!({"name":"events","numShards":2}),
+            409,
+            "",
+        ),
+    ])
+    .await;
+}

@@ -272,7 +272,7 @@ pub async fn insert_document(
     // Only reach here for:
     // 1. Non-sharded collections
     // 2. Sharded with X-Shard-Direct header (PRIMARY receiving forwarded insert)
-    if is_physical_shard_collection(&coll_name) {
+    if state.storage.is_physical_shard(&db_name, &coll_name) {
         if let Some(ref coordinator) = state.shard_coordinator {
             coordinator.check_primary(&db_name, &coll_name)?;
         }
@@ -280,7 +280,7 @@ pub async fn insert_document(
     let doc = collection.insert(data)?;
     // A write to this node's copy of a shard, as its primary: the
     // shard's replicas get it before it is answered (card #1091).
-    if is_physical_shard_collection(&coll_name) {
+    if state.storage.is_physical_shard(&db_name, &coll_name) {
         if let Some(ref coordinator) = state.shard_coordinator {
             coordinator
                 .replicate_if_primary(
@@ -295,7 +295,7 @@ pub async fn insert_document(
     // Add to replication log ONLY for non-sharded collections
     // Physical shard collections are partitioned across the cluster - do NOT replicate them
     // to all nodes (that would defeat the purpose of sharding for horizontal scaling)
-    let is_shard = is_physical_shard_collection(&coll_name);
+    let is_shard = state.storage.is_physical_shard(&db_name, &coll_name);
     if !is_shard {
         if let Some(ref log) = state.replication_log {
             let entry = LogEntry {
@@ -828,7 +828,13 @@ pub async fn get_document(
                 let doc = coordinator.get(&db_name, &coll_name, &key).await?;
 
                 let mut doc_value = doc;
-                let replicas = coordinator.get_replicas(&key, &shard_config);
+                let replicas = coordinator.document_replicas(
+                    &db_name,
+                    &coll_name,
+                    &key,
+                    &doc_value,
+                    &shard_config,
+                );
                 if let Value::Object(ref mut map) = doc_value {
                     map.insert("_replicas".to_string(), serde_json::json!(replicas));
                 }
@@ -947,7 +953,7 @@ pub async fn update_document(
         }
     }
 
-    if is_physical_shard_collection(&coll_name) {
+    if state.storage.is_physical_shard(&db_name, &coll_name) {
         if let Some(ref coordinator) = state.shard_coordinator {
             coordinator.check_primary(&db_name, &coll_name)?;
         }
@@ -977,7 +983,7 @@ pub async fn update_document(
         }
     };
 
-    if is_physical_shard_collection(&coll_name) {
+    if state.storage.is_physical_shard(&db_name, &coll_name) {
         if let Some(ref coordinator) = state.shard_coordinator {
             coordinator
                 .replicate_if_primary(
@@ -992,7 +998,7 @@ pub async fn update_document(
     // Record to replication log ONLY for non-sharded collections
     // Physical shard collections are partitioned across the cluster - do NOT replicate them
     // to all nodes (that would defeat the purpose of sharding for horizontal scaling)
-    let is_shard = is_physical_shard_collection(&coll_name);
+    let is_shard = state.storage.is_physical_shard(&db_name, &coll_name);
     let is_sharded_logical = collection.get_shard_config().is_some();
     if !is_shard && !is_sharded_logical {
         if let Some(ref log) = state.replication_log {
@@ -1063,13 +1069,13 @@ pub async fn delete_document(
         }
     }
 
-    if is_physical_shard_collection(&coll_name) {
+    if state.storage.is_physical_shard(&db_name, &coll_name) {
         if let Some(ref coordinator) = state.shard_coordinator {
             coordinator.check_primary(&db_name, &coll_name)?;
         }
     }
     collection.delete(&key)?;
-    if is_physical_shard_collection(&coll_name) {
+    if state.storage.is_physical_shard(&db_name, &coll_name) {
         if let Some(ref coordinator) = state.shard_coordinator {
             coordinator
                 .replicate_if_primary(&db_name, &coll_name, vec![(key.clone(), None)])
@@ -1089,7 +1095,7 @@ pub async fn delete_document(
     // Record to replication log ONLY for non-sharded collections
     // Physical shard collections are partitioned across the cluster - do NOT replicate them
     // to all nodes (that would defeat the purpose of sharding for horizontal scaling)
-    let is_shard = is_physical_shard_collection(&coll_name);
+    let is_shard = state.storage.is_physical_shard(&db_name, &coll_name);
     let is_sharded_logical = collection.get_shard_config().is_some();
     if !is_shard && !is_sharded_logical {
         if let Some(ref log) = state.replication_log {

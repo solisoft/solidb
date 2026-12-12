@@ -22,17 +22,17 @@ impl Collection {
     /// Explicit collection flag, else `SOLIDB_AUTO_INDEX`. `disable_auto_index`
     /// persists off and overrides the env var.
     pub fn auto_index_enabled(&self) -> bool {
+        self.auto_index_override().unwrap_or_else(env_auto_index)
+    }
+
+    pub fn auto_index_override(&self) -> Option<bool> {
         let stored = self.ks.handle(&self.db).and_then(|cf| {
             self.db
                 .get_ks(&cf, AUTO_INDEX_META_KEY.as_bytes())
                 .ok()
                 .flatten()
         });
-        match stored.as_deref() {
-            Some(b"0") => false,
-            Some(_) => true,
-            None => env_auto_index(),
-        }
+        stored.map(|b| b.as_slice() != b"0")
     }
 
     pub fn enable_auto_index(&self) -> DbResult<()> {

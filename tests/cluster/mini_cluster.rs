@@ -134,6 +134,12 @@ pub async fn start(n: usize) -> Vec<TestNode> {
             Some(manager.clone()),
             Some(log.clone()),
         ));
+        let blobs = solidb::sharding::BlobRebalanceWorker::new(
+            storage.clone(),
+            coord.clone(),
+            Some(manager.clone()),
+            Arc::new(Default::default()),
+        );
         let router = create_router(
             engine,
             Some(manager.clone()),
@@ -142,7 +148,7 @@ pub async fn start(n: usize) -> Vec<TestNode> {
             None,
             Arc::new(ScriptStats::default()),
             None,
-            None,
+            Some(Arc::new(blobs)),
             0,
         );
         tokio::spawn(async move {
