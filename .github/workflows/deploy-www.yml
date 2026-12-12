@@ -14,6 +14,9 @@
 # overwritten. Nothing else is created, and no other folder is touched.
 name: deploy www
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
@@ -44,7 +47,7 @@ jobs:
         working-directory: doc
     steps:
       # fetch-depth: 0 for the tags the docs-sync check compares against.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
 
@@ -158,7 +161,7 @@ jobs:
         [ -n "$p" ] || { echo 000; exit 0; }
         curl -s -o /dev/null -w "%{http_code}" -m 5 "http://127.0.0.1:$p/up"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       # Nothing is configured on this repository yet, so the job reports what is
       # missing and stops rather than failing. Adding this workflow must not turn

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Release security
+
+- **[Workflow permissions.](https://solidb.solisoft.net/docs/security#workflow-permissions)** CI requests read access to repository contents by default. Only release creation, binary upload and publication request write access to contents.
+
 ### Fixed
 
 - **SQL translation: no more SDBQL the parser refuses, and no runaway memory.** Found by the `sql_translate` fuzz target on the v3.7.0 release run. An integer past 64 bits is refused as out of range, as SDBQL refuses it. `- -7` no longer becomes `--7`, which SDBQL reads as a comment and which dropped the rest of the line. A field of a number keeps its parentheses (`(33333).x`). NULL in, NULL out repeats each operand's text, so a chain of operators doubled the SDBQL at every level: 953 bytes of SQL grew past 4 GB in the translating server. A translation past 1 MiB is now refused.
