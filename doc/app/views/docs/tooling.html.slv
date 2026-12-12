@@ -595,6 +595,7 @@ end
             <p><strong>Incomplete cursor pages.</strong> solidb-dump requires an explicit final page for documents, graphs and views. A missing continuation ID or an invalid has_more flag fails the export even when the row count matches.</p>
             <p><strong>Backup catalog checks.</strong> solidb-dump stops if a database, collection or column name is missing or empty. A malformed columnar collection list can no longer pass as an empty database.</p>
             <p class="mb-4"><strong>Sharded document restore.</strong> Imports and solidb-restore route documents to shard primaries. Check the returned counts and read back the keys. A failed batch may have written a prefix. Use the blob upload API for sharded blobs.</p>
+            <p class="mb-4"><strong>Restore payload checks.</strong> A document record requires a doc object and a columnar_row record requires a row object. Missing or invalid payloads stop restoration even with --allow-skipped. Earlier batches can remain in place.</p>
             <p class="mb-6">A database dump includes multivector and embedding settings and the indexes on materialized views. Restore builds those indexes after recreating the views. A logical dump captures current columnar rows only. Use a physical backup to preserve columnar tags, branches and historical snapshots.</p>
             <h3 class="text-lg font-bold text-white mb-4">Options</h3>
             <div class="overflow-x-auto mb-8 rounded-lg border border-white/5">

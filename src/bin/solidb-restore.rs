@@ -643,9 +643,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 .await?;
                                 columnar_batch.target = Some(target);
                             }
-                            if let Some(row) = doc.get("row") {
-                                columnar_batch.rows.push(row.clone());
-                            }
+                            let row = doc
+                                .get("row")
+                                .filter(|row| row.is_object())
+                                .ok_or("Malformed columnar_row envelope: expected a row object")?;
+                            columnar_batch.rows.push(row.clone());
                             if columnar_batch.rows.len() >= MAX_COLUMNAR_ROWS_PER_INSERT {
                                 flush_columnar_batch(
                                     &mut columnar_batch,
@@ -669,8 +671,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             };
                             let payload = doc
                                 .get("doc")
+                                .filter(|value| value.is_object())
                                 .cloned()
-                                .unwrap_or(Value::Object(Default::default()));
+                                .ok_or("Malformed document envelope: expected a doc object")?;
                             let collection_type =
                                 doc.get("_collectionType").and_then(|v| v.as_str());
                             let shard_config = doc.get("_shardConfig");

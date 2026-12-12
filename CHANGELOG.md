@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Restore payload checks.** A document record requires a doc object and a columnar_row record requires a row object. Missing or invalid payloads stop restoration even with --allow-skipped. Earlier batches can remain in place.
 - **Sharded document restore.** Imports and solidb-restore route documents to shard primaries. Check the returned counts and read back the keys. A failed batch may have written a prefix. Use the blob upload API for sharded blobs.
 - **Replication test coverage.** The peer replay test checks the total balance in one query while applying 50 transfers. It now takes a fresh reading before every transfer and keeps reading during replay.
 - **Backup catalog checks.** solidb-dump stops if a database, collection or column name is missing or empty. A malformed columnar collection list can no longer pass as an empty database.

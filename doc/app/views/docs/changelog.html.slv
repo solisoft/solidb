@@ -20,6 +20,7 @@
       Background index creation is optional and requires a database and a budget.</p>
     <h3 id="data-integrity-and-operations" class="mt-8 mb-3 scroll-mt-24">Data integrity and operations</h3>
     <ul>
+      <li><strong>Restore payload checks.</strong> A document record requires a doc object and a columnar_row record requires a row object. Missing or invalid payloads stop restoration even with --allow-skipped. Earlier batches can remain in place.</li>
       <li><strong>Sharded document restore.</strong> Imports and solidb-restore route documents to shard primaries. Check the returned counts and read back the keys. A failed batch may have written a prefix. Use the blob upload API for sharded blobs.</li>
       <li><strong>Replication test coverage.</strong> The peer replay test checks the total balance in one query while applying 50 transfers. It now takes a fresh reading before every transfer and keeps reading during replay.</li>
       <li><strong>Backup catalog checks.</strong> solidb-dump stops if a database, collection or column name is missing or empty. A malformed columnar collection list can no longer pass as an empty database.</li>

@@ -347,3 +347,23 @@ fn graph_is_recreated_after_a_successful_restore() {
     assert_eq!(graph["bindVars"]["name"], "social");
     assert_eq!(graph["bindVars"]["spec"]["vertices"], json!(["users"]));
 }
+
+#[test]
+fn invalid_payloads_cannot_restore_empty_documents_or_skip_rows() {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("bad.jsonl");
+    let mock = Mock::start(handler);
+    for (kind, field) in [("document", "doc"), ("columnar_row", "row")] {
+        for value in [None, Some(Value::Null), Some(json!(42))] {
+            let mut record = json!({"_type":kind,"_database":"r","_collection":"d"});
+            if let Some(value) = value {
+                record[field] = value;
+            }
+            std::fs::write(&file, record.to_string()).unwrap();
+            let out = restore(&mock, &file, &["--allow-skipped"]);
+            assert!(!out.status.success());
+            assert!(text(&out).1.contains("Malformed"), "{:?}", text(&out));
+        }
+    }
+    assert!(mock.requests.lock().unwrap().is_empty());
+}
