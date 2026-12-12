@@ -421,8 +421,8 @@ fn big_batches_and_blob_framing() {
     assert!(err.contains("Truncated dump: expected 50 bytes"), "{err}");
     assert!(err.contains("chunk 2"), "{err}");
 
-    // A blob_chunk header without a length is imported as a document; one
-    // with no route is skipped, its bytes consumed so the next line reads.
+    // Consume the unrouted chunk, then reject the header with no length.
+    // Allowing skipped routes cannot make an unframed blob recoverable.
     let mut mixed = b"{\"_type\":\"blob_chunk\",\"_collection\":\"bin\",\"_doc_key\":\"q\",\"_chunk_index\":0,\"_data_length\":2}\nhi\n".to_vec();
     mixed.extend_from_slice(
         b"{\"_type\":\"blob_chunk\",\"_database\":\"bulk\",\"_collection\":\"nolen\",\"note\":\"x\"}\n",
@@ -430,7 +430,8 @@ fn big_batches_and_blob_framing() {
     let f = write(d, "mixed.jsonl", &mixed);
     let o = restore(&s, &f, &["--allow-skipped"]);
     let (_, err) = text(&o);
-    assert!(err.contains("1 items skipped"), "{err}");
+    assert!(!o.status.success());
+    assert!(err.contains("missing or invalid _data_length"), "{err}");
     assert!(!err.contains("Failed to parse line"), "{err}");
     assert!(!err.contains("Misframed"), "{err}");
 }

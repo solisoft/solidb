@@ -74,7 +74,7 @@ fn handler(r: &Req) -> Resp {
         }
         ("GET", "collection/i/foreign-keys") => Resp::Hangup,
         ("POST", "collection/bad/import") => status(500, "no"),
-        ("POST", p) if p.ends_with("/import") => j(json!({"imported": 2})),
+        ("POST", p) if p.ends_with("/import") => j(json!({"imported": 1})),
         ("POST", "collection/d/foreign-keys") => status(409, "Foreign key already exists"),
         ("POST", "collection/kid/foreign-keys") => Resp::Hangup,
         ("POST", "collection/d/counters") => Resp::Hangup,
@@ -82,7 +82,7 @@ fn handler(r: &Req) -> Resp {
         ("POST", "collection/d/schema") => status(400, "bad schema"),
         ("POST", "columnar") => j(json!({})),
         ("POST", "columnar/x/index") => status(409, "exists"),
-        ("POST", "columnar/x/insert") => j(json!({})),
+        ("POST", "columnar/x/insert") => j(json!({"inserted":1})),
         ("POST", "index/d") => status(400, "Index already exists"),
         ("POST", p)
             if p.starts_with("geo/") || p.starts_with("ttl/") || p.starts_with("vector/") =>
@@ -366,4 +366,31 @@ fn invalid_payloads_cannot_restore_empty_documents_or_skip_rows() {
         }
     }
     assert!(mock.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn incomplete_acknowledgements_are_not_successful_restores() {
+    let dir = TempDir::new().unwrap();
+    let file = dir.path().join("batch.jsonl");
+    for kind in ["document", "columnar_row"] {
+        let record =
+            json!({"_type":kind,"_database":"r","_collection":"d","row":{"v":1},"doc":{"v":1}});
+        std::fs::write(&file, record.to_string()).unwrap();
+        for answer in [
+            json!({}),
+            json!({"count":0,"inserted":0}),
+            json!({"count":2,"inserted":2}),
+        ] {
+            let mock = Mock::start(move |r: &Req| {
+                if r.route().ends_with("/import") || r.route().ends_with("/insert") {
+                    j(answer.clone())
+                } else {
+                    handler(r)
+                }
+            });
+            let out = restore(&mock, &file, &[]);
+            assert!(!out.status.success());
+            assert!(text(&out).1.contains("Unconfirmed"), "{:?}", text(&out));
+        }
+    }
 }

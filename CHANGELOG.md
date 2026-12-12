@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Restore batch acknowledgements.** solidb-restore requires the server to account for every document, blob chunk and columnar row. A missing or mismatched count or a blob header without a valid length fails the restore. Check the target before retrying because earlier batches can remain.
 - **Distributed JSONL export.** An unavailable primary or a failed shard stream interrupts the export. Check the HTTP status and consume the whole body successfully before keeping the file. Discard any partial download.
 - **Truncating distributed data.** Truncate checks assigned primaries and replicas and counts each primary once. An unreachable owner or failed deletion returns an error. A partial failure can leave some shards empty. Pause writes, check all owners and retry.
 - **Background embedding writes.** The worker saves an embedding only if the document still has the revision used to request it. A later sweep can retry changed documents. Incomplete batches and dimension mismatches leave work pending.

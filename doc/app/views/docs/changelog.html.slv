@@ -20,6 +20,7 @@
       Background index creation is optional and requires a database and a budget.</p>
     <h3 id="data-integrity-and-operations" class="mt-8 mb-3 scroll-mt-24">Data integrity and operations</h3>
     <ul>
+      <li><strong>Restore batch acknowledgements.</strong> solidb-restore requires the server to account for every document, blob chunk and columnar row. A missing or mismatched count or a blob header without a valid length fails the restore. Check the target before retrying because earlier batches can remain.</li>
       <li><strong>Distributed JSONL export.</strong> An unavailable primary or a failed shard stream interrupts the export. Check the HTTP status and consume the whole body successfully before keeping the file. Discard any partial download.</li>
       <li><strong>Truncating distributed data.</strong> Truncate checks assigned primaries and replicas and counts each primary once. An unreachable owner or failed deletion returns an error. A partial failure can leave some shards empty. Pause writes, check all owners and retry.</li>
       <li><strong>Background embedding writes.</strong> The worker saves an embedding only if the document still has the revision used to request it. A later sweep can retry changed documents. Incomplete batches and dimension mismatches leave work pending.</li>

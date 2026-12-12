@@ -849,21 +849,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             )
                             .await?;
                         } else {
-                            process_doc(
-                                doc,
-                                &args,
-                                &client,
-                                &base_url,
-                                &mut current_batch,
-                                &mut current_batch_size,
-                                &mut current_batch_meta,
-                                max_batch_count,
-                                max_batch_size,
-                                &mut initialized_collections,
-                                &mut total_imported,
-                                &mut total_failed,
-                            )
-                            .await?;
+                            return Err(
+                                "Malformed blob_chunk: missing or invalid _data_length".into()
+                            );
                         }
                     } else {
                         process_doc(
@@ -1207,11 +1195,14 @@ async fn flush_columnar_batch(
         .await?;
 
     if response.status().is_success() {
-        let result: Value = response.json().await.unwrap_or(Value::Null);
-        *total_imported += result
-            .get("inserted")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(count as u64);
+        let result: Value = response.json().await?;
+        if result["inserted"].as_u64() != Some(count as u64) {
+            return Err(format!(
+                "Unconfirmed columnar batch for {db}/{coll}: expected {count} rows"
+            )
+            .into());
+        }
+        *total_imported += count as u64;
     } else {
         eprintln!(
             "  {} columnar insert into {}/{} failed: {}",
@@ -1529,12 +1520,12 @@ async fn process_blob_chunk(
         *batch_meta = Some((db.clone(), coll.clone()));
     }
 
-    let header_bytes = serde_json::to_vec(&header_doc)?;
-    *batch_size += header_bytes.len();
-    batch.push(header_bytes);
-
-    *batch_size += data.len();
-    batch.push(data);
+    // One acknowledgement per chunk, including its binary body.
+    let mut record = serde_json::to_vec(&header_doc)?;
+    record.push(b'\n');
+    record.extend_from_slice(&data);
+    *batch_size += record.len();
+    batch.push(record);
 
     if batch.len() >= max_count || *batch_size >= max_size {
         if let Some((curr_db, curr_coll)) = batch_meta {
@@ -1750,9 +1741,20 @@ async fn flush_batch(
             .get("count")
             .and_then(|v| v.as_u64())
             .or_else(|| result.get("imported").and_then(|v| v.as_u64()))
-            .unwrap_or(0);
+            .ok_or("Unconfirmed batch: missing import count")?;
+        let failed = match result.get("failed") {
+            Some(n) => n.as_u64().ok_or("Invalid failed count")?,
+            None => 0,
+        };
+        if imported.checked_add(failed) != Some(batch.len() as u64) {
+            return Err(format!(
+                "Unconfirmed batch for {db}/{coll}: sent {}, imported {imported}, failed {failed}",
+                batch.len()
+            )
+            .into());
+        }
         *total_imported += imported;
-        *total_failed += result["failed"].as_u64().unwrap_or(0);
+        *total_failed += failed;
     }
 
     batch.clear();
