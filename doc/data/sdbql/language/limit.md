@@ -347,3 +347,31 @@ FOR c IN customers
   }
 ]
 ```
+
+## Composite cursors {#composite-cursors}
+
+Pass the final sort values of a page as an array to resume an ascending
+scan. Include a unique tie breaker and compare fields in the sort order.
+For a descending scan reverse both the comparison and the sort direction.
+An index on the leading field can narrow the range with the additional
+lower bound shown here. Use EXPLAIN to check the chosen plan.
+
+```sdbql
+LET after = [2, "b"]
+FOR d IN [{v:2,k:"a"},{v:2,k:"c"},{v:3,k:"d"}]
+  FILTER d.v >= after[0] AND [d.v,d.k] > after
+  SORT d.v, d.k
+  LIMIT 2
+  RETURN d
+```
+
+```result
+[
+  {"k": "c", "v": 2},
+  {"k": "d", "v": 3}
+]
+```
+
+Use [[FULL_COUNT]] on the first page for the total. After adding a cursor
+filter it counts only the remaining rows. Changes between requests can move
+rows across the boundary.

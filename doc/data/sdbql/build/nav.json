@@ -1,5 +1,5 @@
 {
- "functions": 542,
+ "functions": 550,
  "categories": [
   {
    "slug": "string",
@@ -47,7 +47,7 @@
    "slug": "date",
    "title": "Date and time",
    "icon": "fa-calendar",
-   "count": 42,
+   "count": 47,
    "href": "/docs/sdbql/functions/date"
   },
   {
@@ -138,7 +138,7 @@
    "slug": "timeseries",
    "title": "Time series",
    "icon": "fa-chart-line",
-   "count": 17,
+   "count": 20,
    "href": "/docs/sdbql/functions/timeseries"
   },
   {

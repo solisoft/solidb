@@ -1,0 +1,65 @@
+name = "DATE_BUSINESS_HOURS"
+category = "date"
+signature = "DATE_BUSINESS_HOURS(start, end, open?, close?, holidays?, timezone?, weekend?)"
+summary = "Counts signed working hours on the local clock."
+since = "3.8.0"
+see_also = ["DATE_BUSINESS_DAYS", "HOLIDAYS"]
+description = "Counts signed working hours on the local clock. The default schedule runs from 09 to 17 UTC on Monday through Friday. Opening and closing are whole hours with 0 <= open < close <= 24. Holidays, timezone and weekend follow DATE_BUSINESS_DAYS. A bare date represents local midnight."
+
+[[params]]
+name = "start"
+type = "any"
+desc = "Start for DATE_BUSINESS_HOURS."
+
+[[params]]
+name = "end"
+type = "any"
+desc = "End for DATE_BUSINESS_HOURS."
+
+[[params]]
+name = "open"
+type = "number"
+optional = true
+desc = "Open for DATE_BUSINESS_HOURS."
+
+[[params]]
+name = "close"
+type = "number"
+optional = true
+desc = "Close for DATE_BUSINESS_HOURS."
+
+[[params]]
+name = "holidays"
+type = "array"
+optional = true
+desc = "Holidays for DATE_BUSINESS_HOURS."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+desc = "Timezone for DATE_BUSINESS_HOURS."
+
+[[params]]
+name = "weekend"
+type = "array"
+optional = true
+desc = "Weekend for DATE_BUSINESS_HOURS."
+
+[returns]
+type = "number"
+desc = "Counts signed working hours on the local clock."
+
+[[examples]]
+title = "Using DATE_BUSINESS_HOURS"
+query = "RETURN DATE_BUSINESS_HOURS('2026-03-06T16:30:00Z','2026-03-09T10:00:00Z')"
+result = '''
+1.5
+'''
+
+[[examples]]
+title = "Another case for DATE_BUSINESS_HOURS"
+query = "RETURN DATE_BUSINESS_HOURS('2026-03-02','2026-03-09',8,16,['2026-03-03'])"
+result = '''
+32.0
+'''

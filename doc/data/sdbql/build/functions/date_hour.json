@@ -130,8 +130,8 @@
   }
  ],
  "prev": {
-  "name": "DATE_FORMAT",
-  "href": "/docs/sdbql/functions/date_format"
+  "name": "DATE_GAPS",
+  "href": "/docs/sdbql/functions/date_gaps"
  },
  "next": {
   "name": "DATE_ISO8601",

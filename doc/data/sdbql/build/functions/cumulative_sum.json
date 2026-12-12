@@ -124,7 +124,10 @@
    "summary_html": "Returns the change between each point of a series and the one before it."
   }
  ],
- "prev": null,
+ "prev": {
+  "name": "ANOMALY_SCORE",
+  "href": "/docs/sdbql/functions/anomaly_score"
+ },
  "next": {
   "name": "DELTA",
   "href": "/docs/sdbql/functions/delta"

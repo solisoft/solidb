@@ -861,3 +861,32 @@ fn xl_aggregates_windows() {
     );
     assert_eq!(execute_query(&engine,"FOR i IN [null,2,null,4] RETURN [LAST_VALUE(i) IGNORE NULLS OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),LAG(i) IGNORE NULLS OVER ()]"),vec![json!([null,null]),json!([2,null]),json!([2,2]),json!([4,2])]);
 }
+
+#[test]
+fn xl_calendar_series() {
+    let (engine, _tmp) = create_test_engine();
+    let q = |x: &str| execute_single(&engine, x);
+    assert_eq!(
+        q("RETURN [DATE_FISCAL_YEAR('2025-03-31',4),DATE_FISCAL_QUARTER('2025-03-31',4)]"),
+        json!([2024, 4])
+    );
+    assert_eq!(
+        q("RETURN DATE_BUSINESS_HOURS('2026-03-06T16:30:00Z','2026-03-09T10:00:00Z')"),
+        json!(1.5)
+    );
+    assert_eq!(q("RETURN DATE_BUSINESS_HOURS('2026-03-09T10:00:00Z','2026-03-06T16:30:00Z',9,17,['2026-03-09'])"),json!(-0.5));
+    assert_eq!(q("LET a=['2025-03-01','2025-02-27','2025-03-02','2025-03-02'] RETURN [DATE_GAPS(a), DATE_STREAK(a)]"),json!([["2025-02-28"],2]));
+    assert_eq!(
+        q("RETURN MOVING_MEDIAN([1,4,2,null,5],3)"),
+        json!([1.0, 2.5, 2.0, 3.0, 3.5])
+    );
+    assert_eq!(
+        q("RETURN MOVING_PERCENTILE([1,4,2],2,100)"),
+        json!([1.0, 4.0, 4.0])
+    );
+    assert_eq!(
+        q("RETURN ANOMALY_SCORE([2,2,2,null])"),
+        json!([null, null, null, null])
+    );
+    assert_eq!(q("RETURN ANOMALY_SCORE([1,2,3,4,100])[4]>50"), json!(true));
+}

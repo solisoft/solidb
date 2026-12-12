@@ -1,0 +1,87 @@
+{
+ "name": "MOVING_MEDIAN",
+ "slug": "moving_median",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Computes the trailing median.",
+ "summary_html": "Computes the trailing median.",
+ "signatures": [
+  {
+   "text": "MOVING_MEDIAN(series, window)",
+   "html": "<span class=\"sg-fn\">MOVING_MEDIAN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"window\">window</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Series for MOVING_MEDIAN."
+  },
+  {
+   "name": "window",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Window for MOVING_MEDIAN."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Computes the trailing median."
+ },
+ "description_html": "<p>Computes the trailing median. The window is a positive count or a duration such as 7d. Each point includes itself and excludes the left endpoint of a time window. Nulls consume positions and are omitted from linear interpolation. An empty sample gives null. Timestamped objects keep their fields and are ordered by time.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using MOVING_MEDIAN",
+   "text_html": "",
+   "query": "RETURN MOVING_MEDIAN([1,4,2,null,5],3)",
+   "bind": [],
+   "result": "[1.0, 2.5, 2.0, 3.0, 3.5]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for MOVING_MEDIAN",
+   "text_html": "",
+   "query": "RETURN MOVING_MEDIAN([{t:0,v:1},{t:1000,v:5}],'1s')",
+   "bind": [],
+   "result": "[{\"t\": 0, \"v\": 1.0}, {\"t\": 1000, \"v\": 5.0}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MOVING_AVG",
+   "href": "/docs/sdbql/functions/moving_avg",
+   "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+   "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it."
+  },
+  {
+   "name": "PERCENTILE",
+   "href": "/docs/sdbql/functions/percentile",
+   "summary": "Returns the value that p percent of the numbers of an array or of a group do not exceed.",
+   "summary_html": "Returns the value that <code>p</code> percent of the numbers of an array or of a group do not exceed."
+  }
+ ],
+ "prev": {
+  "name": "MOVING_AVG",
+  "href": "/docs/sdbql/functions/moving_avg"
+ },
+ "next": {
+  "name": "MOVING_PERCENTILE",
+  "href": "/docs/sdbql/functions/moving_percentile"
+ }
+}

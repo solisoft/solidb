@@ -1,0 +1,35 @@
+name = "MOVING_MEDIAN"
+category = "timeseries"
+signature = "MOVING_MEDIAN(series, window)"
+summary = "Computes the trailing median."
+since = "3.8.0"
+see_also = ["MOVING_AVG", "PERCENTILE"]
+description = "Computes the trailing median. The window is a positive count or a duration such as 7d. Each point includes itself and excludes the left endpoint of a time window. Nulls consume positions and are omitted from linear interpolation. An empty sample gives null. Timestamped objects keep their fields and are ordered by time."
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Series for MOVING_MEDIAN."
+
+[[params]]
+name = "window"
+type = "any"
+desc = "Window for MOVING_MEDIAN."
+
+[returns]
+type = "array"
+desc = "Computes the trailing median."
+
+[[examples]]
+title = "Using MOVING_MEDIAN"
+query = "RETURN MOVING_MEDIAN([1,4,2,null,5],3)"
+result = '''
+[1.0, 2.5, 2.0, 3.0, 3.5]
+'''
+
+[[examples]]
+title = "Another case for MOVING_MEDIAN"
+query = "RETURN MOVING_MEDIAN([{t:0,v:1},{t:1000,v:5}],'1s')"
+result = '''
+[{"t": 0, "v": 1.0}, {"t": 1000, "v": 5.0}]
+'''

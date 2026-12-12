@@ -1,0 +1,77 @@
+{
+ "name": "ANOMALY_SCORE",
+ "slug": "anomaly_score",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Returns the absolute modified z-score of each point across the whole series.",
+ "summary_html": "Returns the absolute modified z-score of each point across the whole series.",
+ "signatures": [
+  {
+   "text": "ANOMALY_SCORE(series)",
+   "html": "<span class=\"sg-fn\">ANOMALY_SCORE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Series for ANOMALY_SCORE."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Returns the absolute modified z-score of each point across the whole series."
+ },
+ "description_html": "<p>Returns the absolute modified z-score of each point across the whole series. The score is 0.67448975 times the distance to the median divided by the median absolute deviation. Missing inputs and a zero deviation give null. This statistic uses future observations when applied to a time series.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using ANOMALY_SCORE",
+   "text_html": "",
+   "query": "RETURN ANOMALY_SCORE([1,2,3,4,100])",
+   "bind": [],
+   "result": "[\n  1.3489795003921634,\n  0.6744897501960817,\n  0.0,\n  0.6744897501960817,\n  65.42550576901992\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for ANOMALY_SCORE",
+   "text_html": "",
+   "query": "RETURN ANOMALY_SCORE([1,1,null])",
+   "bind": [],
+   "result": "[null, null, null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MAD",
+   "href": "/docs/sdbql/functions/mad",
+   "summary": "Returns the median absolute deviation of the numbers of an array or of the rows of a group: the median of their distances to the median.",
+   "summary_html": "Returns the median absolute deviation of the numbers of an array or of the rows of a group: the median of their distances to the median."
+  },
+  {
+   "name": "ZSCORE",
+   "href": "/docs/sdbql/functions/zscore",
+   "summary": "Returns each value of a series as its distance from the mean, counted in standard deviations.",
+   "summary_html": "Returns each value of a series as its distance from the mean, counted in standard deviations."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "CUMULATIVE_SUM",
+  "href": "/docs/sdbql/functions/cumulative_sum"
+ }
+}

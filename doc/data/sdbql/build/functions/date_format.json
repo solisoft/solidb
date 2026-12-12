@@ -170,11 +170,11 @@
   }
  ],
  "prev": {
-  "name": "DATE_END_OF",
-  "href": "/docs/sdbql/functions/date_end_of"
+  "name": "DATE_FISCAL_YEAR",
+  "href": "/docs/sdbql/functions/date_fiscal_year"
  },
  "next": {
-  "name": "DATE_HOUR",
-  "href": "/docs/sdbql/functions/date_hour"
+  "name": "DATE_GAPS",
+  "href": "/docs/sdbql/functions/date_gaps"
  }
 }

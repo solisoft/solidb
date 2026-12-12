@@ -574,6 +574,11 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
         "HUMAN_TIME" => human_time(args),
         "DATE_OVERLAPS" => date_overlaps(args),
         "DATE_BUSINESS_DAYS" => business_days(args),
+        "DATE_FISCAL_YEAR"
+        | "DATE_FISCAL_QUARTER"
+        | "DATE_GAPS"
+        | "DATE_STREAK"
+        | "DATE_BUSINESS_HOURS" => calendar_metric(name, args).map(Some),
         "DATE_ADD_BUSINESS_DAYS" => add_business_days(args),
         "DATE_AGE" => date_age(args),
         _ => Ok(None),
@@ -1524,6 +1529,130 @@ fn local_date(name: &str, v: &Value, tz: Tz) -> DbResult<NaiveDate> {
         return Err(DbError::ExecutionError(format!("{name}: a date is null")));
     }
     Ok(parse_datetime(v)?.with_timezone(&tz).date_naive())
+}
+
+/// Calendar metrics use wall-clock hours and dates in the selected zone.
+fn calendar_metric(name: &str, args: &[Value]) -> DbResult<Value> {
+    let integer = |i: usize, default: u32, max: u32| -> DbResult<u32> {
+        match args.get(i) {
+            None | Some(Value::Null) => Ok(default),
+            Some(v) => super::array::as_count(v)
+                .filter(|n| *n <= u64::from(max))
+                .map(|n| n as u32)
+                .ok_or_else(|| {
+                    DbError::ExecutionError(format!("{name}: invalid integer argument {}", i + 1))
+                }),
+        }
+    };
+    match name {
+        "DATE_FISCAL_YEAR" | "DATE_FISCAL_QUARTER" => {
+            if !(1..=3).contains(&args.len()) {
+                return Err(arity(name, "date, [first month], [timezone]"));
+            }
+            if args[0].is_null() {
+                return Ok(Value::Null);
+            }
+            let month = integer(1, 1, 12)?;
+            if month == 0 {
+                return Err(DbError::ExecutionError(
+                    "First month must be 1 to 12".into(),
+                ));
+            }
+            let date = local_date(name, &args[0], opt_tz(name, args, 2)?)?;
+            Ok(if name == "DATE_FISCAL_YEAR" {
+                Value::from(date.year() - i32::from(date.month() < month))
+            } else {
+                Value::from(1 + (date.month() + 12 - month) % 12 / 3)
+            })
+        }
+        "DATE_BUSINESS_HOURS" => {
+            if !(2..=7).contains(&args.len()) {
+                return Err(arity(
+                    name,
+                    "start, end, [open], [close], [holidays], [timezone], [weekend]",
+                ));
+            }
+            if args[0].is_null() || args[1].is_null() {
+                return Ok(Value::Null);
+            }
+            let open = integer(2, 9, 23)?;
+            let close = integer(3, 17, 24)?;
+            if close <= open {
+                return Err(DbError::ExecutionError(
+                    "Closing hour must follow opening hour".into(),
+                ));
+            }
+            let (week, tz) = Workweek::from_args(name, args, 4)?;
+            let endpoint = |v: &Value| -> DbResult<_> {
+                let d = local_date(name, v, tz)?;
+                let hour = if !week.works(d) || v.as_str().is_some_and(|s| s.len() == 10) {
+                    0.0
+                } else {
+                    let t = parse_datetime(v)?.with_timezone(&tz).time();
+                    (f64::from(t.num_seconds_from_midnight()) + f64::from(t.nanosecond()) / 1e9)
+                        / 3600.0
+                };
+                Ok((
+                    d,
+                    (hour - f64::from(open)).clamp(0.0, f64::from(close - open)),
+                ))
+            };
+            let (a, x) = endpoint(&args[0])?;
+            let (b, y) = endpoint(&args[1])?;
+            let days = if a <= b {
+                week.count(a, b)
+            } else {
+                -week.count(b, a)
+            };
+            Ok(Value::from(days as f64 * f64::from(close - open) + y - x))
+        }
+        _ => {
+            if !(1..=2).contains(&args.len()) {
+                return Err(arity(name, "dates, [timezone]"));
+            }
+            if args[0].is_null() {
+                return Ok(Value::Null);
+            }
+            let tz = opt_tz(name, args, 1)?;
+            let input = args[0].as_array().ok_or_else(|| {
+                DbError::ExecutionError(format!("{name} expects an array of dates"))
+            })?;
+            let dates = input
+                .iter()
+                .filter(|v| !v.is_null())
+                .map(|v| local_date(name, v, tz))
+                .collect::<DbResult<std::collections::BTreeSet<_>>>()?;
+            let mut last: Option<NaiveDate> = None;
+            let (mut current, mut best) = (0usize, 0usize);
+            let mut missing = Vec::new();
+            for date in dates {
+                if let Some(prev) = last {
+                    let gap = (date - prev).num_days() - 1;
+                    if gap > 0 {
+                        current = 0;
+                    }
+                    if name == "DATE_GAPS" {
+                        if missing.len() + gap as usize > 100_000 {
+                            return Err(DbError::ExecutionError(
+                                "DATE_GAPS exceeds 100000 missing days".into(),
+                            ));
+                        }
+                        for day in 1..=gap {
+                            missing.push(Value::String((prev + Duration::days(day)).to_string()));
+                        }
+                    }
+                }
+                current += 1;
+                best = best.max(current);
+                last = Some(date);
+            }
+            Ok(if name == "DATE_GAPS" {
+                Value::Array(missing)
+            } else {
+                Value::from(best)
+            })
+        }
+    }
 }
 
 /// `DATE_BUSINESS_DAYS(start, end, [holidays], [timezone], [weekend])`:

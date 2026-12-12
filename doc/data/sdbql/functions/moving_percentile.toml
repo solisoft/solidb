@@ -1,0 +1,40 @@
+name = "MOVING_PERCENTILE"
+category = "timeseries"
+signature = "MOVING_PERCENTILE(series, window, percentile)"
+summary = "Computes the trailing percentile from 0 to 100."
+since = "3.8.0"
+see_also = ["MOVING_AVG", "PERCENTILE"]
+description = "Computes the trailing percentile from 0 to 100. The window is a positive count or a duration such as 7d. Each point includes itself and excludes the left endpoint of a time window. Nulls consume positions and are omitted from linear interpolation. An empty sample gives null. Timestamped objects keep their fields and are ordered by time."
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Series for MOVING_PERCENTILE."
+
+[[params]]
+name = "window"
+type = "any"
+desc = "Window for MOVING_PERCENTILE."
+
+[[params]]
+name = "percentile"
+type = "number"
+desc = "Percentile for MOVING_PERCENTILE."
+
+[returns]
+type = "array"
+desc = "Computes the trailing percentile from 0 to 100."
+
+[[examples]]
+title = "Using MOVING_PERCENTILE"
+query = "RETURN MOVING_PERCENTILE([1,4,2,null,5],3,90)"
+result = '''
+[1.0, 3.7, 3.6, 3.8, 4.7]
+'''
+
+[[examples]]
+title = "Another case for MOVING_PERCENTILE"
+query = "RETURN MOVING_PERCENTILE([{t:0,v:1},{t:1000,v:5}],'1s',50)"
+result = '''
+[{"t": 0, "v": 1.0}, {"t": 1000, "v": 5.0}]
+'''

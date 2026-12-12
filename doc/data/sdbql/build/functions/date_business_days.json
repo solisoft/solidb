@@ -155,7 +155,7 @@
   "href": "/docs/sdbql/functions/date_age"
  },
  "next": {
-  "name": "DATE_COMPARE",
-  "href": "/docs/sdbql/functions/date_compare"
+  "name": "DATE_BUSINESS_HOURS",
+  "href": "/docs/sdbql/functions/date_business_hours"
  }
 }

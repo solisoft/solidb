@@ -1,0 +1,36 @@
+name = "DATE_STREAK"
+category = "date"
+signature = "DATE_STREAK(dates, timezone?)"
+summary = "Counts the longest run of consecutive calendar days."
+since = "3.8.0"
+see_also = ["DATE_SERIES", "DATE_DIFF"]
+description = "Counts the longest run of consecutive calendar days. Empty input gives zero. Input order, repeated days and null members are ignored. Dates use the supplied timezone or UTC."
+
+[[params]]
+name = "dates"
+type = "array"
+desc = "Dates for DATE_STREAK."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+desc = "Timezone for DATE_STREAK."
+
+[returns]
+type = "number"
+desc = "Counts the longest run of consecutive calendar days."
+
+[[examples]]
+title = "Using DATE_STREAK"
+query = "RETURN DATE_STREAK(['2026-03-02','2026-03-01','2026-03-04'])"
+result = '''
+2
+'''
+
+[[examples]]
+title = "Another case for DATE_STREAK"
+query = "RETURN DATE_STREAK([])"
+result = '''
+0
+'''

@@ -1,0 +1,36 @@
+name = "ANOMALY_SCORE"
+category = "timeseries"
+signature = "ANOMALY_SCORE(series)"
+summary = "Returns the absolute modified z-score of each point across the whole series."
+since = "3.8.0"
+see_also = ["MAD", "ZSCORE"]
+description = "Returns the absolute modified z-score of each point across the whole series. The score is 0.67448975 times the distance to the median divided by the median absolute deviation. Missing inputs and a zero deviation give null. This statistic uses future observations when applied to a time series."
+
+[[params]]
+name = "series"
+type = "array"
+desc = "Series for ANOMALY_SCORE."
+
+[returns]
+type = "array"
+desc = "Returns the absolute modified z-score of each point across the whole series."
+
+[[examples]]
+title = "Using ANOMALY_SCORE"
+query = "RETURN ANOMALY_SCORE([1,2,3,4,100])"
+result = '''
+[
+  1.3489795003921634,
+  0.6744897501960817,
+  0.0,
+  0.6744897501960817,
+  65.42550576901992
+]
+'''
+
+[[examples]]
+title = "Another case for ANOMALY_SCORE"
+query = "RETURN ANOMALY_SCORE([1,1,null])"
+result = '''
+[null, null, null]
+'''

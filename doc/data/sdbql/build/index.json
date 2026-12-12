@@ -1,6 +1,6 @@
 {
- "functions": 542,
- "names": 618,
+ "functions": 550,
+ "names": 626,
  "categories": [
   {
    "slug": "string",
@@ -2421,7 +2421,7 @@
    "summary_html": "Read, build, shift, truncate, compare and format dates, with time zones and business days.",
    "icon": "fa-calendar",
    "href": "/docs/sdbql/functions/date",
-   "count": 42,
+   "count": 47,
    "functions": [
     {
      "name": "CRON_MATCHES",
@@ -2484,6 +2484,17 @@
      "signature": "DATE_BUSINESS_DAYS(start, end, holidays?, timezone?, weekend?)",
      "summary": "Counts the working days between two dates, skipping weekends and the holidays you list.",
      "summary_html": "Counts the working days between two dates, skipping weekends and the holidays you list.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "DATE_BUSINESS_HOURS",
+     "href": "/docs/sdbql/functions/date_business_hours",
+     "signature": "DATE_BUSINESS_HOURS(start, end, open?, close?, holidays?, timezone?, weekend?)",
+     "summary": "Counts signed working hours on the local clock.",
+     "summary_html": "Counts signed working hours on the local clock.",
      "aliases": [],
      "forms": [
       "function"
@@ -2567,11 +2578,44 @@
      ]
     },
     {
+     "name": "DATE_FISCAL_QUARTER",
+     "href": "/docs/sdbql/functions/date_fiscal_quarter",
+     "signature": "DATE_FISCAL_QUARTER(date, first_month?, timezone?)",
+     "summary": "Returns the fiscal quarter from 1 through 4.",
+     "summary_html": "Returns the fiscal quarter from 1 through 4.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "DATE_FISCAL_YEAR",
+     "href": "/docs/sdbql/functions/date_fiscal_year",
+     "signature": "DATE_FISCAL_YEAR(date, first_month?, timezone?)",
+     "summary": "Returns the starting calendar year of the fiscal year.",
+     "summary_html": "Returns the starting calendar year of the fiscal year.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "DATE_FORMAT",
      "href": "/docs/sdbql/functions/date_format",
      "signature": "DATE_FORMAT(date, format, timezone?, locale?)",
      "summary": "Writes a date as text, following a pattern of % specifiers such as %d/%m/%Y.",
      "summary_html": "Writes a date as text, following a pattern of <code>%</code> specifiers such as <code>%d/%m/%Y</code>.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "DATE_GAPS",
+     "href": "/docs/sdbql/functions/date_gaps",
+     "signature": "DATE_GAPS(dates, timezone?)",
+     "summary": "Lists missing calendar dates between the earliest and latest inputs.",
+     "summary_html": "Lists missing calendar dates between the earliest and latest inputs.",
      "aliases": [],
      "forms": [
       "function"
@@ -2752,6 +2796,17 @@
      "signature": "DATE_SERIES(start, end, unit, step?, timezone?)",
      "summary": "Returns every date from a start to an end, one per day, week, month or other unit.",
      "summary_html": "Returns every date from a start to an end, one per day, week, month or other unit.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "DATE_STREAK",
+     "href": "/docs/sdbql/functions/date_streak",
+     "signature": "DATE_STREAK(dates, timezone?)",
+     "summary": "Counts the longest run of consecutive calendar days.",
+     "summary_html": "Counts the longest run of consecutive calendar days.",
      "aliases": [],
      "forms": [
       "function"
@@ -5574,8 +5629,19 @@
    "summary_html": "Bucket, resample and fill a series; deltas, rates and moving averages; sessions and event sequences.",
    "icon": "fa-chart-line",
    "href": "/docs/sdbql/functions/timeseries",
-   "count": 17,
+   "count": 20,
    "functions": [
+    {
+     "name": "ANOMALY_SCORE",
+     "href": "/docs/sdbql/functions/anomaly_score",
+     "signature": "ANOMALY_SCORE(series)",
+     "summary": "Returns the absolute modified z-score of each point across the whole series.",
+     "summary_html": "Returns the absolute modified z-score of each point across the whole series.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
     {
      "name": "CUMULATIVE_SUM",
      "href": "/docs/sdbql/functions/cumulative_sum",
@@ -5670,6 +5736,28 @@
      "signature": "MOVING_AVG(series, window, min_points?)",
      "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
      "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "MOVING_MEDIAN",
+     "href": "/docs/sdbql/functions/moving_median",
+     "signature": "MOVING_MEDIAN(series, window)",
+     "summary": "Computes the trailing median.",
+     "summary_html": "Computes the trailing median.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "MOVING_PERCENTILE",
+     "href": "/docs/sdbql/functions/moving_percentile",
+     "signature": "MOVING_PERCENTILE(series, window, percentile)",
+     "summary": "Computes the trailing percentile from 0 to 100.",
+     "summary_html": "Computes the trailing percentile from 0 to 100.",
      "aliases": [],
      "forms": [
       "function"
@@ -6416,6 +6504,7 @@
   "abs": "abs",
   "acos": "acos",
   "all": "all",
+  "anomaly_score": "anomaly_score",
   "any": "any",
   "any_value": "any_value",
   "append": "append",
@@ -6519,6 +6608,7 @@
   "date_add_business_days": "date_add_business_days",
   "date_age": "date_age",
   "date_business_days": "date_business_days",
+  "date_business_hours": "date_business_hours",
   "date_compare": "date_compare",
   "date_day": "date_day",
   "date_dayofweek": "date_dayofweek",
@@ -6526,7 +6616,10 @@
   "date_days_in_month": "date_days_in_month",
   "date_diff": "date_diff",
   "date_end_of": "date_end_of",
+  "date_fiscal_quarter": "date_fiscal_quarter",
+  "date_fiscal_year": "date_fiscal_year",
   "date_format": "date_format",
+  "date_gaps": "date_gaps",
   "date_hour": "date_hour",
   "date_iso8601": "date_iso8601",
   "date_isoweek": "date_isoweek",
@@ -6544,6 +6637,7 @@
   "date_round": "date_round",
   "date_second": "date_second",
   "date_series": "date_series",
+  "date_streak": "date_streak",
   "date_sub": "date_subtract",
   "date_subtract": "date_subtract",
   "date_timestamp": "date_timestamp",
@@ -6794,6 +6888,8 @@
   "mod": "mod",
   "mode": "mode",
   "moving_avg": "moving_avg",
+  "moving_median": "moving_median",
+  "moving_percentile": "moving_percentile",
   "nanoid": "nanoid",
   "near": "near",
   "neighbors": "neighbors",

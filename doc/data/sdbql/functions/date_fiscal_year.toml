@@ -1,0 +1,42 @@
+name = "DATE_FISCAL_YEAR"
+category = "date"
+signature = "DATE_FISCAL_YEAR(date, first_month?, timezone?)"
+summary = "Returns the starting calendar year of the fiscal year."
+since = "3.8.0"
+see_also = ["DATE_YEAR", "DATE_QUARTER"]
+description = "Returns the starting calendar year of the fiscal year. The first month runs from 1 to 12 and defaults to January. Calendar dates follow the supplied timezone, UTC by default."
+
+[[params]]
+name = "date"
+type = "any"
+desc = "Date for DATE_FISCAL_YEAR."
+
+[[params]]
+name = "first_month"
+type = "number"
+optional = true
+desc = "First month for DATE_FISCAL_YEAR."
+
+[[params]]
+name = "timezone"
+type = "string"
+optional = true
+desc = "Timezone for DATE_FISCAL_YEAR."
+
+[returns]
+type = "number"
+desc = "Returns the starting calendar year of the fiscal year."
+
+[[examples]]
+title = "Using DATE_FISCAL_YEAR"
+query = "RETURN DATE_FISCAL_YEAR('2026-03-31',4)"
+result = '''
+2025
+'''
+
+[[examples]]
+title = "Another case for DATE_FISCAL_YEAR"
+query = "RETURN DATE_FISCAL_YEAR('2026-04-01',4)"
+result = '''
+2026
+'''

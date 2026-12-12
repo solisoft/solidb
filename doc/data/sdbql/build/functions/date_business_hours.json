@@ -1,0 +1,122 @@
+{
+ "name": "DATE_BUSINESS_HOURS",
+ "slug": "date_business_hours",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Counts signed working hours on the local clock.",
+ "summary_html": "Counts signed working hours on the local clock.",
+ "signatures": [
+  {
+   "text": "DATE_BUSINESS_HOURS(start, end, open?, close?, holidays?, timezone?, weekend?)",
+   "html": "<span class=\"sg-fn\">DATE_BUSINESS_HOURS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"start\">start</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"end\">end</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"open\">open</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"close\">close</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"holidays\">holidays</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"weekend\">weekend</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "start",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Start for DATE_BUSINESS_HOURS."
+  },
+  {
+   "name": "end",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "End for DATE_BUSINESS_HOURS."
+  },
+  {
+   "name": "open",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "Open for DATE_BUSINESS_HOURS."
+  },
+  {
+   "name": "close",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "Close for DATE_BUSINESS_HOURS."
+  },
+  {
+   "name": "holidays",
+   "type": "array",
+   "optional": true,
+   "default": null,
+   "desc_html": "Holidays for DATE_BUSINESS_HOURS."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "Timezone for DATE_BUSINESS_HOURS."
+  },
+  {
+   "name": "weekend",
+   "type": "array",
+   "optional": true,
+   "default": null,
+   "desc_html": "Weekend for DATE_BUSINESS_HOURS."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "Counts signed working hours on the local clock."
+ },
+ "description_html": "<p>Counts signed working hours on the local clock. The default schedule runs from 09 to 17 UTC on Monday through Friday. Opening and closing are whole hours with 0 &lt;= open &lt; close &lt;= 24. Holidays, timezone and weekend follow DATE_BUSINESS_DAYS. A bare date represents local midnight.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using DATE_BUSINESS_HOURS",
+   "text_html": "",
+   "query": "RETURN DATE_BUSINESS_HOURS('2026-03-06T16:30:00Z','2026-03-09T10:00:00Z')",
+   "bind": [],
+   "result": "1.5",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for DATE_BUSINESS_HOURS",
+   "text_html": "",
+   "query": "RETURN DATE_BUSINESS_HOURS('2026-03-02','2026-03-09',8,16,['2026-03-03'])",
+   "bind": [],
+   "result": "32.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_BUSINESS_DAYS",
+   "href": "/docs/sdbql/functions/date_business_days",
+   "summary": "Counts the working days between two dates, skipping weekends and the holidays you list.",
+   "summary_html": "Counts the working days between two dates, skipping weekends and the holidays you list."
+  },
+  {
+   "name": "HOLIDAYS",
+   "href": "/docs/sdbql/functions/holidays",
+   "summary": "Returns the public holidays of a country in a year, as the dates the business-day functions take.",
+   "summary_html": "Returns the public holidays of a country in a year, as the dates the business-day functions take."
+  }
+ ],
+ "prev": {
+  "name": "DATE_BUSINESS_DAYS",
+  "href": "/docs/sdbql/functions/date_business_days"
+ },
+ "next": {
+  "name": "DATE_COMPARE",
+  "href": "/docs/sdbql/functions/date_compare"
+ }
+}

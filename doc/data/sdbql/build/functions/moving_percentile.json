@@ -1,0 +1,94 @@
+{
+ "name": "MOVING_PERCENTILE",
+ "slug": "moving_percentile",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Computes the trailing percentile from 0 to 100.",
+ "summary_html": "Computes the trailing percentile from 0 to 100.",
+ "signatures": [
+  {
+   "text": "MOVING_PERCENTILE(series, window, percentile)",
+   "html": "<span class=\"sg-fn\">MOVING_PERCENTILE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"series\">series</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"window\">window</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"percentile\">percentile</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "series",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Series for MOVING_PERCENTILE."
+  },
+  {
+   "name": "window",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Window for MOVING_PERCENTILE."
+  },
+  {
+   "name": "percentile",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Percentile for MOVING_PERCENTILE."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Computes the trailing percentile from 0 to 100."
+ },
+ "description_html": "<p>Computes the trailing percentile from 0 to 100. The window is a positive count or a duration such as 7d. Each point includes itself and excludes the left endpoint of a time window. Nulls consume positions and are omitted from linear interpolation. An empty sample gives null. Timestamped objects keep their fields and are ordered by time.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using MOVING_PERCENTILE",
+   "text_html": "",
+   "query": "RETURN MOVING_PERCENTILE([1,4,2,null,5],3,90)",
+   "bind": [],
+   "result": "[1.0, 3.7, 3.6, 3.8, 4.7]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for MOVING_PERCENTILE",
+   "text_html": "",
+   "query": "RETURN MOVING_PERCENTILE([{t:0,v:1},{t:1000,v:5}],'1s',50)",
+   "bind": [],
+   "result": "[{\"t\": 0, \"v\": 1.0}, {\"t\": 1000, \"v\": 5.0}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MOVING_AVG",
+   "href": "/docs/sdbql/functions/moving_avg",
+   "summary": "Returns, for each point of a series, the average of the values in the window that ends at it.",
+   "summary_html": "Returns, for each point of a series, the average of the values in the window that ends at it."
+  },
+  {
+   "name": "PERCENTILE",
+   "href": "/docs/sdbql/functions/percentile",
+   "summary": "Returns the value that p percent of the numbers of an array or of a group do not exceed.",
+   "summary_html": "Returns the value that <code>p</code> percent of the numbers of an array or of a group do not exceed."
+  }
+ ],
+ "prev": {
+  "name": "MOVING_MEDIAN",
+  "href": "/docs/sdbql/functions/moving_median"
+ },
+ "next": {
+  "name": "PCT_CHANGE",
+  "href": "/docs/sdbql/functions/pct_change"
+ }
+}

@@ -171,8 +171,8 @@
   }
  ],
  "prev": {
-  "name": "DATE_BUSINESS_DAYS",
-  "href": "/docs/sdbql/functions/date_business_days"
+  "name": "DATE_BUSINESS_HOURS",
+  "href": "/docs/sdbql/functions/date_business_hours"
  },
  "next": {
   "name": "DATE_DAY",

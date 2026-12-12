@@ -155,7 +155,7 @@
   "href": "/docs/sdbql/functions/date_second"
  },
  "next": {
-  "name": "DATE_SUBTRACT",
-  "href": "/docs/sdbql/functions/date_subtract"
+  "name": "DATE_STREAK",
+  "href": "/docs/sdbql/functions/date_streak"
  }
 }

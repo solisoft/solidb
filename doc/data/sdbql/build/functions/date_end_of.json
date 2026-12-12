@@ -140,7 +140,7 @@
   "href": "/docs/sdbql/functions/date_diff"
  },
  "next": {
-  "name": "DATE_FORMAT",
-  "href": "/docs/sdbql/functions/date_format"
+  "name": "DATE_FISCAL_QUARTER",
+  "href": "/docs/sdbql/functions/date_fiscal_quarter"
  }
 }

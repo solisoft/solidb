@@ -113,8 +113,8 @@
   }
  ],
  "prev": {
-  "name": "MOVING_AVG",
-  "href": "/docs/sdbql/functions/moving_avg"
+  "name": "MOVING_PERCENTILE",
+  "href": "/docs/sdbql/functions/moving_percentile"
  },
  "next": {
   "name": "RATE",

@@ -162,8 +162,8 @@
   }
  ],
  "prev": {
-  "name": "DATE_SERIES",
-  "href": "/docs/sdbql/functions/date_series"
+  "name": "DATE_STREAK",
+  "href": "/docs/sdbql/functions/date_streak"
  },
  "next": {
   "name": "DATE_TIMESTAMP",

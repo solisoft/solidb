@@ -16,6 +16,7 @@ use crate::error::{DbError, DbResult};
 use serde_json::{json, Value};
 
 mod more;
+mod rolling;
 
 pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
     match name {
@@ -24,6 +25,9 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
         "FILL" => Ok(Some(fill(args)?)),
         "RESAMPLE" => Ok(Some(resample(args)?)),
         "MOVING_AVG" => Ok(Some(moving_avg(args)?)),
+        "MOVING_MEDIAN" | "MOVING_PERCENTILE" | "ANOMALY_SCORE" => {
+            rolling::evaluate(name, args).map(Some)
+        }
         "EMA" => Ok(Some(ema(args)?)),
         "PCT_CHANGE" => Ok(Some(pct_change(args)?)),
         "CUMULATIVE_SUM" => Ok(Some(cumulative_sum(args)?)),

@@ -1,0 +1,94 @@
+{
+ "name": "DATE_FISCAL_YEAR",
+ "slug": "date_fiscal_year",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Returns the starting calendar year of the fiscal year.",
+ "summary_html": "Returns the starting calendar year of the fiscal year.",
+ "signatures": [
+  {
+   "text": "DATE_FISCAL_YEAR(date, first_month?, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_FISCAL_YEAR</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"date\">date</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"first_month\">first_month</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "date",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Date for DATE_FISCAL_YEAR."
+  },
+  {
+   "name": "first_month",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "First month for DATE_FISCAL_YEAR."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "Timezone for DATE_FISCAL_YEAR."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "Returns the starting calendar year of the fiscal year."
+ },
+ "description_html": "<p>Returns the starting calendar year of the fiscal year. The first month runs from 1 to 12 and defaults to January. Calendar dates follow the supplied timezone, UTC by default.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using DATE_FISCAL_YEAR",
+   "text_html": "",
+   "query": "RETURN DATE_FISCAL_YEAR('2026-03-31',4)",
+   "bind": [],
+   "result": "2025",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for DATE_FISCAL_YEAR",
+   "text_html": "",
+   "query": "RETURN DATE_FISCAL_YEAR('2026-04-01',4)",
+   "bind": [],
+   "result": "2026",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_YEAR",
+   "href": "/docs/sdbql/functions/date_year",
+   "summary": "Returns the year of a date as a number.",
+   "summary_html": "Returns the year of a date as a number."
+  },
+  {
+   "name": "DATE_QUARTER",
+   "href": "/docs/sdbql/functions/date_quarter",
+   "summary": "Returns the quarter of the year of a date, from 1 to 4.",
+   "summary_html": "Returns the quarter of the year of a date, from 1 to 4."
+  }
+ ],
+ "prev": {
+  "name": "DATE_FISCAL_QUARTER",
+  "href": "/docs/sdbql/functions/date_fiscal_quarter"
+ },
+ "next": {
+  "name": "DATE_FORMAT",
+  "href": "/docs/sdbql/functions/date_format"
+ }
+}

@@ -1,0 +1,87 @@
+{
+ "name": "DATE_GAPS",
+ "slug": "date_gaps",
+ "category": "date",
+ "category_title": "Date and time",
+ "forms": [
+  "function"
+ ],
+ "since": "3.8.0",
+ "summary": "Lists missing calendar dates between the earliest and latest inputs.",
+ "summary_html": "Lists missing calendar dates between the earliest and latest inputs.",
+ "signatures": [
+  {
+   "text": "DATE_GAPS(dates, timezone?)",
+   "html": "<span class=\"sg-fn\">DATE_GAPS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"dates\">dates</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"timezone\">timezone</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "dates",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Dates for DATE_GAPS."
+  },
+  {
+   "name": "timezone",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "Timezone for DATE_GAPS."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Lists missing calendar dates between the earliest and latest inputs."
+ },
+ "description_html": "<p>Lists missing calendar dates between the earliest and latest inputs. At most 100,000 missing dates may be returned. Input order, repeated days and null members are ignored. Dates use the supplied timezone or UTC.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using DATE_GAPS",
+   "text_html": "",
+   "query": "RETURN DATE_GAPS(['2026-03-02','2026-03-01','2026-03-04'])",
+   "bind": [],
+   "result": "[\"2026-03-03\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for DATE_GAPS",
+   "text_html": "",
+   "query": "RETURN DATE_GAPS([])",
+   "bind": [],
+   "result": "[]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DATE_SERIES",
+   "href": "/docs/sdbql/functions/date_series",
+   "summary": "Returns every date from a start to an end, one per day, week, month or other unit.",
+   "summary_html": "Returns every date from a start to an end, one per day, week, month or other unit."
+  },
+  {
+   "name": "DATE_DIFF",
+   "href": "/docs/sdbql/functions/date_diff",
+   "summary": "Returns how much time separates two dates, counted in a unit.",
+   "summary_html": "Returns how much time separates two dates, counted in a unit."
+  }
+ ],
+ "prev": {
+  "name": "DATE_FORMAT",
+  "href": "/docs/sdbql/functions/date_format"
+ },
+ "next": {
+  "name": "DATE_HOUR",
+  "href": "/docs/sdbql/functions/date_hour"
+ }
+}
