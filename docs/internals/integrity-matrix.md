@@ -55,3 +55,10 @@ the evidence until exercised.
   crash, corruption and isolation checks. JavaScript, Python, Ruby and Go
   conformance passed. Admin passed 26 files at 93.4% coverage and documentation
   passed five at 93.3%. No new discrepancy in this pass.
+- Clean pass 2. Seeds 23, 24 and 25 exercised five, two and three shards.
+  The same oracle passed 216 rankings, 360 mutations and 36 scans. A separate
+  four-shard dump with seven tenant values preserved the custom routing key,
+  all 70 keys, nested data, Unicode strings and creation timestamps. A second
+  set of 91 SQL comparisons included negative numbers, zeroes and repeated
+  nulls. Seed 121203 passed the fault harness. JavaScript, Go and Python client
+  suites and the rendered Compose configuration passed. No new discrepancy.
