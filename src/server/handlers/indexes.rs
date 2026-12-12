@@ -623,6 +623,10 @@ pub struct VectorSearchRequest {
     /// Optional ef_search parameter for HNSW (higher = better recall, slower)
     #[serde(default)]
     pub ef_search: Option<usize>,
+    #[serde(default)]
+    pub filter: serde_json::Map<String, Value>,
+    #[serde(default)]
+    pub overfetch: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -767,6 +771,50 @@ pub async fn vector_search(
             None => req.vector.clone(),
         },
     };
+    let sharded = collection
+        .get_shard_config()
+        .is_some_and(|c| c.num_shards > 0);
+    if sharded || !req.filter.is_empty() {
+        let overfetch = req.overfetch.unwrap_or(4).clamp(1, 100);
+        let rows = if sharded {
+            state
+                .shard_coordinator
+                .as_ref()
+                .ok_or_else(|| DbError::Unavailable("Missing vector shard coordinator".into()))?
+                .search_vectors(
+                    &db_name,
+                    &coll_name,
+                    &index_name,
+                    &vector,
+                    req.limit,
+                    overfetch,
+                    req.ef_search,
+                    &req.filter,
+                )
+                .await?
+        } else {
+            collection.vector_search_filtered(
+                &index_name,
+                &vector,
+                req.limit,
+                overfetch,
+                req.ef_search,
+                &req.filter,
+            )?
+        };
+        let results: Vec<_> = rows
+            .into_iter()
+            .map(|(doc, score)| VectorSearchResult {
+                doc_key: doc["_key"].as_str().unwrap_or_default().to_owned(),
+                score,
+                document: Some(doc),
+            })
+            .collect();
+        return Ok(Json(VectorSearchResponse {
+            count: results.len(),
+            results,
+        }));
+    }
     let results = collection.vector_search(&index_name, &vector, req.limit, req.ef_search)?;
 
     // Fetch documents for each result

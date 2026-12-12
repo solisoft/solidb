@@ -1183,8 +1183,40 @@ impl<'a> QueryExecutor<'a> {
 
                 let collection = self.get_collection(collection_name)?;
                 let gate = self.row_policy_gate(collection_name);
-                let results: Vec<Value> = collection
-                    .vector_search_filtered(index_name, &query_vector, k, overfetch, ef, &filter)?
+                let candidates = if collection
+                    .get_shard_config()
+                    .is_some_and(|c| c.num_shards > 0)
+                {
+                    let coord = self.shard_coordinator.clone().ok_or_else(|| {
+                        DbError::Unavailable("Missing vector shard coordinator".into())
+                    })?;
+                    let db = self.database.clone().unwrap_or_else(|| "_system".into());
+                    let (name, index) = (collection_name.to_owned(), index_name.to_owned());
+                    self.on_shards("vector search", async move {
+                        coord
+                            .search_vectors(
+                                &db,
+                                &name,
+                                &index,
+                                &query_vector,
+                                k,
+                                overfetch,
+                                ef,
+                                &filter,
+                            )
+                            .await
+                    })?
+                } else {
+                    collection.vector_search_filtered(
+                        index_name,
+                        &query_vector,
+                        k,
+                        overfetch,
+                        ef,
+                        &filter,
+                    )?
+                };
+                let results: Vec<Value> = candidates
                     .into_iter()
                     .filter(|(doc, _)| {
                         gate.as_ref()

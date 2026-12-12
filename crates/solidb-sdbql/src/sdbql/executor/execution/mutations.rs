@@ -297,7 +297,7 @@ impl<'a> QueryExecutor<'a> {
     }
 
     /// Run a coordinator call from the synchronous executor thread.
-    fn on_shards<T: Send + 'static>(
+    pub(crate) fn on_shards<T: Send + 'static>(
         &self,
         op: &str,
         fut: impl std::future::Future<Output = Result<T, DbError>> + Send + 'static,

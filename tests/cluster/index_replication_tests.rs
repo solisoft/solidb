@@ -413,3 +413,63 @@ fn operation_wire_discriminants_are_stable() {
         );
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn vector_queries_merge_remote_and_local_primaries() {
+    use crate::mini_cluster::{config, shard, start};
+    use solidb::storage::VectorIndexConfig;
+    let nodes = start(2).await;
+    let cfg = config(2, 1, "_key");
+    let table = shard(&nodes, "d", "pets", &cfg, None).await;
+    for node in &nodes {
+        for name in ["pets", "pets_s0", "pets_s1"] {
+            if let Ok(coll) = node.db("d").get_collection(name) {
+                coll.create_vector_index(VectorIndexConfig::new("vec".into(), "emb".into(), 2))
+                    .unwrap();
+            }
+        }
+    }
+    for node in &nodes {
+        let key = crate::mini_cluster::key_with_primary(&table, &node.id, "p");
+        node.coord
+            .insert(
+                "d",
+                "pets",
+                &cfg,
+                serde_json::json!({"_key":key,"emb":[1,0],"home":node.id}),
+            )
+            .await
+            .unwrap();
+    }
+    let coord = &nodes[0].coord;
+    let rows = coord
+        .search_vectors(
+            "d",
+            "pets",
+            "vec",
+            &[1., 0.],
+            2,
+            4,
+            None,
+            &serde_json::Map::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    let filter = serde_json::json!({"home":"n1"});
+    let rows = coord
+        .search_vectors(
+            "d",
+            "pets",
+            "vec",
+            &[1., 0.],
+            2,
+            4,
+            None,
+            filter.as_object().unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].0["home"], "n1");
+}

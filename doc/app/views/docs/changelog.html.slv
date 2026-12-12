@@ -20,6 +20,7 @@
       Background index creation is optional and requires a database and a budget.</p>
     <h3 id="data-integrity-and-operations" class="mt-8 mb-3 scroll-mt-24">Data integrity and operations</h3>
     <ul>
+      <li><strong>Vector search across shards.</strong> VECTOR_SEARCH and the HTTP search endpoint query each primary, merge scores using the index metric and return the global top k candidates. A missing primary fails the search. Upgrade all peers before using filters.</li>
       <li><strong>Explicit document keys.</strong> When the shard key is another field, nodes route competing inserts for the same _key to one primary for arbitration. A duplicate returns HTTP 409. An unavailable shard prevents confirmation of absence. Audit old duplicates separately before deleting records.</li>
       <li><strong>JavaScript connection failures.</strong> A refused connection now rejects connect and beginTransaction with ConnectionError. A retry opens a fresh pool. After a lost connection, close the client before starting a new transaction and check the outcome of any pending commit.</li>
       <li><strong>Validation on physical shards.</strong> Document writes check the JSON schema and field rules of the logical collection. A strict schema rejects missing required fields with HTTP 400. Updating or removing a rule affects subsequent writes on that node.</li>

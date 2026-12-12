@@ -47,6 +47,8 @@ impl<'a> BatchSender for CoordinatorBatchSender<'a> {
 mod authority;
 #[cfg(test)]
 mod single_node_tests;
+mod vector;
+
 /// Coordinator for managing shard assignments
 pub struct ShardCoordinator {
     // A user key does not determine the target when routing by another
