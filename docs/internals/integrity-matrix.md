@@ -39,3 +39,13 @@ the evidence until exercised.
   primary loss and process termination during resharding and rebalancing.
   The initial 27 Rust targets ran during editing. Recheck the committed tree
   before using any count as the result for this revision.
+- Follow-up through `3999c2f1`. Seed 121201 passed process failures, corruption
+  and isolation. All 91 SQL comparisons with SQLite agreed for nullable integer
+  comparisons, grouping, aggregate functions and text LIKE patterns. Numeric
+  coercion for LIKE differs between engines and is outside this comparison.
+  A five-key restore had five readable keys. Cross-checking mutation results
+  with scans exposed physical shard IDs in OLD and NEW. The 16 sharded mutation
+  tests and a live replay passed after correction. The previously omitted Python
+  transaction tests exposed a stale assertion and a follow-on failure. All 11
+  Python tests and the Go suite passed after correction. PHP needs CI.
+  Restart the clean-pass count.
