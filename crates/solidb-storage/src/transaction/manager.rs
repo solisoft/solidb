@@ -200,7 +200,7 @@ impl TransactionManager {
         Ok((
             std::mem::take(&mut tx.operations),
             requires_sync,
-            tx.reads.clone(),
+            tx.reads.clone().or_else(|| tx.write_targets.clone()),
         ))
     }
 

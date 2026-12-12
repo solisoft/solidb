@@ -262,6 +262,9 @@ pub struct Transaction {
     /// What its queries read, at the levels that track it.
     #[serde(skip)]
     pub reads: Option<ReadSet>,
+    /// Write-only identity checks for levels that do not track query reads.
+    #[serde(skip)]
+    pub(crate) write_targets: Option<ReadSet>,
 }
 
 impl Transaction {
@@ -280,7 +283,22 @@ impl Transaction {
             created_at: Utc::now(),
             validation_errors: Vec::new(),
             reads: isolation_level.tracks_reads().then(ReadSet::default),
+            write_targets: None,
         }
+    }
+
+    /// Remember the first keyspace behind the name, even for a blind insert.
+    /// Do not expose a tracker to queries at Read Committed.
+    pub(crate) fn pin_write_target(&mut self, collection: &crate::storage::Collection) {
+        let targets = match &self.reads {
+            Some(reads) => reads,
+            None => self.write_targets.get_or_insert_with(ReadSet::default),
+        };
+        targets
+            .0
+            .lock()
+            .entry(collection.name.clone())
+            .or_insert_with(|| collection.ks.new_tracker());
     }
 
     /// Add an operation to the transaction

@@ -186,6 +186,7 @@ impl Collection {
         self.validate_written(&doc.to_value())?;
         self.check_unique_constraints(&key, &doc.to_value())?;
 
+        tx.pin_write_target(self);
         tx.add_operation(Operation::Insert {
             database: db_name,
             collection: coll_name,
@@ -294,6 +295,7 @@ impl Collection {
             self.validate_edge_document(&new_data)?;
         }
 
+        tx.pin_write_target(self);
         tx.add_operation(Operation::Update {
             database: db_name,
             collection: coll_name,
@@ -369,6 +371,7 @@ impl Collection {
         let doc = self.tx_base_document(tx, &db_name, &coll_name, key)?;
         let old_data = doc.to_value();
 
+        tx.pin_write_target(self);
         tx.add_operation(Operation::Delete {
             database: db_name,
             collection: coll_name,
@@ -829,7 +832,13 @@ impl Collection {
         if let Some(conflict) = tracker.conflict() {
             return Err(DbError::TransactionConflict(conflict));
         }
-        if tracker.is_ranged() && (tracker.state().is_dead() || tracker.generation_moved()) {
+        if tracker.state().is_dead() || !Arc::ptr_eq(tracker.state(), self.ks.state()) {
+            return Err(DbError::TransactionConflict(format!(
+                "Collection '{}' was dropped or replaced during the transaction",
+                self.name
+            )));
+        }
+        if tracker.is_ranged() && tracker.generation_moved() {
             return Err(DbError::TransactionConflict(format!(
                 "Read conflict: collection '{}' was written since this transaction read \
                  it other than by document key; roll back and retry",

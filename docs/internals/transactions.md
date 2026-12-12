@@ -84,3 +84,7 @@ Rules that keep it sound:
 
 See also `SOLIDB_TX_LOCK_WAIT_MS`, `SOLIDB_TX_GROUP_COMMIT`, and
 `SOLIDB_IO_POLL_INTERVAL` in `docs/internals/storage-engines.md`.
+
+## Transactions and recreated collections
+
+A staged document mutation pins the original keyspace in a ReadSet. Lower isolation levels keep these identities separate from their query reads. Both direct and grouped commit compare the pinned state with the resolved collection before publishing the batch. This relies on the distinct keyspace IDs of the shared layout.

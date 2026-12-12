@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Transactions and recreated collections.** A pending write cannot follow a collection name into a replacement. If a collection is dropped and recreated before commit, the transaction fails with HTTP 409. Verify the new collection before retrying.
 - **Routing and rollback.** SQL uses the shard coordinator. SQL and document reads honor X-Transaction-ID, including pending writes. Malformed transaction headers return HTTP 400. Cached and transactional cursors honor batchSize.
 - **Collection properties.** Shard expansion rejects names already in use. Invalid replication settings leave versioning and auto-index preferences unchanged. Schema updates take effect on writes. Materialized views reject incompatible properties.
 - **Cluster synchronization.** Named graphs and search views replicate on creation and removal. Explicit auto-index preferences survive initial creation and full sync. Upgrade every peer before full sync.

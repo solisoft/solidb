@@ -255,3 +255,51 @@ async fn a_grouped_commit_that_conflicts_writes_nothing() {
     engine.commit_transaction_grouped(next).await.unwrap();
     assert_eq!(b.get("b1").unwrap().data["v"], json!("grouped"));
 }
+
+#[tokio::test]
+async fn a_staged_insert_cannot_follow_a_reused_collection_name() {
+    for level in [
+        IsolationLevel::ReadUncommitted,
+        IsolationLevel::ReadCommitted,
+        IsolationLevel::RepeatableRead,
+        IsolationLevel::Serializable,
+    ] {
+        for grouped in [false, true] {
+            let (engine, _tmp) = setup();
+            let db = engine.get_database("app").unwrap();
+            let manager = engine.transaction_manager().unwrap();
+            let id = manager.begin(level).unwrap();
+            for name in ["a", "b"] {
+                let handle = manager.get(id).unwrap();
+                let mut tx = handle.write().unwrap();
+                db.get_collection(name)
+                    .unwrap()
+                    .insert_tx(
+                        &mut tx,
+                        manager.wal(),
+                        manager.lock_manager(),
+                        json!({"_key":"pending"}),
+                    )
+                    .unwrap();
+            }
+            db.delete_collection("b").unwrap();
+            db.create_collection("b".into(), None).unwrap();
+            let result = if grouped {
+                engine.commit_transaction_grouped(id).await
+            } else {
+                engine.commit_transaction(id)
+            };
+            assert!(
+                matches!(result, Err(DbError::TransactionConflict(_))),
+                "{level:?} grouped={grouped}: {result:?}"
+            );
+            assert!(!manager.is_active(id));
+            for name in ["a", "b"] {
+                assert!(matches!(
+                    db.get_collection(name).unwrap().get("pending"),
+                    Err(DbError::DocumentNotFound(_))
+                ));
+            }
+        }
+    }
+}
