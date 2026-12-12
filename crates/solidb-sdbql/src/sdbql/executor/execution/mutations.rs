@@ -309,6 +309,12 @@ impl<'a> QueryExecutor<'a> {
         super::clauses::recv_sharded(rx, op)
     }
 
+    // OLD, NEW and documents read again after a conflict must agree with FOR.
+    fn logical_shard_document(t: &ShardedTarget, mut doc: Value) -> Value {
+        Self::logical_ids(&t.collection, &t.database, std::slice::from_mut(&mut doc));
+        doc
+    }
+
     fn shard_get(&self, t: &ShardedTarget, key: &str) -> DbResult<Value> {
         let (coord, db, coll, key) = (
             t.coord.clone(),
@@ -317,6 +323,7 @@ impl<'a> QueryExecutor<'a> {
             key.to_string(),
         );
         self.on_shards("get", async move { coord.get(&db, &coll, &key).await })
+            .map(|doc| Self::logical_shard_document(t, doc))
     }
 
     fn shard_replace(&self, t: &ShardedTarget, key: &str, body: Value) -> DbResult<Value> {
@@ -330,6 +337,7 @@ impl<'a> QueryExecutor<'a> {
         self.on_shards("replace", async move {
             coord.replace(&db, &coll, &config, &key, body).await
         })
+        .map(|doc| Self::logical_shard_document(t, doc))
     }
 
     fn shard_update(&self, t: &ShardedTarget, key: &str, patch: Value) -> DbResult<Value> {
@@ -343,6 +351,7 @@ impl<'a> QueryExecutor<'a> {
         self.on_shards("update", async move {
             coord.update(&db, &coll, &config, &key, patch).await
         })
+        .map(|doc| Self::logical_shard_document(t, doc))
     }
 
     /// [`Self::shard_update`] carrying the revision the changes were
@@ -366,6 +375,7 @@ impl<'a> QueryExecutor<'a> {
                 .update_guarded(&db, &coll, &config, &key, patch, expected_rev.as_deref())
                 .await
         })
+        .map(|doc| doc.map(|v| Self::logical_shard_document(t, v)))
     }
 
     /// The current version of a sharded document, or `None` when it is gone.
@@ -387,6 +397,7 @@ impl<'a> QueryExecutor<'a> {
         self.on_shards("insert", async move {
             coord.insert(&db, &coll, &config, document).await
         })
+        .map(|doc| Self::logical_shard_document(t, doc))
     }
 
     /// [`Self::write_update_row`] on a sharded collection. The pre-image (for

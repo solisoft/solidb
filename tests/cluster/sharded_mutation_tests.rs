@@ -672,3 +672,18 @@ async fn a_transaction_reads_a_sharded_collection_from_its_shards() {
         f.engine.rollback_transaction(tx).unwrap();
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn old_and_new_have_the_same_logical_id_as_scans() {
+    let f = fixture().await;
+    for q in [
+        r#"INSERT {_key:"a"} INTO c RETURN NEW._id"#,
+        r#"FOR d IN c RETURN d._id"#,
+        r#"UPDATE "a" WITH {n:1} IN c RETURN NEW._id"#,
+        r#"REPLACE "a" WITH {n:2} IN c RETURN OLD._id"#,
+        r#"INSERT {_key:"a"} INTO c OPTIONS {overwriteMode:"replace"} RETURN NEW._id"#,
+        r#"REMOVE "a" IN c RETURN OLD._id"#,
+    ] {
+        assert_eq!(run(&f, q).await.unwrap(), vec![json!("c/a")], "{q}");
+    }
+}

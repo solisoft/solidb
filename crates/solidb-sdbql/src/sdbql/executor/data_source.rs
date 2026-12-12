@@ -1015,7 +1015,7 @@ impl<'a> QueryExecutor<'a> {
 
     /// A shard stores its documents under the physical name (`c_s1/key`);
     /// callers know the collection as `c`.
-    fn logical_ids(collection_name: &str, db_name: &str, all_docs: &mut [Value]) {
+    pub(super) fn logical_ids(collection_name: &str, db_name: &str, all_docs: &mut [Value]) {
         let physical_prefix = format!("{}_s", collection_name);
         for doc in all_docs.iter_mut() {
             let Some(id) = doc.get("_id").and_then(|v| v.as_str()) else {

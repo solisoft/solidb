@@ -40,6 +40,7 @@
             <p class="mb-4"><strong>Truncating distributed data.</strong> Truncate checks assigned primaries and replicas and counts each primary once. An unreachable owner or failed deletion returns an error. A partial failure can leave some shards empty. Pause writes, check all owners and retry.</p>
             <p class="mb-4"><strong>Compose cluster startup.</strong> The three-node manifest now passes each option directly to the server. Recreate containers using the updated manifest to apply the peer list. Verify the existing data volumes and node identities first.</p>
             <p class="mb-4"><strong>Sharded SDBQL INSERT.</strong> A batch with rejected rows returns an execution error with the inserted and failed counts. Check the rows already stored before retrying. The batch does not roll back successful shards.</p>
+            <p class="mb-4"><strong>Logical IDs in SDBQL mutations.</strong> On a sharded collection, OLD and NEW now use the same collection/key identifier as a FOR scan, including after a retry. The physical shard name stays internal to the write.</p>
             <p class="text-gray-300 mb-8 leading-relaxed">
               SoliDB uses consistent hashing to partition data across a fixed number of "virtual shards" (default 256). These shards are then assigned to physical nodes in the cluster.
             </p>
