@@ -352,10 +352,25 @@ const CURSOR_BATCH_SIZE: usize = 10_000;
 /// the ordinary collection list but must be dumped through the /columnar API.
 const COLUMNAR_CF_PREFIX: &str = "_columnar_";
 
-async fn get_json_or_warn(client: &reqwest::Client, url: &str, what: &str) -> Option<Value> {
+async fn get_indexes_or_warn(
+    client: &reqwest::Client,
+    url: &str,
+    what: &str,
+) -> Option<Vec<Value>> {
     match client.get(url).send().await {
         Ok(resp) if resp.status().is_success() => match resp.json::<Value>().await {
-            Ok(body) => Some(body),
+            Ok(mut body) => match body.get_mut("indexes").map(Value::take).unwrap_or_default() {
+                Value::Array(items) if items.iter().all(Value::is_object) => Some(items),
+                _ => {
+                    eprintln!(
+                        "  {} invalid index list for {}",
+                        "Warning:".yellow().bold(),
+                        what
+                    );
+                    note_warning();
+                    None
+                }
+            },
             Err(e) => {
                 eprintln!(
                     "  {} failed to parse {} response: {}",
@@ -706,27 +721,25 @@ async fn dump_columnar_collection(
         path_seg(collection)
     );
     let mut listed: HashSet<String> = HashSet::new();
-    if let Some(body) = get_json_or_warn(
+    if let Some(arr) = get_indexes_or_warn(
         client,
         &indexes_url,
         &format!("list columnar indexes for '{}'", collection),
     )
     .await
     {
-        if let Some(arr) = body["indexes"].as_array() {
-            for idx in arr {
-                if let Some(col) = idx.get("column").and_then(|v| v.as_str()) {
-                    listed.insert(col.to_string());
-                }
-                let record = serde_json::json!({
-                    "_type": "columnar_index",
-                    "_database": database,
-                    "_collection": collection,
-                    "column": idx.get("column").cloned().unwrap_or(Value::Null),
-                    "index_type": idx.get("index_type").cloned().unwrap_or(Value::Null),
-                });
-                writeln!(output, "{}", serde_json::to_string(&record)?)?;
+        for idx in arr {
+            if let Some(col) = idx.get("column").and_then(|v| v.as_str()) {
+                listed.insert(col.to_string());
             }
+            let record = serde_json::json!({
+                "_type": "columnar_index",
+                "_database": database,
+                "_collection": collection,
+                "column": idx.get("column").cloned().unwrap_or(Value::Null),
+                "index_type": idx.get("index_type").cloned().unwrap_or(Value::Null),
+            });
+            writeln!(output, "{}", serde_json::to_string(&record)?)?;
         }
     }
 
@@ -1167,240 +1180,193 @@ async fn dump_collection_indexes(
     };
     // Regular indexes (hash, persistent, fulltext, bloom, cuckoo)
     let url = format!("{}/_api/database/{}/index/{}", base_url, db, coll);
-    if let Some(body) = get_json_or_warn(
+    if let Some(arr) = get_indexes_or_warn(
         client,
         &url,
         &format!("list indexes for '{}/{}'", database, collection),
     )
     .await
     {
-        if let Some(arr) = body["indexes"].as_array() {
-            for idx in arr {
-                // Server-side IndexType is serialized with PascalCase
-                // ("Persistent", "Hash", ...). Lowercase it for the
-                // create endpoint, which expects strings like
-                // "persistent", "hash", "fulltext".
-                let kind = idx["index_type"]
-                    .as_str()
-                    .map(|s| s.to_lowercase())
-                    .unwrap_or_else(|| "persistent".to_string());
-                let mut record = serde_json::json!({
-                    "_type": record_type,
-                    "_database": database,
-                    "_collection": collection,
-                    "_collectionType": collection_type,
-                    "_index_kind": kind,
-                    "name": idx.get("name").cloned().unwrap_or(Value::Null),
-                    "fields": idx.get("fields").cloned().unwrap_or_else(|| Value::Array(vec![])),
-                    "unique": idx.get("unique").cloned().unwrap_or(Value::Bool(false)),
-                });
-                if let Some(field) = idx.get("field") {
-                    record["field"] = field.clone();
-                }
-                // Fulltext options; absent for other kinds and from older servers.
-                for key in ["min_length", "fold_accents", "sparse"] {
-                    if let Some(v) = idx.get(key).filter(|v| !v.is_null()) {
-                        record[key] = v.clone();
-                    }
-                }
-                writeln!(output, "{}", serde_json::to_string(&record)?)?;
+        for idx in arr {
+            // Server-side IndexType is serialized with PascalCase
+            // ("Persistent", "Hash", ...). Lowercase it for the
+            // create endpoint, which expects strings like
+            // "persistent", "hash", "fulltext".
+            let kind = idx["index_type"]
+                .as_str()
+                .map(|s| s.to_lowercase())
+                .unwrap_or_else(|| "persistent".to_string());
+            let mut record = serde_json::json!({
+                "_type": record_type,
+                "_database": database,
+                "_collection": collection,
+                "_collectionType": collection_type,
+                "_index_kind": kind,
+                "name": idx.get("name").cloned().unwrap_or(Value::Null),
+                "fields": idx.get("fields").cloned().unwrap_or_else(|| Value::Array(vec![])),
+                "unique": idx.get("unique").cloned().unwrap_or(Value::Bool(false)),
+            });
+            if let Some(field) = idx.get("field") {
+                record["field"] = field.clone();
             }
+            // Fulltext options; absent for other kinds and from older servers.
+            for key in ["min_length", "fold_accents", "sparse"] {
+                if let Some(v) = idx.get(key).filter(|v| !v.is_null()) {
+                    record[key] = v.clone();
+                }
+            }
+            writeln!(output, "{}", serde_json::to_string(&record)?)?;
         }
     }
 
     // Geo indexes
     let url = format!("{}/_api/database/{}/geo/{}", base_url, db, coll);
-    if let Some(body) = get_json_or_warn(
+    if let Some(arr) = get_indexes_or_warn(
         client,
         &url,
         &format!("list geo indexes for '{}/{}'", database, collection),
     )
     .await
     {
-        if let Some(arr) = body["indexes"].as_array() {
-            for idx in arr {
-                let record = serde_json::json!({
-                    "_type": record_type,
-                    "_database": database,
-                    "_collection": collection,
-                    "_collectionType": collection_type,
-                    "_index_kind": "geo",
-                    "name": idx.get("name").cloned().unwrap_or(Value::Null),
-                    "field": idx.get("field").cloned().unwrap_or(Value::Null),
-                });
-                writeln!(output, "{}", serde_json::to_string(&record)?)?;
-            }
+        for idx in arr {
+            let record = serde_json::json!({
+                "_type": record_type,
+                "_database": database,
+                "_collection": collection,
+                "_collectionType": collection_type,
+                "_index_kind": "geo",
+                "name": idx.get("name").cloned().unwrap_or(Value::Null),
+                "field": idx.get("field").cloned().unwrap_or(Value::Null),
+            });
+            writeln!(output, "{}", serde_json::to_string(&record)?)?;
         }
     }
 
     // TTL indexes
     let url = format!("{}/_api/database/{}/ttl/{}", base_url, db, coll);
-    if let Some(body) = get_json_or_warn(
+    if let Some(arr) = get_indexes_or_warn(
         client,
         &url,
         &format!("list TTL indexes for '{}/{}'", database, collection),
     )
     .await
     {
-        if let Some(arr) = body["indexes"].as_array() {
-            for idx in arr {
-                let record = serde_json::json!({
-                    "_type": record_type,
-                    "_database": database,
-                    "_collection": collection,
-                    "_collectionType": collection_type,
-                    "_index_kind": "ttl",
-                    "name": idx.get("name").cloned().unwrap_or(Value::Null),
-                    "field": idx.get("field").cloned().unwrap_or(Value::Null),
-                    "expire_after_seconds": idx.get("expire_after_seconds").cloned().unwrap_or(Value::Null),
-                });
-                writeln!(output, "{}", serde_json::to_string(&record)?)?;
-            }
+        for idx in arr {
+            let record = serde_json::json!({
+                "_type": record_type,
+                "_database": database,
+                "_collection": collection,
+                "_collectionType": collection_type,
+                "_index_kind": "ttl",
+                "name": idx.get("name").cloned().unwrap_or(Value::Null),
+                "field": idx.get("field").cloned().unwrap_or(Value::Null),
+                "expire_after_seconds": idx.get("expire_after_seconds").cloned().unwrap_or(Value::Null),
+            });
+            writeln!(output, "{}", serde_json::to_string(&record)?)?;
         }
     }
 
     // Vector indexes
     let url = format!("{}/_api/database/{}/vector/{}", base_url, db, coll);
-    if let Some(body) = get_json_or_warn(
+    if let Some(arr) = get_indexes_or_warn(
         client,
         &url,
         &format!("list vector indexes for '{}/{}'", database, collection),
     )
     .await
     {
-        if let Some(arr) = body["indexes"].as_array() {
-            for idx in arr {
-                // VectorMetric serializes as PascalCase ("Cosine", "Euclidean", "DotProduct")
-                // but the create endpoint expects lowercase ("cosine", "euclidean", "dot")
-                let metric = idx
-                    .get("metric")
-                    .and_then(|v| v.as_str())
-                    .map(|s| match s.to_lowercase().as_str() {
-                        "dotproduct" => "dot".to_string(),
-                        other => other.to_string(),
-                    })
-                    .unwrap_or_else(|| "cosine".to_string());
-                let quantization = idx
-                    .get("quantization")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_lowercase())
-                    .unwrap_or_else(|| "none".to_string());
-                let record = serde_json::json!({
-                    "_type": record_type,
-                    "_database": database,
-                    "_collection": collection,
-                    "_collectionType": collection_type,
-                    "_index_kind": "vector",
-                    "name": idx.get("name").cloned().unwrap_or(Value::Null),
-                    "field": idx.get("field").cloned().unwrap_or(Value::Null),
-                    "dimension": idx.get("dimension").cloned().unwrap_or(Value::Null),
-                    "metric": metric,
-                    "m": idx.get("m").cloned().unwrap_or(Value::Null),
-                    "ef_construction": idx.get("ef_construction").cloned().unwrap_or(Value::Null),
-                    "quantization": quantization,
-                "multivector": idx["multivector"],
-                "embedding_source": idx["embedding_source"],
-                "embedding_provider": idx["embedding_provider"],
-                "embedding_model": idx["embedding_model"],
-                });
-                writeln!(output, "{}", serde_json::to_string(&record)?)?;
-            }
+        for idx in arr {
+            // VectorMetric serializes as PascalCase ("Cosine", "Euclidean", "DotProduct")
+            // but the create endpoint expects lowercase ("cosine", "euclidean", "dot")
+            let metric = idx
+                .get("metric")
+                .and_then(|v| v.as_str())
+                .map(|s| match s.to_lowercase().as_str() {
+                    "dotproduct" => "dot".to_string(),
+                    other => other.to_string(),
+                })
+                .unwrap_or_else(|| "cosine".to_string());
+            let quantization = idx
+                .get("quantization")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_lowercase())
+                .unwrap_or_else(|| "none".to_string());
+            let record = serde_json::json!({
+                "_type": record_type,
+                "_database": database,
+                "_collection": collection,
+                "_collectionType": collection_type,
+                "_index_kind": "vector",
+                "name": idx.get("name").cloned().unwrap_or(Value::Null),
+                "field": idx.get("field").cloned().unwrap_or(Value::Null),
+                "dimension": idx.get("dimension").cloned().unwrap_or(Value::Null),
+                "metric": metric,
+                "m": idx.get("m").cloned().unwrap_or(Value::Null),
+                "ef_construction": idx.get("ef_construction").cloned().unwrap_or(Value::Null),
+                "quantization": quantization,
+            "multivector": idx["multivector"],
+            "embedding_source": idx["embedding_source"],
+            "embedding_provider": idx["embedding_provider"],
+            "embedding_model": idx["embedding_model"],
+            });
+            writeln!(output, "{}", serde_json::to_string(&record)?)?;
         }
     }
 
     if collection_type == "materialized_view" {
         return Ok(());
     }
-    // Foreign keys, after the indexes they stand on. Restore declares them
-    // once every document is in, so the order of collections in the dump
-    // does not matter. A server from before foreign keys answers 404, which
-    // is not worth a warning.
-    let url = format!(
-        "{}/_api/database/{}/collection/{}/foreign-keys",
-        base_url, db, coll
-    );
-    if let Ok(resp) = client.get(&url).send().await {
-        if resp.status().is_success() {
-            if let Ok(body) = resp.json::<Value>().await {
-                for key in body["foreign_keys"].as_array().into_iter().flatten() {
-                    let mut record = key.clone();
-                    record["_type"] = Value::String("foreign_key".to_string());
-                    record["_database"] = Value::String(database.to_string());
-                    record["_collection"] = Value::String(collection.to_string());
-                    writeln!(output, "{}", serde_json::to_string(&record)?)?;
-                }
-            }
+    // Older servers have no route for some of these definitions (404).
+    // An unavailable or malformed response must never look like an empty
+    // set of constraints or a counter that can start again at one.
+    for (endpoint, field, kind) in [
+        ("foreign-keys", "foreign_keys", "foreign_key"),
+        ("counters", "counters", "counter"),
+        ("rules", "rules", "field_rules"),
+        ("schema", "schema", "schema"),
+    ] {
+        let url = format!("{base_url}/_api/database/{db}/collection/{coll}/{endpoint}");
+        let response = client.get(&url).send().await?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            continue;
         }
-    }
-
-    // Counter fields, each with where it stands: restore declares them
-    // once the documents, which hold their numbers, are in, and the count
-    // goes on from there. The node that numbers is not dumped: it is the
-    // target's business. A server from before counters answers 404.
-    let url = format!(
-        "{}/_api/database/{}/collection/{}/counters",
-        base_url, db, coll
-    );
-    if let Ok(resp) = client.get(&url).send().await {
-        if resp.status().is_success() {
-            if let Ok(body) = resp.json::<Value>().await {
-                for counter in body["counters"].as_array().into_iter().flatten() {
-                    let mut record = counter.clone();
-                    if let Some(fields) = record.as_object_mut() {
-                        fields.remove("node");
-                        fields.remove("index");
-                    }
-                    record["_type"] = Value::String("counter".to_string());
-                    record["_database"] = Value::String(database.to_string());
-                    record["_collection"] = Value::String(collection.to_string());
-                    writeln!(output, "{}", serde_json::to_string(&record)?)?;
-                }
+        let mut body = response.error_for_status()?.json::<Value>().await?;
+        let invalid = || format!("Invalid {endpoint} response for '{database}/{collection}'");
+        let value = body.get_mut(field).ok_or_else(invalid)?.take();
+        let mut emit = |mut record: Value| -> Result<(), Box<dyn std::error::Error>> {
+            record["_type"] = Value::from(kind);
+            record["_database"] = Value::from(database);
+            record["_collection"] = Value::from(collection);
+            writeln!(output, "{}", serde_json::to_string(&record)?)?;
+            Ok(())
+        };
+        if field == "schema" {
+            if !value.is_null() {
+                let mode = body["validationMode"].as_str().ok_or_else(invalid)?;
+                emit(serde_json::json!({"schema":value,"validationMode":mode}))?;
             }
+            continue;
         }
-    }
-
-    // What the collection asks of its documents: its field rules and its
-    // JSON schema. Restore declares them once the documents are in, as it
-    // declares a foreign key: a document stored before a rule existed is
-    // not held to it, and would be refused on its way back in. A server
-    // from before field rules answers 404 to the first.
-    let url = format!(
-        "{}/_api/database/{}/collection/{}/rules",
-        base_url, db, coll
-    );
-    if let Ok(resp) = client.get(&url).send().await {
-        if resp.status().is_success() {
-            if let Ok(body) = resp.json::<Value>().await {
-                if body["rules"].as_array().is_some_and(|r| !r.is_empty()) {
-                    let record = serde_json::json!({
-                        "_type": "field_rules",
-                        "_database": database,
-                        "_collection": collection,
-                        "rules": body["rules"],
-                    });
-                    writeln!(output, "{}", serde_json::to_string(&record)?)?;
-                }
-            }
+        let Value::Array(records) = value else {
+            return Err(invalid().into());
+        };
+        if !records.iter().all(Value::is_object) {
+            return Err(invalid().into());
         }
-    }
-    let url = format!(
-        "{}/_api/database/{}/collection/{}/schema",
-        base_url, db, coll
-    );
-    if let Ok(resp) = client.get(&url).send().await {
-        if resp.status().is_success() {
-            if let Ok(body) = resp.json::<Value>().await {
-                if !body["schema"].is_null() {
-                    let record = serde_json::json!({
-                        "_type": "schema",
-                        "_database": database,
-                        "_collection": collection,
-                        "schema": body["schema"],
-                        "validationMode": body["validationMode"],
-                    });
-                    writeln!(output, "{}", serde_json::to_string(&record)?)?;
-                }
+        if field == "rules" {
+            if !records.is_empty() {
+                emit(serde_json::json!({"rules":records}))?;
             }
+            continue;
+        }
+        for mut record in records {
+            if field == "counters" {
+                // Allocation belongs to the destination node.
+                let fields = record.as_object_mut().ok_or_else(invalid)?;
+                fields.remove("node");
+                fields.remove("index");
+            }
+            emit(record)?;
         }
     }
 

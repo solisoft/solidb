@@ -20,6 +20,7 @@
       Background index creation is optional and requires a database and a budget.</p>
     <h3 id="data-integrity-and-operations" class="mt-8 mb-3 scroll-mt-24">Data integrity and operations</h3>
     <ul>
+      <li><strong>Collection definitions in backups.</strong> solidb-dump exits with an error if it cannot read collection constraints or counters, or receives an invalid index list. HTTP 404 on optional definition endpoints remains compatible with older servers.</li>
       <li><strong>Safe dump replacement.</strong> With -o, solidb-dump replaces a regular file only after the export passes its checks and the temporary file is flushed and synced. Symlinks and special files are rejected. Standard output still streams and can be partial.</li>
       <li><strong>Enabling sharding.</strong> Set numShards before loading documents. Enabling sharding on a populated collection returns HTTP 409. To migrate, pause writes, copy into a new sharded collection and verify the copy before switching clients.</li>
       <li><strong>Transactional document reads.</strong> Repeatable Read and Serializable check document GETs at commit, including missing keys. If a concurrent write changes a value you read or creates a missing key, commit returns HTTP 409 and applies none of your writes.</li>

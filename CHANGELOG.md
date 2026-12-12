@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Collection definitions in backups.** solidb-dump exits with an error if it cannot read collection constraints or counters, or receives an invalid index list. HTTP 404 on optional definition endpoints remains compatible with older servers.
 - **Safe dump replacement.** With -o, solidb-dump replaces a regular file only after the export passes its checks and the temporary file is flushed and synced. Symlinks and special files are rejected. Standard output still streams and can be partial.
 - **Enabling sharding.** Set numShards before loading documents. Enabling sharding on a populated collection returns HTTP 409. To migrate, pause writes, copy into a new sharded collection and verify the copy before switching clients.
 - **Transactional document reads.** Repeatable Read and Serializable check document GETs at commit, including missing keys. If a concurrent write changes a value you read or creates a missing key, commit returns HTTP 409 and applies none of your writes.

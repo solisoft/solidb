@@ -377,3 +377,7 @@ started; `solidb_column_families` on `/metrics` shows them draining.
 ## Safe dump replacement
 
 Use `solidb-dump -o latest.jsonl` to preserve the last successful file on export errors. The directory must be writable and have room for both files until the rename. The new file has its own permissions. Do not redirect stdout over your only backup. Shell redirection can truncate it before the tool starts.
+
+## Collection definitions in backups
+
+A schema, field rule, foreign key or counter request that fails during export can leave a restored collection without validation or allocation state. Treat a nonzero exit as a failed backup even if stdout contains records. Optional definition routes returning HTTP 404 are treated as unsupported. Avoid dropping collections during a dump.

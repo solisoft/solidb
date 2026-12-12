@@ -459,3 +459,29 @@ fn failed_dumps_preserve_the_last_complete_file() {
     assert!(out.status.success(), "{:?}", text(&out));
     assert!(std::fs::read_to_string(target).unwrap().contains("docs"));
 }
+
+#[test]
+fn unavailable_collection_definitions_cannot_produce_a_successful_dump() {
+    for (route, reply) in [
+        (
+            "GET /_api/database/m/index/docs",
+            j(json!({"indexes":null})),
+        ),
+        ("GET /_api/database/m/collection/docs/schema", status(503)),
+        (
+            "GET /_api/database/m/collection/docs/foreign-keys",
+            Resp::Hangup,
+        ),
+        (
+            "GET /_api/database/m/collection/docs/rules",
+            j(json!({"rules":{}})),
+        ),
+        (
+            "GET /_api/database/m/collection/docs/counters",
+            j(json!({"counters":[null]})),
+        ),
+    ] {
+        let out = dump(&world(vec![(route, reply)]), &["-d", "m"]);
+        assert!(!out.status.success(), "{route}: {:?}", text(&out));
+    }
+}

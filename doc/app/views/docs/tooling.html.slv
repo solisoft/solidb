@@ -591,6 +591,7 @@ end
             </div>
 
             <p><strong>Safe dump replacement.</strong> With -o, solidb-dump replaces a regular file only after the export passes its checks and the temporary file is flushed and synced. Symlinks and special files are rejected. Standard output still streams and can be partial.</p>
+            <p><strong>Collection definitions in backups.</strong> solidb-dump exits with an error if it cannot read collection constraints or counters, or receives an invalid index list. HTTP 404 on optional definition endpoints remains compatible with older servers.</p>
             <p class="mb-6">A database dump includes multivector and embedding settings and the indexes on materialized views. Restore builds those indexes after recreating the views. A logical dump captures current columnar rows only. Use a physical backup to preserve columnar tags, branches and historical snapshots.</p>
             <h3 class="text-lg font-bold text-white mb-4">Options</h3>
             <div class="overflow-x-auto mb-8 rounded-lg border border-white/5">
