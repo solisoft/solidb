@@ -163,9 +163,9 @@ impl<'a> QueryExecutor<'a> {
             ),
             _ => None,
         };
-        if let Some(keys) = keys {
+        if let Some((keys, snapshot)) = keys {
             for chunk in keys.chunks(512) {
-                for doc in collection.get_many(chunk) {
+                for doc in collection.get_many_at(&snapshot, chunk)? {
                     visit(doc.into_value())?;
                 }
             }
@@ -1456,51 +1456,41 @@ impl QueryExecutor<'_> {
         let mut keys = Vec::new();
         let mut seen: usize = 0;
         let mut budget = Ok(());
-        let walked = collection.db.for_each_ks(&cf, &lo, &hi, 0, None, |_, v| {
-            if seen.is_multiple_of(4096) {
-                budget = self.check_budget(keys.len());
-                if budget.is_err() {
-                    return false;
+        let Some(snapshot) = collection.scan_snapshot() else {
+            return Ok(None);
+        };
+        let walked = collection
+            .db
+            .for_each_ks(&cf, &lo, &hi, 0, Some(&snapshot), |_, v| {
+                if seen.is_multiple_of(4096) {
+                    budget = self.check_budget(keys.len());
+                    if budget.is_err() {
+                        return false;
+                    }
                 }
-            }
-            if seen >= offset && seen < end {
-                keys.push(v.to_vec());
-            }
-            seen += 1;
-            total_key.is_some() || seen < end
-        });
+                if seen >= offset && seen < end {
+                    keys.push(std::str::from_utf8(v).map(str::to_owned));
+                }
+                seen += 1;
+                total_key.is_some() || seen < end
+            });
         budget?;
         self.check_budget(keys.len())?;
-        if walked.is_err() {
-            return Ok(None);
-        }
+        walked?;
         let mut ctx = bindings.clone();
         if let Some(key) = total_key {
             ctx.insert(key, Value::from(seen));
         }
+        let keys = keys
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| DbError::InternalError("Invalid document key in ordered index".into()))?;
         let mut docs = Vec::with_capacity(keys.len());
         for batch in keys.chunks(512) {
             self.check_budget(keys.len())?;
-            let Some(ids) = batch
-                .iter()
-                .map(|k| std::str::from_utf8(k).ok().map(Collection::doc_key))
-                .collect::<Option<Vec<_>>>()
-            else {
-                return Ok(None);
-            };
-            for hit in collection
-                .db
-                .multi_get_ks(&cf, ids.iter().map(Vec::as_slice))
-            {
-                let Ok(Some(bytes)) = hit else {
-                    return Ok(None);
-                };
-                let Ok(doc) = crate::storage::serializer::deserialize_doc(&bytes) else {
-                    return Ok(None);
-                };
-                docs.push(doc);
-            }
+            docs.extend(collection.get_many_at(&snapshot, batch)?);
         }
+        drop(snapshot);
         let mut results = Vec::with_capacity(docs.len());
         for doc in docs {
             ctx.insert(source.variable.clone(), doc.into_value());

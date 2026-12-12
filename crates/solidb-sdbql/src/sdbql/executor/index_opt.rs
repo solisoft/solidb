@@ -1195,14 +1195,14 @@ impl<'a> QueryExecutor<'a> {
     /// documents. Encoded fields are prefix-free hex, separated by '_',
     /// followed by ':' and the document key. Equal sort values therefore
     /// encounter their smallest document key first, in either direction.
-    pub(super) fn latest_index_keys(
+    pub(super) fn latest_index_keys<'c>(
         &self,
-        collection: &Collection,
+        collection: &'c Collection,
         var: &str,
         filter: &Expression,
         spec: &WindowSpec,
         ctx: &Context,
-    ) -> DbResult<Option<Vec<String>>> {
+    ) -> DbResult<Option<(Vec<String>, crate::storage::kv::KvSnapshot<'c>)>> {
         let [(sort, asc)] = spec.order_by.as_slice() else {
             return Ok(None);
         };
@@ -1266,11 +1266,15 @@ impl<'a> QueryExecutor<'a> {
         let Some(cf) = collection.ks.handle(db) else {
             return Ok(None);
         };
-        let iter = db.iterator_ks_bounded(
+        let Some(snapshot) = collection.scan_snapshot() else {
+            return Ok(None);
+        };
+        let iter = db.iterator_ks_bounded_at(
             &cf,
             IterMode::From(&lo, Direction::Forward),
             Some(&lo),
             Some(&hi),
+            Some(&snapshot),
         );
         let mut keys = Vec::new();
         let mut prior_group = Vec::new();
@@ -1308,7 +1312,7 @@ impl<'a> QueryExecutor<'a> {
         }
         self.check_budget(keys.len())?;
         keys.sort_unstable();
-        Ok(Some(keys))
+        Ok(Some((keys, snapshot)))
     }
 
     fn posting_values(
@@ -2018,7 +2022,8 @@ impl<'a> QueryExecutor<'a> {
                     self.check_budget(0).ok()?;
                     let n = collection.count_key_range(prefix, lo, hi, best.0);
                     if n == 0 {
-                        return Some(Vec::new());
+                        best = (0, i);
+                        break;
                     }
                     if n < best.0 {
                         best = (n, i);
@@ -2030,6 +2035,7 @@ impl<'a> QueryExecutor<'a> {
                 }
             }
         }
+        let snapshot = collection.scan_snapshot()?;
         let mut keys = HashSet::new();
         for (i, (prefix, lo, hi)) in ranges.iter().enumerate() {
             self.check_budget(keys.len()).ok()?;
@@ -2050,9 +2056,9 @@ impl<'a> QueryExecutor<'a> {
                         .iter()
                         .map(|k| [prefix.as_slice(), k.as_bytes()].concat())
                         .collect();
-                    let hits = db.multi_get_ks(&cf, probes.iter().map(Vec::as_slice));
+                    let hits = cf.multi_get_at(&snapshot, &probes).ok()?;
                     for (key, hit) in batch.into_iter().zip(hits) {
-                        if hit.ok()?.is_some() {
+                        if hit.is_some() {
                             kept.insert(key);
                         }
                     }
@@ -2060,11 +2066,12 @@ impl<'a> QueryExecutor<'a> {
                 keys = kept;
                 continue;
             }
-            let iter = db.iterator_ks_bounded(
+            let iter = db.iterator_ks_bounded_at(
                 &cf,
                 IterMode::From(lo, Direction::Forward),
                 Some(lo),
                 Some(hi),
+                Some(&snapshot),
             );
             for (j, pair) in iter.enumerate() {
                 if j.is_multiple_of(4096) {
@@ -2085,12 +2092,7 @@ impl<'a> QueryExecutor<'a> {
         let mut docs = Vec::with_capacity(keys.len());
         for batch in keys.chunks(512) {
             self.check_budget(keys.len()).ok()?;
-            let stored: Vec<_> = batch.iter().map(|k| Collection::doc_key(k)).collect();
-            for hit in db.multi_get_ks(&cf, stored.iter().map(Vec::as_slice)) {
-                if let Some(raw) = hit.ok()? {
-                    docs.push(crate::storage::serializer::deserialize_doc(&raw).ok()?);
-                }
-            }
+            docs.extend(collection.get_many_at(&snapshot, batch).ok()?);
         }
         Some(docs)
     }
@@ -2485,6 +2487,7 @@ impl<'a> QueryExecutor<'a> {
             Some(intervals) => intervals,
             None => &unbounded,
         };
+        let snapshot = collection.scan_snapshot()?;
         let mut out = Vec::new();
         // Odometer over the IN lists: one read per combination and interval.
         let mut at = vec![0usize; plan.eq_lists.len()];
@@ -2497,15 +2500,19 @@ impl<'a> QueryExecutor<'a> {
                     .map(|(l, &i)| l[i].clone())
                     .collect();
                 for (lo, hi) in intervals {
-                    let docs = collection.index_scan_composite(
+                    self.check_budget(out.len()).ok()?;
+                    let range = collection.composite_key_range(
                         &plan.index,
                         &combo,
                         lo.as_ref().map(|(v, inc)| (v, *inc)),
                         hi.as_ref().map(|(v, inc)| (v, *inc)),
-                        cap - out.len(),
                         plan.nulls_rejected,
                     )?;
-                    out.extend(docs);
+                    out.extend(collection.index_scan_range_at(
+                        &snapshot,
+                        range,
+                        cap - out.len(),
+                    )?);
                     if out.len() >= cap {
                         break 'combos; // the caller's budget check reports an overflow
                     }

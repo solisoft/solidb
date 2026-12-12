@@ -324,10 +324,20 @@ impl Kv {
         opts: KvReadOptions,
         mode: IterMode,
     ) -> KvIter<'a> {
-        let inner = match self
-            .db
-            .iterator_opt(&cf.0, opts.to_solistore(), mode.to_solistore())
-        {
+        self.iterator_cf_opt_at(cf, opts, mode, None)
+    }
+
+    /// Keep a bounded scan and its later point reads on the same committed view.
+    pub fn iterator_cf_opt_at<'a>(
+        &'a self,
+        cf: &KvCf<'_>,
+        opts: KvReadOptions,
+        mode: IterMode,
+        snapshot: Option<&KvSnapshot<'_>>,
+    ) -> KvIter<'a> {
+        let mut read = opts.to_solistore();
+        read.snapshot = snapshot.map(|s| s.0.clone());
+        let inner = match self.db.iterator_opt(&cf.0, read, mode.to_solistore()) {
             Ok(it) => IterState::Open(it),
             Err(e) => IterState::Failed(Some(e.into())),
         };
@@ -553,6 +563,17 @@ impl Kv {
 /// together: see [`Kv::snapshot`]. Holds its own `Arc`s: cheap to clone, and
 /// not tied to the `Kv`.
 pub struct KvSnapshot<'a>(::solistore::Snapshot, PhantomData<&'a ()>);
+
+impl KvSnapshot<'_> {
+    /// Point reads in input order at the same sequence as an earlier scan.
+    pub fn multi_get_cf<K: AsRef<[u8]>>(
+        &self,
+        cf: &KvCf<'_>,
+        keys: &[K],
+    ) -> Result<Vec<Option<bytes::Bytes>>, KvError> {
+        Ok(self.0.multi_get(&cf.0, keys)?)
+    }
+}
 
 /// A handle on one column family of a [`Kv`].
 pub struct KvCf<'a>(::solistore::ColumnFamily, PhantomData<&'a ()>);

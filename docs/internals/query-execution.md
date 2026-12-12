@@ -412,3 +412,19 @@ with the same number of queries or steps. The write suite compares stored
 counts, multikey matches and ordered pages during writes and after reopening.
 Page totals also have separate checks for row policies and staged changes
 under the three transactional isolation levels with read-your-writes tests.
+
+### From secondary keys to documents
+
+Capture a SoliStore snapshot once per indexed read, then pass that view
+to `iterator_ks_bounded_at` or `for_each_ks` and to every `multi_get_at`
+or `get_many_at` that resolves the keys. The keyspace handle prefixes
+physical keys and records reads for transaction validation. The same
+view spans the ranges of a compound IN and batches of up to 512 documents
+on the ordered page path. Posting counts used to choose a starting list
+are estimates. Even an estimated empty list must be read in the chosen view.
+
+The storage tests interleave updates, a deletion and an insertion between
+the index read and document retrieval. An atomic swap runs concurrently
+with ascending, descending and multikey reads. The row-budget test limits
+the executor to eight intermediate rows with 1,100 source documents so a
+regression to materializing the whole input fails independently of timing.

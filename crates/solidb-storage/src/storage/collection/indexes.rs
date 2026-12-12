@@ -2308,26 +2308,38 @@ impl Collection {
         cap: usize,
         nulls_rejected: bool,
     ) -> Option<Vec<Document>> {
-        let (prefix, start, end) =
-            self.composite_key_range(index, eq_values, lower, upper, nulls_rejected)?;
-        if start >= end {
+        let range = self.composite_key_range(index, eq_values, lower, upper, nulls_rejected)?;
+        self.index_scan_range_at(&self.scan_snapshot()?, range, cap)
+    }
+
+    /// Read a range from composite_key_range at the caller's view, including
+    /// the document lookups. Several ranges of an IN share that view.
+    pub fn index_scan_range_at(
+        &self,
+        snapshot: &crate::storage::kv::KvSnapshot<'_>,
+        range: (Vec<u8>, Vec<u8>, Vec<u8>),
+        cap: usize,
+    ) -> Option<Vec<Document>> {
+        let (prefix, start, end) = range;
+        if cap == 0 || start >= end {
             return Some(Vec::new());
         }
 
         let cf = self.ks.handle(&self.db)?;
         let mut doc_keys = Vec::new();
-        let iter = self.db.iterator_ks_bounded(
+        let iter = self.db.iterator_ks_bounded_at(
             &cf,
             IterMode::From(&start, Direction::Forward),
             Some(&start),
             Some(&end),
+            Some(snapshot),
         );
         for item in iter {
-            let Ok((k, v)) = item else { continue };
+            let (k, v) = item.ok()?;
             if !k.starts_with(&prefix) || k.as_ref() >= end.as_slice() {
                 break;
             }
-            doc_keys.push(Self::doc_key(&String::from_utf8_lossy(&v)));
+            doc_keys.push(Self::doc_key(std::str::from_utf8(&v).ok()?));
             if doc_keys.len() >= cap {
                 break;
             }
@@ -2335,15 +2347,11 @@ impl Collection {
         if doc_keys.is_empty() {
             return Some(Vec::new());
         }
-        let docs = self
-            .db
-            .multi_get_ks(&cf, doc_keys.iter().map(|k| k.as_slice()))
+        cf.multi_get_at(snapshot, &doc_keys)
+            .ok()?
             .into_iter()
-            .filter_map(|r| r.ok())
-            .flatten()
-            .filter_map(|bytes| deserialize_doc(&bytes).ok())
-            .collect();
-        Some(docs)
+            .map(|hit| deserialize_doc(&hit?).ok())
+            .collect()
     }
 
     /// The key range [`Self::index_scan_composite`] reads, as
@@ -2725,41 +2733,33 @@ impl Collection {
         let cf = self.ks.handle(&self.db)?;
         let prefix_bytes = prefix.as_bytes();
 
-        let iter = if ascending {
-            let mode = IterMode::From(prefix_bytes, Direction::Forward);
-            db.iterator_ks(&cf, mode)
+        let snapshot = self.scan_snapshot()?;
+        let mut upper = prefix_bytes.to_vec();
+        upper.push(0xff);
+        let mode = if ascending {
+            IterMode::From(prefix_bytes, Direction::Forward)
         } else {
-            let mut seek_key = prefix.as_bytes().to_vec();
-            seek_key.push(0xFF);
-            let mode = IterMode::From(&seek_key, Direction::Reverse);
-            db.iterator_ks(&cf, mode)
+            IterMode::From(&upper, Direction::Reverse)
         };
-
-        let doc_keys: Vec<String> = iter
-            .filter_map(|r| r.ok())
-            .take_while(|(k, _)| k.starts_with(prefix_bytes))
-            .map(|(_, v)| String::from_utf8_lossy(&v).to_string())
-            .take(limit.unwrap_or(usize::MAX))
-            .collect();
-
-        let _ = db;
-
-        if doc_keys.is_empty() {
-            return Some(Vec::new());
+        let iter =
+            db.iterator_ks_bounded_at(&cf, mode, Some(prefix_bytes), Some(&upper), Some(&snapshot));
+        let mut docs = Vec::new();
+        let mut keys = Vec::new();
+        for entry in iter.take(limit.unwrap_or(usize::MAX)) {
+            let (k, v) = entry.ok()?;
+            if !k.starts_with(prefix_bytes) {
+                break;
+            }
+            keys.push(std::str::from_utf8(&v).ok()?.to_owned());
+            if keys.len() == 512 {
+                docs.extend(self.get_many_at(&snapshot, &keys).ok()?);
+                keys.clear();
+            }
         }
-
-        let docs = self.get_many(&doc_keys);
-
-        // Re-order docs based on doc_keys order
-        let doc_map: std::collections::HashMap<_, _> =
-            docs.into_iter().map(|d| (d.key.clone(), d)).collect();
-
-        let result: Vec<Document> = doc_keys
-            .into_iter()
-            .filter_map(|key| doc_map.get(&key).cloned())
-            .collect();
-
-        Some(result)
+        if !keys.is_empty() {
+            docs.extend(self.get_many_at(&snapshot, &keys).ok()?);
+        }
+        Some(docs)
     }
 
     /// The documents of `index` whose leading fields equal `eq_values` (every

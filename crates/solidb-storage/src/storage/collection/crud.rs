@@ -276,6 +276,25 @@ impl Collection {
             .collect())
     }
 
+    /// Resolve document keys from an index scan at its own snapshot. A
+    /// missing or unreadable document cannot silently shorten an ordered page.
+    pub fn get_many_at(
+        &self,
+        snapshot: &KvSnapshot<'_>,
+        keys: &[String],
+    ) -> DbResult<Vec<Document>> {
+        let cf = self.live_cf()?;
+        let ids: Vec<_> = keys.iter().map(|k| Self::doc_key(k)).collect();
+        cf.multi_get_at(snapshot, &ids)?
+            .into_iter()
+            .zip(keys)
+            .map(|(hit, key)| {
+                let bytes = hit.ok_or_else(|| DbError::DocumentNotFound(key.clone()))?;
+                deserialize_doc(&bytes)
+            })
+            .collect()
+    }
+
     pub fn get_many(&self, keys: &[String]) -> Vec<Document> {
         keys.iter().filter_map(|k| self.get(k).ok()).collect()
     }

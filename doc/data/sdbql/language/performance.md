@@ -195,3 +195,18 @@ the outer filter to the index planner. For example,
 `FOR d IN (FOR x IN orders RETURN x) FILTER d.customer == @c RETURN d`
 can read the same index as a direct loop. A LIMIT, DISTINCT or a
 projection inside the subquery prevents this rewrite.
+
+## Consistent index reads {#index-snapshots}
+
+An index can identify a document before the engine loads its contents.
+If a writer changes the sort field in between, reading the newest document
+could show a value in the wrong position. The following plans use the same
+SoliStore snapshot for the index entries and the documents they select.
+
+- A plain page ordered by a secondary index, including eligible FULL_COUNT() pages.
+- A compound index scan, including several ranges for the same IN lookup.
+- A multikey union or intersection on one index.
+- LATEST BY when a compound index supplies the winning keys.
+
+The snapshot covers the individual index read. Separate queries, subqueries,
+or two pages requested at different times can see different commits.

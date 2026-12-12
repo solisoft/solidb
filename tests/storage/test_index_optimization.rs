@@ -3620,3 +3620,148 @@ fn ordered_pages_match_scan_with_totals_offsets_and_other_windows() {
     let q = parse("FOR d IN users SORT d.age LIMIT 1 RETURN [d.age,FULL_COUNT()]").unwrap();
     assert_eq!(ex.execute(&q).unwrap(), vec![json!([null, 101])]);
 }
+
+#[test]
+fn pinned_index_range_and_document_batches_see_one_version() {
+    let (engine, _tmp) = create_seeded_engine();
+    let db = engine.get_database("testdb").unwrap();
+    db.create_collection("events".into(), None).unwrap();
+    let c = db.get_collection("events").unwrap();
+    c.insert_batch(vec![
+        json!({"_key":"a","g":"x","v":1}),
+        json!({"_key":"b","g":"x","v":2}),
+    ])
+    .unwrap();
+    c.create_index(
+        "by_group".into(),
+        vec!["g".into(), "v".into()],
+        IndexType::Persistent,
+        false,
+    )
+    .unwrap();
+    let index = c.get_index("by_group").unwrap();
+    let range = c
+        .composite_key_range(&index, &[json!("x")], None, None, true)
+        .unwrap();
+    let snapshot = c.scan_snapshot().unwrap();
+    let keys = c
+        .index_scan_range_at(&snapshot, range.clone(), 10)
+        .unwrap()
+        .into_iter()
+        .map(|d| d.key)
+        .collect::<Vec<_>>();
+    assert_eq!(keys, ["a", "b"]);
+    c.update("a", json!({"v":10})).unwrap();
+    c.delete("b").unwrap();
+    c.insert(json!({"_key":"c","g":"x","v":0})).unwrap();
+    let values = |docs: Vec<solidb::storage::Document>| {
+        docs.into_iter()
+            .map(|d| d.to_value()["v"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        values(c.get_many_at(&snapshot, &keys).unwrap()),
+        vec![json!(1), json!(2)]
+    );
+    assert_eq!(
+        values(c.index_scan_range_at(&snapshot, range.clone(), 10).unwrap()),
+        vec![json!(1), json!(2)]
+    );
+    let fresh = c.scan_snapshot().unwrap();
+    assert_eq!(
+        values(c.index_scan_range_at(&fresh, range, 10).unwrap()),
+        vec![json!(0), json!(10)]
+    );
+    assert!(c.get_many_at(&fresh, &keys).is_err());
+}
+
+#[test]
+fn ordered_pages_and_rare_intersections_fit_a_small_row_budget() {
+    let (engine, _tmp) = create_seeded_engine();
+    let db = engine.get_database("testdb").unwrap();
+    db.create_collection("budget_rows".into(), None).unwrap();
+    let c = db.get_collection("budget_rows").unwrap();
+    c.insert_batch(
+        (0..1100)
+            .map(|i| json!({"n":i,"t":["common", i]}))
+            .collect(),
+    )
+    .unwrap();
+    c.create_index_with(
+        "ordered".into(),
+        vec!["n".into()],
+        IndexType::Persistent,
+        false,
+        false,
+    )
+    .unwrap();
+    c.create_index("tags".into(), vec!["t".into()], IndexType::Multikey, false)
+        .unwrap();
+    let ex = QueryExecutor::with_database(&engine, "testdb".into()).with_max_intermediate_rows(8);
+    let run = |q: &str| ex.execute(&parse(q).unwrap());
+    assert_eq!(
+        run("FOR d IN budget_rows SORT d.n LIMIT 1098,2 RETURN [d.n,FULL_COUNT()]").unwrap(),
+        vec![json!([1098, 1100]), json!([1099, 1100])]
+    );
+    assert_eq!(
+        run("FOR d IN budget_rows SORT d.n LIMIT 1098,2 RETURN d.n").unwrap(),
+        vec![json!(1098), json!(1099)]
+    );
+    assert!(run("FOR d IN budget_rows SORT d.n LIMIT 9 RETURN FULL_COUNT()").is_err());
+    for tags in ["['common',721]", "[721,'common']"] {
+        assert_eq!(run(&format!("FOR d IN budget_rows OPTIONS {{indexHint:'tags',forceIndexHint:true}} FILTER IS_ARRAY(d.t) AND CONTAINS_ALL(d.t,{tags}) RETURN d.n")).unwrap(),vec![json!(721)]);
+    }
+}
+
+/// Swapping the two indexed values in one batch always leaves one row at
+/// each position. Readers may see either commit, never a mix of the two.
+#[test]
+fn concurrent_ordered_pages_and_postings_keep_an_atomic_swap_together() {
+    let (engine, _tmp) = create_seeded_engine();
+    let db = engine.get_database("testdb").unwrap();
+    db.create_collection("swaps".into(), None).unwrap();
+    let c = db.get_collection("swaps").unwrap();
+    let row = |v: usize| json!({"v":v,"tags":["both",v]});
+    for (i, key) in ["a", "b"].iter().enumerate() {
+        let mut d = row(i);
+        d["_key"] = json!(key);
+        c.insert(d).unwrap();
+    }
+    c.create_index_with(
+        "by_v".into(),
+        vec!["v".into()],
+        IndexType::Persistent,
+        false,
+        false,
+    )
+    .unwrap();
+    c.create_index(
+        "by_tags".into(),
+        vec!["tags".into()],
+        IndexType::Multikey,
+        false,
+    )
+    .unwrap();
+    let queries=[
+        ("FOR d IN swaps SORT d.v LIMIT 2 RETURN [d.v,FULL_COUNT()]",vec![json!([0,2]),json!([1,2])]),
+        ("FOR d IN swaps SORT d.v DESC LIMIT 2 RETURN d.v",vec![json!(1),json!(0)]),
+        ("FOR d IN swaps OPTIONS {indexHint:'by_tags',forceIndexHint:true} FILTER IS_ARRAY(d.tags) AND CONTAINS_ALL(d.tags,['both',0]) RETURN d.v",vec![json!(0)]),
+    ].map(|(q,want)|(parse(q).unwrap(),want));
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            start.wait();
+            for i in 0..180 {
+                c.update_batch(&[("a".into(), row((i + 1) % 2)), ("b".into(), row(i % 2))])
+                    .unwrap();
+            }
+        });
+        let ex = QueryExecutor::with_database(&engine, "testdb".into());
+        start.wait();
+        for _ in 0..120 {
+            for (q, want) in &queries {
+                assert_eq!(&ex.execute(q).unwrap(), want);
+            }
+        }
+    });
+}

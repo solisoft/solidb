@@ -67,3 +67,25 @@ medians of four server times after a warm-up, with query caching disabled.
 Counting still visits every entry. The deep page skips 49,000 entries
 before loading documents. A cursor on the last unique value can seek
 directly to the next page (0.051 ms in the same run).
+
+## Verification with snapshot reads
+
+The final run on 12 December repeated both `--pages` and `--latest` with
+the snapshot shared by the index and document reads. All results matched.
+XL20 and a local test build were running separately. The differences
+between runs include machine load and do not isolate snapshot overhead.
+
+| Query | Median server time |
+|---|---:|
+| First 20 values with FULL_COUNT() | 0.904 ms |
+| 20 values after offset 49,000 | 1.655 ms |
+| 20 values after the cursor | 0.077 ms |
+| CONTAINS_ALL with 777 and 1 | 0.310 ms |
+| CONTAINS_ALL with 1, 2, 3 and 777 | 0.432 ms |
+| LATEST BY without the compound index | 127.040 ms |
+| LATEST BY with the compound index | 18.708 ms |
+
+For a repeatable regression check independent of machine speed, run
+`cargo test --profile ci --test storage ordered_pages_and_rare_intersections`.
+It verifies the page values, totals and rare matches under an eight-row
+intermediate limit. A nine-row page must still hit that limit.

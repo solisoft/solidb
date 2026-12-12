@@ -715,6 +715,27 @@ impl KsCf<'_> {
         self.prefix
     }
 
+    /// Snapshot equivalent of multi_get_ks, including logical-key read tracking.
+    pub fn multi_get_at<K: AsRef<[u8]>>(
+        &self,
+        snapshot: &KvSnapshot<'_>,
+        keys: &[K],
+    ) -> Result<Vec<Option<bytes::Bytes>>, KvError> {
+        let physical: Vec<_> = keys.iter().map(|k| self.key(k.as_ref())).collect();
+        let found = snapshot.multi_get_cf(&self.cf, &physical);
+        if let Some(tracker) = self.tracker {
+            match &found {
+                Ok(values) => {
+                    for (key, value) in keys.iter().zip(values) {
+                        tracker.note_get(key.as_ref(), value.as_deref());
+                    }
+                }
+                Err(_) => tracker.mark_ranged(),
+            }
+        }
+        found
+    }
+
     #[inline]
     pub fn key(&self, logical: &[u8]) -> Vec<u8> {
         self.prefix.key(logical)
@@ -808,6 +829,15 @@ pub trait KsDbExt {
         mode: IterMode,
         lower: Option<&[u8]>,
         upper: Option<&[u8]>,
+    ) -> KsIter<'_>;
+    /// Apply the same bounds and tracking at an optional fixed snapshot.
+    fn iterator_ks_bounded_at(
+        &self,
+        cf: &KsCf,
+        mode: IterMode,
+        lower: Option<&[u8]>,
+        upper: Option<&[u8]>,
+        snapshot: Option<&KvSnapshot<'_>>,
     ) -> KsIter<'_>;
     /// `iterator_cf_opt`: the caller's read options (readahead, …) with the
     /// keyspace bounds added. Do not set iterate bounds on `opts` — they would
@@ -965,6 +995,17 @@ impl KsDbExt for Kv {
         lower: Option<&[u8]>,
         upper: Option<&[u8]>,
     ) -> KsIter<'_> {
+        self.iterator_ks_bounded_at(cf, mode, lower, upper, None)
+    }
+
+    fn iterator_ks_bounded_at(
+        &self,
+        cf: &KsCf,
+        mode: IterMode,
+        lower: Option<&[u8]>,
+        upper: Option<&[u8]>,
+        snapshot: Option<&KvSnapshot<'_>>,
+    ) -> KsIter<'_> {
         cf.state.note_seek(&mode);
         if let Some(tracker) = &cf.tracker {
             tracker.note_range(match &mode {
@@ -976,9 +1017,9 @@ impl KsDbExt for Kv {
         let inner = match mode {
             IterMode::From(k, dir) => {
                 let physical = cf.key(k);
-                self.iterator_cf_opt(&cf.cf, opts, IterMode::From(&physical, dir))
+                self.iterator_cf_opt_at(&cf.cf, opts, IterMode::From(&physical, dir), snapshot)
             }
-            other => self.iterator_cf_opt(&cf.cf, opts, other),
+            other => self.iterator_cf_opt_at(&cf.cf, opts, other, snapshot),
         };
         KsIter {
             inner,
