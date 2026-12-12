@@ -104,7 +104,7 @@ const DUMP: &str = r#"{"_type":"collection","_database":"r","_collection":"d","_
 {"_type":"index","_database":"r","_collection":"g","_index_kind":"vector","name":"v1","field":"v","dimension":2,"metric":"cosine","m":null,"ef_construction":null,"quantization":"none"}
 {"_type":"index","_database":"r","_collection":"g","_index_kind":"vector","name":"v2","field":"v","dimension":2,"m":12,"ef_construction":80}
 {"_type":"index","_database":"r","_collection":"h","name":"plain","fields":["z"]}
-{"_type":"blob_chunk","_database":"r","_collection":"bl","_collectionType":"blob","_shardConfig":{"num_shards":2,"replication_factor":1,"shard_key":"_key"},"_doc_key":"k","_chunk_index":0,"_data_length":3}
+{"_type":"blob_chunk","_database":"r","_collection":"bl","_collectionType":"blob","_shardConfig":{"num_shards":2,"replication_factor":1,"shard_key":"_key","zones":{"field":"country","map":{"FR":"eu","US":"us"},"default":"eu"}},"_doc_key":"k","_chunk_index":0,"_data_length":3}
 abc
 {"_type":"document","_database":"r","_collection":"d","doc":{"_key":"2"}}
 {"_type":"document","_database":"r","_collection":"bad","doc":{"_key":"3"}}
@@ -226,6 +226,10 @@ fn every_record_kind_becomes_the_right_request() {
     assert_eq!(bl["numShards"], 2);
     assert_eq!(bl["replicationFactor"], 1);
     assert_eq!(bl["shardKey"], "_key");
+    assert_eq!(
+        bl["zones"],
+        serde_json::json!({"field":"country","map":{"FR":"eu","US":"us"},"default":"eu"})
+    );
     assert_eq!(bl["type"], "blob");
     let imports = mock.find("POST", "/_api/database/r/collection/bl/import");
     assert_eq!(imports.len(), 1);

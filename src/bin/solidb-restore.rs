@@ -1804,6 +1804,9 @@ async fn ensure_collection_exists(
         if let Some(shard_key) = config.get("shard_key") {
             create_payload["shardKey"] = shard_key.clone();
         }
+        if let Some(zones) = config.get("zones").filter(|v| !v.is_null()) {
+            create_payload["zones"] = zones.clone();
+        }
     }
 
     if let Some(ctype) = collection_type {

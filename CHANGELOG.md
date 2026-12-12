@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Zoned collection restore.** When creating a collection from a dump, solidb-restore forwards the routing field, zone map and optional default. Provision the target zones first. Existing collections retain their configuration.
 - **Sharded SDBQL INSERT.** A batch with rejected rows returns an execution error with the inserted and failed counts. Check the rows already stored before retrying. The batch does not roll back successful shards.
 - **Compose cluster startup.** The three-node manifest now passes each option directly to the server. Recreate containers using the updated manifest to apply the peer list. Verify the existing data volumes and node identities first.
 - **Auto-embedding example.** Create the index with POST /_api/database/{db}/vector/{collection}. The earlier example pointed to a route that returned HTTP 404.
