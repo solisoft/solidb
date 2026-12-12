@@ -22,21 +22,21 @@
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "Rows for ARRAY_DIFF_BY."
+   "desc_html": "Source rows in input order."
   },
   {
    "name": "excluded",
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "Excluded for ARRAY_DIFF_BY."
+   "desc_html": "Rows whose keys should be excluded."
   },
   {
    "name": "fields",
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Fields for ARRAY_DIFF_BY."
+   "desc_html": "A field path or a list of paths in key order."
   }
  ],
  "returns": {

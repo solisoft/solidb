@@ -375,3 +375,9 @@ FOR d IN [{v:2,k:"a"},{v:2,k:"c"},{v:3,k:"d"}]
 Use [[FULL_COUNT]] on the first page for the total. After adding a cursor
 filter it counts only the remaining rows. Changes between requests can move
 rows across the boundary.
+
+For an ordered index read with LIMIT, the second sort expression can
+be the document key ascending. With an index on `["tenant", "at"]`,
+use `FILTER d.tenant == @t AND d.at >= @lastTime AND [d.at,d._key] > [@lastTime,@lastKey] SORT d.at, d._key LIMIT 50`.
+The leading lower bound starts the walk at the last timestamp and the pair
+comparison removes previously seen rows at that timestamp.

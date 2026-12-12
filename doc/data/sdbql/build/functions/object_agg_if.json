@@ -22,21 +22,21 @@
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Key for OBJECT_AGG_IF."
+   "desc_html": "Expression used for the output property name."
   },
   {
    "name": "value",
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Value for OBJECT_AGG_IF."
+   "desc_html": "Expression evaluated on each row."
   },
   {
    "name": "condition",
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Condition for OBJECT_AGG_IF."
+   "desc_html": "Only rows for which this expression is truthy contribute."
   }
  ],
  "returns": {

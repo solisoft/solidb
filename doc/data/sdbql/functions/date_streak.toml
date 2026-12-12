@@ -9,13 +9,13 @@ description = "Counts the longest run of consecutive calendar days. Empty input 
 [[params]]
 name = "dates"
 type = "array"
-desc = "Dates for DATE_STREAK."
+desc = "Calendar dates or timestamps, in any order."
 
 [[params]]
 name = "timezone"
 type = "string"
 optional = true
-desc = "Timezone for DATE_STREAK."
+desc = "IANA timezone name. Defaults to UTC."
 
 [returns]
 type = "number"

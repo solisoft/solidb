@@ -10,7 +10,7 @@ description = "Returns the first non-null value in input order. An empty group o
 [[params]]
 name = "value"
 type = "any"
-desc = "Value for FIRST_NON_NULL."
+desc = "Expression evaluated on each row."
 
 [returns]
 type = "any"

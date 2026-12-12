@@ -567,3 +567,8 @@ FOR c IN customers
 ```result
 ["Farid Haddad"]
 ```
+
+For several equality conditions between simple fields in SEMI JOIN and
+ANTI JOIN, the engine can hash the fields together. This keeps probes
+within one combination of keys, such as a tenant, campaign and site.
+The full ON condition is checked on matching candidates.

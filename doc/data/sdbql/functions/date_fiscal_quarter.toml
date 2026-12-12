@@ -9,19 +9,19 @@ description = "Returns the fiscal quarter from 1 through 4. The first month runs
 [[params]]
 name = "date"
 type = "any"
-desc = "Date for DATE_FISCAL_QUARTER."
+desc = "Date or timestamp to classify."
 
 [[params]]
 name = "first_month"
 type = "number"
 optional = true
-desc = "First month for DATE_FISCAL_QUARTER."
+desc = "First month of the fiscal year, January (1) through December (12)."
 
 [[params]]
 name = "timezone"
 type = "string"
 optional = true
-desc = "Timezone for DATE_FISCAL_QUARTER."
+desc = "IANA timezone name. Defaults to UTC."
 
 [returns]
 type = "number"

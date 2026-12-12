@@ -10,12 +10,12 @@ description = "Sums products of corresponding numeric pairs. Arrays must have eq
 [[params]]
 name = "values"
 type = "array"
-desc = "Values for SUM_PRODUCT."
+desc = "Input numbers, or one numeric expression per row in COLLECT."
 
 [[params]]
 name = "weights"
 type = "array"
-desc = "Weights for SUM_PRODUCT."
+desc = "The second array of the same length, or the second expression in COLLECT."
 
 [returns]
 type = "number"

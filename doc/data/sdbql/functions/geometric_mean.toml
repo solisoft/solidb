@@ -10,7 +10,7 @@ description = "Returns the exponential of the average logarithm. Empty inputs or
 [[params]]
 name = "values"
 type = "array"
-desc = "Values for GEOMETRIC_MEAN."
+desc = "Input numbers, or one numeric expression per row in COLLECT."
 
 [returns]
 type = "number"

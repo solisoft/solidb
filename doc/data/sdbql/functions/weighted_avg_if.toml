@@ -10,17 +10,17 @@ description = "Averages numeric pairs by weight over matching rows. Returns null
 [[params]]
 name = "value"
 type = "number"
-desc = "Value for WEIGHTED_AVG_IF."
+desc = "Expression evaluated on each row."
 
 [[params]]
 name = "weight"
 type = "number"
-desc = "Weight for WEIGHTED_AVG_IF."
+desc = "Numeric weight of this row."
 
 [[params]]
 name = "condition"
 type = "any"
-desc = "Condition for WEIGHTED_AVG_IF."
+desc = "Only rows for which this expression is truthy contribute."
 
 [returns]
 type = "number"

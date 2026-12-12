@@ -23,14 +23,14 @@
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "Values for SUM_PRODUCT."
+   "desc_html": "Input numbers, or one numeric expression per row in COLLECT."
   },
   {
    "name": "weights",
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "Weights for SUM_PRODUCT."
+   "desc_html": "The second array of the same length, or the second expression in COLLECT."
   }
  ],
  "returns": {

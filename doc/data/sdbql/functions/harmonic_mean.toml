@@ -10,7 +10,7 @@ description = "Returns the reciprocal of the average reciprocal. Empty inputs or
 [[params]]
 name = "values"
 type = "array"
-desc = "Values for HARMONIC_MEAN."
+desc = "Input numbers, or one numeric expression per row in COLLECT."
 
 [returns]
 type = "number"

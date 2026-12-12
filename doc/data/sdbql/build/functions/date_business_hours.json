@@ -22,49 +22,49 @@
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Start for DATE_BUSINESS_HOURS."
+   "desc_html": "Start date or timestamp."
   },
   {
    "name": "end",
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "End for DATE_BUSINESS_HOURS."
+   "desc_html": "End date or timestamp."
   },
   {
    "name": "open",
    "type": "number",
    "optional": true,
    "default": null,
-   "desc_html": "Open for DATE_BUSINESS_HOURS."
+   "desc_html": "Local starting hour, inclusive. Defaults to 9."
   },
   {
    "name": "close",
    "type": "number",
    "optional": true,
    "default": null,
-   "desc_html": "Close for DATE_BUSINESS_HOURS."
+   "desc_html": "Local ending hour, exclusive. Defaults to 17."
   },
   {
    "name": "holidays",
    "type": "array",
    "optional": true,
    "default": null,
-   "desc_html": "Holidays for DATE_BUSINESS_HOURS."
+   "desc_html": "Calendar dates to omit from working time."
   },
   {
    "name": "timezone",
    "type": "string",
    "optional": true,
    "default": null,
-   "desc_html": "Timezone for DATE_BUSINESS_HOURS."
+   "desc_html": "IANA timezone name. Defaults to UTC."
   },
   {
    "name": "weekend",
    "type": "array",
    "optional": true,
    "default": null,
-   "desc_html": "Weekend for DATE_BUSINESS_HOURS."
+   "desc_html": "Days off numbered from Sunday (0) through Saturday (6)."
   }
  ],
  "returns": {

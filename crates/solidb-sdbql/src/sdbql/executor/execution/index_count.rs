@@ -74,12 +74,23 @@ fn count_plan(query: &Query) -> Option<(&ForClause, &Expression, &str)> {
         || !collect.group_vars.is_empty()
         || collect.into_var.is_some()
         || !collect.keep_vars.is_empty()
-        || !collect.aggregates.is_empty()
         || collect.into_expr.is_some()
     {
         return None;
     }
-    let count_var = collect.count_var.as_deref()?;
+    let count_var = match (collect.count_var.as_deref(), collect.aggregates.as_slice()) {
+        (Some(name), []) => name,
+        (None, [agg])
+            if agg.function == "COUNT"
+                && agg.argument.is_none()
+                && agg.options.is_empty()
+                && agg.order.is_empty()
+                && agg.limit.is_none() =>
+        {
+            agg.variable.as_str()
+        }
+        _ => return None,
+    };
     query.return_clause.as_ref()?;
     Some((for_clause, &filter.expression, count_var))
 }
@@ -304,6 +315,12 @@ mod tests {
 
     #[test]
     fn shapes_it_answers() {
+        assert!(plans(
+            "FOR d IN c FILTER d.g == @g COLLECT AGGREGATE n=COUNT() RETURN n"
+        ));
+        assert!(!plans(
+            "FOR d IN c FILTER d.g == @g COLLECT AGGREGATE n=COUNT(d.x) RETURN n"
+        ));
         assert!(plans(
             "FOR d IN c FILTER d.g == @g COLLECT WITH COUNT INTO n RETURN n"
         ));

@@ -9,19 +9,19 @@ description = "Returns the starting calendar year of the fiscal year. The first 
 [[params]]
 name = "date"
 type = "any"
-desc = "Date for DATE_FISCAL_YEAR."
+desc = "Date or timestamp to classify."
 
 [[params]]
 name = "first_month"
 type = "number"
 optional = true
-desc = "First month for DATE_FISCAL_YEAR."
+desc = "First month of the fiscal year, January (1) through December (12)."
 
 [[params]]
 name = "timezone"
 type = "string"
 optional = true
-desc = "Timezone for DATE_FISCAL_YEAR."
+desc = "IANA timezone name. Defaults to UTC."
 
 [returns]
 type = "number"

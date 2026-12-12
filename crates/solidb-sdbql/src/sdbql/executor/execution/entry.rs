@@ -141,8 +141,14 @@ impl<'a> QueryExecutor<'a> {
             winners.push((ordinal, ctx));
             Ok(())
         };
+        let keys = match stages {
+            [BodyClause::Filter(f)] if gate.is_none() => {
+                self.latest_index_keys(&collection, &source.variable, &f.expression, spec, outer)?
+            }
+            _ => None,
+        };
         let indexed = match stages.first() {
-            Some(BodyClause::Filter(f)) => self.lookup_index_for_filter_limited(
+            Some(BodyClause::Filter(f)) if keys.is_none() => self.lookup_index_for_filter_limited(
                 &collection,
                 &f.expression,
                 &source.variable,
@@ -151,7 +157,13 @@ impl<'a> QueryExecutor<'a> {
             ),
             _ => None,
         };
-        if let Some((docs, _, _)) = indexed {
+        if let Some(keys) = keys {
+            for chunk in keys.chunks(512) {
+                for doc in collection.get_many(chunk) {
+                    visit(doc.into_value())?;
+                }
+            }
+        } else if let Some((docs, _, _)) = indexed {
             self.check_budget(docs.len())?;
             for doc in docs {
                 visit(doc.into_value())?;
@@ -162,6 +174,47 @@ impl<'a> QueryExecutor<'a> {
         self.check_budget(winners.len())?;
         winners.sort_unstable_by_key(|r| r.0);
         Ok(Some(winners.into_iter().map(|(_, ctx)| ctx).collect()))
+    }
+
+    fn flatten_identity_source(&self, q: &Query, bindings: &Context) -> Option<Query> {
+        let [BodyClause::For(source), BodyClause::Filter(_), ..] = q.body_clauses.as_slice() else {
+            return None;
+        };
+        let Expression::Subquery(inner) = source.source_expression.as_ref()? else {
+            return None;
+        };
+        if source.options.is_some()
+            || source.sample.is_some()
+            || source.system_time.is_some()
+            || source.valid_time.is_some()
+            || q.has_mutations()
+            || q.needs_full_pipeline()
+            || !super::guards::query_allows_fast_path(inner, super::guards::QueryAllow::BARE)
+        {
+            return None;
+        }
+        let [BodyClause::For(scan)] = inner.body_clauses.as_slice() else {
+            return None;
+        };
+        let ret = inner.return_clause.as_ref()?;
+        if ret.distinct
+            || !matches!(&ret.expression,Expression::Variable(name) if name==&scan.variable)
+            || !super::guards::is_plain_collection_loop(scan, super::guards::ForLoopAllow::PLAIN)
+            || !self.collection_allows_fast_path(&scan.collection, Some(bindings))
+            || self
+                .scan_collect_source(scan, std::slice::from_ref(bindings))
+                .is_none()
+        {
+            return None;
+        }
+        let mut flat = q.clone();
+        let mut plain = scan.clone();
+        plain.variable = source.variable.clone();
+        flat.body_clauses[0] = BodyClause::For(plain.clone());
+        if let Some(first) = flat.for_clauses.first_mut() {
+            *first = plain;
+        }
+        Some(flat)
     }
 
     /// Execute query and return results
@@ -375,6 +428,11 @@ impl<'a> QueryExecutor<'a> {
         query: &Query,
         initial_bindings: Context,
     ) -> DbResult<QueryExecutionResult> {
+        // An identity subquery contributes no row transformation. Treat
+        // its source as the outer loop so leading filters reach the planner.
+        if let Some(flat) = self.flatten_identity_source(query, &initial_bindings) {
+            return self.execute_pipeline(&flat, initial_bindings);
+        }
         // Window functions need every row that reaches them, so they rule
         // out the fast paths that stop reading early or skip the pipeline.
         // They may sit in RETURN, in a body LET, or in a LET after SORT/LIMIT.

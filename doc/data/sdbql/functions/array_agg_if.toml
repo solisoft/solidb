@@ -10,12 +10,12 @@ description = "Collects matching values in arrival order. A matching null is ret
 [[params]]
 name = "value"
 type = "any"
-desc = "Value for ARRAY_AGG_IF."
+desc = "Expression evaluated on each row."
 
 [[params]]
 name = "condition"
 type = "any"
-desc = "Condition for ARRAY_AGG_IF."
+desc = "Only rows for which this expression is truthy contribute."
 
 [returns]
 type = "array"

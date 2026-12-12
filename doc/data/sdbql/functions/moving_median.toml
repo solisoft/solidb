@@ -9,12 +9,12 @@ description = "Computes the trailing median. The window is a positive count or a
 [[params]]
 name = "series"
 type = "array"
-desc = "Series for MOVING_MEDIAN."
+desc = "Numbers or timestamped objects with t and v fields."
 
 [[params]]
 name = "window"
 type = "any"
-desc = "Window for MOVING_MEDIAN."
+desc = "Positive count of points or a duration such as 7d."
 
 [returns]
 type = "array"

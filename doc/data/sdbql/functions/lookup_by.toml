@@ -9,12 +9,12 @@ description = "Finds a row in an INDEX_BY object or returns null. Bind the index
 [[params]]
 name = "index"
 type = "object"
-desc = "Index for LOOKUP_BY."
+desc = "The object built by INDEX_BY."
 
 [[params]]
 name = "key"
 type = "any"
-desc = "Key for LOOKUP_BY."
+desc = "Scalar or array matching the indexed field paths."
 
 [returns]
 type = "any"

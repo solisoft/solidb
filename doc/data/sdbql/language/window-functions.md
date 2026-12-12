@@ -658,3 +658,12 @@ FOR v IN [null,2,null,4]
 ```result
 [null, 2, 2, 4]
 ```
+
+For a single string or boolean equality filter followed by LATEST BY,
+a persistent or hash index on the equality field, partition fields and
+one order field can select the winning document keys before reading the
+documents. For example, use `["tenant", "device", "at"]` for
+`FILTER d.tenant == @tenant LATEST BY d.device ORDER BY d.at DESC`.
+The engine walks the tenant's index entries and retrieves only the
+winners. An active row policy, a further filter or a computed order key
+requires evaluating candidate documents.

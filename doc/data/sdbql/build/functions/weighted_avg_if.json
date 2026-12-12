@@ -22,21 +22,21 @@
    "type": "number",
    "optional": false,
    "default": null,
-   "desc_html": "Value for WEIGHTED_AVG_IF."
+   "desc_html": "Expression evaluated on each row."
   },
   {
    "name": "weight",
    "type": "number",
    "optional": false,
    "default": null,
-   "desc_html": "Weight for WEIGHTED_AVG_IF."
+   "desc_html": "Numeric weight of this row."
   },
   {
    "name": "condition",
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Condition for WEIGHTED_AVG_IF."
+   "desc_html": "Only rows for which this expression is truthy contribute."
   }
  ],
  "returns": {

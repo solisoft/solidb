@@ -9,12 +9,12 @@ description = "Builds a lookup object from a field path or a nonempty list of pa
 [[params]]
 name = "rows"
 type = "array"
-desc = "Rows for INDEX_BY."
+desc = "Source rows in input order."
 
 [[params]]
 name = "fields"
 type = "any"
-desc = "Fields for INDEX_BY."
+desc = "A field path or a list of paths in key order."
 
 [returns]
 type = "object"

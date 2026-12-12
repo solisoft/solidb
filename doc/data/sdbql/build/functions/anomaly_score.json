@@ -22,7 +22,7 @@
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "Series for ANOMALY_SCORE."
+   "desc_html": "Numbers or timestamped objects with t and v fields."
   }
  ],
  "returns": {

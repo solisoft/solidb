@@ -106,6 +106,50 @@ impl<'a> QueryExecutor<'a> {
         use super::super::get_field_value;
         use crate::storage::codec::encode_key;
 
+        // An existence test often joins on (tenant, campaign, perimeter).
+        // Hashing only the tenant makes every probe walk the whole tenant.
+        // Keep only simple field pairs and recheck all predicates on a hit.
+        if limit == 1 {
+            let mut conjuncts = Vec::new();
+            super::super::index_opt::push_conjuncts(condition, &mut conjuncts);
+            let terms:Vec<_>=conjuncts.into_iter().filter_map(|e|{
+                let (field,expr,_)=self.extract_equi_join_term(e,var_name)?;
+                if field.contains('.') || !matches!(expr,Expression::FieldAccess(base,_) if matches!(base.as_ref(),Expression::Variable(_))){return None}
+                Some((field,expr))
+            }).collect();
+            if terms.len() > 1 {
+                let mut table = std::collections::HashMap::<Vec<u8>, Vec<usize>>::new();
+                for (i, doc) in docs.iter().enumerate() {
+                    let mut key = Vec::new();
+                    for (field, _) in &terms {
+                        key.extend(encode_key(&get_field_value(doc, field)));
+                    }
+                    table.entry(key).or_default().push(i);
+                }
+                return rows
+                    .iter()
+                    .map(|ctx| {
+                        let mut key = Vec::new();
+                        for (_, expr) in &terms {
+                            let Some(value) = self.resolve_ref(expr, ctx) else {
+                                return Vec::new();
+                            };
+                            key.extend(encode_key(value));
+                        }
+                        table
+                            .get(&key)
+                            .into_iter()
+                            .flatten()
+                            .copied()
+                            .find(|&j| {
+                                self.join_condition_matches(ctx, &docs[j], condition, var_name)
+                            })
+                            .into_iter()
+                            .collect()
+                    })
+                    .collect();
+            }
+        }
         if let Some((field_path, key_expr, is_whole_condition)) =
             self.extract_equi_join_term(condition, var_name)
         {

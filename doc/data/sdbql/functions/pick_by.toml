@@ -9,12 +9,12 @@ description = "Keeps entries whose predicate is truthy. The lambda takes the key
 [[params]]
 name = "object"
 type = "object"
-desc = "Object for PICK_BY."
+desc = "Object to inspect at the top level."
 
 [[params]]
 name = "predicate"
 type = "lambda"
-desc = "Predicate for PICK_BY."
+desc = "Lambda receiving the key and optionally the value."
 
 [returns]
 type = "object"

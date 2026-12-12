@@ -3496,3 +3496,47 @@ fn xl_latest_and_joins() {
     );
     assert!(parse("FOR e IN events38 LATEST BY e.grp RETURN e").is_err());
 }
+
+#[test]
+fn xl_latest_index_and_composite_resume() {
+    let (engine, _tmp) = create_seeded_engine();
+    let db = engine.get_database("testdb").unwrap();
+    db.create_collection("readings38".into(), None).unwrap();
+    let c = db.get_collection("readings38").unwrap();
+    c.insert_batch(vec![
+        json!({"_key":"a","tenant":"q","device":"A","at":1}),
+        json!({"_key":"b","tenant":"q","device":"B","at":3}),
+        json!({"_key":"c","tenant":"q","device":"A","at":2}),
+        json!({"_key":"d","tenant":"q","device":"A","at":2}),
+        json!({"_key":"e","tenant":"z","device":"A","at":9}),
+    ])
+    .unwrap();
+    let ex = QueryExecutor::with_database(&engine, "testdb".into());
+    let run = |s: &str| ex.execute(&parse(s).unwrap()).unwrap();
+    assert_eq!(run("FOR x IN [{tenant:'q',device:'A'},{tenant:'q',device:'Z'},{tenant:'z',device:'B'}] SEMI JOIN readings38 e ON e.tenant==x.tenant AND e.device==x.device AND e.at>1 RETURN x.device"),vec![json!("A")]);
+    assert_eq!(run("FOR x IN [{tenant:'q',device:'A'},{tenant:'q',device:'Z'},{tenant:'z',device:'B'}] ANTI JOIN readings38 e ON e.tenant==x.tenant AND e.device==x.device AND e.at>1 RETURN x.device"),vec![json!("Z"),json!("B")]);
+    let latest="FOR e IN readings38 FILTER e.tenant=='q' LATEST BY e.device ORDER BY e.at DESC SORT e._key RETURN e._key";
+    assert_eq!(run(latest), vec![json!("b"), json!("c")]);
+    c.create_index(
+        "history".into(),
+        vec!["tenant".into(), "device".into(), "at".into()],
+        IndexType::Persistent,
+        false,
+    )
+    .unwrap();
+    assert_eq!(run(latest), vec![json!("b"), json!("c")]);
+    assert_eq!(
+        run(&latest.replace("DESC", "ASC")),
+        vec![json!("a"), json!("b")]
+    );
+    c.create_index(
+        "page".into(),
+        vec!["tenant".into(), "at".into()],
+        IndexType::Persistent,
+        false,
+    )
+    .unwrap();
+    assert_eq!(run("FOR e IN readings38 FILTER e.tenant=='q' AND e.at>=2 AND [e.at,e._key]>[2,'c'] SORT e.at,e._key LIMIT 2 RETURN e._key"),vec![json!("d"),json!("b")]);
+    assert_eq!(run("FOR e IN (FOR r IN readings38 RETURN r) FILTER e.tenant=='q' COLLECT AGGREGATE n=COUNT() RETURN n"),vec![json!(4)]);
+    assert_eq!(run("FOR e IN (FOR r IN readings38 LIMIT 1 RETURN r) FILTER e.tenant=='q' COLLECT AGGREGATE n=COUNT() RETURN n"),vec![json!(1)]);
+}

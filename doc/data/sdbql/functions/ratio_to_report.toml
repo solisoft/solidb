@@ -10,7 +10,7 @@ description = "Divides each numeric value by the sum of its partition. Non-numbe
 [[params]]
 name = "value"
 type = "number"
-desc = "Value for RATIO_TO_REPORT."
+desc = "Expression evaluated on each row."
 
 [returns]
 type = "number"

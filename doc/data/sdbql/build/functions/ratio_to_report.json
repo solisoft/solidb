@@ -22,7 +22,7 @@
    "type": "number",
    "optional": false,
    "default": null,
-   "desc_html": "Value for RATIO_TO_REPORT."
+   "desc_html": "Expression evaluated on each row."
   }
  ],
  "returns": {

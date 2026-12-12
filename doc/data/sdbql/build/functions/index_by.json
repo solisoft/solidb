@@ -22,14 +22,14 @@
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "Rows for INDEX_BY."
+   "desc_html": "Source rows in input order."
   },
   {
    "name": "fields",
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Fields for INDEX_BY."
+   "desc_html": "A field path or a list of paths in key order."
   }
  ],
  "returns": {

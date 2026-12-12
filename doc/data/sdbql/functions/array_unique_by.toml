@@ -9,12 +9,12 @@ description = "Keeps the first row for each distinct key in input order. Pass a 
 [[params]]
 name = "rows"
 type = "array"
-desc = "Rows for ARRAY_UNIQUE_BY."
+desc = "Source rows in input order."
 
 [[params]]
 name = "key"
 type = "any"
-desc = "Key for ARRAY_UNIQUE_BY."
+desc = "Field path or lambda producing a key for each element."
 
 [returns]
 type = "array"

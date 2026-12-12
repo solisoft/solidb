@@ -9,42 +9,42 @@ description = "Counts signed working hours on the local clock. The default sched
 [[params]]
 name = "start"
 type = "any"
-desc = "Start for DATE_BUSINESS_HOURS."
+desc = "Start date or timestamp."
 
 [[params]]
 name = "end"
 type = "any"
-desc = "End for DATE_BUSINESS_HOURS."
+desc = "End date or timestamp."
 
 [[params]]
 name = "open"
 type = "number"
 optional = true
-desc = "Open for DATE_BUSINESS_HOURS."
+desc = "Local starting hour, inclusive. Defaults to 9."
 
 [[params]]
 name = "close"
 type = "number"
 optional = true
-desc = "Close for DATE_BUSINESS_HOURS."
+desc = "Local ending hour, exclusive. Defaults to 17."
 
 [[params]]
 name = "holidays"
 type = "array"
 optional = true
-desc = "Holidays for DATE_BUSINESS_HOURS."
+desc = "Calendar dates to omit from working time."
 
 [[params]]
 name = "timezone"
 type = "string"
 optional = true
-desc = "Timezone for DATE_BUSINESS_HOURS."
+desc = "IANA timezone name. Defaults to UTC."
 
 [[params]]
 name = "weekend"
 type = "array"
 optional = true
-desc = "Weekend for DATE_BUSINESS_HOURS."
+desc = "Days off numbered from Sunday (0) through Saturday (6)."
 
 [returns]
 type = "number"

@@ -9,13 +9,13 @@ description = "Lists missing calendar dates between the earliest and latest inpu
 [[params]]
 name = "dates"
 type = "array"
-desc = "Dates for DATE_GAPS."
+desc = "Calendar dates or timestamps, in any order."
 
 [[params]]
 name = "timezone"
 type = "string"
 optional = true
-desc = "Timezone for DATE_GAPS."
+desc = "IANA timezone name. Defaults to UTC."
 
 [returns]
 type = "array"

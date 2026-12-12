@@ -22,14 +22,14 @@
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "First for INTERSECTION_COUNT."
+   "desc_html": "First input array."
   },
   {
    "name": "second",
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "Second for INTERSECTION_COUNT."
+   "desc_html": "Second input array. Additional arrays may follow."
   }
  ],
  "returns": {

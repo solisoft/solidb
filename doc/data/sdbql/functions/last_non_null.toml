@@ -10,7 +10,7 @@ description = "Returns the last non-null value in input order. An empty group or
 [[params]]
 name = "value"
 type = "any"
-desc = "Value for LAST_NON_NULL."
+desc = "Expression evaluated on each row."
 
 [returns]
 type = "any"

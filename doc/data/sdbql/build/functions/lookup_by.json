@@ -22,14 +22,14 @@
    "type": "object",
    "optional": false,
    "default": null,
-   "desc_html": "Index for LOOKUP_BY."
+   "desc_html": "The object built by INDEX_BY."
   },
   {
    "name": "key",
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Key for LOOKUP_BY."
+   "desc_html": "Scalar or array matching the indexed field paths."
   }
  ],
  "returns": {

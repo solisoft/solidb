@@ -22,21 +22,21 @@
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Date for DATE_FISCAL_YEAR."
+   "desc_html": "Date or timestamp to classify."
   },
   {
    "name": "first_month",
    "type": "number",
    "optional": true,
    "default": null,
-   "desc_html": "First month for DATE_FISCAL_YEAR."
+   "desc_html": "First month of the fiscal year, January (1) through December (12)."
   },
   {
    "name": "timezone",
    "type": "string",
    "optional": true,
    "default": null,
-   "desc_html": "Timezone for DATE_FISCAL_YEAR."
+   "desc_html": "IANA timezone name. Defaults to UTC."
   }
  ],
  "returns": {

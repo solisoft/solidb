@@ -22,21 +22,21 @@
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Value for ARG_MAX_IF."
+   "desc_html": "Expression evaluated on each row."
   },
   {
    "name": "key",
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Key for ARG_MAX_IF."
+   "desc_html": "Ranking expression to maximize."
   },
   {
    "name": "condition",
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Condition for ARG_MAX_IF."
+   "desc_html": "Only rows for which this expression is truthy contribute."
   }
  ],
  "returns": {

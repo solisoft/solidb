@@ -22,14 +22,14 @@
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "Rows for ARRAY_UNIQUE_BY."
+   "desc_html": "Source rows in input order."
   },
   {
    "name": "key",
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Key for ARRAY_UNIQUE_BY."
+   "desc_html": "Field path or lambda producing a key for each element."
   }
  ],
  "returns": {

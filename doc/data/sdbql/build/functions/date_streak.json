@@ -22,14 +22,14 @@
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "Dates for DATE_STREAK."
+   "desc_html": "Calendar dates or timestamps, in any order."
   },
   {
    "name": "timezone",
    "type": "string",
    "optional": true,
    "default": null,
-   "desc_html": "Timezone for DATE_STREAK."
+   "desc_html": "IANA timezone name. Defaults to UTC."
   }
  ],
  "returns": {

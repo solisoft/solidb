@@ -10,17 +10,17 @@ description = "Finds the value with the largest eligible key. Null keys are skip
 [[params]]
 name = "value"
 type = "any"
-desc = "Value for ARG_MAX_IF."
+desc = "Expression evaluated on each row."
 
 [[params]]
 name = "key"
 type = "any"
-desc = "Key for ARG_MAX_IF."
+desc = "Ranking expression to maximize."
 
 [[params]]
 name = "condition"
 type = "any"
-desc = "Condition for ARG_MAX_IF."
+desc = "Only rows for which this expression is truthy contribute."
 
 [returns]
 type = "any"

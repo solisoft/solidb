@@ -10,17 +10,17 @@ description = "Builds an object from matching rows. The last matching row wins f
 [[params]]
 name = "key"
 type = "any"
-desc = "Key for OBJECT_AGG_IF."
+desc = "Expression used for the output property name."
 
 [[params]]
 name = "value"
 type = "any"
-desc = "Value for OBJECT_AGG_IF."
+desc = "Expression evaluated on each row."
 
 [[params]]
 name = "condition"
 type = "any"
-desc = "Condition for OBJECT_AGG_IF."
+desc = "Only rows for which this expression is truthy contribute."
 
 [returns]
 type = "object"

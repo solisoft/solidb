@@ -23,7 +23,7 @@
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "Values for HARMONIC_MEAN."
+   "desc_html": "Input numbers, or one numeric expression per row in COLLECT."
   }
  ],
  "returns": {

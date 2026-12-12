@@ -9,17 +9,17 @@ description = "Computes the trailing percentile from 0 to 100. The window is a p
 [[params]]
 name = "series"
 type = "array"
-desc = "Series for MOVING_PERCENTILE."
+desc = "Numbers or timestamped objects with t and v fields."
 
 [[params]]
 name = "window"
 type = "any"
-desc = "Window for MOVING_PERCENTILE."
+desc = "Positive count of points or a duration such as 7d."
 
 [[params]]
 name = "percentile"
 type = "number"
-desc = "Percentile for MOVING_PERCENTILE."
+desc = "Rank from 0 to 100, inclusive."
 
 [returns]
 type = "array"

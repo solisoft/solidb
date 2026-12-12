@@ -22,14 +22,14 @@
    "type": "object",
    "optional": false,
    "default": null,
-   "desc_html": "Object for PICK_BY."
+   "desc_html": "Object to inspect at the top level."
   },
   {
    "name": "predicate",
    "type": "lambda",
    "optional": false,
    "default": null,
-   "desc_html": "Predicate for PICK_BY."
+   "desc_html": "Lambda receiving the key and optionally the value."
   }
  ],
  "returns": {

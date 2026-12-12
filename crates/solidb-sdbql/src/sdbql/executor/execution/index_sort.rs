@@ -72,15 +72,21 @@ fn sort_plan(query: &Query) -> Option<SortPlan<'_>> {
         return None;
     }
     let sort = query.sort_clause.as_ref()?;
-    let [(sort_expr, ascending)] = sort.fields.as_slice() else {
-        return None;
-    };
     let (BodyClause::For(for_clause), rest) = query.body_clauses.split_first()? else {
         return None;
     };
     if !super::guards::is_plain_collection_loop(for_clause, super::guards::ForLoopAllow::PLAIN) {
         return None;
     }
+    // The ordered index walker restores ascending document key order
+    // inside equal runs, even on a descending scan.
+    let (sort_expr, ascending) = match sort.fields.as_slice() {
+        [field] => field,
+        [field, (tie, true)] if sort_path(tie, &for_clause.variable).as_deref() == Some("_key") => {
+            field
+        }
+        _ => return None,
+    };
     let sort_field = sort_path(sort_expr, &for_clause.variable)?;
 
     // FILTERs straight after the FOR, then LETs only: a LET evaluated per row

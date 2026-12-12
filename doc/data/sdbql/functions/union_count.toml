@@ -9,12 +9,12 @@ description = "Counts distinct values present in at least one input array. Accep
 [[params]]
 name = "first"
 type = "array"
-desc = "First for UNION_COUNT."
+desc = "First input array."
 
 [[params]]
 name = "second"
 type = "array"
-desc = "Second for UNION_COUNT."
+desc = "Second input array. Additional arrays may follow."
 
 [returns]
 type = "number"

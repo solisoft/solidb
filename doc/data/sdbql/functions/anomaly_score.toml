@@ -9,7 +9,7 @@ description = "Returns the absolute modified z-score of each point across the wh
 [[params]]
 name = "series"
 type = "array"
-desc = "Series for ANOMALY_SCORE."
+desc = "Numbers or timestamped objects with t and v fields."
 
 [returns]
 type = "array"

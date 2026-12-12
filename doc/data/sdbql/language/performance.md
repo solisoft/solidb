@@ -182,3 +182,16 @@ reading the document they are given. A few do not:
   and read `executionTimeMs` in the answer.
 - Time the query on data the size of production. On a hundred documents a full
   scan and an index read take the same time.
+
+## Index-only counts and simple subqueries {#count-and-filter}
+
+A single `COLLECT AGGREGATE n = COUNT()` can count matching index entries
+for an equality filter, just like `COLLECT WITH COUNT INTO n`.
+`COUNT(d.field)` still checks for nulls. Other aggregates in the same
+COLLECT share the input pass.
+
+An unmodified collection returned through an identity subquery can expose
+the outer filter to the index planner. For example,
+`FOR d IN (FOR x IN orders RETURN x) FILTER d.customer == @c RETURN d`
+can read the same index as a direct loop. A LIMIT, DISTINCT or a
+projection inside the subquery prevents this rewrite.

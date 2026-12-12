@@ -22,7 +22,7 @@
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Value for FIRST_NON_NULL."
+   "desc_html": "Expression evaluated on each row."
   }
  ],
  "returns": {

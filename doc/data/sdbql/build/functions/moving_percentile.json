@@ -22,21 +22,21 @@
    "type": "array",
    "optional": false,
    "default": null,
-   "desc_html": "Series for MOVING_PERCENTILE."
+   "desc_html": "Numbers or timestamped objects with t and v fields."
   },
   {
    "name": "window",
    "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Window for MOVING_PERCENTILE."
+   "desc_html": "Positive count of points or a duration such as 7d."
   },
   {
    "name": "percentile",
    "type": "number",
    "optional": false,
    "default": null,
-   "desc_html": "Percentile for MOVING_PERCENTILE."
+   "desc_html": "Rank from 0 to 100, inclusive."
   }
  ],
  "returns": {

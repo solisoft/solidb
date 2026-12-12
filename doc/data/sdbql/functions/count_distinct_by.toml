@@ -9,12 +9,12 @@ description = "Counts distinct keys. Pass a field path or a lambda. Missing keys
 [[params]]
 name = "rows"
 type = "array"
-desc = "Rows for COUNT_DISTINCT_BY."
+desc = "Source rows in input order."
 
 [[params]]
 name = "key"
 type = "any"
-desc = "Key for COUNT_DISTINCT_BY."
+desc = "Field path or lambda producing a key for each element."
 
 [returns]
 type = "number"

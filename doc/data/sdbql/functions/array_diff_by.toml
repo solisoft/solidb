@@ -9,17 +9,17 @@ description = "Keeps rows whose key is absent from the excluded rows. Supply one
 [[params]]
 name = "rows"
 type = "array"
-desc = "Rows for ARRAY_DIFF_BY."
+desc = "Source rows in input order."
 
 [[params]]
 name = "excluded"
 type = "array"
-desc = "Excluded for ARRAY_DIFF_BY."
+desc = "Rows whose keys should be excluded."
 
 [[params]]
 name = "fields"
 type = "any"
-desc = "Fields for ARRAY_DIFF_BY."
+desc = "A field path or a list of paths in key order."
 
 [returns]
 type = "array"

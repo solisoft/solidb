@@ -2,6 +2,8 @@
 
 python3 benchmarks/sdbql_38.py [--lambdas] BEFORE AFTER
 python3 benchmarks/sdbql_38.py --lists BINARY
+python3 benchmarks/sdbql_38.py --scale BINARY
+python3 benchmarks/sdbql_38.py --latest BINARY
 """
 import base64
 import json
@@ -75,6 +77,86 @@ def lists(sql, post):
     ], lambda rows: len(rows) == 5000, customer="a", perimeters=list(range(250)), moments=list(range(20)))
 
 
+def latest(sql, post):
+    post("/bench/collection", name="readings")
+    for start in range(0, 100000, 10000):
+        sql("FOR n IN 1..10000 LET k=n+@start "
+            "INSERT {tenant:'a',device:k%1000,at:k} INTO readings", start=start)
+    query = ("FOR d IN readings FILTER d.tenant=='a' "
+             "LATEST BY d.device ORDER BY d.at DESC SORT d.device RETURN d.at")
+    for indexed in (False, True):
+        if indexed:
+            post("/bench/index/readings", name="latest", type="persistent",
+                 fields=["tenant", "device", "at"])
+        samples = []
+        for _ in range(6):
+            data = sql(query)
+            if data.get("cached") or data["result"] != [100000, *range(99001, 100000)]:
+                raise ValueError("Unexpected LATEST BY winners")
+            samples.append(data["executionTimeMs"])
+        print("latest", "index" if indexed else "scan", statistics.median(samples[1:]), "ms")
+
+
+def scale(sql, post, pid):
+    """Compare equivalent filters over disjoint 100k-document tenants.
+
+    Report total server time for a sweep and sampled process RSS (including
+    storage cache). Candidate counts follow from the deterministic tags.
+    """
+    import threading
+    from pathlib import Path
+
+    post("/bench/collection", name="events")
+    post("/bench/index/events", name="by_tenant", type="persistent", fields=["tenant"])
+    post("/bench/index/events", name="by_tags", type="multikey", fields=["tenant", "tags"])
+    queries = [
+        "FOR d IN events OPTIONS {indexHint:'by_tenant',forceIndexHint:true} "
+        "FILTER d.tenant==@t AND IS_ARRAY(d.tags) AND LENGTH(INTERSECTION(d.tags,@tags))>0 SORT d.i RETURN d.i",
+        "FOR d IN events OPTIONS {indexHint:'by_tags',forceIndexHint:true} "
+        "FILTER d.tenant==@t AND IS_ARRAY(d.tags) AND CONTAINS_ANY(d.tags,@tags) SORT d.i RETURN d.i",
+    ]
+    completed = 0
+    for tenants in (1, 10, 100):
+        for tenant in range(completed, tenants):
+            for start in range(0, 100000, 10000):
+                sql("FOR n IN 1..10000 LET k=n+@start "
+                    "INSERT {tenant:@t,i:k,tags:[k%10000,(k+1)%10000]} INTO events",
+                    start=start, t=tenant)
+        completed = tenants
+        print("loaded", tenants * 100000, flush=True)
+        for query in queries:
+            samples = []
+            rss = []
+            stop = threading.Event()
+
+            def watch():
+                while not stop.is_set():
+                    rss.append(int(Path(f"/proc/{pid}/statm").read_text().split()[1]))
+                    stop.wait(0.02)
+
+            thread = threading.Thread(target=watch)
+            thread.start()
+            try:
+                for repeat in range(4):
+                    elapsed = 0
+                    for t in range(tenants):
+                        data = sql(query, t=t, tags=[15, 16])
+                        expected = [n + j for n in range(0, 100000, 10000) for j in (14, 15, 16)]
+                        if data.get("cached") or data["result"] != expected:
+                            raise ValueError(f"mismatch for tenant {t}")
+                        elapsed += data["executionTimeMs"]
+                    if repeat:
+                        samples.append(elapsed)
+            finally:
+                stop.set()
+                thread.join()
+            candidates = 30 if "by_tags" in query else 100000
+            print("documents", tenants * 100000, "candidates", candidates * tenants,
+                  "median_ms", round(statistics.median(samples), 3),
+                  "peak_rss_MiB", round(max(rss) * os.sysconf("SC_PAGE_SIZE") / 2**20, 1),
+                  flush=True)
+
+
 def suite(binary, directory, results, mode):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -121,6 +203,10 @@ def suite(binary, directory, results, mode):
         else:
             raise TimeoutError("Server did not start")
         post("", name="bench")
+        if mode == "--latest":
+            return latest(sql, post)
+        if mode == "--scale":
+            return scale(sql, post, server.pid)
         if mode == "--lists":
             return lists(sql, post)
         if mode == "--lambdas":
@@ -157,8 +243,8 @@ def suite(binary, directory, results, mode):
 
 
 if __name__ == "__main__":
-    mode = sys.argv[1] if sys.argv[1:2] in (["--lists"], ["--lambdas"]) else None
-    if mode == "--lists":
+    mode = sys.argv[1] if sys.argv[1:2] in (["--lists"], ["--lambdas"], ["--scale"], ["--latest"]) else None
+    if mode in ("--lists", "--scale", "--latest"):
         with tempfile.TemporaryDirectory() as tmp:
             suite(sys.argv[2], tmp, {}, mode)
         sys.exit(0)

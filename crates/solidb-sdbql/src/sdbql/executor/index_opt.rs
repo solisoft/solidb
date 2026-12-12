@@ -1191,6 +1191,126 @@ impl<'a> QueryExecutor<'a> {
         }
     }
 
+    /// One equality-scoped ordered index can supply just the winning
+    /// documents. Encoded fields are prefix-free hex, separated by '_',
+    /// followed by ':' and the document key. Equal sort values therefore
+    /// encounter their smallest document key first, in either direction.
+    pub(super) fn latest_index_keys(
+        &self,
+        collection: &Collection,
+        var: &str,
+        filter: &Expression,
+        spec: &WindowSpec,
+        ctx: &Context,
+    ) -> DbResult<Option<Vec<String>>> {
+        let [(sort, asc)] = spec.order_by.as_slice() else {
+            return Ok(None);
+        };
+        let Some(sort) = plain_field_path(sort, var) else {
+            return Ok(None);
+        };
+        let Some(mut fields) = spec
+            .partition_by
+            .iter()
+            .map(|e| plain_field_path(e, var))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Ok(None);
+        };
+        if fields.is_empty() {
+            return Ok(None);
+        }
+        let Expression::BinaryOp {
+            left,
+            op: BinaryOperator::Equal,
+            right,
+        } = filter
+        else {
+            return Ok(None);
+        };
+        let Some(scope) = plain_field_path(left, var) else {
+            return Ok(None);
+        };
+        if !matches!(
+            right.as_ref(),
+            Expression::Literal(_) | Expression::BindVariable(_)
+        ) {
+            return Ok(None);
+        }
+        let Some(value) = self
+            .resolve_ref(right, ctx)
+            .filter(|v| v.is_string() || v.is_boolean())
+        else {
+            return Ok(None);
+        };
+        fields.insert(0, scope);
+        fields.push(sort);
+        let Some(meta) = collection.index_meta() else {
+            return Ok(None);
+        };
+        let Some(index) = meta.indexes.iter().find(|i| {
+            i.codec == crate::storage::codec::CODEC_VERSION
+                && matches!(i.index_type, IndexType::Persistent | IndexType::Hash)
+                && i.fields == fields
+        }) else {
+            return Ok(None);
+        };
+        let (prefix, lo, hi) = Collection::index_key_range(
+            &index.name,
+            fields.len(),
+            std::slice::from_ref(value),
+            None,
+            None,
+        );
+        let db = &collection.db;
+        let Some(cf) = collection.ks.handle(db) else {
+            return Ok(None);
+        };
+        let iter = db.iterator_ks_bounded(
+            &cf,
+            IterMode::From(&lo, Direction::Forward),
+            Some(&lo),
+            Some(&hi),
+        );
+        let mut keys = Vec::new();
+        let mut prior_group = Vec::new();
+        let mut prior_order = Vec::new();
+        for (i, pair) in iter.enumerate() {
+            if i.is_multiple_of(4096) {
+                self.check_budget(keys.len())?;
+            }
+            let Ok((k, v)) = pair else { return Ok(None) };
+            let Some(rest) = k.strip_prefix(prefix.as_slice()) else {
+                break;
+            };
+            let Some(end) = rest.iter().position(|b| *b == b':') else {
+                return Ok(None);
+            };
+            let Some(split) = rest[..end].iter().rposition(|b| *b == b'_') else {
+                return Ok(None);
+            };
+            let group = &rest[..split];
+            let order = &rest[split + 1..end];
+            if group != prior_group {
+                prior_group.clear();
+                prior_group.extend_from_slice(group);
+            } else if *asc || order == prior_order {
+                continue;
+            } else {
+                keys.pop();
+            }
+            prior_order.clear();
+            prior_order.extend_from_slice(order);
+            let Ok(key) = std::str::from_utf8(&v) else {
+                return Ok(None);
+            };
+            keys.push(key.to_owned());
+        }
+        self.check_budget(keys.len())?;
+        keys.sort_unstable();
+        Ok(Some(keys))
+    }
+
     fn posting_values(
         &self,
         index: &crate::storage::index::Index,
