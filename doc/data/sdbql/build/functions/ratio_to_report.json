@@ -1,0 +1,69 @@
+{
+ "name": "RATIO_TO_REPORT",
+ "slug": "ratio_to_report",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": "3.8.0",
+ "summary": "Divides each numeric value by the sum of its partition.",
+ "summary_html": "Divides each numeric value by the sum of its partition.",
+ "signatures": [
+  {
+   "text": "RATIO_TO_REPORT(value) OVER (PARTITION BY …?)",
+   "html": "<span class=\"sg-fn\">RATIO_TO_REPORT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span> <span class=\"sg-kw\">OVER</span> <span class=\"sg-pt\">(</span><span class=\"sg-kw\">PARTITION</span> <span class=\"sg-kw\">BY</span> <span class=\"sg-pt\">…</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Value for RATIO_TO_REPORT."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "Divides each numeric value by the sum of its partition."
+ },
+ "description_html": "<p>Divides each numeric value by the sum of its partition. Non-numbers and a zero total yield null. The denominator covers the entire partition regardless of order.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using RATIO_TO_REPORT",
+   "text_html": "",
+   "query": "FOR i IN [1,3] RETURN RATIO_TO_REPORT(i) OVER ()",
+   "bind": [],
+   "result": "[0.25, 0.75]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "PERCENT_RANK",
+   "href": "/docs/sdbql/functions/percent_rank",
+   "summary": "Returns the relative rank of each row in its partition, from 0 for the first to 1 for the last.",
+   "summary_html": "Returns the relative rank of each row in its partition, from 0 for the first to 1 for the last."
+  }
+ ],
+ "prev": {
+  "name": "RANK",
+  "href": "/docs/sdbql/functions/rank"
+ },
+ "next": {
+  "name": "ROW_NUMBER",
+  "href": "/docs/sdbql/functions/row_number"
+ }
+}

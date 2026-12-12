@@ -127,7 +127,7 @@
   "href": "/docs/sdbql/functions/approx_percentiles_if"
  },
  "next": {
-  "name": "ARG_MIN",
-  "href": "/docs/sdbql/functions/arg_min"
+  "name": "ARG_MAX_IF",
+  "href": "/docs/sdbql/functions/arg_max_if"
  }
 }

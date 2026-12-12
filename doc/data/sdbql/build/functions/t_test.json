@@ -137,8 +137,8 @@
   }
  ],
  "prev": {
-  "name": "SUM",
-  "href": "/docs/sdbql/functions/sum"
+  "name": "SUM_PRODUCT",
+  "href": "/docs/sdbql/functions/sum_product"
  },
  "next": {
   "name": "VARIANCE",

@@ -126,8 +126,8 @@
   }
  ],
  "prev": {
-  "name": "FIRST_VALUE",
-  "href": "/docs/sdbql/functions/first_value"
+  "name": "FULL_COUNT",
+  "href": "/docs/sdbql/functions/full_count"
  },
  "next": {
   "name": "LAST_VALUE",

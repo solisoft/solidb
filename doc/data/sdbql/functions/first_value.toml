@@ -10,7 +10,7 @@ description = '''
 
 With a frame, it reads the first row of the frame instead, which moves with the current row: `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` gives the value two rows back (or the partition's first, near its start), and a frame that holds no row gives `null`. See [[window-functions]] for frames.
 
-The first row's `value` is returned as it is, `null` included: `FIRST_VALUE` does not skip `null`. Without `ORDER BY`, the first row is the first in the query's order.
+The first row's `value` is returned as it is, `null` included: use `FIRST_VALUE(value) IGNORE NULLS OVER (...)` to skip nulls. Without `ORDER BY`, the first row is the first in the query's order.
 '''
 
 notes = '''

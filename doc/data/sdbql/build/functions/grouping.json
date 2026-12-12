@@ -119,11 +119,11 @@
   }
  ],
  "prev": {
-  "name": "DEC_SUM_IF",
-  "href": "/docs/sdbql/functions/dec_sum_if"
+  "name": "FIRST_NON_NULL",
+  "href": "/docs/sdbql/functions/first_non_null"
  },
  "next": {
-  "name": "MAX_IF",
-  "href": "/docs/sdbql/functions/max_if"
+  "name": "LAST_NON_NULL",
+  "href": "/docs/sdbql/functions/last_non_null"
  }
 }

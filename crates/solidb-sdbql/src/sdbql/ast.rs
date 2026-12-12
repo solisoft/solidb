@@ -1122,6 +1122,8 @@ impl AggregateExpr {
             function.to_ascii_uppercase().as_str(),
             "ARG_MIN"
                 | "WEIGHTED_AVG"
+                | "ARRAY_AGG_IF"
+                | "SUM_PRODUCT"
                 | "MIN_BY"
                 | "ARG_MAX"
                 | "MAX_BY"

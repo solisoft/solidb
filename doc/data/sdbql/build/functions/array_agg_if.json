@@ -1,0 +1,76 @@
+{
+ "name": "ARRAY_AGG_IF",
+ "slug": "array_agg_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.8.0",
+ "summary": "Collects matching values in arrival order.",
+ "summary_html": "Collects matching values in arrival order.",
+ "signatures": [
+  {
+   "text": "ARRAY_AGG_IF(value, condition)",
+   "html": "<span class=\"sg-fn\">ARRAY_AGG_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Value for ARRAY_AGG_IF."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Condition for ARRAY_AGG_IF."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Collects matching values in arrival order."
+ },
+ "description_html": "<p>Collects matching values in arrival order. A matching null is retained. The last argument selects rows with a truthy condition for this aggregate only.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using ARRAY_AGG_IF",
+   "text_html": "",
+   "query": "FOR i IN 1..5 COLLECT AGGREGATE x=ARRAY_AGG_IF(i,i>3), total=COUNT() RETURN [x,total]",
+   "bind": [],
+   "result": "[\n  [[4, 5], 5]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ARRAY_AGG",
+   "href": "/docs/sdbql/functions/array_agg",
+   "summary": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY.",
+   "summary_html": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  }
+ ],
+ "prev": {
+  "name": "ARRAY_AGG",
+  "href": "/docs/sdbql/functions/array_agg"
+ },
+ "next": {
+  "name": "AVG_IF",
+  "href": "/docs/sdbql/functions/avg_if"
+ }
+}

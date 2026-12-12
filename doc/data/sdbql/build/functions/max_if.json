@@ -104,8 +104,8 @@
   }
  ],
  "prev": {
-  "name": "GROUPING",
-  "href": "/docs/sdbql/functions/grouping"
+  "name": "LAST_NON_NULL",
+  "href": "/docs/sdbql/functions/last_non_null"
  },
  "next": {
   "name": "MIN_IF",

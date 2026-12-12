@@ -1,0 +1,69 @@
+{
+ "name": "FIRST_NON_NULL",
+ "slug": "first_non_null",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.8.0",
+ "summary": "Returns the first non-null value in input order.",
+ "summary_html": "Returns the first non-null value in input order.",
+ "signatures": [
+  {
+   "text": "FIRST_NON_NULL(value)",
+   "html": "<span class=\"sg-fn\">FIRST_NON_NULL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Value for FIRST_NON_NULL."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "Returns the first non-null value in input order."
+ },
+ "description_html": "<p>Returns the first non-null value in input order. An empty group or a group of nulls gives null. Sort before COLLECT for a specified order.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using FIRST_NON_NULL",
+   "text_html": "",
+   "query": "FOR i IN [null,1,2,null] COLLECT AGGREGATE x=FIRST_NON_NULL(i) RETURN x",
+   "bind": [],
+   "result": "[1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FIRST",
+   "href": "/docs/sdbql/functions/first",
+   "summary": "Returns the first member of an array, or the value on the first row of a group.",
+   "summary_html": "Returns the first member of an array, or the value on the first row of a group."
+  },
+  {
+   "name": "ANY_VALUE",
+   "href": "/docs/sdbql/functions/any_value",
+   "summary": "Returns the first value of a group that is not null.",
+   "summary_html": "Returns the first value of a group that is not null."
+  }
+ ],
+ "prev": {
+  "name": "DEC_SUM_IF",
+  "href": "/docs/sdbql/functions/dec_sum_if"
+ },
+ "next": {
+  "name": "GROUPING",
+  "href": "/docs/sdbql/functions/grouping"
+ }
+}

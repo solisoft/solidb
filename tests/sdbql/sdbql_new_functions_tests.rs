@@ -844,3 +844,20 @@ fn xl_array_functions() {
         json!([{"b":2},{"a":1}])
     );
 }
+
+#[test]
+fn xl_aggregates_windows() {
+    let (engine, _tmp) = create_test_engine();
+    let q = |x: &str| execute_single(&engine, x);
+    assert_eq!(q("FOR i IN 1..4 COLLECT AGGREGATE a=ARG_MAX_IF(i,i,i<4), b=ARG_MIN_IF(i,i,i>1), c=ARRAY_AGG_IF(i,i>2), d=OBJECT_AGG_IF(i,i,i==2), e=WEIGHTED_AVG_IF(i,1,i<4) RETURN [a,b,c,d,e]"),json!([3,2,[3,4],{"2":2},2.0]));
+    assert_eq!(q("FOR i IN [null,1,2,null] COLLECT AGGREGATE a=FIRST_NON_NULL(i), b=LAST_NON_NULL(i), s=SUM_PRODUCT(i,2) RETURN [a,b,s]"),json!([1,2,6.0]));
+    assert_eq!(
+        q("RETURN [GEOMETRIC_MEAN([1,4]), HARMONIC_MEAN([2,6]), SUM_PRODUCT([1,2],[3,4])]"),
+        json!([2.0, 3.0, 11.0])
+    );
+    assert_eq!(
+        q("FOR i IN 1..4 LIMIT 1 RETURN [FULL_COUNT(),RATIO_TO_REPORT(i) OVER ()]"),
+        json!([4, 0.1])
+    );
+    assert_eq!(execute_query(&engine,"FOR i IN [null,2,null,4] RETURN [LAST_VALUE(i) IGNORE NULLS OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW),LAG(i) IGNORE NULLS OVER ()]"),vec![json!([null,null]),json!([2,null]),json!([2,2]),json!([4,2])]);
+}

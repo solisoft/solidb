@@ -1,5 +1,5 @@
 {
- "functions": 530,
+ "functions": 542,
  "categories": [
   {
    "slug": "string",
@@ -33,7 +33,7 @@
    "slug": "statistics",
    "title": "Statistics",
    "icon": "fa-chart-simple",
-   "count": 32,
+   "count": 35,
    "href": "/docs/sdbql/functions/statistics"
   },
   {
@@ -152,14 +152,14 @@
    "slug": "aggregate",
    "title": "COLLECT aggregates",
    "icon": "fa-layer-group",
-   "count": 22,
+   "count": 29,
    "href": "/docs/sdbql/functions/aggregate"
   },
   {
    "slug": "window",
    "title": "Window functions",
    "icon": "fa-table-columns",
-   "count": 11,
+   "count": 13,
    "href": "/docs/sdbql/functions/window"
   }
  ],

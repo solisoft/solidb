@@ -108,7 +108,7 @@
   "href": "/docs/sdbql/functions/percent_rank"
  },
  "next": {
-  "name": "ROW_NUMBER",
-  "href": "/docs/sdbql/functions/row_number"
+  "name": "RATIO_TO_REPORT",
+  "href": "/docs/sdbql/functions/ratio_to_report"
  }
 }

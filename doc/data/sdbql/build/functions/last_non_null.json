@@ -1,0 +1,69 @@
+{
+ "name": "LAST_NON_NULL",
+ "slug": "last_non_null",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.8.0",
+ "summary": "Returns the last non-null value in input order.",
+ "summary_html": "Returns the last non-null value in input order.",
+ "signatures": [
+  {
+   "text": "LAST_NON_NULL(value)",
+   "html": "<span class=\"sg-fn\">LAST_NON_NULL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Value for LAST_NON_NULL."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "Returns the last non-null value in input order."
+ },
+ "description_html": "<p>Returns the last non-null value in input order. An empty group or a group of nulls gives null. Sort before COLLECT for a specified order.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using LAST_NON_NULL",
+   "text_html": "",
+   "query": "FOR i IN [null,1,2,null] COLLECT AGGREGATE x=LAST_NON_NULL(i) RETURN x",
+   "bind": [],
+   "result": "[2]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "LAST",
+   "href": "/docs/sdbql/functions/last",
+   "summary": "Returns the last member of an array, or the value on the last row of a group.",
+   "summary_html": "Returns the last member of an array, or the value on the last row of a group."
+  },
+  {
+   "name": "ANY_VALUE",
+   "href": "/docs/sdbql/functions/any_value",
+   "summary": "Returns the first value of a group that is not null.",
+   "summary_html": "Returns the first value of a group that is not null."
+  }
+ ],
+ "prev": {
+  "name": "GROUPING",
+  "href": "/docs/sdbql/functions/grouping"
+ },
+ "next": {
+  "name": "MAX_IF",
+  "href": "/docs/sdbql/functions/max_if"
+ }
+}

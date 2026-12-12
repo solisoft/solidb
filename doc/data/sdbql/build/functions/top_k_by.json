@@ -76,5 +76,8 @@
   "name": "SUM_IF",
   "href": "/docs/sdbql/functions/sum_if"
  },
- "next": null
+ "next": {
+  "name": "WEIGHTED_AVG_IF",
+  "href": "/docs/sdbql/functions/weighted_avg_if"
+ }
 }

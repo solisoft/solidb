@@ -163,8 +163,8 @@
   }
  ],
  "prev": {
-  "name": "COVAR_SAMP",
-  "href": "/docs/sdbql/functions/covar_samp"
+  "name": "HARMONIC_MEAN",
+  "href": "/docs/sdbql/functions/harmonic_mean"
  },
  "next": {
   "name": "KURTOSIS",

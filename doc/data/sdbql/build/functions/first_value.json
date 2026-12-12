@@ -29,7 +29,7 @@
   "type": "any",
   "desc_html": "<code>value</code> on the first row of the partition or frame. <code>null</code> when the frame is empty."
  },
- "description_html": "<p><code>FIRST_VALUE(value) OVER (PARTITION BY … ORDER BY …)</code> puts on every row the <code>value</code> of the partition's first row in window order: each order next to the customer's first order, each reading next to the day's opening reading. It is the same on every row of the partition.</p>\n<p>With a frame, it reads the first row of the frame instead, which moves with the current row: <code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code> gives the value two rows back (or the partition's first, near its start), and a frame that holds no row gives <code>null</code>. See <a href=\"/docs/sdbql/window-functions\">Window functions</a> for frames.</p>\n<p>The first row's <code>value</code> is returned as it is, <code>null</code> included: <code>FIRST_VALUE</code> does not skip <code>null</code>. Without <code>ORDER BY</code>, the first row is the first in the query's order.</p>",
+ "description_html": "<p><code>FIRST_VALUE(value) OVER (PARTITION BY … ORDER BY …)</code> puts on every row the <code>value</code> of the partition's first row in window order: each order next to the customer's first order, each reading next to the day's opening reading. It is the same on every row of the partition.</p>\n<p>With a frame, it reads the first row of the frame instead, which moves with the current row: <code>ROWS BETWEEN 2 PRECEDING AND CURRENT ROW</code> gives the value two rows back (or the partition's first, near its start), and a frame that holds no row gives <code>null</code>. See <a href=\"/docs/sdbql/window-functions\">Window functions</a> for frames.</p>\n<p>The first row's <code>value</code> is returned as it is, <code>null</code> included: use <code>FIRST_VALUE(value) IGNORE NULLS OVER (...)</code> to skip nulls. Without <code>ORDER BY</code>, the first row is the first in the query's order.</p>",
  "notes_html": "<ul><li><code>FIRST_VALUE</code> exists only with <code>OVER</code>: <code>RETURN FIRST_VALUE([1])</code> fails with <code>Unknown function: FIRST_VALUE</code>. The aggregate <a class=\"ref\" href=\"/docs/sdbql/functions/first\"><code>FIRST</code></a> and the array function <code>FIRST</code> are other things.</li><li>Without a frame, the whole partition is read, whatever the <code>ORDER BY</code>. For <code>FIRST_VALUE</code> that agrees with SQL; for <a class=\"ref\" href=\"/docs/sdbql/functions/last_value\"><code>LAST_VALUE</code></a> it does not.</li><li>For one value per group rather than one per row, <code>COLLECT … AGGREGATE</code> with <a class=\"ref\" href=\"/docs/sdbql/functions/arg_min\"><code>ARG_MIN</code></a> gives the value of the row with the smallest key.</li></ul>",
  "examples": [
   {
@@ -109,7 +109,7 @@
   "href": "/docs/sdbql/functions/dense_rank"
  },
  "next": {
-  "name": "LAG",
-  "href": "/docs/sdbql/functions/lag"
+  "name": "FULL_COUNT",
+  "href": "/docs/sdbql/functions/full_count"
  }
 }

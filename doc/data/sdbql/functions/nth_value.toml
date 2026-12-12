@@ -15,7 +15,7 @@ With a frame, `n` counts from the start of the frame, and a frame shorter than `
 
 notes = '''
 - `n` is read once per partition, on its first row: a constant or a bind variable. It must be a whole number from 1: `NTH_VALUE(x, 0)` and `NTH_VALUE(x)` fail with `NTH_VALUE: position must be a positive integer (1-based)`, `NTH_VALUE(x, "2")` with `NTH_VALUE: argument 2 must be an integer`.
-- There is no `FROM LAST` and no `IGNORE NULLS`. For the second-to-last row, reverse the `ORDER BY`.
+- Use `IGNORE NULLS` before OVER to count only non-null values. For the second-to-last row, reverse the `ORDER BY`.
 - `NTH_VALUE` exists only with `OVER`. For the n-th member of an array, use [[NTH]] or `array[n - 1]`.
 '''
 

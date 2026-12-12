@@ -1,0 +1,80 @@
+{
+ "name": "WEIGHTED_AVG_IF",
+ "slug": "weighted_avg_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.8.0",
+ "summary": "Averages numeric pairs by weight over matching rows.",
+ "summary_html": "Averages numeric pairs by weight over matching rows.",
+ "signatures": [
+  {
+   "text": "WEIGHTED_AVG_IF(value, weight, condition)",
+   "html": "<span class=\"sg-fn\">WEIGHTED_AVG_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"weight\">weight</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Value for WEIGHTED_AVG_IF."
+  },
+  {
+   "name": "weight",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Weight for WEIGHTED_AVG_IF."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Condition for WEIGHTED_AVG_IF."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "Averages numeric pairs by weight over matching rows."
+ },
+ "description_html": "<p>Averages numeric pairs by weight over matching rows. Returns null when the total weight is zero. The last argument selects rows with a truthy condition for this aggregate only.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using WEIGHTED_AVG_IF",
+   "text_html": "",
+   "query": "FOR i IN 1..5 COLLECT AGGREGATE x=WEIGHTED_AVG_IF(i,1,i<4), total=COUNT() RETURN [x,total]",
+   "bind": [],
+   "result": "[\n  [2.0, 5]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "WEIGHTED_AVG",
+   "href": "/docs/sdbql/functions/weighted_avg",
+   "summary": "Returns the mean of the numbers of an array, or of the rows of a group, each counted as many times as its weight.",
+   "summary_html": "Returns the mean of the numbers of an array, or of the rows of a group, each counted as many times as its weight."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  }
+ ],
+ "prev": {
+  "name": "TOP_K_BY",
+  "href": "/docs/sdbql/functions/top_k_by"
+ },
+ "next": null
+}

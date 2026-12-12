@@ -245,6 +245,13 @@ pub(super) enum AggKind {
     /// `SUM_IF(expr, cond)` and its kin: the aggregate over the rows whose
     /// `cond` is truthy, the others not seen at all.
     SumIf,
+    LastNonNull,
+    ArgMinIf,
+    ArgMaxIf,
+    WeightedAvgIf,
+    ObjectAggIf,
+    ListIf,
+
     AvgIf,
     MinIf,
     MaxIf,
@@ -342,7 +349,17 @@ impl AggKind {
             "PERCENTILE_IF" => Self::PercentileIf,
             "PERCENTILES_IF" => Self::PercentilesIf,
             "APPROX_PERCENTILES_IF" => Self::ApproxPercentilesIf,
-            "ANY_VALUE" => Self::AnyValue,
+            "ANY_VALUE" | "FIRST_NON_NULL" => Self::AnyValue,
+            "LAST_NON_NULL" => Self::LastNonNull,
+            "SUM_PRODUCT" => Self::Bivariate(Bivariate::SumProduct),
+            "GEOMETRIC_MEAN" => Self::Shape(Shape::GeometricMean),
+            "HARMONIC_MEAN" => Self::Shape(Shape::HarmonicMean),
+            "ARG_MIN_IF" => Self::ArgMinIf,
+            "ARG_MAX_IF" => Self::ArgMaxIf,
+            "WEIGHTED_AVG_IF" => Self::WeightedAvgIf,
+            "OBJECT_AGG_IF" => Self::ObjectAggIf,
+            "ARRAY_AGG_IF" => Self::ListIf,
+
             "FIRST" => Self::First,
             "LAST" => Self::Last,
             "BOOL_AND" | "EVERY" => Self::BoolAnd,
@@ -381,6 +398,11 @@ impl AggKind {
             Self::ArgMin
                 | Self::ArgMax
                 | Self::AnyValue
+                | Self::LastNonNull
+                | Self::ArgMinIf
+                | Self::ArgMaxIf
+                | Self::ListIf
+                | Self::ObjectAggIf
                 | Self::First
                 | Self::Last
                 | Self::StringAgg
@@ -398,6 +420,7 @@ pub enum Pick {
     Last,
     /// The earliest value that is not null.
     Any,
+    LastNonNull,
 }
 
 /// The two values of a pair argument (see [`AggKind::takes_a_pair`]).
@@ -983,6 +1006,17 @@ impl AggregateAccumulator {
             AggKind::ApproxPercentilesIf => {
                 Self::conditional(AggKind::ApproxPercentile { many: true }, false)
             }
+            AggKind::ArgMinIf => Self::conditional(AggKind::ArgMin, false),
+            AggKind::ArgMaxIf => Self::conditional(AggKind::ArgMax, false),
+            AggKind::WeightedAvgIf => {
+                Self::conditional(AggKind::Bivariate(Bivariate::WeightedAvg), false)
+            }
+            AggKind::ObjectAggIf => Self::conditional(AggKind::ObjectAgg, false),
+            AggKind::ListIf => Self::conditional(AggKind::List, false),
+            AggKind::LastNonNull => Self::Pick {
+                kept: None,
+                pick: Pick::LastNonNull,
+            },
             AggKind::AnyValue => Self::Pick {
                 kept: None,
                 pick: Pick::Any,
@@ -1194,9 +1228,11 @@ impl AggregateAccumulator {
                     return false;
                 };
                 let take = match pick {
-                    Pick::Any if value.is_null() => false,
+                    Pick::Any | Pick::LastNonNull if value.is_null() => false,
                     Pick::First | Pick::Any => kept.as_ref().is_none_or(|(_, at)| ordinal < *at),
-                    Pick::Last => kept.as_ref().is_none_or(|(_, at)| ordinal > *at),
+                    Pick::Last | Pick::LastNonNull => {
+                        kept.as_ref().is_none_or(|(_, at)| ordinal > *at)
+                    }
                 };
                 if take {
                     *kept = Some((value.into_value(), ordinal));
@@ -1986,7 +2022,7 @@ impl AggregateAccumulator {
             (Self::Pick { kept, pick }, Self::Pick { kept: Some(b), .. }) => {
                 let take = match (kept.as_ref(), pick) {
                     (None, _) => true,
-                    (Some((_, at)), Pick::Last) => b.1 > *at,
+                    (Some((_, at)), Pick::Last | Pick::LastNonNull) => b.1 > *at,
                     (Some((_, at)), _) => b.1 < *at,
                 };
                 if take {

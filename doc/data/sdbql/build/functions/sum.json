@@ -133,7 +133,7 @@
   "href": "/docs/sdbql/functions/stddev_sample"
  },
  "next": {
-  "name": "T_TEST",
-  "href": "/docs/sdbql/functions/t_test"
+  "name": "SUM_PRODUCT",
+  "href": "/docs/sdbql/functions/sum_product"
  }
 }

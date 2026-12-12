@@ -1,0 +1,36 @@
+name = "SUM_PRODUCT"
+category = "statistics"
+signature = "SUM_PRODUCT(values, weights)"
+summary = "Sums products of corresponding numeric pairs."
+since = "3.8.0"
+see_also = ["AVG", "WEIGHTED_AVG"]
+forms = ["function", "aggregate"]
+description = "Sums products of corresponding numeric pairs. Arrays must have equal lengths. No numeric pairs gives null. In COLLECT pass scalar expressions for each row."
+
+[[params]]
+name = "values"
+type = "array"
+desc = "Values for SUM_PRODUCT."
+
+[[params]]
+name = "weights"
+type = "array"
+desc = "Weights for SUM_PRODUCT."
+
+[returns]
+type = "number"
+desc = "Sums products of corresponding numeric pairs."
+
+[[examples]]
+title = "Using SUM_PRODUCT"
+query = "RETURN SUM_PRODUCT([1,2],[3,4])"
+result = '''
+11.0
+'''
+
+[[examples]]
+title = "Another case for SUM_PRODUCT"
+query = "FOR i IN 1..3 COLLECT AGGREGATE m=SUM_PRODUCT(i,2) RETURN m"
+result = '''
+[12.0]
+'''

@@ -1,0 +1,88 @@
+{
+ "name": "SUM_PRODUCT",
+ "slug": "sum_product",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "3.8.0",
+ "summary": "Sums products of corresponding numeric pairs.",
+ "summary_html": "Sums products of corresponding numeric pairs.",
+ "signatures": [
+  {
+   "text": "SUM_PRODUCT(values, weights)",
+   "html": "<span class=\"sg-fn\">SUM_PRODUCT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"weights\">weights</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Values for SUM_PRODUCT."
+  },
+  {
+   "name": "weights",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Weights for SUM_PRODUCT."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "Sums products of corresponding numeric pairs."
+ },
+ "description_html": "<p>Sums products of corresponding numeric pairs. Arrays must have equal lengths. No numeric pairs gives null. In COLLECT pass scalar expressions for each row.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using SUM_PRODUCT",
+   "text_html": "",
+   "query": "RETURN SUM_PRODUCT([1,2],[3,4])",
+   "bind": [],
+   "result": "11.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for SUM_PRODUCT",
+   "text_html": "",
+   "query": "FOR i IN 1..3 COLLECT AGGREGATE m=SUM_PRODUCT(i,2) RETURN m",
+   "bind": [],
+   "result": "[12.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "WEIGHTED_AVG",
+   "href": "/docs/sdbql/functions/weighted_avg",
+   "summary": "Returns the mean of the numbers of an array, or of the rows of a group, each counted as many times as its weight.",
+   "summary_html": "Returns the mean of the numbers of an array, or of the rows of a group, each counted as many times as its weight."
+  }
+ ],
+ "prev": {
+  "name": "SUM",
+  "href": "/docs/sdbql/functions/sum"
+ },
+ "next": {
+  "name": "T_TEST",
+  "href": "/docs/sdbql/functions/t_test"
+ }
+}

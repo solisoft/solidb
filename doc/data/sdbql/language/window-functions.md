@@ -642,3 +642,19 @@ A plain collection scan with simple partition and order keys can retain
 one candidate per group as documents arrive. An indexed first FILTER can
 still supply candidates. Index reads may materialize their candidates.
 Queries with additional windows or joins use the ordinary pipeline.
+
+## Skipping nulls {#ignore-nulls}
+
+Put `IGNORE NULLS` before OVER for FIRST_VALUE, LAST_VALUE, NTH_VALUE,
+LAG or LEAD. Value functions search within the current frame. Offsets
+count non-null values in the requested direction. Offset zero reads the
+current value even when it is null.
+
+```sdbql
+FOR v IN [null,2,null,4]
+  RETURN LAST_VALUE(v) IGNORE NULLS OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+```
+
+```result
+[null, 2, 2, 4]
+```

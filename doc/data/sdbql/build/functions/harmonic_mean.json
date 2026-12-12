@@ -1,0 +1,81 @@
+{
+ "name": "HARMONIC_MEAN",
+ "slug": "harmonic_mean",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function",
+  "aggregate"
+ ],
+ "since": "3.8.0",
+ "summary": "Returns the reciprocal of the average reciprocal.",
+ "summary_html": "Returns the reciprocal of the average reciprocal.",
+ "signatures": [
+  {
+   "text": "HARMONIC_MEAN(values)",
+   "html": "<span class=\"sg-fn\">HARMONIC_MEAN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Values for HARMONIC_MEAN."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "Returns the reciprocal of the average reciprocal."
+ },
+ "description_html": "<p>Returns the reciprocal of the average reciprocal. Empty inputs or nonpositive numbers give null. In COLLECT pass scalar expressions for each row.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using HARMONIC_MEAN",
+   "text_html": "",
+   "query": "RETURN HARMONIC_MEAN([2,6])",
+   "bind": [],
+   "result": "3.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Another case for HARMONIC_MEAN",
+   "text_html": "",
+   "query": "FOR i IN 1..3 COLLECT AGGREGATE m=HARMONIC_MEAN(i) RETURN m",
+   "bind": [],
+   "result": "[1.6363636363636365]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "AVG",
+   "href": "/docs/sdbql/functions/avg",
+   "summary": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Returns the arithmetic mean of the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "WEIGHTED_AVG",
+   "href": "/docs/sdbql/functions/weighted_avg",
+   "summary": "Returns the mean of the numbers of an array, or of the rows of a group, each counted as many times as its weight.",
+   "summary_html": "Returns the mean of the numbers of an array, or of the rows of a group, each counted as many times as its weight."
+  }
+ ],
+ "prev": {
+  "name": "GEOMETRIC_MEAN",
+  "href": "/docs/sdbql/functions/geometric_mean"
+ },
+ "next": {
+  "name": "HISTOGRAM",
+  "href": "/docs/sdbql/functions/histogram"
+ }
+}

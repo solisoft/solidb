@@ -320,6 +320,38 @@ impl Parser {
             self.advance(); // consume '('
             let args = self.parse_function_call_args()?;
 
+            if self.ident_eq("IGNORE") {
+                self.advance();
+                let upper = name.to_ascii_uppercase();
+                if !self.ident_eq("NULLS")
+                    || !matches!(
+                        upper.as_str(),
+                        "FIRST_VALUE" | "LAST_VALUE" | "NTH_VALUE" | "LEAD" | "LAG"
+                    )
+                {
+                    return Err(DbError::ParseError(
+                        "Expected IGNORE NULLS after a value or offset window function".into(),
+                    ));
+                }
+                self.advance();
+                return self.parse_window_function(format!("{upper}_IGNORE_NULLS"), args);
+            }
+            if name.eq_ignore_ascii_case("FULL_COUNT")
+                && !matches!(self.current_token(), Token::Over)
+            {
+                if !args.is_empty() {
+                    return Err(DbError::ParseError("FULL_COUNT takes no arguments".into()));
+                }
+                return Ok(Expression::WindowFunctionCall {
+                    function: "FULL_COUNT".into(),
+                    arguments: vec![],
+                    over_clause: crate::sdbql::ast::WindowSpec {
+                        partition_by: vec![],
+                        order_by: vec![],
+                        frame: None,
+                    },
+                });
+            }
             // Check for OVER clause - if present, this is a window function
             if matches!(self.current_token(), Token::Over) {
                 return self.parse_window_function(name, args);

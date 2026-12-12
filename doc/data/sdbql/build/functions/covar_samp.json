@@ -143,7 +143,7 @@
   "href": "/docs/sdbql/functions/covar_pop"
  },
  "next": {
-  "name": "HISTOGRAM",
-  "href": "/docs/sdbql/functions/histogram"
+  "name": "GEOMETRIC_MEAN",
+  "href": "/docs/sdbql/functions/geometric_mean"
  }
 }

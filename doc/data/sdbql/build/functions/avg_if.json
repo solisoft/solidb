@@ -104,8 +104,8 @@
   }
  ],
  "prev": {
-  "name": "ARRAY_AGG",
-  "href": "/docs/sdbql/functions/array_agg"
+  "name": "ARRAY_AGG_IF",
+  "href": "/docs/sdbql/functions/array_agg_if"
  },
  "next": {
   "name": "BOOL_AND",

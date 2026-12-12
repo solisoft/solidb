@@ -1,0 +1,36 @@
+name = "OBJECT_AGG_IF"
+category = "aggregate"
+signature = "OBJECT_AGG_IF(key, value, condition)"
+summary = "Builds an object from matching rows."
+since = "3.8.0"
+see_also = ["OBJECT_AGG", "COUNT_IF"]
+forms = ["aggregate"]
+description = "Builds an object from matching rows. The last matching row wins for repeated keys. The last argument selects rows with a truthy condition for this aggregate only."
+
+[[params]]
+name = "key"
+type = "any"
+desc = "Key for OBJECT_AGG_IF."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Value for OBJECT_AGG_IF."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Condition for OBJECT_AGG_IF."
+
+[returns]
+type = "object"
+desc = "Builds an object from matching rows."
+
+[[examples]]
+title = "Using OBJECT_AGG_IF"
+query = "FOR i IN 1..5 COLLECT AGGREGATE x=OBJECT_AGG_IF(i,i,i>3), total=COUNT() RETURN [x,total]"
+result = '''
+[
+  [{"4": 4, "5": 5}, 5]
+]
+'''

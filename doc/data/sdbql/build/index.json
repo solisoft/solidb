@@ -1,6 +1,6 @@
 {
- "functions": 530,
- "names": 606,
+ "functions": 542,
+ "names": 618,
  "categories": [
   {
    "slug": "string",
@@ -1792,7 +1792,7 @@
    "summary_html": "Sums, averages, percentiles and spread of an array of numbers, exact or from a sketch.",
    "icon": "fa-chart-simple",
    "href": "/docs/sdbql/functions/statistics",
-   "count": 32,
+   "count": 35,
    "functions": [
     {
      "name": "APPROX_COUNT_DISTINCT",
@@ -1900,6 +1900,30 @@
      "signature": "COVAR_SAMP(ys, xs)",
      "summary": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group.",
      "summary_html": "Returns the sample covariance of the pairs of numbers of two arrays or of the rows of a group.",
+     "aliases": [],
+     "forms": [
+      "function",
+      "aggregate"
+     ]
+    },
+    {
+     "name": "GEOMETRIC_MEAN",
+     "href": "/docs/sdbql/functions/geometric_mean",
+     "signature": "GEOMETRIC_MEAN(values)",
+     "summary": "Returns the exponential of the average logarithm.",
+     "summary_html": "Returns the exponential of the average logarithm.",
+     "aliases": [],
+     "forms": [
+      "function",
+      "aggregate"
+     ]
+    },
+    {
+     "name": "HARMONIC_MEAN",
+     "href": "/docs/sdbql/functions/harmonic_mean",
+     "signature": "HARMONIC_MEAN(values)",
+     "summary": "Returns the reciprocal of the average reciprocal.",
+     "summary_html": "Returns the reciprocal of the average reciprocal.",
      "aliases": [],
      "forms": [
       "function",
@@ -2142,6 +2166,18 @@
       "function",
       "aggregate",
       "window"
+     ]
+    },
+    {
+     "name": "SUM_PRODUCT",
+     "href": "/docs/sdbql/functions/sum_product",
+     "signature": "SUM_PRODUCT(values, weights)",
+     "summary": "Sums products of corresponding numeric pairs.",
+     "summary_html": "Sums products of corresponding numeric pairs.",
+     "aliases": [],
+     "forms": [
+      "function",
+      "aggregate"
      ]
     },
     {
@@ -5890,7 +5926,7 @@
    "summary_html": "Functions that fold the rows of a group in COLLECT … AGGREGATE.",
    "icon": "fa-layer-group",
    "href": "/docs/sdbql/functions/aggregate",
-   "count": 22,
+   "count": 29,
    "functions": [
     {
      "name": "ANY_VALUE",
@@ -5937,11 +5973,33 @@
      ]
     },
     {
+     "name": "ARG_MAX_IF",
+     "href": "/docs/sdbql/functions/arg_max_if",
+     "signature": "ARG_MAX_IF(value, key, condition)",
+     "summary": "Finds the value with the largest eligible key.",
+     "summary_html": "Finds the value with the largest eligible key.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
      "name": "ARG_MIN",
      "href": "/docs/sdbql/functions/arg_min",
      "signature": "ARG_MIN(value, by)",
      "summary": "Returns value from the row of the group where by is the smallest.",
      "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the smallest.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "ARG_MIN_IF",
+     "href": "/docs/sdbql/functions/arg_min_if",
+     "signature": "ARG_MIN_IF(value, key, condition)",
+     "summary": "Finds the value with the smallest eligible key.",
+     "summary_html": "Finds the value with the smallest eligible key.",
      "aliases": [],
      "forms": [
       "aggregate"
@@ -5956,6 +6014,17 @@
      "aliases": [
       "COLLECT_LIST"
      ],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "ARRAY_AGG_IF",
+     "href": "/docs/sdbql/functions/array_agg_if",
+     "signature": "ARRAY_AGG_IF(value, condition)",
+     "summary": "Collects matching values in arrival order.",
+     "summary_html": "Collects matching values in arrival order.",
+     "aliases": [],
      "forms": [
       "aggregate"
      ]
@@ -6042,6 +6111,17 @@
      ]
     },
     {
+     "name": "FIRST_NON_NULL",
+     "href": "/docs/sdbql/functions/first_non_null",
+     "signature": "FIRST_NON_NULL(value)",
+     "summary": "Returns the first non-null value in input order.",
+     "summary_html": "Returns the first non-null value in input order.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
      "name": "GROUPING",
      "href": "/docs/sdbql/functions/grouping",
      "signature": "GROUPING(variable)",
@@ -6050,6 +6130,17 @@
      "aliases": [],
      "forms": [
       "function"
+     ]
+    },
+    {
+     "name": "LAST_NON_NULL",
+     "href": "/docs/sdbql/functions/last_non_null",
+     "signature": "LAST_NON_NULL(value)",
+     "summary": "Returns the last non-null value in input order.",
+     "summary_html": "Returns the last non-null value in input order.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
      ]
     },
     {
@@ -6080,6 +6171,17 @@
      "signature": "OBJECT_AGG(key, value)",
      "summary": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another.",
      "summary_html": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "OBJECT_AGG_IF",
+     "href": "/docs/sdbql/functions/object_agg_if",
+     "signature": "OBJECT_AGG_IF(key, value, condition)",
+     "summary": "Builds an object from matching rows.",
+     "summary_html": "Builds an object from matching rows.",
      "aliases": [],
      "forms": [
       "aggregate"
@@ -6141,6 +6243,17 @@
      "forms": [
       "aggregate"
      ]
+    },
+    {
+     "name": "WEIGHTED_AVG_IF",
+     "href": "/docs/sdbql/functions/weighted_avg_if",
+     "signature": "WEIGHTED_AVG_IF(value, weight, condition)",
+     "summary": "Averages numeric pairs by weight over matching rows.",
+     "summary_html": "Averages numeric pairs by weight over matching rows.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
     }
    ]
   },
@@ -6151,7 +6264,7 @@
    "summary_html": "Number, rank and compare rows within a partition, with OVER (…).",
    "icon": "fa-table-columns",
    "href": "/docs/sdbql/functions/window",
-   "count": 11,
+   "count": 13,
    "functions": [
     {
      "name": "CUME_DIST",
@@ -6181,6 +6294,17 @@
      "signature": "FIRST_VALUE(value) OVER (PARTITION BY …? ORDER BY …? frame?)",
      "summary": "Returns value from the first row of the partition, or of the window frame when one is given.",
      "summary_html": "Returns <code>value</code> from the first row of the partition, or of the window frame when one is given.",
+     "aliases": [],
+     "forms": [
+      "window"
+     ]
+    },
+    {
+     "name": "FULL_COUNT",
+     "href": "/docs/sdbql/functions/full_count",
+     "signature": "FULL_COUNT()",
+     "summary": "Counts rows before LIMIT in the current result.",
+     "summary_html": "Counts rows before LIMIT in the current result.",
      "aliases": [],
      "forms": [
       "window"
@@ -6264,6 +6388,17 @@
      ]
     },
     {
+     "name": "RATIO_TO_REPORT",
+     "href": "/docs/sdbql/functions/ratio_to_report",
+     "signature": "RATIO_TO_REPORT(value) OVER (PARTITION BY …?)",
+     "summary": "Divides each numeric value by the sum of its partition.",
+     "summary_html": "Divides each numeric value by the sum of its partition.",
+     "aliases": [],
+     "forms": [
+      "window"
+     ]
+    },
+    {
      "name": "ROW_NUMBER",
      "href": "/docs/sdbql/functions/row_number",
      "signature": "ROW_NUMBER() OVER (PARTITION BY …? ORDER BY …?)",
@@ -6294,8 +6429,11 @@
   "argon2_hash": "argon2_hash",
   "argon2_verify": "argon2_verify",
   "arg_max": "arg_max",
+  "arg_max_if": "arg_max_if",
   "arg_min": "arg_min",
+  "arg_min_if": "arg_min_if",
   "array_agg": "array_agg",
+  "array_agg_if": "array_agg_if",
   "array_diff_by": "array_diff_by",
   "array_unique_by": "array_unique_by",
   "asin": "asin",
@@ -6477,6 +6615,7 @@
   "find_index": "find_index",
   "find_last": "find_last",
   "first": "first",
+  "first_non_null": "first_non_null",
   "first_value": "first_value",
   "flatten": "flatten",
   "flatten_object": "flatten_object",
@@ -6489,11 +6628,13 @@
   "from_entries": "from_entries",
   "from_hex": "hex_decode",
   "fulltext": "fulltext",
+  "full_count": "full_count",
   "funnel": "funnel",
   "fuzzy_match": "fuzzy_match",
   "gcd": "gcd",
   "geohash_decode": "geohash_decode",
   "geohash_encode": "geohash_encode",
+  "geometric_mean": "geometric_mean",
   "geo_area": "geo_area",
   "geo_bbox": "geo_bbox",
   "geo_bearing": "geo_bearing",
@@ -6525,6 +6666,7 @@
   "h3_cell": "h3_cell",
   "h3_center": "h3_center",
   "h3_neighbors": "h3_neighbors",
+  "harmonic_mean": "harmonic_mean",
   "has": "has",
   "hash": "hash",
   "hex_decode": "hex_decode",
@@ -6601,6 +6743,7 @@
   "kurtosis": "kurtosis",
   "lag": "lag",
   "last": "last",
+  "last_non_null": "last_non_null",
   "last_value": "last_value",
   "lcm": "lcm",
   "lead": "lead",
@@ -6670,6 +6813,7 @@
   "number_to_words": "number_to_words",
   "nysiis": "nysiis",
   "object_agg": "object_agg",
+  "object_agg_if": "object_agg_if",
   "omit_by": "omit_by",
   "outersection": "outersection",
   "pad_left": "pad_left",
@@ -6713,6 +6857,7 @@
   "range": "range",
   "rank": "rank",
   "rate": "rate",
+  "ratio_to_report": "ratio_to_report",
   "redact": "redact",
   "reduce": "reduce",
   "regex_count": "regex_count",
@@ -6802,6 +6947,7 @@
   "sum": "sum",
   "sum_by": "sum_by",
   "sum_if": "sum_if",
+  "sum_product": "sum_product",
   "symdiff": "outersection",
   "take": "take",
   "take_while": "take_while",
@@ -6878,6 +7024,7 @@
   "vector_similarity": "vector_similarity",
   "version_tag": "version_tag",
   "weighted_avg": "weighted_avg",
+  "weighted_avg_if": "weighted_avg_if",
   "width_bucket": "width_bucket",
   "window_by": "window_by",
   "word_count": "word_count",

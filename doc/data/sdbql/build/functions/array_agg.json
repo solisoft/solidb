@@ -145,11 +145,11 @@
   }
  ],
  "prev": {
-  "name": "ARG_MIN",
-  "href": "/docs/sdbql/functions/arg_min"
+  "name": "ARG_MIN_IF",
+  "href": "/docs/sdbql/functions/arg_min_if"
  },
  "next": {
-  "name": "AVG_IF",
-  "href": "/docs/sdbql/functions/avg_if"
+  "name": "ARRAY_AGG_IF",
+  "href": "/docs/sdbql/functions/array_agg_if"
  }
 }

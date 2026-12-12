@@ -1,0 +1,61 @@
+{
+ "name": "FULL_COUNT",
+ "slug": "full_count",
+ "category": "window",
+ "category_title": "Window functions",
+ "forms": [
+  "window"
+ ],
+ "since": "3.8.0",
+ "summary": "Counts rows before LIMIT in the current result.",
+ "summary_html": "Counts rows before LIMIT in the current result.",
+ "signatures": [
+  {
+   "text": "FULL_COUNT()",
+   "html": "<span class=\"sg-fn\">FULL_COUNT</span><span class=\"sg-pt\">(</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [],
+ "returns": {
+  "type": "number",
+  "desc_html": "Counts rows before LIMIT in the current result."
+ },
+ "description_html": "<p>Counts rows before LIMIT in the current result. The total is repeated on each returned row. An empty page has no row to carry it. Use OVER (PARTITION BY field) for per-group counts.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using FULL_COUNT",
+   "text_html": "",
+   "query": "FOR i IN 1..10 FILTER i > 2 LIMIT 2 RETURN [i,FULL_COUNT()]",
+   "bind": [],
+   "result": "[\n  [3, 8],\n  [4, 8]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COUNT",
+   "href": "/docs/sdbql/functions/count",
+   "summary": "Counts the rows of a group or of a window, or the members of an array.",
+   "summary_html": "Counts the rows of a group or of a window, or the members of an array."
+  },
+  {
+   "name": "ROW_NUMBER",
+   "href": "/docs/sdbql/functions/row_number",
+   "summary": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row.",
+   "summary_html": "Numbers the rows of each partition 1, 2, 3… in window order, a different number for every row."
+  }
+ ],
+ "prev": {
+  "name": "FIRST_VALUE",
+  "href": "/docs/sdbql/functions/first_value"
+ },
+ "next": {
+  "name": "LAG",
+  "href": "/docs/sdbql/functions/lag"
+ }
+}

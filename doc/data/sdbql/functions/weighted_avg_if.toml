@@ -1,0 +1,36 @@
+name = "WEIGHTED_AVG_IF"
+category = "aggregate"
+signature = "WEIGHTED_AVG_IF(value, weight, condition)"
+summary = "Averages numeric pairs by weight over matching rows."
+since = "3.8.0"
+see_also = ["WEIGHTED_AVG", "COUNT_IF"]
+forms = ["aggregate"]
+description = "Averages numeric pairs by weight over matching rows. Returns null when the total weight is zero. The last argument selects rows with a truthy condition for this aggregate only."
+
+[[params]]
+name = "value"
+type = "number"
+desc = "Value for WEIGHTED_AVG_IF."
+
+[[params]]
+name = "weight"
+type = "number"
+desc = "Weight for WEIGHTED_AVG_IF."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Condition for WEIGHTED_AVG_IF."
+
+[returns]
+type = "number"
+desc = "Averages numeric pairs by weight over matching rows."
+
+[[examples]]
+title = "Using WEIGHTED_AVG_IF"
+query = "FOR i IN 1..5 COLLECT AGGREGATE x=WEIGHTED_AVG_IF(i,1,i<4), total=COUNT() RETURN [x,total]"
+result = '''
+[
+  [2.0, 5]
+]
+'''

@@ -121,7 +121,7 @@
   "href": "/docs/sdbql/functions/min_if"
  },
  "next": {
-  "name": "PERCENTILES_IF",
-  "href": "/docs/sdbql/functions/percentiles_if"
+  "name": "OBJECT_AGG_IF",
+  "href": "/docs/sdbql/functions/object_agg_if"
  }
 }

@@ -121,11 +121,11 @@
   }
  ],
  "prev": {
-  "name": "ARG_MAX",
-  "href": "/docs/sdbql/functions/arg_max"
+  "name": "ARG_MAX_IF",
+  "href": "/docs/sdbql/functions/arg_max_if"
  },
  "next": {
-  "name": "ARRAY_AGG",
-  "href": "/docs/sdbql/functions/array_agg"
+  "name": "ARG_MIN_IF",
+  "href": "/docs/sdbql/functions/arg_min_if"
  }
 }

@@ -29,6 +29,7 @@ pub enum Bivariate {
     R2,
     /// The mean of `y` weighted by `x`: `Σ(x·y) / Σx`.
     WeightedAvg,
+    SumProduct,
 }
 
 impl Bivariate {
@@ -41,6 +42,7 @@ impl Bivariate {
             "REGR_SLOPE" => Self::Slope,
             "REGR_INTERCEPT" => Self::Intercept,
             "REGR_R2" => Self::R2,
+            "SUM_PRODUCT" => Self::SumProduct,
             "WEIGHTED_AVG" => Self::WeightedAvg,
             _ => return None,
         })
@@ -111,6 +113,9 @@ impl Comoments {
         if self.n == 0 {
             return None;
         }
+        if what == Bivariate::SumProduct {
+            return Some(self.xy.value());
+        }
         if what == Bivariate::WeightedAvg {
             // Both sums are exact. The quotient is taken from them and
             // not from their rounded values: a first quotient, then the
@@ -171,7 +176,7 @@ impl Comoments {
                 }
                 (self.y.value() - sxy / sxx * self.x.value()) / n
             }
-            Bivariate::WeightedAvg => return None,
+            Bivariate::WeightedAvg | Bivariate::SumProduct => return None,
             Bivariate::R2 => {
                 if sxx == 0.0 {
                     return None;
@@ -194,6 +199,8 @@ impl Comoments {
 /// function of a group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Shape {
+    GeometricMean,
+    HarmonicMean,
     /// The median of the distances to the median.
     Mad,
     /// The sample skewness (adjusted Fisher-Pearson), as Excel's `SKEW`.
@@ -206,6 +213,8 @@ impl Shape {
     /// The statistic a function name (upper-case) stands for.
     pub fn named(name: &str) -> Option<Self> {
         Some(match name {
+            "GEOMETRIC_MEAN" => Self::GeometricMean,
+            "HARMONIC_MEAN" => Self::HarmonicMean,
             "MAD" => Self::Mad,
             "SKEWNESS" => Self::Skewness,
             "KURTOSIS" => Self::Kurtosis,
@@ -218,6 +227,18 @@ impl Shape {
     /// for the kurtosis, values that do not vary.
     pub fn of(self, nums: &mut [f64]) -> Option<f64> {
         let value = match self {
+            Self::GeometricMean | Self::HarmonicMean => {
+                if nums.is_empty() || nums.iter().any(|&v| v <= 0.0) {
+                    return None;
+                }
+                let n = nums.len() as f64;
+                if self == Self::GeometricMean {
+                    (nums.iter().map(|x| x.ln()).sum::<f64>() / n).exp()
+                } else {
+                    let min = nums.iter().copied().fold(f64::INFINITY, f64::min);
+                    min * (n / nums.iter().map(|x| min / x).sum::<f64>())
+                }
+            }
             Self::Mad => {
                 let middle = median(nums)?;
                 let mut gaps: Vec<f64> = nums.iter().map(|x| (x - middle).abs()).collect();

@@ -949,7 +949,22 @@ impl Parser {
                 // Two arguments read on every row (`ARG_MAX(v, by)`,
                 // `SUM_IF(x, cond)`): folded as the array of the two, which
                 // every path evaluates as any other argument.
-                let arg = if AggregateExpr::takes_a_pair(&func) {
+                let arg = if matches!(
+                    func.as_str(),
+                    "ARG_MIN_IF" | "ARG_MAX_IF" | "WEIGHTED_AVG_IF" | "OBJECT_AGG_IF"
+                ) {
+                    let value = arg.ok_or_else(|| {
+                        DbError::ParseError(format!("{func} requires three arguments"))
+                    })?;
+                    self.expect(Token::Comma)?;
+                    let key = self.with_in_allowed(|p| p.parse_expression())?;
+                    self.expect(Token::Comma)?;
+                    let cond = self.with_in_allowed(|p| p.parse_expression())?;
+                    Some(Expression::Array(vec![
+                        Expression::Array(vec![value, key]),
+                        cond,
+                    ]))
+                } else if AggregateExpr::takes_a_pair(&func) {
                     let Some(first) = arg else {
                         return Err(DbError::ParseError(format!(
                             "The aggregate {} takes two arguments",

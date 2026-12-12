@@ -1,0 +1,24 @@
+name = "LAST_NON_NULL"
+category = "aggregate"
+signature = "LAST_NON_NULL(value)"
+summary = "Returns the last non-null value in input order."
+since = "3.8.0"
+see_also = ["LAST", "ANY_VALUE"]
+forms = ["aggregate"]
+description = "Returns the last non-null value in input order. An empty group or a group of nulls gives null. Sort before COLLECT for a specified order."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Value for LAST_NON_NULL."
+
+[returns]
+type = "any"
+desc = "Returns the last non-null value in input order."
+
+[[examples]]
+title = "Using LAST_NON_NULL"
+query = "FOR i IN [null,1,2,null] COLLECT AGGREGATE x=LAST_NON_NULL(i) RETURN x"
+result = '''
+[2]
+'''

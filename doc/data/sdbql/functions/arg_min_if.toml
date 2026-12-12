@@ -1,0 +1,36 @@
+name = "ARG_MIN_IF"
+category = "aggregate"
+signature = "ARG_MIN_IF(value, key, condition)"
+summary = "Finds the value with the smallest eligible key."
+since = "3.8.0"
+see_also = ["ARG_MIN", "COUNT_IF"]
+forms = ["aggregate"]
+description = "Finds the value with the smallest eligible key. Null keys are skipped and the earliest tied row wins. The last argument selects rows with a truthy condition for this aggregate only."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Value for ARG_MIN_IF."
+
+[[params]]
+name = "key"
+type = "any"
+desc = "Key for ARG_MIN_IF."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Condition for ARG_MIN_IF."
+
+[returns]
+type = "any"
+desc = "Finds the value with the smallest eligible key."
+
+[[examples]]
+title = "Using ARG_MIN_IF"
+query = "FOR i IN 1..5 COLLECT AGGREGATE x=ARG_MIN_IF(i,i,i>2), total=COUNT() RETURN [x,total]"
+result = '''
+[
+  [3, 5]
+]
+'''

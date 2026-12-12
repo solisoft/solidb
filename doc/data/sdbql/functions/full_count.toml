@@ -1,0 +1,22 @@
+name = "FULL_COUNT"
+category = "window"
+signature = "FULL_COUNT()"
+summary = "Counts rows before LIMIT in the current result."
+since = "3.8.0"
+see_also = ["COUNT", "ROW_NUMBER"]
+forms = ["window"]
+description = "Counts rows before LIMIT in the current result. The total is repeated on each returned row. An empty page has no row to carry it. Use OVER (PARTITION BY field) for per-group counts."
+
+[returns]
+type = "number"
+desc = "Counts rows before LIMIT in the current result."
+
+[[examples]]
+title = "Using FULL_COUNT"
+query = "FOR i IN 1..10 FILTER i > 2 LIMIT 2 RETURN [i,FULL_COUNT()]"
+result = '''
+[
+  [3, 8],
+  [4, 8]
+]
+'''

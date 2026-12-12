@@ -1,0 +1,36 @@
+name = "ARG_MAX_IF"
+category = "aggregate"
+signature = "ARG_MAX_IF(value, key, condition)"
+summary = "Finds the value with the largest eligible key."
+since = "3.8.0"
+see_also = ["ARG_MAX", "COUNT_IF"]
+forms = ["aggregate"]
+description = "Finds the value with the largest eligible key. Null keys are skipped and the earliest tied row wins. The last argument selects rows with a truthy condition for this aggregate only."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Value for ARG_MAX_IF."
+
+[[params]]
+name = "key"
+type = "any"
+desc = "Key for ARG_MAX_IF."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Condition for ARG_MAX_IF."
+
+[returns]
+type = "any"
+desc = "Finds the value with the largest eligible key."
+
+[[examples]]
+title = "Using ARG_MAX_IF"
+query = "FOR i IN 1..5 COLLECT AGGREGATE x=ARG_MAX_IF(i,i,i<4), total=COUNT() RETURN [x,total]"
+result = '''
+[
+  [3, 5]
+]
+'''

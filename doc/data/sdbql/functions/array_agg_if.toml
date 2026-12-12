@@ -1,0 +1,31 @@
+name = "ARRAY_AGG_IF"
+category = "aggregate"
+signature = "ARRAY_AGG_IF(value, condition)"
+summary = "Collects matching values in arrival order."
+since = "3.8.0"
+see_also = ["ARRAY_AGG", "COUNT_IF"]
+forms = ["aggregate"]
+description = "Collects matching values in arrival order. A matching null is retained. The last argument selects rows with a truthy condition for this aggregate only."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Value for ARRAY_AGG_IF."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Condition for ARRAY_AGG_IF."
+
+[returns]
+type = "array"
+desc = "Collects matching values in arrival order."
+
+[[examples]]
+title = "Using ARRAY_AGG_IF"
+query = "FOR i IN 1..5 COLLECT AGGREGATE x=ARRAY_AGG_IF(i,i>3), total=COUNT() RETURN [x,total]"
+result = '''
+[
+  [[4, 5], 5]
+]
+'''

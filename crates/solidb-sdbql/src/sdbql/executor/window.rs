@@ -367,6 +367,9 @@ impl<'a> QueryExecutor<'a> {
                         | "FIRST_VALUE"
                         | "LAST_VALUE"
                         | "NTH_VALUE"
+                        | "FIRST_VALUE_IGNORE_NULLS"
+                        | "LAST_VALUE_IGNORE_NULLS"
+                        | "NTH_VALUE_IGNORE_NULLS"
                 )
             });
             let partition_values = match framed {
@@ -531,6 +534,82 @@ impl<'a> QueryExecutor<'a> {
         let first_row = &rows[sorted[0].0];
 
         match function.to_uppercase().as_str() {
+            "FULL_COUNT" => {
+                if !arguments.is_empty() {
+                    return Err(DbError::ExecutionError(
+                        "FULL_COUNT takes no arguments".into(),
+                    ));
+                }
+                results.resize(n, Value::from(n));
+            }
+            "RATIO_TO_REPORT" => {
+                if arguments.len() != 1 {
+                    return Err(DbError::ExecutionError(
+                        "RATIO_TO_REPORT takes one argument".into(),
+                    ));
+                }
+                let mut total = 0.0;
+                for (idx, _) in sorted {
+                    let v = self.window_arg(arguments, 0, &rows[*idx])?;
+                    total += v.as_f64().unwrap_or_default();
+                    results.push(v);
+                }
+                for v in &mut results {
+                    *v = match v.as_f64() {
+                        Some(x) if total != 0.0 && total.is_finite() => float(x / total),
+                        _ => Value::Null,
+                    };
+                }
+            }
+            f @ ("LAG_IGNORE_NULLS"
+            | "LEAD_IGNORE_NULLS"
+            | "FIRST_VALUE_IGNORE_NULLS"
+            | "LAST_VALUE_IGNORE_NULLS"
+            | "NTH_VALUE_IGNORE_NULLS") => {
+                let mut nonnull = Vec::new();
+                let mut values = Vec::with_capacity(n);
+                for (pos, (idx, _)) in sorted.iter().enumerate() {
+                    if pos.is_multiple_of(WINDOW_BUDGET_INTERVAL) {
+                        self.check_budget(rows.len())?
+                    }
+                    let v = self.window_arg(arguments, 0, &rows[*idx])?;
+                    if !v.is_null() {
+                        nonnull.push(pos)
+                    }
+                    values.push(v);
+                }
+                let offset = self.window_int_arg(
+                    f,
+                    arguments,
+                    1,
+                    first_row,
+                    if f == "NTH_VALUE_IGNORE_NULLS" { 0 } else { 1 },
+                )?;
+                if offset < 0 || (offset == 0 && f == "NTH_VALUE_IGNORE_NULLS") {
+                    return Err(DbError::ExecutionError(
+                        "Invalid IGNORE NULLS position".into(),
+                    ));
+                }
+                let k = offset as usize;
+                let default = self.window_arg(arguments, 2, first_row)?;
+                for i in 0..n {
+                    let pos = match f {
+                        "LAG_IGNORE_NULLS" | "LEAD_IGNORE_NULLS" if k == 0 => Some(i),
+                        "LAG_IGNORE_NULLS" => nonnull
+                            .partition_point(|j| *j < i)
+                            .checked_sub(k)
+                            .and_then(|p| nonnull.get(p))
+                            .copied(),
+                        "LEAD_IGNORE_NULLS" => nonnull
+                            .get(nonnull.partition_point(|j| *j <= i).saturating_add(k - 1))
+                            .copied(),
+                        "LAST_VALUE_IGNORE_NULLS" => nonnull.last().copied(),
+                        "FIRST_VALUE_IGNORE_NULLS" => nonnull.first().copied(),
+                        _ => nonnull.get(k - 1).copied(),
+                    };
+                    results.push(pos.map_or_else(|| default.clone(), |j| values[j].clone()));
+                }
+            }
             "ROW_NUMBER" => {
                 for i in 0..n {
                     results.push(Value::Number((i + 1).into()));
@@ -914,8 +993,15 @@ impl<'a> QueryExecutor<'a> {
 
         let mut results = Vec::with_capacity(n);
         match func.as_str() {
-            "FIRST_VALUE" | "LAST_VALUE" | "NTH_VALUE" => {
-                let nth = if func == "NTH_VALUE" {
+            "FIRST_VALUE"
+            | "LAST_VALUE"
+            | "NTH_VALUE"
+            | "FIRST_VALUE_IGNORE_NULLS"
+            | "LAST_VALUE_IGNORE_NULLS"
+            | "NTH_VALUE_IGNORE_NULLS" => {
+                let skip = func.ends_with("_IGNORE_NULLS");
+                let nonnull: Vec<_> = (0..n).filter(|&j| skip && !values[j].is_null()).collect();
+                let nth = if func.starts_with("NTH_VALUE") {
                     let k = self.window_int_arg("NTH_VALUE", arguments, 1, first_row, 0)?;
                     if k < 1 {
                         return Err(DbError::ExecutionError(
@@ -927,6 +1013,18 @@ impl<'a> QueryExecutor<'a> {
                     0
                 };
                 for i in 0..n {
+                    if skip {
+                        let a = nonnull.partition_point(|&j| j < lo[i]);
+                        let b = nonnull.partition_point(|&j| j < hi[i]);
+                        let slice = &nonnull[a..b];
+                        let pos = if func.starts_with("LAST_VALUE") {
+                            slice.last()
+                        } else {
+                            slice.get(nth)
+                        };
+                        results.push(pos.map_or(Value::Null, |&j| values[j].clone()));
+                        continue;
+                    }
                     let at = match func.as_str() {
                         "LAST_VALUE" => hi[i].checked_sub(1).filter(|&j| j >= lo[i]),
                         _ => Some(lo[i] + nth).filter(|&j| j < hi[i]),

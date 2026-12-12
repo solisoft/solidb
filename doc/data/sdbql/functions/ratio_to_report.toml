@@ -1,0 +1,24 @@
+name = "RATIO_TO_REPORT"
+category = "window"
+signature = "RATIO_TO_REPORT(value) OVER (PARTITION BY …?)"
+summary = "Divides each numeric value by the sum of its partition."
+since = "3.8.0"
+see_also = ["SUM", "PERCENT_RANK"]
+forms = ["window"]
+description = "Divides each numeric value by the sum of its partition. Non-numbers and a zero total yield null. The denominator covers the entire partition regardless of order."
+
+[[params]]
+name = "value"
+type = "number"
+desc = "Value for RATIO_TO_REPORT."
+
+[returns]
+type = "number"
+desc = "Divides each numeric value by the sum of its partition."
+
+[[examples]]
+title = "Using RATIO_TO_REPORT"
+query = "FOR i IN [1,3] RETURN RATIO_TO_REPORT(i) OVER ()"
+result = '''
+[0.25, 0.75]
+'''

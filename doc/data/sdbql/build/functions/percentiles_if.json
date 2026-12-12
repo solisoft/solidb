@@ -80,8 +80,8 @@
   }
  ],
  "prev": {
-  "name": "OBJECT_AGG",
-  "href": "/docs/sdbql/functions/object_agg"
+  "name": "OBJECT_AGG_IF",
+  "href": "/docs/sdbql/functions/object_agg_if"
  },
  "next": {
   "name": "PERCENTILE_IF",

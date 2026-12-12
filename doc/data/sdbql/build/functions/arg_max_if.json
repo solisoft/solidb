@@ -1,0 +1,83 @@
+{
+ "name": "ARG_MAX_IF",
+ "slug": "arg_max_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": "3.8.0",
+ "summary": "Finds the value with the largest eligible key.",
+ "summary_html": "Finds the value with the largest eligible key.",
+ "signatures": [
+  {
+   "text": "ARG_MAX_IF(value, key, condition)",
+   "html": "<span class=\"sg-fn\">ARG_MAX_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Value for ARG_MAX_IF."
+  },
+  {
+   "name": "key",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Key for ARG_MAX_IF."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Condition for ARG_MAX_IF."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "Finds the value with the largest eligible key."
+ },
+ "description_html": "<p>Finds the value with the largest eligible key. Null keys are skipped and the earliest tied row wins. The last argument selects rows with a truthy condition for this aggregate only.</p>",
+ "notes_html": "",
+ "examples": [
+  {
+   "title": "Using ARG_MAX_IF",
+   "text_html": "",
+   "query": "FOR i IN 1..5 COLLECT AGGREGATE x=ARG_MAX_IF(i,i,i<4), total=COUNT() RETURN [x,total]",
+   "bind": [],
+   "result": "[\n  [3, 5]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ARG_MAX",
+   "href": "/docs/sdbql/functions/arg_max",
+   "summary": "Returns value from the row of the group where by is the largest.",
+   "summary_html": "Returns <code>value</code> from the row of the group where <code>by</code> is the largest."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  }
+ ],
+ "prev": {
+  "name": "ARG_MAX",
+  "href": "/docs/sdbql/functions/arg_max"
+ },
+ "next": {
+  "name": "ARG_MIN",
+  "href": "/docs/sdbql/functions/arg_min"
+ }
+}
