@@ -375,3 +375,56 @@ fn a_cache_hit_still_has_its_own_cursor() {
         assert_eq!(next["result"], json!([3, 4]));
     }
 }
+
+#[test]
+fn sharded_restore_reads_every_key_and_timestamp() {
+    let tmp = TempDir::new().unwrap();
+    let a = Server::start(&tmp.path().join("a"), false);
+
+    a.call("POST", "/_api/database", Some(json!({"name":"shop"})));
+    a.call(
+        "POST",
+        "/_api/database/shop/collection",
+        Some(json!({"name":"sales","numShards":2})),
+    );
+    for i in 0..10 {
+        a.call(
+            "POST",
+            "/_api/database/shop/document/sales",
+            Some(json!({"_key":i.to_string(),"v":i})),
+        );
+    }
+    let file = tmp.path().join("shop.jsonl");
+    let path = file.to_str().unwrap();
+    let dump = tool(DUMP, a.port, &["-d", "shop", "-o", path]);
+    assert!(dump.status.success(), "{:?}", text(&dump));
+    let q = "FOR d IN sales SORT d.v RETURN [d._key,d.v]";
+    let rows = a.query("shop", q);
+    let times: Vec<_> = (0..10)
+        .map(|i| {
+            a.call(
+                "GET",
+                &format!("/_api/database/shop/document/sales/{i}"),
+                None,
+            )["_created_at"]
+                .clone()
+        })
+        .collect();
+    drop(a);
+    let b = Server::start(&tmp.path().join("b"), false);
+    for mode in ["--create-database", "--overwrite"] {
+        let out = tool(RESTORE, b.port, &[mode, "-i", path]);
+        assert!(out.status.success(), "{:?}", text(&out));
+
+        assert_eq!(rows.len(), 10);
+        assert_eq!(b.query("shop", q), rows);
+        for (i, time) in times.iter().enumerate() {
+            let url = format!("/_api/database/shop/document/sales/{i}");
+            let dest = b.call("GET", &url, None);
+            assert_eq!(dest["v"], i);
+            if mode == "--create-database" {
+                assert_eq!(dest["_created_at"], *time);
+            }
+        }
+    }
+}

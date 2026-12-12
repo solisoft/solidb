@@ -2321,7 +2321,19 @@ impl ShardCoordinator {
         database: &str,
         collection: &str,
         config: &CollectionShardConfig,
+        document: serde_json::Value,
+    ) -> Result<serde_json::Value, crate::error::DbError> {
+        self.insert_routed(database, collection, config, document, false)
+            .await
+    }
+
+    pub async fn insert_routed(
+        &self,
+        database: &str,
+        collection: &str,
+        config: &CollectionShardConfig,
         mut document: serde_json::Value,
+        keep_times: bool,
     ) -> Result<serde_json::Value, crate::error::DbError> {
         use crate::sharding::router::ShardRouter;
 
@@ -2374,7 +2386,16 @@ impl ShardCoordinator {
             let db = self.storage.get_database(database)?;
             // Ensure physical collection exists (it should)
             let coll = db.get_collection(&physical_coll)?;
-            let inserted = coll.insert(document)?.to_value();
+            let inserted = if keep_times {
+                coll.insert_batch_keeping_times(vec![document])?
+                    .pop()
+                    .ok_or_else(|| {
+                        crate::error::DbError::InternalError("Missing inserted row".into())
+                    })?
+            } else {
+                coll.insert(document)?
+            }
+            .to_value();
             // The shard's replicas get it too (card #1091).
             self.replicate_if_primary(
                 database,
@@ -2417,6 +2438,10 @@ impl ShardCoordinator {
 
                     let res = client
                         .post(&url)
+                        .header(
+                            "X-Keep-Timestamps",
+                            if keep_times { "true" } else { "false" },
+                        )
                         .header("X-Shard-Direct", "true")
                         .header("X-Cluster-Secret", &secret)
                         .timeout(std::time::Duration::from_secs(10))

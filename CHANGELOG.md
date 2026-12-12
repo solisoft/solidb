@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Sharded document restore.** Imports and solidb-restore route documents to shard primaries. Check the returned counts and read back the keys. A failed batch may have written a prefix. Use the blob upload API for sharded blobs.
 - **Replication test coverage.** The peer replay test checks the total balance in one query while applying 50 transfers. It now takes a fresh reading before every transfer and keeps reading during replay.
 - **Backup catalog checks.** solidb-dump stops if a database, collection or column name is missing or empty. A malformed columnar collection list can no longer pass as an empty database.
 - **Incomplete cursor pages.** solidb-dump requires an explicit final page for documents, graphs and views. A missing continuation ID or an invalid has_more flag fails the export even when the row count matches.

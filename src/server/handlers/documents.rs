@@ -291,7 +291,18 @@ pub async fn insert_document(
             coordinator.check_primary(&db_name, &coll_name)?;
         }
     }
-    let doc = collection.insert(data)?;
+    let doc = if is_verified_shard_direct(&headers, claims.as_deref())
+        && headers
+            .get("X-Keep-Timestamps")
+            .is_some_and(|v| v == "true")
+    {
+        collection
+            .insert_batch_keeping_times(vec![data])?
+            .pop()
+            .ok_or_else(|| DbError::InternalError("Missing inserted row".into()))?
+    } else {
+        collection.insert(data)?
+    };
     // A write to this node's copy of a shard, as its primary: the
     // shard's replicas get it before it is answered (card #1091).
     if state.storage.is_physical_shard(&db_name, &coll_name) {

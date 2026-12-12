@@ -371,12 +371,59 @@ pub async fn import_collection(
             database.get_collection_for_write(&coll_name, actor)
         })?;
 
-    // Check sharding config once
-    let shard_config = collection.get_shard_config();
-    let _is_sharded = shard_config
-        .as_ref()
-        .map(|c| c.num_shards > 0)
-        .unwrap_or(false);
+    let sharded = collection
+        .get_shard_config()
+        .is_some_and(|c| c.num_shards > 0);
+    if sharded && collection.get_type() == "blob" {
+        return Err(DbError::OperationNotSupported(
+            "Sharded blobs require the blob upload API".into(),
+        ));
+    }
+    // A logical collection owns no rows. Send each document through the
+    // same primary and replica path as an ordinary write.
+    let write = {
+        let collection = collection.clone();
+        let coordinator = state.shard_coordinator.clone();
+        let db = db_name.clone();
+        let name = coll_name.clone();
+        move |docs: Vec<Value>| {
+            let (coll, coord, db, name) = (
+                collection.clone(),
+                coordinator.clone(),
+                db.clone(),
+                name.clone(),
+            );
+            async move {
+                let Some(config) = coll.get_shard_config().filter(|c| c.num_shards > 0) else {
+                    return import_doc_batch(&coll, docs, how).map(|n| (n, None));
+                };
+                let coord = coord
+                    .ok_or_else(|| DbError::Unavailable("Missing shard coordinator".into()))?;
+                let mut count = 0;
+                for doc in docs {
+                    let key = doc["_key"].as_str().map(str::to_owned);
+                    let result = if let Some(key) = key.filter(|_| upsert) {
+                        match coord.get(&db, &name, &key).await {
+                            Ok(_) => coord.replace(&db, &name, &config, &key, doc).await,
+                            Err(DbError::DocumentNotFound(_)) => {
+                                coord.insert(&db, &name, &config, doc).await
+                            }
+                            Err(e) => Err(e),
+                        }
+                    } else {
+                        coord
+                            .insert_routed(&db, &name, &config, doc, keep_times && !upsert)
+                            .await
+                    };
+                    match result {
+                        Ok(_) => count += 1,
+                        Err(e) => return Ok((count, Some(e))),
+                    }
+                }
+                Ok((count, None))
+            }
+        }
+    };
 
     let mut imported_count = 0;
     let mut failed_count = 0;
@@ -424,15 +471,22 @@ pub async fn import_collection(
                             .map_err(|e| DbError::InternalError(format!("import: {e}")))?;
                     }
                     let path = spill.into_temp_path();
-                    let target = collection.clone();
+                    let write = write.clone();
+                    let runtime = tokio::runtime::Handle::current();
                     let (imported, failed, error) = tokio::task::spawn_blocking(move || {
                         let mut imported = 0usize;
                         let mut failed = 0usize;
                         let mut error: Option<String> = None;
                         crate::storage::arrow_import::read_file(&path, format, |docs| {
                             for chunk in docs.chunks(1000) {
-                                match import_doc_batch(&target, chunk.to_vec(), how) {
-                                    Ok(n) => imported += n,
+                                match runtime.block_on(write(chunk.to_vec())) {
+                                    Ok((n, error_at_row)) => {
+                                        imported += n;
+                                        failed += chunk.len() - n;
+                                        if let Some(e) = error_at_row {
+                                            error.get_or_insert_with(|| e.to_string());
+                                        }
+                                    }
                                     Err(e) => {
                                         failed += chunk.len();
                                         error.get_or_insert_with(|| e.to_string());
@@ -481,6 +535,11 @@ pub async fn import_collection(
                                     .map(|t| t == "blob_chunk")
                                     .unwrap_or(false);
 
+                                if is_blob_chunk && sharded {
+                                    return Err(DbError::OperationNotSupported(
+                                        "Sharded blob chunks require the blob upload API".into(),
+                                    ));
+                                }
                                 if is_blob_chunk {
                                     // Handle Binary Chunk
                                     if let Some(data_len) =
@@ -577,8 +636,15 @@ pub async fn import_collection(
                                     if batch_docs.len() >= 1000 {
                                         let batch_len = batch_docs.len();
                                         let to_write = std::mem::take(&mut batch_docs);
-                                        match import_doc_batch(&collection, to_write, how) {
-                                            Ok(n) => imported_count += n,
+                                        match write(to_write).await {
+                                            Ok((n, error_at_row)) => {
+                                                imported_count += n;
+                                                failed_count += batch_len - n;
+                                                if let Some(e) = error_at_row {
+                                                    first_error
+                                                        .get_or_insert_with(|| e.to_string());
+                                                }
+                                            }
                                             Err(e) => {
                                                 tracing::error!("Batch import error: {}", e);
                                                 failed_count += batch_len;
@@ -630,8 +696,14 @@ pub async fn import_collection(
                 // Process remaining documents
                 if !batch_docs.is_empty() {
                     let batch_len = batch_docs.len();
-                    match import_doc_batch(&collection, batch_docs, how) {
-                        Ok(n) => imported_count += n,
+                    match write(batch_docs).await {
+                        Ok((n, error_at_row)) => {
+                            imported_count += n;
+                            failed_count += batch_len - n;
+                            if let Some(e) = error_at_row {
+                                first_error.get_or_insert_with(|| e.to_string());
+                            }
+                        }
                         Err(e) => {
                             tracing::error!("Batch import error: {}", e);
                             failed_count += batch_len;
@@ -656,13 +728,22 @@ pub async fn import_collection(
                 if let Value::Array(batch_docs) = json {
                     // Moved, not cloned: the parsed tree is already several
                     // times the size of the body it came from.
-                    match import_doc_batch(&collection, batch_docs, how) {
-                        Ok(n) => imported_count += n,
+                    let batch_len = batch_docs.len();
+                    match write(batch_docs).await {
+                        Ok((n, error_at_row)) => {
+                            imported_count += n;
+                            failed_count += batch_len - n;
+                            if let Some(e) = error_at_row {
+                                first_error.get_or_insert_with(|| e.to_string());
+                            }
+                        }
                         Err(e) => return Err(e),
                     }
                 } else if json.is_object() {
                     // Single document import
-                    import_doc_batch(&collection, vec![json], how)?;
+                    if let (_, Some(e)) = write(vec![json]).await? {
+                        return Err(e);
+                    }
                     imported_count += 1;
                 }
             }
