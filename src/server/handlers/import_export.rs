@@ -99,202 +99,101 @@ pub async fn export_collection(
     let shard_config = collection.get_shard_config();
     let is_blob = collection.get_type() == "blob";
 
-    // Prepare coordinator reference and secret for remote calls
-    let coordinator_opt = state.shard_coordinator.clone();
-    let cluster_manager_opt = state.cluster_manager.clone();
     let secret_env = state.cluster_secret();
-
-    // Capture necessary variables for the async stream
-    let db_name_clone = db_name.clone();
-    let coll_name_clone = coll_name.clone();
-    let collection_clone = collection.clone();
-    let state_storage = state.storage.clone();
-
-    let stream = async_stream::stream! {
-        let num_shards = shard_config.as_ref().map(|c| c.num_shards).unwrap_or(0);
-
-        if num_shards > 0 {
-            // SHARDED EXPORT: Iterate over all physical shards
-            // We need to determine where each shard is located
-            let shard_table = if let Some(coord) = &coordinator_opt {
-                coord.get_shard_table(&db_name_clone, &coll_name_clone)
+    let n = shard_config.as_ref().map_or(0, |c| c.num_shards);
+    enum Source {
+        Local(crate::storage::Collection),
+        Remote(reqwest::Url),
+    }
+    let mut sources = Vec::new();
+    if n == 0 {
+        sources.push(Source::Local(collection));
+    } else {
+        let table = state
+            .shard_coordinator
+            .as_ref()
+            .and_then(|c| c.get_shard_table(&db_name, &coll_name))
+            .filter(|t| !t.frozen && t.num_shards == n)
+            .ok_or_else(|| DbError::Unavailable("Missing or changing shard table".into()))?;
+        let local = state
+            .cluster_manager
+            .as_ref()
+            .map_or_else(|| "local".to_owned(), |m| m.local_node_id());
+        for id in 0..n {
+            let name = format!("{coll_name}_s{id}");
+            let node = &table
+                .assignments
+                .get(&id)
+                .ok_or_else(|| DbError::Unavailable(format!("Missing primary for {name}")))?
+                .primary_node;
+            if node == &local || node == "local" {
+                sources.push(Source::Local(database.get_collection(&name)?));
             } else {
-                None
-            };
+                let addr = state
+                    .cluster_manager
+                    .as_ref()
+                    .and_then(|m| m.get_node_api_address(node))
+                    .ok_or_else(|| DbError::Unavailable(format!("Missing primary {node}")))?;
+                let mut url = reqwest::Url::parse(&crate::cluster::http::peer_url(&addr, "/"))
+                    .map_err(|e| DbError::InternalError(e.to_string()))?;
+                url.path_segments_mut()
+                    .map_err(|_| DbError::InternalError("Invalid peer URL".into()))?
+                    .extend(["_api", "database", &db_name, "collection", &name, "export"]);
+                sources.push(Source::Remote(url));
+            }
+        }
+    }
 
-            let client = get_http_client();
-            let my_node_id = if let Some(mgr) = &cluster_manager_opt {
-                mgr.local_node_id()
-            } else {
-                "local".to_string()
-            };
-
-            for shard_id in 0..num_shards {
-                let physical_name = format!("{}_s{}", coll_name_clone, shard_id);
-
-                // Determine primary node for this shard
-                let primary_node = if let Some(ref table) = shard_table {
-                    table.assignments.get(&shard_id).map(|a| a.primary_node.clone()).unwrap_or_else(|| "unknown".to_string())
-                } else {
-                     // Fallback: assume local if no table (standalone mode?) or simple modulo
-                     "local".to_string()
-                };
-
-
-                let is_local = primary_node == "local" || primary_node == my_node_id;
-
-                if is_local {
-                    // Export from LOCAL physical shard
-                    if let Ok(db) = state_storage.get_database(&db_name_clone) {
-                        if let Ok(phys_coll) = db.get_collection(&physical_name) {
-                             // Scan documents (load all into memory - current limitation)
-                             let docs = phys_coll.scan(None);
-
-                             for doc in docs {
-                                 // Yield document line
-                                 let mut val = doc.to_value();
-                                 if let Some(obj) = val.as_object_mut() {
-                                     if let Some(ref config) = shard_config {
-                                          obj.insert("_shardConfig".to_string(), serde_json::to_value(config).unwrap_or_default());
-                                     }
-                                 }
-                                 if let Ok(json) = serde_json::to_string(&val) {
-                                     yield Ok::<_, std::io::Error>(axum::body::Bytes::from(format!("{}\n", json)));
-                                 }
-
-                                 // Yield blob chunks if blob collection
-                                 if is_blob {
-                                     let key = &doc.key;
-                                     let mut chunk_index: u32 = 0;
-                                     loop {
-                                         match phys_coll.get_blob_chunk(key, chunk_index) {
-                                             Ok(Some(data)) => {
-                                                 let chunk_header = serde_json::json!({
-                                                     "_type": "blob_chunk",
-                                                     "_doc_key": key,
-                                                     "_chunk_index": chunk_index,
-                                                     "_data_length": data.len()
-                                                 });
-
-                                                 if let Ok(header_json) = serde_json::to_string(&chunk_header) {
-                                                     // Header line
-                                                     yield Ok(axum::body::Bytes::from(format!("{}\n", header_json)));
-                                                     // Binary data
-                                                     yield Ok(axum::body::Bytes::from(data));
-                                                     // Trailing newline delimiter
-                                                     yield Ok(axum::body::Bytes::from("\n"));
-                                                 }
-                                                 chunk_index += 1;
-                                             },
-                                             Ok(None) => break,
-                                             Err(e) => {
-                                                 tracing::error!("Failed to read blob chunk {} for {}: {}", chunk_index, key, e);
-                                                 break;
-                                             }
-                                         }
-                                     }
-                                 }
-                             }
-                        }
+    // Headers may already be on the wire when a later primary fails.
+    // Abort the HTTP body so a client cannot accept the prefix as a full dump.
+    let stream = async_stream::try_stream! {
+        use std::io::Error;
+        use axum::body::Bytes;
+        for source in sources {
+            let coll = match source {
+                Source::Local(coll) => coll,
+                Source::Remote(url) => {
+                    let mut remote = get_http_client().get(url)
+                        .timeout(crate::cluster::http::stream_timeout())
+                        .header("X-Shard-Direct", "true")
+                        .header("X-Cluster-Secret", &secret_env)
+                        .send().await.and_then(reqwest::Response::error_for_status)
+                        .map_err(Error::other)?;
+                    while let Some(bytes) = remote.chunk().await.map_err(Error::other)? {
+                        yield bytes;
                     }
-                } else {
-                    // Export from REMOTE physical shard
-                    if let Some(mgr) = &cluster_manager_opt {
-                        if let Some(addr) = mgr.get_node_api_address(&primary_node) {
-                            let url = crate::cluster::http::peer_url(&addr, &format!("/_api/database/{}/collection/{}/export", db_name_clone, physical_name));
-                            tracing::info!("Exporting remote shard {} from {}", physical_name, addr);
-
-                            let req = client.get(&url)
-                                // A whole shard can outlast the shared client's 60 s total.
-                                .timeout(crate::cluster::http::stream_timeout())
-                                .header("X-Shard-Direct", "true")
-                                .header("X-Cluster-Secret", &secret_env);
-
-                            // Stream the response
-                            match req.send().await {
-                                Ok(mut res) => {
-                                    if res.status().is_success() {
-                                        loop {
-                                            match res.chunk().await {
-                                                Ok(Some(bytes)) => yield Ok(bytes),
-                                                Ok(None) => break,
-                                                Err(e) => {
-                                                    tracing::error!("Error reading remote stream: {}", e);
-                                                    break;
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        tracing::error!("Remote export failed: {}", res.status());
-                                    }
-                                },
-                                Err(e) => tracing::error!("Remote request failed: {}", e),
-                            }
-                        }
+                    continue;
+                }
+            };
+            for doc in coll.scan(None) {
+                let mut value = doc.to_value();
+                if let Some(config) = &shard_config {
+                    value["_shardConfig"] = serde_json::to_value(config).map_err(Error::other)?;
+                }
+                value["_collectionType"] = Value::from(if is_blob { "blob" } else { "document" });
+                yield Bytes::from(format!("{value}\n"));
+                if is_blob {
+                    let mut index = 0u32;
+                    while let Some(data) = coll.get_blob_chunk(&doc.key, index).map_err(Error::other)? {
+                        let header = serde_json::json!({
+                            "_type": "blob_chunk", "_collectionType": "blob",
+                            "_doc_key": doc.key, "_chunk_index": index, "_data_length": data.len()
+                        });
+                        yield Bytes::from(format!("{header}\n"));
+                        yield Bytes::from(data);
+                        yield Bytes::from_static(b"\n");
+                        index += 1;
                     }
                 }
-            }
-
-        } else {
-            // NON-SHARDED: Existing logic (scan logical collection)
-            // Note: Logical collection matches physical for non-sharded
-            let docs = collection_clone.scan(None);
-
-            for doc in docs {
-                let mut val = doc.to_value();
-            if let Some(obj) = val.as_object_mut() {
-                if let Some(ref config) = shard_config {
-                     obj.insert("_shardConfig".to_string(), serde_json::to_value(config).unwrap_or_default());
-                }
-                // Export collection type so restore knows how to create it
-                obj.insert("_collectionType".to_string(), Value::String(if is_blob { "blob".to_string() } else { "document".to_string() }));
-            }
-            if let Ok(json) = serde_json::to_string(&val) {
-                yield Ok::<_, std::io::Error>(axum::body::Bytes::from(format!("{}\n", json)));
-            }
-
-            // For blob collections, also export the blob chunks
-            if is_blob {
-                {
-                    let coll = &collection_clone;
-                     let key = &doc.key;
-                     // Iterate chunks until none found
-                     let mut chunk_index: u32 = 0;
-                     loop {
-                         match coll.get_blob_chunk(key, chunk_index) {
-                             Ok(Some(data)) => {
-                                 // Create a specific chunk document
-                                 let chunk_doc = serde_json::json!( {
-                                     "_type": "blob_chunk",
-                                     "_collectionType": "blob", // redundant but helpful context
-                                     "_doc_key": key,
-                                     "_chunk_index": chunk_index,
-                                     "_data_length": data.len() // Required for binary reading
-                                 });
-
-                                 if let Ok(chunk_json) = serde_json::to_string(&chunk_doc) {
-                                     yield Ok(axum::body::Bytes::from(format!("{}\n", chunk_json)));
-                                 }
-
-                                 yield Ok(axum::body::Bytes::from(data));
-                                 yield Ok(axum::body::Bytes::from("\n")); // Newline delimiter for binary
-
-                                 chunk_index += 1;
-                             },
-                             Ok(None) => break, // No more chunks
-                             Err(e) => {
-                                 tracing::error!("Failed to read blob chunk {} for {}: {}", chunk_index, key, e);
-                                 break;
-                             }
-                         }
-                     }
-                }
-            }
             }
         }
     };
-
-    let body = Body::from_stream(stream);
+    fn export_body(
+        stream: impl futures::Stream<Item = std::io::Result<axum::body::Bytes>> + Send + 'static,
+    ) -> Body {
+        Body::from_stream(stream)
+    }
+    let body = export_body(stream);
 
     Response::builder()
         .header("Content-Type", "application/x-ndjson")
