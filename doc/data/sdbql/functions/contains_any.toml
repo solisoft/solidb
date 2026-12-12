@@ -15,6 +15,9 @@ The usual place for it is a tag filter: `FILTER CONTAINS_ANY(doc.tags, @wanted)`
 `values` is always an array, even for a single value. When it is empty, nothing is looked for and the answer is `false`.
 
 On arrays, the operator `doc.tags ANY IN @wanted` asks the same question; see [[operators]]. The two differ on `null`: the operator answers `false`, the function `null`.
+
+With an explicit `IS_ARRAY` guard on the field and a compatible multikey index, the engine can combine matching document keys and remove duplicates before loading documents. This applies to lists of indexed scalar values.
+
 '''
 
 notes = '''

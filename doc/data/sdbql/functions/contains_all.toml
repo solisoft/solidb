@@ -17,6 +17,9 @@ The usual place for it is a tag filter that narrows: `FILTER CONTAINS_ALL(doc.ta
 `values` is always an array, even for a single value. When it is empty there is nothing to miss, and the answer is `true`.
 
 On arrays, the operator `@wanted ALL IN doc.tags` asks the same question, with the two sides the other way round; see [[operators]]. The two differ on `null`: the operator answers `false`, the function `null`.
+
+With an explicit `IS_ARRAY` guard on the field and a compatible multikey index, the engine can probe the other values using document keys from a short list of matches before loading documents. This applies to lists of indexed scalar values.
+
 '''
 
 notes = '''

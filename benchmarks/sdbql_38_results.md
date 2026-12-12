@@ -35,3 +35,20 @@ and sorts the winners by device. The median of five warm runs after one
 warm-up fell from 142.609 ms to 17.788 ms after adding the persistent
 index on tenant, device and timestamp. The indexed path still walks the
 tenant's entries. It retrieves the 1,000 winning documents.
+
+## Intersecting common and rare tags
+
+Run `python3 benchmarks/sdbql_38.py --pages target/ci/solidb`. The 50,000
+documents each contain tags 1, 2 and 3, a fourth tag equal to the row
+number modulo 1,000, and a 400-byte payload. Exactly 50 contain tag 777.
+The query forces a multikey index on the group and tags, guards the
+array type and checks all 50 results. Each figure is the median server
+execution time of four uncached queries after one warm-up.
+
+| CONTAINS_ALL values | Before (56b7ee32) | Combining index entries |
+|---|---:|---:|
+| 777, 1 | 107.290 ms | 0.230 ms |
+| 1, 2, 3, 777 | 371.709 ms | 0.390 ms |
+
+This distribution favors starting from the rare tag. Equally frequent
+tags may show smaller gains. The single-tag path is unchanged.

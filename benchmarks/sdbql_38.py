@@ -4,6 +4,7 @@ python3 benchmarks/sdbql_38.py [--lambdas] BEFORE AFTER
 python3 benchmarks/sdbql_38.py --lists BINARY
 python3 benchmarks/sdbql_38.py --scale BINARY
 python3 benchmarks/sdbql_38.py --latest BINARY
+python3 benchmarks/sdbql_38.py --pages BINARY
 """
 import base64
 import json
@@ -157,6 +158,35 @@ def scale(sql, post, pid):
                   flush=True)
 
 
+def pages(sql, post):
+    """Page totals, deep offsets and skewed posting lists, with exact checks."""
+    post("/bench/collection", name="ev")
+    for start in range(0, 50000, 10000):
+        sql("FOR n IN 1..10000 LET k=n+@base "
+            "INSERT {v:k,g:'a',t:[1,2,3,k%1000],pad:@pad} INTO ev", base=start, pad="z"*400)
+    post("/bench/index/ev", name="byv", type="persistent", fields=["v"], sparse=False)
+    post("/bench/index/ev", name="tags", type="multikey", fields=["g", "t"])
+
+    def check(label, query, expected, unordered=False):
+        samples = []
+        for _ in range(5):
+            data = sql(query)
+            result = sorted(data["result"]) if unordered else data["result"]
+            if data.get("cached") or result != expected:
+                raise ValueError(f"{label}: cached or incorrect result")
+            samples.append(data["executionTimeMs"])
+        print(label, statistics.median(samples[1:]), "ms", flush=True)
+
+    check("total", "FOR d IN ev SORT d.v LIMIT 20 RETURN [d.v,FULL_COUNT()]",
+          [[i, 50000] for i in range(1, 21)])
+    check("offset", "FOR d IN ev SORT d.v LIMIT 49000,20 RETURN d.v", list(range(49001, 49021)))
+    check("cursor", "FOR d IN ev FILTER d.v>49000 SORT d.v LIMIT 20 RETURN d.v", list(range(49001, 49021)))
+    for tags in ("[777]", "[777,1]", "[1,2,3,777]"):
+        check(tags, "FOR d IN ev OPTIONS {indexHint:'tags',forceIndexHint:true} "
+              f"FILTER d.g=='a' AND IS_ARRAY(d.t) AND CONTAINS_ALL(d.t,{tags}) RETURN d.v",
+              list(range(777, 50000, 1000)), unordered=True)
+
+
 def suite(binary, directory, results, mode):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -203,6 +233,8 @@ def suite(binary, directory, results, mode):
         else:
             raise TimeoutError("Server did not start")
         post("", name="bench")
+        if mode == "--pages":
+            return pages(sql, post)
         if mode == "--latest":
             return latest(sql, post)
         if mode == "--scale":
@@ -243,8 +275,8 @@ def suite(binary, directory, results, mode):
 
 
 if __name__ == "__main__":
-    mode = sys.argv[1] if sys.argv[1:2] in (["--lists"], ["--lambdas"], ["--scale"], ["--latest"]) else None
-    if mode in ("--lists", "--scale", "--latest"):
+    mode = sys.argv[1] if sys.argv[1:2] in (["--lists"], ["--lambdas"], ["--scale"], ["--latest"], ["--pages"]) else None
+    if mode in ("--lists", "--scale", "--latest", "--pages"):
         with tempfile.TemporaryDirectory() as tmp:
             suite(sys.argv[2], tmp, {}, mode)
         sys.exit(0)

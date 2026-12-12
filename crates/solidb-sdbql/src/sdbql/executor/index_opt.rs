@@ -1994,6 +1994,107 @@ impl<'a> QueryExecutor<'a> {
         }
     }
 
+    /// Combine exact index entries before decoding documents. For ALL, start
+    /// with a short posting list and probe the other lists by document key.
+    /// The sample only chooses the order. It never limits the actual scan.
+    fn combine_postings(
+        &self,
+        collection: &Collection,
+        index: &crate::storage::index::Index,
+        values: PostingKeys,
+        cap: usize,
+    ) -> Option<Vec<crate::storage::Document>> {
+        let db = &collection.db;
+        let cf = collection.ks.handle(db)?;
+        let mut ranges = values
+            .keys
+            .iter()
+            .map(|key| collection.composite_key_range(index, key, None, None, true))
+            .collect::<Option<Vec<_>>>()?;
+        if values.all {
+            for bound in [128, 4096] {
+                let mut best = (bound, 0);
+                for (i, (prefix, lo, hi)) in ranges.iter().enumerate() {
+                    self.check_budget(0).ok()?;
+                    let n = collection.count_key_range(prefix, lo, hi, best.0);
+                    if n == 0 {
+                        return Some(Vec::new());
+                    }
+                    if n < best.0 {
+                        best = (n, i);
+                    }
+                }
+                if best.0 < bound {
+                    ranges.swap(0, best.1);
+                    break;
+                }
+            }
+        }
+        let mut keys = HashSet::new();
+        for (i, (prefix, lo, hi)) in ranges.iter().enumerate() {
+            self.check_budget(keys.len()).ok()?;
+            if values.all && i > 0 {
+                if keys.is_empty() {
+                    return Some(Vec::new());
+                }
+                // A full posting prefix ends in ':', followed by the raw document key.
+                let mut kept = HashSet::new();
+                let mut remaining = keys.into_iter();
+                loop {
+                    let batch: Vec<String> = remaining.by_ref().take(512).collect();
+                    if batch.is_empty() {
+                        break;
+                    }
+                    self.check_budget(kept.len()).ok()?;
+                    let probes: Vec<_> = batch
+                        .iter()
+                        .map(|k| [prefix.as_slice(), k.as_bytes()].concat())
+                        .collect();
+                    let hits = db.multi_get_ks(&cf, probes.iter().map(Vec::as_slice));
+                    for (key, hit) in batch.into_iter().zip(hits) {
+                        if hit.ok()?.is_some() {
+                            kept.insert(key);
+                        }
+                    }
+                }
+                keys = kept;
+                continue;
+            }
+            let iter = db.iterator_ks_bounded(
+                &cf,
+                IterMode::From(lo, Direction::Forward),
+                Some(lo),
+                Some(hi),
+            );
+            for (j, pair) in iter.enumerate() {
+                if j.is_multiple_of(4096) {
+                    self.check_budget(keys.len()).ok()?;
+                }
+                let (k, v) = pair.ok()?;
+                if !k.starts_with(prefix) {
+                    break;
+                }
+                keys.insert(std::str::from_utf8(&v).ok()?.to_owned());
+                if keys.len() >= cap {
+                    return None;
+                }
+            }
+        }
+        let mut keys: Vec<_> = keys.into_iter().collect();
+        keys.sort_unstable();
+        let mut docs = Vec::with_capacity(keys.len());
+        for batch in keys.chunks(512) {
+            self.check_budget(keys.len()).ok()?;
+            let stored: Vec<_> = batch.iter().map(|k| Collection::doc_key(k)).collect();
+            for hit in db.multi_get_ks(&cf, stored.iter().map(Vec::as_slice)) {
+                if let Some(raw) = hit.ok()? {
+                    docs.push(crate::storage::serializer::deserialize_doc(&raw).ok()?);
+                }
+            }
+        }
+        Some(docs)
+    }
+
     /// Read `plan`, or `None` when it declines (the caller tries the next).
     fn execute_read(
         &self,
@@ -2011,36 +2112,18 @@ impl<'a> QueryExecutor<'a> {
             }
             ReadPlan::Posting(index, values) => {
                 let cap = self.max_intermediate_rows().saturating_add(1);
-                let mut keys = values.keys.iter();
-                let mut docs =
-                    collection.index_scan_composite(&index, keys.next()?, None, None, cap, true)?;
-                if !keys.as_slice().is_empty() {
-                    let mut seen = HashSet::new();
-                    if !values.all {
-                        seen.extend(docs.iter().map(|d| d.key.clone()));
-                    }
-                    for key in keys {
-                        if values.all && docs.is_empty() {
-                            break;
-                        }
-                        if docs.len() >= cap {
-                            return None;
-                        }
-                        let next =
-                            collection.index_scan_composite(&index, key, None, None, cap, true)?;
-                        if next.len() >= cap {
-                            return None;
-                        }
-                        if values.all {
-                            seen.clear();
-                            seen.extend(next.into_iter().map(|d| d.key));
-                            docs.retain(|d| seen.contains(&d.key));
-                        } else {
-                            docs.extend(next.into_iter().filter(|d| seen.insert(d.key.clone())));
-                        }
-                    }
-                    docs.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-                }
+                let docs = if values.keys.len() == 1 {
+                    collection.index_scan_composite(
+                        &index,
+                        &values.keys[0],
+                        None,
+                        None,
+                        cap,
+                        true,
+                    )?
+                } else {
+                    self.combine_postings(collection, &index, values, cap)?
+                };
                 Some((docs, index.name, format!("{:?}", index.index_type)))
             }
             ReadPlan::Trigram(index, grams) => {

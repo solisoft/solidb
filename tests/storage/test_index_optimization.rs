@@ -3540,3 +3540,45 @@ fn xl_latest_index_and_composite_resume() {
     assert_eq!(run("FOR e IN (FOR r IN readings38 RETURN r) FILTER e.tenant=='q' COLLECT AGGREGATE n=COUNT() RETURN n"),vec![json!(4)]);
     assert_eq!(run("FOR e IN (FOR r IN readings38 LIMIT 1 RETURN r) FILTER e.tenant=='q' COLLECT AGGREGATE n=COUNT() RETURN n"),vec![json!(1)]);
 }
+
+#[test]
+fn multikey_batches_preserve_scope_order_and_intersection() {
+    let (engine, _tmp) = create_seeded_engine();
+    let db = engine.get_database("testdb").unwrap();
+    db.create_collection("labels".into(), None).unwrap();
+    let c = db.get_collection("labels").unwrap();
+    c.insert_batch(
+        (0..1800)
+            .map(|i| {
+                json!({
+                    "_key":format!("item:{i:04}"), "tenant": if i<1600 {"a"} else {"b"},
+                    "tags":["common", i%2, i%1000, "common"]
+                })
+            })
+            .collect(),
+    )
+    .unwrap();
+    c.create_index(
+        "labels_idx".into(),
+        vec!["tenant".into(), "tags".into()],
+        IndexType::Multikey,
+        false,
+    )
+    .unwrap();
+    let ex = QueryExecutor::with_database(&engine, "testdb".into());
+    for (op, tags, ids) in [
+        ("ALL", "['common', 777]", vec![777]),
+        ("ALL", "[777, 'common',777]", vec![777]),
+        ("ALL", "[777, 'missing']", vec![]),
+        ("ALL", "['common', 0]", (0..1600).step_by(2).collect()),
+        ("ANY", "[0, 1, 1]", (0..1600).collect()),
+    ] {
+        let q=parse(&format!("FOR d IN labels OPTIONS {{indexHint:'labels_idx',forceIndexHint:true}} FILTER d.tenant=='a' AND IS_ARRAY(d.tags) AND CONTAINS_{op}(d.tags,{tags}) RETURN d._key")).unwrap();
+        assert_eq!(
+            ex.execute(&q).unwrap(),
+            ids.into_iter()
+                .map(|id| json!(format!("item:{id:04}")))
+                .collect::<Vec<_>>()
+        );
+    }
+}
