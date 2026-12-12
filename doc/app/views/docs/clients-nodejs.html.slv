@@ -390,7 +390,8 @@ const plan = await client.explain('mydb', 'FOR u IN users FILTER u.age > 25 RETU
       <!-- Transactions -->
       <section id="transactions" class="mb-12 scroll-mt-24">
         <h3 class="text-xl font-bold text-white mb-4">ACID Transactions</h3>
-        <div class="bg-gray-950 rounded-xl p-4 font-mono text-sm border border-white/5 mb-4">
+        <p class="mb-4"><strong>JavaScript transactions.</strong> Await beginTransaction, commitTransaction and rollbackTransaction before issuing other commands. Concurrent transitions on the same client raise TransactionError. Use separate clients for independent transactions.</p>
+            <div class="bg-gray-950 rounded-xl p-4 font-mono text-sm border border-white/5 mb-4">
           <pre><code class="language-typescript">// Begin a transaction
 const txId = await client.beginTransaction('mydb', 'read_committed');
 // Isolation levels: read_uncommitted, read_committed, repeatable_read, serializable
@@ -404,9 +405,8 @@ try {
   await client.commitTransaction(txId);
   console.log('Transaction committed');
 } catch (error) {
-  // Rollback on any error
-  await client.rollbackTransaction(txId);
-  console.log('Transaction rolled back:', error.message);
+  if (client.inTransaction) await client.rollbackTransaction(txId);
+  throw error;
 }</code></pre>
         </div>
         <div class="overflow-x-auto">

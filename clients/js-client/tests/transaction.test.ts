@@ -37,6 +37,15 @@ async function run() {
     await c.insert(DB, 'docs', { n: 1 }, 'base');
     await c.insert(DB, 'docs', { n: 1 }, 'gone');
 
+    // A second begin on another pooled socket must never orphan the first.
+    const opening = c.beginTransaction(DB);
+    await assert.rejects(c.beginTransaction(DB), TransactionError);
+    const first = await opening;
+    const closing = c.rollbackTransaction(first);
+    await assert.rejects(c.beginTransaction(DB), TransactionError);
+    await closing;
+    assert.ok(!c.inTransaction);
+
     // A rollback leaves nothing, and nothing shows before it.
     let tx = await c.beginTransaction(DB);
     assert.ok(typeof tx === 'string' && tx.length > 0, 'beginTransaction returns the id');
@@ -61,7 +70,8 @@ async function run() {
     await c.update(DB, 'docs', 'base', { n: 2 });
     assert.strictEqual((await c.get(DB, 'docs', 'base')).n, 1);
     await c.delete(DB, 'docs', 'gone');
-    assert.deepStrictEqual(await c.query(DB, "FOR d IN docs FILTER d._key == 'base' RETURN d.n"), [1]);
+    assert.deepStrictEqual(await c.query(DB, "FOR d IN docs FILTER d._key == 'base' RETURN d.n"), [2]);
+    assert.strictEqual(await n(observer, 'base'), 1);
     assert.strictEqual(await n(observer, 'a'), null);
     await c.commitTransaction(tx);
     assert.strictEqual(await n(observer, 'a'), 3);

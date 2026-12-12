@@ -68,6 +68,7 @@ fi
 echo "Running JS Tests..."
 export SOLIDB_PORT=$PORT
 npm test
+./node_modules/.bin/ts-node tests/transaction.test.ts
 
 # The cases every SDK replays (../conformance, card #1233).
 echo "Running the shared conformance cases..."

@@ -8,9 +8,7 @@ const DEFAULT_POOL_SIZE = 4;
 const SOCKET_BUFFER_SIZE = 1024 * 1024;
 
 // Inside a transaction the server stages these when they arrive wrapped in a
-// `transaction_command` on the connection that began it (a query reads
-// committed data; the writes of one that writes are staged too, on servers
-// since 2.9.2; 2.9.1 and earlier refuse it).
+// `transaction_command` on the connection that began it.
 const STAGED_IN_TRANSACTION = new Set(['insert', 'update', 'delete', 'query']);
 // These cannot be staged: refused rather than applied outside the transaction.
 const REFUSED_IN_TRANSACTION = new Set(['bulk_insert', 'batch', 'begin_transaction']);
@@ -60,6 +58,8 @@ export class Client {
     // The open transaction and the pooled connection it lives on: the server
     // keeps a driver transaction per connection.
     private tx: { id: string; conn: PooledConnection } | null = null;
+
+    private changingTransaction = false;
 
     // Sub-clients
     public readonly scripts: ScriptsClient;
@@ -276,6 +276,9 @@ export class Client {
     }
 
     public async sendCommand(cmd: string, args: Record<string, any> = {}): Promise<any> {
+        if (this.changingTransaction) {
+            throw new TransactionError('await the transaction transition before sending commands');
+        }
         if (!this.connected || this.pool.length === 0) {
             await this.connect();
         }
@@ -400,26 +403,29 @@ export class Client {
      * Open a transaction on one of the pool's connections and return its id.
      *
      * Until it is committed or rolled back, `insert`, `update` and `delete`
-     * are staged in it and applied at commit, and a read-only `query` runs on
-     * committed data (it does not see the transaction's own writes); a query
-     * that writes, `batch` and a second `beginTransaction` are refused. `get`
-     * is not part of the transaction: it reads committed data. One transaction
-     * at a time per client.
+     * are staged in it and applied at commit. A `query` sees pending writes
+     * and stages its own changes. Plain `get` reads committed data.
+     * Await each transition. Use a separate client for concurrent transactions.
      */
     public async beginTransaction(database: string, isolationLevel: string = 'read_committed'): Promise<string> {
-        if (this.tx) {
+        if (this.tx || this.changingTransaction) {
             throw new TransactionError('a transaction is already open on this client: commit or roll it back first');
         }
-        if (!this.connected || this.pool.length === 0) {
-            await this.connect();
+        this.changingTransaction = true;
+        try {
+            if (!this.connected || this.pool.length === 0) {
+                await this.connect();
+            }
+            const conn = this.getNextConnection();
+            const id = await this.sendOn(conn, { cmd: 'begin_transaction', database, isolation_level: isolationLevel });
+            if (typeof id !== 'string') {
+                throw new ProtocolError('begin_transaction: no transaction id in the response');
+            }
+            this.tx = { id, conn };
+            return id;
+        } finally {
+            this.changingTransaction = false;
         }
-        const conn = this.getNextConnection();
-        const id = await this.sendOn(conn, { cmd: 'begin_transaction', database, isolation_level: isolationLevel });
-        if (typeof id !== 'string') {
-            throw new ProtocolError('begin_transaction: no transaction id in the response');
-        }
-        this.tx = { id, conn };
-        return id;
     }
 
     /** Commit the open transaction, on the connection that began it. */
@@ -439,7 +445,12 @@ export class Client {
         }
         // Whatever the outcome, the client has no open transaction afterwards.
         this.tx = null;
-        await this.sendOn(tx.conn, { cmd, tx_id: txId });
+        this.changingTransaction = true;
+        try {
+            await this.sendOn(tx.conn, { cmd, tx_id: txId });
+        } finally {
+            this.changingTransaction = false;
+        }
     }
 
     public get inTransaction(): boolean {
