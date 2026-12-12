@@ -144,7 +144,7 @@ impl QueueWorker {
 
         // Gather (doc_key, source_text), dropping stale markers for docs that were
         // deleted or no longer carry source text.
-        let mut keys: Vec<String> = Vec::new();
+        let mut keys = Vec::new();
         let mut texts: Vec<String> = Vec::new();
         for dk in doc_keys {
             let doc = match coll.get(dk) {
@@ -157,7 +157,7 @@ impl QueueWorker {
             let value = doc.to_value();
             match extract_field_value(&value, source_field).as_str() {
                 Some(t) if !t.trim().is_empty() => {
-                    keys.push(dk.clone());
+                    keys.push((dk, doc.revision().to_owned()));
                     texts.push(t.to_string());
                 }
                 _ => coll.clear_embed_pending(&config.name, dk),
@@ -182,41 +182,66 @@ impl QueueWorker {
         let text_refs: Vec<&str> = texts.iter().map(|s| s.as_str()).collect();
         let embeddings = client.embed_batch(&text_refs).await?;
 
-        // Write each vector back into its document. `update()` re-runs
-        // update_vector_indexes_on_upsert, which — now that the vector is present —
-        // indexes the doc and clears the pending marker.
-        for (dk, emb) in keys.iter().zip(embeddings) {
-            if emb.len() != config.dimension {
-                tracing::warn!(
-                    "Auto-embed worker: dim mismatch for '{}' index '{}' (got {}, expected {}); dropping marker",
-                    dk,
-                    config.name,
-                    emb.len(),
-                    config.dimension
-                );
-                coll.clear_embed_pending(&config.name, dk);
-                continue;
+        if embeddings.len() != keys.len() {
+            return Err(DbError::InternalError("Incomplete embedding batch".into()));
+        }
+        for ((key, revision), embedding) in keys.into_iter().zip(embeddings) {
+            if embedding.len() != config.dimension {
+                return Err(DbError::InternalError(format!(
+                    "Invalid embedding dimension for {}",
+                    config.name
+                )));
             }
-            let doc = match coll.get(dk) {
-                Ok(d) => d,
-                Err(_) => {
-                    coll.clear_embed_pending(&config.name, dk);
-                    continue;
-                }
-            };
-            let mut value = doc.to_value();
-            if let Some(obj) = value.as_object_mut() {
-                obj.insert(config.field.clone(), serde_json::json!(emb));
-                if let Err(e) = coll.update(dk, value) {
-                    // Leave the marker in place for a later retry.
-                    tracing::warn!(
-                        "Auto-embed worker: failed to persist vector for '{}': {}",
-                        dk,
-                        e
-                    );
-                }
+            // Keep the marker on conflict. A later sweep reads the new text.
+            if let Err(e) = apply_embedding(coll, key, &revision, &config.field, embedding) {
+                tracing::warn!(
+                    "Auto-embed worker: failed to persist vector for '{}': {}",
+                    key,
+                    e
+                );
             }
         }
         Ok(())
     }
+}
+
+fn apply_embedding(
+    coll: &Collection,
+    key: &str,
+    revision: &str,
+    field: &str,
+    embedding: Vec<f32>,
+) -> Result<(), DbError> {
+    // Compare the revision read before calling the provider, under the write lock.
+    coll.update_with_rev(key, revision, serde_json::json!({(field):embedding}))?;
+    Ok(())
+}
+
+#[test]
+fn late_embedding_never_overwrites_a_new_revision() {
+    use crate::storage::StorageEngine;
+    use serde_json::json;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let engine = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+    engine.create_database("d".into()).unwrap();
+    let db = engine.get_database("d").unwrap();
+    db.create_collection("pets".into(), None).unwrap();
+    let coll = db.get_collection("pets").unwrap();
+    coll.create_vector_index(
+        VectorIndexConfig::new("v".into(), "emb".into(), 2).with_embedding_source("text".into()),
+    )
+    .unwrap();
+    let old = coll.insert(json!({"_key":"p","text":"cat"})).unwrap();
+    let current = coll.update("p", json!({"text":"dog","n":2})).unwrap();
+    assert!(matches!(
+        apply_embedding(&coll, "p", old.revision(), "emb", vec![1., 0.]),
+        Err(DbError::ConflictError(_))
+    ));
+    assert!(coll.is_embed_pending("v", "p"));
+    assert!(coll.get("p").unwrap().to_value()["emb"].is_null());
+    apply_embedding(&coll, "p", current.revision(), "emb", vec![0., 1.]).unwrap();
+    let doc = coll.get("p").unwrap().to_value();
+    assert_eq!(doc["text"], "dog");
+    assert_eq!(doc["n"], 2);
+    assert!(!coll.is_embed_pending("v", "p"));
 }

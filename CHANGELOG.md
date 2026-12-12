@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Background embedding writes.** The worker saves an embedding only if the document still has the revision used to request it. A later sweep can retry changed documents. Incomplete batches and dimension mismatches leave work pending.
 - **Vector search across shards.** VECTOR_SEARCH and the HTTP search endpoint query each primary, merge scores using the index metric and return the global top k candidates. A missing primary fails the search. Upgrade all peers before using filters.
 - **Explicit document keys.** When the shard key is another field, nodes route competing inserts for the same _key to one primary for arbitration. A duplicate returns HTTP 409. An unavailable shard prevents confirmation of absence. Audit old duplicates separately before deleting records.
 - **JavaScript connection failures.** A refused connection now rejects connect and beginTransaction with ConnectionError. A retry opens a fresh pool. After a lost connection, close the client before starting a new transaction and check the outcome of any pending commit.
