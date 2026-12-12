@@ -276,27 +276,20 @@ async fn sql_and_documents_share_staged_writes_and_rollback() {
     let id = tx["id"].as_str().unwrap();
     let header = "X-Transaction-ID";
     let doc = format!("{D}/document/orders/pending");
-    let page = || {
-        post(
-            &format!("{D}/cursor"),
-            json!({"query":"FOR i IN 1..1201 RETURN i","batchSize":2}),
-            200,
-            "",
-        )
-    };
-    for (row, cached) in [
-        (page(), false),
-        (page(), true),
-        (page().h(header, id), false),
-    ] {
-        let (code, text) = app.send(row).await;
-        assert_eq!(code, 200, "{text}");
-        let result: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(result["result"], json!([1, 2]));
-        assert_eq!(result["cached"], cached);
-        assert_eq!(result["has_more"], true);
-        assert!(result["id"].is_string());
-    }
+    let page = post(
+        &format!("{D}/cursor"),
+        json!({"query":"FOR i IN 1..1201 RETURN i","batchSize":2}),
+        200,
+        "",
+    )
+    .h(header, id);
+    let (code, text) = app.send(page).await;
+    assert_eq!(code, 200, "{text}");
+    let result: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(result["result"], json!([1, 2]));
+    assert_eq!(result["cached"], false);
+    assert_eq!(result["has_more"], true);
+    assert!(result["id"].is_string());
     app.assert_rows(vec![
         post(
             &format!("{D}/sql"),

@@ -350,3 +350,28 @@ fn restore_rebuilds_view_indexes_and_preserves_multivectors() {
         assert_eq!(hit["results"][0]["doc_key"], "test");
     }
 }
+
+// Cache generations are process-wide. Other in-process HTTP tests can
+// invalidate an otherwise cacheable query while its first page is built.
+#[test]
+fn a_cache_hit_still_has_its_own_cursor() {
+    let tmp = TempDir::new().unwrap();
+    let server = Server::start(tmp.path(), false);
+    let mut ids = Vec::new();
+    for cached in [false, true] {
+        let result = server.call(
+            "POST",
+            "/_api/database/_system/cursor",
+            Some(json!({"query":"FOR i IN 1..1201 RETURN i","batchSize":2})),
+        );
+        assert_eq!(result["cached"], cached);
+        assert_eq!(result["result"], json!([1, 2]));
+        assert_eq!(result["has_more"], true);
+        ids.push(result["id"].as_str().unwrap().to_owned());
+    }
+    assert_ne!(ids[0], ids[1]);
+    for id in ids {
+        let next = server.call("PUT", &format!("/_api/cursor/{id}"), None);
+        assert_eq!(next["result"], json!([3, 4]));
+    }
+}

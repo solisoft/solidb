@@ -301,3 +301,7 @@ searches expand a vertex through `EdgeExpander`
 | Variable | Default | Effect |
 |---|---|---|
 | `SOLIDB_GRAPH_CACHE_MB` | 256 | What one map of kept neighbourhoods or documents may hold; a full map stops taking entries. `0` turns the maps off. |
+
+## Independent cursor pages
+
+The cache generation changes on writes across in-process test databases. The cache-hit pagination test runs against a separate server process so parallel tests cannot invalidate its first request. It checks the second page of both cursors as well as the cache-hit flag.

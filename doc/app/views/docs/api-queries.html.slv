@@ -64,6 +64,7 @@
                  </div>
                </div>
 
+                <p><strong>Independent cursor pages.</strong> Two identical reads can share cached results. Each response still has its own continuation ID when more rows remain. Use the ID from the same response to fetch the next page.</p>
                 <div class="bg-gray-950/50 p-3 rounded border border-white/5 font-mono text-xs text-gray-300">
                 {"query": "FOR d IN users RETURN d", "batchSize": 50}
               </div>
