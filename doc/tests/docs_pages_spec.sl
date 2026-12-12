@@ -59,6 +59,17 @@ describe("Docs pages") do
     expect(body.include?("Minimum Rust 1.91")).to_equal(true)
   end
 
+  test("changelog links reach the documented sections") do
+    body = res_body(get("/docs/changelog"))
+    for link in ["sharding#logical-ids-in-sdbql-mutations", "tooling#sharded-document-restore", "api-monitoring#index-advisor", "changefeeds#limitations"]
+      expect(body.include?("href=\"/docs/" + link + "\"")).to_equal(true)
+      parts = link.split("#")
+      page = get("/docs/" + parts[0])
+      expect(res_status(page)).to_equal(200)
+      expect(res_body(page).include?("id=\"" + parts[1] + "\"")).to_equal(true)
+    end
+  end
+
   test("the storage engine page documents choosing, migrating and rolling back") do
     response = get("/docs/storage-engine")
     expect(res_status(response)).to_equal(200)

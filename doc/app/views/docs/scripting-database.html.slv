@@ -108,7 +108,7 @@
           </h2>
         </div>
         <div class="p-8">
-           <p><strong>Lua transactions read their own writes.</strong> Within a db:transaction callback, get returns pending inserts and updates. After a pending deletion it returns nil. Other callers see the committed data until the callback commits.</p>
+           <p id="lua-transactions-read-their-own-writes" class="scroll-mt-24"><strong>Lua transactions read their own writes.</strong> Within a db:transaction callback, get returns pending inserts and updates. After a pending deletion it returns nil. Other callers see the committed data until the callback commits.</p>
            <p class="text-gray-300 mb-4">
              Perform atomic operations across multiple collections using <code>db:transaction</code>. 
              Transactions use <strong>row-level locking</strong> - each document is independently locked.

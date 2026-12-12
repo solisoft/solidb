@@ -98,8 +98,8 @@
             </h2>
           </div>
           <div class="p-8 space-y-6">
-            <p class="mb-4"><strong>Background embedding writes.</strong> The worker saves an embedding only if the document still has the revision used to request it. A later sweep can retry changed documents. Incomplete batches and dimension mismatches leave work pending.</p>
-            <p class="mb-4"><strong>Auto-embedding example.</strong> Create the index with POST /_api/database/{db}/vector/{collection}. The earlier example pointed to a route that returned HTTP 404.</p>
+            <p id="background-embedding-writes" class="mb-4 scroll-mt-24"><strong>Background embedding writes.</strong> The worker saves an embedding only if the document still has the revision used to request it. A later sweep can retry changed documents. Incomplete batches and dimension mismatches leave work pending.</p>
+            <p id="auto-embedding-example" class="mb-4 scroll-mt-24"><strong>Auto-embedding example.</strong> Create the index with POST /_api/database/{db}/vector/{collection}. The earlier example pointed to a route that returned HTTP 404.</p>
             <p class="text-gray-300">
               SoliDB supports <strong>native auto-embeddings</strong>. When creating a vector index, specify an <code>embedding_source</code> text field. On document insert (via REST, driver, or SDBQL), if the target vector field is missing, SoliDB will automatically generate the embedding using your configured LLM provider (OpenAI, Ollama, Gemini, etc.).
             </p>
