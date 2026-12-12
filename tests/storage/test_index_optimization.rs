@@ -3465,3 +3465,34 @@ fn xl_array_posting_filters() {
     );
     assert_eq!(ex.execute(&parse("FOR d IN postings FILTER IS_ARRAY(d.tags) AND CONTAINS_ALL(d.tags,[]) RETURN d._key").unwrap()).unwrap().len(),3);
 }
+
+#[test]
+fn xl_latest_and_joins() {
+    let (engine, _tmp) = create_seeded_engine();
+    let db = engine.get_database("testdb").unwrap();
+    db.create_collection("events38".into(), None).unwrap();
+    let c = db.get_collection("events38").unwrap();
+    c.insert_batch(vec![
+        json!({"_key":"a","grp":1,"at":1}),
+        json!({"_key":"b","grp":2,"at":3}),
+        json!({"_key":"c","grp":1,"at":2}),
+        json!({"_key":"d","grp":1,"at":2}),
+    ])
+    .unwrap();
+    let ex = QueryExecutor::with_database(&engine, "testdb".into());
+    let run = |s: &str| ex.execute(&parse(s).unwrap()).unwrap();
+    assert_eq!(
+        run("FOR e IN events38 LATEST BY e.grp ORDER BY e.at DESC RETURN e._key"),
+        vec![json!("b"), json!("c")]
+    );
+    assert_eq!(run("FOR e IN events38 FILTER e.grp == 1 LET t=e.at LATEST BY e.grp ORDER BY t DESC, e._key DESC RETURN e._key"),vec![json!("d")]);
+    assert_eq!(
+        run("FOR i IN 1..3 SEMI JOIN events38 e ON e.grp == i AND e.at > 1 RETURN i"),
+        vec![json!(1), json!(2)]
+    );
+    assert_eq!(
+        run("FOR i IN 1..3 ANTI JOIN events38 ON events38.grp == i RETURN i"),
+        vec![json!(3)]
+    );
+    assert!(parse("FOR e IN events38 LATEST BY e.grp RETURN e").is_err());
+}

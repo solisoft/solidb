@@ -101,6 +101,7 @@ impl<'a> QueryExecutor<'a> {
         docs: &[Value],
         condition: &Expression,
         var_name: &str,
+        limit: usize,
     ) -> Vec<Vec<usize>> {
         use super::super::get_field_value;
         use crate::storage::codec::encode_key;
@@ -127,7 +128,7 @@ impl<'a> QueryExecutor<'a> {
                         return Vec::new();
                     };
                     if is_whole_condition {
-                        return candidates.clone();
+                        return candidates.iter().take(limit).copied().collect();
                     }
                     candidates
                         .iter()
@@ -135,6 +136,7 @@ impl<'a> QueryExecutor<'a> {
                         .filter(|&idx| {
                             self.join_condition_matches(ctx, &docs[idx], condition, var_name)
                         })
+                        .take(limit)
                         .collect()
                 })
                 .collect();
@@ -147,6 +149,7 @@ impl<'a> QueryExecutor<'a> {
                     .filter(|&idx| {
                         self.join_condition_matches(ctx, &docs[idx], condition, var_name)
                     })
+                    .take(limit)
                     .collect()
             })
             .collect()
@@ -191,6 +194,7 @@ impl<'a> QueryExecutor<'a> {
             &all_docs,
             &join_clause.condition,
             &join_clause.variable,
+            usize::MAX,
         );
         let mut new_rows = Vec::new();
         for (ctx, indices) in rows.iter().zip(match_indices) {
@@ -2228,6 +2232,25 @@ impl<'a> QueryExecutor<'a> {
                     let collection = self.get_collection(&join_clause.collection)?;
 
                     match join_clause.join_type {
+                        JoinType::Semi | JoinType::Anti => {
+                            let docs = self
+                                .scan_bounded_with_policy(&join_clause.collection, &collection)?;
+                            let hits = self.join_match_indices(
+                                &rows,
+                                &docs,
+                                &join_clause.condition,
+                                &join_clause.variable,
+                                1,
+                            );
+                            let anti = matches!(join_clause.join_type, JoinType::Anti);
+                            rows = rows
+                                .into_iter()
+                                .zip(hits)
+                                .filter_map(|(row, indices)| {
+                                    (indices.is_empty() == anti).then_some(row)
+                                })
+                                .collect();
+                        }
                         JoinType::Asof => {
                             rows = self.execute_asof_join(rows, &collection, join_clause)?;
                         }
@@ -2245,6 +2268,7 @@ impl<'a> QueryExecutor<'a> {
                                 &all_docs,
                                 &join_clause.condition,
                                 &join_clause.variable,
+                                usize::MAX,
                             );
 
                             let mut new_rows = Vec::new();
@@ -2296,6 +2320,7 @@ impl<'a> QueryExecutor<'a> {
                                 &all_right_docs,
                                 &join_clause.condition,
                                 &join_clause.variable,
+                                usize::MAX,
                             );
                             let mut rows_per_doc: Vec<Vec<usize>> =
                                 vec![Vec::new(); all_right_docs.len()];
@@ -2364,6 +2389,7 @@ impl<'a> QueryExecutor<'a> {
                                 &all_right_docs,
                                 &join_clause.condition,
                                 &join_clause.variable,
+                                usize::MAX,
                             );
                             for (ctx, indices) in rows.iter().zip(match_indices) {
                                 let matches: Vec<Value> = indices

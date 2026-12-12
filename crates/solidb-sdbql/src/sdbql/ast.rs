@@ -994,6 +994,8 @@ pub enum JoinType {
     Right,
     FullOuter,
     Asof,
+    Semi,
+    Anti,
 }
 
 /// As-of join time alignment

@@ -188,7 +188,13 @@ impl Parser {
     /// Variable is automatically derived from collection name
     pub fn parse_join_clause(&mut self) -> DbResult<JoinClause> {
         // Check for optional join type keyword
-        let join_type = if self.ident_eq("ASOF") {
+        let join_type = if self.ident_eq("SEMI") {
+            self.advance();
+            JoinType::Semi
+        } else if self.ident_eq("ANTI") {
+            self.advance();
+            JoinType::Anti
+        } else if self.ident_eq("ASOF") {
             self.advance();
             JoinType::Asof
         } else if matches!(self.current_token(), Token::Left) {
@@ -222,6 +228,17 @@ impl Parser {
             ));
         };
 
+        let variable = if matches!(join_type, JoinType::Semi | JoinType::Anti) {
+            if let Token::Identifier(alias) = self.current_token() {
+                let name = alias.clone();
+                self.advance();
+                name
+            } else {
+                collection.clone()
+            }
+        } else {
+            collection.clone()
+        };
         // Expect ON keyword
         self.expect(Token::On)?;
 
@@ -236,7 +253,7 @@ impl Parser {
 
         Ok(JoinClause {
             join_type,
-            variable: collection.clone(), // Variable same as collection name
+            variable,
             collection,
             condition,
             asof,

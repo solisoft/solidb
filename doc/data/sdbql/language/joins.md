@@ -531,3 +531,39 @@ Joined on another field, the inner loop reads `full_scan`: the plan does not
 show the hash the server builds while running. A `JOIN … ON` clause does not
 appear in the plan at all. Only the loops written with `FOR` are listed, and
 the counts of `EXPLAIN ANALYZE` are those of these loops, not of the join.
+
+## SEMI JOIN and ANTI JOIN {#existence}
+
+`SEMI JOIN` keeps a left row once when at least one right document matches.
+`ANTI JOIN` keeps it only when none match. An optional alias after the
+collection is available inside ON. Both preserve left duplicates and stop
+testing candidates at the first match. The engine reads the policy-visible
+right collection once and can hash an equality term.
+
+```sdbql
+FOR c IN customers
+  SEMI JOIN orders o ON o.customer == c._key
+  SORT c._key
+  RETURN c.name
+```
+
+```result
+[
+  "Ada Morel",
+  "Ben Okafor",
+  "Chloé Lefèvre",
+  "Dmitri Petrov",
+  "Emma Schmidt"
+]
+```
+
+```sdbql
+FOR c IN customers
+  ANTI JOIN orders o ON o.customer == c._key
+  SORT c._key
+  RETURN c.name
+```
+
+```result
+["Farid Haddad"]
+```

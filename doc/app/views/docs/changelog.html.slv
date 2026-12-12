@@ -19,6 +19,7 @@
     <p>Before using the new materialized view operations, upgrade all cluster nodes.
       Background index creation is optional and requires a database and a budget.</p>
     <h3 id="sdbql-38" class="mt-8 mb-3 scroll-mt-24">SDBQL 3.8.0 (in development)</h3>
+    <p><a href="/docs/sdbql/window-functions#latest">LATEST BY</a> selects one row per partition. <a href="/docs/sdbql/joins#existence">SEMI JOIN and ANTI JOIN</a> filter rows by the existence of a match.</p>
     <p>Guarded array filters can use multikey indexes. New functions for set counts, row lookups and object filters include <a href="/docs/sdbql/functions/union_count">UNION_COUNT</a>, <a href="/docs/sdbql/functions/intersection_count">INTERSECTION_COUNT</a>, <a href="/docs/sdbql/functions/count_distinct_by">COUNT_DISTINCT_BY</a>, <a href="/docs/sdbql/functions/array_unique_by">ARRAY_UNIQUE_BY</a>, <a href="/docs/sdbql/functions/omit_by">OMIT_BY</a>, <a href="/docs/sdbql/functions/pick_by">PICK_BY</a>, <a href="/docs/sdbql/functions/array_diff_by">ARRAY_DIFF_BY</a>, <a href="/docs/sdbql/functions/index_by">INDEX_BY</a>, <a href="/docs/sdbql/functions/lookup_by">LOOKUP_BY</a>.</p>
     <p><a href="/docs/indexes#posting-indexes">Multikey and partial indexes</a> support scalar membership and LENGTH(field) &gt; 0, optionally scoped by a leading equality. Upgrade all nodes before creating them.</p>
     <p><a href="/docs/sdbql/window-functions#qualify">QUALIFY</a> can select the first row in each partition without sorting all its members for simple ROW_NUMBER() == 1 predicates.</p>

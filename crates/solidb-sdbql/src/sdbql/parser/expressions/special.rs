@@ -10,7 +10,9 @@
 //! - Array expressions: [elem1, elem2, ...]
 
 use crate::error::{DbError, DbResult};
-use crate::sdbql::ast::{Expression, FrameBound, TemplateStringPart, WindowFrame, WindowSpec};
+use crate::sdbql::ast::{
+    BinaryOperator, Expression, FrameBound, TemplateStringPart, WindowFrame, WindowSpec,
+};
 use crate::sdbql::lexer::{TemplatePart, Token};
 use crate::sdbql::parser::Parser;
 use serde_json::Value;
@@ -174,6 +176,34 @@ impl Parser {
             function: function.to_uppercase(),
             arguments,
             over_clause,
+        })
+    }
+
+    /// LATEST BY uses the same comparator and stable ties as QUALIFY.
+    pub(in crate::sdbql::parser) fn parse_latest(&mut self) -> DbResult<Expression> {
+        self.advance();
+        self.expect_word("BY", "LATEST")?;
+        let mut partition_by = vec![self.parse_expression()?];
+        while matches!(self.current_token(), Token::Comma) {
+            self.advance();
+            partition_by.push(self.parse_expression()?);
+        }
+        let order_by = self.parse_order_by()?;
+        if order_by.is_empty() {
+            return Err(DbError::ParseError("LATEST BY requires ORDER BY".into()));
+        }
+        Ok(Expression::BinaryOp {
+            left: Box::new(Expression::WindowFunctionCall {
+                function: "ROW_NUMBER".into(),
+                arguments: vec![],
+                over_clause: WindowSpec {
+                    partition_by,
+                    order_by,
+                    frame: None,
+                },
+            }),
+            op: BinaryOperator::Equal,
+            right: Box::new(Expression::Literal(1.into())),
         })
     }
 

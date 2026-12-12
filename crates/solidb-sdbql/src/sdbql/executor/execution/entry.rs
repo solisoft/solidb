@@ -48,6 +48,122 @@ fn first_row_spec(expr: &Expression) -> Option<&WindowSpec> {
 }
 
 impl<'a> QueryExecutor<'a> {
+    /// Fold a plain scan into stable QUALIFY winners. Policy checks precede
+    /// user expressions. The usual pipeline owns joins, samples and hints.
+    fn stream_first_rows(&self, query: &Query, outer: &Context) -> DbResult<Option<Vec<Context>>> {
+        use super::super::{compare_values, hash_value, values_equal};
+        use std::{
+            collections::HashMap,
+            hash::{Hash, Hasher},
+        };
+        let Some(spec) = query.qualify.as_ref().and_then(first_row_spec) else {
+            return Ok(None);
+        };
+        let [BodyClause::For(source), stages @ ..] = query.body_clauses.as_slice() else {
+            return Ok(None);
+        };
+        if !self.stream_collect
+            || !super::guards::is_plain_collection_loop(source, super::guards::ForLoopAllow::PLAIN)
+            || stages.iter().any(|c| match c {
+                BodyClause::Filter(f) => {
+                    expression_mutates(&f.expression) || contains_window_functions(&f.expression)
+                }
+                BodyClause::Let(l) => expression_mutates(&l.expression),
+                _ => true,
+            })
+        {
+            return Ok(None);
+        }
+        let Some(collection) = self.scan_collect_source(source, std::slice::from_ref(outer)) else {
+            return Ok(None);
+        };
+        let gate = self.row_policy_gate(&source.collection);
+        let mut buckets: HashMap<u64, Vec<usize>> = HashMap::new();
+        let mut winners: Vec<(usize, Context)> = Vec::new();
+        let mut ordinal = 0usize;
+        let mut passes = vec![(0, 0); stages.len()];
+        let mut visit = |doc: Value| -> DbResult<()> {
+            ordinal += 1;
+            if ordinal.is_multiple_of(4096) {
+                self.check_budget(winners.len())?;
+            }
+            if gate
+                .as_ref()
+                .is_some_and(|g| !self.row_policy_allows(g, &doc, outer))
+            {
+                return Ok(());
+            }
+            let mut ctx = outer.clone();
+            ctx.insert(source.variable.clone(), doc);
+            if !self.run_stages(stages, &mut ctx, &mut passes)? {
+                return Ok(());
+            }
+            let mut hash = std::collections::hash_map::DefaultHasher::new();
+            for expr in spec
+                .partition_by
+                .iter()
+                .chain(spec.order_by.iter().map(|(e, _)| e))
+            {
+                if self.resolve_ref(expr, &ctx).is_none() {
+                    self.evaluate_expr_with_context(expr, &ctx)?;
+                    return Err(DbError::InternalError("Expected simple window key".into()));
+                }
+            }
+            for e in &spec.partition_by {
+                hash_value(self.resolve_ref(e, &ctx).unwrap()).hash(&mut hash);
+            }
+            let bucket = buckets.entry(hash.finish()).or_default();
+            for &i in bucket.iter() {
+                let prev = &winners[i].1;
+                if !spec.partition_by.iter().all(|e| {
+                    values_equal(
+                        self.resolve_ref(e, &ctx).unwrap(),
+                        self.resolve_ref(e, prev).unwrap(),
+                    )
+                }) {
+                    continue;
+                }
+                for (e, asc) in &spec.order_by {
+                    let cmp = compare_values(
+                        self.resolve_ref(e, &ctx).unwrap(),
+                        self.resolve_ref(e, prev).unwrap(),
+                    );
+                    if !cmp.is_eq() {
+                        if cmp.is_lt() == *asc {
+                            winners[i] = (ordinal, ctx);
+                        }
+                        break;
+                    }
+                }
+                return Ok(());
+            }
+            bucket.push(winners.len());
+            winners.push((ordinal, ctx));
+            Ok(())
+        };
+        let indexed = match stages.first() {
+            Some(BodyClause::Filter(f)) => self.lookup_index_for_filter_limited(
+                &collection,
+                &f.expression,
+                &source.variable,
+                outer,
+                None,
+            ),
+            _ => None,
+        };
+        if let Some((docs, _, _)) = indexed {
+            self.check_budget(docs.len())?;
+            for doc in docs {
+                visit(doc.into_value())?;
+            }
+        } else {
+            collection.for_each_value(None, &mut visit)?;
+        }
+        self.check_budget(winners.len())?;
+        winners.sort_unstable_by_key(|r| r.0);
+        Ok(Some(winners.into_iter().map(|(_, ctx)| ctx).collect()))
+    }
+
     /// Execute query and return results
     pub fn execute(&self, query: &Query) -> DbResult<Vec<Value>> {
         let result = self.execute_with_stats(query)?;
@@ -745,7 +861,15 @@ impl<'a> QueryExecutor<'a> {
             }
             _ => None,
         };
-        let (rows, mutation_stats) = if !query.body_clauses.is_empty() {
+        let streamed = if !return_has_windows && !late_lets_have_windows && !body_has_windows {
+            self.stream_first_rows(query, &initial_bindings)?
+        } else {
+            None
+        };
+        let already_qualified = streamed.is_some();
+        let (rows, mutation_stats) = if let Some(rows) = streamed {
+            (rows, MutationStats::new())
+        } else if !query.body_clauses.is_empty() {
             self.execute_body_clauses(
                 &query.body_clauses,
                 &initial_bindings,
@@ -769,7 +893,7 @@ impl<'a> QueryExecutor<'a> {
         // numbered on that full set. A query with no QUALIFY still numbers
         // RETURN windows after SORT, below.
         let mut qualified = HashSet::new();
-        if let Some(qualify) = &query.qualify {
+        if let Some(qualify) = query.qualify.as_ref().filter(|_| !already_qualified) {
             let late: Vec<&str> = query
                 .post_limit_lets
                 .iter()

@@ -619,3 +619,26 @@ call written twice in a query is computed once.
 When the question is "one row per group" and the row is known by an
 aggregate, a [[collect]] with [[ARG_MAX]] or an ordered `ARRAY_AGG(… LIMIT
 n)` answers it without holding the rows.
+
+## LATEST BY {#latest}
+
+`LATEST BY` keeps the first row in each partition in the specified order.
+Use DESC for the latest date and add a unique second key to break ties.
+It has the same semantics as `QUALIFY ROW_NUMBER() OVER (...) == 1`.
+An outer SORT controls the order of the winners.
+
+```sdbql
+FOR o IN orders
+  LATEST BY o.customer ORDER BY o.placed_at DESC, o._key ASC
+  SORT o.customer
+  RETURN o._key
+```
+
+```result
+["o9", "o10", "o5", "o6", "o8"]
+```
+
+A plain collection scan with simple partition and order keys can retain
+one candidate per group as documents arrive. An indexed first FILTER can
+still supply candidates. Index reads may materialize their candidates.
+Queries with additional windows or joins use the ordinary pipeline.

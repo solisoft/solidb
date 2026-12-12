@@ -278,7 +278,8 @@ impl Parser {
                 || (matches!(self.current_token(), Token::Full)
                     && (matches!(self.peek_token(1), Token::Join)
                         || matches!(self.peek_token(1), Token::Outer)))
-                || (self.ident_eq("ASOF") && matches!(self.peek_token(1), Token::Join))
+                || ((self.ident_eq("ASOF") || self.ident_eq("SEMI") || self.ident_eq("ANTI"))
+                    && matches!(self.peek_token(1), Token::Join))
             {
                 let join_clause = self.parse_join_clause()?;
                 body_clauses.push(BodyClause::Join(join_clause));
@@ -294,7 +295,9 @@ impl Parser {
 
         // QUALIFY sits after the body and before SORT. A SORT written first
         // is already consumed below, so `SORT … QUALIFY …` stays a parse error.
-        let qualify = if self.ident_eq("QUALIFY") {
+        let qualify = if self.ident_eq("LATEST") {
+            Some(self.parse_latest()?)
+        } else if self.ident_eq("QUALIFY") {
             self.advance();
             let expression = self.parse_expression()?;
             if self.ident_eq("QUALIFY") {
