@@ -471,6 +471,8 @@ FOR o IN orders
 
 ## QUALIFY: filtering on a window {#qualify}
 
+Since 3.8, a standalone `QUALIFY ROW_NUMBER() OVER (…) == 1` with simple field or variable keys can keep the best row of each partition without sorting its members. Ties keep the first input row. A window in RETURN still uses full numbering.
+
 `QUALIFY condition` keeps the rows for which the condition is true, and the
 condition may hold window functions. It is to windows what a `FILTER` after
 `COLLECT` is to aggregates. The cheapest book in stock of each genre:

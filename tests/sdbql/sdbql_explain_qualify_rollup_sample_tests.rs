@@ -880,3 +880,14 @@ fn grouping_misused_in_a_filter_fails_and_is_zero_past_31_variables() {
     );
     assert_eq!(rows, vec![json!(0)]);
 }
+
+#[test]
+fn first_per_partition_matches_numbering_in_input_order() {
+    let (engine, _tmp) = create_test_engine();
+    for order in ["ORDER BY x.v DESC, x.t ASC", "ORDER BY x.v ASC", ""] {
+        let q = format!("FOR x IN [{{k:1,v:1}},{{k:null,v:9}},{{k:1.0,v:2,t:1}},{{k:1,v:2,t:1}},{{v:8}}] QUALIFY ROW_NUMBER() OVER (PARTITION BY x.k {order})");
+        let winners = try_query(&engine, &format!("{q} == 1 RETURN x")).unwrap();
+        let numbered = try_query(&engine, &format!("{q} <= 1 RETURN x")).unwrap();
+        assert_eq!(winners, numbered);
+    }
+}

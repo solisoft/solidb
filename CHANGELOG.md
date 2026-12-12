@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### SDBQL 3.8.0 (in development)
+- [QUALIFY](https://solidb.solisoft.net/docs/sdbql/window-functions#qualify) selects the first row per partition without sorting all its members for simple ROW_NUMBER() == 1 predicates.
 
 - [MAP](https://solidb.solisoft.net/docs/sdbql/functions/map), FILTER and related array functions compile common single-argument projections, comparisons and arithmetic once per call. Captures stay local to the call.
 - SUM and AVG on dense integer slices of time-series blocks combine up to 2,048 inputs at a time. The engine falls back to individual additions for large values to preserve exact results.

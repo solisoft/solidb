@@ -14,6 +14,39 @@ use super::super::{QueryExecutor, ValueSet};
 use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::*;
 
+fn first_row_spec(expr: &Expression) -> Option<&WindowSpec> {
+    fn simple(expr: &Expression) -> bool {
+        match expr {
+            Expression::Variable(_) | Expression::Literal(_) | Expression::BindVariable(_) => true,
+            Expression::FieldAccess(base, _) => simple(base),
+            _ => false,
+        }
+    }
+    let Expression::BinaryOp {
+        left,
+        op: BinaryOperator::Equal,
+        right,
+    } = expr
+    else {
+        return None;
+    };
+    let Expression::WindowFunctionCall {
+        function,
+        arguments,
+        over_clause,
+    } = left.as_ref()
+    else {
+        return None;
+    };
+    (function.eq_ignore_ascii_case("ROW_NUMBER")
+        && arguments.is_empty()
+        && matches!(right.as_ref(), Expression::Literal(v) if v.as_i64() == Some(1))
+        && over_clause.frame.is_none()
+        && over_clause.partition_by.iter().all(simple)
+        && over_clause.order_by.iter().all(|(e, _)| simple(e)))
+    .then_some(over_clause)
+}
+
 impl<'a> QueryExecutor<'a> {
     /// Execute query and return results
     pub fn execute(&self, query: &Query) -> DbResult<Vec<Value>> {
@@ -1072,6 +1105,11 @@ impl<'a> QueryExecutor<'a> {
         ret: Option<&ReturnClause>,
         late: &[&str],
     ) -> DbResult<(Vec<Context>, HashSet<String>)> {
+        if !ret.is_some_and(|r| contains_window_functions(&r.expression)) {
+            if let Some(spec) = first_row_spec(qualify) {
+                return Ok((self.first_per_partition(rows, spec)?, HashSet::new()));
+            }
+        }
         let mut computed: HashSet<String> = extract_window_functions(qualify)
             .into_iter()
             .map(|(key, ..)| key)

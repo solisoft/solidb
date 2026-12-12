@@ -222,6 +222,80 @@ fn float(f: f64) -> Value {
 }
 
 impl<'a> QueryExecutor<'a> {
+    /// One winner per partition. Only simple reads can be interleaved:
+    /// volatile ORDER BY expressions must run in partition order.
+    pub(super) fn first_per_partition(
+        &self,
+        rows: Vec<Context>,
+        spec: &WindowSpec,
+    ) -> DbResult<Vec<Context>> {
+        let n = rows.len();
+        let mut index: HashMap<u64, Vec<usize>> = HashMap::new();
+        let mut winners: Vec<usize> = Vec::new();
+        let mut partitions: Vec<Vec<&Value>> = Vec::new();
+        let mut orders: Vec<Vec<&Value>> = Vec::new();
+        let mut key = Vec::with_capacity(spec.partition_by.len());
+        let mut order = Vec::with_capacity(spec.order_by.len());
+        for (i, row) in rows.iter().enumerate() {
+            if i % WINDOW_BUDGET_INTERVAL == 0 {
+                self.check_budget(n)?;
+            }
+            let read = |expr| {
+                self.resolve_ref(expr, row).ok_or_else(|| {
+                    self.evaluate_expr_with_context(expr, row)
+                        .err()
+                        .unwrap_or_else(|| {
+                            DbError::InternalError("Expected a simple window key".into())
+                        })
+                })
+            };
+            key.clear();
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            for expr in &spec.partition_by {
+                let v = read(expr)?;
+                hash_value(v).hash(&mut h);
+                key.push(v);
+            }
+            order.clear();
+            for (expr, _) in &spec.order_by {
+                order.push(read(expr)?);
+            }
+            let bucket = index.entry(h.finish()).or_default();
+            if let Some(p) = bucket.iter().copied().find(|&p| {
+                partitions[p]
+                    .iter()
+                    .zip(&key)
+                    .all(|(a, b)| values_equal(a, b))
+            }) {
+                for ((a, b), (_, asc)) in order.iter().zip(&orders[p]).zip(&spec.order_by) {
+                    let cmp = compare_values(a, b);
+                    if !cmp.is_eq() {
+                        if cmp.is_lt() == *asc {
+                            winners[p] = i;
+                            std::mem::swap(&mut orders[p], &mut order);
+                        }
+                        break;
+                    }
+                }
+            } else {
+                bucket.push(winners.len());
+                partitions.push(std::mem::take(&mut key));
+                orders.push(std::mem::take(&mut order));
+                winners.push(i);
+            }
+        }
+        // Filter in input order without sorting even when every key differs.
+        let mut keep = vec![false; n];
+        for i in winners {
+            keep[i] = true;
+        }
+        Ok(rows
+            .into_iter()
+            .zip(keep)
+            .filter_map(|(row, keep)| keep.then_some(row))
+            .collect())
+    }
+
     pub(super) fn apply_window_functions(
         &self,
         rows: Vec<Context>,
