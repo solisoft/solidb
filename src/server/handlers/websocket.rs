@@ -775,6 +775,7 @@ async fn forward_remote_changes(
     secret: String,
     out: tokio::sync::mpsc::Sender<crate::storage::collection::ChangeEvent>,
     client: tokio::sync::mpsc::Sender<Message>,
+    ready: tokio::sync::oneshot::Sender<()>,
 ) {
     use crate::cluster::ClusterWebsocketClient;
     let notify = || {
@@ -795,6 +796,7 @@ async fn forward_remote_changes(
             }
         },
     };
+    let _ = ready.send(());
     tokio::pin!(stream);
     loop {
         let next = tokio::select! {
@@ -996,10 +998,6 @@ async fn handle_subscribe_request(
                 })
                 .to_string()
             };
-            if tx.send(Message::Text(msg.into())).await.is_err() {
-                return;
-            }
-
             // Set up our OWN internal channel to aggregate events for THIS subscription
             // Then we format them and send to the main `tx`
             let (sub_tx, mut sub_rx) =
@@ -1008,6 +1006,7 @@ async fn handle_subscribe_request(
             let lag_notice = if use_htmx { None } else { Some(tx.clone()) };
             // Owned by this task: aborting the subscription aborts these.
             let mut forwarders = tokio::task::JoinSet::new();
+            let mut pending_peers = Vec::new();
 
             // 1. Subscribe to local logical collection
             forwarders.spawn(forward_changes(
@@ -1056,6 +1055,8 @@ async fn handle_subscribe_request(
                         }
 
                         for node_addr in remote_nodes {
+                            let (ready, pending) = tokio::sync::oneshot::channel();
+                            pending_peers.push(pending);
                             forwarders.spawn(forward_remote_changes(
                                 node_addr,
                                 db_name.clone(),
@@ -1063,10 +1064,21 @@ async fn handle_subscribe_request(
                                 cluster_secret.clone(),
                                 sub_tx.clone(),
                                 tx.clone(),
+                                ready,
                             ));
                         }
                     }
                 }
+            }
+
+            for pending in pending_peers {
+                if pending.await.is_err() {
+                    // The peer task sent a resync notice instead of confirming.
+                    return;
+                }
+            }
+            if tx.send(Message::Text(msg.into())).await.is_err() {
+                return;
             }
 
             // Drop original sub_tx so we don't hold the channel open forever if all producers die
@@ -1247,29 +1259,13 @@ async fn handle_live_query_request(
                     return;
                 }
 
-                // Send confirmation
-                let mut response = serde_json::json!({
-                    "type": "subscribed",
-                    "mode": "live_query",
-                    "collections": dependencies
-                });
-                if let Some(req_id) = &req.id {
-                    response["id"] = serde_json::Value::String(req_id.clone());
-                }
-                if tx
-                    .send(Message::Text(response.to_string().into()))
-                    .await
-                    .is_err()
-                {
-                    return;
-                }
-
                 // 2. Setup aggregated change channel for dependencies
                 let (dep_tx, mut dep_rx) =
                     tokio::sync::mpsc::channel::<crate::storage::collection::ChangeEvent>(1000);
 
                 // Owned by this task: aborting the live query aborts these.
                 let mut forwarders = tokio::task::JoinSet::new();
+                let mut pending_peers = Vec::new();
 
                 // 3. Subscribe to ALL dependencies
                 for coll_name in &dependencies {
@@ -1329,6 +1325,8 @@ async fn handle_live_query_request(
                                     }
 
                                     for node_addr in remote_nodes {
+                                        let (ready, pending) = tokio::sync::oneshot::channel();
+                                        pending_peers.push(pending);
                                         forwarders.spawn(forward_remote_changes(
                                             node_addr,
                                             db_name.clone(),
@@ -1336,12 +1334,36 @@ async fn handle_live_query_request(
                                             cluster_secret.clone(),
                                             dep_tx.clone(),
                                             tx.clone(),
+                                            ready,
                                         ));
                                     }
                                 }
                             }
                         }
                     }
+                }
+
+                for pending in pending_peers {
+                    if pending.await.is_err() {
+                        // The peer task sent a resync notice instead of confirming.
+                        return;
+                    }
+                }
+                // Send confirmation
+                let mut response = serde_json::json!({
+                    "type": "subscribed",
+                    "mode": "live_query",
+                    "collections": dependencies
+                });
+                if let Some(req_id) = &req.id {
+                    response["id"] = serde_json::Value::String(req_id.clone());
+                }
+                if tx
+                    .send(Message::Text(response.to_string().into()))
+                    .await
+                    .is_err()
+                {
+                    return;
                 }
 
                 drop(dep_tx); // Close original sender
@@ -1545,6 +1567,7 @@ mod tests {
             "secret".into(),
             events,
             client,
+            tokio::sync::oneshot::channel().0,
         )
         .await;
         peer.await.unwrap();

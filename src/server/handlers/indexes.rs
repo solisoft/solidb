@@ -640,6 +640,7 @@ pub async fn create_vector_index(
     let database = state.storage.get_database(&db_name)?;
     let collection = database.get_collection(&coll_name)?;
 
+    collection.ensure_writable_rows()?;
     // Parse metric
     let metric = match req.metric.as_deref() {
         Some("euclidean") => VectorMetric::Euclidean,

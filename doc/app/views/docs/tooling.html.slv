@@ -590,6 +590,7 @@ end
               <code class="text-green-400">solidb-dump [OPTIONS] --all-databases</code>
             </div>
 
+            <p class="mb-6">A database dump includes multivector and embedding settings and the indexes on materialized views. Restore builds those indexes after recreating the views. A logical dump captures current columnar rows only. Use a physical backup to preserve columnar tags, branches and historical snapshots.</p>
             <h3 class="text-lg font-bold text-white mb-4">Options</h3>
             <div class="overflow-x-auto mb-8 rounded-lg border border-white/5">
               <table class="w-full text-left text-sm text-gray-400">

@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(SoliDBClient)
 import SoliDBClient
+#endif
 
 // MARK: - Data Models
 
@@ -29,7 +31,7 @@ class TodoViewModel: ObservableObject {
     
     private func setupSyncManager() {
         let config = SyncConfig(
-            deviceId: Utils.generateDeviceId(),
+            deviceId: generateDeviceId(),
             serverUrl: "https://your-server.com:6745",
             apiKey: "your-api-key",
             collections: ["todos"],

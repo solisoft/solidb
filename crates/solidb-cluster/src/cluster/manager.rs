@@ -1044,6 +1044,14 @@ impl ClusterManager {
                         if !e.to_string().contains("already exists") {
                             return Err(anyhow::anyhow!("Create collection failed: {}", e));
                         }
+                    } else if let Some(enabled) = entry
+                        .document_data
+                        .as_deref()
+                        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
+                        .and_then(|m| m["autoIndex"].as_bool())
+                    {
+                        db.system_collection(&entry.collection)?
+                            .set_auto_index_override(Some(enabled))?;
                     }
 
                     // Apply shard config if present

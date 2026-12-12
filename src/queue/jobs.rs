@@ -395,16 +395,17 @@ impl QueueWorker {
                             // the backoff schedule.
                             let permanent =
                                 matches!(e, crate::error::DbError::OperationNotSupported(_));
-                            job_to_update.retry_count += 1;
+                            job_to_update.retry_count = job_to_update.retry_count.saturating_add(1);
                             job_to_update.last_error = Some(e.to_string());
 
                             if !permanent
-                                && job_to_update.retry_count < job_to_update.max_retries as u32
+                                && job_to_update.retry_count
+                                    < job_to_update.max_retries.max(0) as u32
                             {
                                 job_to_update.status = JobStatus::Pending;
                                 job_to_update.started_at = None;
-                                let delay = 10 * (2u64.pow(job_to_update.retry_count));
-                                let delay = std::cmp::min(delay, 24 * 3600);
+                                let delay =
+                                    (10u64 << job_to_update.retry_count.min(14)).min(86_400);
                                 job_to_update.run_at = completed_now + delay;
                             } else {
                                 job_to_update.status = JobStatus::Failed;

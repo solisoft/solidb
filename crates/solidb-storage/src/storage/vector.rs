@@ -1185,6 +1185,10 @@ impl VectorIndex {
         };
 
         VectorIndexStats {
+            multivector: self.config.multivector,
+            embedding_source: self.config.embedding_source.clone(),
+            embedding_provider: self.config.embedding_provider.clone(),
+            embedding_model: self.config.embedding_model.clone(),
             name: self.config.name.clone(),
             field: self.config.field.clone(),
             dimension: self.config.dimension,

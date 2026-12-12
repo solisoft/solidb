@@ -17,6 +17,8 @@ The compiled binaries will be in `target/release/`.
 
 ## solidb-dump
 
+A database dump includes multivector and embedding settings and the indexes on materialized views. Restore builds those indexes after recreating the views. A logical dump captures current columnar rows only. Use a physical backup to preserve columnar tags, branches and historical snapshots.
+
 Export SoliDB databases or collections to JSON format.
 
 ### Usage

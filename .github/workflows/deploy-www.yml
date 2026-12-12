@@ -33,15 +33,10 @@ concurrency:
   group: deploy-www
   cancel-in-progress: false
 
-env:
-  # The reference soli: the verify job installs it and boots the site under it.
-  # It need not match the server — the deploy job reads the server's version
-  # and, when it differs, boots the site under that one before syncing. Bump it
-  # when the deploy log's notice says the server has moved on.
-  SOLI_VERSION: "2.15.0"
-
 jobs:
   verify:
+    outputs:
+      soli_version: ${{ steps.runtime.outputs.version }}
     name: the site builds and answers
     runs-on: ubuntu-latest
     defaults:
@@ -52,6 +47,14 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+
+      - name: Read the reference runtime from doc/soli.toml
+        id: runtime
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("soli.toml", "rb"))["package"]["soli_version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "SOLI_VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # CI skips a push that only touches the site, so its docs-sync job does
       # not run for one: check here that the changelog page and the version
@@ -117,6 +120,7 @@ jobs:
       name: www
       url: https://${{ vars.DEPLOY_DOMAIN || 'solidb.solisoft.net' }}
     env:
+      SOLI_VERSION: ${{ needs.verify.outputs.soli_version }}
       HOST: ${{ secrets.DEPLOY_HOST }}
       USER: ${{ vars.DEPLOY_USER || 'rocky' }}
       SITES_DIR: ${{ vars.DEPLOY_SITES_DIR || '/home/rocky/sites' }}

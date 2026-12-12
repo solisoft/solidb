@@ -385,6 +385,7 @@ impl StreamTask {
         }
 
         // Very basic COLLECT support (WITH COUNT, simple groups)
+        let event_count = contexts.len();
         let mut results = contexts;
 
         for clause in &self.query.body_clauses {

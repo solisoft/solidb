@@ -526,7 +526,19 @@ async fn dump_database_jsonl(
             .as_str()
             .ok_or("Collection name missing")?;
 
-        if matches!(collection_name, "_views" | "_graphs") || derived.contains(collection_name) {
+        if matches!(collection_name, "_views" | "_graphs") {
+            continue;
+        }
+        if derived.contains(collection_name) {
+            dump_collection_indexes(
+                client,
+                base_url,
+                database,
+                collection_name,
+                "materialized_view",
+                output,
+            )
+            .await?;
             continue;
         }
 
@@ -643,6 +655,7 @@ async fn dump_columnar_collection(
 ) -> Result<(), Box<dyn std::error::Error>> {
     eprintln!("{} {}", "  Columnar:".blue(), collection.white());
 
+    eprintln!("    Logical dump excludes columnar tags and branches. Use a physical backup to preserve historical snapshots.");
     // Schema. The detail endpoint is used rather than the list because it
     // serialises `compression` as the lowercase form the create endpoint
     // accepts ("lz4"), where the list emits Rust's Debug form ("Lz4").
@@ -1141,6 +1154,11 @@ async fn dump_collection_indexes(
     let db = path_seg(database);
     let coll = path_seg(collection);
 
+    let record_type = if collection_type == "materialized_view" {
+        "view_index"
+    } else {
+        "index"
+    };
     // Regular indexes (hash, persistent, fulltext, bloom, cuckoo)
     let url = format!("{}/_api/database/{}/index/{}", base_url, db, coll);
     if let Some(body) = get_json_or_warn(
@@ -1161,7 +1179,7 @@ async fn dump_collection_indexes(
                     .map(|s| s.to_lowercase())
                     .unwrap_or_else(|| "persistent".to_string());
                 let mut record = serde_json::json!({
-                    "_type": "index",
+                    "_type": record_type,
                     "_database": database,
                     "_collection": collection,
                     "_collectionType": collection_type,
@@ -1196,7 +1214,7 @@ async fn dump_collection_indexes(
         if let Some(arr) = body["indexes"].as_array() {
             for idx in arr {
                 let record = serde_json::json!({
-                    "_type": "index",
+                    "_type": record_type,
                     "_database": database,
                     "_collection": collection,
                     "_collectionType": collection_type,
@@ -1221,7 +1239,7 @@ async fn dump_collection_indexes(
         if let Some(arr) = body["indexes"].as_array() {
             for idx in arr {
                 let record = serde_json::json!({
-                    "_type": "index",
+                    "_type": record_type,
                     "_database": database,
                     "_collection": collection,
                     "_collectionType": collection_type,
@@ -1262,7 +1280,7 @@ async fn dump_collection_indexes(
                     .map(|s| s.to_lowercase())
                     .unwrap_or_else(|| "none".to_string());
                 let record = serde_json::json!({
-                    "_type": "index",
+                    "_type": record_type,
                     "_database": database,
                     "_collection": collection,
                     "_collectionType": collection_type,
@@ -1274,12 +1292,19 @@ async fn dump_collection_indexes(
                     "m": idx.get("m").cloned().unwrap_or(Value::Null),
                     "ef_construction": idx.get("ef_construction").cloned().unwrap_or(Value::Null),
                     "quantization": quantization,
+                "multivector": idx["multivector"],
+                "embedding_source": idx["embedding_source"],
+                "embedding_provider": idx["embedding_provider"],
+                "embedding_model": idx["embedding_model"],
                 });
                 writeln!(output, "{}", serde_json::to_string(&record)?)?;
             }
         }
     }
 
+    if collection_type == "materialized_view" {
+        return Ok(());
+    }
     // Foreign keys, after the indexes they stand on. Restore declares them
     // once every document is in, so the order of collections in the dump
     // does not matter. A server from before foreign keys answers 404, which

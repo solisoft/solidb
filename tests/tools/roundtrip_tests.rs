@@ -302,3 +302,51 @@ fn a_full_database_survives_dump_and_restore_three_ways() {
     assert!(out.status.success(), "restore -d copy: {err}");
     assert_eq!(shape(&b, "copy"), before);
 }
+
+#[test]
+fn restore_rebuilds_view_indexes_and_preserves_multivectors() {
+    let tmp = TempDir::new().unwrap();
+    let a = Server::start(&tmp.path().join("a"), false);
+    a.call("POST", "/_api/database", Some(json!({"name":"shop"})));
+    a.call(
+        "POST",
+        "/_api/database/shop/collection",
+        Some(json!({"name":"texts"})),
+    );
+    a.query(
+        "shop",
+        "INSERT {_key:'test',n:1,terms:[[1,0],[0,1]]} INTO texts",
+    );
+    a.call(
+        "POST",
+        "/_api/database/shop/vector/texts",
+        Some(json!({"field":"terms","dimension":2,"name":"mv","multivector":true})),
+    );
+    a.query(
+        "shop",
+        "CREATE MATERIALIZED VIEW flat AS FOR d IN texts RETURN d",
+    );
+    a.call(
+        "POST",
+        "/_api/database/shop/index/flat",
+        Some(json!({"name":"by_n","type":"persistent","fields":["n"]})),
+    );
+    let file = tmp.path().join("shop.jsonl");
+    let path = file.to_str().unwrap();
+    let dump = tool(DUMP, a.port, &["-d", "shop", "-o", path]);
+    assert!(dump.status.success(), "{:?}", text(&dump));
+    drop(a);
+    let b = Server::start(&tmp.path().join("b"), false);
+    for mode in ["--create-database", "--drop"] {
+        let restored = tool(RESTORE, b.port, &[mode, "-i", path]);
+        assert!(restored.status.success(), "{:?}", text(&restored));
+        let indexes = b.call("GET", "/_api/database/shop/index/flat", None);
+        assert_eq!(indexes["indexes"][0]["indexed_documents"], 1);
+        let hit = b.call(
+            "POST",
+            "/_api/database/shop/vector/texts/mv/search",
+            Some(json!({"vectors":[[1,0]],"limit":2})),
+        );
+        assert_eq!(hit["results"][0]["doc_key"], "test");
+    }
+}

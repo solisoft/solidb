@@ -294,9 +294,17 @@ async fn a_sharded_collection_feeds_from_its_shards() {
     app.insert("d", "s", &[json!({"_key": "z1"})]).await;
     // The insert reaches the subscription from the shard it landed in, and
     // the live query re-runs.
-    let ev = until(&mut ws, "z1").await;
-    assert!(ev.contains(r#""key":"z1""#), "{ev}");
-    until(&mut ws, "[1]").await;
+    // Independent subscriptions can deliver either frame first.
+    let (mut change, mut result) = (false, false);
+    for _ in 0..16 {
+        let frame = next_text(&mut ws).await;
+        change |= frame.contains(r#""key":"z1""#);
+        result |= frame.contains("query_result") && frame.contains("[1]");
+        if change && result {
+            break;
+        }
+    }
+    assert!(change && result, "change={change}, query_result={result}");
     ws.close(None).await.ok();
 
     // A cluster-internal connection needs no token.

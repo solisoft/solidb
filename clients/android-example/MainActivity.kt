@@ -12,7 +12,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.solidb.client.*
-import com.solidb.example.ui.theme.SoliDBExampleTheme
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Delete
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -25,7 +27,7 @@ class MainActivity : ComponentActivity() {
         initSyncManager()
 
         setContent {
-            SoliDBExampleTheme {
+            MaterialTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -38,12 +40,12 @@ class MainActivity : ComponentActivity() {
 
     private fun initSyncManager() {
         val config = SyncConfig(
-            deviceId = Utils.generateDeviceId(),
+            deviceId = generateDeviceId(),
             serverUrl = "https://your-server.com:6745",
             apiKey = "your-api-key",
             collections = listOf("todos"),
-            syncIntervalSecs = 30,
-            maxRetries = 5,
+            syncIntervalSecs = 30uL,
+            maxRetries = 5uL,
             autoSync = true
         )
 
@@ -322,7 +324,7 @@ private fun updateStats(
     onResult: (Long, Boolean) -> Unit
 ) {
     try {
-        val pending = syncManager.pendingCount
+        val pending = syncManager.getPendingCount().toLong()
         val online = syncManager.isOnline()
         onResult(pending, online)
     } catch (e: Exception) {

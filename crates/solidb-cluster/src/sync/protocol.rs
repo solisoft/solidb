@@ -486,6 +486,12 @@ pub enum SyncMessage {
         /// Its named instants: name, epoch microseconds.
         tags: Vec<(String, u64)>,
     },
+    /// None restores inheritance of the receiving node's default.
+    FullSyncAutoIndex {
+        database: String,
+        collection: String,
+        enabled: Option<bool>,
+    },
 }
 
 /// What a [`SyncMessage::FullSyncColumnar`] carries (`sync::columnar` writes

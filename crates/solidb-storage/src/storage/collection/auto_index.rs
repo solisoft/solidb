@@ -35,6 +35,22 @@ impl Collection {
         stored.map(|b| b.as_slice() != b"0")
     }
 
+    pub fn set_auto_index_override(&self, enabled: Option<bool>) -> DbResult<()> {
+        match enabled {
+            Some(true) => self.enable_auto_index(),
+            Some(false) => self.disable_auto_index(),
+            None => {
+                let cf = self
+                    .ks
+                    .handle(&self.db)
+                    .ok_or_else(|| DbError::CollectionNotFound(self.name.clone()))?;
+                self.db
+                    .delete_ks(&cf, AUTO_INDEX_META_KEY.as_bytes())
+                    .map_err(|e| DbError::InternalError(format!("reset_auto_index: {e}")))
+            }
+        }
+    }
+
     pub fn enable_auto_index(&self) -> DbResult<()> {
         let cf = self
             .ks

@@ -209,7 +209,7 @@ build_for_android_target() {
     # Build with the correct environment
     CC="$clang" \
     AR="$ar" \
-    cargo build --release --target "$target" \
+    cargo build --release --features mobile --target-dir "$RUST_CLIENT_DIR/target" --target "$target" \
         || error_exit "Failed to build for $target"
     
     # Copy the library to jniLibs
@@ -232,7 +232,7 @@ generate_kotlin_bindings() {
     
     cd "$RUST_CLIENT_DIR"
     
-    uniffi-bindgen generate src/solidb_client.udl \
+    uniffi-bindgen generate src/solidb_client.udl --config uniffi.toml \
         --language kotlin \
         --out-dir "${BUILD_DIR}/kotlin" \
         || error_exit "Failed to generate Kotlin bindings"
@@ -253,12 +253,9 @@ create_aar_structure() {
     # Copy JNI libraries
     cp -r "${BUILD_DIR}/jniLibs"/* "${aar_dir}/jni/" 2>/dev/null || true
     
-    # Copy Kotlin files
-    if [[ -d "${BUILD_DIR}/kotlin" ]]; then
-        mkdir -p "${aar_dir}/kotlin/com/solidb/client"
-        cp "${BUILD_DIR}/kotlin"/*.kt "${aar_dir}/kotlin/com/solidb/client/" 2>/dev/null || true
-    fi
-    
+    # The generated sources are compiled by the consuming Android project.
+    test -f "$BUILD_DIR/kotlin/com/solidb/client/solidb_client.kt" || error_exit "Missing Kotlin bindings"
+
     log_success "AAR structure created"
 }
 
@@ -338,6 +335,7 @@ android {
 dependencies {
     // Add the AAR file
     implementation(files("libs/solidb_client.aar"))
+    implementation("net.java.dev.jna:jna:5.14.0@aar")
     
     // Kotlin coroutines for async operations
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
@@ -356,12 +354,13 @@ create_integration_readme() {
 
 ## Quick Start
 
-1. Copy `solidb_client.aar` to your app's `libs/` directory
+1. Copy the generated kotlin/com directory to src/main/kotlin/com. Copy `solidb_client.aar` to your app's `libs/` directory
 
 2. Add to your app's `build.gradle.kts`:
    ```kotlin
    dependencies {
        implementation(files("libs/solidb_client.aar"))
+       implementation("net.java.dev.jna:jna:5.14.0@aar")
    }
    ```
 
@@ -370,12 +369,12 @@ create_integration_readme() {
    import com.solidb.client.*
    
    val config = SyncConfig(
-       deviceId = Utils.generateDeviceId(),
+       deviceId = generateDeviceId(),
        serverUrl = "https://your-server.com:6745",
        apiKey = "your-api-key",
        collections = listOf("todos"),
-       syncIntervalSecs = 30,
-       maxRetries = 5,
+       syncIntervalSecs = 30uL,
+       maxRetries = 5uL,
        autoSync = true
    )
    
@@ -401,24 +400,8 @@ EOF
 
 # Clean up temporary files
 cleanup() {
-    log_info "Cleaning up temporary files..."
-    
-    # Keep only the AAR and important files
-    local temp_dir="${BUILD_DIR}/temp_$$"
-    mkdir -p "$temp_dir"
-    
-    # Save important files
-    mv "${BUILD_DIR}/solidb_client.aar" "$temp_dir/" 2>/dev/null || true
-    mv "${BUILD_DIR}/build.gradle.kts" "$temp_dir/" 2>/dev/null || true
-    mv "${BUILD_DIR}/README.md" "$temp_dir/" 2>/dev/null || true
-    mv "${BUILD_DIR}/kotlin" "$temp_dir/" 2>/dev/null || true
-    
-    # Clean and restore
-    rm -rf "${BUILD_DIR:?}/"*
-    mv "$temp_dir"/* "$BUILD_DIR/" 2>/dev/null || true
-    rmdir "$temp_dir" 2>/dev/null || true
-    
-    log_success "Cleanup complete"
+    rm -rf "$BUILD_DIR/solidb_client" "$BUILD_DIR/jniLibs"
+
 }
 
 # Print summary
@@ -434,7 +417,7 @@ print_summary() {
     ls -la "${BUILD_DIR}/kotlin/" 2>/dev/null || echo "  (Kotlin bindings generated)"
     echo ""
     echo "To use in your project:"
-    echo "  1. Copy solidb_client.aar to your app's libs/ directory"
+    echo "  1. Copy the generated kotlin/com directory to src/main/kotlin/com. Copy solidb_client.aar to your app's libs/ directory"
     echo "  2. Add to build.gradle.kts: implementation(files(\"libs/solidb_client.aar\"))"
     echo "  3. See ${BUILD_DIR}/README.md for more details"
     echo ""

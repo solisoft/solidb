@@ -54,6 +54,42 @@ impl Database {
             .is_some_and(|cfg| suffix.parse::<u16>().is_ok_and(|n| n < cfg.num_shards))
     }
 
+    /// Only newly claimed names are checked. Existing physical shards remain
+    /// valid when the replication factor changes or a collection grows.
+    pub fn check_new_shard_names(&self, parent: &str, old: u16, count: u16) -> DbResult<()> {
+        if count <= old {
+            return Ok(());
+        }
+        let prefix = format!("{parent}_s");
+        for name in self.list_collections() {
+            if let Some(number) = name.strip_prefix(&prefix) {
+                if number
+                    .parse::<u16>()
+                    .is_ok_and(|n| (old..count).contains(&n) && n.to_string() == number)
+                {
+                    return Err(DbError::CollectionAlreadyExists(name));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Serialize the final namespace check and config write with collection creation.
+    pub fn configure_shards(
+        &self,
+        name: &str,
+        config: &solidb_types::CollectionShardConfig,
+    ) -> DbResult<()> {
+        let _legacy = (!super::collection_registry::shared_layout_enabled(&self.db))
+            .then(|| self.cf_lock.write().unwrap());
+        let _catalog = super::collection_registry::catalog_lock();
+        let coll = self.get_collection(name)?;
+        coll.ensure_writable_rows()?;
+        let old = coll.get_shard_config().map_or(0, |c| c.num_shards);
+        self.check_new_shard_names(name, old, config.num_shards)?;
+        coll.set_shard_config(config)
+    }
+
     /// Create a new database handle
     pub fn new(name: String, db: Arc<DB>, pending_cf_drops: Arc<PendingCfDrops>) -> Self {
         Self {
@@ -102,6 +138,20 @@ impl Database {
         collection_name: String,
         collection_type: Option<String>,
     ) -> DbResult<()> {
+        self.create_collection_inner(collection_name, collection_type, false)
+    }
+
+    /// Keep client-created collections out of names reserved by a shard config.
+    pub fn create_user_collection(&self, name: String, kind: Option<String>) -> DbResult<()> {
+        self.create_collection_inner(name, kind, true)
+    }
+
+    fn create_collection_inner(
+        &self,
+        collection_name: String,
+        collection_type: Option<String>,
+        user: bool,
+    ) -> DbResult<()> {
         let cf_name = self.collection_cf_name(&collection_name);
         // One name, one collection: a query names a columnar collection
         // and a document collection the same way, and reads the columnar
@@ -116,7 +166,8 @@ impl Database {
         if super::collection_registry::shared_layout_enabled(&self.db) {
             {
                 let _catalog = super::collection_registry::catalog_lock();
-                if super::collection_registry::get(&self.db, &cf_name).is_some()
+                if (user && self.is_physical_shard(&collection_name))
+                    || super::collection_registry::get(&self.db, &cf_name).is_some()
                     || (self.db.cf_handle(&cf_name).is_some()
                         && !self.pending_cf_drops.contains(&cf_name))
                 {
@@ -133,6 +184,9 @@ impl Database {
         // Legacy layout: one column family per collection.
         {
             let _cf_guard = self.cf_lock.write().unwrap();
+            if user && self.is_physical_shard(&collection_name) {
+                return Err(DbError::CollectionAlreadyExists(collection_name));
+            }
 
             // The CF may be a leftover from a dropped database still awaiting
             // its background drop — claim it and recreate fresh instead of
@@ -281,12 +335,29 @@ impl Database {
         collection_name: &str,
         expected: Option<u64>,
     ) -> DbResult<()> {
+        self.drop_checked(collection_name, expected, None)
+    }
+
+    /// Recheck both generations and the active reservation under the catalog
+    /// lock. Never follow a stale name to a replacement or view backing.
+    pub fn delete_physical_shard(&self, name: &str, parent: &Collection) -> DbResult<()> {
+        let shard = self.system_collection(name)?;
+        shard.ensure_writable_rows()?;
+        self.drop_checked(name, None, Some((parent, &shard)))
+    }
+
+    fn drop_checked(
+        &self,
+        collection_name: &str,
+        expected: Option<u64>,
+        shard: Option<(&Collection, &Collection)>,
+    ) -> DbResult<()> {
         let cf_name = self.collection_cf_name(collection_name);
 
         // A collection other collections refer to stays; one that takes
         // part in a foreign key takes its constraints with it.
         let linked = super::foreign_keys::before_drop(&self.db, &cf_name)?;
-        let result = self.delete_collection_unlinked(collection_name, expected);
+        let result = self.delete_collection_unlinked(collection_name, expected, shard);
         if linked {
             super::foreign_keys::bump_epoch();
         }
@@ -297,12 +368,27 @@ impl Database {
         &self,
         collection_name: &str,
         expected: Option<u64>,
+        shard: Option<(&Collection, &Collection)>,
     ) -> DbResult<()> {
         let cf_name = self.collection_cf_name(collection_name);
 
         // Shared layout: the record and a range delete, nothing else.
         let catalog = super::collection_registry::catalog_lock();
         let current = super::collection_registry::get(&self.db, &cf_name).and_then(|r| r.ks);
+        if let Some((parent, child)) = shard {
+            let (logical, _) = collection_name
+                .rsplit_once("_s")
+                .ok_or_else(|| DbError::BadRequest("Invalid shard name".into()))?;
+            let parent_id =
+                super::collection_registry::get(&self.db, &self.collection_cf_name(logical))
+                    .and_then(|r| r.ks);
+            if !self.is_physical_shard(collection_name)
+                || current != child.backing_id().ok()
+                || parent_id != parent.backing_id().ok()
+            {
+                return Err(DbError::ConflictError("Shard ownership changed".into()));
+            }
+        }
         if expected.is_some() && current != expected {
             return Err(DbError::ConflictError(
                 "View backing collection has changed".into(),

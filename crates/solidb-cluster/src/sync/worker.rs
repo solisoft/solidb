@@ -1380,7 +1380,17 @@ impl SyncWorker {
                     .map(|s| s.to_string());
 
                 // Create the collection with type
-                created(db.create_collection(entry.collection.clone(), collection_type))?;
+                let result = db.create_collection(entry.collection.clone(), collection_type);
+                let is_new = result.is_ok();
+                created(result)?;
+                if is_new {
+                    if let Some(enabled) = metadata.as_ref().and_then(|m| m["autoIndex"].as_bool())
+                    {
+                        db.system_collection(&entry.collection)
+                            .and_then(|c| c.set_auto_index_override(Some(enabled)))
+                            .map_err(failure)?;
+                    }
+                }
                 if let Some(shard_config_obj) = metadata
                     .as_ref()
                     .and_then(|meta| meta.get("shardConfig"))
@@ -1929,6 +1939,17 @@ impl SyncWorker {
                         }
                     }
                 }
+                SyncMessage::FullSyncAutoIndex {
+                    database,
+                    collection,
+                    enabled,
+                } => {
+                    self.storage
+                        .get_database(&database)
+                        .and_then(|db| db.system_collection(&collection))
+                        .and_then(|c| c.set_auto_index_override(enabled))
+                        .map_err(|e| TransportError::DecodeError(e.to_string()))?;
+                }
                 SyncMessage::FullSyncVersioning {
                     database,
                     collection,
@@ -2340,6 +2361,15 @@ impl SyncWorker {
                         };
                         ConnectionPool::write_message(stream, &message).await?;
                     }
+                    ConnectionPool::write_message(
+                        stream,
+                        &SyncMessage::FullSyncAutoIndex {
+                            database: db_name.clone(),
+                            collection: coll_name.clone(),
+                            enabled: coll.auto_index_override(),
+                        },
+                    )
+                    .await?;
                     if coll.is_versioned() {
                         let message = SyncMessage::FullSyncVersioning {
                             database: db_name.clone(),
@@ -3971,6 +4001,7 @@ mod replay_tests {
         ))
         .unwrap();
         c.enable_versioning().unwrap();
+        c.disable_auto_index().unwrap();
         c.create_version_tag("release", Some(1_000)).unwrap();
 
         let src_log = Arc::new(
@@ -4021,6 +4052,7 @@ mod replay_tests {
         assert_eq!(tc.field_rules().len(), 1);
         assert_eq!(tc.get_json_schema().unwrap().name, "s");
         assert!(tc.is_versioned());
+        assert_eq!(tc.auto_index_override(), Some(false));
         assert!(tc.version_tags().iter().any(|(n, _)| n == "release"));
     }
 

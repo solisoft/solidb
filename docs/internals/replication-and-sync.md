@@ -338,3 +338,11 @@ message (mixed versions would stop decoding).
 - Not done: a write sent to a node of another zone transits it in memory;
   transactions and unique-value claims go to the one cluster-wide writer;
   queries do not prune by zone.
+
+### Catalog updates and auto-index preferences
+
+Named graphs and search views replicate through the document log for their
+catalogs. The creation record for each collection can include an explicit
+autoIndex boolean. Replaying a duplicate creation leaves later preferences
+alone. FullSyncAutoIndex carries the override or clears it to inherit the
+local default. Upgrade all peers before using this full sync protocol.

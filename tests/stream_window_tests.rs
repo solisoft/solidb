@@ -135,6 +135,10 @@ async fn windows_without_return_and_sliding_windows_emit() {
             r#"CREATE STREAM cnt AS FOR o IN orders WINDOW TUMBLING (SIZE "1s")"#,
         ),
         (
+            "filtered",
+            r#"CREATE STREAM filtered AS FOR o IN orders FILTER o.amount > 100 WINDOW TUMBLING (SIZE "1s")"#,
+        ),
+        (
             "sl",
             r#"CREATE STREAM sl AS FOR o IN orders WINDOW SLIDING (SIZE "1s") RETURN {k: o._key}"#,
         ),
@@ -160,6 +164,11 @@ async fn windows_without_return_and_sliding_windows_emit() {
         .unwrap();
     assert_eq!(summary["stream"], json!("cnt"));
     assert_eq!(summary["source"], json!("orders"));
+    let filtered = emitted(&storage, "filtered", |r| !r.is_empty()).await;
+    assert!(
+        filtered.iter().all(|row| row["event_count"] == 0),
+        "{filtered:?}"
+    );
 }
 
 /// A stream sees what its creator may see: the row policy of the source

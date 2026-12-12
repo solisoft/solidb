@@ -149,6 +149,7 @@ async fn triggers_are_created_changed_toggled_and_dropped() {
     };
     app.assert_rows(vec![
         get(&trig, 200, r#""total":0"#),
+        post(&trig, base(json!({"max_retries":-1})), 400, "max_retries"),
         post(
             &trig,
             base(json!({"collection": "nope"})),
@@ -204,6 +205,16 @@ async fn triggers_are_created_changed_toggled_and_dropped() {
         .await;
     assert_eq!(s, 200, "{created}");
     let id = created["_key"].as_str().unwrap().to_string();
+    app.assert_rows(vec![
+        put(
+            &format!("{trig}/{id}"),
+            json!({"max_retries":-1}),
+            400,
+            "max_retries",
+        ),
+        get(&format!("{trig}/{id}"), 200, r#""max_retries":2"#),
+    ])
+    .await;
     assert_eq!(created["queue"], json!("q1"));
     assert_eq!(created["priority"], json!(3));
     let (s, hook) = app
@@ -245,6 +256,80 @@ async fn triggers_are_created_changed_toggled_and_dropped() {
         get(&trig, 200, r#""total":1"#),
         get(&format!("{trig}/{hook_id}"), 200, r#""enabled":false"#),
         get("/_api/database/nope/triggers", 404, ""),
+    ])
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sql_and_documents_share_staged_writes_and_rollback() {
+    let app = App::new();
+    app.db("d", &["orders"]).await;
+    let (status, body) = app
+        .call(
+            "POST",
+            &format!("{D}/transaction/begin"),
+            json!({"isolationLevel":"serializable"}),
+        )
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let tx: Value = serde_json::from_str(&body).unwrap();
+    let id = tx["id"].as_str().unwrap();
+    let header = "X-Transaction-ID";
+    let doc = format!("{D}/document/orders/pending");
+    let page = || {
+        post(
+            &format!("{D}/cursor"),
+            json!({"query":"FOR i IN 1..1201 RETURN i","batchSize":2}),
+            200,
+            "",
+        )
+    };
+    for (row, cached) in [
+        (page(), false),
+        (page(), true),
+        (page().h(header, id), false),
+    ] {
+        let (code, text) = app.send(row).await;
+        assert_eq!(code, 200, "{text}");
+        let result: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(result["result"], json!([1, 2]));
+        assert_eq!(result["cached"], cached);
+        assert_eq!(result["has_more"], true);
+        assert!(result["id"].is_string());
+    }
+    app.assert_rows(vec![
+        post(
+            &format!("{D}/sql"),
+            json!({"query":"INSERT INTO orders (_key,n) VALUES ('pending',12) RETURNING n"}),
+            200,
+            "12",
+        )
+        .h(header, id),
+        get(&doc, 200, "12").h(header, id),
+        get(&doc, 404, ""),
+        post(
+            &format!("{D}/transaction/{id}/rollback"),
+            json!({}),
+            200,
+            "aborted",
+        ),
+        get(&doc, 404, ""),
+        post(
+            &format!("{D}/document/orders"),
+            json!({"_key":"pending"}),
+            400,
+            "Invalid transaction ID",
+        )
+        .h(header, "tx:oops"),
+        post(
+            &format!("{D}/document/absent"),
+            json!({}),
+            400,
+            "Invalid transaction ID",
+        )
+        .h(header, "tx:oops"),
+        get(&format!("{D}/collection/absent/count"), 404, ""),
+        get(&doc, 404, ""),
     ])
     .await;
 }

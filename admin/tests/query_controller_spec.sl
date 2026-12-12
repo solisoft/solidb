@@ -93,8 +93,15 @@ describe("QueryController") do
       else
         assert_contains(res_body(response), "orders [tenant, created]")
         assert_contains(res_body(response), "Preview plan")
+        assert_contains(res_body(response), "bind_vars")
+        missing = post("/databases/admin_spec_slow/query/explain", {
+          "collection": "orders", "virtual_fields": "tenant,created",
+          "query": "FOR d IN orders FILTER d.tenant == @t RETURN d"
+        })
+        assert_contains(res_body(missing), "@t")
         preview = post("/databases/admin_spec_slow/query/explain", {
           "collection": "orders", "virtual_fields": "tenant,created",
+          "bind_vars": "{\"t\": 9}",
           "query": "FOR d IN orders FILTER d.tenant == @t SORT d.created LIMIT 5 RETURN d"
         })
         assert_eq(res_status(preview), 200)

@@ -67,52 +67,28 @@ pub async fn update_collection_properties(
     let database = state.storage.get_database(&db_name)?;
     let collection = database.get_collection(&coll_name)?;
 
-    // Update collection type if specified
-    if let Some(new_type) = &payload.type_ {
-        collection.set_type(new_type)?;
-        tracing::info!(
-            "Updated collection type for {}/{} to {}",
-            db_name,
-            coll_name,
-            new_type
-        );
-    }
-
-    // Enable/disable document versioning if specified
-    if let Some(versioning) = payload.versioning {
-        crate::sync::validation::set_versioning(
-            &collection,
-            state.replication_log.as_deref(),
-            &db_name,
-            &coll_name,
-            versioning,
-        )?;
-        if let Ok(db) = state.storage.get_database(&db_name) {
-            crate::sharding::versioning::sync_shard_versioning(&db, &coll_name);
-        }
-        tracing::info!(
-            "Set document versioning for {}/{} to {}",
-            db_name,
-            coll_name,
-            versioning
-        );
-    }
-
-    if let Some(auto_index) = payload.auto_index {
-        if auto_index {
-            collection.enable_auto_index()?;
-        } else {
-            collection.disable_auto_index()?;
-        }
-        tracing::info!(
-            "Set auto-index for {}/{} to {}",
-            db_name,
-            coll_name,
-            auto_index
-        );
-    }
-
-    // Get existing config or create new one if not sharded yet
+    collection.ensure_writable_rows()?;
+    // Validate all supplied settings before changing metadata or logging it.
+    let schema = if payload.schema.is_some() || payload.validation_mode.is_some() {
+        let old = collection.get_json_schema();
+        let mode = match &payload.validation_mode {
+            Some(m) => super::super::schema::validation_mode(m)?,
+            None => old
+                .as_ref()
+                .map(|s| s.validation_mode)
+                .unwrap_or(crate::storage::schema::SchemaValidationMode::Strict),
+        };
+        let value = payload
+            .schema
+            .clone()
+            .or_else(|| old.map(|s| s.schema))
+            .ok_or_else(|| DbError::BadRequest("validationMode requires a schema".into()))?;
+        let schema = crate::storage::schema::CollectionSchema::new("default".into(), value, mode);
+        schema.validate_definition()?;
+        Some(schema)
+    } else {
+        None
+    };
     let mut config = collection
         .get_shard_config()
         .unwrap_or_else(crate::sharding::coordinator::CollectionShardConfig::default);
@@ -157,6 +133,10 @@ pub async fn update_collection_properties(
                 config.num_shards,
                 num_shards
             );
+            if old_num_shards == 0 {
+                config.shard_key = "_key".into();
+                config.replication_factor = config.replication_factor.max(1);
+            }
             config.num_shards = num_shards;
             shard_count_changed = true;
         } else {
@@ -204,7 +184,62 @@ pub async fn update_collection_properties(
     // refuse a rename as "sharded".
     if payload.num_shards.is_some() || payload.replication_factor.is_some() {
         tracing::info!("Saving config: {:?}", config);
-        collection.set_shard_config(&config)?;
+        database.configure_shards(&coll_name, &config)?;
+    }
+
+    // Update collection type if specified
+    if let Some(new_type) = &payload.type_ {
+        collection.set_type(new_type)?;
+        tracing::info!(
+            "Updated collection type for {}/{} to {}",
+            db_name,
+            coll_name,
+            new_type
+        );
+    }
+
+    // Enable/disable document versioning if specified
+    if let Some(versioning) = payload.versioning {
+        crate::sync::validation::set_versioning(
+            &collection,
+            state.replication_log.as_deref(),
+            &db_name,
+            &coll_name,
+            versioning,
+        )?;
+        if let Ok(db) = state.storage.get_database(&db_name) {
+            crate::sharding::versioning::sync_shard_versioning(&db, &coll_name);
+        }
+        tracing::info!(
+            "Set document versioning for {}/{} to {}",
+            db_name,
+            coll_name,
+            versioning
+        );
+    }
+
+    if let Some(auto_index) = payload.auto_index {
+        if auto_index {
+            collection.enable_auto_index()?;
+        } else {
+            collection.disable_auto_index()?;
+        }
+        tracing::info!(
+            "Set auto-index for {}/{} to {}",
+            db_name,
+            coll_name,
+            auto_index
+        );
+    }
+
+    if let Some(schema) = schema {
+        crate::sync::validation::set_schema(
+            &collection,
+            state.replication_log.as_deref(),
+            &db_name,
+            &coll_name,
+            Some(schema),
+        )?;
     }
 
     // Trigger rebalance if shard count changed

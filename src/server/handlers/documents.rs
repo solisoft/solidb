@@ -46,16 +46,22 @@ fn require_cluster_internal(
     }
 }
 
-pub fn get_transaction_id(headers: &HeaderMap) -> Option<TransactionId> {
-    headers
-        .get("X-Transaction-ID")
-        .and_then(|h| h.to_str().ok())
-        .and_then(|s| {
-            // Support "tx:123" or just "123"
-            let id_str = s.strip_prefix("tx:").unwrap_or(s);
-            id_str.parse::<u64>().ok()
-        })
-        .map(TransactionId::from_u64)
+pub fn get_transaction_id(headers: &HeaderMap) -> Result<Option<TransactionId>, DbError> {
+    let mut ids = headers.get_all("X-Transaction-ID").iter();
+    let Some(value) = ids.next() else {
+        return Ok(None);
+    };
+    let invalid = || DbError::BadRequest("Invalid transaction ID".into());
+    if ids.next().is_some() {
+        return Err(invalid());
+    }
+    let raw = value.to_str().map_err(|_| invalid())?;
+    let id = raw
+        .strip_prefix("tx:")
+        .unwrap_or(raw)
+        .parse::<u64>()
+        .map_err(|_| invalid())?;
+    Ok(Some(TransactionId::from_u64(id)))
 }
 
 /// Inject auto-generated embeddings into a document for any vector indexes
@@ -174,6 +180,7 @@ pub async fn insert_document(
     headers: HeaderMap,
     Json(data): Json<Value>,
 ) -> Result<Json<Value>, DbError> {
+    let transaction_id = get_transaction_id(&headers)?;
     let database = state.storage.get_database(&db_name)?;
     // Auto-create document collection on first insert, mirroring the blob
     // pattern in `blobs.rs` / `blob_upload.rs`. Indexes / unique constraints
@@ -197,7 +204,14 @@ pub async fn insert_document(
                 db_name,
                 coll_name
             );
-            database.create_collection(coll_name.clone(), None)?;
+            if claims
+                .as_deref()
+                .is_some_and(crate::server::auth::is_cluster_internal)
+            {
+                database.create_collection(coll_name.clone(), None)?;
+            } else {
+                database.create_user_collection(coll_name.clone(), None)?;
+            }
             database.get_collection_for_write(&coll_name, actor)?
         }
         Err(e) => return Err(e),
@@ -209,7 +223,7 @@ pub async fn insert_document(
         inject_auto_embeddings_if_needed(&state.storage, &db_name, &collection, data).await?;
 
     // Check for transaction context
-    if let Some(tx_id) = get_transaction_id(&headers) {
+    if let Some(tx_id) = transaction_id {
         let tx_manager = state.storage.transaction_manager()?;
         let tx_arc = tx_manager.get(tx_id)?;
         let mut tx = tx_arc
@@ -818,6 +832,14 @@ pub async fn get_document(
     Path((db_name, coll_name, key)): Path<(String, String, String)>,
     headers: HeaderMap,
 ) -> Result<ApiResponse<Value>, DbError> {
+    if let Some(id) = get_transaction_id(&headers)? {
+        let Json(doc) = crate::server::transaction_handlers::get_document_tx(
+            State(state),
+            Path((db_name, id.to_string(), coll_name, key)),
+        )
+        .await?;
+        return Ok(ApiResponse::new(doc, &headers));
+    }
     let database = state.storage.get_database(&db_name)?;
     let collection = database.get_collection(&coll_name)?;
 
@@ -886,7 +908,7 @@ pub async fn update_document(
         .map(|s| s.trim_matches('"').to_string());
 
     // Check for transaction context
-    if let Some(tx_id) = get_transaction_id(&headers) {
+    if let Some(tx_id) = get_transaction_id(&headers)? {
         // A staged operation merges; asking for a replace and getting a merge
         // would keep the fields the caller meant to drop.
         if replace {
@@ -1042,7 +1064,7 @@ pub async fn delete_document(
     let collection = database.get_collection_for_write(&coll_name, actor)?;
 
     // Check for transaction context
-    if let Some(tx_id) = get_transaction_id(&headers) {
+    if let Some(tx_id) = get_transaction_id(&headers)? {
         let tx_manager = state.storage.transaction_manager()?;
         let tx_arc = tx_manager.get(tx_id)?;
         let mut tx = tx_arc

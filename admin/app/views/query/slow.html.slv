@@ -63,6 +63,9 @@
               <input type="hidden" name="query" value="<%= attr(suggestion["example"]) %>">
               <input type="hidden" name="collection" value="<%= attr(collection) %>">
               <input type="hidden" name="virtual_fields" value="<%= attr(suggestion["fields"].join(",")) %>">
+              <label class="console-help">Bind values (JSON)
+                <input type="text" name="bind_vars" class="console-input" placeholder='{"n": 9}' autocomplete="off">
+              </label>
               <button type="submit" class="btn-ghost">Preview plan</button>
             </form>
             <form hx-disabled-elt="find button" hx-post="<%= db_apply_index_path(@db) %>" hx-target="#content" hx-swap="innerHTML show:top"

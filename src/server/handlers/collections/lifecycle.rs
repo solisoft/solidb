@@ -118,6 +118,7 @@ fn check_zones(
 pub async fn create_collection(
     State(state): State<AppState>,
     Path(db_name): Path<String>,
+    axum::Extension(claims): axum::Extension<crate::server::auth::Claims>,
     Json(req): Json<CreateCollectionRequest>,
 ) -> Result<Json<CreateCollectionResponse>, DbError> {
     let database = state.storage.get_database(&db_name)?;
@@ -125,36 +126,26 @@ pub async fn create_collection(
         check_zones(&state, &req, zones)?;
     }
 
-    if let Some(count) = req.num_shards {
-        for name in database.list_collections() {
-            if let Some(number) = name.strip_prefix(&format!("{}_s", req.name)) {
-                if number
-                    .parse::<u16>()
-                    .is_ok_and(|n| n < count && n.to_string() == number)
-                {
-                    return Err(DbError::CollectionAlreadyExists(name));
-                }
-            }
-        }
+    if req.num_shards == Some(0) || req.replication_factor == Some(0) {
+        return Err(DbError::BadRequest(
+            "Shard count and replication factor must be positive".into(),
+        ));
     }
-    // Parse validation mode
-    let validation_mode = match req.validation_mode.to_lowercase().as_str() {
-        "strict" => crate::storage::schema::SchemaValidationMode::Strict,
-        "lenient" => crate::storage::schema::SchemaValidationMode::Lenient,
-        "off" => crate::storage::schema::SchemaValidationMode::Off,
-        _ => {
-            return Err(DbError::BadRequest(
-                "validationMode must be strict, lenient or off".into(),
-            ))
-        }
-    };
+    if let Some(count) = req.num_shards {
+        database.check_new_shard_names(&req.name, 0, count)?;
+    }
+    let validation_mode = super::super::schema::validation_mode(&req.validation_mode)?;
     let schema = req.schema.map(|value| {
         crate::storage::schema::CollectionSchema::new("default".to_string(), value, validation_mode)
     });
     if let Some(schema) = &schema {
         schema.validate_definition()?;
     }
-    database.create_collection(req.name.clone(), req.collection_type.clone())?;
+    if crate::server::auth::is_cluster_internal(&claims) {
+        database.create_collection(req.name.clone(), req.collection_type.clone())?;
+    } else {
+        database.create_user_collection(req.name.clone(), req.collection_type.clone())?;
+    }
     let collection = database.get_collection(&req.name)?;
     if let Some(schema) = schema {
         collection.set_json_schema(schema)?;
@@ -198,7 +189,7 @@ pub async fn create_collection(
     // Apply sharding configuration if present
     if let Some(config) = shard_config {
         // Store shard config in collection metadata
-        collection.set_shard_config(&config)?;
+        database.configure_shards(&req.name, &config)?;
 
         // Initialize sharding via coordinator if available
         if let Some(ref coordinator) = state.shard_coordinator {
@@ -237,6 +228,7 @@ pub async fn create_collection(
     if let Some(ref log) = state.replication_log {
         let metadata = serde_json::json!({
             "type": req.collection_type.clone().unwrap_or_else(|| "document".to_string()),
+            "autoIndex": req.auto_index,
             "shardConfig": if let Some(num_shards) = req.num_shards {
                 Some(serde_json::json!({
                     "num_shards": num_shards,
@@ -336,7 +328,7 @@ async fn drop_collection(
 
     if let Some(id) = expected {
         let target = database.system_collection(&coll_name)?;
-        if target.backing_id()? != id || target.is_sharded() {
+        if target.backing_id()? != id {
             return Err(DbError::ConflictError(
                 "View backing collection has changed".into(),
             ));
@@ -364,7 +356,9 @@ async fn drop_collection(
     // For sharded collections, delete all physical shards (local and remote)
     if let Ok(collection) = database.get_collection(&coll_name) {
         if let Some(shard_config) = collection.get_shard_config() {
-            if shard_config.num_shards > 0 && !is_shard_direct {
+            // A legacy view can carry an invalid shard configuration. Only
+            // its verified backing generation belongs to the view.
+            if expected.is_none() && shard_config.num_shards > 0 && !is_shard_direct {
                 // Get nodes for remote deletion
                 let remote_nodes: Vec<(String, String)> =
                     if let Some(ref mgr) = state.cluster_manager {
@@ -382,7 +376,7 @@ async fn drop_collection(
                 // Delete physical shards locally
                 for shard_id in 0..shard_config.num_shards {
                     let physical_name = format!("{}_s{}", coll_name, shard_id);
-                    match database.delete_collection(&physical_name) {
+                    match database.delete_physical_shard(&physical_name, &collection) {
                         Ok(()) | Err(DbError::CollectionNotFound(_)) => {}
                         Err(e) => return Err(e),
                     }

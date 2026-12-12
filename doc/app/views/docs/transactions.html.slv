@@ -372,7 +372,7 @@
           <ul class="space-y-4 text-gray-300">
             <li class="flex items-start">
               <span class="text-red-400 mr-3">•</span>
-              <span>Send <code>X-Transaction-ID</code> on <code>POST /_api/database/{db}/cursor</code> to use the transaction’s staged writes and read checks. A serializable read conflict at commit returns HTTP 409. Retry the whole transaction.</span>
+              <span>Send <code>X-Transaction-ID</code> on <code>POST /_api/database/{db}/cursor</code>, <code>POST /_api/database/{db}/sql</code> and document requests to see pending writes. Malformed IDs return HTTP 400. Cursor pages contain the results computed when the query ran. They remain available after rollback until consumed, closed or expired. A serializable read conflict at commit returns HTTP 409. Retry the whole transaction.</span>
             </li>
             <li class="flex items-start">
               <span class="text-red-400 mr-3">•</span>

@@ -72,6 +72,27 @@ impl ClusterWebsocketClient {
             .send(Message::Text(subscribe_msg.to_string().into()))
             .await?;
 
+        // A successful handshake only opens the socket. Wait until the
+        // remote node has installed its change receivers before returning.
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while let Some(frame) = read.next().await {
+                match frame? {
+                    Message::Text(text) => {
+                        let value: serde_json::Value = serde_json::from_str(&text)?;
+                        anyhow::ensure!(
+                            value["type"] == "subscribed",
+                            "Peer rejected subscription"
+                        );
+                        return Ok(());
+                    }
+                    Message::Close(_) => break,
+                    _ => {}
+                }
+            }
+            anyhow::bail!("Peer closed before confirming subscription")
+        })
+        .await??;
+
         // Return a stream that parses messages
         let stream = async_stream::try_stream! {
             while let Some(msg) = read.next().await {

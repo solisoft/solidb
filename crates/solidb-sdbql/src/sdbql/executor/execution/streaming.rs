@@ -202,7 +202,7 @@ impl<'a> QueryExecutor<'a> {
     }
 
     /// Log a mutation to the replication service
-    pub(super) fn log_mutation(
+    pub(in crate::sdbql::executor) fn log_mutation(
         &self,
         collection: &str,
         operation: Operation,

@@ -296,6 +296,10 @@ impl Collection {
                 };
 
                 VectorIndexStats {
+                    multivector: config.multivector,
+                    embedding_source: config.embedding_source,
+                    embedding_provider: config.embedding_provider,
+                    embedding_model: config.embedding_model,
                     name: config.name,
                     field: config.field,
                     dimension: config.dimension,

@@ -275,6 +275,14 @@ impl VectorIndexConfig {
 /// Vector index statistics
 #[derive(Debug, Clone, Serialize)]
 pub struct VectorIndexStats {
+    #[serde(default)]
+    pub multivector: bool,
+    #[serde(default)]
+    pub embedding_source: Option<String>,
+    #[serde(default)]
+    pub embedding_provider: Option<String>,
+    #[serde(default)]
+    pub embedding_model: Option<String>,
     pub name: String,
     pub field: String,
     pub dimension: usize,

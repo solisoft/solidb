@@ -151,6 +151,11 @@ pub async fn create_trigger_handler(
     Path(db_name): Path<String>,
     Json(req): Json<CreateTriggerRequest>,
 ) -> Result<Json<Trigger>, DbError> {
+    if req.max_retries.is_some_and(|n| n < 0) {
+        return Err(DbError::BadRequest(
+            "max_retries must be non-negative".into(),
+        ));
+    }
     let db = state.storage.get_database(&db_name)?;
 
     // Ensure _triggers collection exists
@@ -213,6 +218,11 @@ pub async fn update_trigger_handler(
     Path((db_name, trigger_id)): Path<(String, String)>,
     Json(req): Json<UpdateTriggerRequest>,
 ) -> Result<Json<Trigger>, DbError> {
+    if req.max_retries.is_some_and(|n| n < 0) {
+        return Err(DbError::BadRequest(
+            "max_retries must be non-negative".into(),
+        ));
+    }
     let db = state.storage.get_database(&db_name)?;
     let triggers_coll = db.get_collection("_triggers")?;
 

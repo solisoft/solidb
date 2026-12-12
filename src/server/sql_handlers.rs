@@ -78,9 +78,20 @@ fn sql_error(e: &crate::error::DbError) -> String {
 pub async fn execute_sql_handler(
     State(state): State<AppState>,
     Path(db): Path<String>,
+    headers: axum::http::HeaderMap,
     axum::Extension(claims): axum::Extension<crate::server::auth::Claims>,
     Json(request): Json<SqlRequest>,
 ) -> Result<Json<SqlResponse>, (StatusCode, Json<SqlResponse>)> {
+    let tx_id = super::handlers::get_transaction_id(&headers).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(SqlResponse {
+                result: Value::Null,
+                sdbql: None,
+                error: Some(e.to_string()),
+            }),
+        )
+    })?;
     // Translate SQL to SDBQL
     let sdbql = match translate_sql_to_sdbql(&request.query) {
         Ok(s) => s,
@@ -169,6 +180,39 @@ pub async fn execute_sql_handler(
     };
     // `/sql` is a Read route: the principal is what stops a viewer from
     // reaching the write-side query paths (auto-index creation).
+    if let Some(id) = tx_id {
+        use super::transaction_handlers::{
+            execute_transactional_sdbql, ExecuteSdbqlTransactionalRequest,
+        };
+        use axum::response::IntoResponse;
+        let Json(mut response) = execute_transactional_sdbql(
+            State(state),
+            Path((db, id.to_string())),
+            axum::Extension(claims),
+            Json(ExecuteSdbqlTransactionalRequest {
+                query: sdbql.clone(),
+                bind_vars,
+            }),
+        )
+        .await
+        .map_err(|e| {
+            let error = e.to_string();
+            (
+                e.into_response().status(),
+                Json(SqlResponse {
+                    result: Value::Null,
+                    sdbql: Some(sdbql.clone()),
+                    error: Some(error),
+                }),
+            )
+        })?;
+        return Ok(Json(SqlResponse {
+            result: response["result"].take(),
+            sdbql: Some(sdbql),
+            error: None,
+        }));
+    }
+    let coordinator = state.shard_coordinator.clone();
     let principal =
         crate::server::handlers::query::principal_for_writes(&state, &claims, &db, mutates).await;
     let db_name = db;
@@ -178,6 +222,9 @@ pub async fn execute_sql_handler(
             crate::sdbql::QueryExecutor::with_database_and_bind_vars(&storage, db_name, bind_vars)
                 .with_principal(principal)
                 .with_timeout(std::time::Duration::from_secs(SQL_TIMEOUT_SECS));
+        if let Some(coordinator) = coordinator {
+            executor = executor.with_shard_coordinator(coordinator);
+        }
         // Mutating SQL must reach the replication log like every other write path.
         if let Some(ref log) = replication_log {
             executor = executor.with_replication(log);

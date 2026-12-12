@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 
 use super::QueryExecutor;
 use crate::error::{DbError, DbResult};
+use crate::sync::protocol::Operation;
 
 const GRAPHS: &str = "_graphs";
 const VIEWS: &str = "_views";
@@ -116,7 +117,9 @@ impl<'a> QueryExecutor<'a> {
             "vertices": vertices,
             "edges": edges,
         });
-        coll.insert_or_replace(doc)?;
+        let stored = coll.insert_or_replace(doc)?;
+        self.log_mutation(GRAPHS, Operation::CreateCollection, "", None);
+        self.log_mutation(GRAPHS, Operation::Insert, name, Some(&stored.to_value()));
         Ok(json!({"name": name, "vertices": vertices, "edges": edges}))
     }
 
@@ -128,6 +131,7 @@ impl<'a> QueryExecutor<'a> {
             .ok_or_else(|| DbError::ExecutionError("DROP_GRAPH(name) required".into()))?;
         let coll = self.ensure_meta_collection(GRAPHS)?;
         coll.delete(name)?;
+        self.log_mutation(GRAPHS, Operation::Delete, name, None);
         Ok(json!(true))
     }
 
@@ -191,7 +195,9 @@ impl<'a> QueryExecutor<'a> {
             "fields": fields,
             "analyzer": analyzer,
         });
-        coll.insert_or_replace(doc)?;
+        let stored = coll.insert_or_replace(doc)?;
+        self.log_mutation(VIEWS, Operation::CreateCollection, "", None);
+        self.log_mutation(VIEWS, Operation::Insert, name, Some(&stored.to_value()));
         Ok(json!({
             "name": name,
             "type": "search",
@@ -215,6 +221,7 @@ impl<'a> QueryExecutor<'a> {
             ));
         }
         coll.delete(name)?;
+        self.log_mutation(VIEWS, Operation::Delete, name, None);
         Ok(json!(true))
     }
 

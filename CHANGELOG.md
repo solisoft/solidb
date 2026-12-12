@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Data integrity and operations
+
+- **Routing and rollback.** SQL uses the shard coordinator. SQL and document reads honor X-Transaction-ID, including pending writes. Malformed transaction headers return HTTP 400. Cached and transactional cursors honor batchSize.
+- **Collection properties.** Shard expansion rejects names already in use. Invalid replication settings leave versioning and auto-index preferences unchanged. Schema updates take effect on writes. Materialized views reject incompatible properties.
+- **Cluster synchronization.** Named graphs and search views replicate on creation and removal. Explicit auto-index preferences survive initial creation and full sync. Upgrade every peer before full sync.
+- **Logical backups.** Restore rebuilds view indexes after their views and preserves multivector and embedding settings. Use a physical backup for columnar tags and branches.
+- **Monitoring and streams.** Index previews require representative bind values. Window summaries count only matching events. WebSockets register local listeners before acknowledging subscriptions. Triggers reject negative retry limits.
+- **Clients and deployment.** Laravel rejects nested transactions. The mobile examples use the generated device ID function. The documentation workflow checks the Soli version declared by the site.
+
 ### Index planning and Autopilot
 
 - **Preview an index before building it.** In Slow queries, choose Preview plan or pass `virtualIndex` to `POST /_api/database/{db}/explain`. Compare the current plan with `virtual_plan`. A selected candidate appears as `__virtual`. The preview neither runs the query nor allocates an index.

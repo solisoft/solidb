@@ -78,24 +78,24 @@ All SDKs provide:
 3. **Build native libraries:**
    ```bash
    # iOS library
-   cargo build --release --target aarch64-apple-ios
+   cargo build --release --features mobile --target aarch64-apple-ios
    
    # Android library
-   cargo build --release --target aarch64-linux-android
+   cargo build --release --features mobile --target aarch64-linux-android
    ```
 
 ### iOS Integration
 
 1. **Add the framework to your project:**
    - Drag `SoliDBClient.xcframework` into your Xcode project
-   - Add to Frameworks, Libraries, and Embedded Content
+   - Add the generated SoliDBClient.swift to your app target
 
 2. **Use in your Swift code:**
    ```swift
-   import SoliDBClient
+   import Foundation
    
    let config = SyncConfig(
-       deviceId: Utils.generateDeviceId(),
+       deviceId: generateDeviceId(),
        serverUrl: "https://your-server.com:6745",
        apiKey: "your-api-key",
        collections: ["todos"],
@@ -124,11 +124,12 @@ See full iOS example in `clients/ios-example/`
 
 ### Android Integration
 
-1. **Add the AAR to your project:**
+1. **Add the AAR to your project.** Copy the generated Kotlin package directory from kotlin/com to src/main/kotlin/com.
    ```kotlin
    // build.gradle.kts
    dependencies {
        implementation(files("libs/solidb_client.aar"))
+       implementation("net.java.dev.jna:jna:5.14.0@aar")
    }
    ```
 
@@ -137,12 +138,12 @@ See full iOS example in `clients/ios-example/`
    import com.solidb.client.*
    
    val config = SyncConfig(
-       deviceId = Utils.generateDeviceId(),
+       deviceId = generateDeviceId(),
        serverUrl = "https://your-server.com:6745",
        apiKey = "your-api-key",
        collections = listOf("todos"),
-       syncIntervalSecs = 30,
-       maxRetries = 5,
+       syncIntervalSecs = 30uL,
+       maxRetries = 5uL,
        autoSync = true
    )
    

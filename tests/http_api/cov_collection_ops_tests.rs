@@ -201,3 +201,30 @@ async fn properties_change_and_their_refusals() {
     }
     assert_eq!(count, json!(2));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sharding_never_claims_an_existing_collection() {
+    let app = sharded();
+    app.db("d", &["orders", "orders_s1", "sales_s3"]).await;
+    app.insert("d", "orders_s1", &[json!({"_key":"keep"})])
+        .await;
+    app.assert_rows(vec![
+        put(
+            &format!("{C}/orders/properties"),
+            json!({"numShards":2}),
+            409,
+            "orders_s1",
+        ),
+        crate::cov_harness::delete(&format!("{C}/orders"), 204, ""),
+        get(&format!("{C}/orders_s1/count"), 200, r#""count":1"#),
+        post(C, json!({"name":"sales","numShards":2}), 200, "sales"),
+        put(
+            &format!("{C}/sales/properties"),
+            json!({"numShards":4}),
+            409,
+            "sales_s3",
+        ),
+        get(&format!("{C}/sales/sharding"), 200, r#""num_shards":2"#),
+    ])
+    .await;
+}

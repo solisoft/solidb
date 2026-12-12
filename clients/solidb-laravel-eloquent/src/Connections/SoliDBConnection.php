@@ -51,7 +51,7 @@ class SoliDBConnection extends Connection
         return 'solidb';
     }
 
-    public function select(string $query, array $bindings = [], bool $useReadPdo = true): array
+    public function select($query, $bindings = [], $useReadPdo = true): array
     {
         $bindings = $this->formatBindings($bindings);
 
@@ -60,42 +60,42 @@ class SoliDBConnection extends Connection
         return $result;
     }
 
-    public function insert(string $query, array $bindings = []): bool
+    public function insert($query, $bindings = []): bool
     {
         $bindings = $this->formatBindings($bindings);
         $this->client->query($this->database, $query, $bindings);
         return true;
     }
 
-    public function update(string $query, array $bindings = []): int
+    public function update($query, $bindings = []): int
     {
         $bindings = $this->formatBindings($bindings);
         $result = $this->client->query($this->database, $query, $bindings);
         return $result['updated'] ?? 0;
     }
 
-    public function delete(string $query, array $bindings = []): int
+    public function delete($query, $bindings = []): int
     {
         $bindings = $this->formatBindings($bindings);
         $result = $this->client->query($this->database, $query, $bindings);
         return $result['deleted'] ?? 0;
     }
 
-    public function statement(string $query, array $bindings = []): bool
+    public function statement($query, $bindings = []): bool
     {
         $bindings = $this->formatBindings($bindings);
         $this->client->query($this->database, $query, $bindings);
         return true;
     }
 
-    public function affectingStatement(string $query, array $bindings = []): int
+    public function affectingStatement($query, $bindings = []): int
     {
         $bindings = $this->formatBindings($bindings);
         $result = $this->client->query($this->database, $query, $bindings);
         return $result['updated'] ?? $result['deleted'] ?? 0;
     }
 
-    public function unprepared(string $query): array
+    public function unprepared($query): array
     {
         return $this->select($query, []);
     }
@@ -118,39 +118,59 @@ class SoliDBConnection extends Connection
         return $this->transactions;
     }
 
+    // Laravel's default callback implementation commits directly through PDO.
+    public function transaction(\Closure $callback, $attempts = 1)
+    {
+        for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+            $this->beginTransaction();
+            try {
+                $result = $callback($this);
+            } catch (\Throwable $error) {
+                $this->handleTransactionException($error, $attempt, $attempts);
+                continue;
+            }
+
+            $this->commit();
+            return $result;
+        }
+    }
+
     public function beginTransaction(): void
     {
-        $this->transactions++;
-        
-        if ($this->transactions === 1) {
-            $this->transactionId = $this->client->beginTransaction($this->database);
+        if ($this->transactions !== 0) {
+            throw new \LogicException('SoliDB does not support nested transactions');
         }
+
+        $this->transactionId = $this->client->beginTransaction($this->database);
+        $this->transactions = 1;
     }
 
     public function commit(): void
     {
-        if ($this->transactions === 1) {
-            if ($this->transactionId) {
-                $this->client->commitTransaction($this->transactionId);
-                $this->transactionId = null;
-            }
+        if ($this->transactionId === null) {
+            return;
         }
 
-        $this->transactions = max(0, $this->transactions - 1);
+        try {
+            $this->client->commitTransaction($this->transactionId);
+        } finally {
+            $this->transactionId = null;
+            $this->transactions = 0;
+        }
     }
 
-    public function rollBack(int $toLevel = null): void
+    public function rollBack($toLevel = null): void
     {
-        $toLevel = $toLevel ?? 0;
-
-        if ($this->transactions >= $toLevel) {
-            if ($this->transactionId) {
-                $this->client->rollbackTransaction($this->transactionId);
-                $this->transactionId = null;
-            }
+        if (($toLevel ?? 0) !== 0 || $this->transactionId === null) {
+            return;
         }
 
-        $this->transactions = $toLevel;
+        try {
+            $this->client->rollbackTransaction($this->transactionId);
+        } finally {
+            $this->transactionId = null;
+            $this->transactions = 0;
+        }
     }
 
     public function disconnect(): void
@@ -191,7 +211,7 @@ class SoliDBConnection extends Connection
         return $this->database;
     }
 
-    public function setDatabaseName(string $database): self
+    public function setDatabaseName($database): self
     {
         $this->database = $database;
         $this->config['database'] = $database;

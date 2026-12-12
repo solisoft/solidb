@@ -117,7 +117,7 @@ build_for_target() {
     
     cd "$RUST_CLIENT_DIR"
     
-    cargo build --release --target "$target" \
+    cargo build --release --features mobile --target-dir "$RUST_CLIENT_DIR/target" --target "$target" \
         || error_exit "Failed to build for $target"
     
     # Copy the library to build directory
@@ -162,7 +162,7 @@ generate_swift_bindings() {
     
     cd "$RUST_CLIENT_DIR"
     
-    uniffi-bindgen generate src/solidb_client.udl \
+    uniffi-bindgen generate src/solidb_client.udl --config uniffi.toml \
         --language swift \
         --out-dir "$BUILD_DIR" \
         || error_exit "Failed to generate Swift bindings"
@@ -176,8 +176,8 @@ create_xcframework() {
     
     local device_lib="${BUILD_DIR}/libsolidb_client_ios_device.a"
     local sim_lib="${BUILD_DIR}/libsolidb_client_ios_sim.a"
-    local swift_modulemap="${BUILD_DIR}/solidb_client.modulemap"
-    local swift_headers="${BUILD_DIR}/solidb_clientFFI.h"
+    local swift_modulemap="${BUILD_DIR}/SoliDBClientFFI.modulemap"
+    local swift_headers="${BUILD_DIR}/SoliDBClientFFI.h"
     local output_framework="${BUILD_DIR}/SoliDBClient.xcframework"
     
     # Check if required files exist
@@ -196,11 +196,14 @@ create_xcframework() {
     # Create framework structure
     rm -rf "$output_framework"
     
+    mkdir -p "$BUILD_DIR/Headers"
+    cp "$swift_headers" "$BUILD_DIR/Headers/"
+    cp "$swift_modulemap" "$BUILD_DIR/Headers/module.modulemap"
     xcodebuild -create-xcframework \
         -library "$device_lib" \
-        -headers "$BUILD_DIR" \
+        -headers "$BUILD_DIR/Headers" \
         -library "$sim_lib" \
-        -headers "$BUILD_DIR" \
+        -headers "$BUILD_DIR/Headers" \
         -output "$output_framework" \
         || error_exit "Failed to create XCFramework"
     
@@ -216,7 +219,7 @@ create_xcframework() {
 copy_swift_files() {
     log_info "Copying Swift source files..."
     
-    local swift_file="${BUILD_DIR}/solidb_client.swift"
+    local swift_file="${BUILD_DIR}/SoliDBClient.swift"
     if [[ -f "$swift_file" ]]; then
         log_info "Found Swift bindings file"
     else
@@ -226,24 +229,8 @@ copy_swift_files() {
 
 # Clean up temporary files
 cleanup() {
-    log_info "Cleaning up temporary files..."
-    
-    # Keep only the XCFramework and Swift files
-    local temp_dir="${BUILD_DIR}/temp_$$"
-    mkdir -p "$temp_dir"
-    
-    # Save important files
-    mv "${BUILD_DIR}/SoliDBClient.xcframework" "$temp_dir/" 2>/dev/null || true
-    mv "${BUILD_DIR}"/*.swift "$temp_dir/" 2>/dev/null || true
-    mv "${BUILD_DIR}"/*.h "$temp_dir/" 2>/dev/null || true
-    mv "${BUILD_DIR}"/*.modulemap "$temp_dir/" 2>/dev/null || true
-    
-    # Clean and restore
-    rm -rf "${BUILD_DIR:?}/"*
-    mv "$temp_dir"/* "$BUILD_DIR/" 2>/dev/null || true
-    rmdir "$temp_dir" 2>/dev/null || true
-    
-    log_success "Cleanup complete"
+    rm -f "${BUILD_DIR:?}"/libsolidb_client_ios_*.a
+
 }
 
 # Print summary
@@ -262,7 +249,7 @@ print_summary() {
     ls -la "${BUILD_DIR}/"*.swift 2>/dev/null || echo "  (Swift bindings generated)"
     echo ""
     echo "To use in your project:"
-    echo "  1. Drag SoliDBClient.xcframework into Xcode"
+    echo "  1. Add SoliDBClient.xcframework and SoliDBClient.swift to the Xcode target"
     echo "  2. Add to 'Frameworks, Libraries, and Embedded Content'"
     echo "  3. Set embed option to 'Embed & Sign'"
     echo ""

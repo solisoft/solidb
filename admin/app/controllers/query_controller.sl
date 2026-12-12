@@ -122,7 +122,7 @@ class QueryController < Controller
     bind_vars = {}
     if !bind_text.blank?
       bind_vars = JSON.parse(bind_text) rescue nil
-      return nil if bind_vars.nil?
+      return nil if bind_vars.nil? || !bind_text.starts_with("{")
     end
     # cache: false -- the console is for inspecting live data and measuring
     # real execution time; a cached result would silently lie about both.

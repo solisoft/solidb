@@ -41,12 +41,7 @@ pub async fn set_collection_schema(
     let database = state.storage.get_database(&db_name)?;
     let collection = database.get_collection(&coll_name)?;
 
-    // Parse validation mode
-    let validation_mode = match req.validation_mode.to_lowercase().as_str() {
-        "strict" => crate::storage::schema::SchemaValidationMode::Strict,
-        "lenient" => crate::storage::schema::SchemaValidationMode::Lenient,
-        _ => crate::storage::schema::SchemaValidationMode::Off,
-    };
+    let validation_mode = validation_mode(&req.validation_mode)?;
 
     // Set schema
     let schema_clone = req.schema.clone();
@@ -177,4 +172,18 @@ pub async fn delete_collection_schema(
     )?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) fn validation_mode(
+    raw: &str,
+) -> Result<crate::storage::schema::SchemaValidationMode, DbError> {
+    use crate::storage::schema::SchemaValidationMode as Mode;
+    match raw.to_ascii_lowercase().as_str() {
+        "strict" => Ok(Mode::Strict),
+        "lenient" => Ok(Mode::Lenient),
+        "off" => Ok(Mode::Off),
+        _ => Err(DbError::BadRequest(
+            "validationMode must be strict, lenient or off".into(),
+        )),
+    }
 }

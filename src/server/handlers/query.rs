@@ -567,12 +567,11 @@ pub async fn execute_query(
         }
     }
 
-    if headers.contains_key("X-Transaction-ID") {
+    let batch_size = req.batch_size.min(MAX_BATCH_SIZE);
+    if let Some(tx_id) = get_transaction_id(&headers)? {
         use crate::server::transaction_handlers::{
             execute_transactional_sdbql, ExecuteSdbqlTransactionalRequest,
         };
-        let tx_id = get_transaction_id(&headers)
-            .ok_or_else(|| DbError::BadRequest("Invalid transaction ID".into()))?;
         let kind = if crate::sdbql::get_prepared_statement_cache()
             .parse_if_needed(&req.query)?
             .query
@@ -584,8 +583,8 @@ pub async fn execute_query(
         };
         let observed = Observation::start(kind);
         let Json(mut response) = execute_transactional_sdbql(
-            State(state),
-            Path((db_name, tx_id.to_string())),
+            State(state.clone()),
+            Path((db_name.clone(), tx_id.to_string())),
             axum::Extension(claims),
             Json(ExecuteSdbqlTransactionalRequest {
                 query: req.query,
@@ -601,12 +600,16 @@ pub async fn execute_query(
         } else {
             serde_json::from_value::<Vec<Value>>(response["result"].take())?
         };
+        let count = rows.len();
+        let (id, rows, has_more) = state
+            .cursor_store
+            .store_and_get_first_batch(db_name, rows, batch_size);
         return Ok(ApiResponse::new(
             ExecuteQueryResponse {
-                count: rows.len(),
+                count,
                 result: rows.into(),
-                has_more: false,
-                id: None,
+                has_more,
+                id,
                 cached: false,
                 execution_time_ms: observed.finish().as_secs_f64() * 1000.,
                 documents_inserted: 0,
@@ -654,14 +657,25 @@ pub async fn execute_query(
         if let Some(result) = cached_result {
             tracing::debug!(
                 "Query cache hit for: {}",
-                &req.query[..req.query.len().min(50)]
+                req.query.chars().take(50).collect::<String>()
             );
+            let count = result.len();
+            let (id, result, has_more) = if count > batch_size {
+                let (id, rows, more) = state.cursor_store.store_and_get_first_batch(
+                    db_name,
+                    (*result).clone(),
+                    batch_size,
+                );
+                (id, QueryRows::Owned(rows), more)
+            } else {
+                (None, QueryRows::Shared(result), false)
+            };
             return Ok(ApiResponse::new(
                 ExecuteQueryResponse {
-                    count: result.len(),
-                    result: QueryRows::Shared(result),
-                    has_more: false,
-                    id: None,
+                    count,
+                    result,
+                    has_more,
+                    id,
                     cached: true,
                     execution_time_ms: 0.0,
                     documents_inserted: 0,
@@ -705,8 +719,6 @@ pub async fn execute_query(
             ));
         }
     }
-
-    let batch_size = req.batch_size.min(MAX_BATCH_SIZE);
 
     // Clone db_name and query text for slow query logging (before they're moved)
     let db_name_for_logging = db_name.clone();
@@ -984,6 +996,16 @@ pub async fn explain_query(
         let storage = storage.clone();
         let task = tokio::task::spawn_blocking(move || {
             let hypothetical = if let Some(spec) = virtual_index {
+                use crate::sdbql::lexer::{Lexer, Token};
+                for token in Lexer::new(&req.query).tokenize()? {
+                    if let Token::BindVar(name) = token {
+                        if !bind_vars.contains_key(&name) {
+                            return Err(DbError::BadRequest(format!(
+                                "Provide a representative value for @{name} to preview this index"
+                            )));
+                        }
+                    }
+                }
                 if query.has_mutations()
                     || spec.collection.starts_with('_')
                     || spec.collection.contains(':')

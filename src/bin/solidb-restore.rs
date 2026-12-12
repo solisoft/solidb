@@ -88,6 +88,7 @@ fn control_record_type(record: &Value) -> Option<String> {
         "collection"
             | "view"
             | "index"
+            | "view_index"
             | "foreign_key"
             | "counter"
             | "field_rules"
@@ -437,6 +438,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut initialized_collections: HashMap<String, bool> = HashMap::new();
     let mut columnar_batch = ColumnarBatch::default();
     let mut views = Vec::new();
+    let mut view_indexes = Vec::new();
     let mut total_imported = 0;
     let mut total_failed = 0;
 
@@ -759,6 +761,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         continue;
                     }
 
+                    if record_type.as_deref() == Some("view_index") {
+                        view_indexes.push(doc);
+                        buffer.clear();
+                        continue;
+                    }
                     if record_type.as_deref() == Some("index") {
                         if let Some((db, coll)) = current_batch_meta.clone() {
                             flush_batch(
@@ -944,6 +951,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .await?
                 .error_for_status()?;
             total_imported += 1;
+        }
+        for record in view_indexes {
+            process_index_record(
+                record,
+                &args,
+                &client,
+                &base_url,
+                &mut initialized_collections,
+                &mut total_imported,
+                &mut total_failed,
+            )
+            .await?;
         }
     }
     eprintln!("  → {} items imported", total_imported.to_string().green());
@@ -1309,7 +1328,7 @@ async fn process_index_record(
     };
 
     let key = format!("{}/{}", db, coll);
-    if !initialized_cols.contains_key(&key) {
+    if record["_type"] != "view_index" && !initialized_cols.contains_key(&key) {
         if args.create_database {
             create_database_if_not_exists(client, base_url, &db, initialized_cols).await?;
         }
@@ -1369,6 +1388,16 @@ async fn process_index_record(
             if let Some(m) = record.get("m") {
                 if !m.is_null() {
                     payload["m"] = m.clone();
+                }
+            }
+            for key in [
+                "multivector",
+                "embedding_source",
+                "embedding_provider",
+                "embedding_model",
+            ] {
+                if let Some(value) = record.get(key).filter(|v| !v.is_null()) {
+                    payload[key] = value.clone();
                 }
             }
             if let Some(ef) = record.get("ef_construction") {
@@ -2566,6 +2595,7 @@ COMMIT;
         for t in [
             "collection",
             "index",
+            "view_index",
             "foreign_key",
             "counter",
             "field_rules",
