@@ -80,13 +80,31 @@ impl Database {
         name: &str,
         config: &solidb_types::CollectionShardConfig,
     ) -> DbResult<()> {
+        let coll = self.get_collection(name)?;
+        coll.ensure_writable_rows()?;
+        // A rebalance moves physical shards only. Serialize the initial
+        // emptiness check with document commits before publishing routing.
+        let _keys = (config.num_shards > 0
+            && coll.get_shard_config().is_none_or(|c| c.num_shards == 0))
+        .then(|| coll.lock_all_keys());
         let _legacy = (!super::collection_registry::shared_layout_enabled(&self.db))
             .then(|| self.cf_lock.write().unwrap());
         let _catalog = super::collection_registry::catalog_lock();
-        let coll = self.get_collection(name)?;
-        coll.ensure_writable_rows()?;
+        if coll.ks.is_dead() {
+            return Err(DbError::ConflictError(
+                "Collection changed during sharding".into(),
+            ));
+        }
         let old = coll.get_shard_config().map_or(0, |c| c.num_shards);
         self.check_new_shard_names(name, old, config.num_shards)?;
+        if old == 0
+            && config.num_shards > 0
+            && (coll.count() != 0 || !coll.scan(Some(1)).is_empty())
+        {
+            return Err(DbError::ConflictError(
+                "Cannot enable sharding on a populated collection. Copy the documents into a new sharded collection.".into()
+            ));
+        }
         coll.set_shard_config(config)
     }
 

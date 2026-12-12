@@ -180,6 +180,16 @@ pub fn prepare(
             collection.validate_reads(tracker, &read_keys)?;
         }
         if !ops.is_empty() {
+            // A formerly empty collection may have switched to shard routing
+            // after the transaction staged its first local document.
+            if collection
+                .get_shard_config()
+                .is_some_and(|c| c.num_shards > 0)
+            {
+                return Err(crate::error::DbError::TransactionConflict(format!(
+                    "Collection '{coll_name}' now routes writes to shards"
+                )));
+            }
             let plan = collection.stage_transaction_operations(ops, &mut prepared.batch)?;
             prepared.staged.push((collection, plan));
         }

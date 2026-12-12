@@ -228,3 +228,44 @@ async fn sharding_never_claims_an_existing_collection() {
     ])
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn enabling_shards_cannot_strand_existing_or_pending_rows() {
+    let app = sharded();
+    app.db("d", &["sales", "empty"]).await;
+    app.insert("d", "sales", &[json!({"_key":"keep"})]).await;
+    let (status, tx) = app
+        .json("POST", "/_api/database/d/transaction/begin", json!({}))
+        .await;
+    assert_eq!(status, 200, "{tx}");
+    let id = tx["id"].as_str().unwrap();
+    app.assert_rows(vec![
+        put(
+            &format!("{C}/sales/properties"),
+            json!({"numShards":2,"versioning":true}),
+            409,
+            "populated",
+        ),
+        get("/_api/database/d/document/sales/keep", 200, "keep"),
+        post(
+            "/_api/database/d/document/empty",
+            json!({"_key":"pending"}),
+            200,
+            "pending",
+        )
+        .h("X-Transaction-ID", id),
+        put(
+            &format!("{C}/empty/properties"),
+            json!({"numShards":2}),
+            200,
+            "",
+        ),
+        post(
+            &format!("/_api/database/d/transaction/{id}/commit"),
+            json!({}),
+            409,
+            "shards",
+        ),
+    ])
+    .await;
+}

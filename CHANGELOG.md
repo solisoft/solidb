@@ -4,6 +4,7 @@
 
 ### Data integrity and operations
 
+- **Enabling sharding.** Set numShards before loading documents. Enabling sharding on a populated collection returns HTTP 409. To migrate, pause writes, copy into a new sharded collection and verify the copy before switching clients.
 - **Transactional document reads.** Repeatable Read and Serializable check document GETs at commit, including missing keys. If a concurrent write changes a value you read or creates a missing key, commit returns HTTP 409 and applies none of your writes.
 - **Lua transactions read their own writes.** Within a db:transaction callback, get returns pending inserts and updates. After a pending deletion it returns nil. Other callers see the committed data until the callback commits.
 - **Independent cursor pages.** Two identical reads can share cached results. Each response still has its own continuation ID when more rows remain. Use the ID from the same response to fetch the next page.

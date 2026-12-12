@@ -346,3 +346,7 @@ catalogs. The creation record for each collection can include an explicit
 autoIndex boolean. Replaying a duplicate creation leaves later preferences
 alone. FullSyncAutoIndex carries the override or clears it to inherit the
 local default. Upgrade all peers before using this full sync protocol.
+
+## Enabling sharding
+
+Rebalancing moves documents between physical shards. A local collection with existing rows cannot switch routing without a separate migration. The initial local emptiness check holds all key locks. A transaction that staged an insert before routing changed must also recheck under its write locks at commit.

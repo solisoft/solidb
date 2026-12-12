@@ -20,6 +20,7 @@
       Background index creation is optional and requires a database and a budget.</p>
     <h3 id="data-integrity-and-operations" class="mt-8 mb-3 scroll-mt-24">Data integrity and operations</h3>
     <ul>
+      <li><strong>Enabling sharding.</strong> Set numShards before loading documents. Enabling sharding on a populated collection returns HTTP 409. To migrate, pause writes, copy into a new sharded collection and verify the copy before switching clients.</li>
       <li><strong>Transactional document reads.</strong> Repeatable Read and Serializable check document GETs at commit, including missing keys. If a concurrent write changes a value you read or creates a missing key, commit returns HTTP 409 and applies none of your writes.</li>
       <li><strong>Lua transactions read their own writes.</strong> Within a db:transaction callback, get returns pending inserts and updates. After a pending deletion it returns nil. Other callers see the committed data until the callback commits.</li>
       <li><strong>Independent cursor pages.</strong> Two identical reads can share cached results. Each response still has its own continuation ID when more rows remain. Use the ID from the same response to fetch the next page.</li>

@@ -185,6 +185,7 @@
                 <span class="px-2 py-1 bg-yellow-500/20 text-yellow-400 text-xs font-bold rounded">PUT</span>
                 <code class="text-gray-300">/_api/database/:db/collection/:name/properties</code>
               </div>
+              <p><strong>Enabling sharding.</strong> Set numShards before loading documents. Enabling sharding on a populated collection returns HTTP 409. To migrate, pause writes, copy into a new sharded collection and verify the copy before switching clients.</p>
               <p class="text-sm text-gray-400 mb-4">Update collection properties (e.g. sharding).</p>
                <div class="mb-4">
                  <h4 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Request Body Options</h4>
