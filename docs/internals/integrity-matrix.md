@@ -49,3 +49,9 @@ the evidence until exercised.
   transaction tests exposed a stale assertion and a follow-on failure. All 11
   Python tests and the Go suite passed after correction. PHP needs CI.
   Restart the clean-pass count.
+- Clean pass 1. Run `python3 scripts/check_shard_results.py --seed 22` against
+  the CI binary. Four shards and a standalone collection matched the model
+  for 72 vector searches, 120 writes and 12 ordered scans. Seed 121202 passed
+  crash, corruption and isolation checks. JavaScript, Python, Ruby and Go
+  conformance passed. Admin passed 26 files at 93.4% coverage and documentation
+  passed five at 93.3%. No new discrepancy in this pass.
