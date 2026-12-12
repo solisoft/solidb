@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### SDBQL 3.8.0 (in development)
+- [Multikey and partial indexes](https://solidb.solisoft.net/docs/indexes#posting-indexes) serve scalar membership and LENGTH(field) > 0, optionally scoped by a leading equality. Upgrade all nodes before creation.
 - [QUALIFY](https://solidb.solisoft.net/docs/sdbql/window-functions#qualify) selects the first row per partition without sorting all its members for simple ROW_NUMBER() == 1 predicates.
 
 - [MAP](https://solidb.solisoft.net/docs/sdbql/functions/map), FILTER and related array functions compile common single-argument projections, comparisons and arithmetic once per call. Captures stay local to the call.

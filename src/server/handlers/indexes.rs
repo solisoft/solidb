@@ -258,6 +258,8 @@ pub async fn create_index(
         "bloom" => IndexType::Bloom,
         "cuckoo" => IndexType::Cuckoo,
         "trigram" | "ngram" => IndexType::Trigram,
+        "multikey" => IndexType::Multikey,
+        "nonempty" => IndexType::NonEmpty,
         _ => {
             return Err(DbError::InvalidDocument(format!(
                 "Unknown index type: {}",

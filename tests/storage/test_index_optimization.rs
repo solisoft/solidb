@@ -3338,3 +3338,83 @@ fn test_hinted_two_sided_range_reads_the_interval() {
     assert_eq!(ran.collections[0].index_used.as_deref(), Some("idx_t"));
     assert_eq!(ran.documents_scanned, expected.len());
 }
+
+#[test]
+fn posting_indexes_track_membership_and_nonempty_writes() {
+    let (engine, _tmp) = create_seeded_engine();
+    let db = engine.get_database("testdb").unwrap();
+    db.create_collection("indicators".to_string(), None)
+        .unwrap();
+    let c = db.get_collection("indicators").unwrap();
+    c.insert_batch(vec![
+        json!({"_key":"a","tenant":"t","tags":["x","x",1,1.0,null]}),
+        json!({"_key":"b","tenant":"t","tags":[]}),
+        json!({"_key":"c","tenant":"u","tags":["x"]}),
+        json!({"_key":"d","tenant":"t","tags":{"x":false}}),
+    ])
+    .unwrap();
+    let fields = vec!["tenant".to_string(), "tags".to_string()];
+    for (name, kind) in [
+        ("by_tag", IndexType::Multikey),
+        ("has_tags", IndexType::NonEmpty),
+    ] {
+        assert!(c
+            .create_index("bad".into(), fields.clone(), kind.clone(), true)
+            .is_err());
+        c.create_index(name.into(), fields.clone(), kind, false)
+            .unwrap();
+    }
+    let ex = QueryExecutor::with_database(&engine, "testdb".into());
+    let run = |q: &str| ex.execute(&parse(q).unwrap()).unwrap();
+    let lookup = |term: &str| {
+        run(&format!(
+            "FOR d IN indicators FILTER d.tenant == 't' AND {term} SORT d._key RETURN d._key"
+        ))
+    };
+    for (term, name) in [
+        ("'x' IN d.tags", "by_tag"),
+        ("LENGTH(d.tags) > 0", "has_tags"),
+    ] {
+        let q = format!("FOR d IN indicators FILTER d.tenant == 't' AND {term} RETURN d._key");
+        assert_eq!(
+            ex.explain(&parse(&q).unwrap()).unwrap().collections[0]
+                .index_used
+                .as_deref(),
+            Some(name)
+        );
+        assert_eq!(lookup(term), vec![json!("a"), json!("d")]);
+    }
+    assert_eq!(lookup("1 IN d.tags"), vec![json!("a")]);
+    assert_eq!(lookup("null IN d.tags"), vec![json!("a")]);
+    assert_eq!(lookup("LENGTH(d.tags) == 0"), vec![json!("b")]);
+    assert_eq!(lookup("'x' NOT IN d.tags"), vec![json!("b")]);
+    assert_eq!(lookup("true").len(), 3);
+    run("UPDATE 'a' WITH {tags:[]} IN indicators");
+    run("UPDATE 'b' WITH {tags:['x']} IN indicators");
+    run("REMOVE 'd' IN indicators");
+    for _ in 0..2 {
+        assert_eq!(lookup("'x' IN d.tags"), vec![json!("b")]);
+        assert_eq!(lookup("LENGTH(d.tags) > 0"), vec![json!("b")]);
+        assert!(c.check_indexes().unwrap().consistent);
+        c.rebuild_all_indexes().unwrap();
+    }
+    c.create_index(
+        "single".into(),
+        vec!["tags".into()],
+        IndexType::Multikey,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        run("FOR d IN indicators FILTER 'x' IN d.tags SORT d._key RETURN d._key"),
+        vec![json!("b"), json!("c")]
+    );
+    assert_eq!(
+        run("FOR d IN indicators FILTER d.tags == [] RETURN d._key"),
+        vec![json!("a")]
+    );
+    assert_eq!(
+        run("FOR d IN indicators FILTER d.tags != null RETURN d._key").len(),
+        3
+    );
+}

@@ -560,6 +560,8 @@ enum ReadPlan {
     /// A single-field (or primary key) read for one condition, with the name
     /// and type EXPLAIN reports.
     Single(IndexableCondition, String, String),
+    /// Exact posting lookup with an optional leading equality.
+    Posting(crate::storage::index::Index, Vec<Value>),
     /// The documents holding a LIKE pattern's trigrams.
     Trigram(
         crate::storage::index::Index,
@@ -725,7 +727,11 @@ fn regular_index_on(collection: &Collection, field: &str) -> Option<crate::stora
             && i.fields[0] == field
             && !matches!(
                 i.index_type,
-                IndexType::Fulltext | IndexType::Vector | IndexType::Trigram
+                IndexType::Fulltext
+                    | IndexType::Vector
+                    | IndexType::Trigram
+                    | IndexType::Multikey
+                    | IndexType::NonEmpty
             )
     })
 }
@@ -1179,6 +1185,66 @@ impl<'a> QueryExecutor<'a> {
         }
     }
 
+    fn posting_values(
+        &self,
+        index: &crate::storage::index::Index,
+        conjuncts: &[&Expression],
+        terms: &[(String, CompositeTerm)],
+        var: &str,
+    ) -> Option<Vec<Value>> {
+        if !matches!(index.index_type, IndexType::Multikey | IndexType::NonEmpty) {
+            return None;
+        }
+        let (last, prefix) = index.fields.split_last()?;
+        let mut values = Vec::with_capacity(index.fields.len());
+        for field in prefix {
+            let value = terms.iter().find_map(|(name, term)| match term {
+                CompositeTerm::Eq(v) if name == field && IndexType::posting_prefix_supported(v) => {
+                    Some(v)
+                }
+                _ => None,
+            })?;
+            values.push(value.clone());
+        }
+        let value = conjuncts.iter().find_map(|expr| {
+            let Expression::BinaryOp { left, op, right } = expr else {
+                return None;
+            };
+            match (&index.index_type, op) {
+                (IndexType::Multikey, BinaryOperator::In)
+                    if plain_field_path(right, var).as_ref() == Some(last) =>
+                {
+                    let needle = match left.as_ref() {
+                        Expression::Literal(v) => v,
+                        Expression::BindVariable(k) => self.bind_vars.get(k)?,
+                        _ => return None,
+                    };
+                    if complex(needle)
+                        || needle
+                            .as_f64()
+                            .is_some_and(|n| n.abs() >= 9007199254740992.0)
+                    {
+                        return None;
+                    }
+                    Some(needle.clone())
+                }
+                (IndexType::NonEmpty, BinaryOperator::GreaterThan) => {
+                    let Expression::FunctionCall { name, args } = left.as_ref() else {
+                        return None;
+                    };
+                    (name == "LENGTH"
+                        && args.len() == 1
+                        && plain_field_path(&args[0], var).as_ref() == Some(last)
+                        && matches!(right.as_ref(),Expression::Literal(v) if v.as_f64()==Some(0.0)))
+                    .then_some(Value::Bool(true))
+                }
+                _ => None,
+            }
+        })?;
+        values.push(value);
+        Some(values)
+    }
+
     /// The index reads that could serve `filter`, decided without reading,
     /// in the order the planner tried them before it compared costs (which
     /// now breaks ties): a compound plan using two fields or more,
@@ -1233,6 +1299,13 @@ impl<'a> QueryExecutor<'a> {
         }
         let mut conjuncts = Vec::new();
         push_conjuncts(filter, &mut conjuncts);
+        if let Some(meta) = collection.index_meta() {
+            for index in &meta.indexes {
+                if let Some(values) = self.posting_values(index, &conjuncts, &terms, var_name) {
+                    out.push(ReadPlan::Posting(index.clone(), values));
+                }
+            }
+        }
         for conjunct in conjuncts {
             let mut branches = Vec::new();
             push_disjuncts(conjunct, &mut branches);
@@ -1582,6 +1655,16 @@ impl<'a> QueryExecutor<'a> {
                 total
             }
             ReadPlan::Single(cond, name, _) => self.estimate_single(collection, cond, name, bound),
+            ReadPlan::Posting(index, values) => {
+                let (prefix, start, end) = Collection::index_key_range(
+                    &index.name,
+                    index.fields.len(),
+                    values,
+                    None,
+                    None,
+                );
+                collection.count_key_range(&prefix, &start, &end, bound)
+            }
             ReadPlan::Trigram(index, grams) => {
                 let rarest = grams
                     .iter()
@@ -1700,6 +1783,12 @@ impl<'a> QueryExecutor<'a> {
                 let docs = self.use_index_for_condition(collection, &cond, limit)?;
                 Some((docs, name, type_str))
             }
+            ReadPlan::Posting(index, values) => {
+                let cap = self.max_intermediate_rows().saturating_add(1);
+                let docs =
+                    collection.index_scan_composite(&index, &values, None, None, cap, true)?;
+                Some((docs, index.name, format!("{:?}", index.index_type)))
+            }
             ReadPlan::Trigram(index, grams) => {
                 let cap = self.max_intermediate_rows().saturating_add(1);
                 let docs = collection.index_trigram_candidates(&index, &grams, cap)?;
@@ -1720,7 +1809,9 @@ impl<'a> QueryExecutor<'a> {
         match plan {
             ReadPlan::Composite(plan) => PlannedRead::Index(plan.index.name.clone()),
             ReadPlan::Single(_, name, _) => PlannedRead::Index(name.clone()),
-            ReadPlan::Trigram(index, _) => PlannedRead::Index(index.name.clone()),
+            ReadPlan::Trigram(index, _) | ReadPlan::Posting(index, _) => {
+                PlannedRead::Index(index.name.clone())
+            }
             ReadPlan::Union(branches) => {
                 let mut names: Vec<String> = Vec::new();
                 for branch in branches {
@@ -2285,7 +2376,12 @@ impl<'a> QueryExecutor<'a> {
                 }
                 continue;
             };
-            let serves = if index.index_type == IndexType::Trigram {
+            let serves = if matches!(index.index_type, IndexType::Multikey | IndexType::NonEmpty) {
+                let mut conjuncts = Vec::new();
+                push_conjuncts(filter, &mut conjuncts);
+                self.posting_values(index, &conjuncts, &terms, var_name)
+                    .is_some()
+            } else if index.index_type == IndexType::Trigram {
                 self.trigram_read(collection, filter, var_name, ctx)
                     .filter(|(trigram, _)| trigram.name == *name)
                     .is_some_and(|(trigram, grams)| {
@@ -2327,7 +2423,19 @@ impl<'a> QueryExecutor<'a> {
         for name in &hint.names {
             if let Some(index) = indexes.iter().find(|i| i.name == *name) {
                 let type_str = format!("{:?}", index.index_type);
-                if index.index_type == IndexType::Trigram {
+                if matches!(index.index_type, IndexType::Multikey | IndexType::NonEmpty) {
+                    let mut conjuncts = Vec::new();
+                    push_conjuncts(filter, &mut conjuncts);
+                    if let Some(values) = self.posting_values(index, &conjuncts, &terms, var_name) {
+                        return self.execute_read(
+                            collection,
+                            ReadPlan::Posting(index.clone(), values),
+                            var_name,
+                            ctx,
+                            limit,
+                        );
+                    }
+                } else if index.index_type == IndexType::Trigram {
                     if let Some(hit) = self
                         .lookup_trigram(collection, filter, var_name, ctx)
                         .filter(|(_, used, _)| used == name)
@@ -2941,9 +3049,10 @@ impl<'a> QueryExecutor<'a> {
         let meta = collection.index_meta();
         let indexes = meta.as_deref().map_or(&[][..], |m| m.indexes.as_slice());
         // A trigram index does not answer `==`, so it does not cover the field.
-        if indexes.iter().any(|i| {
-            i.fields.len() == 1 && i.fields[0] == field && i.index_type != IndexType::Trigram
-        }) {
+        if indexes
+            .iter()
+            .any(|i| i.fields.len() == 1 && i.fields[0] == field && !i.index_type.is_posting())
+        {
             return false;
         }
         indexes.iter().filter(|i| is_auto_index(i)).count() < AUTO_INDEX_CAP
@@ -3122,7 +3231,7 @@ fn exactly_indexed(indexes: &[crate::storage::index::Index], field: &str) -> boo
     }
     indexes
         .iter()
-        .find(|i| i.fields.len() == 1 && i.fields[0] == field && i.index_type != IndexType::Trigram)
+        .find(|i| i.fields.len() == 1 && i.fields[0] == field && !i.index_type.is_posting())
         .is_some_and(|i| matches!(i.index_type, IndexType::Persistent | IndexType::Hash))
 }
 

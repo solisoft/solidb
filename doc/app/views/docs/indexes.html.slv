@@ -688,6 +688,32 @@ FOR c IN cases FILTER c.due_at &lt;= @now RETURN c           // rows with no due
         </div>
       </section>
 
+      <section id="posting-indexes" class="scroll-mt-24">
+        <div class="bg-gray-900/40 border border-white/10 rounded-2xl p-8 space-y-4">
+          <h2 class="text-2xl font-bold text-white">Multikey and partial indexes (3.8)</h2>
+          <p>Upgrade all nodes before creating these indexes. Send either JSON body to
+            <code>POST /_api/database/{db}/index/indicators</code>.</p>
+          <pre><code class="language-json">{"name":"by_metric","type":"multikey","fields":["customer_id","metric_ids"]}</code></pre>
+          <pre><code class="language-sdbql">FOR i IN indicators
+  FILTER i.customer_id == @c AND @metric IN i.metric_ids
+  RETURN i._key</code></pre>
+          <p>Multikey stores each distinct scalar array element once per document. For objects it indexes the keys.
+            Repeated values produce one match. Large arrays increase write and disk costs. Use a literal or bind variable
+            on the left of IN. Complex needles and numbers with absolute value at least 2^53 fall back to ordinary evaluation.</p>
+          <pre><code class="language-json">{"name":"linked","type":"nonempty","fields":["customer_id","measure_ids"]}</code></pre>
+          <pre><code class="language-sdbql">FOR i IN indicators
+  FILTER i.customer_id == @c AND LENGTH(i.measure_ids) &gt; 0
+  RETURN i._key</code></pre>
+          <p>The nonempty partial index only stores rows satisfying the fixed predicate
+            <code>LENGTH(field) &gt; 0</code> under SDBQL length rules. Missing, null and empty arrays are skipped.
+            Arbitrary predicates are unsupported.</p>
+          <p>Both types are sparse and non-unique. Use one field alone or add a leading field constrained by equality.
+            Prefixes must be booleans, strings of up to 256 bytes or numbers of absolute value below 2^53.
+            Other prefixes are skipped and queries for them use another access path. Check EXPLAIN for the chosen index.
+            Index statistics count entries, so a multikey document can contribute several.</p>
+        </div>
+      </section>
+
       <!-- Trigram Index -->
       <section id="trigram" class="scroll-mt-24">
         <div class="bg-gray-900/40 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden shadow-2xl">

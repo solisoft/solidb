@@ -351,6 +351,9 @@ impl Collection {
     /// every key of the index, so the answer is cached until the collection's
     /// next write.
     pub fn index_holds_every_document(&self, index: &Index) -> bool {
+        if index.index_type.is_posting() {
+            return false;
+        }
         if !index.sparse {
             return true;
         }

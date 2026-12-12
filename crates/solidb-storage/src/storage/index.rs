@@ -23,6 +23,27 @@ pub enum IndexType {
     /// one entry per distinct trigram of the field's text. Serves no other
     /// condition.
     Trigram,
+    /// One posting per distinct scalar array element or object key.
+    Multikey,
+    /// Partial index for LENGTH(last_field) > 0.
+    NonEmpty,
+}
+
+impl IndexType {
+    pub fn is_posting(&self) -> bool {
+        matches!(self, Self::Trigram | Self::Multikey | Self::NonEmpty)
+    }
+
+    /// The leading equality value is repeated per posting. Bound its size
+    /// and fall back to scans for complex or oversized prefixes.
+    pub fn posting_prefix_supported(v: &Value) -> bool {
+        match v {
+            Value::String(s) => s.len() <= 256,
+            Value::Number(n) => n.as_f64().is_some_and(|x| x.abs() < 9007199254740992.0),
+            Value::Bool(_) => true,
+            _ => false,
+        }
+    }
 }
 
 /// A complete, serialisable description of an index.

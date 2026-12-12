@@ -356,6 +356,16 @@ impl Collection {
         unique: bool,
         sparse: bool,
     ) -> DbResult<IndexStats> {
+        if matches!(index_type, IndexType::Multikey | IndexType::NonEmpty)
+            && (!(1..=2).contains(&fields.len())
+                || unique
+                || !sparse
+                || fields.iter().any(String::is_empty))
+        {
+            return Err(DbError::BadRequest(
+                "multikey and nonempty require one or two fields, sparse and non-unique".into(),
+            ));
+        }
         if index_type == IndexType::Trigram && (fields.len() != 1 || unique) {
             return Err(DbError::BadRequest(
                 "A trigram index covers exactly one field and cannot be unique".to_string(),
@@ -1169,12 +1179,57 @@ impl Collection {
     }
 
     /// The entries a document with these index field values gets in `index`:
-    /// one (`idx_entry_key`) for every type but Trigram, which gets one per
+    /// one for ordinary indexes, zero or more for postings. Trigram gets one per
     /// distinct trigram of the field's text, `idx:<name>:<hex(trigram)>:<key>`.
     /// The text is what `LIKE(…)` matches against (`text_of`: a string as it
     /// is, anything else stringified), so a document LIKE can match always
     /// has the pattern's trigrams; null has none.
     pub fn index_entry_keys(index: &Index, values: &[Value], doc_key: &str) -> Vec<Vec<u8>> {
+        if matches!(index.index_type, IndexType::Multikey | IndexType::NonEmpty) {
+            let Some((last, prefix)) = values.split_last() else {
+                return Vec::new();
+            };
+            if !prefix.iter().all(IndexType::posting_prefix_supported) {
+                return Vec::new();
+            }
+            let mut fields = prefix.to_vec();
+            if index.index_type == IndexType::NonEmpty {
+                // LENGTH for every JSON type, including false and numbers.
+                let nonempty = match last {
+                    Value::Array(a) => !a.is_empty(),
+                    Value::Object(o) => !o.is_empty(),
+                    Value::String(s) => !s.is_empty(),
+                    Value::Bool(b) => *b,
+                    Value::Number(_) => true,
+                    Value::Null => false,
+                };
+                if !nonempty {
+                    return Vec::new();
+                }
+                fields.push(Value::Bool(true));
+                return vec![Self::idx_entry_key(&index.name, &fields, doc_key)];
+            }
+            let mut entries = std::collections::HashSet::new();
+            let mut add = |v: Value| {
+                fields.push(v);
+                entries.insert(Self::idx_entry_key(&index.name, &fields, doc_key));
+                fields.pop();
+            };
+            match last {
+                Value::Array(items) => {
+                    for v in items.iter().filter(|v| !v.is_array() && !v.is_object()) {
+                        add(v.clone());
+                    }
+                }
+                Value::Object(map) => {
+                    for k in map.keys() {
+                        add(Value::String(k.clone()));
+                    }
+                }
+                _ => {}
+            }
+            return entries.into_iter().collect();
+        }
         if index.index_type != IndexType::Trigram {
             return vec![Self::idx_entry_key(&index.name, values, doc_key)];
         }
@@ -1620,7 +1675,7 @@ impl Collection {
             .indexes
             .iter()
             // A trigram index holds trigrams, not the field's values.
-            .filter(|index| index.index_type != IndexType::Trigram)
+            .filter(|index| !index.index_type.is_posting())
             .find(|index| index.fields.first().map(|s| s.as_str()) == Some(field))
             .cloned()
     }
@@ -1636,7 +1691,7 @@ impl Collection {
             .iter()
             .find(|index| {
                 // A trigram index holds trigrams, not the field's values.
-                index.index_type != IndexType::Trigram
+                !index.index_type.is_posting()
                     && index.fields.len() == 1
                     && index.fields.first().map(|s| s.as_str()) == Some(field)
             })
@@ -1849,7 +1904,7 @@ impl Collection {
             .find(|index| {
                 // Sparse or not: an entry that is there is a document
                 // whose two fields are what the entry says.
-                index.index_type != IndexType::Trigram
+                !index.index_type.is_posting()
                     && index.fields.len() == 2
                     && index.fields[0] == first
                     && index.fields[1] == second
@@ -2305,7 +2360,10 @@ impl Collection {
         let n = eq_values.len();
         let has_range = lower.is_some() || upper.is_some();
         let complex = |v: &Value| matches!(v, Value::Array(_) | Value::Object(_));
-        if !matches!(index.index_type, IndexType::Persistent | IndexType::Hash)
+        let posting = matches!(index.index_type, IndexType::Multikey | IndexType::NonEmpty)
+            && n == index.fields.len()
+            && !has_range;
+        if !(posting || matches!(index.index_type, IndexType::Persistent | IndexType::Hash))
             || n > index.fields.len()
             || (n == index.fields.len() && has_range)
             || (index.sparse && !nulls_rejected && (n == 0 || eq_values.iter().all(Value::is_null)))
