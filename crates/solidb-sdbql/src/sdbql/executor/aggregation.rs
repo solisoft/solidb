@@ -1548,7 +1548,7 @@ impl AggregateAccumulator {
                 None => {}
             },
             Self::Sum(sum) => match values {
-                Some(Slice::Int(xs)) => xs.iter().for_each(|x| sum.add_i64(*x)),
+                Some(Slice::Int(xs)) => sum.add_i64_slice(xs),
                 Some(Slice::Float(xs)) => sum.add_slice(xs),
                 Some(Slice::Total { sum: total, .. }) | Some(Slice::TotalOf { sum: total, .. }) => {
                     sum.merge(total)
@@ -1573,7 +1573,7 @@ impl AggregateAccumulator {
             },
             Self::Avg { sum, count } => match values {
                 Some(Slice::Int(xs)) => {
-                    xs.iter().for_each(|x| sum.add(*x as f64));
+                    sum.add_i64_slice(xs);
                     *count += xs.len() as i64;
                 }
                 Some(Slice::Float(xs)) => {

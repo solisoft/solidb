@@ -19,6 +19,9 @@
     <p>Before using the new materialized view operations, upgrade all cluster nodes.
       Background index creation is optional and requires a database and a budget.</p>
     <h3 id="sdbql-38" class="mt-8 mb-3 scroll-mt-24">SDBQL 3.8.0 (in development)</h3>
+    <p>Array functions such as <a href="/docs/sdbql/functions/map">MAP</a> and <a href="/docs/sdbql/functions/filter_map">FILTER_MAP</a>
+      compile simple projections, comparisons and arithmetic once per call. SUM and AVG process dense time-series integer columns in batches,
+      retaining individual additions when a value exceeds the exact range of the batch.</p>
     <p>Typed scans hash large lists for IN and NOT IN. EXPLAIN reports when a boolean POSITION or CONTAINS_ARRAY becomes IN.
       TOP_K copies only winners from borrowed arrays. Bounded ARRAY_AGG and sparse PERCENTILES avoid sorting every value.</p>
     <p>New functions and aggregate forms include <a href="/docs/sdbql/functions/filter_map">FILTER_MAP</a>, <a href="/docs/sdbql/functions/top_k_by">TOP_K_BY</a>, <a href="/docs/sdbql/functions/percentile_if">PERCENTILE_IF</a>, <a href="/docs/sdbql/functions/percentiles_if">PERCENTILES_IF</a>, <a href="/docs/sdbql/functions/approx_percentiles_if">APPROX_PERCENTILES_IF</a>, <a href="/docs/sdbql/functions/approx_count_distinct_if">APPROX_COUNT_DISTINCT_IF</a>, <a href="/docs/sdbql/functions/histogram">HISTOGRAM</a>.</p>

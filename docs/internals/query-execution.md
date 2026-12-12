@@ -348,3 +348,45 @@ deltas varied between runs. The script checked equal results in all 12 cases.
 | `array ranks` | 1.330 | 0.596 | 2.23x |
 | `top 10 numbers` | 1.801 | 0.458 | 3.93x |
 | `top 10 objects` | 5.436 | 0.157 | 34.67x |
+
+### Lambda and integer slice measurements
+
+Pass `--lambdas` before the two binaries in the command above to measure
+the next five cases. Each lambda invocation caches its own projection or
+binary operation with a literal, bind value or captured variable. Complex
+expressions still use the evaluator. There is no reuse of captured values
+between arrays or queries. On 50,000 numbers (10,000 objects for SUM_BY)
+the following times compare commit 80e1683c with the next development build.
+
+| Case | Before (ms) | After (ms) | Speedup |
+|---|---:|---:|---:|
+| MAP arithmetic | 2.422 | 1.646 | 1.47x |
+| FILTER threshold | 3.867 | 1.923 | 2.01x |
+| FILTER_MAP | 4.860 | 2.437 | 1.99x |
+| MAP with a bind | 3.260 | 1.631 | 2.00x |
+| SUM_BY field | 3.174 | 2.898 | 1.10x |
+
+For the integer kernel alone, compile the types crate at optimization level
+3 so LLVM can vectorize the sum and range check. The regular CI profile uses
+level 1 for this crate. On the local x86-64 build the optimized loop contains
+packed integer addition and bitwise OR instructions.
+
+```sh
+cargo rustc --profile ci -p solidb-types --lib -- -C opt-level=3 --emit asm
+rustc --edition 2021 -O benchmarks/exact_sum.rs -L dependency=target/ci/deps --extern solidb_types=target/ci/libsolidb_types.rlib -o target/ci/bench-exact-sum
+target/ci/bench-exact-sum
+```
+
+Per 100,000 values, the median of 15 alternating samples went from 0.291 to
+0.011 ms near zero and 0.292 to 0.012 ms near 1.8 trillion. Near 2^54 the
+fallback took 0.306 ms versus 0.291 ms for individual additions. This times
+only accumulation. Reading blocks and planning a query are outside the timer.
+
+Use `python3 benchmarks/sdbql_38.py --lists target/ci/solidb` for three
+single-binary comparisons on synthetic data. The script checks the full
+results and reports medians of seven interleaved executions after warmup.
+It compares array membership with a separately maintained collection of
+links, three ways to count and return the first 50 sorted keys from 81,000
+documents, and ROW_NUMBER with ARG_MAX for 100,000 rows in 5,000 groups.
+The last case has distinct order keys within each group. It measures the
+selection step alone, without eligibility joins or application scoring.

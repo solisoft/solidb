@@ -183,3 +183,32 @@ fn grouped_statistics_and_filter_map() {
     assert_eq!(query("FOR i IN 1..500 COLLECT AGGREGATE a=PERCENTILE_IF(i,50,i<=300),b=PERCENTILES_IF(i,[100,50,0,50],i<=300),c=APPROX_COUNT_DISTINCT_IF(i,i<=300),d=APPROX_PERCENTILES_IF(i,[50,100],i<=300) RETURN [a,b,c,d]"),
     query("FOR i IN 1..300 COLLECT AGGREGATE a=PERCENTILE(i,50),b=PERCENTILES(i,[100,50,0,50]),c=APPROX_COUNT_DISTINCT(i),d=APPROX_PERCENTILES(i,[50,100]) RETURN [a,b,c,d]"));
 }
+
+#[test]
+fn lambda_plans_preserve_mixed_types_and_captures() {
+    let (engine, _tmp) = engine();
+    let data =
+        json!([{"x":1}, {"x":null}, false, {}, {"x":9007199254740993_u64}, {"x":"4"}, {"x":1.5}]);
+    for (fast, reference) in [
+        ("MAP(@a, r -> r.x)", "MAP(@a, r -> @yes ? r.x : null)"),
+        ("FILTER(@a, r -> r.x > 1)", "FILTER(@a, r -> r.x > @one)"),
+        (
+            "FILTER_MAP(@a, r -> r.x != null, r -> r.x * 2)",
+            "FILTER_MAP(@a, r -> r.x != @missing, r -> r.x * @two)",
+        ),
+        ("MAP(@a, r -> r)", "MAP(@a, r -> @yes ? r : null)"),
+    ] {
+        let binds = json!({"a":data,"yes":true,"one":1,"two":2,"missing":null});
+        let query = |expr| run(&engine, &format!("RETURN {expr}"), &binds).unwrap();
+        assert_eq!(query(fast), query(reference));
+    }
+    assert_eq!(
+        run(
+            &engine,
+            "FOR k IN 1..3 RETURN MAP([1,2], x -> x + k)",
+            &json!({})
+        )
+        .unwrap(),
+        vec![json!([2, 3]), json!([3, 4]), json!([4, 5])]
+    );
+}

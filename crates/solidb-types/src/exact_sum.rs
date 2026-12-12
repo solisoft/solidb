@@ -95,6 +95,29 @@ impl ExactSum {
         self.accumulate(i as f64);
     }
 
+    /// Add a dense integer column. LLVM can vectorize the independent sum
+    /// and range check. Every integer in [-2^42, 2^42) and every subtotal
+    /// of at most 2048 of them is exactly representable in both i64 and f64.
+    /// Outside that range replay each conversion (notably past 2^53).
+    pub fn add_i64_slice(&mut self, xs: &[i64]) {
+        const BIAS: i64 = 1 << 42;
+        for chunk in xs.chunks(2048) {
+            let mut range = 0u64;
+            let mut sum = 0i64;
+            for &x in chunk {
+                range |= x.wrapping_add(BIAS) as u64;
+                sum = sum.wrapping_add(x);
+            }
+            if range < (2 * BIAS) as u64 {
+                self.add_i64(sum);
+            } else {
+                for &x in chunk {
+                    self.add_i64(x);
+                }
+            }
+        }
+    }
+
     /// [`Self::add`] of each of `xs`. Their sum in floating point, and
     /// the total of what its additions rounded away, are two floats that
     /// add up to their exact sum for as long as adding the errors rounds
@@ -500,6 +523,30 @@ mod tests {
                     merged.merge(&s);
                 }
                 assert_eq!(merged.value().to_bits(), reference.to_bits());
+            }
+        }
+    }
+
+    #[test]
+    fn integer_slices_match_scalar_additions() {
+        let bound = 1i64 << 42;
+        for value in [-bound, bound - 1, 0, 17] {
+            let mut xs = vec![value; 4097];
+            for extra in [0, -bound - 1, bound, (1 << 53) + 1, i64::MIN, i64::MAX] {
+                xs[2048] = extra;
+                let mut scalar = ExactSum::default();
+                let mut batch = ExactSum::default();
+                for &v in &xs {
+                    scalar.add_i64(v);
+                }
+                batch.add_i64_slice(&xs);
+                assert_eq!(scalar.integer(), batch.integer());
+                assert_eq!(scalar.value().to_bits(), batch.value().to_bits());
+                for s in [&mut scalar, &mut batch] {
+                    s.add(-1.25);
+                    s.add_i64(-value);
+                }
+                assert_eq!(scalar.value().to_bits(), batch.value().to_bits());
             }
         }
     }

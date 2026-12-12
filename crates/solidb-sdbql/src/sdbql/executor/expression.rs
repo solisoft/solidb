@@ -902,22 +902,22 @@ impl<'a> QueryExecutor<'a> {
                     ));
                 }
                 let (map_params, map_body) = lambdas[1];
-                let mut pred = LambdaScope::new(params, body, ctx);
-                let mut map = LambdaScope::new(map_params, map_body, ctx);
+                let mut pred = LambdaScope::new(self, params, body, ctx);
+                let mut map = LambdaScope::new(self, map_params, map_body, ctx);
                 let mut out = Vec::new();
                 for item in arr {
-                    let (keep, item) = pred.eval_keep(self, body, item)?;
+                    let (keep, item) = pred.eval_keep(self, item)?;
                     if to_bool(&keep) {
-                        out.push(map.eval(self, map_body, item)?);
+                        out.push(map.eval(self, item)?);
                     }
                 }
                 Ok(Value::Array(out))
             }
             "FILTER" => {
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut out = Vec::with_capacity(arr.len());
                 for item in arr {
-                    let (keep, item) = scope.eval_keep(self, body, item)?;
+                    let (keep, item) = scope.eval_keep(self, item)?;
                     if to_bool(&keep) {
                         out.push(item);
                     }
@@ -925,18 +925,18 @@ impl<'a> QueryExecutor<'a> {
                 Ok(Value::Array(out))
             }
             "MAP" => {
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut out = Vec::with_capacity(arr.len());
                 for item in arr {
-                    out.push(scope.eval(self, body, item)?);
+                    out.push(scope.eval(self, item)?);
                 }
                 Ok(Value::Array(out))
             }
             "FLAT_MAP" => {
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut out = Vec::with_capacity(arr.len());
                 for item in arr {
-                    match scope.eval(self, body, item)? {
+                    match scope.eval(self, item)? {
                         Value::Array(inner) => out.extend(inner),
                         other => out.push(other),
                     }
@@ -946,11 +946,11 @@ impl<'a> QueryExecutor<'a> {
             "GROUP_BY" => {
                 // Keys hashed once each: the old version compared every item
                 // against every group so far (O(n·groups)).
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut index: HashMap<u64, Vec<usize>> = HashMap::new();
                 let mut groups: Vec<(Value, Vec<Value>)> = Vec::new();
                 for item in arr {
-                    let (key, item) = scope.eval_keep(self, body, item)?;
+                    let (key, item) = scope.eval_keep(self, item)?;
                     let bucket = index.entry(hash_value(&key)).or_default();
                     match bucket.iter().find(|&&g| values_equal(&groups[g].0, &key)) {
                         Some(&g) => groups[g].1.push(item),
@@ -967,19 +967,19 @@ impl<'a> QueryExecutor<'a> {
                 Ok(Value::Array(out))
             }
             "SORT_BY" => {
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut keyed: Vec<(Value, Value)> = Vec::with_capacity(arr.len());
                 for item in arr {
-                    keyed.push(scope.eval_keep(self, body, item)?);
+                    keyed.push(scope.eval_keep(self, item)?);
                 }
                 keyed.sort_by(|a, b| compare_values(&a.0, &b.0));
                 Ok(Value::Array(keyed.into_iter().map(|(_, v)| v).collect()))
             }
             "KEY_BY" | "COUNT_BY" => {
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut out = serde_json::Map::new();
                 for item in arr {
-                    let (key, item) = scope.eval_keep(self, body, item)?;
+                    let (key, item) = scope.eval_keep(self, item)?;
                     if name == "KEY_BY" {
                         super::builtins::array::key_by_insert(&mut out, &key, item);
                     } else {
@@ -990,11 +990,11 @@ impl<'a> QueryExecutor<'a> {
             }
             "DISTINCT_BY" => {
                 // The first element of each key, in order (card #1137).
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut seen = ValueSet::with_capacity(arr.len());
                 let mut out = Vec::new();
                 for item in arr {
-                    let (key, item) = scope.eval_keep(self, body, item)?;
+                    let (key, item) = scope.eval_keep(self, item)?;
                     if seen.insert(&key) {
                         out.push(item);
                     }
@@ -1007,10 +1007,10 @@ impl<'a> QueryExecutor<'a> {
                 } else {
                     std::cmp::Ordering::Greater
                 };
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut best: Option<(Value, Value)> = None;
                 for item in arr {
-                    let (key, item) = scope.eval_keep(self, body, item)?;
+                    let (key, item) = scope.eval_keep(self, item)?;
                     super::builtins::array::keep_extreme(&mut best, key, item, want);
                 }
                 Ok(best.map(|(_, item)| item).unwrap_or(Value::Null))
@@ -1022,15 +1022,13 @@ impl<'a> QueryExecutor<'a> {
                 } else {
                     (None, lambdas[0])
                 };
-                let mut order_scope = LambdaScope::new(order_l.0, order_l.1, ctx);
-                let mut part_scope = part_l.map(|(p, b)| LambdaScope::new(p, b, ctx));
+                let mut order_scope = LambdaScope::new(self, order_l.0, order_l.1, ctx);
+                let mut part_scope = part_l.map(|(p, b)| LambdaScope::new(self, p, b, ctx));
                 let mut rows: Vec<(Value, Value, Value)> = Vec::with_capacity(arr.len());
                 for item in arr {
-                    let (order_key, item) = order_scope.eval_keep(self, order_l.1, item)?;
-                    let (part_key, item) = match (part_l, part_scope.as_mut()) {
-                        (Some((_, part_body)), Some(scope)) => {
-                            scope.eval_keep(self, part_body, item)?
-                        }
+                    let (order_key, item) = order_scope.eval_keep(self, item)?;
+                    let (part_key, item) = match part_scope.as_mut() {
+                        Some(scope) => scope.eval_keep(self, item)?,
                         _ => (Value::Null, item),
                     };
                     rows.push((part_key, order_key, item));
@@ -1061,9 +1059,9 @@ impl<'a> QueryExecutor<'a> {
                 Ok(Value::Array(out))
             }
             "FIND" | "FIND_FIRST" => {
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 for item in arr {
-                    let (hit, item) = scope.eval_keep(self, body, item)?;
+                    let (hit, item) = scope.eval_keep(self, item)?;
                     if to_bool(&hit) {
                         return Ok(item);
                     }
@@ -1073,9 +1071,9 @@ impl<'a> QueryExecutor<'a> {
             "FIND_INDEX" => {
                 // Where FIND finds: the position of the first item the
                 // condition takes, -1 when there is none (as INDEX_OF).
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 for (at, item) in arr.into_iter().enumerate() {
-                    if to_bool(&scope.eval(self, body, item)?) {
+                    if to_bool(&scope.eval(self, item)?) {
                         return Ok(Value::from(at));
                     }
                 }
@@ -1083,10 +1081,10 @@ impl<'a> QueryExecutor<'a> {
             }
             "TAKE_WHILE" => {
                 // The items before the first one the condition refuses.
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut out = Vec::new();
                 for item in arr {
-                    let (keep, item) = scope.eval_keep(self, body, item)?;
+                    let (keep, item) = scope.eval_keep(self, item)?;
                     if !to_bool(&keep) {
                         break;
                     }
@@ -1097,11 +1095,11 @@ impl<'a> QueryExecutor<'a> {
             "DROP_WHILE" => {
                 // What TAKE_WHILE leaves: the first item the condition
                 // refuses and all that follow, whatever it says of them.
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut items = arr.into_iter();
                 let mut out = Vec::new();
                 for item in items.by_ref() {
-                    let (drop, item) = scope.eval_keep(self, body, item)?;
+                    let (drop, item) = scope.eval_keep(self, item)?;
                     if !to_bool(&drop) {
                         out.push(item);
                         break;
@@ -1111,27 +1109,27 @@ impl<'a> QueryExecutor<'a> {
                 Ok(Value::Array(out))
             }
             "ALL" | "EVERY" => {
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 for item in arr {
-                    if !to_bool(&scope.eval(self, body, item)?) {
+                    if !to_bool(&scope.eval(self, item)?) {
                         return Ok(Value::Bool(false));
                     }
                 }
                 Ok(Value::Bool(true))
             }
             "ANY" | "SOME" => {
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 for item in arr {
-                    if to_bool(&scope.eval(self, body, item)?) {
+                    if to_bool(&scope.eval(self, item)?) {
                         return Ok(Value::Bool(true));
                     }
                 }
                 Ok(Value::Bool(false))
             }
             "NONE" => {
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 for item in arr {
-                    if to_bool(&scope.eval(self, body, item)?) {
+                    if to_bool(&scope.eval(self, item)?) {
                         return Ok(Value::Bool(false));
                     }
                 }
@@ -1139,29 +1137,29 @@ impl<'a> QueryExecutor<'a> {
             }
             "SUM_BY" => {
                 // SUM's exact arithmetic, without the array MAP would build.
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut sum = super::builtins::math::NumberSum::default();
                 for item in arr {
-                    sum.push(&scope.eval(self, body, item)?);
+                    sum.push(&scope.eval(self, item)?);
                 }
                 Ok(sum.finish())
             }
             "PARTITION" => {
                 // `{pass, fail}` in one pass, each side in order.
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut split = super::builtins::array::Partition::default();
                 for item in arr {
-                    let (keep, item) = scope.eval_keep(self, body, item)?;
+                    let (keep, item) = scope.eval_keep(self, item)?;
                     split.push(to_bool(&keep), item);
                 }
                 Ok(split.finish())
             }
             "TOP_K" => {
                 // TOP_K(arr, k, x -> key, order?): `extra` is [k, order?].
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 let mut keyed = Vec::with_capacity(arr.len());
                 for item in arr {
-                    keyed.push(scope.eval_keep(self, body, item)?);
+                    keyed.push(scope.eval_keep(self, item)?);
                 }
                 let mut extra = extra.into_iter();
                 let k = extra.next().unwrap_or(Value::Null);
@@ -1171,7 +1169,7 @@ impl<'a> QueryExecutor<'a> {
                 // REDUCE that keeps every step: SCAN([1, 2, 3], (acc, x) ->
                 // acc + x, 0) is [1, 3, 6] (the initial value is not in it).
                 let mut acc = extra.into_iter().next().unwrap_or(Value::Null);
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 if params.len() < 2 {
                     return Err(DbError::ExecutionError(
                         "SCAN takes a lambda of two parameters: (acc, item) -> …".to_string(),
@@ -1190,7 +1188,7 @@ impl<'a> QueryExecutor<'a> {
                 // The initial value is the argument after the lambda (the
                 // first non-lambda argument was the array itself).
                 let mut acc = extra.into_iter().next().unwrap_or(Value::Null);
-                let mut scope = LambdaScope::new(params, body, ctx);
+                let mut scope = LambdaScope::new(self, params, body, ctx);
                 // Lambda should have 2 params: (acc, item)
                 for item in arr {
                     if params.len() >= 2 {
@@ -1250,7 +1248,7 @@ impl<'a> QueryExecutor<'a> {
                 name
             )));
         };
-        let mut scope = LambdaScope::new(params, body, ctx);
+        let mut scope = LambdaScope::new(self, params, body, ctx);
         let mut out = serde_json::Map::new();
         for (key, value) in obj {
             let key_value = Value::String(key.clone());
@@ -1281,15 +1279,99 @@ impl<'a> QueryExecutor<'a> {
     }
 }
 
+/// A parameter or a single field of it. Resolve once per lambda invocation,
+/// without keeping any item, outer scope or bind across invocations.
+#[derive(Clone, Copy)]
+enum Input<'a> {
+    Item,
+    Field(&'a str),
+}
+
+impl<'a> Input<'a> {
+    fn compile(param: &str, expr: &'a Expression) -> Option<Self> {
+        match expr {
+            Expression::Variable(v) if v == param => Some(Self::Item),
+            Expression::FieldAccess(base, field) if matches!(base.as_ref(), Expression::Variable(v) if v == param) => {
+                Some(Self::Field(field))
+            }
+            _ => None,
+        }
+    }
+
+    fn read(self, item: &Value) -> &Value {
+        match self {
+            Self::Item => item,
+            Self::Field(field) => get_field_ref(item, field).unwrap_or(&Value::Null),
+        }
+    }
+}
+
+/// Cache the operation and constant operand for the whole array. Use the ordinary
+/// operator implementation so heterogeneous arrays keep SDBQL coercions.
+enum LambdaPlan<'a> {
+    Read(Input<'a>),
+    Binary(Input<'a>, &'a BinaryOperator, &'a Value),
+    Interpret(&'a Expression),
+}
+
+impl<'a> LambdaPlan<'a> {
+    fn compile(
+        exec: &'a QueryExecutor<'_>,
+        params: &[String],
+        body: &'a Expression,
+        outer: &'a Context,
+    ) -> Self {
+        if let [param] = params {
+            if let Some(input) = Input::compile(param, body) {
+                return Self::Read(input);
+            }
+            if let Expression::BinaryOp { left, op, right } = body {
+                use BinaryOperator::*;
+                if matches!(
+                    op,
+                    Equal
+                        | NotEqual
+                        | LessThan
+                        | LessThanOrEqual
+                        | GreaterThan
+                        | GreaterThanOrEqual
+                        | Add
+                        | Subtract
+                        | Multiply
+                        | Divide
+                        | Modulus
+                ) {
+                    let rhs = match right.as_ref() {
+                        Expression::Literal(value) => Some(value),
+                        Expression::BindVariable(name) => exec.bind_vars.get(name),
+                        Expression::Variable(name) if name != param => outer.get(name),
+                        _ => None,
+                    };
+                    if let (Some(input), Some(value)) = (Input::compile(param, left), rhs) {
+                        return Self::Binary(input, op, value);
+                    }
+                }
+            }
+        }
+        Self::Interpret(body)
+    }
+}
+
 /// The scratch context a lambda body runs in: its parameters, rebound per
 /// element in place, plus the outer variables the body reads.
 struct LambdaScope<'p> {
     ctx: Context,
     params: &'p [String],
+    plan: LambdaPlan<'p>,
 }
 
 impl<'p> LambdaScope<'p> {
-    fn new(params: &'p [String], body: &Expression, outer: &Context) -> Self {
+    fn new(
+        exec: &'p QueryExecutor<'_>,
+        params: &'p [String],
+        body: &'p Expression,
+        outer: &'p Context,
+    ) -> Self {
         let ctx = match lambda_free_names(body) {
             None => outer.clone(),
             Some(names) => {
@@ -1308,7 +1390,11 @@ impl<'p> LambdaScope<'p> {
                 scope
             }
         };
-        Self { ctx, params }
+        Self {
+            ctx,
+            params,
+            plan: LambdaPlan::compile(exec, params, body, outer),
+        }
     }
 
     /// Bind parameter `i` (a no-op when the lambda has fewer parameters).
@@ -1323,25 +1409,27 @@ impl<'p> LambdaScope<'p> {
         }
     }
 
-    /// Evaluate `body` with the first parameter bound to `item`.
-    fn eval(
-        &mut self,
-        exec: &QueryExecutor<'_>,
-        body: &Expression,
-        item: Value,
-    ) -> DbResult<Value> {
-        self.bind(0, item);
-        exec.evaluate_expr_with_context(body, &self.ctx)
+    fn eval(&mut self, exec: &QueryExecutor<'_>, item: Value) -> DbResult<Value> {
+        match self.plan {
+            LambdaPlan::Read(Input::Item) => Ok(item),
+            LambdaPlan::Read(input) => Ok(input.read(&item).clone()),
+            LambdaPlan::Binary(input, op, rhs) => evaluate_binary_op(input.read(&item), op, rhs),
+            LambdaPlan::Interpret(body) => {
+                self.bind(0, item);
+                exec.evaluate_expr_with_context(body, &self.ctx)
+            }
+        }
     }
 
-    /// As [`Self::eval`], also handing `item` back (moved out of the scope,
-    /// not cloned) for FILTER / FIND / SORT_BY / GROUP_BY.
-    fn eval_keep(
-        &mut self,
-        exec: &QueryExecutor<'_>,
-        body: &Expression,
-        item: Value,
-    ) -> DbResult<(Value, Value)> {
+    /// Keep the original item for filtering, grouping and sorting.
+    fn eval_keep(&mut self, exec: &QueryExecutor<'_>, item: Value) -> DbResult<(Value, Value)> {
+        let body = match self.plan {
+            LambdaPlan::Read(input) => return Ok((input.read(&item).clone(), item)),
+            LambdaPlan::Binary(input, op, rhs) => {
+                return Ok((evaluate_binary_op(input.read(&item), op, rhs)?, item))
+            }
+            LambdaPlan::Interpret(body) => body,
+        };
         let params = self.params;
         let Some(p) = params.first() else {
             return Ok((exec.evaluate_expr_with_context(body, &self.ctx)?, item));
